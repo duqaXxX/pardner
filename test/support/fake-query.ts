@@ -23,6 +23,7 @@ import type {
   PermissionMode,
   PermissionResult,
   RewindFilesResult,
+  SDKControlSetPermissionModeResponse,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -128,6 +129,12 @@ export interface FakeScript {
    * recorded answer for a prompt with no checkpoint.
    */
   readonly rewinds?: Readonly<Record<string, RewindFilesResult>>;
+  /**
+   * What `setPermissionMode` resolves to, by the mode asked for: an object, as `claude -p` answers
+   * with the mode now in effect, or `undefined`, as a host that names none. A mode it does not
+   * name resolves to `undefined`.
+   */
+  readonly modeAnswers?: Readonly<Record<string, SDKControlSetPermissionModeResponse | undefined>>;
   /** A control call that rejects with this error. */
   readonly rejects?: Partial<Record<ControlCall["method"], Error>>;
   /** `close()` ends the stream only when `finishClose()` is called. */
@@ -315,8 +322,11 @@ export class FakeQuery implements QueryHandle {
     this.#record({ method: "stopTask", taskId });
   }
 
-  async setPermissionMode(mode: PermissionMode): Promise<void> {
+  async setPermissionMode(
+    mode: PermissionMode,
+  ): Promise<SDKControlSetPermissionModeResponse | undefined> {
     this.#record({ method: "setPermissionMode", mode });
+    return this.#script.modeAnswers?.[mode];
   }
 
   async applyFlagSettings(settings: { effortLevel: EffortLevel | null }): Promise<void> {

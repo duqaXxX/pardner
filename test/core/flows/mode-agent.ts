@@ -60,6 +60,8 @@ export class ModeAgent extends PlainAgent {
   readonly gates: Gates = {};
   /** `setModel` rejects with this. */
   modelFails: Error | null = null;
+  /** The mode a process answers to a mode asked for, where it differs; `undefined` names none. */
+  readonly answers = new Map<string, string | undefined>();
 
   constructor(options: ModeAgentOptions = {}) {
     super(
@@ -93,6 +95,7 @@ export class ModeAgent extends PlainAgent {
     session.setPermissionMode = async (mode) => {
       record.modes.push(mode);
       await this.gates.setPermissionMode?.wait();
+      return this.answers.has(mode) ? this.answers.get(mode) : mode;
     };
     session.setModel = async (model) => {
       record.models.push(model);

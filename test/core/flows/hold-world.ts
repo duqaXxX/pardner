@@ -177,7 +177,7 @@ export class HoldWorld {
     this.state.bind(this.sameFolder, folder);
     this.state.bind(this.elsewhere, join(folder, "other"));
     const names = namesOf(agent, provider);
-    const approvals = new Approvals(names);
+    const approvals = new Approvals();
     this.provider = hooked(provider, hooks);
     this.sessions = new SessionManager({
       chat: this.provider,

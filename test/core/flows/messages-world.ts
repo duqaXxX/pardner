@@ -97,11 +97,14 @@ export class WithPlan extends PlainAgent {
     permissionModes: { default: "standard", auto: null, bypass: "unrestricted", plan: "planning" },
   };
   readonly modes: string[] = [];
+  /** The mode the agent answers to a mode asked for, where it differs; `undefined` names none. */
+  readonly answers = new Map<string, string | undefined>();
 
   override async start(options: StartOptions, requests: RequestHandler) {
     const session = await super.start(options, requests);
     session.setPermissionMode = async (mode) => {
       this.modes.push(mode);
+      return this.answers.has(mode) ? this.answers.get(mode) : mode;
     };
     return session;
   }
@@ -117,7 +120,7 @@ export class WithBypass extends PlainAgent {
   override async start(options: StartOptions, requests: RequestHandler) {
     const session = await super.start(options, requests);
     // The plain session knows one mode; this agent takes the other too and runs no differently.
-    session.setPermissionMode = async () => {};
+    session.setPermissionMode = async (mode) => mode;
     return session;
   }
 }
@@ -587,7 +590,7 @@ export class MessagesWorld {
     this.state.bind(this.channel, folder);
     this.updates = host === undefined ? undefined : new Updates(host, { now: () => this.now });
     const names = namesOf(agent, provider);
-    const approvals = new Approvals(names);
+    const approvals = new Approvals();
     const holds = new Holds();
     this.provider = variant(
       provider,

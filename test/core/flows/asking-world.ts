@@ -122,7 +122,7 @@ export class AskingWorld {
       this.state.bind(this.channel, folder);
     } else this.channel = earlier.channel;
     const names = namesOf(agent, provider);
-    this.approvals = new Approvals(names);
+    this.approvals = new Approvals();
     this.provider = gated ? rewriteGated(provider, this.gate) : provider;
     this.sessions = new SessionManager({
       chat: this.provider,

@@ -417,6 +417,34 @@ for (const [what, event] of [
   });
 }
 
+test("a footer read that was on its way across a model switch is not kept (#171)", async (t) => {
+  const { h, session, first } = await running(t, "subagent-handback");
+  let answer: (usage: typeof EARLIER) => void = () => {};
+  first.contextUsage = () => new Promise((resolve) => (answer = resolve));
+  const reading = session.status(); // a live read, which waits for its answer
+  await h.idle();
+  first.inject([{ event: { type: "model_changed", model: "claude-opus-5-5" } }]);
+  await h.idle();
+  answer(EARLIER); // started before the switch: its share is the old model's
+  await reading;
+  first.contextUsage = () => new Promise(() => {});
+  await session.stop();
+  await h.idle();
+  assert.doesNotMatch(stopFooter(h), /5% context/);
+});
+
+test("a stop's read that answers after the stop ended leaves nothing behind", async (t) => {
+  const { h, session, first } = await running(t, "subagent-handback");
+  let answer: (usage: typeof EARLIER) => void = () => {};
+  first.contextUsage = () => new Promise((resolve) => (answer = resolve));
+  await session.stop();
+  await h.idle();
+  answer(EARLIER); // too late for the stop's footer: a later footer would show it for good
+  await h.idle();
+  const kept = (session as unknown as { closingContext: unknown }).closingContext;
+  assert.equal(kept, null);
+});
+
 test("the read made when a turn ends under background work feeds the footer of a later stop", async (t) => {
   let reads = 0;
   const { h, session, client } = await endedWithTask(t, async () => {

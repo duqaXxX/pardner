@@ -204,6 +204,27 @@ test("/plan switches a started session to plan mode and /plan off returns to its
   assert.equal(JSON.stringify(world.state.thread(ref.channel, ref.thread)), before);
 });
 
+test("/status shows the mode the agent answers, not the one asked for", async (t) => {
+  const agent = new WithPlan();
+  agent.answers.set("planning", "standard"); // the agent keeps its own mode
+  const world = await MessagesWorld.make(t, { agent });
+  const ref = await world.opened();
+  await world.says("/plan", ref.thread);
+  assert.deepEqual(agent.modes, ["planning"]);
+  await world.says("/status", ref.thread);
+  assert.ok(world.shown(ref).at(-1)?.includes("Mode: `standard`"));
+});
+
+test("an answer that names no mode leaves the mode asked for", async (t) => {
+  const agent = new WithPlan();
+  agent.answers.set("planning", undefined);
+  const world = await MessagesWorld.make(t, { agent });
+  const ref = await world.opened();
+  await world.says("/plan", ref.thread);
+  await world.says("/status", ref.thread);
+  assert.ok(world.shown(ref).at(-1)?.includes("Mode: `planning`"));
+});
+
 test("/plan off with bypass on returns to bypass, and /status shows plan meanwhile", async (t) => {
   const agent = new WithPlan();
   const world = await MessagesWorld.make(t, { agent });

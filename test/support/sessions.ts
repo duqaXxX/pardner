@@ -24,7 +24,6 @@ import { StateStore } from "../../src/core/state.ts";
 import { setWriter } from "../../src/log.ts";
 import type { MemoryChat, MemoryChatOptions } from "./memory-chat.ts";
 import { memoryChats } from "./memory-session-chat.ts";
-import { NAMES } from "./names.ts";
 import { NO_SYNC } from "./no-sync.ts";
 import { FakeAgentBackend, type FakeAgentSession, type Script } from "./scripted-agent.ts";
 
@@ -121,7 +120,7 @@ export class Harness {
   /** A scratch folder, bound to `CHANNEL`, with its symlinks resolved. */
   readonly tmpPath: string;
   readonly state: StateStore;
-  readonly approvals = new Approvals(NAMES);
+  readonly approvals = new Approvals();
   readonly holds = new Holds();
   readonly backend: FakeAgentBackend;
   /** The sessions' own clock. */

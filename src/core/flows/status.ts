@@ -87,7 +87,7 @@ export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
     }
     // The mode in force: plan replaces bypass while it lasts, and only a live session has it.
     if (live?.planning) line += texts.STATUS_CHANNEL_PLAN;
-    else if (live === null ? stored.bypass === true : live.bypass) {
+    else if (live === null ? stored.bypass === true : live.bypassInForce) {
       line += texts.STATUS_CHANNEL_BYPASS;
     }
     const directory = live?.directory ?? stored.directory;

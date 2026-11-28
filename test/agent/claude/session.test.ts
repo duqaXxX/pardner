@@ -1441,6 +1441,24 @@ test("an effort level is applied to the live session, none clearing it", LIMIT, 
   ]);
 });
 
+test(
+  "setPermissionMode returns the mode Claude Code answers, and undefined when it names none",
+  LIMIT,
+  async (t) => {
+    const { session } = await started(t, {
+      modeAnswers: {
+        auto: { mode: "default" }, // the mode now in force differs from the one asked for
+        plan: {}, // an answer with no mode
+        dontAsk: { mode: "anything" as never }, // a mode outside what Claude Code takes
+      },
+    });
+    assert.equal(await session.setPermissionMode("auto"), "default");
+    assert.equal(await session.setPermissionMode("plan"), undefined);
+    assert.equal(await session.setPermissionMode("dontAsk"), undefined);
+    assert.equal(await session.setPermissionMode("acceptEdits"), undefined); // no payload at all
+  },
+);
+
 test("a command Claude Code refuses rejects with its error", LIMIT, async (t) => {
   const refusal = new Error("auto mode is not available on this model");
   const { session } = await started(t, { rejects: { setPermissionMode: refusal } });
