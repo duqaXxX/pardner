@@ -362,8 +362,9 @@ export class FakeAgentSession implements AgentSession {
     return this.#requests.permission(request, signal);
   }
 
-  async setPermissionMode(mode: string): Promise<void> {
+  async setPermissionMode(mode: string): Promise<string | undefined> {
     this.modes.push(mode);
+    return mode;
   }
 
   async setModel(model: string | null): Promise<void> {

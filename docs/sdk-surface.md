@@ -90,6 +90,7 @@ a release with no notice, so it is the first place to look when a release misbeh
 | `@anthropic-ai/claude-agent-sdk` | `SDKSessionInfo` | type | info.ts: listedSession | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `SDKUserMessage` | type | prompt.ts: Content, userMessage; session.ts: QueryFunction, ClaudeSession | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `RewindFilesResult` | type | rewind.ts: filesRestore; session.ts: QueryHandle | reference | P44 |
+| `@anthropic-ai/claude-agent-sdk` | `SDKControlSetPermissionModeResponse` | type | session.ts: QueryHandle, modeAnswered | package | none |
 | `@anthropic-ai/claude-agent-sdk` | `SessionMessage` | type | turns.ts: turnsOf | package | none |
 | `@anthropic-ai/claude-agent-sdk` | `createSdkMcpServer` | function | daemon-tools.ts: daemonServer | reference | P49 |
 | `@anthropic-ai/claude-agent-sdk` | `forkSession` | function | backend.ts: ClaudeBackend.forkSession | reference | P43 |
@@ -224,6 +225,7 @@ a release with no notice, so it is the first place to look when a release misbeh
 | `SDKControlInitializeResponse` | `models` | field | info.ts: agentInfo | reference | P17 |
 | `SDKControlInitializeResponse.account` | `email` | field | info.ts: accountOf | package | none |
 | `SDKControlInitializeResponse.account` | `subscriptionType` | field | info.ts: accountOf | package | none |
+| `SDKControlSetPermissionModeResponse` | `mode` | field | session.ts: modeAnswered | package | none |
 | `SDKMessage` | `subtype` | field | translate.ts: kindOf | package | none |
 | `SDKMessage` | `type` | field | translate.ts: kindOf | package | none |
 | `SDKMessageOrigin` | `kind` | field | translate.ts: result, user | reference | none |

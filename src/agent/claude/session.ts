@@ -15,6 +15,7 @@ import {
   type HookCallback,
   type Options,
   type RewindFilesResult,
+  type SDKControlSetPermissionModeResponse,
   type SDKUserMessage,
   type PermissionMode as SdkPermissionMode,
   query as sdkQuery,
@@ -97,8 +98,9 @@ const REQUEST_UNSHOWN = "pardner could not show this request to the owner, so no
 export interface QueryHandle extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>;
   stopTask(taskId: string): Promise<void>;
-  // 0.3.332 answers with the mode now in effect (`SDKControlSetPermissionModeResponse`), which nothing reads.
-  setPermissionMode(mode: SdkPermissionMode): Promise<unknown>;
+  setPermissionMode(
+    mode: SdkPermissionMode,
+  ): Promise<SDKControlSetPermissionModeResponse | undefined>;
   applyFlagSettings(settings: { effortLevel: EffortLevel | null }): Promise<void>;
   initializationResult(): Promise<unknown>;
   getContextUsage(): Promise<unknown>;
@@ -302,6 +304,15 @@ function effortOf(level: string): EffortLevel {
 function modeOf(mode: PermissionMode): SdkPermissionMode {
   if (!PERMISSION_MODES.has(mode)) throw new RangeError(`unknown permission mode: ${mode}`);
   return mode as SdkPermissionMode;
+}
+
+// The inverse of `modeOf`: the mode an answer names, or undefined for none, or one outside what
+// Claude Code takes (the SDK's own contract, "outside PermissionMode").
+function modeAnswered(
+  answer: SDKControlSetPermissionModeResponse | undefined,
+): PermissionMode | undefined {
+  const mode = answer?.mode;
+  return mode !== undefined && PERMISSION_MODES.has(mode) ? mode : undefined;
 }
 
 /**
@@ -762,8 +773,8 @@ export class ClaudeSession implements AgentSession {
     await this.#ask(() => this.#query.stopTask(taskId));
   }
 
-  async setPermissionMode(mode: PermissionMode): Promise<void> {
-    await this.#ask(() => this.#query.setPermissionMode(modeOf(mode)));
+  async setPermissionMode(mode: PermissionMode): Promise<PermissionMode | undefined> {
+    return modeAnswered(await this.#ask(() => this.#query.setPermissionMode(modeOf(mode))));
   }
 
   /**

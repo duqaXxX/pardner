@@ -221,7 +221,7 @@ export class ListsWorld {
       sync: NO_SYNC,
     });
     const names = namesOf(agent, faulty);
-    const approvals = new Approvals(names);
+    const approvals = new Approvals();
     const holds = new Holds();
     const sessions = new SessionManager({
       chat: faulty,

@@ -18,6 +18,7 @@ class RecordingBypass extends WithBypass {
     const session = await super.start(options, requests);
     session.setPermissionMode = async (mode) => {
       this.modes.push(mode);
+      return mode;
     };
     return session;
   }

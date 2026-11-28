@@ -762,8 +762,9 @@ export class PlainSession implements AgentSession {
     this.#turn?.abort();
   }
 
-  async setPermissionMode(mode: PermissionMode): Promise<void> {
+  async setPermissionMode(mode: PermissionMode): Promise<PermissionMode | undefined> {
     if (mode !== PLAIN_MODE) throw new RangeError(`unknown permission mode: ${mode}`);
+    return mode;
   }
 
   async rename(title: string): Promise<void> {

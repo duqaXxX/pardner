@@ -6,10 +6,11 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import type { SetupRequest, ThreadRef } from "../../../src/chat/seam.ts";
+import type { FooterFields, SetupRequest, ThreadRef } from "../../../src/chat/seam.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { named } from "../../../src/core/texts.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
+import { say } from "../../support/plain-agent.ts";
 import { HoldWorld } from "./hold-world.ts";
 import { PLAIN_NAMES } from "./messages-world.ts";
 import { AUTO_MODE, BYPASS_MODE, DEFAULT_MODE, ModeAgent } from "./mode-agent.ts";
@@ -89,6 +90,17 @@ test("/bypass off in an auto mode thread returns to auto mode", LIMIT, async (t)
   assert.deepEqual(agent.recorded[0]?.modes, [BYPASS_MODE, AUTO_MODE]);
   assert.ok(world.shown(ref).includes(texts.BYPASS_ON_THREAD));
   assert.ok(world.shown(ref).includes(named(texts.BYPASS_OFF_THREAD, PLAIN_NAMES)));
+});
+
+test("a connect records the mode the agent answers to the one it asked for", LIMIT, async (t) => {
+  const { world, agent } = await worldOf(t, BYPASS_MODE, true);
+  agent.answers.set(DEFAULT_MODE, AUTO_MODE); // the agent returns to its automatic mode instead
+  const { ref, sending } = await waiting(world);
+  await world.start(ref); // unticked: bypass off, the default mode asked for
+  await sending;
+  await world.settle();
+  assert.equal(agent.recorded.at(-1)?.modes.at(-1), DEFAULT_MODE);
+  assert.equal(world.session(ref).mode, AUTO_MODE);
 });
 
 test("a native bypass folder starts the box ticked", LIMIT, async (t) => {
@@ -237,8 +249,72 @@ test("the channel status row reads the effective bypass", LIMIT, async (t) => {
     !(world.chat.texts(world.channel).at(-1) as string).includes(texts.STATUS_CHANNEL_BYPASS),
   );
   world.state.setBypass(ref.channel, ref.thread, null); // never chosen: the folder's bypass runs
+  // With no process the stored choice speaks; a live one speaks for the mode it runs in.
+  await (world.session(ref) as unknown as Internals).dropClient();
   await world.says("/status");
   assert.ok(
     (world.chat.texts(world.channel).at(-1) as string).includes(texts.STATUS_CHANNEL_BYPASS),
   );
 });
+
+const footersOf = (world: HoldWorld): FooterFields[] =>
+  world.chat.calls("showFooter").map((call) => call.args[0] as FooterFields);
+
+const keptIn = (mode: string) => texts.fill(named(texts.BYPASS_KEPT_MODE, PLAIN_NAMES), { mode });
+
+// #195: the owner's stored choice and the bypass in force are two things; /status, the footer and
+// the reply to `/bypass` follow the mode the agent answered.
+test(
+  "/bypass on answered with another mode says the mode in force, and /status and the footer follow it",
+  LIMIT,
+  async (t) => {
+    const { world, agent } = await worldOf(t);
+    agent.answers.set(BYPASS_MODE, DEFAULT_MODE); // the agent keeps its own mode
+    agent.next(say("one"), say("two"));
+    const ref = await world.opened("hi");
+    await world.says("/bypass on", ref.thread);
+    assert.equal(world.stored(ref)?.bypass, true); // the owner's choice is kept
+    assert.ok(world.shown(ref).includes(keptIn(DEFAULT_MODE)));
+    assert.ok(!world.shown(ref).includes(texts.BYPASS_ON_THREAD));
+    await world.says("/status", ref.thread);
+    assert.ok(world.shown(ref).at(-1)?.includes(`Mode: \`${DEFAULT_MODE}\``));
+    await world.says("again", ref.thread);
+    await world.settle();
+    assert.equal(footersOf(world).at(-1)?.bypass, false);
+  },
+);
+
+test(
+  "the channel status row follows the mode the agent answered to /bypass on",
+  LIMIT,
+  async (t) => {
+    const { world, agent } = await worldOf(t);
+    agent.answers.set(BYPASS_MODE, DEFAULT_MODE);
+    const ref = await world.opened("hi");
+    await world.says("/bypass on", ref.thread);
+    await world.says("/status");
+    const row = world.chat.texts(world.channel).at(-1) as string;
+    assert.ok(!row.includes(texts.STATUS_CHANNEL_BYPASS), row);
+  },
+);
+
+test(
+  "a bypass the agent answers to a default mode shows in the footer and /bypass off says so",
+  LIMIT,
+  async (t) => {
+    const { world, agent } = await worldOf(t, BYPASS_MODE);
+    agent.answers.set(DEFAULT_MODE, BYPASS_MODE); // asked to leave bypass, the agent stays in it
+    agent.next(say("one"));
+    const { ref, sending } = await waiting(world);
+    await world.start(ref); // unticked: bypass off stored, the default mode asked for
+    await sending;
+    await world.settle();
+    assert.equal(world.stored(ref)?.bypass, false);
+    assert.equal(footersOf(world).at(-1)?.bypass, true);
+    await world.says("/status", ref.thread);
+    assert.ok(world.shown(ref).at(-1)?.includes(`Mode: \`${BYPASS_MODE}\``));
+    await world.says("/bypass off", ref.thread);
+    assert.ok(world.shown(ref).includes(keptIn(BYPASS_MODE)));
+    assert.ok(!world.shown(ref).includes(named(texts.BYPASS_OFF_THREAD, PLAIN_NAMES)));
+  },
+);

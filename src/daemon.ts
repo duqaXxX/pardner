@@ -422,7 +422,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
       throw error;
     }
     const names = namesOf(backend, chat);
-    const approvals = new Approvals(names);
+    const approvals = new Approvals();
     const holds = new Holds();
     // The update asks the host through the daemon's own stop: `stop` is set below, before the
     // chat connects, and a click only arrives after.

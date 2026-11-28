@@ -1020,7 +1020,7 @@ says the stop below it. A prompt that could not start wrote no work and is never
 gets none, and a reply whose end did not land takes none. A footer drawn before stays where it
 is, and a reply keeps the first footer drawn on it. No reply's end carries the footer, so a reply that rests for background work shows none
 (`Reply.rest`), and a turn's end never predicts the session's. A forced end reads what it can:
-the agent is not asked for the context usage then, so its footer has no model or context share,
+the agent is not asked for the context usage then, so its footer carries the model and context share of the last read (none when no read was ever made),
 and the footer is left out only when nothing at all can be read. When the core expects a report
 that never comes (a misattributed turn), the footer waits for `constants.INJECTED_TURN_WAIT`. The footer is handed over as fields
 (`FooterFields`, from `ThreadSession.footerData`), and the provider writes the line: first the work it closes (`FooterFields.work`), from the prompt that began

@@ -6,9 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as texts from "../../src/core/texts.ts";
-import { named } from "../../src/core/texts.ts";
 import { call, say } from "../support/plain-agent.ts";
-import { NAMES, World } from "./world.ts";
+import { World } from "./world.ts";
 
 test("the owner approves a permission, the tool runs and the request's message is gone", async (t) => {
   const world = World.make(t);
@@ -89,8 +88,8 @@ test("the owner denies a permission, the call ends denied and the agent is told"
     `[error] Shell: rm y\nKept.\nworked · full · ${world.folder}`,
   );
   // The agent was told, in the daemon's own words.
-  const told = named(texts.DENY_MESSAGE, NAMES);
-  assert.equal(told, "The owner denied this from Memory chat.");
+  const told = texts.DENY_MESSAGE;
+  assert.equal(told, "The owner denied this.");
   assert.deepEqual(
     world.plain.sessions[1]?.answers.map((a) => a.answer),
     [{ allow: false, message: told }],

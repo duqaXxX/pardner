@@ -615,7 +615,7 @@ test("a denied permission tells the agent so", async (t) => {
   const agent = world.agent as PlainAgent;
   assert.deepEqual(
     agent.sessions[0]?.answers.map((a) => a.answer),
-    [{ allow: false, message: named(texts.DENY_MESSAGE, PLAIN_NAMES) }],
+    [{ allow: false, message: texts.DENY_MESSAGE }],
   );
   assert.deepEqual(world.open(ref), []);
 });
