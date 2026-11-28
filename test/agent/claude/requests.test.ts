@@ -18,7 +18,6 @@ import {
 import type { PermissionAnswer, QuestionAnswer } from "../../../src/agent/seam.ts";
 import { APPROVE, DENY, toAnswer } from "../../../src/core/requests.ts";
 import { type JsonObject, sdkJson, sdkRecords } from "../../support/fixtures.ts";
-import { PLAIN_NAMES } from "../../support/names.ts";
 
 const ASK = sdkJson("ask-can-use-tool") as JsonObject;
 const ASK_PREVIEW = sdkJson("ask-preview-can-use-tool") as JsonObject;
@@ -179,7 +178,7 @@ test("an approval allows the call with the input it had", () => {
 });
 
 test("a denial tells the agent why", () => {
-  const message = "The owner denied this from the chat.";
+  const message = "The owner denied this.";
   assert.deepEqual(permissionResult({ allow: false, message }, BASH), {
     behavior: "deny",
     message,
@@ -309,21 +308,19 @@ test("a skipped question denies the call with what the agent is told", () => {
 
 test("the core's answers become the SDK's permission results", () => {
   const toolInput = { command: "ls" };
-  const allow = toAnswer(APPROVE, null, PLAIN_NAMES) as PermissionAnswer;
+  const allow = toAnswer(APPROVE, null) as PermissionAnswer;
   assert.deepEqual(permissionResult(allow, toolInput), {
     behavior: "allow",
     updatedInput: toolInput,
   });
   assert.equal(
-    permissionResult(toAnswer(DENY, null, PLAIN_NAMES) as PermissionAnswer, toolInput).behavior,
+    permissionResult(toAnswer(DENY, null) as PermissionAnswer, toolInput).behavior,
     "deny",
   );
   const questions = [{ question: "Q" }];
-  const answered = toAnswer(
-    { kind: "answer", answers: { Q: "A" }, notes: {} },
-    [{ text: "Q", header: "", options: [], multiSelect: false }],
-    PLAIN_NAMES,
-  ) as QuestionAnswer;
+  const answered = toAnswer({ kind: "answer", answers: { Q: "A" }, notes: {} }, [
+    { text: "Q", header: "", options: [], multiSelect: false },
+  ]) as QuestionAnswer;
   assert.deepEqual(questionResult(answered, { questions }), {
     behavior: "allow",
     updatedInput: { questions, answers: { Q: "A" } },

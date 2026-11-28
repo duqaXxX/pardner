@@ -453,9 +453,10 @@ export class ThreadSession {
   // The footer's model and context, read from the process `/stop` is about to close.
   private closingContext: ContextUsage | null = null;
   // The last model and context share a live read gave (a footer or `/status`). A footer drawn
-  // with no process to ask (after a `/stop` whose own read did not answer) shows it; a process
-  // that resumes the session replaces it with its first read. A model switch or a compaction
-  // drops it, since its share no longer holds. Never shared with another session.
+  // with no process to ask (a forced end, a cut run's card, or after a `/stop` whose own read did
+  // not answer) shows it; a process that resumes the session replaces it with its first read. A
+  // model switch or a compaction drops it, since its share no longer holds. Never shared with
+  // another session.
   private lastContext: ContextUsage | null = null;
   // The advisor the last read named: a footer drawn with no process shows it, as `lastContext`.
   private lastAdvisor: string | null = null;
@@ -536,8 +537,8 @@ export class ThreadSession {
   private readonly setupLock = new Mutex();
   /** `applySetup` is running: a model command may be in flight in the agent. */
   private applying = false;
-  // What the live client was started with or switched to: the effort, and whether it
-  // effectively runs in bypass (the switch, or the folder's own settings starting it so).
+  // What the live client was started with or switched to: the effort, and whether the mode the
+  // agent answered is the bypass one (the switch, or the folder's own settings starting it so).
   // `applySetup` compares the owner's choice with these, not with what was stored, which a
   // restart or a `/bypass on` can have moved.
   private clientEffort: string | null = null;
@@ -826,6 +827,19 @@ export class ThreadSession {
    */
   get bypass(): boolean {
     return this.bypassRuns(this.bypassChoice);
+  }
+
+  /**
+   * Whether bypass is in force: with a live client, whether the mode the agent runs in is the
+   * bypass one, which an answer to `setPermissionMode` can make differ from the owner's choice
+   * (`bypass`); with none, the stored choice. What `/status` and the footer show.
+   */
+  get bypassInForce(): boolean {
+    return this.client === null ? this.bypass : this.isBypassMode(this.mode);
+  }
+
+  private isBypassMode(mode: string): boolean {
+    return this.bypassMode !== null && mode === this.bypassMode;
   }
 
   /**
@@ -1421,7 +1435,7 @@ export class ThreadSession {
       mode = this.nativeMode;
       if (choice === true) {
         mode = this.modeFor(true);
-        await cancellable(client.setPermissionMode(mode), signal);
+        mode = (await cancellable(client.setPermissionMode(mode), signal)) ?? mode;
       } else if (choice === false && (this.nativeMode === modes.bypass || !info.permissionMode)) {
         // An explicit off outlives a rebuild: the folder's own bypass would return. An agent
         // that reports no mode (a release can drop the field) may have started in it.
@@ -1431,7 +1445,7 @@ export class ThreadSession {
           );
         }
         mode = modes.default;
-        await cancellable(client.setPermissionMode(mode), signal);
+        mode = (await cancellable(client.setPermissionMode(mode), signal)) ?? mode;
       }
     } catch (error) {
       // A client nobody holds would leave its agent process running.
@@ -1442,7 +1456,7 @@ export class ThreadSession {
     this.client = client;
     this.resumedAtStart = sessionId !== null;
     this.clientEffort = effort;
-    this.clientBypass = this.bypassRuns(choice);
+    this.clientBypass = this.isBypassMode(mode);
     this.mode = mode;
     // A resumed session runs at the settings' level (measured), unknown until reported,
     // unless the daemon itself just asked for a stored level: that request is shown at once,
@@ -1550,7 +1564,7 @@ export class ThreadSession {
     let mode = wanted;
     try {
       try {
-        await client.setPermissionMode(mode);
+        mode = (await client.setPermissionMode(mode)) ?? mode;
       } catch (error) {
         if (mode !== modes.auto || this.closedFlag) throw error;
         // Claude Code refuses auto mode to a session that does not meet its requirements (a
@@ -1560,7 +1574,7 @@ export class ThreadSession {
           `could not return ${this.where} to auto mode, setting default: ${errorName(error)}`,
         );
         mode = modes.default;
-        await client.setPermissionMode(mode);
+        mode = (await client.setPermissionMode(mode)) ?? mode;
       }
     } catch (error) {
       if (this.closedFlag) throw new SessionClosed(); // the close disconnected the client under the call
@@ -1572,7 +1586,7 @@ export class ThreadSession {
   async setBypass(on: boolean): Promise<void> {
     const client = await this.ensureConnected();
     const mode = await this.applyMode(client, this.modeFor(on));
-    this.clientBypass = on;
+    this.clientBypass = this.isBypassMode(mode);
     this.mode = mode;
     // The session closed while the mode was being set: the thread this would write to may
     // already be gone, so the switch is never recorded after the fact.
@@ -2189,6 +2203,9 @@ export class ThreadSession {
       release();
       return false;
     }
+    // Set once the `finally` below has cleared `closingContext`: an answer after it would stay
+    // and win over a newer `lastContext`.
+    let over = false;
     try {
       for (const taskId of tasks) this.stopped.add(taskId);
       // The footer the stop draws names the model and the context. The read starts while the
@@ -2198,6 +2215,7 @@ export class ThreadSession {
       let answered = false;
       void client.contextUsage().then(
         (usage) => {
+          if (over) return;
           this.closingContext = usage;
           answered = true;
         },
@@ -2244,6 +2262,7 @@ export class ThreadSession {
       }
     } finally {
       this.interrupting = false;
+      over = true;
       this.closingContext = null;
       release();
       await this.announceUnsaved();
@@ -2436,7 +2455,10 @@ export class ThreadSession {
       );
     }
     const state = texts.fill(texts.named(texts.STATUS_STATE, this.names), {
-      mode: this.bypass && !this.planning ? (this.bypassMode ?? this.mode) : this.mode,
+      mode:
+        this.client === null && this.bypass && !this.planning
+          ? (this.bypassMode ?? this.mode)
+          : this.mode,
       // Only a turn's first event carries the version, never the start (measured).
       version: this.cliVersion || (this.client !== null ? texts.VERSION_PENDING : "not started"),
       activity,
@@ -5498,12 +5520,19 @@ export class ThreadSession {
     live = true,
   ): Promise<{ fields: FooterFields; untrusted: Repository | null }> {
     let context: ContextUsage = { model: null, percentage: null };
-    if (live && this.client === null) {
+    if (!live || this.client === null) {
+      // No process to ask: a forced end (`live` false: its process is lost, closing or busy with
+      // a cut turn) or a stop that closed it, or none was ever started.
       context = this.closingContext ?? this.lastContext ?? context;
-    } else if (live && this.client !== null) {
+    } else {
+      // As `keepContext`: a switch or a compaction while the read is on its way voids it.
+      const client = this.client;
+      const generation = this.contextGeneration;
       try {
-        context = await this.client.contextUsage();
-        this.lastContext = context;
+        context = await client.contextUsage();
+        if (generation === this.contextGeneration && this.client === client) {
+          this.lastContext = context;
+        }
       } catch (error) {
         // model and context are left out of the footer
         logger.warning(
@@ -5526,7 +5555,7 @@ export class ThreadSession {
     const model = this.modelSwitched ?? context.model;
     const advisor = await this.advisorSetting(live);
     const fields: FooterFields = {
-      bypass: this.bypass,
+      bypass: this.bypassInForce,
       planning: this.planning,
       model: model === null ? null : modelName(this.models, model),
       advisor: advisor === null ? null : settingName(this.models, advisor),
@@ -5565,12 +5594,12 @@ export class ThreadSession {
     signal: AbortSignal,
   ): Promise<Decision> {
     const questions = request.type === "question" ? request.questions : null;
-    if (signal.aborted) return toAnswer(DENY, questions, this.names);
+    if (signal.aborted) return toAnswer(DENY, questions);
     // A session that is closing has denied its open requests (`close`), and the agent can ask
     // again on that denial while the close still waits for the first handler: this one would be
     // shown in a thread whose session is going away, and nothing would ever settle it. It gets
     // the answer the others got.
-    if (this.closedFlag) return toAnswer(DENY, questions, this.names);
+    if (this.closedFlag) return toAnswer(DENY, questions);
     const title =
       request.title ||
       (request.type === "question"

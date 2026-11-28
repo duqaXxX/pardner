@@ -463,6 +463,11 @@ export const BYPASS_ON_THREAD =
 export const BYPASS_OFF_THREAD = naming(
   "Bypass is off in this session: {agent} follows your permission settings again.",
 );
+// Said when the agent answers a `/bypass` word with another mode than the one asked for: the choice
+// is stored and reapplied at the next connect, but the session is not in it now.
+export const BYPASS_KEPT_MODE = naming(
+  "{agent} kept this session in `{mode}`. Your bypass choice is saved, but it is not in force.",
+);
 export const PLAN_TOP_LEVEL =
   "Plan mode is set per thread: start a thread with a first message, then send `/plan` on its own inside it, and your request after.";
 export const PLAN_TAKES_NO_TEXT =
@@ -877,7 +882,7 @@ export const HELP_AGENT = naming(
 export const HELP_UNBOUND = naming(
   "\n{agent}'s own commands are listed inside a session's thread.",
 );
-export const DENY_MESSAGE = naming("The owner denied this from {chat}.");
+export const DENY_MESSAGE = "The owner denied this.";
 export const SKIP_MESSAGE = "The owner dismissed the question without answering.";
 export const APPROVAL_UNPOSTED = naming(
   "pardner could not show this request in {chat}, so nobody approved it.",

@@ -1062,7 +1062,8 @@ export interface AgentSession {
    * session holds a task.
    */
   stopTask?(taskId: string): Promise<void>;
-  setPermissionMode(mode: PermissionMode): Promise<void>;
+  /** Resolves to the mode now in force when the agent names it (which may differ from `mode`), else undefined. */
+  setPermissionMode(mode: PermissionMode): Promise<PermissionMode | undefined>;
   /**
    * Sets the model of the next turns and resolves once it is in force: the session is idle, and
    * whatever the agent does to change it (for example, a command of its own that runs a turn) is

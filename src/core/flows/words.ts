@@ -341,6 +341,13 @@ export function wordFlow(
           // Start writes the setup's box over the switch (`applySetup`): one flipped before
           // it would not hold, so the word changed nothing.
           await talk.tell(ref, texts.BYPASS_BEFORE_START);
+        } else if (session.bypassInForce !== command.on) {
+          // The choice is stored, but the agent answered another mode: no mark, since nothing
+          // took effect, and the line names the mode the session is in.
+          await talk.tell(
+            ref,
+            texts.fill(named(texts.BYPASS_KEPT_MODE, names), { mode: session.mode }),
+          );
         } else {
           // Both: the line says what changed and is gone on reload, the mark stays.
           await talk.acknowledge(ref, message);
