@@ -249,12 +249,20 @@ public final class RequestCardModel {
             return (RequestControl(title: "Answer", enabled: done), RequestControl(title: "Skip", enabled: true))
         case .shell?: return (RequestControl(title: "Run", enabled: true), RequestControl(title: "Don\u{2019}t run", enabled: true))
         case .hold?: return (RequestControl(title: "Send anyway", enabled: true), RequestControl(title: "Don\u{2019}t send", enabled: true))
-        case .terminal?: return (RequestControl(title: "Go", enabled: true), RequestControl(title: "Cancel", enabled: true))
+        // A terminal's running turn is only waited out: the bot sends once it ends, and Go would ask the same again (#141).
+        case .terminal?: return waitsOnly ? (RequestControl(title: "Cancel", enabled: true), nil)
+            : (RequestControl(title: "Go", enabled: true), RequestControl(title: "Cancel", enabled: true))
         case nil: return nil
         }
     }
 
-    /// The first button: Start, Allow, Answer, Run, Send anyway, Go. Nil when it is not enabled or a reply is on its way.
+    /// Whether the card waits out a terminal's running turn: its one button is Cancel.
+    private var waitsOnly: Bool {
+        if case .terminal(let state, _, _)? = owner { return state == "busy" }
+        return false
+    }
+
+    /// The first button: Start, Allow, Answer, Run, Send anyway, Go, or Cancel on a wait. Nil when it is not enabled or a reply is on its way.
     @discardableResult
     public func primary() -> Task<Void, Never>? {
         guard controls?.primary.enabled == true, let owner else { return nil }
@@ -267,7 +275,7 @@ public final class RequestCardModel {
             return reply(["type": "question", "answers": answers, "notes": [String: String]()])
         case .shell: return reply(["type": "shell", "run": true])
         case .hold: return reply(["type": "hold", "send": true])
-        case .terminal: return reply(["type": "terminal", "go": true])
+        case .terminal: return reply(["type": "terminal", "go": !waitsOnly])
         }
     }
 
@@ -287,10 +295,13 @@ public final class RequestCardModel {
 
     /// Return, once the owner focused the card: its first button. True when it was taken.
     /// `fieldFocused`: a field inside the card has the keyboard, and its keys are its own.
-    public func returnPressed(fieldFocused: Bool = false) -> Bool { !fieldFocused && primary() != nil }
+    /// A wait takes none: Return goes ahead on every other card, and Cancel there would drop the message.
+    public func returnPressed(fieldFocused: Bool = false) -> Bool { !fieldFocused && !waitsOnly && primary() != nil }
 
-    /// Escape, once the owner focused the card: its second button, where it has one. True when it was taken.
-    public func escapePressed(fieldFocused: Bool = false) -> Bool { !fieldFocused && secondary() != nil }
+    /// Escape, once the owner focused the card: its second button, where it has one, or the Cancel of a wait. True when it was taken.
+    public func escapePressed(fieldFocused: Bool = false) -> Bool {
+        !fieldFocused && (secondary() ?? (waitsOnly ? primary() : nil)) != nil
+    }
 
     private func reply(_ answer: [String: Any]) -> Task<Void, Never>? { composer?.answer(request, answer) }
 

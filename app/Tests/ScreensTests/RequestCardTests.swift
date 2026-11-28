@@ -122,7 +122,8 @@ final class RequestCardTests: XCTestCase {
         try await check("hold send") { $0.primary() }
         try await check("hold do not send") { $0.secondary() }
         try await check("terminal go") { $0.primary() }
-        try await check("terminal cancel") { $0.secondary() }
+        // A terminal's running turn is waited out: Cancel is its one button (#141).
+        try await check("terminal cancel") { $0.primary() }
     }
 
     func testAQuestionAnswersByItsTextAndSkips() async throws {
@@ -162,7 +163,7 @@ final class RequestCardTests: XCTestCase {
     func testTheControlsOfEachTypeAndTheirNames() throws {
         let titles: [(String, String, String?)] = [
             ("setup untouched", "Start", nil), ("permission allow", "Allow", "Deny"), ("question single", "Answer", "Skip"), ("shell run", "Run", "Don\u{2019}t run"),
-            ("hold send", "Send anyway", "Don\u{2019}t send"), ("terminal go", "Go", "Cancel"),
+            ("hold send", "Send anyway", "Don\u{2019}t send"), ("terminal go", "Go", "Cancel"), ("terminal cancel", "Cancel", nil),
         ]
         for (name, first, second) in titles {
             let (card, _, _) = makeCard(try fixture(name).request)
@@ -299,6 +300,13 @@ final class RequestCardTests: XCTestCase {
         XCTAssertEqual(sent.count, 1)
         XCTAssertTrue(setup.returnPressed())
         XCTAssertFalse(setup.returnPressed(), "a card that sent its reply takes no more keys")
+        await settle()
+        let (wait, _, _) = self.makeCard(try fixture("terminal cancel").request)
+        XCTAssertFalse(wait.returnPressed(), "Return goes ahead elsewhere: it never cancels a wait")
+        XCTAssertTrue(wait.escapePressed(), "a wait's one button is Cancel, which Escape takes (#141)")
+        await settle()
+        XCTAssertEqual(sent.count, 3)
+        XCTAssertEqual(object(try XCTUnwrap(sent.last?.1).content)["answer"] as? NSDictionary, ["type": "terminal", "go": false])
     }
 
     // MARK: after a reply
