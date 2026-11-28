@@ -3,6 +3,7 @@
  * caller's: it measures it from the device's first read of the epoch entry, which carries no time.
  */
 import { bytesEqual, isBytes } from "./bytes.ts";
+import type { Deleted } from "./deleted.ts";
 import { idKey } from "./device-log.ts";
 import { type SealedBlob, sealBlob } from "./files.ts";
 import {
@@ -192,3 +193,35 @@ export const readBack = (outbox: OutboxItem[], sender: Bytes, h: MessageHeader):
 /** The outbox without its starts, for a restart: a start belongs to the run that wrote it (SD 5.8). */
 export const dropStarts = (outbox: readonly OutboxItem[]): OutboxItem[] =>
   outbox.filter((i) => i.kind !== KIND_START);
+
+/** The kind of an outbox item that is a deletion, not a message: its `built` holds the deletion's signed bytes and signature, made once (design 3.1). */
+export const KIND_DELETION = 0;
+
+/**
+ * The outbox without what the deletions read cover, and the items dropped, whose files the caller removes
+ * (design 3.6 point 3). One at a time: each message dropped feeds the closure, which may cover the next,
+ * and the store keeps its name. A channel's deletion covers a deletion in the outbox as well.
+ * `thread` is the root an item's body names, for a thread's deletion; it is not asked of a deletion.
+ */
+export function dropCovered(
+  deleted: Deleted,
+  channel: Bytes,
+  self: Bytes,
+  outbox: readonly OutboxItem[],
+  thread: (item: OutboxItem) => Reference | undefined,
+): { kept: OutboxItem[]; dropped: OutboxItem[] } {
+  const kept = [...outbox];
+  const dropped: OutboxItem[] = [];
+  for (;;) {
+    // A deletion in the outbox is covered by a channel's deletion read, and by none this device holds and has not read back.
+    const at = kept.findIndex((i) =>
+      i.kind === KIND_DELETION
+        ? deleted.deleted(channel)
+        : deleted.covers(channel, { sender: self, name: i.name, re: i.re }, thread(i)),
+    );
+    const [item] = at < 0 ? [] : kept.splice(at, 1);
+    if (!item) return { kept, dropped };
+    if (item.kind !== KIND_DELETION) deleted.keep(channel, { device: self, name: item.name });
+    dropped.push(item);
+  }
+}

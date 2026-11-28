@@ -35,6 +35,7 @@ export function rig() {
     drafts: [] as Draft[],
   };
   const outbox = {
+    covers: () => false, // no deletion is read in these tests
     queue: async (channel: Bytes, draft: Draft, also?: (s: typeof saved) => void) => {
       if (refusing.on) return false;
       also?.(saved); // the same write as the message

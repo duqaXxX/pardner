@@ -25,6 +25,8 @@ struct ThreadPanel: View {
     @State private var opened: Set<String> = []
     /// The devices the device log names bots: a notice of one is a system event even before its profile is read (#177).
     @Environment(\.botDevices) private var botDevices
+    @Environment(\.deletions) private var deletions
+    @Environment(\.personDevices) private var personDevices
     private static let end = "end"
 
     var body: some View {
@@ -43,7 +45,7 @@ struct ThreadPanel: View {
                     }
                 }
                 Spacer()
-                if let composer { SessionControls(composer: composer, state: thread.state) }
+                if let composer { SessionControls(composer: composer, state: thread.state, deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
                 Button(action: close) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30).contentShape(Rectangle()) }
                     .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted)
                     .accessibilityLabel("Close the thread")
@@ -77,18 +79,21 @@ struct ThreadPanel: View {
                             switch row.content {
                             case .message(let m): entry(m, row: row, queued: queued)
                             case .unreadable(let count, let first): UnreadableRow(model: model, icons: icons, message: first, count: count, joins: row.joins, duration: row.duration)
-                            case .segment(let a): AnswerRow(model: model, icons: icons, answer: a, whole: thread.text(of: a), joins: row.joins, duration: row.duration)
+                            case .segment(let a): AnswerRow(model: model, icons: icons, answer: a, whole: thread.text(of: a), joins: row.joins, duration: row.duration, thread: thread)
                             case .line(let l) where row.showsHead:
                                 HeadedLine(model: model, icons: icons, line: l, duration: row.duration) {
                                     LineRow(line: l, state: thread.state(of: l), indent: 0, place: place, folder: folder, images: thread.images[l.ref] ?? [])
                                 }
-                            case .line(let l): LineRow(line: l, state: thread.state(of: l), place: place, folder: folder, images: thread.images[l.ref] ?? [])
+                                .exchangeMenu(of: l.prompt, in: thread, model: model)
+                            case .line(let l):
+                                LineRow(line: l, state: thread.state(of: l), place: place, folder: folder, images: thread.images[l.ref] ?? [])
+                                    .exchangeMenu(of: l.prompt, in: thread, model: model)
                             case .fold(let f) where row.showsHead:
                                 HeadedLine(model: model, icons: icons, line: f.lines[0], duration: row.duration) {
                                     foldRow(f, indent: 0)
                                 }
                             case .fold(let f): foldRow(f)
-                            case .body(let l, let i): LineBodyRow(line: l, index: i, stack: ThreadRow.stack, place: place)
+                            case .body(let l, let i): LineBodyRow(line: l, index: i, stack: ThreadRow.stack, place: place).exchangeMenu(of: l.prompt, in: thread, model: model)
                             }
                         }
                         .padding(.top, row.offset)
@@ -128,7 +133,9 @@ struct ThreadPanel: View {
     private func foldRow(_ fold: CallFold, indent: CGFloat = MessageRow.Mark.thread.size + MessageRow.Mark.thread.gap) -> some View {
         FoldRow(fold: fold, isOpen: fold.isOpen(in: opened), toggle: { opened = fold.toggled(opened) }, indent: indent) { l in
             LineRow(line: l, state: thread.state(of: l), indent: 0, place: place, folder: folder, images: thread.images[l.ref] ?? [])
+                .exchangeMenu(of: l.prompt, in: thread, model: model)
         }
+        .exchangeMenu(of: fold.lines.first?.prompt, in: thread, model: model)
     }
 
     @ViewBuilder
@@ -145,6 +152,7 @@ struct ThreadPanel: View {
                     RequestRow(title: title, status: thread.requests[m.ref] ?? .open)
                 }
             }
+            .exchangeMenu(of: m.re, in: thread, model: model)
             .padding(.leading, indent)
         } else {
             MessageRow(model: model, icons: icons, message: m, queued: queued.contains(m.ref), mark: .thread, place: place, joins: row.joins, duration: row.duration, compactNotices: true)
@@ -167,9 +175,14 @@ struct AnswerRow: View {
     var joins = false
     /// The length of the work this answer ended, which stands beside its time.
     var duration: String?
+    /// The thread the answer is in, which a deletion reads its prompt from; nil in the samples.
+    var thread: MessageThread?
+    @Environment(\.deletions) private var deletions
+    @Environment(\.personDevices) private var personDevices
 
     var body: some View {
         let name = Naming.sender(answer.ref.device, in: model)
+        let deleteEntry = thread.flatMap { deletions?.menuEntry(for: answer, in: $0, of: model, devices: personDevices) }
         let mark = MessageRow.Mark.thread
         // `Writing…` stands on the last segment of an answer that is not done.
         let writing = !answer.done && answer.last
@@ -191,14 +204,20 @@ struct AnswerRow: View {
                     .designLines()
                 }
                 // Read at each part that reaches it: a structure half written is drawn half written until a later part (#73, 2.1).
-                MarkdownView(text: answer.shown, copy: { Clipboard.copy(whole) }, foldKey: LongBlock.key(of: answer), wholeSelection: true).designLines()
+                MarkdownView(text: answer.shown, copy: { Clipboard.copy(whole) }, extra: deleteEntry, foldKey: LongBlock.key(of: answer), wholeSelection: true).designLines()
                     .frame(maxWidth: PardnerMetrics.answerWidth, alignment: .leading)
                 if writing && headless {
                     Text("Writing…").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
                 }
             }
         }
-        .contextMenu { Button("Copy as Markdown") { Clipboard.copy(whole) } }
+        .contextMenu {
+            Button("Copy as Markdown") { Clipboard.copy(whole) }
+            if let deleteEntry {
+                Divider()
+                Button(deleteEntry.title, action: deleteEntry.run)
+            }
+        }
     }
 }
 
@@ -255,22 +274,31 @@ struct UnreadableRow: View {
 }
 
 /// Stop while the session runs or waits, and the menu of the session's mode: each sends its word as a prompt in the thread (requests design 2.3 and 2.4),
-/// through the composer, with the field as it is. Both are off for a session whose bot was removed.
+/// through the composer, with the field as it is. Both are off for a session whose bot was removed. The menu also holds `Delete Thread…`, which stays on then.
 struct SessionControls: View {
     let composer: ComposerModel
     let state: SessionState
+    /// `Delete Thread…`, where none of the person's devices wrote the root there is none.
+    var deleteEntry: MenuEntry?
 
     var body: some View {
         HStack(spacing: PardnerMetrics.gap) {
             if state != .idle { StopButton(composer: composer, blinks: false) }
             Menu {
-                Button("Bypass on") { composer.command("/bypass on") }
-                Button("Bypass off") { composer.command("/bypass off") }
-                Divider()
-                Button("Plan mode on") { composer.command("/plan on") }
-                Button("Plan mode off") { composer.command("/plan off") }
+                Group {
+                    Button("Bypass on") { composer.command("/bypass on") }
+                    Button("Bypass off") { composer.command("/bypass off") }
+                    Divider()
+                    Button("Plan mode on") { composer.command("/plan on") }
+                    Button("Plan mode off") { composer.command("/plan off") }
+                }
+                .disabled(!composer.canCommand)
+                if let deleteEntry {
+                    Divider()
+                    Button(deleteEntry.title, action: deleteEntry.run)
+                }
             } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).clickable(composer.canCommand).fixedSize().disabled(!composer.canCommand).accessibilityLabel("Session mode")
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).clickable(composer.canCommand || deleteEntry != nil).fixedSize().disabled(!composer.canCommand && deleteEntry == nil).accessibilityLabel("Thread actions")
         }
     }
 }

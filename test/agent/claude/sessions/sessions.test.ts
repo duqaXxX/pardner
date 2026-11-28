@@ -3480,6 +3480,24 @@ async function closedAround(t: TestContext, ending: boolean) {
   return { h, turn };
 }
 
+test("a silent close, a deletion's, ends the reply and the queued prompt with no line and no note, and quotes none [unit 3 row 14]", async (t) => {
+  const messages = sdkMessages("tools");
+  const h = memoryHarnessFor(t)({ turns: [messages.slice(0, -1)] });
+  const session = h.session();
+  const turn = await session.submit("first");
+  await h.until(() => h.clients.length > 0 && h.clients[0]?.queries.join() === "first");
+  await h.until(() => replyCount(h) > 0);
+  const queued = await session.submit("a prompt the deletion covers");
+  await session.close(texts.ENDED_IDLE, false, true);
+  await h.idle();
+  assert.ok(turn.done.isSet && queued.done.isSet, "nobody is left waiting");
+  assert.ok(noStreamOpen(h), "the reply's stream ended");
+  const said = h.replies().join("\n");
+  assert.ok(!said.includes("a prompt the deletion covers"), "no note quotes a prompt");
+  assert.ok(!said.includes("ended before an answer"), "no ending line");
+  assert.ok(!said.includes("was not sent"), "no note of unsent prompts");
+});
+
 test("a close while the turn runs stops the reply's stream and says pardner stopped", async (t) => {
   const { h, turn } = await closedAround(t, false);
   assert.equal(replyCount(h), 1);

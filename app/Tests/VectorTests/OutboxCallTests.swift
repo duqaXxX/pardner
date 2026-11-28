@@ -66,6 +66,30 @@ final class OutboxCallTests: XCTestCase {
         await connection.stop()
     }
 
+    func testADeletionCallReachesTheLinkWithItsChannelAndTargets() async throws {
+        let (connection, _, _) = try await connection(link: """
+            deleteMessages: function (channel, targets, now) { protocol.sawDelete = [channel.length, targets.map(function (t) { return t.device[0] + ':' + t.name[0]; }).join(',')].join('|'); return { name: new Uint8Array(16), effects: [] }; }, \
+            deleteChannel: function (channel, now) { protocol.sawChannel = String(channel[0]); return { name: new Uint8Array(16), effects: [] }; }
+            """)
+        connection.start()
+        let channel = Data(repeating: 7, count: 32)
+        let targets = [MessageReference(device: Data(repeating: 1, count: 32), name: Data(repeating: 2, count: 16)), MessageReference(device: Data(repeating: 3, count: 32), name: Data(repeating: 4, count: 16))]
+        let (messages, whole) = (try await connection.deleteMessages(channel: channel, targets: targets), try await connection.deleteChannel(channel: channel))
+        XCTAssertEqual(messages, .queued(name: Data(count: 16)))
+        XCTAssertEqual(whole, .queued(name: Data(count: 16)))
+        let seen = try await XCTUnwrap(hostUsed).perform { state in state.context!.evaluateScript("protocol.sawDelete + ' ' + protocol.sawChannel")!.toString() ?? "" }
+        XCTAssertEqual(seen, "32|1:2,3:4 7")
+        await connection.stop()
+    }
+
+    func testALinkThatRefusesADeletionGivesItsReason() async throws {
+        let (connection, _, _) = try await connection(link: "deleteMessages: function () { return 'not-member'; }")
+        connection.start()
+        let outcome = try await connection.deleteMessages(channel: Data(repeating: 7, count: 32), targets: [])
+        XCTAssertEqual(outcome, .refused("not-member"))
+        await connection.stop()
+    }
+
     /// One entry per act: the object the link reads is `ArrangeAct` (src/protocol/arrangement-act.ts), ids in lowercase hex, a Swift nil as null.
     func testEachActReachesTheLinkAsTheArrangeActItIs() async throws {
         let (connection, _, _) = try await connection(link: "arrange: function (act, now) { protocol.sawActs = (protocol.sawActs || []).concat([JSON.stringify(act)]); return { name: new Uint8Array(16), effects: [] }; }")
@@ -158,6 +182,17 @@ final class OutboxCallTests: XCTestCase {
         await connection.stop()
         let outcome = try await asked.value
         XCTAssertEqual(outcome, .ended)
+    }
+
+    /// A deletion asked before the connection ever started and stopped for good is answered `ended` by the end's drain (ledger, unit 4, row 17).
+    func testADeletionQueuedBehindTheEndIsEnded() async throws {
+        let (connection, _, _) = try await connection(link: "deleteMessages: function () { return { name: new Uint8Array(16), effects: [] }; }")
+        let (messages, whole) = (Task { try await connection.deleteMessages(channel: Data(repeating: 3, count: 32), targets: []) }, Task { try await connection.deleteChannel(channel: Data(repeating: 3, count: 32)) })
+        await Task.yield()
+        await connection.stop()
+        let (first, second) = (try await messages.value, try await whole.value)
+        XCTAssertEqual(first, .ended)
+        XCTAssertEqual(second, .ended)
     }
 
     func testTheSameForSend() async throws {

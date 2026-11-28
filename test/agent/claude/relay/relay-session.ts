@@ -33,6 +33,8 @@ export interface Read {
   parts: { re: string; body: JsonObject }[];
   /** The bot's answers (kind 5): the name each has and the prompt or reply it answers. */
   answers: { name: string; re: string; body: JsonObject }[];
+  /** The prompts the bot said cut (kind 6): the name each names. */
+  cuts: string[];
   /** The requests to alice (kind 9), by name. */
   requests: { name: string; body: JsonObject }[];
   /** The edits of requests (kind 11): the request each names. */
@@ -197,6 +199,7 @@ export async function relayWorld(t: TestContext) {
         answers: of(5)
           .filter((m) => !mine.has(re(m)))
           .map((m) => ({ name: name(m), re: re(m), body: r.body(m) as JsonObject })),
+        cuts: of(6).map((m) => re(m)),
         requests: requests.map((m) => ({ name: name(m), body: r.body(m) as JsonObject })),
         // A line's edit (a body with a task) names a line's text: the turn's lines are not requests.
         edits: of(11)

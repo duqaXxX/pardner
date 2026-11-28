@@ -9,6 +9,7 @@
 import { X509Certificate } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { type TLSSocket, connect as tls } from "node:tls";
+import { threadOf } from "../../protocol/deletion.ts";
 import type { HistorySeal } from "../../protocol/epochs.ts";
 import { deviceId } from "../../protocol/ids.ts";
 import { EXPORTER_LABEL } from "../../protocol/labels.ts";
@@ -76,6 +77,7 @@ export class Connection {
         person: pairing.person,
         self: deviceId(platform, pairing.device.signing, pairing.device.receiving),
         receiving: RECEIVE,
+        thread: threadOf,
       },
       keys: pairing.device,
       sign: SIGN,
@@ -97,7 +99,7 @@ export class Connection {
    * Sends one item and gives the relay's result code, or `undefined` when nothing was sent (the
    * reading is not at rest) or the connection ended before the answer: the item is then sent again.
    */
-  submit(kind: 1 | 2 | 3 | 4, signed: Bytes, sig: Bytes): Promise<number | undefined> {
+  submit(kind: 1 | 2 | 3 | 4 | 6, signed: Bytes, sig: Bytes): Promise<number | undefined> {
     return this.#ask((now) => this.#link.submit(kind, signed, sig, now));
   }
 

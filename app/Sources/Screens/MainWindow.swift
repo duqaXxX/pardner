@@ -119,6 +119,26 @@ public struct MainWindow: View {
 
     static func ordered(_ model: ReadingModel) -> [Data] { model.channels.keys.sorted { $0.lexicographicallyPrecedes($1) } }
 
+    /// The channels the model holds, in the order the sidebar draws them: those in sections, then the rest.
+    private var order: [Data] {
+        let tree = sections?.tree ?? SectionsModel.Tree(sections: [], rest: Self.ordered(model))
+        return (tree.sections.flatMap(\.channels) + tree.rest).filter { model.channels[$0] != nil }
+    }
+
+    /// The channel to choose when `chosen` is in `before` and no longer in `after`: the one above it that is left, or the first when it was the top one; nil when it stays.
+    static func above(_ chosen: Data?, before: [Data], after: [Data]) -> Data? {
+        guard let chosen, let at = before.firstIndex(of: chosen), !after.contains(chosen) else { return nil }
+        return before[..<at].last { after.contains($0) } ?? after.first
+    }
+
+    /// The channel to choose after the sidebar's order went from `before` to `after`: the one above the channel on screen when a deletion took it, else nil. The channel on
+    /// screen is the one chosen, or the first of the model's when none is (`shown`); a channel that left by a reset or a reconnection is no deletion (`erased`).
+    static func afterDeletion(chosen: Data?, before: [Data], after: [Data], erased: Set<Data>) -> Data? {
+        let onScreen = chosen.flatMap { before.contains($0) ? $0 : nil } ?? before.min { $0.lexicographicallyPrecedes($1) }
+        guard let onScreen, erased.contains(onScreen) else { return nil }
+        return above(onScreen, before: before, after: after)
+    }
+
     /// The bots the Bots pane lists and the empty window's hint counts: the person's active bots from the device list. Until that list is
     /// read (and in the samples, which have no pairing), the bots whose profile a channel carries.
     static func listedBots(devices: DevicesModel?, profiles: [Data: BotProfile]) -> [DevicesModel.ListedBot] {
@@ -165,6 +185,9 @@ public struct MainWindow: View {
         // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: shown?.id) { thread = nil }
+        // A channel deleted, here or on another device, moves the choice to the one above it (deletion design 3.8).
+        .onChange(of: order) { old, new in if let next = Self.afterDeletion(chosen: channel, before: old, after: new, erased: model.erasedChannels) { channel = next } }
+        .modifier(DeletionAlerts(deletions: channels?.deletions))
         .background(PardnerColor.bg)
     }
 
@@ -173,6 +196,8 @@ public struct MainWindow: View {
             .ignoresSafeArea(.container, edges: underTitleBar ? .top : [])
             .background(background)
             .environment(\.botDevices, devices?.botIDs ?? [])
+            .environment(\.deletions, channels?.deletions)
+            .environment(\.personDevices, devices?.loggedIDs ?? [])
             .onExitCommand { closeThreadOnEscape() })
     }
 

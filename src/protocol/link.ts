@@ -57,7 +57,8 @@ export interface LinkOptions {
 const WAITS: Partial<Record<LinkState, string>> = { dialing: "hello", hello: "hello" };
 
 type Then = (fx: Effect[], now: number) => void; // what runs with the time of a later call
-type Held = { what: Persist; next?: Then };
+/** A `persist` the driver has not answered: `saved` is the `snap` of the `kept` it carries, which the app may change before the answer. */
+type Held = { what: Persist; saved: string; next?: Then };
 
 /** A put or a get of the link: `handle` is what the driver knows it by, `wire` the request of the attempt in flight, `at` the bytes sent or received. */
 type Transfer = { handle: number; blob: Bytes; wire?: number | undefined; at: number };
@@ -67,10 +68,10 @@ type Get = Transfer & { size: number }; // the size the signed body declared: no
 const CHUNK = 524_288; // the relay's own: a put-blob chunk and a blob frame (relay `blobs.ts`)
 const REFUSED = 1; // the relay's `refused` result code, for a get the link ends itself
 
-// What `kept` holds that a store write covers: ids are only appended, and a head is its `n` and chain
-// (a signature is never an identifier, crypto.md 4).
+// What `kept` holds that a store write covers: ids and fed names are only appended, and a head is its `n`
+// and chain (a signature is never an identifier, crypto.md 4).
 const snap = (k: Kept) =>
-  `${k.ids.length} ${k.putBack} ${k.head?.head.n} ${k.head?.head.chain.join()}`;
+  `${k.ids.length} ${k.putBack} ${k.head?.head.n} ${k.head?.head.chain.join()} ${k.fed?.length ?? 0}`;
 
 /** The device's connection to the relay: events in with the time, effects out; while a `persist` is held every call but `persisted` and `stop` throws. */
 export class Link {
@@ -193,7 +194,7 @@ export class Link {
     this.#held = undefined;
     // The store holds the value only once written, so a failed write is emitted again.
     if (ok && "incarnation" in held.what) this.#incarnation = held.what.incarnation;
-    if (ok) this.#saved = snap(this.reading.kept);
+    if (ok) this.#saved = held.saved;
     if (ok || "putBack" in held.what || "fault" in held.what) this.#drain(conn, now, fx, held.next);
     else this.#drop(now, fx, true);
     return this.#finish(fx);
@@ -233,7 +234,7 @@ export class Link {
    * own `result`), or `busy` when the reading is not at rest; a frame past the limit throws before the request is added, for the driver to pass on.
    */
   submit(
-    kind: 1 | 2 | 3 | 4,
+    kind: 1 | 2 | 3 | 4 | 6,
     signed: Bytes,
     sig: Bytes,
     now: number,
@@ -616,7 +617,7 @@ export class Link {
   }
 
   #persist(what: Persist, fx: Effect[]): true {
-    this.#held = { what };
+    this.#held = { what, saved: snap(this.reading.kept) };
     fx.push({ do: "persist", what });
     return true;
   }

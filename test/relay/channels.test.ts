@@ -481,7 +481,7 @@ test("6.2 epoch entry: an epoch whose prev is not the last epoch is a taken posi
 test("5.10: a start that finds an item of an unknown kind whose bytes decode says so", async () => {
   const w = await world();
   const e = w.open();
-  w.journal.append({ kind: 5, ...message(w.alice.first, w.channel, e) });
+  w.journal.append({ kind: 7, ...message(w.alice.first, w.channel, e) }); // 5 and 6 are the tombstone and the deletion
   await w.flush();
   await assert.rejects(w.restart(), UnknownItem);
 });

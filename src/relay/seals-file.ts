@@ -11,7 +11,7 @@
 import { fstatSync, ftruncateSync } from "node:fs";
 import { bytesEqual, decode, Writer } from "../protocol/bytes.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
-import { fileHeader, NotWhole, readAt } from "./journal.ts";
+import { fileHeader, NotWhole, readAt, replaceFile } from "./journal.ts";
 import type { Rounds } from "./round.ts";
 
 export interface SealRecord {
@@ -29,15 +29,27 @@ function parse(platform: Platform, entry: Buffer): SealRecord | null {
   return whole ? { signed: read.value.signed, sig: read.value.sig } : null;
 }
 
+/** The bytes of an entry. */
+function entry(platform: Platform, record: SealRecord): Uint8Array {
+  const body = new Writer().var(record.signed).sig(record.sig).bytes();
+  const head = new Writer()
+    .u32(body.length + 32)
+    .raw(body)
+    .bytes();
+  return Buffer.concat([head, platform.sha256(head)]);
+}
+
 export class SealsFile {
   #rounds: Rounds;
   #fd: number;
   #platform: Platform;
+  #header: Bytes;
 
-  private constructor(platform: Platform, rounds: Rounds, fd: number) {
+  private constructor(platform: Platform, rounds: Rounds, fd: number, header: Bytes) {
     this.#platform = platform;
     this.#rounds = rounds;
     this.#fd = fd;
+    this.#header = header;
   }
 
   /**
@@ -73,24 +85,28 @@ export class SealsFile {
     if (kept < bytes.length) rounds.guard("seals", () => ftruncateSync(fd, kept));
     await rounds.barrier([["seals", fd]]);
     return {
-      file: new SealsFile(platform, rounds, fd),
+      file: new SealsFile(platform, rounds, fd, header),
       entries,
       dropped: bytes.length - kept,
       lost,
     };
   }
 
+  /** The descriptor of the file: a rewrite replaces it. */
+  get fd(): number {
+    return this.#fd;
+  }
+
   /** Appends the entry and returns its ticket; a short or failed write stops the relay. */
   append(record: SealRecord): number {
-    const body = new Writer().var(record.signed).sig(record.sig).bytes();
-    const head = new Writer()
-      .u32(body.length + 32)
-      .raw(body)
-      .bytes();
-    return this.#rounds.write(
-      "seals",
-      this.#fd,
-      Buffer.concat([head, this.#platform.sha256(head)]),
-    );
+    return this.#rounds.write("seals", this.#fd, entry(this.#platform, record));
+  }
+
+  /** Writes the file again with `records` alone, renamed over the old one before it returns (deletion design 3.5). */
+  rewrite(dir: string, lock: number, records: readonly SealRecord[]): void {
+    const bytes = Buffer.concat([this.#header, ...records.map((r) => entry(this.#platform, r))]);
+    const fd = replaceFile(this.#rounds, dir, lock, "seals", bytes);
+    this.#rounds.close(this.#fd);
+    this.#fd = fd;
   }
 }

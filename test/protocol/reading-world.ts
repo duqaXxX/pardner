@@ -38,7 +38,7 @@ import {
 } from "../relay/world.ts";
 
 export type Signed = { signed: Bytes; sig: Bytes };
-export type Item = Signed & { kind: 1 | 2 | 3 | 4 };
+export type Item = Signed & { kind: 1 | 2 | 3 | 4 | 6 };
 
 /** The name the platform holds a keyed device's receiving key under. */
 export const receivingOf = (k: Keyed): string => k.sign.replace(/\.s$/, ".r");

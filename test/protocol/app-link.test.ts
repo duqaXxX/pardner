@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
+import { decodeDeletion, encodeDeletion } from "../../src/protocol/deletion.ts";
 import { checkDeviceEntry, idKey, recipientsOf } from "../../src/protocol/device-log.ts";
 import {
   checkHistorySeal,
@@ -27,7 +28,13 @@ import {
   SIGN,
 } from "../../src/protocol/index.ts";
 import { decodeMemberEntry, spaceNonce } from "../../src/protocol/member-log.ts";
-import { decodeMessage, KIND_PROFILE, sealMessage } from "../../src/protocol/messages.ts";
+import {
+  decodeMessage,
+  KIND_PROFILE,
+  type MessageHeader,
+  type Reference,
+  sealMessage,
+} from "../../src/protocol/messages.ts";
 import { Run } from "../../src/protocol/outbox.ts";
 import { shortForm } from "../../src/protocol/pairing-string.ts";
 import type { Bytes, Platform } from "../../src/protocol/platform.ts";
@@ -129,7 +136,7 @@ function rig(s: Scene, over: Partial<AppLinkOptions> = {}, app: Keyed = s.bot) {
       fail = which;
     },
     /** Dial, hello, then the relay serves and answers a read from `from`. */
-    connect(now = 0, from = 0): AppEffect[] {
+    connect(now = 0, from = 0, shape: (frames: Frame[]) => Frame[] = (f) => f): AppEffect[] {
       const fx = settle(now === 0 ? link.start(now) : link.tick(now), now);
       const dial = fx.find((e) => e.do === "dial");
       assert.ok(dial && dial.do === "dial", "the link dials");
@@ -138,7 +145,7 @@ function rig(s: Scene, over: Partial<AppLinkOptions> = {}, app: Keyed = s.bot) {
         ...fx,
         ...settle(link.opened(conn, BINDING, now), now),
         ...give([{ type: "hello", relayNonce: fill(4) }], now, false),
-        ...give([s.wire.served(), ...s.wire.read(from)], now),
+        ...give([s.wire.served(), ...shape(s.wire.read(from))], now),
       ];
     },
     give,
@@ -3309,4 +3316,586 @@ test("CR-7: the keys go when the relay is another: the history is read again and
   s.wire.incarnation = fill(8, 16);
   r.connect(60_000);
   assert.equal(r.link.openFile(s.channel, good.id, good.blob).ok, false);
+});
+
+// Deleting from the app (deletion design 3.1, 3.6, 3.8, D7): the app is alice's first device, the bot another of hers.
+const refOf = (by: Keyed, n: number): Reference => ({ device: by.id, name: fill(n, 16) });
+/** A message of `by` put on the wire in `epoch`, each under a counter of its own. */
+function talk(s: Scene, epoch: { id: Bytes; key: Bytes }) {
+  let counter = 0;
+  return (by: Keyed, n: number, over: Partial<MessageHeader> = {}, content = "{}") =>
+    s.wire.put(
+      4,
+      signedBy(
+        by,
+        sealMessage(
+          platform,
+          epoch.key,
+          {
+            channel: s.channel,
+            counter: ++counter,
+            epoch: epoch.id,
+            sender: by.id,
+            run: fill(4, 16),
+            incarnation: s.wire.incarnation,
+            time: 1_700_000_000_000,
+            kind: 1,
+            name: fill(n, 16),
+            ...over,
+          },
+          { files: [], content },
+        ),
+      ),
+    );
+}
+const deletionViews = (fx: AppEffect[]) =>
+  fx.flatMap((e) => (e.do === "deliver" && e.out.do === "deletion" ? [e.out] : []));
+/** The first byte of each name, which the tests set to the number they call a message by. */
+const named = (list: Reference[]) => list.map((t) => t.name[0] as number).sort((a, b) => a - b);
+/** A scene with a prompt of the app (21), the bot's start of it (22) and an unrelated text of the app (23), read by a connected app. */
+function deleting() {
+  const s = scene();
+  const epoch = s.epoch();
+  const say = talk(s, epoch);
+  const app = s.alice.first;
+  say(app, 21, { kind: 2, to: s.bot.id });
+  say(s.bot, 22, { kind: 3, re: refOf(app, 21) });
+  say(app, 23);
+  const r = appRig(s);
+  const shown = messages(r.connect()).filter((m) => bytesEqual(m.channel, s.channel));
+  assert.equal(shown.length, 3);
+  return { s, epoch, say, app, r };
+}
+const deleted = (r: Rig, s: Scene, targets: Reference[], now = 20) => {
+  const made = r.link.deleteMessages(s.channel, targets, now);
+  assert.ok(typeof made === "object", `a deletion is queued, not ${made}`);
+  return { name: made.name, effects: r.settle(made.effects, now) };
+};
+
+test("deletion 3.8 D7 deleteMessages keeps the signed deletion, hides what it covers before the relay has it, and sends the same bytes once a write holds it", () => {
+  const { s, app, r } = deleting();
+  r.hold(true);
+  const made = r.link.deleteMessages(s.channel, [refOf(app, 21)], 20);
+  assert.ok(typeof made === "object");
+  const fx = r.settle(made.effects, 20);
+  const [view] = deletionViews(fx);
+  assert.equal(view?.scope, "messages");
+  assert.deepEqual(named(view?.covered ?? []), [21, 22], "the target and what its closure covers");
+  assert.deepEqual(only(fx, "submit"), [], "nothing is sent before the write holds it");
+  const [w] = outboxes(fx);
+  const [item] = itemsOf(w, s.channel);
+  assert.equal(item?.kind, 0);
+  assert.equal(item?.content, "");
+  const d = decodeDeletion(item?.built?.signed as Bytes);
+  assert.ok(d.ok);
+  assert.deepEqual(d.value.name, made.name);
+  assert.equal(made.name.length, 16);
+  assert.deepEqual(named(d.value.targets), [21]);
+  assert.deepEqual(
+    fxOf(fx, "outbox").flatMap((o) => o.items),
+    [],
+    "no screen draws a deletion as a message",
+  );
+  const [sent] = only(r.answer(true, 21), "submit");
+  assert.equal(sent?.kind, 6);
+  assert.deepEqual(sent?.signed, item?.built?.signed);
+  assert.deepEqual(sent?.sig, item?.built?.signature);
+});
+
+test("deletion 3.8 D7 a restart before the send hides what the outbox's deletion covers, and sends the same bytes", () => {
+  const { s, app, r } = deleting();
+  const { effects } = deleted(r, s, [refOf(app, 21)]);
+  const stored = outboxes(effects).at(-1) as AppOutbox;
+  const again = appRig(s, { outbox: stored });
+  const fx = again.connect();
+  assert.deepEqual(
+    messages(fx)
+      .filter((m) => bytesEqual(m.channel, s.channel))
+      .map((m) => m.name[0]),
+    [23],
+    "the prompt and its start are never shown",
+  );
+  const [sent] = only(fx, "submit").filter((f) => f.kind === 6);
+  assert.deepEqual(sent?.signed, itemsOf(stored, s.channel)[0]?.built?.signed);
+  // A relay read again from its start under another incarnation keeps hiding them.
+  again.drop(1);
+  s.wire.incarnation = fill(8, 16);
+  const rewound = again.connect(60_000);
+  assert.deepEqual(
+    messages(rewound)
+      .filter((m) => bytesEqual(m.channel, s.channel))
+      .map((m) => m.name[0]),
+    [23],
+  );
+});
+
+test("deletion 3.6 the deletion read back leaves the outbox; the screens are told what it covers", () => {
+  const { s, app, r } = deleting();
+  const { effects } = deleted(r, s, [refOf(app, 21)]);
+  const fx = place(s, r, effects, 30);
+  assert.deepEqual(itemsOf(outboxes(fx).at(-1), s.channel), [], "read back, it is gone");
+  const [view] = deletionViews(fx);
+  assert.deepEqual(named(view?.covered ?? []), [21, 22]);
+});
+
+test("deletion 3.6 a deletion of another device of the person's covers what the screens hold, and a pending message of the app that names the deleted thread leaves the outbox", () => {
+  const { s, app, say, r } = deleting();
+  const rootHex = toHex(app.id) + toHex(fill(23, 16));
+  r.hold(false);
+  const pending = post(r, s.channel, {
+    kind: 2,
+    to: s.bot.id,
+    content: JSON.stringify({ text: "more", thread: rootHex }),
+  });
+  assert.ok(pending.name);
+  const from = s.wire.items.length;
+  s.wire.put(
+    6,
+    signedBy(
+      s.bot,
+      encodeDeletion({
+        channel: s.channel,
+        signerPerson: s.alice.id,
+        signer: s.bot.id,
+        name: fill(60, 16),
+        scope: "messages",
+        targets: [refOf(app, 23)],
+      }),
+    ),
+  );
+  say(s.bot, 24, { kind: 4, re: refOf(app, 23) }); // an answer arriving after the deletion is never shown
+  const fx = r.give(s.wire.push(from), 40);
+  assert.deepEqual(named(deletionViews(fx)[0]?.covered ?? []), [23]);
+  assert.deepEqual(messages(fx), [], "what the deletion covers is not delivered");
+  assert.deepEqual(
+    itemsOf(outboxes(fx).at(-1), s.channel),
+    [],
+    "the pending reply to the thread left",
+  );
+  const persisted = fx.flatMap((e) => (e.do === "persist" ? [e.what] : []));
+  assert.deepEqual(
+    persisted.at(-1)?.kept.fed.map((f) => toHex(f.name)),
+    [toHex(pending.name)],
+    "its name is kept for what names it after a restart",
+  );
+});
+
+test("deletion 3.2 the names the store gave back as fed count: what names one is covered by the next deletion read", () => {
+  const s = scene();
+  const epoch = s.epoch();
+  const say = talk(s, epoch);
+  const app = s.alice.first;
+  say(app, 21, { kind: 2, to: s.bot.id });
+  const gone = fill(70, 16);
+  say(s.bot, 22, { kind: 4, re: { device: s.bot.id, name: gone } });
+  s.wire.put(
+    6,
+    signedBy(
+      s.bot,
+      encodeDeletion({
+        channel: s.channel,
+        signerPerson: s.alice.id,
+        signer: s.bot.id,
+        name: fill(60, 16),
+        scope: "messages",
+        targets: [refOf(app, 21)],
+      }),
+    ),
+  );
+  const covered = (fed: boolean) =>
+    named(
+      deletionViews(
+        appRig(s, {
+          stored: {
+            ids: [],
+            putBack: false,
+            fault: false,
+            ...(fed && { fed: [{ channel: s.channel, device: s.bot.id, name: gone }] }),
+          },
+        }).connect(),
+      )[0]?.covered ?? [],
+    );
+  assert.deepEqual(covered(false), [21], "without the name the part that names it is not covered");
+  assert.deepEqual(covered(true), [21, 22], "with it the part that names it is covered too");
+});
+
+test("deletion 3.8 deleteChannel hides the channel at once and for good, and its pending names go", () => {
+  const { s, say, r } = deleting();
+  const renamed = r.link.setName(14, s.channel, "old", 15);
+  assert.ok(typeof renamed === "object");
+  assert.equal(outboxes(r.settle(renamed.effects, 15)).at(-1)?.names?.length, 1);
+  const { effects } = (() => {
+    const made = r.link.deleteChannel(s.channel, 20);
+    assert.ok(typeof made === "object");
+    return { effects: r.settle(made.effects, 20) };
+  })();
+  const [view] = deletionViews(effects);
+  assert.equal(view?.scope, "channel");
+  assert.deepEqual(view?.covered, []);
+  const [w] = outboxes(effects);
+  assert.deepEqual(w?.names ?? [], [], "a name pending for the channel goes with it");
+  assert.equal(itemsOf(w, s.channel).length, 1, "the deletion alone stays");
+  const from = s.wire.items.length;
+  say(s.alice.first, 80);
+  assert.deepEqual(messages(r.give(s.wire.push(from), 30)), [], "nothing of it is shown after");
+});
+
+test("deletion 3.1 deleteMessages and deleteChannel queue nothing a relay would refuse", () => {
+  const { s, app, r } = deleting();
+  const before = r.outWrites.length;
+  assert.equal(r.link.deleteMessages(fill(8), [refOf(app, 21)], 20), "not-member");
+  assert.equal(r.link.deleteChannel(fill(8), 20), "not-member");
+  assert.equal(r.link.deleteMessages(s.channel, [], 20), "bad-input");
+  assert.equal(
+    r.link.deleteMessages(s.channel, [{ device: fill(1, 5), name: fill(2, 16) }], 20),
+    "bad-input",
+  );
+  assert.equal(r.link.deleteMessages(s.channel, [null] as never, 20), "bad-input");
+  assert.equal(
+    r.link.deleteMessages(s.channel, [{ device: fill(9), name: fill(2, 16) }], 20),
+    "bad-input",
+    "a device the person's log never named",
+  );
+  assert.equal(r.outWrites.length, before, "nothing was kept");
+  const twice = r.link.deleteMessages(s.channel, [refOf(app, 21), refOf(app, 21)], 20);
+  assert.ok(typeof twice === "object", "a target listed twice is listed once");
+});
+
+test("deletion 3.6 the relay's refusal 1 of a deletion is a race, not a fault; 12 keeps it until a deletion read covers it", () => {
+  const { s, app, r } = deleting();
+  const { effects } = deleted(r, s, [refOf(app, 21)]);
+  const stuck = r.give(results(effects, 12), 25);
+  assert.deepEqual(outboxes(stuck), [], "kept: no write drops it");
+  assert.deepEqual(fxOf(stuck, "channel-fault"), []);
+  const refused = r.give(results(effects, 1), 26);
+  assert.deepEqual(fxOf(refused, "channel-fault"), []);
+  assert.deepEqual(itemsOf(outboxes(refused).at(-1), s.channel), [], "dropped, not delivered");
+  assert.deepEqual(
+    fxOf(refused, "outbox").flatMap((o) => o.items),
+    [],
+    "and told to no screen as an undelivered message",
+  );
+});
+
+// Fix round 1 of unit 4a (the ledger's rows 1 to 9).
+const threadOfRoot = (app: Keyed, n: number, text = "more") =>
+  JSON.stringify({ text, thread: toHex(app.id) + toHex(fill(n, 16)) });
+/** The deletion of `targets` signed by the scene's bot, on the wire. */
+const putDeletion = (
+  s: Scene,
+  n: number,
+  targets: Reference[],
+  scope: "messages" | "channel" = "messages",
+) =>
+  s.wire.put(
+    6,
+    signedBy(
+      s.bot,
+      encodeDeletion({
+        channel: s.channel,
+        signerPerson: s.alice.id,
+        signer: s.bot.id,
+        name: fill(n, 16),
+        scope,
+        targets,
+      }),
+    ),
+  );
+const targetsOfOutbox = (o: AppOutbox | undefined, channel: Bytes) =>
+  itemsOf(o, channel).flatMap((i) => {
+    const d = i.kind === 0 && i.built ? decodeDeletion(i.built.signed) : undefined;
+    return d?.ok ? d.value.targets.map((t) => toHex(t.name)) : [];
+  });
+
+test("deletion 3.6 row 1: a deletion's view lists its own closure, not that of every deletion read before it", () => {
+  const { s, app, say, r } = deleting();
+  const from = s.wire.items.length;
+  say(app, 31, { kind: 2, to: s.bot.id });
+  say(s.bot, 32, { kind: 3, re: refOf(app, 31) });
+  putDeletion(s, 60, [refOf(app, 21)]);
+  putDeletion(s, 61, [refOf(app, 31)]);
+  const views = deletionViews(r.give(s.wire.push(from), 40));
+  assert.deepEqual(
+    views.map((v) => named(v.covered)),
+    [
+      [21, 22],
+      [31, 32],
+    ],
+  );
+});
+
+test("deletion 3.6 point 4 row 2: the click names the own outbox items its hold covers, a reply placed and not read back included", () => {
+  const { s, app, r } = deleting();
+  const sent = post(r, s.channel, { kind: 2, to: s.bot.id, content: threadOfRoot(app, 23) }, 12);
+  for (const f of only(sent.effects, "submit"))
+    s.wire.put(f.kind, { signed: f.signed, sig: f.sig });
+  r.give(results(sent.effects, 0), 13); // placed, and the push that reads it back has not come
+  const made = deleted(r, s, [refOf(app, 23)]);
+  const stored = outboxes(made.effects).at(-1);
+  assert.deepEqual(
+    targetsOfOutbox(stored, s.channel).sort(),
+    [toHex(fill(23, 16)), toHex(sent.name)].sort(),
+  );
+  assert.equal(itemsOf(stored, s.channel).length, 1, "the reply left, the deletion alone stays");
+});
+
+test("deletion 3.6 point 4 row 2: send refuses a thread or a channel a deletion covers, held or read", () => {
+  const { s, app, r } = deleting();
+  const into = (text = "late") =>
+    r.link.send(s.channel, { kind: 2, to: s.bot.id, content: threadOfRoot(app, 23, text) }, 41);
+  assert.ok(typeof into() === "object", "a thread nothing covers takes a reply");
+  deleted(r, s, [refOf(app, 23)]);
+  assert.equal(into(), "bad-input", "held");
+  assert.ok(
+    typeof r.link.send(s.channel, draftTo(s, "elsewhere"), 42) === "object",
+    "another thread is open",
+  );
+  const read = deleting();
+  const from = read.s.wire.items.length;
+  putDeletion(read.s, 60, [refOf(read.app, 23)]);
+  read.r.give(read.s.wire.push(from), 40);
+  assert.equal(
+    read.r.link.send(
+      read.s.channel,
+      { kind: 2, to: read.s.bot.id, content: threadOfRoot(read.app, 23) },
+      41,
+    ),
+    "bad-input",
+    "read",
+  );
+  const whole = deleting();
+  const made = whole.r.link.deleteChannel(whole.s.channel, 20);
+  assert.ok(typeof made === "object");
+  assert.equal(
+    whole.r.link.send(whole.s.channel, draftTo(whole.s), 21),
+    "bad-input",
+    "a channel held",
+  );
+});
+
+test("deletion 3.6 point 4 row 2: after another device's deletion the app deletes its own message the relay's closure does not take, once", () => {
+  const { s, app, say, r } = deleting();
+  const from = s.wire.items.length;
+  say(app, 24, { kind: 2, to: s.bot.id }, threadOfRoot(app, 23)); // placed in the thread, naming no `re`
+  putDeletion(s, 60, [refOf(app, 23)]);
+  const fx = r.give(s.wire.push(from), 40);
+  const all = drive(s, r, fx, 41);
+  const sent = only(all, "submit").filter((f) => f.kind === 6);
+  assert.equal(sent.length, 1, "one deletion of its own");
+  const d = decodeDeletion(sent[0]?.signed as Bytes);
+  assert.ok(d.ok);
+  assert.deepEqual(named(d.value.targets), [24]);
+  assert.deepEqual(d.value.signer, app.id);
+  assert.notDeepEqual(d.value.name, fill(60, 16), "a name of its own");
+});
+
+test("deletion 3.6 row 3: a deletion refused for good, or read back, releases its hold: what it hid is shown after a restart", () => {
+  const { s, app, r } = deleting();
+  const { effects } = deleted(r, s, [refOf(app, 21)]);
+  const refused = r.give(results(effects, 5), 26);
+  const stored = outboxes(refused).at(-1) as AppOutbox;
+  assert.deepEqual(itemsOf(stored, s.channel), [], "dropped");
+  const again = appRig(s, { outbox: stored });
+  const shown = messages(again.connect()).filter((m) => bytesEqual(m.channel, s.channel));
+  assert.deepEqual(
+    shown.map((m) => m.name[0]),
+    [21, 22, 23],
+  );
+  // Rewound, the held one does not come back either.
+  r.drop(27);
+  s.wire.incarnation = fill(8, 16);
+  assert.deepEqual(
+    messages(r.connect(60_000))
+      .filter((m) => bytesEqual(m.channel, s.channel))
+      .map((m) => m.name[0]),
+    [21, 22, 23],
+  );
+});
+
+test("deletion 3.6 row 4: a tombstone only a deletion held and not read covers is a fault", () => {
+  const { s, app, r } = deleting();
+  deleted(r, s, [refOf(app, 21)]);
+  r.drop(27);
+  s.wire.incarnation = fill(8, 16);
+  const at = s.wire
+    .read(0)
+    .find(
+      (f) =>
+        f.type === "item" &&
+        f.kind === 4 &&
+        decodeMessage(f.signed).ok &&
+        bytesEqual(
+          (decodeMessage(f.signed) as { value: { header: MessageHeader } }).value.header.name,
+          fill(21, 16),
+        ),
+    );
+  assert.ok(at?.type === "item" && at.kind === 4);
+  const erased = (frames: Frame[]): Frame[] =>
+    frames.map((f) => {
+      if (f.type !== "item" || f.position !== at.position || f.kind !== 4) return f;
+      const m = decodeMessage(f.signed);
+      assert.ok(m.ok);
+      const h = m.value.header;
+      return {
+        type: "item",
+        position: f.position,
+        kind: 5,
+        tombstone: {
+          id: signedId(platform, f.signed),
+          kind: 4,
+          channel: s.channel,
+          header: { sender: h.sender, name: h.name, re: h.re },
+        },
+      };
+    });
+  const fx = r.connect(60_000, 0, erased);
+  assert.ok(
+    fx.some((e) => e.do === "deliver" && e.out.do === "fault"),
+    "the relay erased a message no deletion read covers",
+  );
+});
+
+test("deletion 3.6 row 5: a deletion refused with a code that cannot change is dropped and blocks nothing; 12 waits", () => {
+  for (const code of [2, 5, 8, 9] as const) {
+    const { s, app, r } = deleting();
+    const { effects } = deleted(r, s, [refOf(app, 21)]);
+    const refused = r.give(results(effects, code), 26);
+    const written = outboxes(refused).at(-1);
+    assert.ok(written, `${code}: the drop is written`);
+    assert.deepEqual(itemsOf(written, s.channel), [], `${code}: dropped`);
+    assert.deepEqual(fxOf(refused, "channel-fault"), [], `${code}: no fault`);
+    const next = post(r, s.channel, draftTo(s, "after"), 27);
+    assert.equal(only(next.effects, "submit").length, 1, `${code}: the next item goes out`);
+  }
+});
+
+test("deletion 3.1 row 6: a deletion is submitted before a message waiting to be built, and with no epoch key", () => {
+  const { s, r } = deleting();
+  const { app } = { app: s.alice.first };
+  r.hold(true);
+  const queued = r.link.send(s.channel, draftTo(s, "first"), 20);
+  assert.ok(typeof queued === "object");
+  const made = r.link.deleteMessages(s.channel, [refOf(app, 21)], 20);
+  assert.ok(typeof made === "object");
+  let fx = [...r.settle(queued.effects, 20), ...r.settle(made.effects, 20)];
+  for (let i = 0; i < 6 && !only(fx, "submit").length; i++) fx = r.answer(true, 21 + i);
+  assert.deepEqual(
+    only(fx, "submit").map((f) => f.kind),
+    [6],
+    "the deletion goes first",
+  );
+});
+
+test("deletion 3.1 row 6: a deletion goes out in a channel whose epoch key this device does not hold", () => {
+  const s = scene();
+  const { epoch } = lateEpoch(s);
+  const say = talk(s, epoch);
+  const app = s.alice.first;
+  say(app, 21);
+  const r = appRig(s);
+  r.connect();
+  const made = r.link.deleteMessages(s.channel, [refOf(app, 21)], 20);
+  assert.ok(typeof made === "object", `queued, not ${made}`);
+  assert.deepEqual(
+    only(r.settle(made.effects, 20), "submit").map((f) => f.kind),
+    [6],
+  );
+});
+
+test("deletion 3.8 row 8: a deletion the relay refuses 1 and the device finds valid stops the channel, as a refused message does", () => {
+  const { s, app, r } = deleting();
+  const { effects } = deleted(r, s, [refOf(app, 21)]);
+  const refused = r.give(results(effects, 1), 26);
+  assert.deepEqual(
+    fxOf(refused, "channel-fault").map((f) => f.channel),
+    [s.channel],
+  );
+  const stored = outboxes(refused).at(-1) as AppOutbox;
+  assert.deepEqual(stored.faults, [s.channel]);
+  assert.deepEqual(itemsOf(stored, s.channel), []);
+});
+
+test("deletion 3.4 row 9: a channel deleted by another device drops the fault it was stopped on", () => {
+  const { s, r } = deleting();
+  const from = s.wire.items.length;
+  r.give(results([], 0), 1);
+  const faulted = appRig(s, { outbox: { pending: null, channels: [], faults: [s.channel] } });
+  faulted.connect();
+  putDeletion(s, 60, [], "channel");
+  const fx = faulted.give(s.wire.push(from), 40);
+  assert.deepEqual(outboxes(fx).at(-1)?.faults, []);
+  assert.deepEqual(
+    fxOf(fx, "channel-fault-dropped").map((f) => f.channel),
+    [s.channel],
+    "the screens are told, as for a fault dropped on the space",
+  );
+});
+
+// Fix round 2 of unit 4a (the ledger's rows 18 to 22).
+test("deletion 3.6 point 4 row 18: send refuses a draft whose `re` a deletion read covers, an edit of a deleted prompt", () => {
+  const { s, app, r } = deleting();
+  const from = s.wire.items.length;
+  putDeletion(s, 61, [refOf(app, 21)]);
+  r.give(s.wire.push(from), 42);
+  const edit = (to: Reference) =>
+    r.link.send(s.channel, { kind: 11, re: to, content: JSON.stringify({ text: "edit" }) }, 43);
+  assert.equal(edit(refOf(app, 21)), "bad-input", "the prompt");
+  assert.equal(edit(refOf(s.bot, 22)), "bad-input", "its answer, covered through it");
+  assert.ok(typeof edit(refOf(app, 23)) === "object", "a message nothing covers");
+});
+
+test("deletion 3.6 point 4 row 20: a sweep whose deletion cannot be built is not signed again at every rest", () => {
+  const { s, app, say, r } = deleting();
+  let signs = 0;
+  const sign = platform.sign;
+  // The app's key fails while the link reads; the scene signs its own messages with it too, so it is put back between the reads.
+  const read = (from: number, now: number) => {
+    platform.sign = (name, bytes) => {
+      if (name !== app.sign) return sign.call(platform, name, bytes);
+      signs++;
+      return { ok: false, error: "bad-input" } as ReturnType<Platform["sign"]>;
+    };
+    try {
+      r.give(s.wire.push(from), now);
+    } finally {
+      platform.sign = sign;
+    }
+  };
+  let from = s.wire.items.length;
+  say(app, 24, { kind: 2, to: s.bot.id }, threadOfRoot(app, 23));
+  putDeletion(s, 60, [refOf(app, 23)]);
+  read(from, 40);
+  const tried = signs;
+  assert.ok(tried > 0, "tried");
+  from = s.wire.items.length;
+  say(app, 25);
+  read(from, 41);
+  from = s.wire.items.length;
+  say(app, 26);
+  read(from, 42);
+  assert.equal(signs, tried, "the same owed set is not tried at the next rests");
+  from = s.wire.items.length;
+  say(app, 27, { kind: 2, to: s.bot.id }, threadOfRoot(app, 23));
+  read(from, 43);
+  assert.ok(signs > tried, "a new owed message is tried");
+});
+
+test("deletion 3.6 row 22: a deletion past the frame limit leaves the outbox as no message the composer is told of", () => {
+  const { s, app, r } = deleting();
+  const many = Array.from({ length: 22_000 }, (_, i) => ({
+    device: app.id,
+    name: Uint8Array.from({ length: 16 }, (_x, j) => (j < 4 ? (i >>> (8 * j)) & 255 : 7)),
+  }));
+  const { effects } = deleted(r, s, [refOf(app, 23), ...many]);
+  assert.deepEqual(only(effects, "submit"), [], "a frame that large is not sent");
+  assert.deepEqual(itemsOf(outboxes(effects).at(-1), s.channel), [], "it left the outbox");
+  assert.deepEqual(
+    fxOf(effects, "outbox").flatMap((o) => o.items),
+    [],
+    "and no composer is told of a refused row",
+  );
+  assert.ok(
+    typeof r.link.send(s.channel, draftTo(s, "again"), 30) === "object",
+    "its hold is released",
+  );
 });

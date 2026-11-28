@@ -176,6 +176,12 @@ export class BotReader {
     return { notices: [{ kind: 3, re, name: this.#platform.random(16) }] }; // it acts when it reads this back
   }
 
+  /** The bot's own close ended the run of `re` before its answer (a deletion's): it is said cut, as a restart's would, and never answered. */
+  cutNow(re: Reference): Notice[] {
+    this.decided.set(refKey(re), "cut");
+    return this.#cut(re).notices;
+  }
+
   /** The bot says a run was cut, in a message named after the prompt, once in a run. */
   #cut(re: Reference): Step {
     const key = refKey(re);

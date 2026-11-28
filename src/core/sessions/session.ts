@@ -2548,12 +2548,18 @@ export class ThreadSession {
   /**
    * Stop the session. The running reply ends with a line saying why, and one note names the
    * messages that were sent or queued and will never be answered, so no stream is left open.
+   * `silent` (a deletion's close, deletion design 3.7) writes neither: the note quotes the prompts, and one of them
+   * may be the deleted one.
    *
    * `doneClosing` always fires, from a `finally`: a step below failing must not leave a
    * rebuilt session's `ensureConnected` waiting on it forever, or `closeAll` hanging at
    * shutdown, or the manager's map holding a session nothing can ever evict.
    */
-  async close(reason: string = texts.ENDED_SHUTDOWN, awaitExit = false): Promise<void> {
+  async close(
+    reason: string = texts.ENDED_SHUTDOWN,
+    awaitExit = false,
+    silent = false,
+  ): Promise<void> {
     // (sync) Read before anything below settles it back to idle. A close that cuts anything
     // short (a shutdown or a restart's drain, most likely: `busy` alone misses a queued or
     // taken turn and a task that outlived its own turn, which `idle` already accounts for)
@@ -2595,6 +2601,7 @@ export class ThreadSession {
       endedWell = await this.abandon(texts.fill(texts.ENDED, { reason }), {
         more: unsent,
         because: texts.BECAUSE_SHUTDOWN,
+        silent,
       });
       if (this.client !== null) {
         const client = this.client;
@@ -5319,6 +5326,8 @@ export class ThreadSession {
       readonly because?: string;
       /** The calls still running are drawn stopped: the owner cut them (`/terminal`). */
       readonly callsStopped?: boolean;
+      /** No ending line and no note: the reply only closes (a deletion's close). */
+      readonly silent?: boolean;
     } = {},
   ): Promise<boolean> {
     const {
@@ -5326,6 +5335,7 @@ export class ThreadSession {
       more = [],
       because = texts.named(texts.BECAUSE_STOPPED, this.names),
       callsStopped = false,
+      silent = false,
     } = options;
     // (sync) The turn, the sent prompts and every flag of a turn in progress are taken before
     // the first write: whatever reads the session meanwhile sees it with no turn.
@@ -5364,6 +5374,7 @@ export class ThreadSession {
       !this.errorStanding &&
       ended.renderer.runningTasks.length === 0 &&
       !this.runningKindsOf();
+    if (silent) this.endNotes = []; // the taken notes and any a restart left: none says anything of a prompt
     this.injectedExpected = false;
     this.announced = [];
     this.stopInGap = false;
@@ -5398,14 +5409,16 @@ export class ThreadSession {
       }
       if (active !== null) {
         try {
-          if (!whole) await active.renderer.feedEnding(line, { callsStopped });
-          if (dropped.length > 0) await active.renderer.feedError(notSent(dropped, because));
+          if (!whole && !silent) await active.renderer.feedEnding(line, { callsStopped });
+          if (dropped.length > 0 && !silent) {
+            await active.renderer.feedError(notSent(dropped, because));
+          }
           await this.feedEndNotes(active.renderer);
           await this.closeReply(active.renderer, { force: true });
         } catch {
           // the tasks' replies below still end, and the waiters are still released
         }
-      } else if (dropped.length > 0 || this.endNotes.length > 0) {
+      } else if (!silent && (dropped.length > 0 || this.endNotes.length > 0)) {
         const notes = this.endNotes;
         this.endNotes = [];
         if (dropped.length > 0) notes.push(notSent(dropped, because));

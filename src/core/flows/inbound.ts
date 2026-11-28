@@ -4,6 +4,7 @@
  */
 import type {
   ChatInbound,
+  Gone,
   InboundMessage,
   ListPick,
   MessageId,
@@ -23,6 +24,7 @@ export interface Flows {
   readonly picked?: (pick: ListPick) => Promise<void>;
   readonly unbound?: (channel: string) => Promise<void>;
   readonly rootGone?: (ref: ThreadRef) => Promise<void>;
+  readonly deleted?: (gone: Gone) => Promise<void>;
   readonly stop?: (ref: ThreadRef) => Promise<boolean>;
   readonly openFile?: NonNullable<ChatInbound["openFile"]>;
 }
@@ -57,6 +59,10 @@ export class Inbound implements ChatInbound {
 
   rootGone(ref: ThreadRef): Promise<void> {
     return this.#flow("rootGone")(ref);
+  }
+
+  deleted(gone: Gone): Promise<void> {
+    return this.#flow("deleted")(gone);
   }
 
   stop(ref: ThreadRef): Promise<boolean> {

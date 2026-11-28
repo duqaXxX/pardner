@@ -53,7 +53,64 @@ struct World {
     }
 }
 
+extension World {
+    /// The link's `deletion` view: the channel, its scope and the messages a screen may hold that it covers.
+    func deletion(_ covered: [MessageRef], scope: String = "messages") -> HostValue {
+        .object(["do": .string("deletion"), "channel": .bytes(channel), "scope": .string(scope),
+                 "covered": .array(covered.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) })])
+    }
+}
+
 final class ConversationTests: XCTestCase {
+    func testADeletionTakesWhatItCoversAndNothingIsDrawnInItsPlace() {
+        var w = World()
+        let first = w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot)
+        let start = w.deliver(kind: 3, from: w.bot, json: [:], re: first)
+        let answer = MessageRef(device: w.bot, name: Data(repeating: 0xAA, count: 16))
+        let part = w.deliver(kind: 4, from: w.bot, json: ["thread": first.hex, "markdown": "Done."], re: answer)
+        let other = w.deliver(kind: 2, from: w.alice, json: ["text": "two"], to: w.bot)
+        XCTAssertEqual(w.c.timeline.count, 2)
+        w.conversation.take(view: w.deletion([first, start, part]))
+        XCTAssertEqual(w.c.timeline.count, 1, "the other thread stays")
+        XCTAssertNil(w.c.threads[first.hex], "the thread whose root went is no thread")
+        XCTAssertNotNil(w.c.threads[other.hex])
+        XCTAssertEqual(w.c.messages.map(\.ref), [other])
+    }
+
+    func testADeletionInTheSameBatchTakesAMessageThatCameAtAPlaceAlreadyPassed() {
+        var w = World()
+        let early = w.deliver(kind: 2, from: w.alice, json: ["text": "early"], to: w.bot, at: 20)
+        w.deliver(kind: 2, from: w.alice, json: ["text": "late"], to: w.bot, at: 30)
+        let late = w.view(kind: 2, from: w.alice, json: ["text": "between"], at: 25)
+        let between = MessageRef(device: w.alice, name: Data(repeating: 25, count: 16))
+        w.conversation.take(views: [late, w.deletion([between, early])])
+        XCTAssertEqual(w.c.messages.map(\.position), [30])
+    }
+
+    func testADeletionOfAChannelTakesTheChannel() {
+        var w = World()
+        w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot)
+        w.conversation.take(view: w.deletion([], scope: "channel"))
+        XCTAssertNil(w.conversation.channels[w.channel])
+        XCTAssertEqual(w.conversation.erasedChannels, [w.channel], "a channel that was deleted, as none that left by a reset is")
+        w.conversation.take(view: .object(["do": .string("incarnation"), "changed": .bool(true)]))
+        XCTAssertTrue(w.conversation.erasedChannels.isEmpty, "a relay recreated reads every deletion again")
+    }
+
+    func testAThreadListsItsRootAndEveryMessageThatBelongsToIt() {
+        var w = World()
+        let root = w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot)
+        let start = w.deliver(kind: 3, from: w.bot, json: [:], re: root)
+        let reply = w.deliver(kind: 2, from: w.alice, json: ["text": "more", "thread": root.hex], to: w.bot)
+        let stranger = w.deliver(kind: 2, from: w.alice, json: ["text": "elsewhere"], to: w.bot)
+        let members = w.c.members(ofThread: root.hex)
+        XCTAssertEqual(Set(members), [root, start, reply])
+        XCTAssertFalse(members.contains(stranger))
+        XCTAssertEqual(members.count, 3, "each once")
+        XCTAssertEqual(Set(w.c.members(ofThread: stranger.hex)), [stranger], "a thread of a root alone")
+        XCTAssertTrue(w.c.members(ofThread: "zz").isEmpty)
+    }
+
     func testAnAnswerCarriesTheTimeOfItsFirstPart() {
         var w = World()
         let prompt = w.deliver(kind: 2, from: w.alice, json: ["text": "fix the tests"], to: w.bot, time: 1_700_000_000_000)

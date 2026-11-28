@@ -3,6 +3,7 @@
  * the outbox of each channel and the channels stopped on a fault. Written whole by the app, as one file.
  */
 import { bytesEqual, isBytes } from "./bytes.ts";
+import { decodeDeletion } from "./deletion.ts";
 import { idKey } from "./device-log.ts";
 import {
   decodeMessage,
@@ -13,7 +14,7 @@ import {
   KIND_PERSON_NAME,
   type Reference,
 } from "./messages.ts";
-import type { OutboxItem } from "./outbox.ts";
+import { KIND_DELETION, type OutboxItem } from "./outbox.ts";
 import type { Bytes } from "./platform.ts";
 import { readArrangement, readName } from "./profile.ts";
 
@@ -55,9 +56,10 @@ const object = (v: unknown): v is Record<string, unknown> => typeof v === "objec
  * The item a stored value holds, or `undefined` when it lacks the shapes `queue` and `build` need: a stored value is the
  * file's, not ours, and a wrong one would throw in every later call. A null optional field is absent, as an omitted one.
  */
-function clean(raw: unknown): OutboxItem | undefined {
+function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
   if (!object(raw)) return undefined;
   const { name, kind, to, re, content, files, incarnation, built } = raw;
+  if (kind === KIND_DELETION) return cleanDeletion(raw, channel);
   const ref = object(re) ? { device: re.device, name: re.name } : undefined;
   // Damaged built bytes leave the item unbuilt: a refusal of them would be taken for a fault of the relay.
   // Built again under a new run, an item the relay had already placed is placed twice (it keys a copy by
@@ -91,6 +93,27 @@ function clean(raw: unknown): OutboxItem | undefined {
     fits(item) &&
     (incarnation == null || sized(incarnation, 16));
   return ok ? item : undefined;
+}
+
+/**
+ * The deletion a stored value holds (design 3.1): signed once when the owner asked, so it is kept only with
+ * its built bytes, which decode as a deletion of this name in `channel`, the outbox it is stored in. It has no
+ * body, files, `to` or `re`.
+ */
+function cleanDeletion(raw: Record<string, unknown>, channel: Bytes): OutboxItem | undefined {
+  const { name, built } = raw;
+  if (!sized(name, 16) || !object(built) || !isBytes(built.signed) || !sized(built.signature, 64))
+    return undefined;
+  const d = decodeDeletion(built.signed);
+  if (!d.ok || !bytesEqual(d.value.name, name as Bytes) || !bytesEqual(d.value.channel, channel))
+    return undefined;
+  return {
+    name: name as Bytes,
+    kind: KIND_DELETION,
+    content: "",
+    files: [],
+    built: { signed: built.signed, signature: built.signature as Bytes },
+  };
 }
 
 /** The pending name a stored value holds, or `undefined` when it is not one; a kind 17 (sections design 3) is kept when its content reads. */
@@ -141,7 +164,7 @@ export class Boxes {
       if (object(c) && sized(c.channel, 32))
         this.set(
           c.channel as Bytes,
-          list(c.items).flatMap((i) => clean(i) ?? []),
+          list(c.items).flatMap((i) => clean(i, c.channel as Bytes) ?? []),
         );
     this.names = list(stored?.names).flatMap((n) => cleanName(n) ?? []);
     for (const f of list(stored?.faults))

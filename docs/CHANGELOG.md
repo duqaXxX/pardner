@@ -7,6 +7,98 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The deletion and the tombstone in the protocol package (issues #109 and #117, unit 1). A deletion is a new signed item
+  (item-kind 6, label `blind-relay/1 deletion`): the channel, the signer's person and device, a 16-byte name and a
+  scope, `messages` with at least one target (a sender device and a name each, sorted on the whole 48 bytes) or
+  `channel` with none. `checkDeletion` and `buildDeletion` (`src/protocol/deletion.ts`) check who may delete what: the
+  signer's person for the devices its log ever named, an admin for a channel, never in a person's space. `Covered`
+  takes the closure of a deletion: the messages whose `re` names a covered one, and those that name a covered
+  message's answer, which `answerName` (label `blind-relay/1 answer-name`) now derives from its prompt. A tombstone is
+  what an erased epoch entry or message leaves (item-kind 5, relay to device only, `encodeTombstone` and
+  `decodeTombstone`): its id, kind and channel, and for a message its sender, name and `re`; its stored id keeps the
+  running hash. Result code 12, `deleted`, is new, and a `submit` of item-kind 5 is refused. A device's reading of
+  them is the third unit's, below. The vectors are in `test/protocol/vectors/deletion.json` and `deletion-space.json`.
+- The relay erases what a deletion covers (issues #109 and #117, unit 2, first part). The relay takes a `submit` of item-kind 6 from an active device of a member of the channel, checks it with `checkDeletion`, places it, and then writes the journal again (`journal.tmp`, synced, renamed over `journal`, the directory synced) inside the handler that placed it, so that no record is appended between the copy and the rename. An erased message or epoch entry keeps its position, its id and its running hash and holds a tombstone in place of its signed bytes; a device reading is served an `item` of kind 5 for it. The new file's descriptor, length and last bytes are what the relay last wrote, so rule 11 finds nothing changed and the incarnation stays, and a read in slices sees one sequence. A device is never given a tombstone under a head that ends before the deletion: the rewrite counts every record as on disk, and a read that began before it fetches again before it sends a head. A blob no remaining message names goes with the message. From then on the relay answers result code 12 (`deleted`) to a message a deletion covers, by its sender and name, because its `re` names a covered message (an erased one whoever sends it), or because it names the answer of a covered prompt (so parts placed before the answer, or after the deletion, and an edit of a refused part, are covered); the answer comes before `ended` and `closed`. A deleted channel takes no item but a member entry and answers 12 to the rest. Bytes the relay holds as a tombstone are accepted again. A channel's seals and the erasing again at a start are in the next entry. Nothing sends a deletion yet: the bot and the app do not use it. A start no longer treats item-kinds 5 and 6 in the journal as unknown.
+- The relay erases a deleted channel's seals, and erases again at a start (issues #109 and #117, unit 2, second part). A deletion of a channel makes the relay write the seals file again without that channel's history seals, renamed before the journal is, and answer a later seal of its epoch with result 1; a follower that was given seals is given the others again when seals were dropped, since they moved up. A start reads the deletions in the journal and erases again what a stop left, whichever of the two renames the stop came after: it writes the journal and the seals file again, drops the blobs that only erased messages named, and rebuilds the closure of each deletion from the journal and its tombstones, so that a part or an edit that names an erased message is still answered 12. A `journal.tmp` or `seals.tmp` left by a rewrite that stopped before its rename is removed at the start, and no longer logged as an unknown file.
+- A device reads deletions (issues #109 and #117, unit 3, the package's part). `Reading` checks a deletion as the
+  relay does, at its place (`checkDeletion` on the logs read so far; what the relay would have refused is not applied),
+  and tells the caller with `{ do: "deletion" }`. `Reading.deleted` (`src/protocol/deleted.ts`) holds one closure per
+  deletion and answers `covers` for the caller's own copies: a message read after a deletion that covers it, by its
+  targets, the closure of its `re`, or a thread whose root it covers (`Who.thread` reads a body's root, for every
+  message read), is never given to the caller. Every member of a covered thread the device holds, read before the
+  deletion too, feeds the closure, so that what names it later (a notice of the bot's, an edit) is covered. A
+  tombstone is judged when the read reaches the relay's end, and one no deletion covers is a fault; so is one placed
+  after its channel's deletion. A deletion in a channel already deleted is not applied. A deleted channel loses its epochs, keys and seals on the device and is no longer
+  written into. `owed` lists the messages of its own the device still owes a deletion (the sweep of a thread), and
+  `dropCovered` takes what a deletion covers out of an outbox; the names it feeds are kept with the store
+  (`Kept.fed`, once each, and dropped when their channel is deleted whole). A row that becomes covered through a thread
+  a caller names is asked again by `owed`. The bot uses them in the entries below, the app in a later unit.
+- The bot writes nothing into what a deletion covers (issues #109 and #117, unit 3, the relay chat's writes). From the
+  moment the bot reads a deletion, a write into a deleted channel, into a thread whose root is deleted (the `thread` of
+  the body), or that names a covered message, is dropped before it is queued, and the caller is told it was queued;
+  the write never lands, and its name is kept with the store, so that what names it after a restart is covered. A
+  message with files is checked again once its blobs are put. What the outbox holds that the deletion covers goes with its blob files, and a bot's deletion read back leaves it.
+  A message or a deletion the relay answers 12 (`deleted`) stays in the outbox, and the next item is sent, until a
+  deletion that covers it is read; it is no fault. At each rest the bot deletes the messages of its own in a deleted
+  thread that the relay's closure did not take, once, with a deletion of its own signed and kept like a message. A
+  reply's answer is named after its prompt (`answerName`), so the relay and every device tie its parts to the prompt
+  before the answer is placed. A bot's tool line carries the prompt as `re`, so the closure takes it.
+- A deletion stops the bot's work in what it covers (issues #109, #117 and #85, unit 3, the stop). The seam gains an
+  optional `ChatInbound.deleted(gone)` and the core answers it: each session of a thread the deletion touches is held
+  and closed with `Session.close`, not only stopped (a background task would go on and its hand-back would open a
+  turn in a deleted thread), the owner's question that waits there is cancelled, and then `state.removeThread` and
+  `state.removeChannel` forget the thread or channel the deletion removed; #85 is closed for a deletion. The close
+  is silent: `Session.close` writes no ending line and no note of the prompts it drops, since either quotes a prompt
+  and one of them may be the deleted one. A prompt of a thread that stays whose turn the close cuts is said cut, as a
+  turn cut by a restart is, and never answered. The relay chat tells the core when a deletion covers a prompt handed
+  on and not answered, its answer being written, an open request, a thread's root or the channel, and the close runs
+  beside the inbound chain, so that no prompt of another thread, reply or `/stop` waits on it; a prompt or reply into
+  the thread being closed waits for the close, then opens a new session. A deletion read while an earlier close of
+  a thread it names runs waits for that close. A close that fails keeps its thread, and the threads of its channel
+  that did close are forgotten; a hold is freed after its own close, a deleted channel's after the channel is
+  forgotten. A prompt or an owner's reply whose deletion is read while its hand-on waits for the store is never
+  handed on. The agent's transcript and a session open in a terminal are not touched.
+- The app's link makes, keeps and reads deletions (issues #109 and #117, unit 4, the link and the store).
+  `AppLink.deleteMessages` and `deleteChannel` sign a deletion with a name of 16 random bytes, keep it in the outbox
+  as one item (it is no message: no screen draws it, and the stored outbox keeps it only with its built bytes) and
+  send it as the same bytes until it is read back. From the call on, what it covers is hidden: the link tells the
+  screens in a `deletion` view (the channel, its scope, and the messages it covers that a screen may hold), drops
+  what it covers from the outbox, and hides it again after a restart or a rewind until the relay's sequence gives the
+  deletion back (`Deleted.hold`). A deletion read, the app's or another device's, tells the screens the same way, and a
+  message that waited for its key is dropped if a deletion covers it by then. The `deletion` view of a deletion lists
+  its own closure alone. The deletion names, besides what the screens listed, every own outbox item its hold covers,
+  placed or not; `send` refuses a thread or channel a deletion covers (`bad-input`); and once a deletion of another
+  device is read, the app deletes the own messages the relay's closure did not take, with a deletion of its own, as the
+  bot does. A deletion needs no epoch: the next one is sent before any message, built or not. The hold ends when the
+  deletion leaves the outbox (read back, refused or dropped), and a tombstone is judged by the deletions read alone.
+  The relay's refusal 12 keeps a deletion until a deletion read covers it; 2, 5, 8 and 9 drop it; 1 is checked again
+  with the logs as read, and a deletion that still checks stops the channel as a refused message does. A channel's
+  deletion takes the names pending for the channel and the fault it was stopped on. The store keeps the names covered
+  outside the sequence (`fed`) in `link.json`, in the same version: a file written before has none. The Swift screens
+  come in the next entry.
+- The app deletes messages, threads and channels, after asking (issues #109 and #117, unit 4, the screens). `Delete…`
+  is in the menu of a message one of your devices wrote (your bot's answers included, and those of a device you have
+  since removed), `Delete Thread…` in the menu of a
+  thread's root and in the `…` menu at the top of the thread panel, `Delete Channel…` in a channel's menu after `Bind to a folder…` and a divider. An alert with `Cancel`
+  and `Delete` asks first, says what goes, and adds `A session is working here. Deleting stops it.` when a turn is at
+  work in the thread (an answer whose turn was cut adds nothing); Escape cancels, and neither button answers Return (measured on macOS 27.2: SwiftUI's alert draws no default
+  button when its buttons have the cancel and destructive roles). At `Delete` what the deletion covers leaves the
+  screen before the relay has it and draws nothing in its place; the thread panel of a deleted thread closes, and the
+  choice moves to the channel above a deleted one, also when none was chosen yet, and never for a channel that only
+  left the sidebar through a reconnection. Another device of yours does the same when it reads the deletion, with no
+  notice. A deletion the app could not queue is told in a second alert: `Could not delete` with `Pardner could not
+  delete it. Try again in a moment.` for a refusal that can pass, with `Pardner cannot delete it.` for one that
+  cannot, and `Deletion not saved` with `It is gone from this Mac for now, but may come back after Pardner restarts.`
+  when the write that keeps it failed. The menus, the text view's own included, hold the item after a separator.
+  `Delete…` on any piece of the thread's bot's reply to a prompt of your devices (an answer, a tool line, a closed fold of finished
+  calls, a request, or a text that names its prompt with `re`; in the channel and in the thread panel) deletes the exchange: the
+  prompt, and with it the bot's start, lines, answer and requests, as deleting the prompt does. The alert is `Delete this exchange?`
+  with `Your prompt is deleted with it. Both are removed from all your devices and from the relay. This cannot be undone.` When the
+  prompt is the root of the thread the exchange is the whole thread, and the alert is the thread's. An answer is tied to its prompt by
+  its name, which the protocol derives from the prompt (`answerName`), so an answer being written or cut belongs to its own prompt
+  while another is queued or at work; an answer whose name no prompt of the thread gives, and a piece that names no prompt (a file, a
+  notice, a `say` text in a thread), keep their own `Delete…` and are deleted alone. The working sentence stands on a prompt the bot
+  runs or has queued: deleting a queued prompt ends its thread's turn at work too.
 - One selection across a whole message in the app (issue #194). A message, a person's or a bot's, in the channel and in the thread (an answer's part between two calls, the opening message of a thread, and the owner's messages on their way) is drawn in one text view, so a drag runs across its paragraphs, list items, quotes, code blocks and tables, and Cmd-A selects the message; before, each block was a view of its own and a selection stopped at its edge. Cmd-C copies the selection as plain text and RTF: a blank line where blocks are drawn apart, a list item as `•`, a table as rows of tab-separated cells, a code block's lines without its language word or its `Show all N lines` line, and no link address, colour or ground. A right click on the text offers `Copy` (the selection, when there is one) and `Copy as Markdown` (the message as sent), a right click on the sender's name or the time `Copy as Markdown` alone, and empty room past the widest line has no menu; AppKit's own items, `Copy Link` among them, are gone, and a link in a table's cell offers `Copy as Markdown` too. A message that grows is replaced from the first part that changed: a selection above that part stays, one that reaches it is cut at its start and a table above it keeps its card. A drag that starts in a table's cell stays in the cell, and a system event is still selected block by block in the thread panel (a notice in the channel is one selection; `docs/limits.md`). The grounds, quote bars, rule, code card and copy buttons are drawn by the text view under the selection, the table is the same card as before hosted in the text, and nothing about how a message looks is meant to change.
 - The composer's formatting tools work (issue #129, unit 2). The row is bold, italic, strikethrough, a paragraph menu (Normal, Heading 1, Heading 2, Heading 3), a link, a numbered list, a bulleted list, a quote, code and a code block; underline is gone. An inline tool marks the selection, or the text typed next when nothing is selected, and a block tool sets or takes away the paragraphs the selection touches. The tools on at the caret are drawn chosen. `⌘B` and `⌘I` do bold and italic. A link asks its address in a popover (a bare `example.com` takes `https://`); with no selection the address is the link's text. A list item's marker, a number or a quote's bar is drawn by the field, not typed into the text. Shift-Return adds a line, and in a list adds an item; on an empty item it ends the list or the quote, and after a heading it starts a plain paragraph. Return still sends and a paste stays plain text. A click on a link in the field does not open it.
 - The composer's suggestion and its mention chip (issue #167), and the field holds rich text (issue #129, unit 1). The bot's suggested next prompt is set in italic with a `Tab` key cap beside it, so that it no longer reads as the placeholder. The bot's `@name` chip is laid over the field's first line: the text starts after it and its next lines start under it, in the empty field's hint too. The field is now an `NSTextView` with `isRichText` on and `ComposerModel.text` stays a String holding Markdown: `ComposerMarkdown` writes the field's text as Markdown (bold, italic, strikethrough, inline code, a link, a heading, a bulleted or numbered list, a quote, a code block) and reads Markdown back with `AttributedString(markdown:)` only for the text a failed send gives back and the rest after a mention, and only when it reads back as the same Markdown; any other text the model sets (a suggestion) goes in as typed. A plain run goes out as typed, never escaped, so `__init__.py` reaches the bot unchanged. A drop of text from another view goes in as plain text, in the block it lands in (a list item, a code line), and the field's menu has no Font items. The chip scrolls with the field's first line. The formatting tools come with the next unit.

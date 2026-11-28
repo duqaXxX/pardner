@@ -350,7 +350,7 @@ test("5.10: a start that finds an item of a kind this part does not place says s
 
 test("5.10: a start that finds a device entry filed under another kind says so", async () => {
   const w = await enrolled();
-  w.journal.append({ kind: 5, ...w.alice.genesis });
+  w.journal.append({ kind: 4, ...w.alice.genesis });
   await w.flush();
   await assert.rejects(w.restart(), UnknownItem);
 });

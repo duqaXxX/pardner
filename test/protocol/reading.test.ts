@@ -9,6 +9,7 @@ import { BotReader } from "../../src/protocol/bot-reader.ts";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
 import { recipientsOf } from "../../src/protocol/device-log.ts";
 import { sealEpochKey } from "../../src/protocol/epochs.ts";
+import type { Frame } from "../../src/protocol/frames.ts";
 import { Run } from "../../src/protocol/outbox.ts";
 import { openAt, Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";

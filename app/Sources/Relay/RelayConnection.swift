@@ -99,7 +99,7 @@ public enum RelayEvent: Sendable {
     case creating(HostValue)
     /// The link stopped sending in a channel after an answer no check explains: its `channel-fault` effect, with `channel`.
     case channelFault(HostValue)
-    /// A stored fault on the person's space or a spare was dropped at the first rest: the link's `channel-fault-dropped` effect, with `channel` (personal space design 2.6).
+    /// A stored fault on the person's space or a spare was dropped at the first rest, or on a channel a deletion read took: the link's `channel-fault-dropped` effect, with `channel` (personal space design 2.6).
     case channelFaultDropped(HostValue)
     /// A write of the app's outbox failed: nothing is created or sent from here, and the owner ends the connection (new channel design 3.1).
     case storeFailed
@@ -214,6 +214,8 @@ enum Event: Sendable {
     case send(channel: Data, draft: OutboxDraft, CheckedContinuation<SendOutcome, Error>)
     case setName(kind: Int, target: Data?, text: String, setup: Bool, CheckedContinuation<SendOutcome, Error>)
     case arrange(SectionAct, CheckedContinuation<SendOutcome, Error>)
+    /// `targets` nil is the whole channel.
+    case delete(channel: Data, targets: [MessageReference]?, CheckedContinuation<SendOutcome, Error>)
     case fetch(channel: Data, blob: Data, CheckedContinuation<FetchOutcome, Never>)
     case stop
 }
@@ -469,6 +471,21 @@ public final class RelayConnection: @unchecked Sendable {
         }
     }
 
+    /// Deletes `targets`, messages of `channel` (deletion design 3.1): signed here, kept in the outbox and sent until it is read back, and what it covers goes
+    /// from the screens at once. `queued` carries the deletion's name; `refused` carries `not-ready`, `not-member`, `fault` or `bad-input`.
+    public func deleteMessages(channel: Data, targets: [MessageReference]) async throws -> SendOutcome {
+        try await withCheckedThrowingContinuation { continuation in
+            if case .terminated = feed.yield(.delete(channel: channel, targets: targets, continuation)) { continuation.resume(returning: .ended) }
+        }
+    }
+
+    /// Deletes the whole of `channel`, as `deleteMessages` does its messages.
+    public func deleteChannel(channel: Data) async throws -> SendOutcome {
+        try await withCheckedThrowingContinuation { continuation in
+            if case .terminated = feed.yield(.delete(channel: channel, targets: nil, continuation)) { continuation.resume(returning: .ended) }
+        }
+    }
+
     /// Fetches the file a message of `channel` names by `blob`, whole and opened: its frames cross the bridge one copy each way (file-content design, 3.6).
     public func fetch(channel: Data, blob: Data) async -> FetchOutcome {
         await withCheckedContinuation { continuation in
@@ -599,6 +616,13 @@ public final class RelayConnection: @unchecked Sendable {
                 throw error
             }
             continuation.resume(returning: outcome)
+        case .delete(let channel, let targets, let continuation):
+            let outcome: SendOutcome
+            do { outcome = try await deleted(channel: channel, targets: targets) } catch {
+                continuation.resume(throwing: error)
+                throw error
+            }
+            continuation.resume(returning: outcome)
         case .fetch(let channel, let blob, let continuation):
             let answer: HostValue
             do { answer = try await call("getBlob", [.bytes(channel), .bytes(blob)]) } catch {
@@ -674,6 +698,18 @@ public final class RelayConnection: @unchecked Sendable {
         let answer = try await call("send", [.bytes(channel), .object(fields)])
         guard let (made, effects) = try answered(answer) else { return .refused(answer.stringValue ?? "") }
         guard let name = made["name"]?.bytesValue else { throw HostError.faulted("a queued message answered with no name") }
+        return try await saved(effects) ? .queued(name: name) : .notSaved
+    }
+
+    private func deleted(channel: Data, targets: [MessageReference]?) async throws -> SendOutcome {
+        let answer: HostValue
+        if let targets {
+            answer = try await call("deleteMessages", [.bytes(channel), .array(targets.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) })])
+        } else {
+            answer = try await call("deleteChannel", [.bytes(channel)])
+        }
+        guard let (made, effects) = try answered(answer) else { return .refused(answer.stringValue ?? "") }
+        guard let name = made["name"]?.bytesValue else { throw HostError.faulted("a deletion answered with no name") }
         return try await saved(effects) ? .queued(name: name) : .notSaved
     }
 
@@ -910,6 +946,7 @@ public final class RelayConnection: @unchecked Sendable {
             case .send(_, _, let continuation): continuation.resume(returning: .ended)
             case .setName(_, _, _, _, let continuation): continuation.resume(returning: .ended)
             case .arrange(_, let continuation): continuation.resume(returning: .ended)
+            case .delete(_, _, let continuation): continuation.resume(returning: .ended)
             case .fetch(_, _, let continuation): continuation.resume(returning: .ended)
             default: break
             }

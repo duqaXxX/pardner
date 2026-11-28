@@ -9,7 +9,7 @@ import { texts } from "../../core/port.ts";
 import { BotReader, type Notice, type Prompt } from "../../protocol/bot-reader.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { refKey } from "../../protocol/device-reader.ts";
-import { type Message, openMessage, type Reference } from "../../protocol/messages.ts";
+import { answerName, type Message, openMessage, type Reference } from "../../protocol/messages.ts";
 import type { Draft, Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out } from "../../protocol/reading.ts";
@@ -149,6 +149,8 @@ export class Inbound {
   #channels = new Map<string, Bytes>(); // the channel of each prompt or reply read, for the notices of `caughtUp`
   #replies = new Map<string, { name: Bytes; text: string }>(); // by prompt: its answer's name and the text of its replies
   #answered = new Set<string>(); // the prompts of this process that have their answer queued
+  #turns = new Map<string, { channel: Bytes; thread: string; ref: Reference }>(); // the prompts handed on and not answered: the turns a deletion may touch
+  #closing = new Map<string, Promise<void>>(); // `channel/thread` -> the core's close for a deletion, which a prompt or reply into the thread waits for
   // The bot's own lines read back that are still open, by the text's name: its channel and the newest body read.
   #lines = new Map<string, { channel: Bytes; name: Bytes; body: Record<string, unknown> }>();
 
@@ -185,13 +187,14 @@ export class Inbound {
 
   /**
    * What the replies written for `prompt` add up to: the name of its answer, which each part names,
-   * chosen when the first one opens, and their whole text, which the answer holds (3.8).
+   * derived from the prompt so that the relay and every device tie a part to it before the answer is
+   * placed (deletion design 3.2), and their whole text, which the answer holds (3.8).
    */
   replyOf(prompt: Reference): { name: Bytes; text: string } {
     const key = refKey(prompt);
     let reply = this.#replies.get(key);
     if (!reply) {
-      reply = { name: this.#o.platform.random(16), text: "" };
+      reply = { name: answerName(this.#o.platform, prompt), text: "" };
       this.#replies.set(key, reply);
     }
     return reply;
@@ -214,6 +217,10 @@ export class Inbound {
     if (out.do === "incarnation") {
       // A redial under the same incarnation reads on from the cursor: what is in flight stays (reading.ts, #serve).
       if (out.first || out.changed) this.#reader.newIncarnation(out.incarnation);
+    } else if (out.do === "deletion") {
+      this.#chain = this.#chain
+        .then(() => this.#deleted(out))
+        .catch(() => this.#o.log("relay: a deletion was not taken"));
     } else if (out.do === "rest") {
       if (out.first) this.#queue(undefined, this.#reader.caughtUp());
       this.#channels.clear();
@@ -329,6 +336,84 @@ export class Inbound {
     if (notices.some((n) => n.kind !== 3)) this.#persist().catch(this.#stored); // a start is stored when it is read back
   }
 
+  /**
+   * A deletion read (design 3.7): the sessions whose turn it covers (the prompt, its answer or an open request, or
+   * the thread's root), and the threads and channels it deletes, are told to the core, which closes them silently
+   * and forgets what it keeps. The chain keeps this step behind the hand-ons already queued; it holds only the part
+   * that must be in order (what the deletion touches, what the bot forgets), and the close runs beside it, so that
+   * no prompt of another thread waits on a session that is slow to close. A prompt of a thread that stays and whose
+   * turn the close cuts is said cut, as a restart's would be, and never answered: its answer would quote what the
+   * close dropped. A prompt or reply into a thread whose close runs waits for it (`#handOn`).
+   */
+  #deleted({ channel, deletion }: Extract<Out, { do: "deletion" }>): void {
+    const target = this.#target;
+    if (!target?.deleted) return;
+    const at = toHex(channel);
+    const whole = deletion.scope === "channel";
+    // A target may be a thread's root: the core keeps what is there to forget and ignores the rest.
+    const threads = whole
+      ? []
+      : deletion.targets.map((t) => ({ channel: at, thread: toHex(t.device) + toHex(t.name) }));
+    const stop = whole ? [] : this.#touched(channel);
+    const ended = new Set([...stop, ...threads].map((r) => r.thread));
+    const over = (c: Bytes | string, thread: string) =>
+      (typeof c === "string" ? c : toHex(c)) === at && (whole || ended.has(thread));
+    const cut: Reference[] = [];
+    for (const [key, t] of this.#turns) {
+      if (!over(t.channel, t.thread)) continue;
+      this.#turns.delete(key);
+      const held = { sender: t.ref.device, name: t.ref.name };
+      if (!this.#o.outbox.covers(channel, held, referenceOf(t.thread))) cut.push(t.ref);
+    }
+    for (const ref of cut) {
+      this.#answered.add(refKey(ref)); // the core's `handled` writes no answer
+      this.#replies.delete(refKey(ref));
+      this.#queue(channel, this.#reader.cutNow(ref));
+    }
+    for (const [key, w] of [...this.waiting])
+      if (over(w.ref.channel, w.ref.thread)) this.end(this.#nameOf(key));
+    const keys = [...ended].map((thread) => `${at}/${thread}`);
+    const close: Promise<void> = (async () => {
+      try {
+        await target.deleted?.({ stop, threads, channels: whole ? [at] : [] });
+      } catch {
+        this.#o.log("relay: the core did not take a deletion");
+      }
+    })().finally(() => {
+      for (const key of keys) if (this.#closing.get(key) === close) this.#closing.delete(key);
+    });
+    for (const key of keys) this.#closing.set(key, close);
+  }
+
+  /** The name of the request a `waiting` key holds: the key is the bot's device and the name, each as `refKey` writes it. */
+  #nameOf(key: string): Bytes {
+    return Uint8Array.from(key.slice(this.#o.self.length), (c) => c.charCodeAt(0));
+  }
+
+  /** The threads of `channel` whose session works on what a deletion covers: a prompt handed on and not answered or its answer, or a request waiting for the owner. */
+  #touched(channel: Bytes): ThreadRef[] {
+    const at = toHex(channel);
+    const answer = (t: { ref: Reference }) => ({
+      sender: this.#o.self,
+      name: answerName(this.#o.platform, t.ref),
+    });
+    const turns = [...this.#turns.values()]
+      .filter((t) => toHex(t.channel) === at)
+      .flatMap((t) => {
+        const ref = { channel: at, thread: t.thread };
+        return [
+          { ref, held: { sender: t.ref.device, name: t.ref.name } }, // its prompt
+          { ref, held: answer(t) }, // its answer, being written
+        ];
+      });
+    const requests = [...this.waiting]
+      .filter(([, w]) => w.ref.channel === at)
+      .map(([key, w]) => ({ ref: w.ref, held: { sender: this.#o.self, name: this.#nameOf(key) } }));
+    return [...turns, ...requests]
+      .filter(({ ref, held }) => this.#o.outbox.covers(channel, held, referenceOf(ref.thread)))
+      .map(({ ref }) => ref);
+  }
+
   /** Queues a message; a refusal or a failed write is logged, and nothing more is claimed of it. */
   async #put(channel: Bytes, draft: Draft): Promise<boolean> {
     const queued = await this.#o.outbox.queue(channel, draft).catch((e: Error) => {
@@ -342,14 +427,24 @@ export class Inbound {
   /** Starts the hand-on and returns at once: the chain keeps the order of the calls, and a turn never holds the reading (C7). */
   #handOn(run: Prompt, channel: Bytes): void {
     const body = parse(run.body.content);
-    if (run.answers) {
-      void this.#answer(run, run.answers, body, channel);
-      return;
-    }
     const { device, name } = run.ref;
     const id = toHex(device) + toHex(name);
     const thread =
       typeof body?.thread === "string" && referenceOf(body.thread) ? body.thread : undefined;
+    // A deletion read since the hand-on was queued: a deleted prompt is never run, nor a reply to a request (design 3.7).
+    if (this.#o.outbox.covers(channel, { sender: device, name }, referenceOf(thread ?? id))) return;
+    // The core closes the thread's session for a deletion: this waits for that, then runs again (the thread's other messages, and other threads, do not).
+    const closing =
+      thread === undefined ? undefined : this.#closing.get(`${toHex(channel)}/${thread}`);
+    if (closing) {
+      void closing.then(() => this.#handOn(run, channel));
+      return;
+    }
+    if (run.answers) {
+      void this.#answer(run, run.answers, body, channel);
+      return;
+    }
+    this.#turns.set(refKey(run.ref), { channel, thread: thread ?? id, ref: run.ref });
     const target = this.#target;
     if (!target || typeof body?.text !== "string") {
       this.#o.log("relay: a prompt was not handed on");
@@ -444,6 +539,7 @@ export class Inbound {
     const key = refKey(run.ref);
     if (this.#answered.has(key)) return;
     this.#answered.add(key);
+    this.#turns.delete(key);
     // The answer and the decision are one write: a crash between them would leave an answered prompt undecided.
     const also = (saved: Store["saved"]) => {
       this.#reader.answered(run.ref);

@@ -52,6 +52,51 @@ final class LinkStoreTests: XCTestCase {
         XCTAssertEqual(loaded["fault"], .bool(false))
     }
 
+    private func fed(_ channel: UInt8, _ name: UInt8) -> HostValue {
+        .object(["channel": id(channel), "device": id(7), "name": .bytes(Data(repeating: name, count: 16))])
+    }
+
+    func testTheNamesCoveredOutsideTheSequenceAreKeptWhole() throws {
+        let place = folder()
+        var store: LinkStore? = try LinkStore(folder: place, identity: identity)
+        var first = kept(from: 0, [id(1)], n: 1)
+        first["fed"] = .array([fed(1, 1), fed(2, 2)])
+        try write(store!, first)
+        try write(store!, kept(from: 1, [], n: 1)) // a write with no list leaves the stored one
+        store = nil
+        store = try LinkStore(folder: place, identity: identity)
+        XCTAssertEqual(try store!.load()?["fed"], .array([fed(1, 1), fed(2, 2)]))
+        var second = kept(from: 1, [], n: 1)
+        second["fed"] = .array([fed(2, 2)]) // a channel's deletion shortened it
+        try write(store!, second)
+        store = nil
+        XCTAssertEqual(try LinkStore(folder: place, identity: identity).load()?["fed"], .array([fed(2, 2)]))
+        var empty = kept(from: 1, [], n: 1)
+        empty["fed"] = .array([])
+        store = try LinkStore(folder: place, identity: identity)
+        _ = try store!.load()
+        try write(store!, empty)
+        store = nil
+        XCTAssertEqual(try LinkStore(folder: place, identity: identity).load()?["fed"], .array([]))
+    }
+
+    func testAFedNameOfAnotherShapeIsAMismatchAndAStoredOneThatDoesNotReadIsAFreshDevice() throws {
+        let place = folder()
+        var store: LinkStore? = try LinkStore(folder: place, identity: identity)
+        var bad = kept(from: 0, [id(1)], n: 1)
+        bad["fed"] = .array([.object(["channel": id(1), "device": id(7), "name": .bytes(Data(repeating: 1, count: 5))])])
+        XCTAssertThrowsError(try write(store!, bad)) { XCTAssertTrue($0 is LinkStoreMismatch) }
+        var good = kept(from: 0, [id(1)], n: 1)
+        good["fed"] = .array([fed(1, 1)])
+        try write(store!, good)
+        store = nil
+        let path = place.appendingPathComponent("link.json")
+        var object = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [String: Any])
+        object["fed"] = [["channel": "zz"]]
+        try JSONSerialization.data(withJSONObject: object).write(to: path)
+        XCTAssertNil(try LinkStore(folder: place, identity: identity).load())
+    }
+
     func testAPutBackAndAFaultAreKept() throws {
         let place = folder()
         var store: LinkStore? = try LinkStore(folder: place, identity: identity)

@@ -142,6 +142,18 @@
       "output": "19626c696e642d72656c61792f3120756e726561642d6e616d65"
     },
     {
+      "name": "answer-name",
+      "op": "label",
+      "text": "blind-relay/1 answer-name",
+      "output": "19626c696e642d72656c61792f3120616e737765722d6e616d65"
+    },
+    {
+      "name": "deletion",
+      "op": "label",
+      "text": "blind-relay/1 deletion",
+      "output": "16626c696e642d72656c61792f312064656c6574696f6e"
+    },
+    {
       "name": "tls-exporter",
       "op": "exporter-label",
       "text": "EXPORTER-blind-relay/1 binding",

@@ -327,6 +327,15 @@ export class SessionManager {
     return this.goneThreads.has(keyOf(channelId, threadId));
   }
 
+  /**
+   * `hold` for a thread the owner deleted: a turn, a rewind or an approval in use do not refuse it, since
+   * closing the session ends them. Still false for a thread held already (a delete under way owns it) and
+   * once a stop closed the sessions.
+   */
+  holdDeleted(channelId: string, threadId: string): boolean {
+    return this.take(channelId, threadId, () => false);
+  }
+
   private take(
     channelId: string,
     threadId: string,
@@ -343,15 +352,23 @@ export class SessionManager {
     return true;
   }
 
-  /** The second half of `release`: closes the thread's session, if any, once `hold` took it. */
-  async closeHeld(channelId: string, threadId: string): Promise<void> {
+  /**
+   * The second half of `release`: closes the thread's session, if any, once `hold` took it. `deletion` closes it
+   * for a deletion, silently (`Session.close`): `forget` is false for a thread that stays (a deletion only touched
+   * it), whose `/rewind` memory stays too.
+   */
+  async closeHeld(
+    channelId: string,
+    threadId: string,
+    deletion?: { readonly forget: boolean },
+  ): Promise<void> {
     const session = this.sessions.get(keyOf(channelId, threadId));
     if (session !== undefined) {
-      if (!session.closed) await session.close(texts.ENDED_IDLE, false);
+      if (!session.closed) await session.close(texts.ENDED_IDLE, false, deletion !== undefined);
       await session.doneClosing.wait();
     }
     // The thread is being deleted: nothing of it is remembered after the session let go of it.
-    this.rewinds.delete(keyOf(channelId, threadId));
+    if (deletion?.forget ?? true) this.rewinds.delete(keyOf(channelId, threadId));
   }
 
   /** How many threads' rewind memory is kept for a session object to come, for a test. */

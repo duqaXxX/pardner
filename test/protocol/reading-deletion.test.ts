@@ -1,0 +1,529 @@
+/**
+ * The device's reading of deletions (deletion design 3.6) on real bytes: what is dropped, never shown,
+ * judged at the relay's end, swept and kept with the store. A test named after one of the executable
+ * model's ends with ` [model X]`; the model's sequences are in `actions/scripts/2026-11-13-app-protocol-model`.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { toHex } from "../../src/protocol/bytes.ts";
+import { encodeDeletion } from "../../src/protocol/deletion.ts";
+import type { Frame } from "../../src/protocol/frames.ts";
+import { signedId } from "../../src/protocol/ids.ts";
+import {
+  answerName,
+  decodeMessage,
+  type MessageHeader,
+  type Reference,
+  sealMessage,
+} from "../../src/protocol/messages.ts";
+import { dropCovered, KIND_DELETION, type OutboxItem } from "../../src/protocol/outbox.ts";
+import { type Kept, Reading } from "../../src/protocol/reading.ts";
+import { platform } from "../relay/support.ts";
+import { fill, type Keyed, keyed, signedBy } from "../relay/world.ts";
+import { historySeal, kinds, play, scene } from "./reading-world.ts";
+
+/** The thread a test body names: `{"thread": "<sender hex><name hex>"}`, as the relay chat writes it. */
+const threadOf = (content: string): Reference | undefined => {
+  const id = (JSON.parse(content) as { thread?: string }).thread;
+  if (!id) return undefined;
+  return {
+    device: Uint8Array.from(Buffer.from(id.slice(0, 64), "hex")),
+    name: Uint8Array.from(Buffer.from(id.slice(64), "hex")),
+  };
+};
+const idOf = (r: Reference) => toHex(r.device) + toHex(r.name);
+
+function rig() {
+  const s = scene();
+  const epoch = s.epoch();
+  const who = { ...s.who, thread: threadOf };
+  let counter = 0;
+  const ref = (by: Keyed, n: number): Reference => ({ device: by.id, name: fill(n, 16) });
+  const say = (by: Keyed, n: number, over: Partial<MessageHeader> = {}, content = "{}") => {
+    const header = {
+      channel: s.channel,
+      counter: ++counter,
+      epoch: epoch.id,
+      sender: by.id,
+      run: fill(4, 16),
+      incarnation: s.wire.incarnation,
+      time: 1,
+      kind: 1,
+      name: fill(n, 16),
+      ...over,
+    };
+    return s.wire.put(
+      4,
+      signedBy(by, sealMessage(platform, epoch.key, header, { files: [], content })),
+    );
+  };
+  const alice = s.alice.first;
+  const prompt = (n: number, content = "{}") => say(alice, n, { kind: 2, to: s.bot.id }, content);
+  /** The bot's part of the answer to the prompt `n` (alice's), named after it. */
+  const part = (n: number, prompt: number) =>
+    say(s.bot, n, {
+      kind: 4,
+      re: { device: s.bot.id, name: answerName(platform, ref(alice, prompt)) },
+    });
+  const del = (n: number, targets: Reference[], by: Keyed = alice, over = {}) => {
+    const sorted = [...targets].sort((a, b) =>
+      (toHex(a.device) + toHex(a.name)).localeCompare(toHex(b.device) + toHex(b.name)),
+    );
+    return s.wire.put(
+      6,
+      signedBy(
+        by,
+        encodeDeletion({
+          channel: s.channel,
+          signerPerson: s.alice.id,
+          signer: by.id,
+          name: fill(n, 16),
+          scope: targets.length ? "messages" : "channel",
+          targets: sorted,
+          ...over,
+        }),
+      ),
+    );
+  };
+  /** The frames of a read from `from`, the items at `erased` as the relay serves them after erasing: a tombstone with the item's id. */
+  const frames = (erased: number[] = [], from = 0): Frame[] =>
+    s.wire.read(from).map((f) => {
+      if (f.type !== "item" || !erased.includes(f.position) || f.kind === 5) return f;
+      const id = signedId(platform, f.signed);
+      const m = f.kind === 4 ? decodeMessage(f.signed) : undefined;
+      const h = m?.ok ? m.value.header : undefined;
+      return {
+        type: "item",
+        position: f.position,
+        kind: 5,
+        tombstone: {
+          id,
+          kind: f.kind,
+          channel: s.channel,
+          header: h && { sender: h.sender, name: h.name, re: h.re },
+        },
+      };
+    });
+  const read = (erased: number[] = [], kept?: Kept) => {
+    const r = new Reading(who, kept);
+    const outs = play(r, [s.wire.served(), ...frames(erased)]);
+    return { r, outs };
+  };
+  const held = (by: Keyed, n: number, re?: Reference) => ({ sender: by.id, name: fill(n, 16), re });
+  return { s, epoch, who, say, prompt, part, del, frames, read, ref, alice, held };
+}
+
+const shown = (outs: ReturnType<typeof play>) =>
+  outs.flatMap((o) => (o.do === "message" ? [toHex(o.message.header.name)] : []));
+const name = (n: number) => toHex(fill(n, 16));
+
+test("a deletion drops what it covers and a part named after the deleted prompt never shows, before or after it [model X1]", () => {
+  const t = rig();
+  t.prompt(1);
+  t.part(2, 1);
+  t.del(9, [t.ref(t.alice, 1)]);
+  t.part(3, 1); // placed after the deletion: tied to the prompt by the answer's name alone
+  const { r, outs } = t.read();
+  assert.deepEqual(shown(outs), [name(1), name(2)], "read before the deletion, so shown then");
+  assert.deepEqual(kinds(outs), ["incarnation", "read", "message", "message", "deletion", "rest"]);
+  const d = outs.find((o) => o.do === "deletion");
+  assert.ok(d?.do === "deletion");
+  assert.equal(d.deletion.scope, "messages");
+  assert.equal(d.position, 6);
+  // The caller drops the copies it holds: the prompt, and the part read before the deletion.
+  const answer = { device: t.s.bot.id, name: answerName(platform, t.ref(t.alice, 1)) };
+  assert.equal(r.deleted.covers(t.s.channel, t.held(t.alice, 1)), true);
+  assert.equal(r.deleted.covers(t.s.channel, t.held(t.s.bot, 2, answer)), true);
+  assert.equal(
+    r.deleted.covers(t.s.channel, t.held(t.alice, 7)),
+    false,
+    "an unrelated message stays",
+  );
+});
+
+test("a message of a deleted thread the deletion does not list is covered, and what names it with it [model X8, review 1]", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  const body = JSON.stringify({ thread: idOf(root) });
+  t.prompt(1);
+  t.del(9, [root]);
+  t.prompt(5, body); // a second prompt of the thread, placed after the deletion
+  t.say(t.s.bot, 6, { kind: 5, re: t.ref(t.alice, 5) }); // the bot's answer to it names it
+  const { r, outs } = t.read();
+  assert.deepEqual(
+    shown(outs),
+    [name(1)],
+    "neither the prompt of the thread nor the answer to it shows",
+  );
+  assert.equal(r.deleted.covers(t.s.channel, t.held(t.s.bot, 6, t.ref(t.alice, 5))), true);
+});
+
+test("a deletion the relay would have refused is not applied: a target of a device the log never named [model X2]", () => {
+  const t = rig();
+  const stranger = { id: fill(77) } as Keyed;
+  t.prompt(1);
+  t.del(9, [t.ref(stranger, 1), t.ref(t.alice, 1)]);
+  const { r, outs } = t.read();
+  assert.equal(r.state, "rest");
+  assert.deepEqual(kinds(outs), ["incarnation", "read", "message", "rest"]);
+  assert.equal(r.deleted.covers(t.s.channel, t.held(t.alice, 1)), false, "nothing of it applies");
+});
+
+test("a deletion that names a deletion, or one it cannot decode, or a channel it does not know", () => {
+  const t = rig();
+  t.prompt(1);
+  t.del(9, [t.ref(t.alice, 1)]);
+  t.del(10, [t.ref(t.alice, 9)]); // names the first deletion (its signer and name)
+  const { outs } = t.read();
+  assert.equal(
+    outs.filter((o) => o.do === "deletion").length,
+    1,
+    "the second is refused as the relay refuses it",
+  );
+  const other = rig();
+  other.del(9, [other.ref(other.alice, 1)], other.alice, { channel: fill(8) });
+  assert.deepEqual(other.read().outs.at(-1), {
+    do: "fault",
+    why: "a deletion of a channel it does not know",
+  });
+});
+
+test("a tombstone is judged when the read ends: before its deletion is fine, with none it is a fault [model X5, X6]", () => {
+  const t = rig();
+  const at = t.prompt(1);
+  t.del(9, [t.ref(t.alice, 1)]);
+  const { r, outs } = t.read([at]);
+  assert.equal(r.state, "rest", "the head is the running hash: the tombstone keeps the id");
+  assert.deepEqual(outs.at(-1), { do: "rest", first: true });
+  assert.deepEqual(shown(outs), [], "the erased prompt is never shown");
+  assert.equal(r.kept.ids.length, t.s.wire.items.length);
+
+  const lone = rig();
+  const erased = lone.prompt(1);
+  const bad = lone.read([erased]);
+  assert.deepEqual(bad.outs.at(-1), { do: "fault", why: "a tombstone no deletion covers" });
+  assert.equal(bad.r.state, "fault");
+});
+
+test("a tombstone a deletion covers only through the closure is covered [model review 1]", () => {
+  const t = rig();
+  t.prompt(1);
+  const at = t.part(2, 1);
+  t.del(9, [t.ref(t.alice, 1)]);
+  assert.equal(t.read([at]).r.state, "rest");
+  const loose = rig();
+  loose.prompt(1);
+  const stray = loose.part(2, 5); // names the answer of a prompt no deletion lists
+  loose.del(9, [loose.ref(loose.alice, 1)]);
+  assert.equal(loose.read([stray]).r.state, "fault");
+});
+
+test("a channel's deletion ends its epochs, keys and seals, and every later message; its tombstones are all covered [model X7, X11]", () => {
+  const t = rig();
+  const e = t.s.epochs[0];
+  assert.ok(e);
+  t.s.wire.seals = [historySeal(e, t.s.alice.first, t.s.bot, t.epoch.key)];
+  t.prompt(1);
+  t.del(9, []);
+  t.part(3, 1);
+  const { r, outs } = t.read();
+  assert.equal(r.deleted.deleted(t.s.channel), true);
+  assert.equal(r.channel(t.s.channel), undefined);
+  assert.deepEqual(r.channels(), []);
+  assert.deepEqual(r.seals, [], "the seals of its epochs go");
+  assert.equal(r.key(t.s.channel, t.epoch.id), undefined);
+  assert.deepEqual(shown(outs), [name(1)], "the part placed after it never shows");
+  // After the relay erased the channel, a read from 0 meets its epoch entry and message as tombstones.
+  const erased = t.read([3, 4]).r;
+  assert.equal(erased.state, "rest");
+  assert.equal(erased.deleted.deleted(t.s.channel), true);
+});
+
+test("a message of its own in a deleted thread that the relay's closure does not take is owed a deletion, once the read ends [model X8]", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  const body = JSON.stringify({ thread: idOf(root) });
+  t.prompt(1);
+  t.say(t.s.bot, 4, {}, body); // a bot's line of the thread, placed between the deleting device's last read and the deletion
+  t.del(9, [root]);
+  t.say(t.s.bot, 5, {}, body); // and one placed after it
+  const { r } = t.read();
+  assert.deepEqual(r.deleted.owed(t.s.channel), [t.ref(t.s.bot, 4), t.ref(t.s.bot, 5)]);
+
+  const listed = rig();
+  listed.prompt(1);
+  listed.say(listed.s.bot, 4, {}, body);
+  listed.del(9, [root, listed.ref(listed.s.bot, 4)]);
+  assert.deepEqual(
+    listed.read().r.deleted.owed(listed.s.channel),
+    [],
+    "the deletion lists it: the relay erased it",
+  );
+
+  const swept = rig();
+  swept.prompt(1);
+  swept.say(swept.s.bot, 4, {}, body);
+  swept.del(9, [root]);
+  swept.del(10, [swept.ref(swept.s.bot, 4)], swept.s.bot, { signer: swept.s.bot.id }); // its own deletion, read back
+  assert.deepEqual(
+    swept.read().r.deleted.owed(swept.s.channel),
+    [],
+    "a deletion of its own already covers it",
+  );
+});
+
+test("a read again from 0, with the kept of the first, does not owe what its own deletion covers [model review 2]", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  const body = JSON.stringify({ thread: idOf(root) });
+  t.prompt(1);
+  t.say(t.s.bot, 4, {}, body);
+  t.del(9, [root]);
+  const first = t.read();
+  assert.deepEqual(first.r.deleted.owed(t.s.channel), [t.ref(t.s.bot, 4)]);
+  t.del(10, [t.ref(t.s.bot, 4)], t.s.bot, { signer: t.s.bot.id }); // its own deletion, read back
+  const again = t.read([], first.r.kept);
+  assert.equal(again.r.state, "rest");
+  assert.deepEqual(again.r.deleted.owed(t.s.channel), []);
+});
+
+test("a part of its own that names the answer is not owed when the prompt is listed [model review 2]", () => {
+  const t = rig();
+  t.prompt(1);
+  t.part(2, 1);
+  t.del(9, [t.ref(t.alice, 1)]);
+  const { r } = t.read();
+  assert.deepEqual(
+    r.deleted.owed(t.s.channel),
+    [],
+    "the closure of the listed prompt takes its parts",
+  );
+});
+
+test("names fed from an outbox the deletion covered are kept with the store, and cover what names them after a restart [model review 1, finding 2]", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  t.prompt(1);
+  t.del(9, [root]);
+  const first = t.read();
+  // The bot's outbox holds a line of the deleted thread (covered by it, not by the closure), and an edit of that line (covered only through it).
+  const line = { name: fill(40, 16), kind: 1, content: "{}", files: [] } as OutboxItem;
+  const edit = {
+    name: fill(41, 16),
+    kind: 11,
+    re: { device: t.s.bot.id, name: line.name },
+    content: "{}",
+    files: [],
+  } as OutboxItem;
+  const other = { name: fill(42, 16), kind: 1, content: "{}", files: [] } as OutboxItem;
+  const threaded = (i: OutboxItem) => (i === other ? undefined : root);
+  const { kept, dropped } = dropCovered(
+    first.r.deleted,
+    t.s.channel,
+    t.s.bot.id,
+    [edit, other, line],
+    threaded,
+  );
+  assert.deepEqual(
+    dropped.map((i) => toHex(i.name)),
+    [toHex(edit.name), toHex(line.name)],
+    "each is covered by the thread, one at a time",
+  );
+  assert.deepEqual(kept, [other]);
+  assert.equal(first.r.kept.fed?.length, 2);
+
+  // After a restart the sequence is read again, and an edit of the dropped line arrives: only the kept name covers it.
+  t.say(t.s.bot, 43, { kind: 11, re: { device: t.s.bot.id, name: fill(40, 16) } });
+  const kept2: Kept = structuredClone(first.r.kept);
+  assert.ok(!shown(t.read([], kept2).outs).includes(name(43)), "covered through the kept name");
+  const fresh = t.read([], { ids: [], head: undefined, putBack: false });
+  assert.ok(
+    shown(fresh.outs).includes(name(43)),
+    "and shown without it, since nothing else covers it",
+  );
+});
+
+test("a chain of replies read before the deletion is covered whole, from the messages read [model X1]", () => {
+  const t = rig();
+  t.prompt(1);
+  t.say(t.alice, 5, { re: t.ref(t.alice, 1) }); // a reply to the prompt
+  t.say(t.alice, 6, { kind: 11, re: t.ref(t.alice, 5) }); // an edit of the reply
+  t.del(9, [t.ref(t.alice, 1)]);
+  const { r } = t.read();
+  assert.equal(r.deleted.covers(t.s.channel, t.held(t.alice, 6, t.ref(t.alice, 5))), true);
+  assert.deepEqual(r.deleted.owed(t.s.channel), []);
+});
+
+test("the outbox rule: a channel's deletion covers a deletion in the outbox too, and a covered deletion feeds nothing", () => {
+  const t = rig();
+  t.del(9, []);
+  const { r } = t.read();
+  const mine: OutboxItem = { name: fill(50, 16), kind: KIND_DELETION, content: "", files: [] };
+  const { kept, dropped } = dropCovered(r.deleted, t.s.channel, t.s.bot.id, [mine], () =>
+    assert.fail("the thread of a deletion is not asked"),
+  );
+  assert.deepEqual([kept, dropped.length], [[], 1]);
+  assert.equal(r.kept.fed?.length, 0, "a deletion's name is no message's");
+});
+
+test("the deletion's own name read back is in the Out, for the outbox to clear [model review 1]", () => {
+  const t = rig();
+  t.prompt(1);
+  t.del(9, [t.ref(t.alice, 1)], t.s.bot, { signer: t.s.bot.id });
+  const d = t.read().outs.find((o) => o.do === "deletion");
+  assert.ok(d?.do === "deletion");
+  assert.deepEqual(d.deletion.signer, t.s.bot.id);
+  assert.deepEqual(d.deletion.name, fill(9, 16));
+});
+
+test("a member of a deleted thread read before the deletion, unlisted, feeds the closure: what names it later is covered, and the bot's own is owed [model X8, unit 3 row 1]", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  const body = JSON.stringify({ thread: idOf(root) });
+  t.prompt(1);
+  t.prompt(5, body); // in the thread, placed before the deletion, which does not list it
+  t.del(9, [root]);
+  t.say(t.s.bot, 6, { kind: 5, re: t.ref(t.alice, 5) }); // the bot's answer to it: its body names no thread
+  t.say(t.alice, 7, { kind: 11, re: t.ref(t.alice, 5) }); // an edit of the prompt, the same
+  const { r, outs } = t.read();
+  assert.deepEqual(
+    shown(outs),
+    [name(1), name(5)],
+    "read before the deletion, so shown then; nothing after",
+  );
+  assert.equal(
+    r.deleted.covers(t.s.channel, t.held(t.alice, 5)),
+    true,
+    "the member itself, with no thread given",
+  );
+  assert.deepEqual(r.deleted.owed(t.s.channel), [t.ref(t.s.bot, 6)]);
+});
+
+test("the thread of a message is read for every message, and a throwing reader means no thread: the message is delivered and the cursor moves [unit 3 row 2]", () => {
+  const t = rig();
+  t.prompt(1);
+  t.del(9, [t.ref(t.alice, 1)]);
+  t.prompt(2); // read once a deletion is known: its body is opened for a thread
+  const throwing = {
+    ...t.who,
+    thread: () => {
+      throw new SyntaxError("not JSON");
+    },
+  };
+  const r = new Reading(throwing);
+  const outs = play(r, [t.s.wire.served(), ...t.frames()]);
+  assert.deepEqual(shown(outs), [name(1), name(2)]);
+  assert.equal(r.state, "rest");
+  assert.equal(r.cursor, t.s.wire.items.length);
+});
+
+test("a tombstone placed after its channel's deletion is a fault, a device entry passed off as an epoch tombstone included [unit 3 row 3, P7]", () => {
+  const t = rig();
+  const carol = keyed("app");
+  t.s.entry(t.s.alice.add(t.s.log, carol));
+  t.prompt(1);
+  t.del(9, []); // the channel is deleted
+  const at = t.s.entry(t.s.alice.remove(t.s.log, carol)); // a stolen device removed
+  const frames = t.frames().map((f) =>
+    f.type === "item" && f.kind !== 5 && f.position === at
+      ? ({
+          type: "item",
+          position: at,
+          kind: 5,
+          tombstone: {
+            id: signedId(platform, f.signed),
+            kind: 3,
+            channel: t.s.channel,
+            header: undefined,
+          },
+        } as Frame)
+      : f,
+  );
+  const r = new Reading(t.who);
+  const outs = play(r, [t.s.wire.served(), ...frames]);
+  assert.equal(r.state, "fault");
+  assert.deepEqual(outs.at(-1), {
+    do: "fault",
+    why: "a tombstone placed after its channel's deletion",
+  });
+  assert.equal(r.devices.length, 3, "the removal was never read");
+});
+
+test("a deletion in a channel already deleted is not applied, and no world is built for it [unit 3 row 5, P4]", () => {
+  const t = rig();
+  t.prompt(1);
+  t.del(9, []);
+  t.del(10, [t.ref(t.alice, 1)]); // the relay answers it 12
+  const { r, outs } = t.read();
+  assert.equal(outs.filter((o) => o.do === "deletion").length, 1);
+  assert.equal(r.deletionWorld(t.s.channel), undefined);
+});
+
+test("a deletion that does not decode, or names an unknown channel under a signature that does not hold, is not applied and is no fault; one that holds and names an unknown channel is [unit 3 row 5]", () => {
+  const garbage = rig();
+  garbage.s.wire.put(6, signedBy(garbage.alice, fill(3, 40)));
+  assert.equal(garbage.read().r.state, "rest");
+
+  const forged = rig();
+  forged.del(9, [forged.ref(forged.alice, 1)], keyed("app"), { channel: fill(8) });
+  assert.equal(
+    forged.read().r.state,
+    "rest",
+    "the signer is no device of the person: refused as the relay refuses it",
+  );
+
+  const known = rig();
+  known.del(9, [known.ref(known.alice, 1)], known.alice, { channel: fill(8) });
+  assert.deepEqual(known.read().outs.at(-1), {
+    do: "fault",
+    why: "a deletion of a channel it does not know",
+  });
+});
+
+test("the Deleted a caller holds is the one the reading keeps, across another incarnation [unit 3 row 5]", () => {
+  const t = rig();
+  t.prompt(1);
+  t.del(9, [t.ref(t.alice, 1)]);
+  const r = new Reading(t.who);
+  play(r, [t.s.wire.served(), ...t.frames()]);
+  const held = r.deleted;
+  assert.equal(held.covers(t.s.channel, t.held(t.alice, 1)), true);
+  const next = { ...t.s.wire.served(), incarnation: fill(77, 16) };
+  r.take(next);
+  assert.equal(r.deleted, held, "the same object");
+  assert.equal(held.has(t.s.channel), false, "forgotten with the rewind");
+});
+
+test("owed asked again with nothing new does no work, and a new row costs what it adds, never a history's worth [unit 3 row 4]", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  const body = JSON.stringify({ thread: idOf(root) });
+  t.prompt(1);
+  for (let i = 0; i < 60; i++) {
+    t.prompt(100 + i);
+    t.part(200 + i, 100 + i);
+    t.say(t.s.bot, 300 + i, {}, body);
+  }
+  t.del(9, [root, t.ref(t.alice, 100)]);
+  let hashes = 0;
+  const counting = {
+    ...t.s.who.platform,
+    sha256: (b: Uint8Array) => {
+      hashes++;
+      return platform.sha256(b);
+    },
+  };
+  const r = new Reading({ ...t.who, platform: counting });
+  play(r, [t.s.wire.served(), ...t.frames()]);
+  const first = r.deleted.owed(t.s.channel);
+  assert.equal(first.length, 60, "a bot line of the thread each, the relay's closure takes none");
+  hashes = 0;
+  assert.deepEqual(r.deleted.owed(t.s.channel), first);
+  assert.equal(hashes, 0, "nothing was read since");
+  const before = t.s.wire.items.length;
+  t.say(t.s.bot, 400, {}, body);
+  play(r, t.s.wire.push(before));
+  hashes = 0;
+  assert.deepEqual(r.deleted.owed(t.s.channel).length, 61);
+  assert.ok(hashes < 20, `a new row costs a few hashes, not a history's worth: ${hashes}`);
+});

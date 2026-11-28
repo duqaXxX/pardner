@@ -1,6 +1,17 @@
 import { applyAct } from "./arrangement-act.ts";
 import { decode, isBytes, type Reader, toHex, Writer } from "./bytes.ts";
 import {
+  Covered,
+  checkDeletion,
+  type Deletion,
+  type DeletionWorld,
+  decodeDeletion,
+  decodeTombstone,
+  encodeDeletion,
+  encodeTombstone,
+  type Held,
+} from "./deletion.ts";
+import {
   checkDeviceEntry,
   type DeviceEntry,
   type DeviceKeys,
@@ -35,6 +46,7 @@ import {
   spaceNonce,
 } from "./member-log.ts";
 import {
+  answerName,
   cutName,
   decodeBody,
   decodeHeader,
@@ -46,6 +58,7 @@ import {
   type MessageHeader,
   messageChecker,
   openMessage,
+  type Reference,
   senderKey,
   unreadName,
 } from "./messages.ts";
@@ -216,6 +229,12 @@ interface Case {
   proven?: boolean;
   /** `frames.json`: the side that reads the frame. */
   reader?: string;
+  /** `deletion.json`: what the sequence holds under a sender and a name (`deletion`); the messages held, those that arrive later, the targets, and the senders that are the person's own (`deletion-covers`). */
+  held?: unknown[];
+  headers?: unknown[];
+  arrivals?: unknown[];
+  targets?: unknown[];
+  mine?: string[];
 }
 
 export interface VectorFile {
@@ -706,6 +725,37 @@ function blob(p: Platform, c: Case): string {
   return opened.ok && toHex(opened.value) === toHex(file) ? toHex(sealed.blob) : "differs";
 }
 
+/**
+ * A `deletion.json` case: `deletion` reads the bytes, writes them back from the inputs and from
+ * what it read, and checks them against the device log `c.devices` and the file's member log with
+ * the sequence holding `c.held`; `deletion-covers` builds the closure over `c.headers` for
+ * `c.targets`, the senders `c.mine` being the person's own, and answers which of the headers, then
+ * of `c.arrivals`, it covers.
+ */
+function deletionCase(p: Platform, file: VectorFile, c: Case): string {
+  if (c.op === "deletion-encode") return toHex(encodeDeletion(fromJson(c.inputs) as Deletion));
+  if (c.op === "deletion-covers") {
+    const headers = fromJson(c.headers ?? []) as Held[];
+    const arrivals = fromJson(c.arrivals ?? []) as Held[];
+    const mine = (sender: Bytes) => (c.mine ?? []).includes(toHex(sender));
+    const covered = new Covered(p, headers, fromJson(c.targets ?? []) as Reference[], mine);
+    const which = (list: Held[]) =>
+      list.flatMap((h, i) => (covered.covers(h) ? [i] : [])).join(",");
+    return `${which(headers)}|${which(arrivals)}`;
+  }
+  const held = fromJson(c.held ?? []) as (Reference & { channel: Bytes; deletion: boolean })[];
+  const world: DeletionWorld = {
+    devices: deviceLogOf(p, file, c.devices),
+    members: memberLogOf(p, file),
+    held: (device, name) =>
+      held.find((h) => toHex(h.device) === toHex(device) && toHex(h.name) === toHex(name)),
+  };
+  return structure(c, decodeDeletion, encodeDeletion, (_d, bytes) => {
+    const v = checkDeletion(p, world, fromHex(bytes), fromHex(c.signature));
+    return v.ok ? toHex(v.value.id) : `error:check:${v.rule}`;
+  });
+}
+
 const answer = (r: Result<Bytes>) => (r.ok ? toHex(r.value) : `error:${r.error}`);
 const maybe = (hex: string | undefined) => (hex === undefined ? undefined : fromHex(hex));
 
@@ -755,6 +805,8 @@ function messageCase(p: Platform, file: VectorFile, c: Case): string {
       const inputs = c.inputs && encodeBody(p, bodyOf(c.inputs as BodyJson));
       return written(b.ok ? { ok: true, value: encodeBody(p, b.value) } : b, inputs);
     }
+    case "answer-name":
+      return toHex(answerName(p, prompt));
     case "cut-name":
       return toHex(cutName(p, prompt));
     case "unread-name":
@@ -798,7 +850,7 @@ function messageCase(p: Platform, file: VectorFile, c: Case): string {
 /** A proof, head or frame as a vector writes it: bytes in hex, so every string but a `kind` or a `type` is bytes. */
 const fromJson = (value: unknown): unknown =>
   JSON.parse(JSON.stringify(value), (k, v) =>
-    typeof v === "string" && k !== "kind" && k !== "type" ? fromHex(v) : v,
+    typeof v === "string" && !["kind", "type", "scope"].includes(k) ? fromHex(v) : v,
   );
 const toJson = (value: unknown): string =>
   JSON.stringify(value, (_k, v) => (isBytes(v) ? toHex(v) : v));
@@ -993,9 +1045,18 @@ function outcome(
     case "message":
     case "message-check":
     case "sender-key":
+    case "answer-name":
     case "cut-name":
     case "unread-name":
       return messageCase(p, file, c);
+    case "deletion":
+    case "deletion-encode":
+    case "deletion-covers":
+      return deletionCase(p, file, c);
+    case "tombstone":
+      return structure(c, decodeTombstone, encodeTombstone, (_t, bytes) => bytes);
+    case "tombstone-encode": // an encode that must throw is a case with `fails: "throws"`
+      return toHex(encodeTombstone(fromJson(c.inputs) as Parameters<typeof encodeTombstone>[0]));
     case "profile-read":
     case "profile-encode":
     case "profile-shown":
@@ -1061,6 +1122,8 @@ function outcome(
           (c.items ?? []).map((i) => signedId(p, fromHex(i))),
         ),
       );
+    case "chain-ids": // the ids of the items, a tombstone's stored one among them (PD 6.6)
+      return toHex(runningHash(p, (c.items ?? []).map(fromHex)));
     case "space-nonce":
       return toHex(spaceNonce(p, fromHex(c.input)));
     case "space-class": {
@@ -1190,6 +1253,7 @@ const STRUCTURES = [
   "space",
   "name",
   "arrangement",
+  "deletion",
 ];
 
 /**

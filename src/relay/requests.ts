@@ -11,6 +11,7 @@ import { bytesEqual } from "../protocol/bytes.ts";
 import { decodeHistorySeal, encodeHistorySeal } from "../protocol/epochs.ts";
 import { encodeFrame, type Frame } from "../protocol/frames.ts";
 import type { Bytes } from "../protocol/platform.ts";
+import { erase } from "./erase.ts";
 import { Outbox } from "./outbox.ts";
 import type { Serving } from "./proofs.ts";
 import { Code, type Conn } from "./sequence.ts";
@@ -52,8 +53,9 @@ interface Follow {
   out: Outbox;
   conn: Conn;
   cursor: number;
-  /** How many of the seals on disk it has been given. */
+  /** How many of the seals on disk it has been given, as of `Seals.generation` at `generation`. */
   seals: number;
+  generation: number;
   /** The `position` frame of the read that started it is not sent yet. */
   starting: boolean;
   /** A pass is queued or running. */
@@ -184,6 +186,8 @@ export class Requests {
         if (placed.removed.length > 0)
           this.#removals.push({ ticket: placed.ticket, devices: placed.removed });
         if (kind === "recovery" && placed.code === Code.accepted) resetPlaced = true;
+        // Inside this handler, so that no record is appended between the copy and the rename (deletion design 3.5).
+        if (f.kind === 6 && placed.code === Code.accepted) erase(s);
         const result: Frame = {
           type: "result",
           request: f.request,
@@ -203,6 +207,7 @@ export class Requests {
             conn,
             cursor: read.from,
             seals: 0,
+            generation: s.seals.generation,
             starting: true,
             passing: false,
             again: false,
@@ -297,9 +302,15 @@ export class Requests {
     try {
       do {
         f.again = false;
+        // The seals after a dropped one moved up: what was given is counted again (deletion design 3.5).
+        const fresh = () => {
+          if (f.generation !== seals.generation) [f.generation, f.seals] = [seals.generation, 0];
+          return seals.since(f.conn, f.seals);
+        };
         // Nothing is read, and no head signed, for a follower that has nothing new (C6).
-        const more = seals.since(f.conn, f.seals);
+        let more = fresh();
         if (!f.starting && journal.durable <= f.cursor && more.length === 0) return;
+        const rewrites = journal.rewrites;
         const got = seq.fetch(f.conn, f.cursor);
         // A device removed in memory is told at its removal's round, not by silence here.
         if (got.removed || !f.live) return;
@@ -307,6 +318,8 @@ export class Requests {
           f.out.send({ type: "position", from: f.cursor, incarnation });
           yield;
           if (!f.live) return;
+          // A deletion may have dropped seals while the socket held the frame.
+          if (f.generation !== seals.generation) more = fresh();
         }
         if (f.starting || more.length > 0) {
           f.seals += more.length;
@@ -322,11 +335,20 @@ export class Requests {
           }
         }
         f.starting = false;
-        for (const { position, kind, signed, sig } of got.items()) {
+        for (const { position, kind, signed, sig, tombstone } of got.items()) {
           f.cursor = position + 1;
-          f.out.send({ type: "item", position, kind: kind as 1, signed, sig });
+          f.out.send(
+            tombstone
+              ? { type: "item", position, kind: 5, tombstone }
+              : { type: "item", position, kind: kind as 1, signed, sig },
+          );
           yield;
           if (!f.live) return;
+        }
+        // A deletion erased records since the fetch: its head ends before the deletion, which the next fetch reaches (3.6, point 2).
+        if (journal.rewrites !== rewrites) {
+          f.again = true;
+          continue;
         }
         f.out.send({ type: "head", n: got.head.n, chain: got.head.chain, sig: got.sig });
         yield;

@@ -1002,6 +1002,16 @@ export interface OpenedFile {
   readonly modified: number;
 }
 
+/** What a deletion the owner made leaves the core to stop and forget (`ChatInbound.deleted`). */
+export interface Gone {
+  /** Threads whose session works on what was deleted: closed, the turn in progress with it. */
+  readonly stop: readonly ThreadRef[];
+  /** Threads deleted whole: closed, then forgotten. */
+  readonly threads: readonly ThreadRef[];
+  /** Channels deleted whole: every session of them closed, then forgotten. */
+  readonly channels: readonly string[];
+}
+
 /**
  * What a provider tells the core. Each call is made for the owner alone: a provider checks who
  * acted, on every path of its own, before it calls. No member rejects for a failure the owner
@@ -1044,6 +1054,13 @@ export interface ChatInbound {
    * delete of the daemon's holds is left to that delete.
    */
   rootGone(ref: ThreadRef): Promise<void>;
+  /**
+   * The owner deleted what the core keeps work or state for. The provider has stopped writing into it
+   * and says what: the sessions of `gone` are closed, a turn in progress ended with them (`stop` is
+   * the session's close, not a turn's), and then the threads and channels are forgotten. The agent's
+   * transcript and a session open in a terminal are not touched. The core ignores what it does not keep.
+   */
+  deleted?(gone: Gone): Promise<void>;
   /**
    * The owner used a control of the chat to stop the session of `ref`, as `/stop` typed there
    * does. True when something was stopped (a hold cancelled or a message not yet sent alone
