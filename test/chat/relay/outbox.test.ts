@@ -38,7 +38,7 @@ import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
 const hex = (b: Bytes) => Buffer.from(b).toString("hex");
-type Submit = (kind: 2 | 3 | 4, signed: Bytes, sig: Bytes) => Promise<number | undefined>;
+type Submit = (kind: 2 | 3 | 4 | 6, signed: Bytes, sig: Bytes) => Promise<number | undefined>;
 type GiveSeal = (seal: HistorySeal, sig: Bytes) => Promise<number | undefined>;
 const text = { kind: 1, content: "{}" };
 

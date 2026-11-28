@@ -73,6 +73,8 @@ for (const name of [
   "space",
   "name",
   "arrangement",
+  "deletion",
+  "deletion-space",
 ]) {
   test(`every case of ${name}.json passes on the joined script, platform on Node`, () => {
     const file = JSON.parse(

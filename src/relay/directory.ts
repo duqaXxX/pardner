@@ -29,6 +29,8 @@ import type { Rounds, Seam } from "./round.ts";
 const O_EXLOCK = 0x20;
 const MARK = "failed-closed";
 const KNOWN = new Set(["key.pem", "enrol", "journal", "seals", "blobs", MARK, `tmp-${MARK}`]);
+// A rewrite that stopped before its rename leaves its copy under one of these names (start.ts removes it).
+const REWRITE = /^(journal|seals)\.tmp$/;
 const told = new Set<string>();
 
 /** Another process holds the directory. */
@@ -89,7 +91,7 @@ export function inspect(platform: Platform, dir: string, log: Log): Condition {
   if (names.length === 0) return { state: "none" };
   for (const name of names) {
     const key = join(dir, name);
-    if (!KNOWN.has(name) && !told.has(key)) {
+    if (!KNOWN.has(name) && !REWRITE.test(name) && !told.has(key)) {
       told.add(key);
       log.warning("unknown file in the directory, ignored");
     }

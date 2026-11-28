@@ -39,6 +39,7 @@ export class Seals {
   // The ticket of each kept seal, in step with `#kept`; `#covered` of them are on disk (design 3.6).
   #tickets: number[] = [];
   #covered = 0;
+  #generation = 0;
   /** What a start dropped: the bytes of a torn tail, and the seals whose maker, recipient or epoch no log names or places. */
   dropped = { bytes: 0, seals: 0 };
   #keys = new Set<string>();
@@ -97,6 +98,11 @@ export class Seals {
     this.#tickets.push(ticket);
   }
 
+  /** The descriptor of the seals file: a drop replaces it. */
+  get fd(): number {
+    return this.#file.fd;
+  }
+
   /** Duty 6 (the model's `addHistorySeal`): an active device's own seal for a maker, a recipient and an epoch the relay's logs and channel name; a held one is accepted again. */
   give(conn: Conn, signed: Bytes, sig: Bytes): { code: number; ticket: number } {
     const refuse = { code: Code.refused, ticket: this.#rounds.written };
@@ -105,6 +111,7 @@ export class Seals {
     const verdict = checkHistorySeal(this.#platform, log, signed, sig);
     if (!verdict.ok || !bytesEqual(verdict.value.maker, conn.device)) return refuse;
     if (!bounded(this.#seq, verdict.value)) return refuse;
+    if (this.#seq.channels.get(idKey(verdict.value.channel))?.deleted) return refuse; // deletion design 3.5: nothing of a deleted channel is kept
     if (this.#keys.has(sealKey(verdict.value))) {
       return { code: Code.accepted, ticket: this.#rounds.written };
     }
@@ -112,6 +119,32 @@ export class Seals {
     const ticket = this.#file.append({ signed, sig });
     this.#keep({ signed, sig }, verdict.value, ticket); // a copy: the frame's buffer is reused
     return { code: Code.accepted, ticket };
+  }
+
+  /** How many times seals were dropped: the seals after a dropped one move up, so a follower's count of the ones it was given starts again when this moves (requests.ts). */
+  get generation(): number {
+    return this.#generation;
+  }
+
+  /** Erases the seals of `channels` (deletion design 3.5): the file is written again without them and renamed before the journal is. */
+  drop(dir: string, lock: number, channels: readonly Bytes[]): void {
+    const gone = new Set(channels.map(idKey));
+    // Each kept record was decoded when it was kept.
+    const seals = this.#kept.map(
+      (r) => (decodeHistorySeal(r.signed) as { value: HistorySeal }).value,
+    );
+    const drops = (i: number) => gone.has(idKey((seals[i] as HistorySeal).channel));
+    if (!seals.some((_, i) => drops(i))) return;
+    this.#file.rewrite(
+      dir,
+      lock,
+      this.#kept.filter((_, i) => !drops(i)),
+    );
+    for (const [i, seal] of seals.entries()) if (drops(i)) this.#keys.delete(sealKey(seal));
+    this.#kept = this.#kept.filter((_, i) => !drops(i));
+    this.#tickets = this.#kept.map(() => 0); // the file just written is on disk
+    this.#covered = this.#kept.length;
+    this.#generation += 1;
   }
 
   /** The seals on disk, in the order taken; none for a device the log does not hold as active. */

@@ -2,6 +2,7 @@
 import type { ListPick } from "../../chat/seam.ts";
 import { asking } from "./asking.ts";
 import type { OtherFlows } from "./contract.ts";
+import { deleted } from "./deleted.ts";
 import { diffFlow } from "./diff.ts";
 import { rootGone } from "./gone.ts";
 import { InFlight } from "./in-flight.ts";
@@ -71,6 +72,7 @@ export function buildFlows(deps: FlowDeps): Built {
       },
       unbound: (channel) => talk.unbound(channel),
       rootGone: rootGone(deps, talk),
+      deleted: deleted(deps),
       stop: inboundStop(deps, talk, inFlight),
       openFile: openFile(deps),
     }),

@@ -53,6 +53,8 @@ struct MarkdownView: View {
     let text: String
     /// What the row's `Copy` does; a piece with a link offers it as its own menu (design 2.7).
     var copy: (() -> Void)?
+    /// An item the text view's menu holds after the copies, where the row draws one text view (`wholeSelection`).
+    var extra: MenuEntry?
     /// The bot's `@name` a person's message opens with: a chip before the first paragraph's text, or on a line of its own when the text opens with
     /// anything else (a heading, a list, a block) or with a link, which AppKit draws and a chip cannot join.
     var mention: String?
@@ -94,7 +96,7 @@ struct MarkdownView: View {
     @ViewBuilder private var content: some View {
         if wholeSelection {
             MessageText(text: text, mention: mention, size: size, foldKey: foldKey, blocks: blocks, codeGround: codeGround, open: { open($0) },
-                        openTable: { openWindow(id: WindowID.table, value: TableContent(text: text, piece: $0, size: size)) }, copy: copy)
+                        openTable: { openWindow(id: WindowID.table, value: TableContent(text: text, piece: $0, size: size)) }, copy: copy, extra: extra)
         } else {
             blockContent
         }

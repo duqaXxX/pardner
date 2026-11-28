@@ -6,6 +6,7 @@
  */
 import { X509Certificate } from "node:crypto";
 import { connect as tls } from "node:tls";
+import { decodeDeletion } from "../../../src/protocol/deletion.ts";
 import { type DeviceKeys, decodeDeviceEntry } from "../../../src/protocol/device-log.ts";
 import { decodeEpochEntry } from "../../../src/protocol/epochs.ts";
 import { decodeFrame, encodeFrame, type Frame, frameLength } from "../../../src/protocol/frames.ts";
@@ -27,7 +28,13 @@ type Of<T extends Frame["type"]> = Extract<Frame, { type: T }>;
 /** What a wait ends with when the relay says no frame: it closed the connection, stayed silent, or sent bytes that are no frame. */
 export type Gone = { type: "closed" } | { type: "silent" } | { type: "undecodable" };
 export type Outcome = Frame | Gone | Pass;
-export type Item = { position: number; kind: 1 | 2 | 3 | 4; signed: Bytes; sig: Bytes; id: Bytes };
+export type Item = {
+  position: number;
+  kind: 1 | 2 | 3 | 4 | 6;
+  signed: Bytes;
+  sig: Bytes;
+  id: Bytes;
+};
 /**
  * A read, or one push of a follow, taken whole. `read` is true for the answer to a `read` (it starts
  * with its `position`). `problems` lists each rule of 6.2 and 6.3 it broke: no gap, seals before the
@@ -59,6 +66,7 @@ export const DECODERS = {
   2: decodeMemberEntry,
   3: decodeEpochEntry,
   4: decodeMessage,
+  6: decodeDeletion,
 } as const;
 
 /** Why there is no link: nothing listens, the TLS handshake failed or never answered, the key is not the pinned one, or the relay did not open with `hello`. */
@@ -144,6 +152,8 @@ export async function dial(
   type Building = Pick<Pass, "read" | "incarnation" | "seals" | "items" | "problems"> & {
     from: number;
     covered: boolean;
+    /** Tombstones taken: they hold a position and no item, so the positions and the head's `n` count them. */
+    tombstones: number;
   };
   let cur: Building | undefined;
   const start = (read: boolean, from: number, incarnation?: Bytes): Building =>
@@ -155,13 +165,14 @@ export async function dial(
       items: [],
       problems: [],
       covered: outstanding > 0,
+      tombstones: 0,
     });
   const finish = (head: Of<"head">) => {
     const pass = cur ?? start(false, cursor);
     cur = undefined;
     const own = pass.problems;
     // A read from beyond the length is answered with no item and the head's own `n` (design 6.2).
-    const end = pass.from + pass.items.length;
+    const end = pass.from + pass.items.length + pass.tombstones;
     if (pass.from <= head.n ? head.n !== end : pass.items.length > 0)
       own.push(`head names ${head.n}, not ${end}`);
     const signed: RelayHead = { relay: relayKeyId(platform, relay), n: head.n, chain: head.chain };
@@ -201,8 +212,13 @@ export async function dial(
     } else if (frame.type === "item") {
       const b = cur ?? start(false, cursor);
       b.covered ||= outstanding > 0;
-      const at = b.from + b.items.length;
+      const at = b.from + b.items.length + b.tombstones;
       if (frame.position !== at) b.problems.push(`item at ${frame.position}, expected ${at}`);
+      if (frame.kind === 5) {
+        b.problems.push(`item ${at} is a tombstone, which this link does not read`);
+        b.tombstones++;
+        return true;
+      }
       if (!DECODERS[frame.kind](frame.signed).ok) b.problems.push(`item ${at} does not decode`);
       const item = { ...frame, id: signedId(platform, frame.signed) };
       const known = ids.get(frame.position);
@@ -432,7 +448,7 @@ export async function dial(
         ms,
       );
     },
-    submit: (kind: 1 | 2 | 3 | 4, e: { signed: Bytes; sig: Bytes }) =>
+    submit: (kind: 1 | 2 | 3 | 4 | 6, e: { signed: Bytes; sig: Bytes }) =>
       result(request((n) => ({ type: "submit", request: n, kind, ...e }))),
     giveSeal: (seal: Of<"give-seal">["seal"], sig: Bytes) =>
       result(request((n) => ({ type: "give-seal", request: n, seal, sig }))),

@@ -24,8 +24,10 @@ struct MessageText: NSViewRepresentable {
     var openTable: (Int) -> Void = { _ in }
     /// What `Copy as Markdown` does, and what a link in a table's cell copies: the row's own `Copy`, the message's source. Nil: the row has no menu.
     var copy: (() -> Void)?
+    /// An item the row's menu holds after its copies (`Delete…`).
+    var extra: MenuEntry?
 
-    func makeCoordinator() -> Coordinator { Coordinator(open: open, copy: copy) }
+    func makeCoordinator() -> Coordinator { Coordinator(open: open, copy: copy, extra: extra) }
 
     func makeNSView(context: Context) -> MessageTextView {
         let view = MessageTextView(usingTextLayoutManager: true)
@@ -39,6 +41,7 @@ struct MessageText: NSViewRepresentable {
     func updateNSView(_ view: MessageTextView, context: Context) {
         context.coordinator.open = open
         context.coordinator.copy = copy
+        context.coordinator.extra = extra
         apply(to: view, context: context)
     }
 
@@ -103,15 +106,17 @@ struct MessageText: NSViewRepresentable {
 
         var open: (URL) -> Void
         var copy: (() -> Void)?
+        var extra: MenuEntry?
         /// The source the view's text was last set from, the pieces it was read into (nil: drawn as one run) and where each starts in the storage.
         var source: Source?
         var pieces: [MarkdownBlocks.Piece]?
         var starts: [Int] = []
         var blocks: OpenBlocks?
 
-        init(open: @escaping (URL) -> Void, copy: (() -> Void)? = nil) {
+        init(open: @escaping (URL) -> Void, copy: (() -> Void)? = nil, extra: MenuEntry? = nil) {
             self.open = open
             self.copy = copy
+            self.extra = extra
         }
 
         /// The first piece the text must be replaced from: 0 when the pieces before it cannot be trusted (nothing was set, the mention, the size or the
@@ -139,10 +144,18 @@ struct MessageText: NSViewRepresentable {
             let markdown = NSMenuItem(title: "Copy as Markdown", action: #selector(copyMarkdown(_:)), keyEquivalent: "")
             markdown.target = self
             own.addItem(markdown)
+            if let extra {
+                own.addItem(.separator())
+                let item = NSMenuItem(title: extra.title, action: #selector(runExtra(_:)), keyEquivalent: "")
+                item.target = self
+                own.addItem(item)
+            }
             return own
         }
 
         @objc func copyMarkdown(_ sender: Any?) { copy?() }
+
+        @objc func runExtra(_ sender: Any?) { extra?.run() }
 
         func textViewDidChangeSelection(_ notification: Notification) { (notification.object as? MessageTextView)?.markSelectedTables() }
 

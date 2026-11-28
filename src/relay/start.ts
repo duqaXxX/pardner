@@ -11,6 +11,7 @@ import { createNodePlatform } from "../platform-node/platform.ts";
 import type { Platform } from "../protocol/platform.ts";
 import { Blobs } from "./blobs.ts";
 import { failedClosed, inspect, lockDirectory, relaySigner } from "./directory.ts";
+import { erase } from "./erase.ts";
 import { type Exec, excludeFromBackup } from "./exclusion.ts";
 import type { Journal } from "./journal.ts";
 import { NotWhole } from "./journal.ts";
@@ -70,6 +71,8 @@ export async function start(dir: string, deps: StartDeps): Promise<Started> {
   try {
     // A mark half made by a start that died is no mark (design 3.5): it is the temporary name.
     rmSync(join(dir, "tmp-failed-closed"), { force: true });
+    // A rewrite that stopped before its rename left a copy: the old file stands, and the deletion erases it again below.
+    for (const file of ["journal.tmp", "seals.tmp"]) rmSync(join(dir, file), { force: true });
     // Every start sets it (design 3.8), a failed-closed one too: the directory is as exposed to a backup.
     await excludeFromBackup(dir, deps.exec, deps.os);
     const key = readFileSync(join(dir, "key.pem"));
@@ -96,9 +99,17 @@ export async function start(dir: string, deps: StartDeps): Promise<Started> {
     // Appended to for the run: the seals file stays open, as the journal does.
     const sealsFd = open("seals", constants.O_RDWR | constants.O_APPEND);
     const seals = await Seals.open(deps.platform, rounds, seq, sealsFd, found.relay, deps.log);
+    // A deletion on the journal whose items still hold their bytes (a stop before its rewrite) is erased before anything is served.
+    try {
+      erase({ seq, journal, seals, blobs, rounds, dir, lock });
+    } finally {
+      // A rewrite closed the descriptor it replaced: what the barrier syncs and a failure closes are the live ones.
+      opened.splice(opened.indexOf(journalFd), 1, journal.fd);
+      opened.splice(opened.indexOf(sealsFd), 1, seals.fd);
+    }
     const blobsFd = open("blobs", constants.O_RDONLY);
     await rounds.barrier([
-      ["seals", sealsFd],
+      ["seals", seals.fd],
       ["blobs", blobsFd],
       ["directory", lock],
     ]);

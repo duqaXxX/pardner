@@ -1,5 +1,5 @@
 // The link's state between launches (app data design, 3): the ids the device read, the relay's newest
-// head, the incarnation, a put-back and a fault. No key and no content. Two files: `link-ids`, only
+// head, the incarnation, a put-back, a fault and the names covered outside the relay's sequence (`fed`, deletion design 3.2). No key and no content. Two files: `link-ids`, only
 // appended, and `link.json`, written whole under a temporary name and renamed; its `count` is the truth,
 // so bytes a crash left past it are ignored on load and written over by the next write. A third, `lock`,
 // is held for the life of the process: two writers would zero-extend `link-ids` under each other. A fourth
@@ -30,6 +30,7 @@ public final class LinkStore: @unchecked Sendable {
     private static let version = 1
     private static let outboxVersion = 1
     private static let idSize = 32
+    private static let nameSize = 16
     private let folder: URL
     /// The pairing this store belongs to.
     public let identity: LinkIdentity
@@ -47,13 +48,21 @@ public final class LinkStore: @unchecked Sendable {
         var sig: Data
     }
 
-    /// What `link.json` holds besides the identity.
+    /// A message name a deletion covers though the sequence never held it (an outbox entry dropped as covered): kept so what names it is covered after a restart.
+    private struct Fed: Equatable {
+        var channel: Data
+        var device: Data
+        var name: Data
+    }
+
+    /// What `link.json` holds besides the identity. `fed` is optional in the file: one written before has none, and no version moves for it.
     private struct State: Equatable {
         var count = 0
         var head: Head?
         var putBack = false
         var fault = false
         var incarnation: Data?
+        var fed: [Fed] = []
     }
 
     /// The store's folder of this app's set: `link` beside the key store's `keys`, under the running app's bundle identifier.
@@ -118,6 +127,7 @@ public final class LinkStore: @unchecked Sendable {
             var stored: [String: HostValue] = [
                 "ids": .array(ids.map { .bytes($0) }), "putBack": .bool(read.putBack), "fault": .bool(read.fault),
                 "incarnation": read.incarnation.map { .bytes($0) } ?? .null, "head": .null,
+                "fed": .array(read.fed.map { .object(["channel": .bytes($0.channel), "device": .bytes($0.device), "name": .bytes($0.name)]) }),
             ]
             if let head = read.head {
                 stored["head"] = .object(["n": .number(Double(head.n)), "chain": .bytes(head.chain), "sig": .bytes(head.sig)])
@@ -159,6 +169,14 @@ public final class LinkStore: @unchecked Sendable {
             }
             s.head = Head(n: n, chain: chain, sig: sig)
         }
+        if let list = o["fed"] {
+            guard let list = list as? [[String: Any]] else { throw refuse("a malformed fed") }
+            s.fed = try list.map { entry in
+                guard let channel = StoreDisk.hex(entry["channel"]), channel.count == Self.idSize, let device = StoreDisk.hex(entry["device"]), device.count == Self.idSize,
+                      let name = StoreDisk.hex(entry["name"]), name.count == Self.nameSize else { throw refuse("a malformed fed") }
+                return Fed(channel: channel, device: device, name: name)
+            }
+        }
         // A file shorter than `count`, or none, gives the whole ids it holds (design 3.5): the rest of the store stays.
         var bytes = Data()
         if count > 0 {
@@ -186,7 +204,7 @@ public final class LinkStore: @unchecked Sendable {
 
     // MARK: writing
 
-    /// Writes one `persist` of the link, `{kept: {from, ids, head, putBack}, incarnation?, fault?}` (design 3.3), and
+    /// Writes one `persist` of the link, `{kept: {from, ids, head, putBack, fed}, incarnation?, fault?}` (design 3.3), and
     /// throws on a failure, the state held staying the last one written: `LinkStoreMismatch` for a write no link of this
     /// store could make, which is the host's fault; any other error is the disk's, and the link may ask again.
     public func write(_ what: HostValue) throws {
@@ -208,6 +226,15 @@ public final class LinkStore: @unchecked Sendable {
             next.incarnation = bytes
         }
         if what["fault"] == .bool(true) { next.fault = true }
+        // The whole list, which a deletion of a channel shortens; a write with none leaves the stored one.
+        if let fed = kept["fed"] {
+            guard let list = fed.arrayValue else { throw LinkStoreMismatch(description: "a fed that is no list") }
+            next.fed = try list.map { entry in
+                guard let channel = entry["channel"]?.bytesValue, channel.count == Self.idSize, let device = entry["device"]?.bytesValue, device.count == Self.idSize,
+                      let name = entry["name"]?.bytesValue, name.count == Self.nameSize else { throw LinkStoreMismatch(description: "a malformed fed name") }
+                return Fed(channel: channel, device: device, name: name)
+            }
+        }
         next.putBack = next.putBack || putBack
         let bytes = try ids.reduce(into: Data()) { all, id in
             guard let id = id.bytesValue, id.count == Self.idSize else { throw LinkStoreMismatch(description: "an id that is not 32 bytes") }
@@ -356,6 +383,7 @@ public final class LinkStore: @unchecked Sendable {
             "incarnation": s.incarnation.map(StoreDisk.hex) ?? NSNull(), "head": NSNull(),
         ]
         if let head = s.head { o["head"] = ["n": head.n, "chain": StoreDisk.hex(head.chain), "sig": StoreDisk.hex(head.sig)] }
+        if !s.fed.isEmpty { o["fed"] = s.fed.map { ["channel": StoreDisk.hex($0.channel), "device": StoreDisk.hex($0.device), "name": StoreDisk.hex($0.name)] } }
         let data = try JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
         try StoreDisk.replace(jsonPath, with: data)
     }

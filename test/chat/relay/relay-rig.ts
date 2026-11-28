@@ -6,7 +6,7 @@ import { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
 import { ProfileWriter } from "../../../src/chat/relay/profile.ts";
 import { identityOf, Store } from "../../../src/chat/relay/store.ts";
-import type { ChatInbound, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
+import type { ChatInbound, Gone, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
 import { checkDeviceEntry, idKey, type LoggedEntry } from "../../../src/protocol/device-log.ts";
 import type { LoggedEpoch } from "../../../src/protocol/epochs.ts";
 import { deviceId, signedId } from "../../../src/protocol/ids.ts";
@@ -42,7 +42,11 @@ import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
 export const hex = (b: Bytes) => Buffer.from(b).toString("hex");
-export type Submit = (kind: 2 | 3 | 4, signed: Bytes, sig: Bytes) => Promise<number | undefined>;
+export type Submit = (
+  kind: 2 | 3 | 4 | 6,
+  signed: Bytes,
+  sig: Bytes,
+) => Promise<number | undefined>;
 export type Put = (id: Bytes, bytes: Bytes) => Promise<number | undefined>;
 
 export let counter = 0;
@@ -158,6 +162,8 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
   return {
     relay,
     dir,
+    /** A connection of alice's first device: what `use` sends, it sends as her. */
+    as,
     channel: first.channel,
     /** The conversation channel of a rig with a space: the rig's own channel without one. */
     talk,
@@ -238,6 +244,8 @@ export function botOn(
     profile?: Omit<Profile, "account">;
     /** The folder of another bot of alice's (`addBot`); the rig's own by default. */
     dir?: string;
+    /** What the fake core does when told of a deletion, after it is recorded. */
+    deleted?: (gone: Gone) => Promise<void>;
   } = {},
 ) {
   const dir = over.dir ?? r.dir;
@@ -297,11 +305,16 @@ export function botOn(
       log: (l) => lines.push(l),
     });
   const messages: InboundMessage[] = [];
+  const gone: Gone[] = [];
   const answers: [string, OwnerAnswer][] = [];
   const target = {
     message: async (m: InboundMessage) => {
       messages.push(m);
       if (over.rejects) throw new Error("cancelled");
+    },
+    deleted: async (g: Gone) => {
+      gone.push(g);
+      await over.deleted?.(g);
     },
     answer: async (_ref: unknown, id: string, a: OwnerAnswer) =>
       !!answers.push([id, a]) && (over.taken ?? true),
@@ -325,6 +338,8 @@ export function botOn(
     store,
     inbound,
     messages,
+    /** What the fake core was told was deleted, in order. */
+    gone,
     answers,
     lines,
     outs,

@@ -6,8 +6,18 @@
 import { type AppOutbox, Boxes, type OutboxView, type PendingName } from "./app-outbox.ts";
 import { type ArrangeAct, applyAct } from "./arrangement-act.ts";
 import { bytesEqual, isBytes, toHex } from "./bytes.ts";
+import type { Fed } from "./deleted.ts";
+import {
+  buildDeletion,
+  checkDeletion,
+  type Deletion,
+  decodeDeletion,
+  ownDevices,
+  threadOf,
+} from "./deletion.ts";
 import { buildAdd, buildRemove, type SignedEntry } from "./device-builders.ts";
 import { type DeviceKeys, foldLog, idKey, type LoggedEntry, namedDevices } from "./device-log.ts";
+import { refKey } from "./device-reader.ts";
 import { buildEpoch, type EpochClock, tickEpoch } from "./epochs.ts";
 import { openBlob, SEAL_OVERHEAD } from "./files.ts";
 import { encodeFrame } from "./frames.ts";
@@ -32,7 +42,17 @@ import {
   openMessage,
   type Reference,
 } from "./messages.ts";
-import { build, type Draft, type OutboxItem, queue, Run, readBack, rebuild } from "./outbox.ts";
+import {
+  build,
+  type Draft,
+  dropCovered,
+  KIND_DELETION,
+  type OutboxItem,
+  queue,
+  Run,
+  readBack,
+  rebuild,
+} from "./outbox.ts";
 import { checkPairingProof, shortForm } from "./pairing-string.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import {
@@ -86,16 +106,25 @@ export interface Stored {
   ids: Bytes[];
   head?: StoredHead | undefined;
   putBack: boolean;
+  /** The names covered outside the relay's sequence (deletion design 3.2), given back as they were stored. */
+  fed?: Fed[];
   incarnation?: Bytes | undefined;
   fault: boolean;
 }
 
 /**
  * A store write (design 3.3): `kept` on every write, since `Link` counts it stored after any, with only
- * the ids after the `from` the store last confirmed; `incarnation` or `fault` when that is what is asked.
+ * the ids after the `from` the store last confirmed and the whole list of `fed` names, which a deletion of a
+ * channel shortens; `incarnation` or `fault` when that is what is asked.
  */
 export interface AppPersist {
-  kept: { from: number; ids: Bytes[]; head: StoredHead | undefined; putBack: boolean };
+  kept: {
+    from: number;
+    ids: Bytes[];
+    head: StoredHead | undefined;
+    putBack: boolean;
+    fed: Fed[];
+  };
   incarnation?: Bytes;
   fault?: true;
 }
@@ -130,7 +159,19 @@ export interface MessageView {
   again: boolean;
 }
 
-export type View = MessageView | Exclude<Out, { do: "message" }>;
+/**
+ * A deletion read, or made here and not yet read back, as the screens take it (design 3.8): the channel, its scope
+ * and the messages a screen may hold that it covers (its targets, and the messages it covers through them). A
+ * channel's deletion covers every message of it, and lists none.
+ */
+export interface DeletionView {
+  do: "deletion";
+  channel: Bytes;
+  scope: Deletion["scope"];
+  covered: Reference[];
+}
+
+export type View = MessageView | DeletionView | Exclude<Out, { do: "message" | "deletion" }>;
 
 /**
  * A device the log names (device pairing design 3.9): `addedBy` is the signer of the entry that named it, `null` for entry 0's
@@ -156,6 +197,13 @@ export type DeviceAct = { ok: true; value: SignedEntry } | { ok: false; error: D
 export type CreateError = "not-ready" | "busy" | PlatformError;
 /** Why `send` queued nothing: the draft is refused (6.4's table, files, a length), the channel is not one the reading holds or is being created (a spare of the space is none), it is faulted, or the store failed. */
 export type SendError = "bad-input" | "not-member" | "fault" | "not-ready";
+
+/** The deletion an outbox item holds, from its built bytes; `undefined` for a message. */
+function deletionOf(item: OutboxItem): Deletion | undefined {
+  const d =
+    item.kind === KIND_DELETION && item.built ? decodeDeletion(item.built.signed) : undefined;
+  return d?.ok ? d.value : undefined;
+}
 
 /** What `arrange` answers: `not-ready` while the device is not current (sections design 3.1), `bad-input` for an act it refuses, `too-many` when the result passes a limit (64 sections, 1,024 channels), `queued` with the entry's message name and the effects of storing it. */
 export type ArrangeAnswer =
@@ -189,7 +237,7 @@ export interface NameShown {
 /**
  * `Link`'s effects with `deliver` reduced to a `View` and `persist` to what the store writes, the shown profile of a bot when it changes (design 5), and `names` the names a device shows when one changes (names design 3).
  * Of the app's own outbox (new channel design 3): `write` ends its list as `persist` does, never in one with it, and the driver answers it with
- * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channel-fault` a channel stopped on a relay answer no check explains; `channel-fault-dropped` a stored fault on the person's space or a spare, dropped at the first rest (personal space design 2.6); `creating` the channel being created with its bot and folder (at `start` for a stored one, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
+ * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channel-fault` a channel stopped on a relay answer no check explains; `channel-fault-dropped` a stored fault on the person's space or a spare, dropped at the first rest (personal space design 2.6), or on a channel a deletion read took; `creating` the channel being created with its bot and folder (at `start` for a stored one, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
  */
 export type AppEffect =
   | Exclude<Effect, { do: "deliver" | "persist" | "recovery" }>
@@ -311,6 +359,8 @@ export class AppLink {
   #changed = new Map<string, Bytes>(); // the channels whose items changed in this call
   #refused = new Map<string, OutboxItem[]>(); // the items dropped as not delivered in this call, told once
   #flying = new Map<string, number>(); // channel -> the request of its item submitted and not answered
+  #swept = new Set<string>(); // the own messages a sweep asked a deletion of in this run
+  #unbuilt = new Map<string, string>(); // channel -> the owed set a sweep could not build a deletion of, not tried again until it changes
   #stuck = new Set<string>(); // the channels whose last answer no rule handles: nothing more until the next rest
   #accepted = new Map<string, Set<string>>(); // channel -> names given result 0 since the last rest
   #late = new Map<string, string>(); // channel -> the epoch that answered 3 or 4, where nothing is built again
@@ -347,7 +397,12 @@ export class AppLink {
       head: { relay: relayKeyId(platform, o.relay), n: s.head.n, chain: s.head.chain },
       sig: s.head.sig,
     };
-    const kept: Kept = { ids: s?.ids.slice() ?? [], head, putBack: s?.putBack ?? false };
+    const kept: Kept = {
+      ids: s?.ids.slice() ?? [],
+      head,
+      putBack: s?.putBack ?? false,
+      fed: s?.fed?.slice() ?? [],
+    };
     this.#saved = kept.ids.length;
     this.#boxes = new Boxes(o.outbox);
     this.#run = o.run ?? new Run(platform);
@@ -361,6 +416,7 @@ export class AppLink {
         person: o.person,
         self: this.#self,
         receiving: RECEIVE,
+        thread: threadOf,
       },
       keys: { kind: "app", signing: o.signing, receiving: o.receiving },
       sign: SIGN,
@@ -373,7 +429,14 @@ export class AppLink {
 
   start(now: number): AppEffect[] {
     // What the store held is told once, as a change would be: no call has changed it yet.
-    for (const channel of this.#boxes.channels()) this.#changed.set(idKey(channel), channel);
+    for (const channel of this.#boxes.channels()) {
+      this.#changed.set(idKey(channel), channel);
+      // A deletion made and not read back hides what it covers from the first message read (design 3.8, D7).
+      for (const i of this.#boxes.items(channel)) {
+        const d = deletionOf(i);
+        if (d) this.#link.reading.deleted.hold(channel, d, this.#mine);
+      }
+    }
     const pending = this.#boxes.pending;
     if (pending) this.#notes.push(this.#creating(signedId(this.#platform, pending.signed)));
     for (const channel of this.#boxes.snapshot().faults)
@@ -468,7 +531,8 @@ export class AppLink {
 
   /**
    * A message in the outbox of `channel` (new channel design 3.3): written, then built in the channel's
-   * open epoch and written again, then submitted, and kept until this device reads it back.
+   * open epoch and written again, then submitted, and kept until this device reads it back. A thread or channel
+   * a deletion covers, or a message it covers answered, takes none: `bad-input`.
    */
   send(
     channel: Bytes,
@@ -482,6 +546,9 @@ export class AppLink {
     if (this.#failed) return "not-ready";
     if (!known) return "not-member";
     if (this.#boxes.faulted(channel)) return "fault";
+    // Nothing is written into a deleted thread or channel, a deletion held here or read (design 3.6 point 4).
+    if (this.#link.reading.deleted.refuses(channel, threadOf(draft.content), draft.re))
+      return "bad-input";
     if (
       draft.name &&
       this.#boxes.items(channel).some((i) => bytesEqual(i.name, draft.name as Bytes))
@@ -505,6 +572,29 @@ export class AppLink {
     if (!queued?.ok) return "bad-input";
     this.#put(channel, queued.value);
     return { name: (queued.value.at(-1) as OutboxItem).name, effects: this.#view([], now) };
+  }
+
+  /**
+   * The messages `targets` of `channel` deleted (design 3.1, 3.8): the deletion is signed here, kept in the outbox
+   * and sent as the same bytes until it is read back. What it covers goes from the outbox at once and the `deletion`
+   * effect tells the screens (D7). The answers are `send`'s; `bad-input` also for no target, a target outside its
+   * field, and one the relay would refuse (a device the person's log never named, another channel's, a deletion).
+   */
+  deleteMessages(
+    channel: Bytes,
+    targets: Reference[],
+    now: number,
+  ): { name: Bytes; effects: AppEffect[] } | SendError {
+    const shaped = (t: Reference | undefined) =>
+      isBytes(t?.device) && t?.device.length === 32 && isBytes(t?.name) && t?.name.length === 16;
+    if (!Array.isArray(targets) || !targets.length || !targets.every(shaped)) return "bad-input";
+    const named = new Map(targets.map((t) => [`${idKey(t.device)}${idKey(t.name)}`, t]));
+    return this.#delete(channel, "messages", [...named.values()], now);
+  }
+
+  /** The whole of `channel` deleted, by a device of an admin of it (design 3.4); as `deleteMessages`. */
+  deleteChannel(channel: Bytes, now: number): { name: Bytes; effects: AppEffect[] } | SendError {
+    return this.#delete(channel, "channel", [], now);
   }
 
   /** An item past the frame limit or outside its field is `invalid`: the caller's item is wrong, the link is not. */
@@ -678,7 +768,10 @@ export class AppLink {
     const retried = this.#retry(); // a key that came opens what waited before the walk is judged and before anything is sent
     const walk = this.#walk();
     // Judged at rest alone, as the model's `walked` is: a prefix of a pass could drop what the whole pass keeps.
-    if (this.#link.reading.state === "rest") this.#judge(walk.steps);
+    if (this.#link.reading.state === "rest") {
+      this.#judge(walk.steps);
+      this.#sweep();
+    }
     if (!tail.length) out.push(...this.#flush(now), ...this.#keep(now)); // a held `persist` forbids any other call of the link
     return [
       ...out,
@@ -743,6 +836,7 @@ export class AppLink {
       for (const [k, n] of this.#nameRecheck) this.#nameTouched.set(k, n);
       this.#nameRecheck.clear();
     }
+    if (out.do === "deletion") return this.#read(out.channel, out.deletion);
     if (out.do !== "message") return [{ do: "deliver", out }];
     const h = out.message.header;
     this.#readBack(h);
@@ -787,6 +881,7 @@ export class AppLink {
         ids: k.ids.slice(this.#saved),
         head: k.head && { n: k.head.head.n, chain: k.head.head.chain, sig: k.head.sig },
         putBack: k.putBack,
+        fed: (k.fed ?? []).slice(),
       },
       ...("incarnation" in w && { incarnation: w.incarnation }),
       ...("fault" in w && { fault: true as const }),
@@ -816,6 +911,14 @@ export class AppLink {
     if (!body.ok && message.header.kind === KIND_ARRANGEMENT)
       this.#names.take(position, message.header, undefined);
     if (again && !body.ok) return [];
+    // A message that waited for its key may have been covered by a deletion read since (design 3.6 point 1).
+    const { channel, sender, name, re } = message.header;
+    if (
+      again &&
+      body.ok &&
+      this.#link.reading.deleted.covers(channel, { sender, name, re }, threadOf(body.value.content))
+    )
+      return [];
     if (body.ok)
       for (const f of body.value.files) {
         // The first body to name a blob in a channel keeps it: a later body cannot swap the key under a file shown.
@@ -980,6 +1083,10 @@ export class AppLink {
 
   // The outbox's changes come before the next flush, which runs on every call: the one place its state is read from the reading.
   #put(channel: Bytes, items: readonly OutboxItem[]): void {
+    // A deletion that leaves the outbox, read back or not, no longer hides anything (design 3.8, D7).
+    for (const i of this.#boxes.items(channel))
+      if (i.kind === KIND_DELETION && !items.some((j) => bytesEqual(j.name, i.name)))
+        this.#link.reading.deleted.release(channel, i.name);
     this.#boxes.set(channel, items);
     this.#dirty = true;
     this.#changed.set(idKey(channel), channel);
@@ -989,6 +1096,160 @@ export class AppLink {
   #rolling(channel: Bytes): boolean {
     const current = this.#link.reading.channel(channel)?.epochs.at(-1);
     return !!current && this.#rolled.get(idKey(channel)) === idKey(current.id);
+  }
+
+  // The devices the person's log names, as it reads now, for a deletion made here whose place in the sequence is not yet known.
+  #named?: { at: string; own: (sender: Bytes) => boolean };
+  #mine = (sender: Bytes): boolean => {
+    const log = this.#link.reading.devices;
+    const at = `${log.length} ${log.length ? idKey(log[log.length - 1]?.id as Bytes) : ""}`;
+    if (this.#named?.at !== at) this.#named = { at, own: ownDevices(this.#platform, log) };
+    return this.#named.own(sender);
+  };
+
+  // A deletion of `targets` signed here against the log as read, as the outbox keeps it; `undefined` when the relay would refuse it.
+  #sign(
+    channel: Bytes,
+    scope: Deletion["scope"],
+    targets: Reference[],
+    name = this.#platform.random(16),
+  ): { deletion: Deletion; item: OutboxItem } | undefined {
+    const world = this.#link.reading.deletionWorld(channel);
+    const deletion: Deletion = {
+      channel,
+      signerPerson: this.#person,
+      signer: this.#self,
+      name,
+      scope,
+      targets,
+    };
+    const built = world && buildDeletion(this.#platform, SIGN, world, deletion);
+    if (!built?.ok) return undefined;
+    const signature = built.value.sig;
+    return {
+      deletion,
+      item: {
+        name,
+        kind: KIND_DELETION,
+        content: "",
+        files: [],
+        built: { signed: built.value.signed, signature },
+      },
+    };
+  }
+
+  // A deletion of `scope` made here: built against the log as read, hidden at once and kept in the outbox (design 3.1, 3.8).
+  #delete(
+    channel: Bytes,
+    scope: Deletion["scope"],
+    targets: Reference[],
+    now: number,
+  ): { name: Bytes; effects: AppEffect[] } | SendError {
+    const r = this.#link.reading;
+    if (this.#failed) return "not-ready";
+    if (!r.deletionWorld(channel)) return "not-member";
+    if (this.#boxes.faulted(channel)) return "fault";
+    let made = this.#sign(channel, scope, targets);
+    if (!made) return "bad-input";
+    r.deleted.hold(channel, made.deletion, this.#mine);
+    const { dropped } = this.#cover(channel, made.deletion, () => true);
+    // What the hold took from the outbox may be placed already, though not read back: the deletion names it too (3.6 point 4).
+    if (scope === "messages" && dropped.length) {
+      const all = new Map(
+        [...targets, ...dropped.map((i) => ({ device: this.#self, name: i.name }))].map((t) => [
+          refKey(t),
+          t,
+        ]),
+      );
+      const wider = this.#sign(channel, scope, [...all.values()], made.deletion.name);
+      if (wider) {
+        r.deleted.release(channel, made.deletion.name);
+        r.deleted.hold(channel, wider.deletion, this.#mine);
+        made = wider;
+      }
+    }
+    this.#put(channel, [...this.#boxes.items(channel), made.item]);
+    this.#notes.push(this.#erased(channel, made.deletion));
+    return { name: made.deletion.name, effects: this.#view([], now) };
+  }
+
+  // A deletion read: what it covers leaves the outbox, the one this device made leaves it read back, and the screens are told (design 3.6 point 3).
+  #read(channel: Bytes, d: Deletion): AppEffect[] {
+    const own = bytesEqual(d.signer, this.#self);
+    this.#cover(
+      channel,
+      d,
+      (i) => !(own && i.kind === KIND_DELETION && bytesEqual(i.name, d.name)),
+    );
+    // The channel is gone: so is the fault it was stopped on.
+    // Nothing is dropped or told once a write failed: the store still holds it, and the next start tells it again.
+    if (d.scope === "channel" && this.#boxes.faulted(channel) && !this.#failed) {
+      this.#boxes.unfault(channel);
+      this.#dirty = true;
+      this.#notes.push({ do: "channel-fault-dropped", channel });
+    }
+    return [this.#erased(channel, d)];
+  }
+
+  // The outbox of `channel` as the deletions held leave it, of the items `keep` allows to stay, and the items dropped; a channel's deletion takes its pending names too (invariant 3).
+  #cover(
+    channel: Bytes,
+    d: Deletion,
+    keep: (item: OutboxItem) => boolean,
+  ): { dropped: OutboxItem[] } {
+    const held = this.#boxes.items(channel);
+    const { kept, dropped } = dropCovered(
+      this.#link.reading.deleted,
+      channel,
+      this.#self,
+      held.filter(keep),
+      (i) => threadOf(i.content),
+    );
+    if (kept.length !== held.length) this.#put(channel, kept);
+    const names = this.#boxes.names.filter(
+      (n) => d.scope !== "channel" || !n.channel || !bytesEqual(n.channel, channel),
+    );
+    if (names.length !== this.#boxes.names.length) {
+      this.#boxes.names = names;
+      this.#dirty = true;
+    }
+    return { dropped };
+  }
+
+  // What the screens are told of a deletion: the messages of `channel` it covers that they may hold, its own closure alone.
+  #erased(channel: Bytes, d: Deletion): AppEffect {
+    const covered =
+      d.scope === "channel" ? [] : this.#link.reading.deleted.members(channel, d.name);
+    return { do: "deliver", out: { do: "deletion", channel, scope: d.scope, covered } };
+  }
+
+  /**
+   * At a rest, the messages of its own that a deletion read covers and the relay's closure does not take are
+   * deleted with a deletion of the device's own (design 3.6 point 4), as the bot does: its authority is plain and
+   * no other device need be online. One already in a deletion of the outbox, or asked in this run, is not asked again.
+   */
+  #sweep(): void {
+    const r = this.#link.reading;
+    if (this.#failed) return;
+    for (const channel of r.channels()) {
+      if (!r.deleted.has(channel) || this.#boxes.faulted(channel)) continue;
+      const items = this.#boxes.items(channel);
+      const pending = new Set(items.flatMap((i) => deletionOf(i)?.targets ?? []).map(refKey));
+      const owed = r.deleted
+        .owed(channel)
+        .filter((m) => !pending.has(refKey(m)) && !this.#swept.has(refKey(m)));
+      const k = idKey(channel);
+      const set = owed.map(refKey).join();
+      if (!owed.length || this.#unbuilt.get(k) === set) continue;
+      const made = this.#sign(channel, "messages", owed);
+      if (!made) {
+        this.#unbuilt.set(k, set);
+        continue;
+      }
+      this.#unbuilt.delete(k);
+      for (const m of owed) this.#swept.add(refKey(m));
+      this.#put(channel, [...items, made.item]);
+    }
   }
 
   // A message of this device read back leaves its outbox (SD 5.6), by name.
@@ -1330,11 +1591,17 @@ export class AppLink {
       const done = this.#accepted.get(k);
       const state = (i: OutboxItem): OutboxView["state"] =>
         done?.has(idKey(i.name)) ? "sent" : "waiting";
-      const items = this.#boxes.items(channel).map((i) => ({ ...view(i), state: state(i) }));
-      const refused = (this.#refused.get(k) ?? []).map((i) => ({
-        ...view(i),
-        state: "refused" as const,
-      }));
+      // A deletion is no message: no screen draws it as one.
+      const items = this.#boxes
+        .items(channel)
+        .filter((i) => i.kind !== KIND_DELETION)
+        .map((i) => ({ ...view(i), state: state(i) }));
+      const refused = (this.#refused.get(k) ?? [])
+        .filter((i) => i.kind !== KIND_DELETION)
+        .map((i) => ({
+          ...view(i),
+          state: "refused" as const,
+        }));
       return { do: "outbox", channel, items: [...items, ...refused] };
     });
     this.#changed.clear();
@@ -1408,25 +1675,32 @@ export class AppLink {
   #step(channel: Bytes, sent: Effect[], now: number): void {
     const [r, k] = [this.#link.reading, idKey(channel)];
     const view = r.channel(channel);
-    const last = view?.epochs.at(-1);
-    const incarnation = this.#incarnation;
     if (
       !view ||
       this.#spare(channel) ||
-      !last ||
-      !incarnation ||
       this.#flying.has(k) ||
       this.#stuck.has(k) ||
       this.#boxes.faulted(channel)
     )
       return;
+    const done = this.#accepted.get(k);
+    // A deletion needs no epoch, key or build (design 3.1): the next one goes before any message.
+    const deletion = this.#boxes
+      .items(channel)
+      .find((i) => i.kind === KIND_DELETION && !done?.has(idKey(i.name)));
+    if (deletion) {
+      this.#submit(channel, deletion, sent, now);
+      return;
+    }
+    const last = view.epochs.at(-1);
+    const incarnation = this.#incarnation;
+    if (!last || !incarnation) return;
     // An epoch owed, or the one that answered 3 or 4 still the current one: the keeper's, the next rest's.
     if (
       startOf(r, channel, this.#clocks.get(k), now, this.#rolling(channel)) ||
       this.#late.get(k) === idKey(last.id)
     )
       return;
-    const done = this.#accepted.get(k);
     // A name is held in place while the relay refused one on this connection (names design 2.2).
     const held = (i: OutboxItem) =>
       i.kind === KIND_ARRANGEMENT
@@ -1459,8 +1733,15 @@ export class AppLink {
       );
       return; // written before it is submitted
     }
-    const { signed, signature } = item.built;
-    const send = this.#sendKept(() => this.#link.submit(4, signed, signature, now));
+    this.#submit(channel, item, sent, now);
+  }
+
+  // A built item of `channel` submitted as the same bytes, one in flight.
+  #submit(channel: Bytes, item: OutboxItem, sent: Effect[], now: number): void {
+    const k = idKey(channel);
+    const { signed, signature } = item.built as NonNullable<OutboxItem["built"]>;
+    const kind = item.kind === KIND_DELETION ? 6 : 4;
+    const send = this.#sendKept(() => this.#link.submit(kind, signed, signature, now));
     if (send === "busy") return;
     if (!send) {
       this.#drop(channel, item); // a frame past the limit: not deliverable, whatever the relay would say
@@ -1484,6 +1765,24 @@ export class AppLink {
     }
     const r = this.#link.reading;
     const epoch = r.channel(channel)?.epochs.at(-1);
+    // A deletion is checked against the logs as read when it is built. The relay answers 1 to one it finds invalid: if this device finds it valid still, the channel stops as for a refused message; if not, it is not delivered. A code that cannot change (2, 5, 8, 9) drops it; 12 (its channel is deleted) and any other leave it until a deletion read covers it, sent again at the next rest.
+    if (held.kind === KIND_DELETION && code !== 0) {
+      if (code === 1 || [2, 5, 8, 9].includes(code)) {
+        const { signed, signature } = held.built as NonNullable<OutboxItem["built"]>;
+        const world = r.deletionWorld(channel);
+        const valid = world && checkDeletion(this.#platform, world, signed, signature).ok;
+        this.#put(
+          channel,
+          this.#boxes.items(channel).filter((i) => i !== held),
+        );
+        if (code === 1 && valid) {
+          this.#boxes.fault(channel);
+          this.#dirty = true;
+          this.#notes.push({ do: "channel-fault", channel });
+        }
+      } else this.#stuck.add(k);
+      return;
+    }
     if (code === 0) {
       this.#accepted.set(k, (this.#accepted.get(k) ?? new Set<string>()).add(idKey(item.name)));
       this.#changed.set(k, channel);

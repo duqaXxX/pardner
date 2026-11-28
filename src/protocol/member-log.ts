@@ -135,6 +135,10 @@ function stateOf(log: readonly LoggedMember[]): State {
   return s;
 }
 
+/** Whether `person` is an admin of the channel after a log. */
+export const isAdmin = (log: readonly LoggedMember[], person: Bytes): boolean =>
+  stateOf(log).members.get(idKey(person)) === "admin";
+
 /**
  * The persons who are members after a log, by `idKey` of their ids. In a space no entry after entry
  * 0 changes who is a member, so its person alone is: an entry an older relay placed there is folded

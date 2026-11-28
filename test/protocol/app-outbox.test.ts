@@ -5,8 +5,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type AppOutbox, Boxes } from "../../src/protocol/app-outbox.ts";
+import { encodeDeletion } from "../../src/protocol/deletion.ts";
+import { KIND_DELETION } from "../../src/protocol/outbox.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { fill, keyed, message } from "../relay/world.ts";
+import { fill, keyed, message, signedBy } from "../relay/world.ts";
 
 const channel = fill(9);
 const item = { name: fill(1, 16), kind: 2, to: fill(2), content: "{}", files: [] };
@@ -109,4 +111,66 @@ test("sections 3: a kind 17 entry is kept when its content reads and it has no c
   assert.deepEqual(kept(entry(JSON.stringify({ base: null }))), [], "a content that does not read");
   assert.deepEqual(kept(entry(reads, { setup: undefined })), [], "no setup flag");
   assert.deepEqual(kept(entry(reads, { setup: true })), [], "never a setup name");
+});
+
+test("deletion 3.1: an item of a deletion is kept with its built bytes, which decode as a deletion of its name, and dropped otherwise", () => {
+  const sender = keyed();
+  const name = fill(1, 16);
+  const made = (n: Bytes, of: Bytes = channel) =>
+    signedBy(
+      sender,
+      encodeDeletion({
+        channel: of,
+        signerPerson: fill(2),
+        signer: sender.id,
+        name: n,
+        scope: "messages",
+        targets: [{ device: sender.id, name: fill(3, 16) }],
+      }),
+    );
+  const ok = made(name);
+  const item = { name, kind: KIND_DELETION, content: "", files: [] };
+  const built = (b: { signed: Bytes; sig: Bytes }, sig = b.sig) => ({
+    signed: b.signed,
+    signature: sig,
+  });
+  const cases: [string, unknown, boolean][] = [
+    ["its own", { ...item, built: built(ok) }, true],
+    [
+      "a message's bytes",
+      { ...item, built: built(message(sender, channel, { id: fill(3), key: fill(4) }, { name })) },
+      false,
+    ],
+    ["another name", { ...item, built: built(made(fill(7, 16))) }, false],
+    [
+      "another channel's deletion [unit 4 row 9]",
+      { ...item, built: built(made(name, fill(8))) },
+      false,
+    ],
+    ["a short signature", { ...item, built: built(ok, ok.sig.slice(0, 63)) }, false],
+    ["no built bytes", item, false],
+    ["a null one", { ...item, built: null }, false],
+    [
+      "an extra body, to and re are not kept",
+      {
+        ...item,
+        content: "{}",
+        to: fill(2),
+        re: { device: fill(2), name: fill(3, 16) },
+        built: built(ok),
+      },
+      true,
+    ],
+  ];
+  for (const [label, stored, kept] of cases) {
+    const [loaded, ...more] = load(holding([stored]));
+    assert.equal(loaded !== undefined, kept, label);
+    assert.equal(more.length, 0);
+    if (loaded) {
+      assert.equal(loaded.kind, KIND_DELETION, label);
+      assert.equal(loaded.content, "", label);
+      assert.equal(loaded.to, undefined, label);
+      assert.equal(loaded.re, undefined, label);
+    }
+  }
 });

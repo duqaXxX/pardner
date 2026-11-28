@@ -165,6 +165,8 @@ public struct MessageThread: Sendable, Equatable {
     public var bot: Data? { root?.kind == 2 ? root?.to : nil }
     public internal(set) var items: [Item] = []
     public internal(set) var prompts: [MessageRef: PromptStatus] = [:]
+    // The prompt of each answer name (`MessageRef.answerName`), so that an answer is tied to its prompt before it is placed.
+    var answered: [Data: MessageRef] = [:]
     public internal(set) var requests: [MessageRef: RequestStatus] = [:]
     /// The opening prompt's, set by the first sign of its bot in position order and never changed; nil while there is none.
     public internal(set) var settlement: Settlement?
@@ -231,6 +233,13 @@ public struct MessageThread: Sendable, Equatable {
     public func text(of segment: AnswerGroup) -> String {
         (segments[segment.ref] ?? []).compactMap { if case .answer(let a) = items[$0] { a.markdown } else { nil } }.joined()
     }
+
+    /// The prompt of this thread that a piece of the bot's reply names with `re` (a line, a request, a text that answers it), or nil when it names none (D8).
+    public func prompt(named re: MessageRef?) -> MessageRef? { re.flatMap { prompts[$0] == nil ? nil : $0 } }
+
+    /// The prompt an answer is the reply to: the one a whole answer names with `re`, or else the one whose `answerName` is the answer's name, which
+    /// the parts of an answer still being written carry (design 3.2). Nil when it is tied to no prompt of the thread.
+    public func prompt(of answer: AnswerGroup) -> MessageRef? { prompt(named: answer.prompt) ?? answered[answer.ref.name] }
 
     /// How `line` stands: open while its newest status is not an end and its prompt runs or was answered, or it names none (a task outlives
     /// its prompt's answer; C2 3.2).
@@ -309,6 +318,20 @@ public struct Channel: Sendable, Equatable {
     }
 
     init(id: Data, own: Set<Data> = []) { (self.id, self.own) = (id, own) }
+
+    /// The thread a message of this channel belongs to, once read.
+    public func thread(of ref: MessageRef) -> MessageThread? { threadOf[ref].flatMap { threads[$0] } }
+
+    /// What a deletion of the thread `key` lists (deletion design 3.3): its root, read or not, and every message of the channel that belongs to it or names it.
+    public func members(ofThread key: String) -> [MessageRef] {
+        let root = Data(hex: key).flatMap { $0.count > 32 ? MessageRef(device: Data($0.prefix(32)), name: Data($0.dropFirst(32))) : nil }
+        var seen = Set<MessageRef>(root.map { [$0] } ?? [])
+        var refs = Array(seen)
+        for m in messages where m.ref.hex == key || m.thread == key || threadOf[m.ref] == key {
+            if seen.insert(m.ref).inserted { refs.append(m.ref) }
+        }
+        return refs
+    }
 
     mutating func fold(_ m: Message) {
         messages.append(m)
@@ -429,6 +452,7 @@ extension MessageThread {
         switch m.body {
         case .prompt:
             prompts[m.ref] = .sent
+            answered[m.ref.answerName] = m.ref
             if m.thread != nil { items.append(.message(m)) }
         case .start where fromBot:
             if let re = m.re, prompts[re] != nil {
@@ -703,6 +727,8 @@ public struct ReadingModel: Sendable, Equatable {
     public private(set) var arrangement = ShownArrangement()
     public private(set) var channels: [Data: Channel] = [:]
     public private(set) var profiles: [Data: BotProfile] = [:]
+    /// The channels a `deletion` view of scope channel took, since the relay was last recreated: what tells a channel that was deleted from one that left the model by a reset.
+    public private(set) var erasedChannels: Set<Data> = []
     // The person's own app devices, as the Devices list names them.
     private var ownDevices: Set<Data> = []
 
@@ -719,7 +745,12 @@ public struct ReadingModel: Sendable, Equatable {
         for view in views {
             if view["do"]?.stringValue == "incarnation", view["changed"] == .bool(true) {
                 channels = [:]
+                erasedChannels = []
                 rebuild = [:]
+            }
+            if view["do"]?.stringValue == "deletion", let channel = view["channel"]?.bytesValue {
+                erase(view, from: channel, pending: &rebuild)
+                continue
             }
             guard let m = Message(view: view) else { continue }
             let passed = channels[m.channel]?.messages.last.map { $0.position >= m.position } ?? false
@@ -736,6 +767,25 @@ public struct ReadingModel: Sendable, Equatable {
             for position in all.keys.sorted() { c.fold(all[position]!) }
             channels[id] = c
         }
+    }
+
+    /// One `deletion` view of the link (deletion design 3.6, 3.8): a channel's goes whole, with the thread panel and the sidebar's row; a deletion of messages
+    /// takes the ones it `covered` and reads the rest of the channel again, so a thread whose root went is no thread. Nothing is drawn in their place.
+    private mutating func erase(_ view: HostValue, from channel: Data, pending rebuild: inout [Data: [Int: Message]]) {
+        if view["scope"]?.stringValue == "channel" {
+            channels[channel] = nil
+            erasedChannels.insert(channel)
+            rebuild[channel] = nil
+            return
+        }
+        let gone = Set((view["covered"]?.arrayValue ?? []).compactMap { r in
+            r["device"]?.bytesValue.flatMap { d in r["name"]?.bytesValue.map { MessageRef(device: d, name: $0) } }
+        })
+        rebuild[channel] = rebuild[channel]?.filter { !gone.contains($0.value.ref) }
+        guard let old = channels[channel], old.messages.contains(where: { gone.contains($0.ref) }) else { return }
+        var c = Channel(id: channel, own: ownDevices)
+        for m in old.messages where !gone.contains(m.ref) { c.fold(m) }
+        channels[channel] = c
     }
 
     /// The person's own devices changed: a reply of one counts for a request's status, so every channel is read again from its messages.

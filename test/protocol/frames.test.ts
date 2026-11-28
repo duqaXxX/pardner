@@ -289,13 +289,13 @@ test("a retired or unknown code is refused: refused 4, results 6 and 10, and typ
     assert.equal(readFrame(framed(0x48, Uint8Array.of(reason)), true).ok, false);
   for (const reason of [1, 2, 3, 5, 6])
     assert.equal(readFrame(framed(0x48, Uint8Array.of(reason)), true).ok, true);
-  for (const code of [6, 10, 12, 255])
+  for (const code of [6, 10, 13, 255])
     assert.equal(
       readFrame(framed(0x44, cat(u(1, 4), Uint8Array.of(code))), true).ok,
       false,
       `result ${code}`,
     );
-  for (const code of [0, 1, 2, 3, 4, 5, 7, 8, 9, 11])
+  for (const code of [0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12])
     assert.equal(
       readFrame(framed(0x44, cat(u(1, 4), Uint8Array.of(code))), true).ok,
       true,
@@ -406,4 +406,67 @@ test("an enrol frame carrying a real genesis entry fits the 4,096 bytes before a
   assert.deepEqual(readFrame(bytes, false), { ok: true, value: frame });
   assert.equal(readFrame(bytes, true).ok, false, "refused after a proof");
   assert.equal(decodeFrame(bytes, false, "device").ok, false, "a device never reads it");
+});
+
+const tombstone = {
+  id: fill(1),
+  kind: 4,
+  channel: fill(2),
+  header: { sender: fill(3), name: fill(4, 16), re: undefined },
+};
+const tombstoneBytes = cat(
+  fill(1),
+  Uint8Array.of(4),
+  fill(2),
+  Uint8Array.of(1),
+  fill(3),
+  fill(4, 16),
+  Uint8Array.of(0),
+);
+
+test("deletion design 4: an item of kind 5 is position, 5 and a tombstone, with no signature", () => {
+  const frame: Frame = { type: "item", position: 7, kind: 5, tombstone };
+  const bytes = framed(0x43, cat(u(7, 8), Uint8Array.of(5), tombstoneBytes));
+  assert.deepEqual(encodeFrame(frame, true), bytes);
+  assert.deepEqual(readFrame(bytes, true), { ok: true, value: frame });
+  assert.equal(fromRelay(frame), true);
+  assert.equal(decodeFrame(bytes, true, "relay").ok, false, "a relay never reads an item");
+  assert.equal(readFrame(cat(bytes, Uint8Array.of(0)), true).ok, false);
+  assert.equal(
+    readFrame(framed(0x43, cat(u(7, 8), Uint8Array.of(5), tombstoneBytes, sig(1))), true).ok,
+    false,
+    "a signature after it",
+  );
+  assert.equal(
+    readFrame(framed(0x43, cat(u(7, 8), Uint8Array.of(5), tombstoneBytes.slice(0, -2))), true).ok,
+    false,
+  );
+});
+
+test("deletion design 4: an item and a submit of kind 6 are a deletion as var(signed) and a signature", () => {
+  const item: Frame = { type: "item", position: 2, kind: 6, signed: fill(5, 10), sig: sig(1) };
+  const bytes = framed(0x43, cat(u(2, 8), Uint8Array.of(6), u(10, 4), fill(5, 10), sig(1)));
+  assert.deepEqual(encodeFrame(item, true), bytes);
+  assert.deepEqual(readFrame(bytes, true), { ok: true, value: item });
+  const submit: Frame = { type: "submit", request: 9, kind: 6, signed: fill(5, 10), sig: sig(1) };
+  const sent = framed(0x04, cat(u(9, 4), Uint8Array.of(6), u(10, 4), fill(5, 10), sig(1)));
+  assert.deepEqual(encodeFrame(submit, true), sent);
+  assert.deepEqual(readFrame(sent, true), { ok: true, value: submit });
+});
+
+test("deletion design 4: a submit of kind 5 is refused, both ways", () => {
+  const sent = framed(0x04, cat(u(9, 4), Uint8Array.of(5), tombstoneBytes));
+  assert.equal(readFrame(sent, true).ok, false);
+  const asSigned = framed(0x04, cat(u(9, 4), Uint8Array.of(5), u(10, 4), fill(5, 10), sig(1)));
+  assert.equal(readFrame(asSigned, true).ok, false);
+  const submit = { type: "submit", request: 9, kind: 5, signed: fill(5, 10), sig: sig(1) };
+  assert.throws(() => encodeFrame(submit as unknown as Frame, true), RangeError);
+});
+
+test("deletion design 4: a result of code 12 is deleted", () => {
+  const frame: Frame = { type: "result", request: 9, code: 12 };
+  const bytes = framed(0x44, cat(u(9, 4), Uint8Array.of(12)));
+  assert.deepEqual(encodeFrame(frame, true), bytes);
+  assert.deepEqual(readFrame(bytes, true), { ok: true, value: frame });
+  assert.equal(readFrame(framed(0x44, cat(u(9, 4), Uint8Array.of(13))), true).ok, false);
 });

@@ -1,4 +1,5 @@
 import { decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
+import { readTombstone, type Tombstone, writeTombstone } from "./deletion.ts";
 import { type HistorySeal, readHistorySeal, writeHistorySeal } from "./epochs.ts";
 import type { Bytes } from "./platform.ts";
 import {
@@ -14,9 +15,10 @@ import { fail, ok, type Result } from "./result.ts";
 
 /** The codes of a field that names one of a few (design 6.7); a retired one is left out and never reused. */
 const ALLOWED = {
-  kind: [1, 2, 3, 4], // device entry, member entry, epoch entry, message
+  kind: [1, 2, 3, 4, 6], // device entry, member entry, epoch entry, message, deletion
+  itemKind: [1, 2, 3, 4, 5, 6], // and a tombstone (5): the relay's alone, so only an `item` holds it
   reason: [1, 2, 3, 5, 6],
-  code: [0, 1, 2, 3, 4, 5, 7, 8, 9, 11],
+  code: [0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12],
 } as const;
 const codesOf = (type: string): readonly number[] | undefined =>
   Object.hasOwn(ALLOWED, type) ? (ALLOWED as Record<string, readonly number[]>)[type] : undefined;
@@ -65,7 +67,9 @@ type Fields<S extends string> = S extends `${infer F} ${infer R}`
     : One<F> & Fields<R>
   : One<S>;
 
-export type Frame = { [N in Name]: { type: N } & Fields<(typeof SPEC)[N][1]> }[Name];
+export type Frame =
+  | { [N in Name]: { type: N } & Fields<(typeof SPEC)[N][1]> }[Name]
+  | { type: "item"; position: number; kind: 5; tombstone: Tombstone };
 
 type Field = readonly [name: string, type: string | readonly Field[]];
 type Row = Record<string, unknown>;
@@ -89,6 +93,10 @@ const parse = (tokens: string[]): Field[] => {
 const FIELDS = Object.fromEntries(
   Object.entries(SPEC).map(([n, [, s]]) => [n, parse(s.split(" "))]),
 );
+/** An `item` of item-kind 5 holds a tombstone in place of `signed ‖ sig` (deletion design 4): the head is read first to tell. */
+const ITEM_HEAD = parse(["position:u64", "kind:itemKind"]);
+const ITEM_TAIL = (FIELDS.item as Field[]).slice(2);
+const TOMBSTONE = 5;
 /** Type codes that were frames once and are never reused (design 6.7). */
 const RETIRED: ReadonlySet<number> = new Set([0x09]); // upload-items
 /** Maps each code of a spec to its name; throws on a code in `retired`. */
@@ -141,11 +149,22 @@ function takeAll(r: Reader, fields: readonly Field[]): Row {
   return row;
 }
 
+function takeItem(r: Reader): Row {
+  const head = takeAll(r, ITEM_HEAD);
+  return head.kind === TOMBSTONE
+    ? { ...head, tombstone: readTombstone(r) }
+    : { ...head, ...takeAll(r, ITEM_TAIL) };
+}
+
 /** A frame's bytes: its `u32` length, its type, its fields. A frame past the limit, one that does not cross in this state, or a value outside its field throws. */
 export function encodeFrame(frame: Frame, proven: boolean): Bytes {
   if (!Object.hasOwn(SPEC, frame.type) || !crosses(frame.type, proven))
     throw new RangeError("not a frame type, or one that does not cross now");
-  const body = putAll(new Writer().u8(SPEC[frame.type][0]), FIELDS[frame.type] as Field[], frame);
+  const start = new Writer().u8(SPEC[frame.type][0]);
+  const body =
+    frame.type === "item" && frame.kind === TOMBSTONE
+      ? writeTombstone(putAll(start, ITEM_HEAD, frame), frame.tombstone)
+      : putAll(start, FIELDS[frame.type] as Field[], frame);
   const bytes = body.bytes();
   if (bytes.length > limit(proven)) throw new RangeError("a frame past its limit");
   const out = new Uint8Array(4 + bytes.length);
@@ -228,7 +247,10 @@ export function decodeFrame(bytes: Bytes, proven: boolean, reader: Side): Result
     const type = NAMES.get(code);
     if (type === undefined || !crosses(type, proven) || code >= 0x40 !== (reader === "device"))
       refuse();
-    return { type, ...takeAll(r, FIELDS[type as Name] as Field[]) } as Frame;
+    return {
+      type,
+      ...(type === "item" ? takeItem(r) : takeAll(r, FIELDS[type as Name] as Field[])),
+    } as Frame;
   });
 }
 

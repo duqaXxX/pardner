@@ -6,8 +6,17 @@
 
 import type { Place } from "./bot-reader.ts";
 import { bytesEqual } from "./bytes.ts";
+import { Deleted, type Fed } from "./deleted.ts";
+import {
+  checkDeletion,
+  type Deletion,
+  type DeletionWorld,
+  decodeDeletion,
+  ownDevices,
+  type Tombstone,
+} from "./deletion.ts";
 import { checkDeviceEntry, idKey, type LoggedEntry, namedDevices } from "./device-log.ts";
-import { Seen } from "./device-reader.ts";
+import { refKey, Seen } from "./device-reader.ts";
 import {
   checkEpochEntry,
   checkHistorySeal,
@@ -21,16 +30,26 @@ import {
 import type { Frame } from "./frames.ts";
 import { relayKeyId, signedId } from "./ids.ts";
 import { checkMemberEntry, decodeMemberEntry, type LoggedMember } from "./member-log.ts";
-import { decodeMessage, type Message, messageChecker } from "./messages.ts";
+import {
+  decodeMessage,
+  type Message,
+  messageChecker,
+  openMessage,
+  type Reference,
+} from "./messages.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { chainLink, checkHead, type RelayHead } from "./proofs.ts";
 import { fail, type Result } from "./result.ts";
 
-/** What a device keeps of the relay between runs: the id read at each position, the last head the relay signed, and whether it must be recreated. */
+/**
+ * What a device keeps of the relay between runs: the id read at each position, the last head the relay
+ * signed, whether it must be recreated, and the names covered outside the sequence (deletion design 3.2).
+ */
 export interface Kept {
   ids: Bytes[];
   head: { head: RelayHead; sig: Bytes } | undefined;
   putBack: boolean;
+  fed?: Fed[];
 }
 
 /** A recovery key the reading opens epochs with: its id and the name its receiving key is held under (security design 5.3). */
@@ -47,6 +66,8 @@ export interface Who {
   self: Bytes;
   receiving: string;
   recoveries?: readonly Identity[];
+  /** The thread root a message body names, for the deletions of a thread (design 3.3): the body's text is the chat's, so the caller reads it. A throw counts as no thread. */
+  thread?: (content: string) => Reference | undefined;
 }
 
 export type State = "reading" | "rest" | "giving-back" | "refused" | "put-back" | "fault";
@@ -56,6 +77,7 @@ export type Out =
   | { do: "read"; from: number }
   | { do: "incarnation"; incarnation: Bytes; first: boolean; changed: boolean }
   | { do: "message"; message: Message; place: Place; position: number }
+  | { do: "deletion"; channel: Bytes; deletion: Deletion; position: number }
   | { do: "rest"; first: boolean }
   | { do: "give-back"; head: RelayHead; sig: Bytes }
   | { do: "refused"; reason: 1 | 2 | 3 | 5 }
@@ -79,6 +101,7 @@ interface Channel {
   epochs: LoggedEpoch[];
   keys: Map<string, Bytes>;
   check?: ReturnType<typeof messageChecker> | undefined;
+  deleted?: true;
 }
 
 const ZERO = new Uint8Array(32);
@@ -100,6 +123,8 @@ export function openAt(
 
 export class Reading {
   readonly kept: Kept;
+  /** What the deletions read cover (design 3.6): the caller asks it of its own copies and writes. The same object across a rewind. */
+  readonly deleted: Deleted;
   #r: Who;
   #state: State = "reading";
   #served = false;
@@ -118,6 +143,8 @@ export class Reading {
   // `id`: the seal's own, never its signature (crypto.md 4); `ok`: its maker and signature checked against the log (crypto.md 9)
   #seals: { seal: HistorySeal; sig: Bytes; id: Bytes; ok: boolean }[] = [];
   #seen = new Seen();
+  #held = new Map<string, { channel: Bytes; deletion: boolean }>(); // every message and deletion read, for a deletion's check
+  #tombs = new Map<string, Tombstone>(); // read and not judged: a deletion that covers one may come after it
   #recoveries: Identity[];
 
   /**
@@ -133,6 +160,8 @@ export class Reading {
     this.#recoveries = [...(reader.recoveries ?? [])];
     this.#incarnation = stored.incarnation;
     this.kept = kept;
+    kept.fed ??= [];
+    this.deleted = new Deleted(reader.platform, kept.fed);
     if (kept.putBack) this.#state = "put-back";
     else if (stored.fault) this.#state = "fault";
   }
@@ -153,7 +182,9 @@ export class Reading {
   /** The conversation channels and the person's space, never a spare (personal space design 2.3): what a device writes into and keeps. */
   channels(): Bytes[] {
     return [...this.#channels]
-      .filter(([key, c]) => c.members[0] && (!c.members[0].space || key === this.#space))
+      .filter(
+        ([key, c]) => c.members[0] && !c.deleted && (!c.members[0].space || key === this.#space),
+      )
       .map(([, c]) => (c.members[0] as LoggedMember).id);
   }
 
@@ -166,7 +197,7 @@ export class Reading {
   channel(id: Bytes): ChannelView | undefined {
     const c = this.#channels.get(idKey(id));
     const last = c?.epochs.at(-1);
-    if (!c) return undefined;
+    if (!c || c.deleted) return undefined;
     return {
       members: c.members,
       epochs: c.epochs,
@@ -261,7 +292,12 @@ export class Reading {
         this.#unlock();
         return [];
       case "item":
-        return this.#item(f.position, f.kind, f.signed, f.sig);
+        // A tombstone counts in the running hash by its stored id (deletion design 4).
+        if (f.kind === 5)
+          return this.#item(f.position, f.tombstone.id, () => this.#tomb(f.tombstone));
+        return this.#item(f.position, signedId(this.#r.platform, f.signed), () =>
+          this.#fold(f.kind, f.signed, f.sig, f.position),
+        );
       case "head":
         return this.#head(f.n, f.chain, f.sig);
       default:
@@ -293,6 +329,9 @@ export class Reading {
     this.#channels = new Map();
     this.#space = undefined;
     this.#seen = new Seen();
+    this.#held.clear();
+    this.#tombs.clear();
+    this.deleted.reset();
   }
 
   #refused(reason: 1 | 2 | 3 | 5 | 6): Out[] {
@@ -327,15 +366,14 @@ export class Reading {
     return [{ do: "fault", why }];
   }
 
-  #item(position: number, kind: number, signed: Bytes, sig: Bytes): Out[] {
+  #item(position: number, id: Bytes, fold: () => Out[]): Out[] {
     if (!this.#served) return [];
     if (position > this.#cursor) return this.#ask(); // a gap: items are never skipped
-    const id = signedId(this.#r.platform, signed);
     const had = this.kept.ids[position];
     if (had && !bytesEqual(had, id)) return this.#giveBack("read"); // 5.11: not what it read here
     if (position < this.#cursor) return [];
     this.#state = "reading";
-    const out = this.#fold(kind, signed, sig, position);
+    const out = fold();
     if (this.#state !== "reading") return out;
     this.kept.ids[position] = id;
     const previous = this.#chains[position - 1] ?? ZERO;
@@ -363,6 +401,8 @@ export class Reading {
     if (this.kept.ids.length > n) return this.#giveBack("read"); // the relay ends before what was read
     if (n > 0 && !bytesEqual(this.#chains[n - 1] as Bytes, chain))
       return this.#fault("a head that is not the running hash of the items given");
+    const uncovered = this.#judge();
+    if (uncovered) return this.#fault(uncovered);
     if (!this.kept.head || n >= this.kept.head.head.n) this.kept.head = { head, sig };
     this.#state = "rest";
     this.#verifySeals(true);
@@ -404,8 +444,90 @@ export class Reading {
       c.epochs.push(v.value);
       c.check = undefined;
       this.#unlock();
-    } else return this.#message(signed, sig, position);
+    } else if (kind === 6) return this.#deletion(signed, sig, position);
+    else return this.#message(signed, sig, position);
     return [];
+  }
+
+  #world(c: Channel): DeletionWorld {
+    return {
+      devices: this.#log,
+      members: c.members,
+      held: (device, name) => this.#held.get(refKey({ device, name })),
+    };
+  }
+
+  /** What `buildDeletion` checks a deletion of `channel` against, as this reading stands; `undefined` while no entry of the channel is read. */
+  deletionWorld(channel: Bytes): DeletionWorld | undefined {
+    const c = this.#channels.get(idKey(channel));
+    return c && !c.deleted ? this.#world(c) : undefined;
+  }
+
+  /** A tombstone: its header is what a closure and a deletion's check still read; it is judged at the relay's end (design 3.6 point 2). */
+  #tomb(t: Tombstone): Out[] {
+    // An honest relay places only member entries after a channel's deletion: a tombstone of the channel here hides an entry (design 3.6).
+    if (this.deleted.deleted(t.channel))
+      return this.#fault("a tombstone placed after its channel's deletion");
+    const h = t.header;
+    if (h) {
+      this.#held.set(refKey({ device: h.sender, name: h.name }), {
+        channel: t.channel,
+        deletion: false,
+      });
+      this.deleted.note(t.channel, { sender: h.sender, name: h.name, re: h.re });
+    }
+    this.#tombs.set(idKey(t.id), t);
+    return [];
+  }
+
+  /** The fault of the first tombstone no deletion covers: a relay cannot make a device lose a message without a signed reason. */
+  #judge(): string | undefined {
+    const tombs = [...this.#tombs.values()];
+    this.#tombs.clear();
+    const covered = (t: Tombstone) =>
+      this.deleted.deleted(t.channel) ||
+      (t.header !== undefined &&
+        this.deleted.covers(
+          t.channel,
+          { sender: t.header.sender, name: t.header.name, re: t.header.re },
+          undefined,
+          true, // a deletion held and not read is no signed reason from the sequence
+        ));
+    return tombs.some((t) => !covered(t)) ? "a tombstone no deletion covers" : undefined;
+  }
+
+  /**
+   * A deletion: checked as the relay checked it, at its place, and what the relay would have refused is
+   * not applied (a relay at fault cannot make this device drop it). A channel's own is the end of its
+   * epochs, keys and seals here.
+   */
+  #deletion(signed: Bytes, sig: Bytes, position: number): Out[] {
+    const { platform } = this.#r;
+    const decoded = decodeDeletion(signed);
+    if (!decoded.ok) return []; // the relay refuses what does not decode
+    const c = this.#channels.get(idKey(decoded.value.channel));
+    // A channel not read has no member log: the check still verifies the signer and the signature first.
+    const world: DeletionWorld = c
+      ? this.#world(c)
+      : { devices: this.#log, members: [], held: () => undefined };
+    const verdict = checkDeletion(platform, world, signed, sig);
+    if (!verdict.ok)
+      return !c && verdict.rule === "channel"
+        ? this.#fault("a deletion of a channel it does not know")
+        : [];
+    if (!c || c.deleted) return []; // the relay refuses a deletion in a channel already deleted
+    const { deletion } = verdict.value;
+    this.#held.set(refKey({ device: deletion.signer, name: deletion.name }), {
+      channel: deletion.channel,
+      deletion: true,
+    });
+    this.deleted.add(deletion.channel, deletion, ownDevices(platform, this.#log));
+    if (deletion.scope === "channel") {
+      Object.assign(c, { deleted: true, epochs: [], check: undefined });
+      c.keys.clear();
+      this.#seals = this.#seals.filter((h) => !bytesEqual(h.seal.channel, deletion.channel));
+    }
+    return [{ do: "deletion", channel: deletion.channel, deletion, position }];
   }
 
   // `position` is the message's place in the relay's sequence, one order across channels: a bot's
@@ -423,7 +545,17 @@ export class Reading {
     const v = c.check(signed, sig);
     const last = c.epochs.at(-1);
     if (!v.ok || !last || this.#seen.check(v.value.message.header) === "again") return [];
-    this.#seen.add(v.value.message.header);
+    const h = v.value.message.header;
+    const thread = this.#thread(v.value.message, c); // before any state changes: a reader that throws leaves the message whole
+    this.#seen.add(h);
+    this.#held.set(refKey({ device: h.sender, name: h.name }), {
+      channel: h.channel,
+      deletion: false,
+    });
+    const own = bytesEqual(h.sender, this.#r.self);
+    const held = { sender: h.sender, name: h.name, re: h.re };
+    this.deleted.note(h.channel, held, own, thread);
+    if (this.deleted.covers(h.channel, held, thread)) return []; // never shown, never run
     const place: Place = {
       epoch: last.id,
       member: last.entry.seals.some((s) => bytesEqual(s.recipient, this.#r.self)),
@@ -432,6 +564,17 @@ export class Reading {
       length: this.#log.length,
     };
     return [{ do: "message", message: v.value.message, place, position }];
+  }
+
+  /** The thread root the opened body names, `undefined` when the key is not held, the caller reads none or its reader throws. */
+  #thread(m: Message, c: Channel): Reference | undefined {
+    const key = c.keys.get(idKey(m.header.epoch));
+    const opened = key && this.#r.thread ? openMessage(this.#r.platform, key, m) : undefined;
+    try {
+      return opened?.ok ? this.#r.thread?.(opened.value.content) : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**

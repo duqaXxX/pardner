@@ -451,6 +451,32 @@ test("a read keeps seals of every frame; a push goes on from the head before it;
   }
 });
 
+test("a tombstone is one problem, and the items after it keep their positions", async () => {
+  const tombstone = {
+    type: "item" as const,
+    position: 1,
+    kind: 5 as const,
+    tombstone: { id: fill(1), kind: 3, channel: fill(2), header: undefined },
+  };
+  const { link, done } = await scripted((fake) => [
+    [
+      position(),
+      { type: "seals", items: [] },
+      item(a, 0),
+      tombstone,
+      item(b, 2),
+      fake.head(3, fill(9)),
+    ],
+  ]);
+  try {
+    const got = await link.read();
+    assert.ok(got.type === "pass");
+    assert.deepEqual(got.problems, ["item 1 is a tombstone, which this link does not read"]);
+  } finally {
+    done();
+  }
+});
+
 test("a pass cut by a read that was outstanding while it arrived is the relay's normal way, and no problem", async () => {
   // The read's `stop()` ends a follow at its next yield: its items come after the read was sent, with no head.
   const { link, done } = await scripted((fake) => [

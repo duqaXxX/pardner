@@ -665,7 +665,7 @@
       "fails": "decode"
     },
     {
-      "name": "an item of kind 5",
+      "name": "an item of kind 5 holding signed bytes and a signature, not a tombstone",
       "op": "frame",
       "reader": "device",
       "bytes": "0000004e430000000000000001050000000001010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",

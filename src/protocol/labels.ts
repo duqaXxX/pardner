@@ -27,6 +27,8 @@ const TEXT = {
   file: "AES-GCM additional data of a blob",
   "cut-name": "hashed: the name of a bot's cut notice",
   "unread-name": "hashed: the name of a bot's not-read notice",
+  "answer-name": "hashed: the name of a bot's answer, from its prompt",
+  deletion: "signed: a deletion",
   "personal-space": "hashed: the nonce of the entry 0 of a person's space",
 } as const;
 

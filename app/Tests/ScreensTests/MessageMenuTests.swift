@@ -178,6 +178,43 @@ final class MessageMenuTests: XCTestCase {
         XCTAssertEqual(copied, 1)
     }
 
+    // MARK: the Delete item (deletion design 3.8)
+
+    func testAnExtraItemFollowsTheCopiesAfterASeparatorAndRunsItsAction() throws {
+        var ran = 0
+        let (host, window) = host(MessageText(text: "First paragraph here.", open: { _ in }, copy: {}, extra: MenuEntry(title: "Delete…") { ran += 1 }).designLines().frame(width: 400))
+        defer { withExtendedLifetime(window) {} }
+        let view = try XCTUnwrap(textViews(in: host).first)
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        let items = try XCTUnwrap(menu(of: view, at: NSPoint(x: view.frame.width - 3, y: view.frame.height - 14))).items
+        XCTAssertEqual(items.map(\.title).suffix(3), ["Copy as Markdown", "", "Delete…"], "after the copies, which a click on a word makes two")
+        XCTAssertTrue(items[items.count - 2].isSeparatorItem)
+        let delete = try XCTUnwrap(items.last)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(delete.action), to: delete.target, from: delete))
+        XCTAssertEqual(ran, 1)
+    }
+
+    /// The right click on a message's text: the row's menu offers `Delete…` on a message of the person's devices, `Delete Thread…` on a thread's root, and nothing on another's.
+    func testTheRowOffersDeleteWhereThePersonsDevicesWroteTheMessage() throws {
+        var s = ScrollFixture()
+        let root = s.put(2, s.alice, ["text": "Hello bot"], to: s.bot)
+        let answer = s.put(1, s.bot, ["thread": root.hex, "markdown": "Hello person"], re: root)
+        let stranger = s.put(1, Data(repeating: 9, count: 32), ["markdown": "Hello from nobody"])
+        var model = s.model
+        model.setOwnDevices([s.alice])
+        func titles(_ ref: MessageRef) throws -> [String] {
+            let message = try XCTUnwrap(model.channels[s.channel]?.messages.first { $0.ref == ref })
+            let (host, window) = host(MessageRow(model: model, icons: [:], message: message).environment(\.botDevices, [s.bot]).environment(\.personDevices, [s.alice, s.bot]).environment(\.deletions, DeletionModel()))
+            defer { withExtendedLifetime(window) {} }
+            let view = try XCTUnwrap(textViews(in: host).first)
+            view.setSelectedRange(NSRange(location: 0, length: 0))
+            return try XCTUnwrap(menu(of: view, at: NSPoint(x: view.frame.width - 3, y: view.frame.height - 14))).items.map(\.title)
+        }
+        XCTAssertEqual(try titles(root).suffix(3), ["Copy as Markdown", "", "Delete Thread…"])
+        XCTAssertEqual(try titles(answer).suffix(3), ["Copy as Markdown", "", "Delete…"], "a bot's message")
+        XCTAssertEqual(try titles(stranger).suffix(1), ["Copy as Markdown"], "not one of the person's devices: no Delete")
+    }
+
     // MARK: the row's own menu item
 
     func testARowsMenuItemIsCopyAsMarkdownWhereTheTextViewDrawsTheBodyAndCopyWhereItDoesNot() {

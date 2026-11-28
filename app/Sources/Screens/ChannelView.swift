@@ -211,12 +211,17 @@ struct ChannelActions: View {
     let model: ReadingModel
     let channels: ChannelsModel
     let channel: Channel
+    @Environment(\.deletions) private var deletions
 
     var body: some View {
         let on = Menus.channelEntries(channels, channel.id)
         Button("Rename…") { channels.openRename(.channel(channel.id), current: model.names.channels[channel.id]) }.disabled(!on.rename)
         Button("Channel Settings…") { channels.openSettings(channel: channel.id) }
         Button("Bind to a folder…") { channels.openBind(channel: channel.id, bot: ChannelsModel.bot(of: channel)) }.disabled(!on.bind)
+        if let deletions {
+            Divider()
+            Button("Delete Channel…") { deletions.request(channel) }.disabled(!channels.ready)
+        }
     }
 }
 
@@ -440,10 +445,21 @@ struct MessageRow: View {
     var compactNotices = false
     @Environment(FileOpener.self) private var opener: FileOpener?
     @Environment(\.botDevices) private var botDevices
+    @Environment(\.deletions) private var deletions
+    @Environment(\.personDevices) private var personDevices
+
+    /// The item that deletes the message, in the row's menus.
+    private var deleteEntry: MenuEntry? { deletions?.menuEntry(for: message, in: model, devices: personDevices) }
 
     var body: some View {
         if compactNotices, model.isSystemEvent(message, bots: botDevices) {
-            SystemEvent(text: message.shown, indent: mark.indent, foldKey: message.ref.hex).contextMenu { Button("Copy") { Clipboard.copy(message.shown) } }
+            SystemEvent(text: message.shown, indent: mark.indent, foldKey: message.ref.hex).contextMenu {
+                Button("Copy") { Clipboard.copy(message.shown) }
+                if let deleteEntry {
+                    Divider()
+                    Button(deleteEntry.title, action: deleteEntry.run)
+                }
+            }
         } else {
             text
         }
@@ -481,11 +497,11 @@ struct MessageRow: View {
                     } else if isBot {
                         // A bot's text is read as Markdown, any other body of a bot keeps its code spans only; a person's text is read as a bot's is, whole.
                         if MarkdownView.reads(message.body) {
-                            MarkdownView(text: message.shown, copy: { Clipboard.copy(message.shown) }, codeGround: tinted ? PardnerColor.surface : PardnerColor.codeInline, foldKey: message.ref.hex, wholeSelection: true).frame(maxWidth: PardnerMetrics.answerWidth, alignment: .leading)
+                            MarkdownView(text: message.shown, copy: { Clipboard.copy(message.shown) }, extra: deleteEntry, codeGround: tinted ? PardnerColor.surface : PardnerColor.codeInline, foldKey: message.ref.hex, wholeSelection: true).frame(maxWidth: PardnerMetrics.answerWidth, alignment: .leading)
                         } else { InlineCodeText(text: CodeSpans.styled(message.shown, ground: tinted ? PardnerColor.surface : PardnerColor.codeInline)) }
                     } else {
                         // A person's text is read as a bot's is, its leading mention a chip before the first paragraph.
-                        MarkdownView(text: message.shown, copy: { Clipboard.copy(message.shown) }, mention: Naming.mention(of: message, in: model),
+                        MarkdownView(text: message.shown, copy: { Clipboard.copy(message.shown) }, extra: deleteEntry, mention: Naming.mention(of: message, in: model),
                                      codeGround: tinted ? PardnerColor.surface : PardnerColor.codeInline, foldKey: message.ref.hex, wholeSelection: true)
                     }
                 }
@@ -496,7 +512,13 @@ struct MessageRow: View {
                 if queued { Text("Queued").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
             }
         }
-        .contextMenu { Button(Self.copyTitle(of: message.body, isBot: isBot)) { Clipboard.copy(message.shown) } }
+        .contextMenu {
+            Button(Self.copyTitle(of: message.body, isBot: isBot)) { Clipboard.copy(message.shown) }
+            if let deleteEntry {
+                Divider()
+                Button(deleteEntry.title, action: deleteEntry.run)
+            }
+        }
     }
 
     /// The row's menu item: the text view's own menu offers `Copy` of the selection, so the row's, which copies the whole source, is `Copy as Markdown` wherever the
@@ -543,6 +565,8 @@ struct Answered: View {
     var folder: String?
     /// The ids of the lines of the folds the owner opened (`CallFold.isOpen`).
     @State private var opened: Set<String> = []
+    @Environment(\.deletions) private var deletions
+    @Environment(\.personDevices) private var personDevices
 
     var body: some View {
         let rows = ThreadRows.build(thread, isSystem: { _ in false }, isOpen: OpenBlocks.shared.isOpen)
@@ -556,17 +580,29 @@ struct Answered: View {
                     }
                 case .message(let line): MessageRow(model: model, icons: icons, message: line, place: place, duration: row.duration)
                 case .unreadable(let count, let first): UnreadableRow(model: model, icons: icons, message: first, count: count, mark: .conversation, duration: row.duration)
-                case .line(let line): LineRow(line: line, state: thread.state(of: line), indent: 0, place: place, folder: folder, images: thread.images[line.ref] ?? [])
+                case .line(let line):
+                    LineRow(line: line, state: thread.state(of: line), indent: 0, place: place, folder: folder, images: thread.images[line.ref] ?? [])
+                        .exchangeMenu(of: line.prompt, in: thread, model: model)
                 case .fold(let fold):
                     FoldRow(fold: fold, isOpen: fold.isOpen(in: opened), toggle: { opened = fold.toggled(opened) }, indent: 0) { line in
                         LineRow(line: line, state: thread.state(of: line), indent: 0, place: place, folder: folder, images: thread.images[line.ref] ?? [])
+                            .exchangeMenu(of: line.prompt, in: thread, model: model)
                     }
-                case .body(let line, let index): LineBodyRow(line: line, index: index, indent: 0, stack: PardnerMetrics.gap, place: place)
+                    .exchangeMenu(of: fold.lines.first?.prompt, in: thread, model: model)
+                case .body(let line, let index):
+                    LineBodyRow(line: line, index: index, indent: 0, stack: PardnerMetrics.gap, place: place).exchangeMenu(of: line.prompt, in: thread, model: model)
                 case .segment(let answer):
                     // Read at each part that reaches it: a structure half written is drawn half written until a later part (#73, 2.1).
-                    MarkdownView(text: answer.shown, copy: { Clipboard.copy(thread.text(of: answer)) }, foldKey: LongBlock.key(of: answer), wholeSelection: true).designLines()
+                    let deleteEntry = deletions?.menuEntry(for: answer, in: thread, of: model, devices: personDevices)
+                    MarkdownView(text: answer.shown, copy: { Clipboard.copy(thread.text(of: answer)) }, extra: deleteEntry, foldKey: LongBlock.key(of: answer), wholeSelection: true).designLines()
                         .frame(maxWidth: PardnerMetrics.answerWidth, alignment: .leading)
-                        .contextMenu { Button("Copy as Markdown") { Clipboard.copy(thread.text(of: answer)) } }
+                        .contextMenu {
+                            Button("Copy as Markdown") { Clipboard.copy(thread.text(of: answer)) }
+                            if let deleteEntry {
+                                Divider()
+                                Button(deleteEntry.title, action: deleteEntry.run)
+                            }
+                        }
                 }
             }
             // The length stands beside the time of a head this list draws (a text, a lone unreadable message); the head of a reply that starts

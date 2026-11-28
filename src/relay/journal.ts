@@ -7,10 +7,22 @@
  *
  * `length` counts the bytes after it; `check` is SHA-256 of every byte of the record before it. A
  * start places each record through `place`, the function an append uses, so a start and a run
- * build the same index.
+ * build the same index. An erased item's record (item-kind 5) holds its tombstone in place of
+ * `var(signed) ‖ SIG`, and the `chain` it had (deletion design 3.5).
  */
-import { fstatSync, ftruncateSync, readSync } from "node:fs";
+import {
+  constants,
+  fstatSync,
+  fsyncSync,
+  ftruncateSync,
+  openSync,
+  readSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 import { bytesEqual, decode, Writer } from "../protocol/bytes.ts";
+import { readTombstone, type Tombstone, writeTombstone } from "../protocol/deletion.ts";
 import { signedId } from "../protocol/ids.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import { chainLink } from "../protocol/proofs.ts";
@@ -20,6 +32,8 @@ export interface Item {
   kind: number;
   signed: Bytes;
   sig: Bytes;
+  /** Held by a record of kind 5 alone, which has no signed bytes: `signed` and `sig` are empty. */
+  tombstone?: Tombstone;
 }
 
 /** One entry of the sequence index (design 3.9): where a record is, and what it hashes to. */
@@ -39,7 +53,9 @@ export class NotWhole extends Error {}
 export class DirectoryChanged extends Error {}
 
 const TAIL = 64;
+const TOMBSTONE = 5;
 const ZERO = new Uint8Array(32);
+const NONE = new Uint8Array(0);
 
 /** The header of the journal or of the seals file: `L(text)`, a length byte and ASCII, then the relay's key id. */
 export function fileHeader(file: "journal" | "seals", relay: Bytes): Bytes {
@@ -64,24 +80,51 @@ function fields(record: Bytes) {
     const length = r.u32();
     const position = r.u64();
     const kind = r.u8();
-    const signed = r.var();
-    const sig = r.sig();
+    const item: Item =
+      kind === TOMBSTONE
+        ? { kind, signed: NONE, sig: NONE, tombstone: readTombstone(r) }
+        : { kind, signed: r.var(), sig: r.sig() };
     const chain = r.b32();
     r.b32();
-    return { length, position, kind, signed, sig, chain };
+    return { length, position, item, chain };
   });
 }
 
-/** The bytes of the record for `item` as `position`, whose chain link follows `previous`. */
-function encode(platform: Platform, position: number, item: Item, previous: Bytes): Uint8Array {
-  const chain = chainLink(platform, previous, signedId(platform, item.signed));
-  const body = new Writer().u64(position).u8(item.kind).var(item.signed).sig(item.sig).b32(chain);
-  const bytes = body.bytes();
+/** The bytes of a record: `content` is what follows the kind, `chain` the running hash up to it. */
+function encode(platform: Platform, position: number, kind: number, content: Writer, chain: Bytes) {
+  const body = new Writer().u64(position).u8(kind).raw(content.bytes()).b32(chain).bytes();
   const head = new Writer()
-    .u32(bytes.length + 32)
-    .raw(bytes)
+    .u32(body.length + 32)
+    .raw(body)
     .bytes();
   return Buffer.concat([head, platform.sha256(head)]);
+}
+
+/**
+ * Writes `bytes` to `<dir>/<file>.tmp`, syncs it, renames it over `<dir>/<file>` and syncs the
+ * directory through `lock`, all before it returns (deletion design 3.5): the old file stands until
+ * the rename. Returns the descriptor of the new file, opened for appending.
+ */
+export function replaceFile(
+  rounds: Rounds,
+  dir: string,
+  lock: number,
+  file: "journal" | "seals",
+  bytes: Uint8Array,
+): number {
+  return rounds.guard(file, () => {
+    const tmp = join(dir, `${file}.tmp`);
+    const fd = openSync(
+      tmp,
+      constants.O_RDWR | constants.O_CREAT | constants.O_TRUNC | constants.O_APPEND,
+      0o600,
+    );
+    writeFileSync(fd, bytes);
+    fsyncSync(fd);
+    renameSync(tmp, join(dir, file));
+    fsyncSync(lock);
+    return fd;
+  });
 }
 
 /**
@@ -98,7 +141,7 @@ function place(
   const parsed = fields(record);
   if (!parsed.ok) return null;
   const f = parsed.value;
-  const id = signedId(platform, f.signed);
+  const id = f.item.tombstone ? f.item.tombstone.id : signedId(platform, f.item.signed);
   const whole =
     f.length === record.length - 4 &&
     f.position === position &&
@@ -109,21 +152,22 @@ function place(
     position,
     offset,
     length: record.length,
-    kind: f.kind,
+    kind: f.item.kind,
     id,
     chain: f.chain,
   };
-  return { placed, item: { kind: f.kind, signed: f.signed, sig: f.sig } };
+  return { placed, item: f.item };
 }
 
 export class Journal {
   readonly placed: Placed[];
-  readonly fd: number;
+  #fd: number;
   #platform: Platform;
   #rounds: Rounds;
   #length: number;
   #tail: Uint8Array;
   #durable: number;
+  #rewrites = 0;
   #pending: { ticket: number; count: number }[] = [];
 
   private constructor(
@@ -136,7 +180,7 @@ export class Journal {
   ) {
     this.#platform = platform;
     this.#rounds = rounds;
-    this.fd = fd;
+    this.#fd = fd;
     this.placed = placed;
     this.#length = length;
     this.#tail = tail;
@@ -184,6 +228,10 @@ export class Journal {
     return { journal: new Journal(platform, rounds, fd, placed, offset, tail), dropped };
   }
 
+  /** The descriptor of the journal: a rewrite replaces it. */
+  get fd(): number {
+    return this.#fd;
+  }
   /** The bytes of the file as the relay last wrote it. */
   get length(): number {
     return this.#length;
@@ -204,16 +252,23 @@ export class Journal {
     return this.#durable;
   }
 
+  /** How many times the file was written again: a read that began before one holds a head that ends before what it erased. */
+  get rewrites(): number {
+    return this.#rewrites;
+  }
+
   /**
    * Appends `item` as the next position and returns its ticket. A short or failed write stops the
    * relay and throws before anything is indexed.
    */
   append(item: Item): { placed: Placed; ticket: number } {
     const position = this.placed.length;
-    const bytes = encode(this.#platform, position, item, this.chain);
+    const chain = chainLink(this.#platform, this.chain, signedId(this.#platform, item.signed));
+    const content = new Writer().var(item.signed).sig(item.sig);
+    const bytes = encode(this.#platform, position, item.kind, content, chain);
     const next = place(this.#platform, bytes, this.#length, position, this.chain);
     if (next === null) throw new Error("a record just encoded is not whole");
-    const ticket = this.#rounds.write("journal", this.fd, bytes);
+    const ticket = this.#rounds.write("journal", this.#fd, bytes);
     this.placed.push(next.placed);
     this.#length += bytes.length;
     const keep = TAIL - Math.min(bytes.length, TAIL);
@@ -232,7 +287,7 @@ export class Journal {
     const previous = this.placed[position - 1]?.chain ?? ZERO;
     const found = place(
       this.#platform,
-      readAt(this.fd, held.offset, held.length),
+      readAt(this.#fd, held.offset, held.length),
       held.offset,
       position,
       previous,
@@ -245,5 +300,61 @@ export class Journal {
       throw new DirectoryChanged("journal");
     }
     return found.item;
+  }
+
+  /**
+   * Every record of the kinds asked, read from the file in one pass: what the closure of a deletion
+   * is taken over. The records are not checked again (rule 11 holds the file to what was written).
+   */
+  *scan(kinds: readonly number[]): Generator<{ placed: Placed; item: Item }> {
+    const bytes = readAt(this.#fd, 0, this.#length);
+    for (const placed of this.placed) {
+      if (!kinds.includes(placed.kind)) continue;
+      const found = fields(bytes.subarray(placed.offset, placed.offset + placed.length));
+      if (found.ok) yield { placed, item: found.value.item };
+    }
+  }
+
+  /**
+   * Writes the journal again with the records at `tombstones`' positions replaced by their tombstone
+   * (deletion design 3.5): the others are copied as they are, and every record keeps its position, its
+   * id and its chain. Synchronous: no record can be appended between the copy and the rename. The new
+   * file's descriptor, length and tail are what the relay last wrote (rule 11), and the offsets of
+   * `placed` are rebuilt in place, so a read in progress takes them from the index. Every record is in
+   * the new file, which is synced: all of them are durable, the deletion's among them, so that a
+   * tombstone is never served under a head that ends before it (3.6, point 2).
+   */
+  rewrite(dir: string, lock: number, tombstones: ReadonlyMap<number, Tombstone>): void {
+    const old = readAt(this.#fd, 0, this.#length);
+    const start = this.placed[0]?.offset ?? old.length;
+    const parts: Uint8Array[] = [old.subarray(0, start)];
+    let offset = start;
+    const moved = this.placed.map((p) => {
+      const tombstone = tombstones.get(p.position);
+      const bytes = tombstone
+        ? encode(
+            this.#platform,
+            p.position,
+            TOMBSTONE,
+            writeTombstone(new Writer(), tombstone),
+            p.chain,
+          )
+        : old.subarray(p.offset, p.offset + p.length);
+      parts.push(bytes);
+      offset += bytes.length;
+      return { offset: offset - bytes.length, length: bytes.length };
+    });
+    const bytes = Buffer.concat(parts);
+    const fd = replaceFile(this.#rounds, dir, lock, "journal", bytes);
+    this.#rounds.close(this.#fd);
+    this.#fd = fd;
+    this.#length = bytes.length;
+    this.#tail = Uint8Array.from(bytes.subarray(-TAIL));
+    this.#durable = this.placed.length;
+    this.#pending = [];
+    this.#rewrites += 1;
+    this.placed.forEach((p, i) => {
+      Object.assign(p, moved[i], tombstones.has(p.position) ? { kind: TOMBSTONE } : {});
+    });
   }
 }

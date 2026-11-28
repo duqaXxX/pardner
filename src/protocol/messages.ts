@@ -282,6 +282,10 @@ export const cutName = (platform: Platform, prompt: Reference): Bytes =>
 export const unreadName = (platform: Platform, prompt: Reference): Bytes =>
   noticeName(platform, "unread-name", prompt);
 
+/** The name of a bot's answer to a prompt: the relay and every device compute it, so a part names an answer not yet placed (deletion design 3.2). */
+export const answerName = (platform: Platform, prompt: Reference): Bytes =>
+  noticeName(platform, "answer-name", prompt);
+
 /** The recipients of an epoch and the kinds of the devices its members' logs show active at its heads. */
 interface View {
   recipients: Set<string>;

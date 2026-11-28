@@ -14,17 +14,22 @@ import { checkProof } from "../../src/protocol/proofs.ts";
 import type { Kept } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, keyed } from "../relay/world.ts";
-import { historySeal, prompt, scene } from "./reading-world.ts";
+import { historySeal, prompt, type Scene, scene } from "./reading-world.ts";
 
 const NONCE = fill(4);
 const BINDING = fill(9);
 const SHORT = { first: 1000, max: 60_000, patience: 30_000, ask: 600_000 };
 
 /** A link on a scene's wire, with the relay's side of each connection played by `give`. */
-function rig(over: Partial<LinkOptions> = {}, items = 0) {
-  const s = scene();
-  const epoch = s.epoch();
-  for (let i = 0; i < items; i++) s.wire.put(4, prompt(s, epoch, fill(20 + i, 16), i + 1));
+function rig(
+  over: Partial<LinkOptions> = {},
+  items = 0,
+  same?: { s: Scene; epoch: ReturnType<Scene["epoch"]> },
+) {
+  const s = same?.s ?? scene();
+  const epoch = same?.epoch ?? s.epoch();
+  if (!same)
+    for (let i = 0; i < items; i++) s.wire.put(4, prompt(s, epoch, fill(20 + i, 16), i + 1));
   const kept: Kept = { ids: [], head: undefined, putBack: false };
   const link = new Link({
     who: s.who,
@@ -1841,4 +1846,41 @@ test("CR-4: a put or a get queued before the start of a link holding a put-back 
       ],
     );
   }
+});
+
+test("a kept stored before the fed names existed is not written again by a start that read nothing new [deletion unit 3 row 5]", () => {
+  const a = rig({}, 1);
+  const stored = a.toRest(0).find((e) => e.do === "persist" && "kept" in e.what);
+  assert.ok(stored?.do === "persist" && "kept" in stored.what);
+  const { fed: _, ...old } = stored.what.kept;
+  const b = rig({ kept: old, stored: { incarnation: a.s.wire.incarnation } }, 1, a);
+  const fx = b.toRest(0);
+  assert.deepEqual(
+    fx.filter((e) => e.do === "persist"),
+    [],
+    "nothing changed: the missing list and an empty one are the same",
+  );
+});
+
+test("a name fed between a persist and its answer is not counted as stored: the next rest writes it [deletion unit 4 row 7]", () => {
+  const a = rig({}, 1);
+  a.note(a.link.start(0));
+  a.hello(0);
+  a.give(1, [a.s.wire.served()], 0);
+  const held = a.chunk(1, a.read(), 0);
+  assert.ok(
+    held.some((e) => e.do === "persist" && "kept" in e.what),
+    "the rest's write is held",
+  );
+  // The app's own call, which the link does not see, feeds a name while the store writes.
+  a.link.reading.kept.fed?.push({ channel: a.s.channel, device: a.s.bot.id, name: fill(60, 16) });
+  a.note(a.link.persisted(true, 0));
+  a.note(a.link.closed(1, 1000));
+  a.note(a.link.tick(70_000));
+  a.hello(70_000, 2);
+  const again = a.give(2, [a.s.wire.served(), ...a.read()], 70_000);
+  const writes = again.flatMap((e) =>
+    e.do === "persist" && "kept" in e.what ? [e.what.kept] : [],
+  );
+  assert.equal(writes.at(-1)?.fed?.length, 1, "the name reaches the store");
 });

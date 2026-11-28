@@ -1,6 +1,7 @@
 // A message as the screens read it (app data design, 4.1 and 6): the link's view, with its body read
 // once by kind (relay chat module design, 3.7 and 3.8). What the body does not say is `unreadable`,
 // never a crash: the text comes from another device and is checked here as data.
+import CryptoKit
 import Foundation
 import ProtocolHost
 
@@ -14,6 +15,13 @@ public struct MessageRef: Hashable, Sendable {
 
     /// The hex of the sender, then of the name: how a body names the thread its opening prompt opened.
     public var hex: String { device.hexString + name.hexString }
+
+    /// The name of the bot's answer to this prompt: the first 16 bytes of `sha256(L("blind-relay/1 answer-name") ‖ sender ‖ name)`, as `answerName` of
+    /// `src/protocol/messages.ts` (deletion design 3.2). The app computes it here, in a view's body, where the joined script's host is asynchronous.
+    public var answerName: Data {
+        let label = Data("blind-relay/1 answer-name".utf8)
+        return Data(SHA256.hash(data: Data([UInt8(label.count)]) + label + device + name).prefix(16))
+    }
 }
 
 /// The terminal's own view of a finished call (`Preview` of src/chat/seam.ts), with its body cut in rows for a lazy stack.

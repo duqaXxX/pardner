@@ -47,6 +47,8 @@ public final class ChannelsModel {
         case bind(channel: Data, draft: OutboxDraft)
     }
 
+    /// The deletions the menus ask for: one alert for a message, a thread and a channel (deletion design 3.8).
+    public let deletions: DeletionModel
     public private(set) var state = ChannelsState()
     public private(set) var sheet: Sheet?
     public var folder = ""
@@ -79,11 +81,11 @@ public final class ChannelsModel {
     private let controller: PairingController?
     private var watching: Task<Void, Never>?
 
-    public init(controller: PairingController, devices: DevicesModel) { (self.controller, self.devices) = (controller, devices) }
+    public init(controller: PairingController, devices: DevicesModel) { (self.controller, self.devices, deletions) = (controller, devices, DeletionModel(controller: controller)) }
 
     /// A model with a fixed state and no controller: what the screenshot tool and the tests draw.
     public init(state: ChannelsState = ChannelsState(), devices: DevicesModel = DevicesModel(), sheet: Sheet? = nil, folder: String = "", problem: String? = nil) {
-        (controller, self.devices, self.state, self.sheet, self.folder, self.problem) = (nil, devices, state, sheet, folder, problem)
+        (controller, self.devices, self.state, self.sheet, self.folder, self.problem, deletions) = (nil, devices, state, sheet, folder, problem, DeletionModel())
     }
 
     /// Follows the controller's channel state; its first value is read at once, as the stream yields changes only.

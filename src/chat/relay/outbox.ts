@@ -8,16 +8,20 @@
 import { join } from "node:path";
 import { fill, texts } from "../../core/port.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
+import { buildDeletion, decodeDeletion, type Held, threadOf } from "../../protocol/deletion.ts";
+import { refKey } from "../../protocol/device-reader.ts";
 import { buildEpoch, type HistorySeal, tickEpoch } from "../../protocol/epochs.ts";
 import { deviceId, signedId } from "../../protocol/ids.ts";
 import { makeSeal, sealKey, seals, startOf } from "../../protocol/keeper.ts";
 import { encodeMemberEntry, spaceNonce } from "../../protocol/member-log.ts";
-import { KIND_PROFILE, messageChecker } from "../../protocol/messages.ts";
+import { KIND_PROFILE, messageChecker, type Reference } from "../../protocol/messages.ts";
 import {
   append,
   build,
   type Draft,
+  dropCovered,
   dropStarts,
+  KIND_DELETION,
   type OutboxItem,
   putAccepted,
   putAgain,
@@ -36,6 +40,8 @@ import type { Store } from "./store.ts";
 
 const MEMBER = 2; // the item kinds of a `submit` frame
 const MESSAGE = 4;
+const DELETION = 6;
+const DELETED = 12; // the relay's result for a message or a deletion a deletion covers
 const EPOCH = 3;
 const BUILT = "relay: a message could not be built, nothing is sent until the next read";
 const MISSING = 7; // the relay's result for a message that names a blob it lacks
@@ -83,7 +89,7 @@ export interface OutboxOptions {
   store: Store;
   reading: Reading;
   /** `Connection.submit`: the relay's result code, or `undefined` when none came. */
-  submit: (kind: 2 | 3 | 4, signed: Bytes, sig: Bytes) => Promise<number | undefined>;
+  submit: (kind: 2 | 3 | 4 | 6, signed: Bytes, sig: Bytes) => Promise<number | undefined>;
   /** `Connection.giveSeal`: the relay's result code, or `undefined` when none came. */
   giveSeal: (seal: HistorySeal, sig: Bytes) => Promise<number | undefined>;
   /** `Connection.putBlob`: the relay's result code, or `undefined` when none came. */
@@ -116,7 +122,8 @@ export class Outbox {
   #again = false; // a rest came while seals were given
   #released = false;
   #reput = new Set<string>(); // names put again after a missing since the last rest: a second one waits for the next
-  #dropped = new Set<string>(); // names that left the outbox without being read back: refused, too large or unwanted
+  #dropped = new Set<string>(); // names that left the outbox without being read back: refused, too large, unwanted or covered by a deletion
+  #asked = new Set<string>(); // the messages a deletion of this run was written for
   #landing = new Set<{ names: Bytes[]; done: (landed: boolean) => void }>();
   #blobs: BlobFiles;
 
@@ -134,6 +141,9 @@ export class Outbox {
    * Puts a message in the outbox of `channel`, stored before it is built; false for a draft the
    * package refuses. A draft with files resolves once its blobs are put and it is appended, which
    * waits through reconnects; false then also means the relay refused a blob or found it too large.
+   * A write into a thread or channel a deletion covers is dropped, and said queued: nothing is
+   * written there from the moment the deletion is read (deletion design 3.6 point 4), and no caller
+   * has a failure to report.
    */
   async queue(
     channel: Bytes,
@@ -144,6 +154,7 @@ export class Outbox {
     if (draft.files?.length) return (await this.queueFile(channel, draft, also)) === "queued";
     const next = queue(this.#o.platform, this.#o.store.saved.outboxes.get(key) ?? [], draft);
     if (!next.ok) return false;
+    if (this.#gone(channel, next.value.at(-1) as OutboxItem)) return true;
     try {
       await this.#o.store.change((s) => {
         s.outboxes.set(key, next.value);
@@ -178,6 +189,7 @@ export class Outbox {
     const made = queue(this.#o.platform, store.saved.outboxes.get(key) ?? [], draft);
     if (!made.ok) return "not-queued";
     const item = made.value.at(-1) as OutboxItem; // the message `queue` made, kept aside
+    if (this.#gone(channel, item)) return "queued";
     let sent: FileSent = "queued";
     try {
       for (const f of item.files) this.#blobs.write(f.id, f.blob); // before the store names it
@@ -202,6 +214,11 @@ export class Outbox {
       this.#unfile(item.files);
       return sent;
     }
+    // A deletion read while the blobs were put covers it as well.
+    if (this.#gone(channel, item)) {
+      this.#unfile(item.files);
+      return "queued";
+    }
     const accepted = item.files.reduce((it, f) => putAccepted(it, f.id), item);
     const held = { ...accepted, files: accepted.files.map((f) => ({ ...f, blob: EMPTY })) };
     try {
@@ -223,6 +240,29 @@ export class Outbox {
     }
     this.pump();
     return "queued";
+  }
+
+  /** Whether a deletion read covers `held` of `channel`, by its place in a closure or in the thread rooted at `thread` (see `Deleted.covers`). */
+  covers(channel: Bytes, held: Held, thread?: Reference): boolean {
+    return this.#o.reading.deleted.covers(channel, held, thread);
+  }
+
+  /**
+   * Whether `item` is dropped: a deletion read covers it (its channel, its `re`, its thread), which then never
+   * lands and keeps its name with the store for what names it after a restart.
+   */
+  #gone(channel: Bytes, item: OutboxItem): boolean {
+    if (
+      !this.covers(
+        channel,
+        { sender: this.#self, name: item.name, re: item.re },
+        threadOf(item.content),
+      )
+    )
+      return false;
+    this.#dropped.add(toHex(item.name));
+    this.#o.reading.deleted.keep(channel, { device: this.#self, name: item.name });
+    return true;
   }
 
   #unfile(files: readonly { id: Bytes }[]): void {
@@ -292,6 +332,8 @@ export class Outbox {
           if (written) for (const i of held) if (!rest.includes(i)) this.#unfile(i.files);
           this.#land();
         });
+    } else if (out.do === "deletion") {
+      this.#covered(out);
     } else if (out.do === "rest") {
       this.#reput.clear();
       this.#sent.clear(); // what the pass did not read back is sent again, as the same bytes
@@ -299,7 +341,101 @@ export class Outbox {
       this.#spaceAtRest();
       this.pump();
       void this.#seal();
+      void this.#sweep();
     }
+  }
+
+  /**
+   * A deletion read (design 3.6 point 3): the bot's own deletion read back leaves the outbox, and so does
+   * everything the deletions cover, a deletion of its own after a channel's too, with its files. A
+   * message dropped here never lands, as one refused.
+   */
+  #covered({ channel, deletion }: Extract<Out, { do: "deletion" }>): void {
+    const key = toHex(channel);
+    const held = this.#o.store.saved.outboxes.get(key) ?? [];
+    const own = bytesEqual(deletion.signer, this.#self);
+    const unread = held.filter(
+      (i) => !(own && i.kind === KIND_DELETION && bytesEqual(i.name, deletion.name)),
+    );
+    const { kept, dropped } = dropCovered(
+      this.#o.reading.deleted,
+      channel,
+      this.#self,
+      unread,
+      (i) => threadOf(i.content),
+    );
+    if (kept.length === held.length) return;
+    for (const i of dropped) this.#dropped.add(toHex(i.name));
+    void this.#save((s) => s.outboxes.set(key, kept)).then((written) => {
+      if (written) for (const i of dropped) this.#unfile(i.files);
+      this.#land();
+    });
+  }
+
+  /**
+   * Once the reading is at rest, the messages of its own in a deleted thread that the relay's closure did
+   * not take are deleted with a deletion of the bot's own (design 3.6 point 4): its authority is plain, and
+   * no other device need be online. A message already in a deletion of the outbox is not asked again, nor
+   * one this run asked and the relay refused.
+   */
+  async #sweep(): Promise<void> {
+    const { reading } = this.#o;
+    for (const channel of reading.channels()) {
+      if (!reading.deleted.has(channel)) continue;
+      const key = toHex(channel);
+      const pending = new Set(
+        (this.#o.store.saved.outboxes.get(key) ?? [])
+          .flatMap((i) => this.#targetsOf(i))
+          .map(refKey),
+      );
+      const owed = reading.deleted
+        .owed(channel)
+        .filter((m) => !pending.has(refKey(m)) && !this.#asked.has(refKey(m)));
+      if (owed.length === 0) continue;
+      for (const m of owed) this.#asked.add(refKey(m)); // before the write: a rest that comes meanwhile asks again
+      if (!(await this.#delete(channel, owed))) for (const m of owed) this.#asked.delete(refKey(m));
+    }
+  }
+
+  /** What a deletion in the outbox lists. */
+  #targetsOf(item: OutboxItem): Reference[] {
+    const decoded =
+      item.kind === KIND_DELETION && item.built ? decodeDeletion(item.built.signed) : undefined;
+    return decoded?.ok ? decoded.value.targets : [];
+  }
+
+  /**
+   * A deletion of `targets`, messages of this device, in the outbox of `channel`: signed once and kept, sent
+   * as the same bytes until it is read back (deletion design 3.1). False when the reading cannot build it.
+   */
+  async #delete(channel: Bytes, targets: Reference[]): Promise<boolean> {
+    const { platform, pairing, reading } = this.#o;
+    const world = reading.deletionWorld(channel);
+    const name = platform.random(16);
+    const built =
+      world &&
+      buildDeletion(platform, SIGN, world, {
+        channel,
+        signerPerson: pairing.person,
+        signer: this.#self,
+        name,
+        scope: "messages",
+        targets,
+      });
+    if (!built?.ok) return false;
+    const item: OutboxItem = {
+      name,
+      kind: KIND_DELETION,
+      content: "",
+      files: [],
+      built: { signed: built.value.signed, signature: built.value.sig },
+    };
+    const key = toHex(channel);
+    const written = await this.#save((s) =>
+      s.outboxes.set(key, [...(s.outboxes.get(key) ?? []), item]),
+    );
+    this.pump();
+    return written;
   }
 
   /** Whether every message in `names` was read back: false while one is still held and for one that was dropped. */
@@ -545,7 +681,11 @@ export class Outbox {
     }
     let code: number | undefined;
     try {
-      code = await submit(MESSAGE, built.signed, built.signature);
+      code = await submit(
+        item.kind === KIND_DELETION ? DELETION : MESSAGE,
+        built.signed,
+        built.signature,
+      );
     } catch {
       code = 8; // a frame the protocol cannot encode: it is too large, whatever the relay would say
     }
@@ -555,10 +695,17 @@ export class Outbox {
       await this.#put(key, item, putAgain(ready)); // the relay dropped an unnamed blob: put again, then submit
       return true;
     }
+    if (item.kind === KIND_DELETION && code === 1) {
+      // Built against the logs as read, so a refusal is a race (a target erased and forgotten): not delivered, not a fault.
+      log("relay: a deletion was refused, not delivered");
+      await this.#put(key, item);
+      return true;
+    }
     switch (code) {
       case undefined:
         return false;
       case 0:
+      case DELETED: // it stays until the deletion that covers it is read, and goes then without a fault (design 3.6 point 3)
         this.#sent.set(key, (this.#sent.get(key) ?? new Set<string>()).add(name));
         return true;
       case 3: // closed

@@ -1,0 +1,376 @@
+/**
+ * Duty 7 of the deletion design (3.5) on real bytes: the relay checks a deletion, places it, erases what
+ * it covers (tombstones in the journal, the blobs), and refuses what comes after it with code 12. X10 of
+ * section 6 is the test that names it, and says which line of the code fails it when removed. A test named
+ * after the model's rules ends with ` [model]`.
+ */
+import assert from "node:assert/strict";
+import { existsSync, openSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { encodeDeletion } from "../../src/protocol/deletion.ts";
+import { changed } from "../../src/relay/directory.ts";
+import {
+  DARWIN,
+  DELETED,
+  DELETION,
+  EPOCH,
+  has,
+  hex,
+  items,
+  kinds,
+  MEMBER,
+  MESSAGE,
+  name,
+  read,
+  started,
+  tombstoneAt,
+  world,
+} from "./deletion-world.ts";
+import { type Device, hold, settle } from "./session.ts";
+import { platform, track } from "./support.ts";
+import { fill, keyed, memberEntry, message, person, signedBy } from "./world.ts";
+
+/** The heads a device was given after its first tombstone: none may end at or before the deletion's position (3.6, point 2). */
+function headsAfterTombstone(d: Device): number[] {
+  const first = d.sent.findIndex((f) => f.type === "item" && f.kind === 5);
+  assert.ok(first >= 0, "the device was given a tombstone");
+  return d.sent.slice(first).flatMap((f) => (f.type === "head" ? [f.n] : []));
+}
+
+test("a deletion of messages is placed, answered accepted, and its targets become tombstones that keep their id and chain [model]", async () => {
+  const w = await world();
+  const [gone, kept] = [w.make.text(1), w.make.text(2)];
+  await w.sent(gone, kept);
+  const before = w.journal.placed.map((p) => ({ id: p.id, chain: p.chain }));
+  const at = w.journal.placed.length - 2;
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  assert.equal(kinds(w)[at], 5, "the target is a tombstone in the index");
+  assert.equal(kinds(w)[at + 1], 4, "what no deletion covers keeps its bytes");
+  assert.deepEqual(
+    w.journal.placed.slice(0, before.length).map((p) => ({ id: p.id, chain: p.chain })),
+    before,
+    "an erased item keeps its position, its id and its chain",
+  );
+  assert.equal(has(join(w.dir, "journal"), gone), false, "its signed bytes are gone from the file");
+  assert.equal(has(join(w.dir, "journal"), kept), true);
+  const reader = await w.connect().prove(w.alice.first, w.alice);
+  await read(reader);
+  assert.deepEqual(tombstoneAt(reader, at), {
+    id: w.journal.placed[at]?.id,
+    kind: 4,
+    channel: w.channel,
+    header: { sender: w.alice.first.id, name: name(1), re: undefined },
+  });
+  assert.equal(items(reader).length, w.journal.placed.length, "every position is served once");
+  const last = items(reader).at(-1);
+  assert.equal(last?.kind, 6, "the deletion itself stays");
+});
+
+test("the exchange: a prompt takes its start, its parts placed before the answer and a reply, and no other message [model]", async () => {
+  const w = await world();
+  const prompt = w.make.prompt(1);
+  const start = w.make.bot(2, 3, w.ref(1));
+  const part = w.make.bot(3, 4, w.answer(1)); // names the answer, which is not placed
+  const reply = w.make.text(4, { re: w.ref(1) });
+  const other = w.make.text(5);
+  await w.sent(prompt, start, part, reply, other);
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  for (const gone of [prompt, start, part, reply]) {
+    assert.equal(has(join(w.dir, "journal"), gone), false);
+  }
+  assert.equal(has(join(w.dir, "journal"), other), true);
+  assert.equal(kinds(w).filter((k) => k === 5).length, 4);
+});
+
+test("after a prompt's deletion, a line of the bot and its edit, and a reply of the owner and its edit, are each refused 12, and a start keeps none [model]", async () => {
+  const w = await world();
+  await w.sent(w.make.prompt(1));
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  const line = w.make.bot(3, 1, w.ref(1));
+  const lineEdit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) });
+  const asBot = w.alice.conn(w.bot);
+  assert.equal(w.seq.submit(asBot, MESSAGE, line.signed, line.sig).code, DELETED);
+  assert.equal(w.seq.submit(asBot, MESSAGE, lineEdit.signed, lineEdit.sig).code, DELETED);
+  assert.equal(await w.code(MESSAGE, w.make.text(5, { re: w.ref(1) })), DELETED);
+  const replyEdit = w.make.text(6, { kind: 11, re: w.ref(5) });
+  assert.equal(await w.code(MESSAGE, replyEdit), DELETED);
+  await w.flush();
+  await started(w.dir);
+  for (const m of [line, lineEdit, replyEdit]) assert.equal(has(join(w.dir, "journal"), m), false);
+});
+
+test("after the deletion a part of the answer, and a late edit of a refused part, are refused 12 and placed nowhere [model]", async () => {
+  const w = await world();
+  await w.sent(w.make.prompt(1));
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  const placed = w.journal.placed.length;
+  assert.equal(await w.code(MESSAGE, w.make.bot(3, 4, w.answer(1))), DELETED);
+  // The edit names the refused part, which the closure took in when it refused it.
+  const edit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) });
+  assert.equal(await w.code(MESSAGE, edit), DELETED);
+  assert.equal(await w.code(MESSAGE, w.make.text(6, { re: w.ref(1) })), DELETED, "a reply");
+  assert.equal(w.journal.placed.length, placed, "nothing is placed");
+});
+
+test("a covered arrival is asked only once it passed the other checks: a bad signature grows no closure", async () => {
+  const w = await world();
+  await w.sent(w.make.prompt(1));
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  const part = w.make.bot(3, 4, w.answer(1));
+  const forged = { signed: part.signed, sig: fill(1, 64) };
+  assert.equal(await w.code(MESSAGE, forged), 1, "refused as before, not as deleted");
+  const edit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) });
+  assert.equal(await w.code(MESSAGE, edit), 0, "the forged part is not in the closure");
+});
+
+test("the copy of an erased message sent again: identical bytes accepted, another epoch's copy refused 12, before ended [model]", async () => {
+  const w = await world();
+  const prompt = w.make.prompt(1);
+  await w.sent(prompt);
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  assert.equal(await w.code(MESSAGE, prompt), 0, "bytes the relay holds as a tombstone");
+  const old = message(w.alice.first, w.channel, w.epoch, {
+    counter: 90,
+    kind: 2,
+    to: w.bot.id,
+    name: name(1),
+  });
+  w.join(keyed());
+  const next = w.open();
+  await w.flush();
+  const copy = message(w.alice.first, w.channel, next, {
+    counter: 1,
+    kind: 2,
+    to: w.bot.id,
+    name: name(1),
+  });
+  assert.equal(await w.code(MESSAGE, copy), DELETED, "a copy in the new epoch");
+  assert.equal(await w.code(MESSAGE, old), DELETED, "the ended epoch's, deleted first");
+  const fresh = message(w.alice.first, w.channel, next, { counter: 2, name: name(77) });
+  assert.equal(await w.code(MESSAGE, fresh), 0, "an unrelated message is taken");
+});
+
+test("a deletion the relay refuses is answered 1 and places nothing: a target no log names, one of another channel, a deletion, a signer that is not the connection's, a bad signature [model]", async () => {
+  const w = await world();
+  const o = await w.other();
+  await w.sent(w.make.text(1), o.text(2));
+  assert.equal(await w.code(MESSAGE, o.text(3)), 0);
+  const stranger = { device: keyed().id, name: name(1) };
+  const refused = [
+    w.deletion(10, [stranger]),
+    w.deletion(11, [{ device: w.alice.first.id, name: name(3) }, w.ref(1)], { channel: o.channel }),
+    w.deletion(12, [w.ref(1)], { channel: fill(9) }),
+    w.deletion(13, [w.ref(1)], {}, w.bot),
+    { signed: w.deletion(14, [w.ref(1)]).signed, sig: fill(1, 64) },
+    { signed: new Uint8Array(5), sig: fill(1, 64) },
+  ];
+  const placed = w.journal.placed.length;
+  for (const e of refused) assert.equal(await w.code(DELETION, e), 1);
+  assert.equal(w.journal.placed.length, placed);
+  assert.equal(
+    await w.code(DELETION, w.deletion(15, [w.ref(1)])),
+    0,
+    "the same, by the right signer",
+  );
+  // A deletion is no target (3.4): its sender and name are held under it.
+  assert.equal(await w.code(DELETION, w.deletion(16, [{ ...w.ref(15) }])), 1);
+});
+
+test("a target of the other channel is refused: the name is held under its own channel", async () => {
+  const w = await world();
+  const o = await w.other();
+  const text = o.text(2);
+  await w.sent(text);
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(2)])), 1);
+  assert.equal(has(join(w.dir, "journal"), text), true);
+});
+
+test("c1: a deletion from a device of a person who is not a member of the channel is refused (SD 5.5)", async () => {
+  const w = await world();
+  const bob = person();
+  w.journal.append({ kind: 1, signed: bob.genesis.signed, sig: bob.genesis.sig });
+  await w.flush();
+  const started = await w.restart();
+  const own = { device: bob.first.id, name: name(2) };
+  const d = signedBy(
+    bob.first,
+    encodeDeletion({
+      channel: w.channel,
+      signerPerson: bob.id,
+      signer: bob.first.id,
+      name: name(1),
+      scope: "messages",
+      targets: [own],
+    }),
+  );
+  assert.equal(started.seq.submit(bob.conn(), DELETION, d.signed, d.sig).code, 1);
+  assert.equal(started.journal.placed.length, w.journal.placed.length);
+});
+
+test("a target the relay does not hold is no refusal, and covers the arrival that names it; an erased one is none either (case 17) [model]", async () => {
+  const w = await world();
+  const first = w.make.text(1);
+  await w.sent(first);
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1), w.ref(50)])), 0);
+  assert.equal(await w.code(DELETION, w.deletion(11, [w.ref(1)])), 0, "already erased");
+  const late = w.deletion(12, [w.ref(1)]);
+  assert.equal(await w.code(DELETION, late), 0);
+  assert.equal(await w.code(DELETION, late), 0, "the same bytes again");
+  assert.equal(await w.code(MESSAGE, w.make.text(50)), DELETED, "a target that arrives after");
+});
+
+test("the blobs of an erased message go with it; a blob a surviving message names stays, and a put of the erased one is answered gone [model]", async () => {
+  const w = await world();
+  const { put } = w;
+  const [a, b] = [Buffer.alloc(100, 7), Buffer.alloc(100, 8)];
+  assert.equal(await put(a), 0);
+  assert.equal(await put(b), 0);
+  const [idA, idB] = [platform.sha256(a), platform.sha256(b)];
+  await w.sent(w.make.text(1, {}, [idA]), w.make.text(2, {}, [idB]));
+  const file = (id: Uint8Array) => join(w.dir, "blobs", hex(id));
+  assert.equal(existsSync(file(idA)) && existsSync(file(idB)), true);
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  await settle();
+  assert.equal(existsSync(file(idA)), false, "no message wants it");
+  assert.equal(existsSync(file(idB)), true);
+  assert.equal(await put(a), 9, "gone: its message is erased");
+});
+
+test(
+  "an erased build is no longer the newest: the build before it wants its blob again, as a start finds it [model]",
+  DARWIN,
+  async () => {
+    const w = await world();
+    const [a, b] = [Buffer.alloc(100, 7), Buffer.alloc(100, 8)];
+    assert.equal(await w.put(a), 0);
+    assert.equal(await w.put(b), 0);
+    const [idA, idB] = [platform.sha256(a), platform.sha256(b)];
+    const build = (n: number, blob: Uint8Array) =>
+      message(w.bot, w.channel, w.epoch, { counter: 900 + n, kind: 12, name: name(n) }, [blob]);
+    await w.sent(build(1, idA), build(2, idB));
+    assert.equal(w.seq.wanted(idA), false, "the second build replaces it");
+    assert.equal(await w.code(DELETION, w.deletion(10, [{ device: w.bot.id, name: name(2) }])), 0);
+    assert.equal((await started(w.dir)).seq.wanted(idA), true, "a start");
+    assert.equal(w.seq.wanted(idA), true, "the run");
+  },
+);
+
+test("a deletion of a channel erases its messages and epoch entries, and keeps its member log and the other channel [model]", async () => {
+  const w = await world();
+  const o = await w.other();
+  const next = w.nextEpoch(); // a second epoch entry, built while the channel still holds its logs
+  const [mine, theirs] = [w.make.text(1), o.text(2)];
+  await w.sent(mine, theirs);
+  assert.equal(await w.code(DELETION, w.deletion(10, [])), 0);
+  const journal = join(w.dir, "journal");
+  assert.equal(has(journal, mine) || has(journal, w.epoch.entry), false);
+  assert.equal(has(journal, theirs), true, "the other channel's message");
+  const fresh = await w.connect().prove(w.alice.first, w.alice);
+  await read(fresh);
+  const tomb = items(fresh).flatMap((i) => (i.kind === 5 ? [i.tombstone] : []));
+  assert.deepEqual(tomb.map((t) => t.kind).sort(), [3, 4], "its epoch entry and its message");
+  assert.ok(tomb.every((t) => hex(t.channel) === hex(w.channel)));
+  assert.equal(items(fresh).filter((i) => i.kind === 2).length, 2, "the member logs stay");
+  // From then on: everything but a member entry is refused 12, bytes held as tombstones accepted.
+  assert.equal(await w.code(MESSAGE, w.make.text(3)), DELETED);
+  assert.equal(await w.code(EPOCH, next), DELETED);
+  assert.equal(
+    await w.code(EPOCH, w.epoch.entry),
+    0,
+    "an epoch entry the relay holds as a tombstone",
+  );
+  assert.equal(await w.code(MESSAGE, mine), 0, "so is a message");
+  assert.equal(await w.code(DELETION, w.deletion(11, [])), DELETED);
+  const bob = person();
+  const members = w.seq.channels.get(Buffer.from(w.channel).toString("latin1"))?.members ?? [];
+  const add = memberEntry(w.alice, members, { kind: "add", person: bob.id, role: "member" });
+  assert.equal(await w.code(MEMBER, add), 0, "the member log takes entries");
+  assert.equal(await w.code(MESSAGE, o.text(4)), 0, "the other channel is served");
+});
+
+test("X10 no new incarnation: after a deletion and its rewrite rule 11 finds nothing changed, and a read in slices gives one sequence", async () => {
+  const w = await world();
+  await w.sent(...[1, 2, 3, 4, 5, 6].map((n) => w.make.text(n)));
+  const lock = track(openSync(w.dir, "r"));
+  const reader = await w.connect().prove(w.alice.first, w.alice);
+  reader.blockAfter(5); // position, seals and three items, then the socket is full
+  await read(reader);
+  const before = items(reader).length;
+  assert.ok(before > 0 && before < w.journal.placed.length - 3);
+  const file = join(w.dir, "journal");
+  const inode = statSync(file).ino;
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1), w.ref(2), w.ref(3)])), 0);
+  const deletionAt = w.journal.placed.length - 1;
+  assert.notEqual(statSync(file).ino, inode, "the journal was replaced");
+  assert.equal(changed(w.dir, lock, w.journal), null, "rule 11 finds what the relay last wrote");
+  await reader.flush();
+  const positions = items(reader).map((i) => i.position);
+  assert.deepEqual(
+    positions,
+    Array.from({ length: w.journal.placed.length }, (_, i) => i),
+    "one sequence, no position twice or missing",
+  );
+  assert.equal(reader.sent.filter((f) => f.type === "position").length, 1);
+  const last = reader.sent.at(-1);
+  assert.equal(last?.type, "head");
+  assert.deepEqual(last?.type === "head" ? last.n : -1, w.journal.placed.length);
+  assert.ok(
+    items(reader).some((i, at) => at >= before && i.kind === 5),
+    "crossed the rewrite",
+  );
+  assert.ok(
+    headsAfterTombstone(reader).every((n) => n > deletionAt),
+    "no head that ends before the deletion follows a tombstone (a read in slices)",
+  );
+  assert.deepEqual(w.s.stops, [], "the relay did not stop to start a new incarnation");
+  assert.equal(await w.code(MESSAGE, w.make.text(7)), 0, "and it goes on answering");
+  assert.equal(changed(w.dir, lock, w.journal), null);
+});
+
+test("X10 a round held while the deletion lands: no head that ends before the deletion follows the tombstone it erased", async () => {
+  const w = await world();
+  await w.sent(w.make.prompt(1));
+  const botConn = await w.connect().prove(w.bot, w.alice);
+  const watcher = await w.connect().prove(w.alice.first, w.alice);
+  await read(watcher);
+  const release = hold(w);
+  w.submit(botConn, MESSAGE, w.make.bot(3, 4, w.answer(1))); // placed, its round held at the sync
+  await settle();
+  w.submit(w.me, DELETION, w.deletion(10, [w.ref(1)])); // erases the part under the held round
+  const deletionAt = w.journal.placed.length - 1;
+  await release();
+  assert.equal(w.journal.placed[deletionAt]?.kind, 6);
+  assert.ok(
+    headsAfterTombstone(watcher).every((n) => n > deletionAt),
+    "the head reaches the deletion",
+  );
+  assert.equal(
+    (watcher.sent.findLast((f) => f.type === "head") as { n: number }).n,
+    deletionAt + 1,
+  );
+});
+
+test(
+  "a start after the erasing serves the same sequence, and bytes held as a tombstone are accepted again [model]",
+  DARWIN,
+  async () => {
+    const w = await world();
+    const [prompt, part] = [w.make.prompt(1), w.make.bot(3, 4, w.answer(1))];
+    await w.sent(prompt, part, w.make.text(2));
+    assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+    const kinds0 = kinds(w);
+    const ids = w.journal.placed.map((p) => hex(p.id));
+    const relay = await started(w.dir);
+    assert.deepEqual(
+      relay.journal.placed.map((p) => p.kind),
+      kinds0,
+    );
+    assert.deepEqual(
+      relay.journal.placed.map((p) => hex(p.id)),
+      ids,
+      "ids and chains are the stored ones",
+    );
+    assert.equal(relay.seq.submit(w.a, MESSAGE, prompt.signed, prompt.sig).code, 0);
+  },
+);

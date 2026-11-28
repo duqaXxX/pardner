@@ -120,6 +120,9 @@ public final class DevicesModel {
     /// Every device the device log names a bot, removed ones included: their messages stay in the conversation.
     public var botIDs: Set<Data> { Set(state.rows.filter { $0.kind == .bot }.map(\.id)) }
 
+    /// Every device the device log names, an app or a bot, removed ones included: the person's messages stay in the conversation, and a deletion of them is theirs (design 3.4).
+    public var loggedIDs: Set<Data> { Set(state.rows.map(\.id)) }
+
     /// `confirmAdd` refuses while an entry is kept and not read back (design 3.6).
     public var canAdd: Bool { ready && !state.pendingEntry }
 
