@@ -395,9 +395,11 @@ request it already withdrew.
 every store and clock the layers use is built here and handed down; the registry is the only way it
 reaches an agent or a chat.
 
-1. It loads the configuration (`config.loadConfig`) from the instance's configuration folder, for
-   the modules the registry holds, so a bad `.env` or a name it does not hold fails before
-   anything else.
+1. It checks the instance's configuration folder (`config.privateConfigDir`): one that belongs to
+   another user, or is a link or not a folder, is refused, and one of the user's own that grants
+   any group or other permission loses it, with one log line. Then it loads the configuration
+   (`config.loadConfig`) from the folder, for the modules the registry holds, so a bad `.env` or a
+   name it does not hold fails before anything else.
 2. It takes the single-instance lock of the instance's configuration folder
    (`lock.singleInstance`), so a second daemon of the same instance fails before it opens a Socket
    Mode connection.
@@ -406,7 +408,8 @@ reaches an agent or a chat.
 4. It builds the selected chat from the registry (`ChatEntry.build`, which reads the core only once
    it is used, since the sessions do not exist yet). The provider's `ChatProvider.identities` are
    known from here, and `daemon.run` takes the second lock on each of them (`lock.chatIdentityLocks`,
-   see "State and the single-instance lock") before anything else starts. A daemon that finds one
+   see "State and the single-instance lock") before anything else starts. The identity's lock
+   folder gets the check of step 1 first (`lock.chatIdentityLock`). A daemon that finds one
    held lets go of what it built (`ChatProvider.stop` and `close`, `AgentBackend.close`; nothing is
    connected yet, since `ChatProvider.start` is what opens the chat's connection) and ends with
    `lock.ChatIdentityTaken`, the same status as `lock.AlreadyRunning`, which it extends. The
@@ -588,7 +591,7 @@ The file is parsed by Node's `util.parseEnv`, after a leading byte order mark is
 name resolves from the values the file defines above it, else from the process environment, where a
 variable set to nothing counts as set, else to its default, else to nothing. An expanded value is
 not expanded again, and `$NAME` without braces stays as written. A value is trimmed, and a variable
-left empty counts as missing. `ALLOWED_ROOT` takes a leading `~` as the home directory and must then be
+left empty counts as missing. A `PARDNER_SHELL` the file wrote that expands to nothing is not read as missing: it is refused, since a missing one means on. `ALLOWED_ROOT` takes a leading `~` as the home directory and must then be
 absolute (`config.loadConfig` refuses a relative path, which `paths.resolvePath` would read from
 the working directory); it is stored with its symlinks resolved and must be a directory. The two modules' variables are non-enumerable
 fields of the `Config`, and each holds only non-enumerable properties, so a log line or a

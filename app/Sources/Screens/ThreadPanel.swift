@@ -471,8 +471,8 @@ struct RequestRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: title).font(PardnerFont.ui(size: 14, weight: .semibold))
-            Text(status.words).font(PardnerFont.ui(size: 12, weight: .medium))
+            Text(verbatim: CodeMarks.shownInProse(title)).font(PardnerFont.ui(size: 14, weight: .semibold))
+            Text(verbatim: CodeMarks.shownInProse(status.words)).font(PardnerFont.ui(size: 12, weight: .medium))
                 .foregroundStyle(status == .open ? PardnerColor.agentText : PardnerColor.muted)
         }
         .requestFrame(open: status == .open)

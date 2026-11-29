@@ -54,10 +54,11 @@ jobs:
         with:
           persist-credentials: false
       # Node 26 is the release line of the package's floor (`engines` in package.json).
+      # No npm cache: a restored cache is code the job runs that no commit reviewed.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
-          cache: npm
+          package-manager-cache: false
       - run: npm ci
       # Reports rather than rewrites: CI never edits the code under review.
       - run: npm run lint
@@ -73,10 +74,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # No npm cache: a restored cache is code the job runs that no commit reviewed.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
-          cache: npm
+          package-manager-cache: false
       - run: npm ci
       - run: npm test
       # The shell app, signed ad hoc (no identity, no team): built from the package beside it.

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import {
+import { spawnSync } from "node:child_process";
+import fs, {
   chmodSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,11 +11,19 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { inspect } from "node:util";
-import { ConfigError, type Env, expandEnv, loadConfig, type Modules } from "../src/core/config.ts";
+import {
+  ConfigError,
+  type Env,
+  expandEnv,
+  loadConfig,
+  type Modules,
+  privateConfigDir,
+} from "../src/core/config.ts";
 import { REGISTRY } from "../src/registry.ts";
 
 const POSIX_ONLY = {
@@ -91,6 +101,41 @@ test("a mistyped shell switch stops the daemon instead of leaving the commands o
   const directory = scratch();
   writeEnv(directory, directory, { PARDNER_SHELL: "of" });
   assert.throws(() => load(directory), /PARDNER_SHELL must be on or off; it is "of"/);
+});
+
+/** A private `.env` in a fresh directory, then `lines` appended as the owner would write them. */
+function withLines(lines: string): string {
+  const directory = scratch();
+  const env = writeEnv(directory, directory);
+  writeFileSync(env, `${readFileSync(env, "utf8")}${lines}`);
+  return directory;
+}
+
+test("a shell switch that expands to nothing stops the daemon, naming the variable and the text", () => {
+  // An environment variable set to nothing counts as set, so the written default is not used.
+  const empty = withLines("PARDNER_SHELL=${V:-off}\n");
+  assert.throws(
+    () => load(empty, { V: "" }),
+    /PARDNER_SHELL must be on or off; "\$\{V:-off\}" expands to nothing/,
+  );
+  // The same through a `V=` line above it in the file.
+  const above = withLines("V=\nPARDNER_SHELL=${V:-off}\n");
+  assert.throws(() => load(above, {}), /PARDNER_SHELL .* "\$\{V:-off\}" expands to nothing/);
+  // No default at all, and the variable unset.
+  const bare = withLines("PARDNER_SHELL=${V}\n");
+  assert.throws(() => load(bare, {}), /"\$\{V\}" expands to nothing/);
+});
+
+test("a shell switch that expands to something is read as before", () => {
+  const unset = withLines("PARDNER_SHELL=${V:-off}\n");
+  assert.equal(load(unset, {}).shellCommands, false);
+  assert.equal(load(unset, { V: "on" }).shellCommands, true);
+});
+
+test("a file that writes nothing for the shell switch keeps the default", () => {
+  for (const lines of ["", "PARDNER_SHELL=\n", "PARDNER_SHELL=   \n", "# PARDNER_SHELL=off\n"]) {
+    assert.equal(load(withLines(lines), {}).shellCommands, true, JSON.stringify(lines));
+  }
 });
 
 test("reads an env that starts with a byte order mark", () => {
@@ -562,4 +607,225 @@ test("a variable the module did not name is not handed to it", () => {
   const config = loadConfig(MODULES, envWith(...defaultLines("/", "GAMMA_KEY=g-secret")));
   assert.equal(config.chatVariables.GAMMA_KEY, undefined);
   assert.equal(config.agentVariables.DELTA_KEY, undefined);
+});
+
+const ME = process.getuid?.() ?? 0;
+
+test(
+  "a configuration folder open to others is closed to them, and the change is said once",
+  POSIX_ONLY,
+  () => {
+    const directory = scratch();
+    chmodSync(directory, 0o755);
+    const said: string[] = [];
+    privateConfigDir(directory, (line) => said.push(line));
+    assert.equal(lstatSync(directory).mode & 0o777, 0o700);
+    assert.equal(said.length, 1);
+    assert.equal(said[0], `${directory} was mode 755; it is now 700`);
+  },
+);
+
+test(
+  "a private configuration folder, or none yet, is left alone and says nothing",
+  POSIX_ONLY,
+  () => {
+    const directory = scratch();
+    chmodSync(directory, 0o700);
+    const said: string[] = [];
+    privateConfigDir(directory, (line) => said.push(line));
+    privateConfigDir(join(directory, "not-made-yet"), (line) => said.push(line));
+    writeFileSync(join(directory, "a-file"), "");
+    privateConfigDir(join(directory, "a-file", "pardner"), (line) => said.push(line));
+    assert.equal(lstatSync(directory).mode & 0o777, 0o700);
+    assert.deepEqual(said, []);
+  },
+);
+
+test(
+  "a configuration folder of another user is refused, untouched, naming the folder",
+  POSIX_ONLY,
+  () => {
+    const directory = scratch();
+    chmodSync(directory, 0o755);
+    // The current user is taken to be someone else: the folder is owned by the test's user.
+    assert.throws(
+      () => privateConfigDir(directory, () => assert.fail("said"), { uid: ME + 1 }),
+      (error) =>
+        error instanceof ConfigError &&
+        error.message === `${directory} must belong to the user running pardner`,
+    );
+    assert.equal(lstatSync(directory).mode & 0o777, 0o755);
+  },
+);
+
+test("a configuration folder that is a link is refused", POSIX_ONLY, () => {
+  const target = scratch();
+  const link = join(scratch(), "pardner");
+  symlinkSync(target, link);
+  assert.throws(() => privateConfigDir(link, () => {}), /must be a folder, not a link/);
+});
+
+test(
+  "a configuration folder that is a link, dangling or not, is refused naming the folder",
+  POSIX_ONLY,
+  () => {
+    const holder = scratch();
+    symlinkSync(scratch(), join(holder, "live"));
+    symlinkSync(join(holder, "nowhere"), join(holder, "dangling"));
+    for (const name of ["live", "dangling"]) {
+      const link = join(holder, name);
+      assert.throws(
+        () => privateConfigDir(link, () => {}),
+        (error) =>
+          error instanceof ConfigError && error.message === `${link} must be a folder, not a link`,
+        name,
+      );
+    }
+  },
+);
+
+test("a file, or a FIFO, where the folder should be is refused as not a folder", POSIX_ONLY, () => {
+  const holder = scratch();
+  writeFileSync(join(holder, "file"), "");
+  const made = spawnSync("mkfifo", [join(holder, "fifo")]);
+  assert.equal(made.status, 0, String(made.stderr));
+  for (const name of ["file", "fifo"]) {
+    const path = join(holder, name);
+    assert.throws(
+      () => privateConfigDir(path, () => {}),
+      (error) => error instanceof ConfigError && error.message === `${path} must be a folder`,
+      name,
+    );
+  }
+});
+
+test("the tighten removes group and other permissions and keeps the owner's", POSIX_ONLY, () => {
+  const directory = scratch();
+  chmodSync(directory, 0o555);
+  const said: string[] = [];
+  privateConfigDir(directory, (line) => said.push(line));
+  try {
+    assert.equal(lstatSync(directory).mode & 0o777, 0o500);
+    assert.deepEqual(said, [`${directory} was mode 555; it is now 500`]);
+  } finally {
+    chmodSync(directory, 0o700);
+  }
+});
+
+test("the tighten keeps the setuid, setgid and sticky bits", POSIX_ONLY, () => {
+  const directory = scratch();
+  chmodSync(directory, 0o2755);
+  const said: string[] = [];
+  privateConfigDir(directory, (line) => said.push(line));
+  assert.equal(lstatSync(directory).mode & 0o7777, 0o2700);
+  assert.deepEqual(said, [`${directory} was mode 755; it is now 700`]);
+});
+
+test(
+  "a folder the owner cannot enter is refused with the command to run, not narrowed",
+  POSIX_ONLY,
+  () => {
+    const directory = scratch();
+    chmodSync(directory, 0o644);
+    try {
+      assert.throws(
+        () => privateConfigDir(directory, () => assert.fail("said")),
+        (error) =>
+          error instanceof ConfigError &&
+          error.message === `${directory} cannot be read (mode 644); run: chmod 700 ${directory}`,
+      );
+      assert.equal(lstatSync(directory).mode & 0o777, 0o644);
+    } finally {
+      chmodSync(directory, 0o700);
+    }
+  },
+);
+
+test(
+  "the command to run quotes a path with a space, and keeps a leading ~ to expand",
+  POSIX_ONLY,
+  () => {
+    const directory = join(scratch(), "my config");
+    mkdirSync(directory);
+    chmodSync(directory, 0o644);
+    try {
+      assert.throws(
+        () => privateConfigDir(directory, () => {}),
+        (error) =>
+          error instanceof ConfigError && error.message.endsWith(`run: chmod 700 '${directory}'`),
+      );
+      assert.throws(
+        () => privateConfigDir(directory, () => {}, { label: "~/my config" }),
+        (error) =>
+          error instanceof ConfigError && error.message.endsWith("run: chmod 700 ~/'my config'"),
+      );
+    } finally {
+      chmodSync(directory, 0o700);
+    }
+  },
+);
+
+test("the env's chmod command quotes a path with a space", POSIX_ONLY, () => {
+  const directory = join(scratch(), "my config");
+  mkdirSync(directory);
+  const file = writeEnv(directory, directory, {}, 0o644);
+  assert.throws(
+    () => load(directory),
+    (error: unknown) =>
+      error instanceof ConfigError && error.message.endsWith(`run: chmod 600 '${file}'`),
+  );
+});
+
+test("a folder whose mode cannot be changed is refused with the command to run", POSIX_ONLY, () => {
+  const directory = scratch();
+  chmodSync(directory, 0o755);
+  for (const code of ["EPERM", "EROFS"]) {
+    const failing = mock.method(fs, "fchmodSync", () => {
+      throw Object.assign(new Error(`${code}: injected`), { code });
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.throws(
+        () => privateConfigDir(directory, () => assert.fail("said")),
+        (error) =>
+          error instanceof ConfigError &&
+          error.message ===
+            `${directory} grants access to others and its mode cannot be changed (${code}); run: chmod 700 ${directory}`,
+        code,
+      );
+    } finally {
+      failing.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+  assert.equal(lstatSync(directory).mode & 0o777, 0o755);
+});
+
+test("a folder that cannot be read is refused with the command to run", {
+  skip: (process.platform === "win32" || process.getuid?.() === 0) && "needs POSIX and not root",
+}, () => {
+  const directory = scratch();
+  chmodSync(directory, 0o000);
+  try {
+    assert.throws(
+      () => privateConfigDir(directory, () => {}),
+      (error) =>
+        error instanceof ConfigError &&
+        error.message === `${directory} cannot be read (EACCES); run: chmod 700 ${directory}`,
+    );
+  } finally {
+    chmodSync(directory, 0o700);
+  }
+});
+
+test("the folder is named as the caller shows it", POSIX_ONLY, () => {
+  const directory = scratch();
+  chmodSync(directory, 0o755);
+  const said: string[] = [];
+  privateConfigDir(directory, (line) => said.push(line), { label: "~/pardner" });
+  assert.deepEqual(said, ["~/pardner was mode 755; it is now 700"]);
+  assert.throws(
+    () => privateConfigDir(directory, () => {}, { uid: ME + 1, label: "~/pardner" }),
+    /^ConfigError: ~\/pardner must belong/,
+  );
 });

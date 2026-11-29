@@ -2,17 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FIGURES, Limits, whereOf } from "../../src/relay/limits.ts";
 
-/** A limits object on a clock the test moves. */
-function limits() {
+/** A limits object on a clock the test moves, and on a draw the test chooses (the index among n candidates). */
+function limits(pick: (n: number) => number = () => 0) {
   const clock = { now: 1_000_000 };
-  return { clock, limits: new Limits(() => clock.now) };
+  const asked: number[] = [];
+  const draw = (n: number) => {
+    asked.push(n);
+    return pick(n);
+  };
+  return { clock, asked, limits: new Limits(() => clock.now, FIGURES, draw) };
 }
 const v4 = (n: number) => `10.0.${n >> 8}.${n & 255}`;
 /** An IPv6 address in the /64 `p` (its fourth group), of the /56 `p >> 8`; host part `h`. */
 const v6 = (p: number, h = 1) => `2001:db8:0:${p.toString(16)}::${h}`;
 
 test("an address is counted as an IPv4 one, an IPv6 /64, and that /64's /56 (4.4, I6)", () => {
-  assert.deepEqual(whereOf("203.0.113.9"), { fine: "4:203.0.113.9" });
+  assert.deepEqual(whereOf("203.0.113.9"), { fine: "4:203.0.113.9", group: "4/16:203.0" });
   assert.deepEqual(whereOf("::ffff:203.0.113.9"), whereOf("203.0.113.9"));
   const a = whereOf("2001:db8:1:ab12::5");
   const b = whereOf("2001:db8:1:ab34:ffff::1");
@@ -28,6 +33,18 @@ test("an address is counted as an IPv4 one, an IPv6 /64, and that /64's /56 (4.4
   );
   assert.equal(whereOf("::1").fine, "6:0:0:0:0");
   assert.equal(whereOf(undefined).fine, "unknown");
+});
+
+test("an address has a group: an IPv4 /16, an IPv6 /32, else unknown (4.4)", () => {
+  assert.equal(whereOf("10.1.2.3").group, "4/16:10.1");
+  assert.equal(whereOf("::ffff:10.1.2.3").group, "4/16:10.1");
+  assert.equal(whereOf("2001:db8:1:2::1").group, "6/32:2001:db8");
+  assert.equal(whereOf("2001:db8:ffff::9").group, whereOf("2001:db8:1:2::1").group);
+  assert.notEqual(whereOf("2001:db9:1:2::1").group, whereOf("2001:db8:1:2::1").group);
+  assert.equal(whereOf("fd7a:115c:a1e0::1").group, "6/32:fd7a:115c");
+  assert.equal(whereOf("fd7a:115c:a1e0:ab12::7").group, "6/32:fd7a:115c");
+  assert.equal(whereOf(undefined).group, "unknown");
+  assert.equal(whereOf("not an address").group, "unknown");
 });
 
 test("the 31st new connection of a minute from one address is refused, and the 31st is free again a minute on (4.4)", () => {
@@ -64,23 +81,24 @@ test("4 connections without a proof from one address, 16 from one /56; a full ad
   assert.ok(l.open(v6(300), evict), "another /56");
 });
 
-test("the 65th connection without a proof evicts the oldest one, and serves a flood no better than 64 (4.4, I6)", () => {
-  const { clock, limits: l } = limits();
+test("the 65th connection without a proof evicts the one the draw names, and serves a flood no better than 64 (4.4, I6)", () => {
+  const picks = [5, 0];
+  const { asked, limits: l } = limits(() => picks.shift() as number);
   const cut: number[] = [];
-  const held = [];
-  for (let i = 0; i < 64; i++) {
-    clock.now += 1;
-    held.push(l.open(v4(i), () => void cut.push(i)));
-  }
+  // 64 distinct /16s: no group holds more than one address may, so the draw takes the whole pool.
+  const spread = (n: number) => `10.${n}.0.1`;
+  for (let i = 0; i < 64; i++) l.open(spread(i), () => void cut.push(i));
   assert.equal(l.unserved, 64);
-  assert.ok(l.open(v4(100), () => {}));
-  assert.deepEqual(cut, [0]);
+  assert.ok(l.open(spread(100), () => {}));
+  assert.deepEqual(cut, [5]);
   assert.equal(l.unserved, 64);
-  assert.ok(l.open(v4(101), () => {}));
-  assert.deepEqual(cut, [0, 1]);
+  assert.ok(l.open(spread(101), () => {}));
+  assert.deepEqual(cut, [5, 0]);
+  assert.deepEqual(asked, [64, 64], "the draw is over the whole pool, the newcomer not in it");
 });
 
 test("a served connection leaves the pool and is never evicted; a prove-upload one stays in it until answered (4.4, N1, 11.3)", () => {
+  // All of v4(n) are in one /16, so the candidates are the pool itself, in pool order.
   const { limits: l } = limits();
   const cut: number[] = [];
   const held = Array.from({ length: 64 }, (_, i) => l.open(v4(i), () => void cut.push(i)));
@@ -93,12 +111,106 @@ test("a served connection leaves the pool and is never evicted; a prove-upload o
   assert.ok(l.open(v4(100), () => {}));
   assert.deepEqual(cut, [], "63 and a newcomer is 64");
   assert.ok(l.open(v4(101), () => {}));
-  assert.deepEqual(cut, [1], "the oldest in the pool is the upload connection, not the served one");
+  assert.deepEqual(
+    cut,
+    [1],
+    "the draw names the first of the pool, the upload connection, not the served one",
+  );
   l.close(third);
   l.close(third);
   assert.equal(l.unserved, 63, "a connection gives back once");
   assert.ok(l.open(v4(102), () => {}));
   assert.deepEqual(cut, [1], "room was made by the close, nobody evicted");
+});
+
+test("a flood from one /48 evicts only its own entries: an older IPv4 one outlives 10,000 newcomers (4.4, F3)", () => {
+  let n = 0;
+  const { asked, limits: l } = limits((size) => n++ % size);
+  const cut = new Set<number>();
+  const before = l.open(v4(0), () => void cut.add(-1));
+  assert.ok(before);
+  // The 256 /56s of 2001:db8:0::/48, a /64 of each in turn: every open is within the shares of 4.4.
+  const flood = (i: number) => v6((i % 256) * 256 + (i >> 8), 1 + (i >> 16));
+  for (let i = 0; i < 63; i++)
+    assert.ok(
+      l.open(flood(i), () => void cut.add(i)),
+      String(i),
+    );
+  for (let i = 63; i < 10_063; i++)
+    assert.ok(
+      l.open(flood(i), () => void cut.add(i)),
+      String(i),
+    );
+  assert.equal(cut.has(-1), false, "the entry of another group was never cut");
+  assert.equal(cut.size, 10_000);
+  assert.equal(l.unserved, 64);
+  assert.equal(
+    asked.every((size) => size === 63),
+    true,
+    "the draw was over the flood's 63 alone",
+  );
+});
+
+test("the group with the most entries, over 4, is evicted from, even when its entries are the youngest (4.4, F3)", () => {
+  const { asked, limits: l } = limits(() => 2);
+  const cut: string[] = [];
+  const open = (remote: string) => l.open(remote, () => void cut.push(remote));
+  for (let i = 1; i <= 59; i++) assert.ok(open(`10.${i}.0.1`));
+  const group = [1, 2, 3, 4, 5].map((i) => `192.168.0.${i}`);
+  for (const remote of group) assert.ok(open(remote));
+  assert.ok(open("10.200.0.1"));
+  assert.deepEqual(cut, ["192.168.0.3"], "the third of the five, the one the draw names");
+  assert.deepEqual(asked, [5]);
+});
+
+test("two groups tied for the most are both candidates, in whatever order the pool holds them (4.4, F3)", () => {
+  const groupA = [1, 2, 3, 4, 5].map((i) => `192.168.0.${i}`);
+  const groupB = [1, 2, 3, 4, 5].map((i) => `172.16.0.${i}`);
+  const singles = Array.from({ length: 54 }, (_, i) => `10.${i + 1}.0.1`);
+  const orders = [
+    [...singles, ...groupA, ...groupB],
+    [...singles, ...groupB, ...groupA],
+    [...singles, ...groupA.flatMap((a, i) => [a, groupB[i] as string])],
+  ];
+  for (const order of orders)
+    for (const pick of [0, 9]) {
+      const { asked, limits: l } = limits(() => pick);
+      const cut: string[] = [];
+      for (const remote of order) assert.ok(l.open(remote, () => void cut.push(remote)));
+      assert.ok(l.open("10.200.0.1", () => {}));
+      assert.deepEqual(asked, [10], "all ten, not the five of the group that came first");
+      const both = [...groupA, ...groupB].filter((r) => order.includes(r));
+      assert.equal(cut.length, 1);
+      assert.ok(both.includes(cut[0] as string), `${cut[0]} is in one of the two groups`);
+    }
+});
+
+test("no group over 4 entries: the draw is over the whole pool (4.4, F3)", () => {
+  const { asked, limits: l } = limits(() => 17);
+  const cut: string[] = [];
+  const open = (remote: string) => l.open(remote, () => void cut.push(remote));
+  for (let i = 0; i < 4; i++) assert.ok(open("172.16.0.1"));
+  for (let i = 1; i <= 60; i++) assert.ok(open(`10.${i}.0.1`));
+  assert.ok(open("10.200.0.1"));
+  assert.deepEqual(asked, [64]);
+  assert.deepEqual(
+    cut,
+    ["10.14.0.1"],
+    "the 18th of the pool: four from one address, then the 14th single",
+  );
+});
+
+test("the default draw is random: 20 full pools of 64 /16s lose the first entry fewer than 20 times (4.4, F3)", () => {
+  let first = 0;
+  for (let round = 0; round < 20; round++) {
+    const l = new Limits(() => 1_000_000, FIGURES);
+    const cut: number[] = [];
+    for (let i = 0; i < 64; i++) l.open(`10.${i}.0.1`, () => void cut.push(i));
+    assert.ok(l.open("10.200.0.1", () => {}));
+    assert.equal(cut.length, 1);
+    if (cut[0] === 0) first++;
+  }
+  assert.ok(first < 20, "the victim was the first entry every time: the draw is not random");
 });
 
 test("the recovery pool: 2 per address, 4 per /56, 4 in all, never evicted; one past it is no longer held (4.4)", () => {

@@ -18,6 +18,7 @@ import { KIND_PROFILE, messageChecker, type Reference } from "../../protocol/mes
 import {
   append,
   build,
+  chainedTo,
   type Draft,
   dropCovered,
   dropStarts,
@@ -590,6 +591,24 @@ export class Outbox {
       });
   }
 
+  /** The `items` of one channel's outbox removed in one write, with their files; rejects when the write fails. */
+  #putAway(key: string, items: readonly OutboxItem[]): Promise<void> {
+    const names = new Set(items.map((i) => toHex(i.name)));
+    for (const name of names) this.#dropped.add(name);
+    if (items.some((i) => i.kind === KIND_PROFILE)) this.profileDropped = true;
+    return this.#o.store
+      .change((s) =>
+        s.outboxes.set(
+          key,
+          (s.outboxes.get(key) ?? []).filter((i) => !names.has(toHex(i.name))),
+        ),
+      )
+      .then(() => {
+        for (const i of items) this.#unfile(i.files);
+        this.#land();
+      });
+  }
+
   /** Puts the first blob of `item` the relay has not accepted in this run; true when the next step may follow at once. */
   async #putFile(
     key: string,
@@ -705,7 +724,24 @@ export class Outbox {
       case undefined:
         return false;
       case 0:
-      case DELETED: // it stays until the deletion that covers it is read, and goes then without a fault (design 3.6 point 3)
+      case DELETED:
+        // Answered deleted, its chain to a deleted message may run through tombstones, which the closure that drops items does not grow over (design 3.6 point 2): the judge's closure covers it, and it leaves as a dropped item, with its files. Nothing is kept (fed): the relay's answer decides nothing the device hides. Otherwise it stays until the deletion that covers it is read, and goes then without a fault (design 3.6 point 3).
+        if (
+          code === DELETED &&
+          reading.deleted.covers(
+            channel,
+            { sender: this.#self, name: item.name, re: item.re },
+            threadOf(item.content),
+            true,
+          )
+        ) {
+          const chained = chainedTo(store.saved.outboxes.get(key) ?? [], this.#self, item, (i) =>
+            threadOf(i.content),
+          );
+          // One write for the item and its chain, so that no stop leaves a part of the chain without the link it runs through. Nothing is fed: a start would not find their chain otherwise.
+          await this.#putAway(key, [item, ...chained]);
+          return true;
+        }
         this.#sent.set(key, (this.#sent.get(key) ?? new Set<string>()).add(name));
         return true;
       case 3: // closed

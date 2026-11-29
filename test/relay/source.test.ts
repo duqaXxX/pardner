@@ -24,3 +24,8 @@ test("the relay's sources hold no product name", () => {
   assert.deepEqual(named, []);
   assert.equal(files.filter((name) => /allaboard|pardner/i.test(name)).length, 0);
 });
+
+test("the limits take their draw from node:crypto, never Math.random", () => {
+  const code = blank(readFileSync(join(RELAY, "limits.ts"), "utf8"));
+  assert.doesNotMatch(code, /\bMath\s*\.\s*random\b/);
+});

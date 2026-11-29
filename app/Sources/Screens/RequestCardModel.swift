@@ -89,6 +89,12 @@ public final class RequestCardModel {
     var questions: [QuestionChoice] = []
     /// Whether the whole input is shown, past `limit` characters.
     public var showAll = false
+    /// The marked texts, each once on first read: `owner` is fixed, and marking a megabyte takes a noticeable time. `showAll` only moves the cut.
+    @ObservationIgnored private lazy var markedCommand = command.map(CodeMarks.shown)
+    @ObservationIgnored private lazy var markedText = permissionText.map(CodeMarks.shown)
+    @ObservationIgnored private lazy var markedOtherInput = otherInputText.map(CodeMarks.shown)
+    /// The marked `subject` and the bound folder it was written from: the folder can change under a card, the input cannot.
+    @ObservationIgnored private var markedSubject: (folder: String?, text: String?)?
     @ObservationIgnored private weak var composer: ComposerModel?
 
     /// A permission's input or plan is cut here until Show all.
@@ -143,10 +149,15 @@ public final class RequestCardModel {
         }
     }
 
-    /// What a permission asked to run or touch, in one line: its input's command, else its file; nil for any other card.
+    /// What a permission asked to run or touch, in one line: its input's command, else its file; nil for any other card. Hidden and
+    /// direction-changing characters are written as `[U+XXXX]` (`CodeMarks`).
     public var subject: String? {
         guard case .permission(let p)? = owner else { return nil }
-        return Self.subject(ofInput: p.input, folder: composer.flatMap { $0.reading.channels[$0.channel]?.bound?.bind.folder })
+        let folder = composer.flatMap { $0.reading.channels[$0.channel]?.bound?.bind.folder }
+        if let marked = markedSubject, marked.folder == folder { return marked.text }
+        let text = Self.subject(ofInput: p.input, folder: folder).map(CodeMarks.shown)
+        markedSubject = (folder, text)
+        return text
     }
 
     /// The command of a permission's `input`, else its file written from the channel's bound `folder`, as the call's line writes it.
@@ -207,33 +218,59 @@ public final class RequestCardModel {
     }
     static let foldedCharacters = 140
 
-    public var commandFolds: Bool { command.map(Self.folds) ?? false }
+    /// Whether the command as drawn folds: the marked text counts, since a hidden code point is drawn as eight characters or more.
+    public var commandFolds: Bool { markedCommand.map(Self.folds) ?? false }
 
-    /// The command as drawn: a folded one is cut at `limit` before the view limits its lines, so that a heredoc of hundreds of kilobytes is never laid
-    /// out; whole once `showAll`.
+    /// The command as drawn: hidden and direction-changing characters are written as `[U+XXXX]` (`CodeMarks`), the owner approves what is drawn; a
+    /// folded one is then cut at `limit` before the view limits its lines, so that a heredoc of hundreds of kilobytes is not laid out whole; whole once
+    /// `showAll`. The cut bounds the hidden scalars, each of which is marked as characters of its own; a run of visible combining marks is one Character,
+    /// which the cut counts as one and does not split.
     public var shownCommand: String? {
-        guard let command else { return nil }
-        return commandFolds && !showAll ? String(command.prefix(Self.limit)) : command
+        guard let marked = markedCommand else { return nil }
+        return Self.folds(marked) && !showAll ? Self.cut(marked) ?? marked : marked
+    }
+
+    /// `marked` cut at `limit` characters, before a `[U+XXXX]` the limit would split; nil when it is within the limit. The text is marked first: the
+    /// limit bounds what is drawn, and a marker is several characters for one hidden scalar.
+    static func cut(_ marked: String) -> String? {
+        guard let end = marked.index(marked.startIndex, offsetBy: limit, limitedBy: marked.endIndex), end < marked.endIndex else { return nil }
+        // The `[` and the `]` are found by scalar: a Prepend letter before the `[`, or a combining mark after a hidden scalar, joins it into one
+        // Character that is not "[" or "]".
+        let scalars = marked.unicodeScalars
+        var stop = end
+        if let open = scalars[..<end].lastIndex(of: "["), scalars[open...].starts(with: "[U+".unicodeScalars),
+           let close = scalars[open...].prefix(12).firstIndex(of: "]"), close >= end {
+            stop = open
+        }
+        return String(scalars[..<stop])
+    }
+
+    /// `marked` cut at `limit` unless `showAll`.
+    private func bounded(_ marked: String) -> (text: String, cut: Bool) {
+        guard !showAll, let cut = Self.cut(marked) else { return (marked, false) }
+        return (cut, true)
     }
 
     /// A command permission's input without `command` (the card draws it itself) and without `description` when that is a string equal to the
     /// request's `description`, which the card draws; any other `description` stays, as indented JSON with sorted keys, cut at `limit` unless
     /// `showAll`. Nil when nothing else is in the input. These fields change what the call does (`dangerouslyDisableSandbox`, a host), so the owner
-    /// sees them before allowing it.
-    public var otherInput: (text: String, cut: Bool)? {
+    /// sees them before allowing it. Marked as `shownCommand` is.
+    public var otherInput: (text: String, cut: Bool)? { markedOtherInput.map(bounded) }
+
+    private var otherInputText: String? {
         guard command != nil, var rest = permissionInput, case .permission(let p)? = owner else { return nil }
         rest["command"] = nil
         if let drawn = p.description, rest["description"] as? String == drawn { rest["description"] = nil }
         guard !rest.isEmpty, let data = try? JSONSerialization.data(withJSONObject: rest, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return nil }
-        let text = String(decoding: data, as: UTF8.self)
-        return showAll || text.count <= Self.limit ? (text, false) : (String(text.prefix(Self.limit)), true)
+        return String(decoding: data, as: UTF8.self)
     }
 
-    /// The input of a permission, or its plan in place of it, cut at `limit` characters unless `showAll`.
-    public var shownText: (text: String, cut: Bool)? {
+    /// The input of a permission, or its plan in place of it, cut at `limit` characters unless `showAll`, with the marks of `shownCommand`.
+    public var shownText: (text: String, cut: Bool)? { markedText.map(bounded) }
+
+    private var permissionText: String? {
         guard case .permission(let p)? = owner else { return nil }
-        let text = p.plan ?? p.input
-        return showAll || text.count <= Self.limit ? (text, false) : (String(text.prefix(Self.limit)), true)
+        return p.plan ?? p.input
     }
 
     // MARK: the controls
