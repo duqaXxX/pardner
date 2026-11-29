@@ -18,7 +18,7 @@ final class OutboxCallTests: XCTestCase {
             _ = state.context!.evaluateScript("protocol.appLink = function (platform, o) { protocol.sawOwnName = String(o.ownName); return { exporterLabel: function () { return 'label'; }, start: function () { return []; }, stop: function () { return []; }, \(link) }; };")
         }
         let endpoint = RelayEndpoint(host: "127.0.0.1", port: 1, pin: Data(repeating: 4, count: 65))
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-store-\(UUID().uuidString)")
+        let folder = TestTemp.base.appendingPathComponent("pardner-store-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let linkStore = try LinkStore(folder: folder, identity: LinkIdentity(
             signing: try store.publicKey("device.sign"), receiving: try store.publicKey("device.receive"), relay: endpoint.pin))

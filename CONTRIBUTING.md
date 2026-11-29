@@ -162,6 +162,15 @@ from the sources, with the types stripped, so they need no build; they start no 
 and open no connection. One file: `node --test test/config.test.ts`. `npm run format` applies
 Biome's fixes, and `npm run build` compiles `src/` to `dist/`.
 
+`npm test` runs the suite through `.github/scripts/run-tests.mjs`, in a temp folder made for that
+run (`/tmp/pt-XXXXXX` on macOS and Linux) and handed to the tests as `TMPDIR`, `TMP` and `TEMP`, so
+two suites on one machine do not see each other's files. The run fails when a test leaves a
+`pardner-*` entry there, and removes the folder at the end. A run with no arguments, outside CI,
+with no `--test` flag in `NODE_OPTIONS`, that passes on a clean git tree writes the tree's hash, the
+Node version and a hash of `node_modules/.package-lock.json` to `pardner-suite-passed` in the
+checkout's git dir, for a hook that wants to skip a second run of the same tree. A whole run that
+fails deletes that file.
+
 Prose, comments and commit messages are English; `test/docs.test.ts` (markdown) and
 `test/english.test.ts` (source comments) fail on an Italian paragraph.
 

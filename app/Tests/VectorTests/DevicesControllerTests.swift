@@ -27,7 +27,7 @@ final class DevicesControllerTests: XCTestCase {
     private func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
 
     private func folder(_ name: String) -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-devices-\(name)-\(UUID().uuidString)")
+        let url = TestTemp.base.appendingPathComponent("pardner-devices-\(name)-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }

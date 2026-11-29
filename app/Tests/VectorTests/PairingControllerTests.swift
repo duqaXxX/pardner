@@ -122,7 +122,7 @@ final class PairingControllerTests: XCTestCase {
     private let secretHex = String(repeating: "ab", count: 32)
 
     private func folder(_ name: String) -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-controller-\(name)-\(UUID().uuidString)")
+        let url = TestTemp.base.appendingPathComponent("pardner-controller-\(name)-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }

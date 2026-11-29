@@ -20,7 +20,7 @@ final class SecureEnclaveKeyStoreTests: XCTestCase {
     }
 
     func scratch() -> URL {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-keys-" + UUID().uuidString)
+        let root = TestTemp.base.appendingPathComponent("pardner-keys-" + UUID().uuidString)
         roots.append(root)
         return root.appendingPathComponent("keys")
     }

@@ -41,7 +41,7 @@ final class PairingControllerRecoveryTests: XCTestCase {
             _ = try store.make("device.receive", .receive)
         }
         let folder = { (name: String) -> URL in
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-recovery-\(name)-\(UUID().uuidString)")
+            let url = TestTemp.base.appendingPathComponent("pardner-recovery-\(name)-\(UUID().uuidString)")
             self.addTeardownBlock { try? FileManager.default.removeItem(at: url) }
             return url
         }
