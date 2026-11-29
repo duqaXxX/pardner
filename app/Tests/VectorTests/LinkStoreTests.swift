@@ -9,7 +9,7 @@ final class LinkStoreTests: XCTestCase {
     private let identity = LinkIdentity(signing: Data(repeating: 1, count: 65), receiving: Data(repeating: 2, count: 65), relay: Data(repeating: 3, count: 65))
 
     private func folder() -> URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-store-\(UUID().uuidString)")
+        let folder = TestTemp.base.appendingPathComponent("pardner-store-\(UUID().uuidString)")
         addTeardownBlock {
             try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
             try? FileManager.default.removeItem(at: folder)

@@ -11,7 +11,7 @@ final class PairingStoreTests: XCTestCase {
     private let person = Data(repeating: 7, count: 32)
 
     private func folder() -> URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-pairing-\(UUID().uuidString)")
+        let folder = TestTemp.base.appendingPathComponent("pardner-pairing-\(UUID().uuidString)")
         addTeardownBlock {
             try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
             try? FileManager.default.removeItem(at: folder)

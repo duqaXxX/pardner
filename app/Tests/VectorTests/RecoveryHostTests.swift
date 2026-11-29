@@ -50,7 +50,7 @@ final class RecoveryHostTests: XCTestCase {
             _ = try store.make("device.receive", .receive)
             let host = try await host(.typing(secret))
             let endpoint = RelayEndpoint(host: "127.0.0.1", port: 1, pin: Data(repeating: 4, count: 65))
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-recover-\(UUID().uuidString)")
+            let folder = TestTemp.base.appendingPathComponent("pardner-recover-\(UUID().uuidString)")
             addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
             let linkStore = try LinkStore(folder: folder, identity: LinkIdentity(signing: try store.publicKey("device.sign"), receiving: try store.publicKey("device.receive"), relay: endpoint.pin))
             let connection = try RelayConnection(host: host, store: store, person: Data(repeating: 1, count: 32), endpoint: endpoint, linkStore: linkStore, recover: RecoverRequest(key: Data(repeating: 1, count: 32), signName: "recovery.entered.sign"))
@@ -72,7 +72,7 @@ final class RecoveryHostTests: XCTestCase {
         _ = try store.make("device.receive", .receive)
         let host = try await host(.typing(secret))
         let endpoint = RelayEndpoint(host: "127.0.0.1", port: 1, pin: Data(repeating: 4, count: 65))
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-recover-\(UUID().uuidString)")
+        let folder = TestTemp.base.appendingPathComponent("pardner-recover-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let linkStore = try LinkStore(folder: folder, identity: LinkIdentity(signing: try store.publicKey("device.sign"), receiving: try store.publicKey("device.receive"), relay: endpoint.pin))
         let request = RecoverRequest(key: Data(repeating: 1, count: 32), signName: "recovery.entered.sign")
@@ -91,7 +91,7 @@ final class RecoveryHostTests: XCTestCase {
         _ = try store.make("device.receive", .receive)
         let host = try await host(.typing(secret))
         let endpoint = RelayEndpoint(host: "127.0.0.1", port: 1, pin: Data(repeating: 4, count: 65))
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-recover-\(UUID().uuidString)")
+        let folder = TestTemp.base.appendingPathComponent("pardner-recover-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let linkStore = try LinkStore(folder: folder, identity: LinkIdentity(signing: try store.publicKey("device.sign"), receiving: try store.publicKey("device.receive"), relay: endpoint.pin))
         let connection = try RelayConnection(host: host, store: store, person: Data(repeating: 1, count: 32), endpoint: endpoint, linkStore: linkStore)

@@ -45,7 +45,7 @@ final class FirstDeviceRelayTests: XCTestCase {
         let script = try env("PARDNER_APP_SCRIPT")
         let (port, key, secret) = (try env("PARDNER_RELAY_PORT"), try env("PARDNER_RELAY_PIN"), try env("PARDNER_ENROL_SECRET"))
         let keys = SoftwareKeyStore()
-        let base = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-first-device-\(UUID().uuidString)")
+        let base = TestTemp.base.appendingPathComponent("pardner-first-device-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: base) }
         let pairing = try PairingStore(folder: base.appendingPathComponent("pairing"))
         let linkFolder = base.appendingPathComponent("link")

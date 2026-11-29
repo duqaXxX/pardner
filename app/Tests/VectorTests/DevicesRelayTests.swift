@@ -30,7 +30,7 @@ final class DevicesRelayTests: XCTestCase {
 
     private func device(_ name: String, script: String, held: Held) throws -> (PairingController, SoftwareKeyStore, URL) {
         let keys = SoftwareKeyStore()
-        let base = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-devices-relay-\(name)-\(UUID().uuidString)")
+        let base = TestTemp.base.appendingPathComponent("pardner-devices-relay-\(name)-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: base) }
         let pairing = try PairingStore(folder: base.appendingPathComponent("pairing"))
         let controller = PairingController(

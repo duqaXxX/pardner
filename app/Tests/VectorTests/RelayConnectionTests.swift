@@ -80,7 +80,7 @@ final class RelayConnectionTests: XCTestCase {
 
     /// A fresh folder for a connection's store, removed when the test ends.
     func storeFolder() throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-store-\(UUID().uuidString)")
+        let folder = TestTemp.base.appendingPathComponent("pardner-store-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         return folder
     }
