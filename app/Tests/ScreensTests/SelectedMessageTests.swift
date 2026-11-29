@@ -79,7 +79,7 @@ final class SelectedMessageTests: XCTestCase {
             XCTAssertTrue(isBand(rep, x: 150, y: 77), "8 points below the block (it ends at 70)")
             XCTAssertFalse(isBand(rep, x: 150, y: 79), "and no more")
             XCTAssertFalse(isBand(render(band(selected: false, dark: dark), size: size, dark: dark), x: 0, y: 55), "no band unselected")
-            if !dark { XCTAssertEqual(rgb(rep, 0, 55).map { $0.rounded() }, [238, 243, 251], "the light band is #EEF3FB") }
+            if !dark { XCTAssertEqual(rgb(rep, 0, 55).map { $0.rounded() }, [228, 236, 249], "the light band is #E4ECF9") }
         }
     }
 

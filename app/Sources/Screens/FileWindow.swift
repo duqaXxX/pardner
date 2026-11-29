@@ -161,7 +161,7 @@ struct FileRow: View {
     private func label(_ size: String?) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "doc.text").font(.system(size: 12, weight: .medium)).accessibilityHidden(true)
-            Text(verbatim: title).font(PardnerFont.mono(size: 13, weight: .regular))
+            Text(verbatim: title).font(PardnerFont.ui(size: 13, weight: .regular))
             if let size { Text(verbatim: size).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
         }
     }

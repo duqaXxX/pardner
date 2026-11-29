@@ -233,7 +233,7 @@ struct Avatar: View {
     let isBot: Bool
     let icon: NSImage?
     var size: CGFloat = 32
-    /// The colour behind a person's initial where the default would not stand out, as on a tinted block.
+    /// The colour behind a person's initial where the default would not stand out, as on the sidebar.
     var plate: Color? = nil
     /// The colour of a person's initial where the default would not read on `plate`, as on the sidebar.
     var ink: Color? = nil
@@ -253,9 +253,9 @@ struct Avatar: View {
             } else {
                 Text(Naming.initial(name))
                     .font(PardnerFont.ui(size: Self.initialSize(size), weight: .bold))
-                    .foregroundStyle(isBot ? PardnerColor.agentInk : ink ?? PardnerColor.brandText)
+                    .foregroundStyle(isBot ? PardnerColor.agentInk : ink ?? PardnerColor.brandInk)
                     .frame(width: size, height: size)
-                    .background(isBot ? PardnerColor.agent : plate ?? PardnerColor.brandSoft)
+                    .background(isBot ? PardnerColor.agent : plate ?? PardnerColor.brand)
             }
         }
         .frame(width: size, height: size)

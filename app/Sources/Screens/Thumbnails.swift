@@ -171,7 +171,8 @@ struct ThumbnailView: View {
         Group {
             switch phase {
             case .loading:
-                RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius).fill(PardnerColor.surface).frame(width: ThumbnailRow.height, height: ThumbnailRow.height)
+                RoundedRectangle(cornerRadius: PardnerMetrics.thumbnailRadius).fill(PardnerColor.surface).frame(width: ThumbnailRow.height, height: ThumbnailRow.height)
+                    .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.thumbnailRadius).stroke(PardnerColor.line))
             case .ready(let thumbnail):
                 Button {
                     let content = ThumbnailRow.content(of: file, place: place, bot: bot, at: at)
@@ -179,7 +180,8 @@ struct ThumbnailView: View {
                     openWindow(id: WindowID.file, value: content)
                 } label: {
                     Image(decorative: thumbnail.image, scale: 1).resizable().scaledToFit().frame(maxHeight: ThumbnailRow.height)
-                        .clipShape(RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
+                        .clipShape(RoundedRectangle(cornerRadius: PardnerMetrics.thumbnailRadius))
+                        .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.thumbnailRadius).stroke(PardnerColor.line))
                 }
                 .buttonStyle(.clickable).help(file.name).accessibilityLabel(file.name)
             case .unreadable:

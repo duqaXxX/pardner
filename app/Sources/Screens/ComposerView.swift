@@ -430,7 +430,7 @@ struct ComposerView: View {
                         Text("@" + model.name(of: label))
                             .font(PardnerFont.ui(size: 12, weight: .medium)).foregroundStyle(PardnerColor.agentText)
                             .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(PardnerColor.agentSoft, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
+                            .background(PardnerColor.mentionBg, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
                             .onGeometryChange(for: CGFloat.self, of: \.size.width) { chipWidth = $0 }
                             .offset(y: -scroll)
                             .allowsHitTesting(false)
@@ -449,12 +449,16 @@ struct ComposerView: View {
                 }
                 .opacity(model.availability == .ready ? 1 : 0.5)
             }
-            .background(PardnerColor.surface, in: RoundedRectangle(cornerRadius: PardnerMetrics.containerRadius))
-            .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.containerRadius).stroke(PardnerColor.line))
+            // The shadow is the ground's alone: on the card it would fall under every glyph and rule inside it.
+            .background(RoundedRectangle(cornerRadius: PardnerMetrics.containerRadius).fill(PardnerColor.surface)
+                .shadow(color: PardnerColor.composerShadow, radius: 1, y: 1))
+            .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.containerRadius).stroke(PardnerColor.composerLine))
         }
-        // A card standing on its own under the messages, with no rule above it, the same in the conversation and in the thread panel so that the
-        // two cards' lower borders sit at one height. The top keeps a scrolled message off the card's border.
-        .padding(.horizontal, PardnerMetrics.margin).padding(.top, 8).padding(.bottom, PardnerMetrics.margin)
+        // The composer's zone, the same in the conversation and in the thread panel so that the two cards' lower borders sit at one height: a
+        // rule under the messages, then the card on the frame's ground.
+        .padding(.horizontal, PardnerMetrics.margin).padding(.top, 14).padding(.bottom, PardnerMetrics.margin)
+        .background(PardnerColor.frame)
+        .overlay(alignment: .top) { Rectangle().fill(PardnerColor.line).frame(height: 1) }
     }
 }
 
@@ -740,7 +744,8 @@ struct AttachmentChips: View {
                     Image(systemName: "doc").font(.system(size: 14, weight: .regular)).foregroundStyle(PardnerColor.muted)
                 }
             }
-            .frame(width: 32, height: 32).background(PardnerColor.raised).clipShape(RoundedRectangle(cornerRadius: 6))
+            .frame(width: 32, height: 32).background(PardnerColor.raised).clipShape(RoundedRectangle(cornerRadius: PardnerMetrics.thumbnailRadius))
+            .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.thumbnailRadius).stroke(PardnerColor.line))
             Text(verbatim: file.name).font(PardnerFont.ui(size: 13, weight: .regular)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
             Button { model.removeAttachment(file.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20).contentShape(Rectangle())
