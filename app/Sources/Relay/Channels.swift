@@ -3,16 +3,26 @@
 import Foundation
 import ProtocolHost
 
-/// A message `send` queues: the draft the protocol's `queue` takes, without files (design 4: refused until a design seals their keys).
+/// A file of a draft, as the protocol's `Draft.files` takes it: the bytes, the MIME type and the name the message lists.
+public struct DraftFile: Sendable, Equatable {
+    public var bytes: Data
+    public var type: String
+    public var name: String
+
+    public init(bytes: Data, type: String, name: String) { (self.bytes, self.type, self.name) = (bytes, type, name) }
+}
+
+/// A message `send` queues: the draft the protocol's `queue` takes. The files are put to the relay before the message (attachments design 3.2).
 public struct OutboxDraft: Sendable, Equatable {
     public var kind: UInt8
     public var to: Data?
     public var re: MessageReference?
     public var name: Data?
     public var content: String
+    public var files: [DraftFile]
 
-    public init(kind: UInt8, to: Data? = nil, re: MessageReference? = nil, name: Data? = nil, content: String) {
-        (self.kind, self.to, self.re, self.name, self.content) = (kind, to, re, name, content)
+    public init(kind: UInt8, to: Data? = nil, re: MessageReference? = nil, name: Data? = nil, content: String, files: [DraftFile] = []) {
+        (self.kind, self.to, self.re, self.name, self.content, self.files) = (kind, to, re, name, content, files)
     }
 }
 
@@ -67,10 +77,20 @@ public struct OutboxItemRow: Sendable, Equatable {
     /// The body's JSON as the owner's message carries it: held in memory to draw the message until it is read back.
     public let content: String
     public let state: OutboxItemState
+    /// The files it carries by name and type, to draw it while it waits (never a key or a byte: attachments design M6).
+    public let files: [OutboxFile]
 
-    package init(name: Data, kind: Int, to: Data?, re: MessageReference?, content: String, state: OutboxItemState) {
-        (self.name, self.kind, self.to, self.re, self.content, self.state) = (name, kind, to, re, content, state)
+    package init(name: Data, kind: Int, to: Data?, re: MessageReference?, content: String, state: OutboxItemState, files: [OutboxFile] = []) {
+        (self.name, self.kind, self.to, self.re, self.content, self.state, self.files) = (name, kind, to, re, content, state, files)
     }
+}
+
+/// A file of an outbox item, as its row names it.
+public struct OutboxFile: Sendable, Equatable {
+    public let name: String
+    public let type: String
+
+    package init(name: String, type: String) { (self.name, self.type) = (name, type) }
 }
 
 /// The channel being created: shown at once, until a message of it is read.

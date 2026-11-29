@@ -44,10 +44,19 @@ test("the Claude back end declares what the core adapts to", () => {
     loadedContext: true,
     nextPrompts: true,
     daemonActions: true,
+    images: {
+      types: ["image/jpeg", "image/png", "image/gif", "image/webp"],
+      bytes: 7_500_000,
+      side: 8000,
+      count: 10,
+      total: 15_728_640,
+    },
   });
 });
 
 test("the declared capabilities cannot be changed by who reads them", () => {
   assert.ok(Object.isFrozen(CAPABILITIES));
   assert.ok(Object.isFrozen(CAPABILITIES.permissionModes));
+  assert.ok(Object.isFrozen(CAPABILITIES.images));
+  assert.ok(Object.isFrozen(CAPABILITIES.images?.types));
 });

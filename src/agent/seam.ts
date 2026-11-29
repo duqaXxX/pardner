@@ -198,6 +198,25 @@ export interface Capabilities {
    * each action present. Without it the third argument of `start` is ignored.
    */
   readonly daemonActions: boolean;
+  /**
+   * What the agent reads as an image in a prompt (`ImagePart`). Absent when it reads none: the chat
+   * then refuses every image, and no limit is invented for it.
+   */
+  readonly images?: ImageLimits;
+}
+
+/** What an agent takes as images in one prompt; the chat checks the owner's files against it. */
+export interface ImageLimits {
+  /** The `image/*` media types it reads; one the chat cannot measure is refused, any other type is a file. */
+  readonly types: readonly string[];
+  /** The bytes of one image. */
+  readonly bytes: number;
+  /** The pixels of an image's width or height. */
+  readonly side: number;
+  /** The images of one message. */
+  readonly count: number;
+  /** The bytes of all the images of one message. */
+  readonly total: number;
 }
 
 /** A process that holds a session open, as `AgentBackend.sessionHolders` lists it. */

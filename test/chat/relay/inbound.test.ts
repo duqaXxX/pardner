@@ -10,7 +10,7 @@ import type { InboundMessage } from "../../../src/chat/seam.ts";
 import { setLevel, setWriter } from "../../../src/log.ts";
 import type { LoggedEntry } from "../../../src/protocol/device-log.ts";
 import { epochOf, fill, Party } from "../../protocol/sequence.ts";
-import { E1, inc, rig, SEL } from "./inbound-rig.ts";
+import { E1, inc, rig, SEL, wait } from "./inbound-rig.ts";
 
 test("a prompt of the owner reaches the core once, after its start is read back", async () => {
   const r = rig();
@@ -84,7 +84,7 @@ test("a prompt from a device that is not the owner's reaches no session, gets no
   for (const line of [...written, ...r.logs]) assert.ok(!line.includes(MARKER), line);
 });
 
-test("a prompt with a file is said not read, and never reaches the core", async () => {
+test("a prompt whose file the relay does not give is said not read, and never reaches the core", async () => {
   const r = rig();
   r.app.say({
     kind: 2,
@@ -94,6 +94,8 @@ test("a prompt with a file is said not read, and never reaches the core", async 
   });
   r.app.flush(r.seq, E1, inc);
   await r.feed();
+  r.fetching.asked[0]?.answer(undefined);
+  await wait();
   assert.deepEqual(
     r.queued.map((q) => q.draft.kind),
     [7],

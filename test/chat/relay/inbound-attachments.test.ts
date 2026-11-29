@@ -1,0 +1,254 @@
+/**
+ * A prompt's files, from the fetched blob to what the agent reads (attachments design 3.4): real sealed messages
+ * of `test/protocol/sequence.ts` fed to `Inbound`, each blob fetch answered by the test, and `content()` of the
+ * message the core receives. The rules themselves are in `attachments.test.ts`.
+ */
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import type { Bytes } from "../../../src/protocol/platform.ts";
+import { hex } from "../../protocol/bot.ts";
+import { fill } from "../../protocol/sequence.ts";
+import { PLAIN_CAPABILITIES } from "../../support/plain-agent.ts";
+import { rig, wait } from "./inbound-rig.ts";
+
+setFlagsFromString("--expose-gc");
+const gc = runInNewContext("gc") as () => void;
+/** The bytes held by array buffers once garbage is collected: what a fetched file costs while something holds it. */
+const held = () => {
+  gc();
+  gc();
+  return process.memoryUsage().arrayBuffers;
+};
+
+const MB = 1024 * 1024;
+const png = (w: number, h: number) =>
+  Uint8Array.from([
+    0x89,
+    0x50,
+    0x4e,
+    0x47,
+    13,
+    10,
+    26,
+    10,
+    0,
+    0,
+    0,
+    13,
+    0x49,
+    0x48,
+    0x44,
+    0x52,
+    0,
+    0,
+    w >> 8,
+    w & 255,
+    0,
+    0,
+    h >> 8,
+    h & 255,
+    8,
+    2,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+  ]);
+const text = (name: string, bytes = "hello\n") => ({
+  bytes: Buffer.from(bytes),
+  type: "text/plain",
+  name,
+});
+type R = ReturnType<typeof rig>;
+type Item = { files: { id: Bytes; blob: Bytes }[] };
+
+/** Answers every fetch `Inbound` asks for, one after another, with the blob of `item` it names. */
+async function fetched(r: R, item: Item, count: number) {
+  for (let at = 0; at < count; at++) {
+    const asked = r.fetching.asked[at];
+    assert.ok(asked);
+    asked.answer(item.files.find((f) => hex(f.id) === hex(asked.blob))?.blob);
+    await wait();
+  }
+}
+
+/** The message the core receives for a prompt with these files. */
+async function received(
+  r: R,
+  content: object,
+  files: { bytes: Bytes; type: string; name: string }[],
+) {
+  const item = r.prompt(content, r.bot.id, files);
+  await r.feed();
+  await fetched(r, item, files.length);
+  await r.echo();
+  const message = r.messages[0];
+  assert.ok(message);
+  return { item, message };
+}
+
+test("an image and a file reach the agent as an image part and a saved path, once", async () => {
+  const r = rig();
+  const shot = png(20, 10);
+  const { item, message } = await received(r, { text: "look" }, [
+    { bytes: shot, type: "image/png", name: "s.png" },
+    text("notes.txt"),
+  ]);
+  assert.equal(message.literal, true);
+  assert.equal(message.text, "look");
+  const path = join(r.uploads, `${hex(item.files[1]?.id as Bytes)}-notes.txt`);
+  const prompt = await message.content();
+  assert.deepEqual(prompt, [
+    { type: "text", text: `look\n\nAttached files:\n- ${path}` },
+    { type: "image", mediaType: "image/png", data: Buffer.from(shot).toString("base64") },
+  ]);
+  assert.equal(readFileSync(path, "utf8"), "hello\n");
+  assert.equal(
+    await message.content(),
+    prompt,
+    "the files are taken once: a second read gives the same prompt",
+  );
+  assert.equal(readdirSync(r.uploads).length, 1);
+});
+
+test("a prompt with no file is read as before, and is not literal", async () => {
+  const r = rig();
+  r.prompt({ text: "plain" });
+  await r.feed();
+  await r.echo();
+  assert.deepEqual([r.messages[0]?.literal, await r.messages[0]?.content()], [false, "plain"]);
+  assert.equal(existsSync(r.uploads), false);
+});
+
+test("a file the rules refuse stops the message: the owner reads why, in the prompt's answer, and nothing is saved", async () => {
+  const r = rig();
+  const { item, message } = await received(r, { text: "go", thread: undefined }, [
+    text("a.txt"),
+    { bytes: Buffer.from("MZ"), type: "application/x-msdownload", name: "bad.exe" },
+  ]);
+  assert.equal(await message.content(), null);
+  const answer = r.queued.find((q) => q.draft.kind === 5);
+  assert.ok(answer);
+  assert.deepEqual(answer.draft.re, { device: r.app.id, name: item.name });
+  assert.match(
+    answer.draft.content,
+    /Nothing was sent to the bot: `bad\.exe` is a `application\/x-msdownload` file/,
+  );
+  assert.equal(existsSync(r.uploads), false, "a refused message leaves no copy behind");
+  message.handled?.(false);
+  await wait();
+  assert.equal(r.queued.filter((q) => q.draft.kind === 5).length, 1, "one answer per prompt");
+});
+
+test("the chat applies the limits of the agent the daemon runs, read when the message is", async () => {
+  const r = rig();
+  const big = [{ bytes: png(500, 500), type: "image/png", name: "big.png" }];
+  r.images.limits = PLAIN_CAPABILITIES.images; // smaller than the rules, which pass this image
+  const { message } = await received(r, { text: "go" }, big);
+  assert.equal(await message.content(), null);
+  assert.match(
+    r.queued.find((q) => q.draft.kind === 5)?.draft.content ?? "",
+    /`big\.png` is 500x500 px, over the 100x100 px/,
+  );
+});
+
+test("an agent that reads no images has them refused with the type's reason", async () => {
+  const r = rig();
+  r.images.limits = undefined;
+  const { message } = await received(r, { text: "go" }, [
+    { bytes: png(10, 10), type: "image/png", name: "s.png" },
+  ]);
+  assert.equal(await message.content(), null);
+  assert.match(
+    r.queued.find((q) => q.draft.kind === 5)?.draft.content ?? "",
+    /`s\.png` is an image of type `image\/png`/,
+  );
+});
+
+test("an image whose header gives no side is refused with its type's reason", async () => {
+  const r = rig();
+  const { message } = await received(r, { text: "go" }, [
+    { bytes: Buffer.from("not a png"), type: "image/png", name: "x.png" },
+  ]);
+  assert.equal(await message.content(), null);
+  assert.match(
+    r.queued.find((q) => q.draft.kind === 5)?.draft.content ?? "",
+    /`x\.png` is an image of type `image\/png`/,
+  );
+});
+
+test("a prompt whose blob the relay does not give is not read, as before", async () => {
+  const r = rig();
+  r.prompt({ text: "go" }, r.bot.id, [text("a.txt")]);
+  await r.feed();
+  r.fetching.asked[0]?.answer(undefined);
+  await wait();
+  assert.deepEqual(
+    r.queued.map((q) => q.draft.kind),
+    [7],
+  );
+  assert.equal(r.messages.length, 0);
+});
+
+// D2 on the bot: the fetched bytes leave memory once saved or put in the prompt (ledger G).
+test("the fetched bytes leave memory when the files are saved", async () => {
+  const r = rig();
+  const item = r.prompt({ text: "big" }, r.bot.id, [text("big.txt", "x".repeat(40 * MB))]);
+  await r.feed();
+  const before = held(); // the sealed file the test holds, and the ciphertext `Inbound` waits for
+  await fetched(r, item, 1);
+  assert.ok(held() - before > 30 * MB, "the opened file waits for the start to be read back");
+  await r.echo();
+  const message = r.messages[0];
+  assert.ok(message);
+  assert.ok(held() - before > 30 * MB, "and for the core to take the message");
+  assert.equal(typeof (await message.content()), "string");
+  assert.ok(held() - before < 10 * MB, "once saved, nothing of it is held");
+});
+
+test("a prompt deleted during its fetch frees its bytes when its start is dropped", async () => {
+  const r = rig();
+  const item = r.prompt({ text: "big" }, r.bot.id, [text("big.txt", "x".repeat(40 * MB))]);
+  await r.feed();
+  const before = held();
+  await fetched(r, item, 1);
+  assert.deepEqual(
+    r.queued.map((q) => q.draft.kind),
+    [3],
+  );
+  assert.ok(held() - before > 30 * MB);
+  r.covering.on = true; // a deletion read covers the prompt: its start never lands
+  r.inbound.take({
+    do: "deletion",
+    channel: r.covering.channel,
+    deletion: {},
+    position: 1,
+  } as never);
+  await wait();
+  assert.ok(held() - before < 10 * MB, "the reader no longer holds the file");
+  await r.echo(); // even a start read back finds nothing to run
+  assert.equal(r.messages.length, 0);
+});
+
+test("a whole-channel deletion of another channel leaves a pending prompt, and its files, alone", async () => {
+  const r = rig();
+  const other = fill(7, 32);
+  r.prompt({ text: "run me" });
+  await r.feed();
+  assert.deepEqual(
+    r.queued.map((q) => q.draft.kind),
+    [3],
+  );
+  r.covering.on = true;
+  r.covering.channel = other; // a deletion of `other` is read before the start of the prompt in the default channel
+  r.inbound.take({ do: "deletion", channel: other, deletion: {}, position: 99 } as never);
+  await r.echo();
+  assert.equal(r.messages.length, 1, "the prompt of its own channel runs");
+});

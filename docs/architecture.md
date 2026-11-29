@@ -261,6 +261,7 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `folderTrust` | every folder counts as trusted, `/bind` offers every folder under the root (`texts.BIND_LIST_ANY`; the notice of an unbound channel, `texts.UNBOUND_ANY`, and the `/bind` line of `/help`, `texts.HELP_WORDS_ANY`, say nothing of trust either), and the daemon's own git runs in no folder, so the footer shows no branch and no changes |
 | `loadedContext` | `AgentSession.loaded` is absent: `/memory` and `/skills` answer that the agent does not list what a session loaded (`texts.LOADED_UNAVAILABLE`), and neither `/help`, the suggestions nor `/guide` offer them |
 | `nextPrompts` | no `next_prompt` event is read, and `/next` answers that it is not offered (`texts.NEXT_UNAVAILABLE`); neither `/help` nor `/guide` offers it |
+| `images` | optional: the types, the bytes of one image, its side, the images and the bytes of one message the agent reads (`ImageLimits`). The relay chat reads it, when a prompt has files, through `CorePort.agent`, and applies it to the owner's files; absent, every image is refused with the refusal of an unreadable type and no limit is read |
 
 | Chat capability | What the core does without it |
 |---|---|

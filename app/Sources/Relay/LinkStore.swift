@@ -251,7 +251,7 @@ public final class LinkStore: @unchecked Sendable {
     // MARK: the app outbox (new channel design 4)
 
     /// The fields of the stored outbox that hold bytes, in base64 in the file; the rest are numbers, text and lists. `faults` holds bytes as its elements.
-    /// Decided by name, which holds while files are refused: an item's `files` is empty today, and a file's key and blob would be bytes under other names.
+    /// Decided by name, which holds because an item's `files` never reach the disk (the outbox is written without them): a file's key and blob would be bytes under other names.
     private static let byteFields: Set<String> = ["signed", "sig", "signature", "channel", "name", "to", "device", "incarnation"]
 
     /// The outbox as `AppLinkOptions.outbox`, or nil for none: no file, or one that does not read, which is logged once and read as empty

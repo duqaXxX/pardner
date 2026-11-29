@@ -49,10 +49,13 @@ import {
   dropCovered,
   KIND_DELETION,
   type OutboxItem,
+  putAccepted,
+  putAgain,
   queue,
   Run,
   readBack,
   rebuild,
+  toPut,
 } from "./outbox.ts";
 import { checkPairingProof, shortForm } from "./pairing-string.ts";
 import type { Bytes, Platform } from "./platform.ts";
@@ -363,6 +366,7 @@ export class AppLink {
   #swept = new Set<string>(); // the own messages a sweep asked a deletion of in this run
   #unbuilt = new Map<string, string>(); // channel -> the owed set a sweep could not build a deletion of, not tried again until it changes
   #stuck = new Set<string>(); // the channels whose last answer no rule handles: nothing more until the next rest
+  #reput = new Set<string>(); // the names of the items put again after a 7 since the last rest: a second 7 waits for the next
   #accepted = new Map<string, Set<string>>(); // channel -> names given result 0 since the last rest
   #late = new Map<string, string>(); // channel -> the epoch that answered 3 or 4, where nothing is built again
   #rolled = new Map<string, string>(); // channel -> the epoch in which a build met the counter limit
@@ -567,10 +571,8 @@ export class AppLink {
       )
         return "bad-input";
     }
-    const queued = draft.files?.length
-      ? undefined
-      : queue(this.#platform, this.#boxes.items(channel), draft);
-    if (!queued?.ok) return "bad-input";
+    const queued = queue(this.#platform, this.#boxes.items(channel), draft);
+    if (!queued.ok) return "bad-input";
     this.#put(channel, queued.value);
     return { name: (queued.value.at(-1) as OutboxItem).name, effects: this.#view([], now) };
   }
@@ -830,6 +832,7 @@ export class AppLink {
       this.#accepted.clear(); // what the pass did not read back is sent again, as the same bytes
       this.#late.clear();
       this.#stuck.clear();
+      this.#reput.clear();
       for (const e of Object.values(this.#entries)) if (e.state === "tried") e.state = undefined;
       for (const [k, bot] of this.#recheck) this.#touched.set(k, bot);
       this.#recheck.clear();
@@ -1712,6 +1715,12 @@ export class AppLink {
       (i) => !done?.has(idKey(i.name)) && !held(i) && !this.#arrangementAhead(i, items),
     );
     if (!item) return;
+    // The blobs go before the message, one in flight; an item built before the relay lost a blob puts it again (SD 5.12 point 3).
+    const unput = toPut(item)[0];
+    if (unput) {
+      this.#putBlob(channel, item, unput, sent, now);
+      return;
+    }
     if (!item.built) {
       const at = {
         channel,
@@ -1735,6 +1744,36 @@ export class AppLink {
       return; // written before it is submitted
     }
     this.#submit(channel, item, sent, now);
+  }
+
+  // A blob of `item` put, one in flight; the message follows once every blob is accepted.
+  #putBlob(
+    channel: Bytes,
+    item: OutboxItem,
+    file: OutboxItem["files"][number],
+    sent: Effect[],
+    now: number,
+  ): void {
+    const put = this.#link.putBlob(file.id, file.blob, now);
+    if (typeof put === "string") return; // `busy`: the link is final
+    const k = idKey(channel);
+    this.#flying.set(k, put.request);
+    this.#asked.set(put.request, (code) => {
+      if (this.#flying.get(k) !== put.request) return; // sent under an earlier incarnation
+      this.#flying.delete(k);
+      const held = this.#boxes.items(channel).find((i) => bytesEqual(i.name, item.name));
+      if (!held) return; // dropped meanwhile
+      if (code === "unanswered")
+        this.#stuck.add(k); // put again at the next rest
+      else if (code === 0)
+        // The mark lives in memory with the item, which is never written: no write follows (D1).
+        this.#boxes.set(
+          channel,
+          this.#boxes.items(channel).map((i) => (i === held ? putAccepted(held, file.id) : i)),
+        );
+      else this.#drop(channel, held); // too large (8) or refused: not delivered
+    });
+    sent.push(...put.effects);
   }
 
   // A built item of `channel` submitted as the same bytes, one in flight.
@@ -1794,8 +1833,16 @@ export class AppLink {
         channel,
         this.#boxes.items(channel).map((i) => (i === held ? rebuild(held) : i)),
       );
-    } else if (code === 5 || code === 8) this.#drop(channel, held);
-    else if (code === 12 && this.#judgeCovers(channel, held)) {
+    } else if (code === 5 || code === 8 || (code === 9 && held.files.length))
+      this.#drop(channel, held); // 9: a blob the sequence no longer wants (SD 5.12 point 3)
+    else if (code === 7 && held.files.length && !this.#reput.has(idKey(held.name))) {
+      // The relay dropped an unnamed blob: put again, then the same bytes go (SD 5.12 point 3).
+      this.#reput.add(idKey(held.name));
+      this.#boxes.set(
+        channel,
+        this.#boxes.items(channel).map((i) => (i === held ? putAgain(held) : i)),
+      );
+    } else if (code === 12 && this.#judgeCovers(channel, held)) {
       // Answered deleted, and the judge closure covers it (3.6 point 2): its chain to a deleted message runs through a tombstone, which the closure that decides what is hidden does not grow over. It leaves as one a deletion read covers, with nothing fed and no screen told, and the channel goes on. The items of the outbox that name it leave with it: nothing is fed, so a start would not find their chain.
       const items = this.#boxes.items(channel);
       const gone = [held, ...chainedTo(items, this.#self, held, (i) => threadOf(i.content))];
@@ -1991,7 +2038,14 @@ function deviceViews(
   });
 }
 
-const view = ({ name, kind, to, re, content }: OutboxItem) => ({ name, kind, to, re, content });
+const view = ({ name, kind, to, re, content, files }: OutboxItem) => ({
+  name,
+  kind,
+  to,
+  re,
+  content,
+  files: files.map((f) => ({ name: f.name, type: f.type })),
+});
 
 /** A link for the app, from the platform the host holds. */
 export function appLink(platform: Platform, options: AppLinkOptions): AppLink {

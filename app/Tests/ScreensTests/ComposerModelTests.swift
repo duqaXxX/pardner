@@ -328,29 +328,24 @@ final class ComposerModelTests: XCTestCase {
         XCTAssertEqual(sent.count, 2)
     }
 
-    func testAPasteOfAFileOrAnImageSaysItCannotBeSent() {
-        let c = composer()
-        c.pasteRefused()
-        XCTAssertEqual(c.notice, "Files cannot be sent yet.")
-        type(c, "x")
-        XCTAssertNil(c.notice, "typing takes it back")
-    }
-
     func testTheNoticesCloseButtonTakesItBackAndKeepsTheText() {
         let c = composer()
-        type(c, "draft")
-        c.pasteRefused()
+        type(c, "/draft")
+        c.submit()
+        XCTAssertNotNil(c.notice)
         c.closeNotice()
         XCTAssertNil(c.notice)
-        XCTAssertEqual(c.text, "draft")
+        XCTAssertEqual(c.text, "/draft")
     }
 
     func testTheSameNoticeSetAgainCountsAgain() {
         let c = composer()
-        c.pasteRefused()
-        let first = c.noticeCount
-        c.pasteRefused()
-        XCTAssertEqual(c.notice, "Files cannot be sent yet.")
+        type(c, "/review")
+        c.submit()
+        let (first, notice) = (c.noticeCount, c.notice)
+        // No edit between the two, which would take the notice away: the same text is set over itself.
+        c.submit()
+        XCTAssertEqual(c.notice, notice)
         XCTAssertEqual(c.noticeCount, first + 1, "a second refusal with the same text is announced again")
     }
 

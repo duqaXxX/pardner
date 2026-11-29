@@ -168,11 +168,7 @@ final class LineImagesViewTests: XCTestCase {
         XCTAssertNotNil(back)
     }
 
-    // MARK: the words and the click
-
-    func testTheWordsOfAnImageThatCannotBeRead() {
-        XCTAssertEqual(ThumbnailWords.unreadable, "This image can no longer be read.")
-    }
+    // MARK: the click
 
     func testAClickOpensTheFileWindowOnThatImageOfTheLinesBot() {
         let file = FileInfo(blob: blob, size: 113, type: "image/png", name: "image-2.png")

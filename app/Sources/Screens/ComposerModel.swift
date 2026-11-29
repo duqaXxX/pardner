@@ -47,6 +47,8 @@ public final class ComposerModel {
         public let text: String
         /// The bot a prompt goes to; nil for a text.
         public let to: Data?
+        /// The files it carries, to draw it while it is on its way.
+        public let files: [OutboxFile]
         public let status: Status
     }
 
@@ -72,6 +74,7 @@ public final class ComposerModel {
         let fromOutbox: Bool
         /// The outbox item's name, once it is known.
         var name: Data?
+        var files: [OutboxFile] = []
         var phase: Phase
     }
 
@@ -92,6 +95,12 @@ public final class ComposerModel {
     /// Counts the notices set, the same text again included, so that the view announces each one.
     public private(set) var noticeCount = 0
 
+    /// The files the field holds, sent with the text.
+    public private(set) var attachments: [Attachment] = []
+    /// The images that had no name, counted for the names they are given.
+    private var unnamed = 0
+    /// The calls of `attach` that have not ended: Send is off while a file may still join the message.
+    private var attaching = 0
     private var entries: [Entry] = []
     private var cards: [MessageRef: RequestCardModel] = [:]
     private var nextID = 0
@@ -309,17 +318,44 @@ public final class ComposerModel {
         return true
     }
 
-    /// A paste of a file or an image: nothing is sent until a design seals file keys at rest.
-    public func pasteRefused() { notice = "Files cannot be sent yet." }
+    /// Reads `sources` and adds them in order to the files of the message. One that cannot be read, or that would pass a limit of a message, is refused with
+    /// the notice's line and the others stay. The task ends when the last is added.
+    @discardableResult
+    public func attach(_ sources: [AttachmentSource]) -> Task<Void, Never> {
+        // Counted before the task starts, so that a Return pressed at once finds the read.
+        attaching += 1
+        return Task { [weak self] in
+            defer { self?.attaching -= 1 }
+            for source in sources {
+                guard let self, availability == .ready else { return }
+                if case .image = source { unnamed += 1 }
+                let number = unnamed
+                let made = await Task.detached(priority: .userInitiated) { Attachment.read(source, number: number) }.value
+                switch made {
+                case .failure(let failure): notice = failure.message
+                case .success(let file):
+                    if let why = Attachment.refusal(adding: file, to: attachments) { notice = why } else { attachments.append(file) }
+                }
+            }
+        }
+    }
+
+    /// A line in the notice, for what the field itself could not do.
+    public func tell(_ line: String) { notice = line }
+
+    /// A chip's remove button.
+    public func removeAttachment(_ id: Attachment.ID) { attachments.removeAll { $0.id == id } }
 
     /// The notice's close button.
     public func closeNotice() { notice = nil }
 
     // MARK: sending
 
-    /// Whether Return sends: the composer is ready, the field holds text beyond blanks (a label alone has none), and the bot list is closed (Return picks there). Return gets the
+    /// Whether Return sends: the composer is ready, no file is being read, the field holds text beyond blanks (a label alone has none) or a file, and the bot list is closed (Return picks there). Return gets the
     /// field's live marked state itself (`returnPressed`), so `submit` never reads `hasMarkedText`.
-    public var canSend: Bool { availability == .ready && !picking && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var canSend: Bool {
+        availability == .ready && attaching == 0 && !picking && (!attachments.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
 
     /// Sends the field as one message and leaves the field empty. Nothing is sent for an empty text, a composer that is not ready, a command with no
     /// bot to read it, or a body past the frame; the last two say why. The task ends when the call has answered.
@@ -342,8 +378,9 @@ public final class ComposerModel {
             notice = "This message is too long to send."
             return nil
         }
-        let task = queue(OutboxDraft(kind: bot == nil ? 1 : 2, to: bot, content: content), text: text, restores: true)
-        (text, label, notice, pickerClosed) = ("", nil, nil, false)
+        let files = attachments.map { DraftFile(bytes: $0.data, type: $0.type, name: $0.name) }
+        let task = queue(OutboxDraft(kind: bot == nil ? 1 : 2, to: bot, content: content, files: files), text: text, restores: true)
+        (text, label, notice, pickerClosed, attachments) = ("", nil, nil, false, [])
         return task
     }
 
@@ -362,7 +399,7 @@ public final class ComposerModel {
     /// Puts a message in the outbox through the sender and draws its row until the reading holds it. The task ends when the call has answered.
     private func queue(_ draft: OutboxDraft, text: String, restores: Bool) -> Task<Void, Never> {
         entries.append(Entry(id: nextID, kind: Int(draft.kind), to: draft.to, text: text, content: draft.content, re: draft.re.map(Self.ref),
-                             restores: restores, fromOutbox: false, name: nil, phase: .calling))
+                             restores: restores, fromOutbox: false, name: nil, files: draft.files.map { OutboxFile(name: $0.name, type: $0.type) }, phase: .calling))
         let id = nextID
         nextID += 1
         let (channel, send) = (channel, send)
@@ -567,7 +604,7 @@ public final class ComposerModel {
                 if case .bound = entries[index].phase { entries[index].phase = .bound(name: item.name, seen: true) }
             } else {
                 entries.append(Entry(id: nextID, kind: item.kind, to: item.to, text: Self.shownText(item.content), content: item.content, re: item.re.map(Self.ref),
-                                     restores: false, fromOutbox: true, name: item.name, phase: .bound(name: item.name, seen: true)))
+                                     restores: false, fromOutbox: true, name: item.name, files: item.files, phase: .bound(name: item.name, seen: true)))
                 nextID += 1
             }
         }
@@ -581,7 +618,7 @@ public final class ComposerModel {
         guard !entries.contains(where: { $0.phase == .calling }) else { return }
         for item in refusedPending {
             entries.append(Entry(id: nextID, kind: item.kind, to: item.to, text: Self.shownText(item.content), content: item.content, re: item.re.map(Self.ref),
-                                 restores: false, fromOutbox: true, name: item.name, phase: .refused))
+                                 restores: false, fromOutbox: true, name: item.name, files: item.files, phase: .refused))
             nextID += 1
         }
         refusedPending = []
@@ -613,7 +650,7 @@ public final class ComposerModel {
                 if held.contains(name) { return nil }
                 if let state = known[name] { status = state == .waiting ? .sending : .sent } else { status = .sending }
             }
-            return Row(id: entry.id, text: entry.text, to: entry.to, status: status)
+            return Row(id: entry.id, text: entry.text, to: entry.to, files: entry.files, status: status)
         }
     }
 }

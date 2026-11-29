@@ -17,6 +17,7 @@ import { identityOf, resetStore, Store } from "../../../src/chat/relay/store.ts"
 import { DEFAULT_INSTANCE } from "../../../src/core/instance.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
 import { ConfigError } from "../../../src/core/port.ts";
+import { setWriter } from "../../../src/log.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { BotReader } from "../../../src/protocol/bot-reader.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
@@ -102,7 +103,11 @@ test("C15: the module's start refuses an unreadable store, and does not start on
     RELAY_OWNER: hex(pairing.person),
   };
   await assert.rejects(
-    relayChat().build({ variables, configDir: dir } as unknown as ChatContext),
+    relayChat().build({
+      variables,
+      configDir: dir,
+      scratchDir: join(dir, "uploads"),
+    } as unknown as ChatContext),
     (e) => e instanceof ConfigError && e.message.startsWith(path),
   );
   assert.equal(readFileSync(path, "utf8"), "garbage");
@@ -413,7 +418,12 @@ test("F2: a pairing whose store cannot be reset says so, and the start then name
     RELAY_KEY: hex(relayB),
     RELAY_OWNER: hex(person),
   };
-  const start = () => relayChat().build({ variables, configDir: dir } as unknown as ChatContext);
+  const start = () =>
+    relayChat().build({
+      variables,
+      configDir: dir,
+      scratchDir: join(dir, "uploads"),
+    } as unknown as ChatContext);
   await assert.rejects(start(), (e) => e instanceof ConfigError && e.message.startsWith(path));
   rmSync(path, { recursive: true });
   const provider = await start(); // the store reads: the start builds the provider, which dials once it is started
@@ -433,6 +443,7 @@ test("a start refuses a stored put-back or fault, and an address that is not hos
     relayChat().build({
       variables: { ...variables, ...over },
       configDir: dir,
+      scratchDir: join(dir, "uploads"),
     } as unknown as ChatContext);
   // A store of another pairing: opening it would reset it.
   resetStore(dir, { ...who, relay: relayB });
@@ -466,4 +477,27 @@ test("a start refuses a stored put-back or fault, and an address that is not hos
     start(),
     (e) => e instanceof ConfigError && /must be recreated/.test(e.message),
   );
+});
+
+test("an uploads folder that cannot be made is logged, and the bot starts", async () => {
+  const { dir } = await paired(relayA);
+  writeFileSync(join(dir, "plain"), "x");
+  const lines: string[] = [];
+  const before = setWriter((line) => lines.push(line));
+  try {
+    const provider = await relayChat().build({
+      variables: {
+        RELAY_ADDRESS: "127.0.0.1:4433",
+        RELAY_KEY: hex(relayA),
+        RELAY_OWNER: hex(person),
+      },
+      configDir: dir,
+      scratchDir: join(dir, "plain", "uploads"), // under a file
+    } as unknown as ChatContext);
+    assert.equal(provider.name, "relay");
+    await provider.close();
+  } finally {
+    setWriter(before);
+  }
+  assert.ok(lines.some((l) => l.includes("WARNING") && l.includes("could not be prepared")));
 });

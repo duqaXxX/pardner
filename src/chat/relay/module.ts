@@ -16,7 +16,9 @@ import { Run } from "../../protocol/outbox.ts";
 import { checkPairingName, decodePairingString, shortForm } from "../../protocol/pairing-string.ts";
 import type { Bytes } from "../../protocol/platform.ts";
 import { encodeProfile, type Profile, refusedInName } from "../../protocol/profile.ts";
+import { errorName } from "../../values.ts";
 import type { ChatProvider } from "../seam.ts";
+import { prepareUploads, sweepEvery } from "./attachments.ts";
 import { Connection, realClock } from "./connection.ts";
 import { AGAIN, fromHex, toHex } from "./hex.ts";
 import { Inbound } from "./inbound.ts";
@@ -294,6 +296,14 @@ export function relayChat(): ChatEntry {
           context.configDir,
           identityOf(platform, pairing.device, pairing.relay),
         );
+        const uploads = context.scratchDir; // the instance's own folder, as allaboard's uploads folder was
+        // A folder that cannot be prepared costs the files only: each is refused as unsaved, and the prompts without files run.
+        await prepareUploads(uploads).catch((error) =>
+          logger.warning(
+            `the uploads folder ${uploads} could not be prepared: ${errorName(error)}`,
+          ),
+        );
+        let sweeping: AbortController | undefined;
         const colon = address.lastIndexOf(":");
         const self = deviceId(platform, pairing.device.signing, pairing.device.receiving);
         const run = new Run(platform);
@@ -330,7 +340,17 @@ export function relayChat(): ChatEntry {
           put: (id, bytes) => connection.putBlob(id, bytes),
           log,
         });
-        const inbound = new Inbound({ platform, self, store, outbox, run, log });
+        const inbound = new Inbound({
+          platform,
+          self,
+          store,
+          outbox,
+          run,
+          fetch: (id, size) => connection.getBlob(id, size),
+          uploads,
+          images: () => context.core().agent.capabilities.images,
+          log,
+        });
         const profile = new ProfileWriter({
           platform,
           self,
@@ -347,8 +367,15 @@ export function relayChat(): ChatEntry {
           inbound,
           platform,
           {
-            start: () => connection.start(),
-            stop: () => connection.stop(),
+            start: () => {
+              connection.start();
+              sweeping = new AbortController();
+              void sweepEvery({ folder: uploads, clock: context.steady, signal: sweeping.signal });
+            },
+            stop: () => {
+              sweeping?.abort();
+              return connection.stop();
+            },
             close: () => platform.erase(),
             account: (account) => profile.account(account),
           },

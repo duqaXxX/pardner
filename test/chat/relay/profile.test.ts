@@ -4,6 +4,7 @@
  * refuses it.
  */
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { relayChat } from "../../../src/chat/relay/module.ts";
 import type { ChatInbound } from "../../../src/chat/seam.ts";
@@ -289,6 +290,7 @@ test(
         PARDNER_BOT_NAME: "wired",
       },
       configDir: r.dir,
+      scratchDir: join(r.dir, "uploads"),
     } as unknown as ChatContext;
     const provider = await relayChat().build(context);
     try {

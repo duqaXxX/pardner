@@ -20,6 +20,9 @@ function provider(): ChatProvider {
     store,
     outbox,
     run: new Run(platform),
+    fetch: async () => undefined,
+    uploads: "uploads",
+    images: () => undefined,
     log: () => {},
   });
   return new RelayProvider(self, outbox, inbound, platform);

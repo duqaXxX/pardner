@@ -148,7 +148,7 @@ struct ChannelView: View {
         let t = channel.threads[m.ref.hex]
         let tinted = isTinted(m)
         VStack(alignment: .leading, spacing: 0) {
-            MessageRow(model: model, icons: icons, message: m, queued: queued.contains(m.ref), tinted: tinted, joins: joins)
+            MessageRow(model: model, icons: icons, message: m, queued: queued.contains(m.ref), tinted: tinted, place: FilePlace(channel: channel.id, thread: t?.key ?? m.ref.hex), joins: joins)
             if let t {
                 if t.isWord {
                     // A word or a refused prompt: a message with the bot's lines under it, no session.
@@ -465,6 +465,15 @@ struct MessageRow: View {
         }
     }
 
+    /// A person's message with files (a prompt, or a text in a channel with no bot) draws them under its text; a bot's file is its own body, and a bot's
+    /// text carries none.
+    static func showsFiles(_ body: Conversation.Body, files: [FileInfo], isBot: Bool) -> Bool {
+        switch body {
+        case .prompt, .text(_, nil): !isBot && !files.isEmpty
+        default: false
+        }
+    }
+
     private var text: some View {
         let name = Naming.sender(message.sender, in: model)
         // The device log names a device's kind, and only a bot publishes a profile (a kind no app device may send); a text's `say` field
@@ -493,7 +502,7 @@ struct MessageRow: View {
                         }
                         .foregroundStyle(PardnerColor.muted)
                     } else if case .file(let title) = message.body {
-                        FileRow(title: title, message: message, place: place, opener: opener)
+                        FileRow(title: title, file: message.files.first, bot: message.sender, at: message.time, place: place, opener: opener)
                     } else if isBot {
                         // A bot's text is read as Markdown, any other body of a bot keeps its code spans only; a person's text is read as a bot's is, whole.
                         if MarkdownView.reads(message.body) {
@@ -509,6 +518,7 @@ struct MessageRow: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .modifier(MostWidth(most: mark.capsText ? PardnerMetrics.answerWidth : .infinity))
+                if Self.showsFiles(message.body, files: message.files, isBot: isBot) { MessageFiles(files: message.files, bot: message.sender, at: message.time, place: place, opener: opener) }
                 if queued { Text("Queued").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
             }
         }

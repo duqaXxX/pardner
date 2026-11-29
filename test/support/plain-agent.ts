@@ -153,6 +153,14 @@ export const PLAIN_CAPABILITIES: Capabilities = Object.freeze({
   loadedContext: false,
   nextPrompts: false,
   daemonActions: false,
+  // Neutral figures, each under Claude's, so a test can tell whose limits the chat applied.
+  images: Object.freeze({
+    types: Object.freeze(["image/png", "image/gif"]),
+    bytes: 1000,
+    side: 100,
+    count: 2,
+    total: 1500,
+  }),
 });
 
 /** The two commands of the agent, run by a prompt `:echo text` and `:count text`. */

@@ -1067,7 +1067,6 @@ test("new channel 3.3 send refuses a draft the package refuses, a channel it doe
   const r = appRig(s);
   r.connect();
   const bad = [
-    { ...draftTo(s), files: [{ bytes: fill(1, 4), type: "x", name: "f" }] },
     { ...draftTo(s), to: fill(1, 5) },
     { kind: 99, content: "{}" },
   ];
@@ -1077,6 +1076,261 @@ test("new channel 3.3 send refuses a draft the package refuses, a channel it doe
   faulted.connect();
   assert.equal(faulted.link.send(s.channel, draftTo(s), 5), "fault");
   assert.equal(r.outWrites.length, 0, "a refusal writes nothing");
+});
+
+// Attachments in messages (design 2026-11-29, 3.2, U1): the files of a draft, their blobs put before the message.
+const fileDraft = (s: Scene) => ({
+  ...draftTo(s),
+  files: [
+    { bytes: fill(1, 4), type: "image/png", name: "a.png" },
+    { bytes: fill(2, 6), type: "text/plain", name: "b.txt" },
+  ],
+});
+const putsOf = (fx: AppEffect[]) => only(fx, "put-blob");
+const answerPut = (r: Rig, fx: AppEffect[], code: Code, now: number) =>
+  r.give(
+    putsOf(fx).map((p): Frame => ({ type: "result", request: p.request, code })),
+    now,
+  );
+
+/** A message with two files sent, both puts answered 0: the effects that end in its submit. */
+function sentWithFiles(r: Rig, s: Scene) {
+  const posted = post(r, s.channel, fileDraft(s));
+  const puts = [putsOf(posted.effects)];
+  const second = answerPut(r, posted.effects, 0, 11);
+  puts.push(putsOf(second));
+  const third = answerPut(r, second, 0, 12);
+  return { name: posted.name, puts: puts.flat(), effects: third };
+}
+
+test("attachments 3.2 a draft with two files puts two blobs, one after the other, then sends one message whose header names them", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const posted = post(r, s.channel, fileDraft(s));
+  assert.equal(putsOf(posted.effects).length, 1, "one put in flight");
+  assert.deepEqual(only(posted.effects, "submit"), [], "no message before its blobs");
+  const second = answerPut(r, posted.effects, 0, 11);
+  assert.equal(putsOf(second).length, 1);
+  assert.deepEqual(only(second, "submit"), [], "no message before every blob");
+  const third = answerPut(r, second, 0, 12);
+  const submits = only(third, "submit");
+  assert.equal(submits.length, 1);
+  const first = putsOf(posted.effects)[0];
+  const next = putsOf(second)[0];
+  assert.ok(first && next);
+  assert.deepEqual(
+    [first.size, next.size],
+    [4 + SEAL_OVERHEAD, 6 + SEAL_OVERHEAD],
+    "the sealed sizes",
+  );
+  const m = decodeMessage((submits[0] as Sent<"submit">).signed);
+  assert.ok(m.ok);
+  assert.deepEqual(
+    m.value.header.blobs.map(toHex).sort(),
+    [first.blob, next.blob].map(toHex).sort(),
+  );
+  assert.deepEqual(m.value.header.name, posted.name);
+});
+
+test("attachments 3.2 a put the relay refuses, removed or finds too large refuses the message: dropped, told once, nothing sent, the channel not faulted", () => {
+  for (const code of [8, 1, 5] as const) {
+    const s = scene();
+    s.epoch();
+    const r = appRig(s);
+    r.connect();
+    const posted = post(r, s.channel, fileDraft(s));
+    const fx = answerPut(r, posted.effects, code, 11);
+    assert.deepEqual(only(fx, "submit"), [], `put ${code}: no message`);
+    assert.deepEqual(putsOf(fx), [], `put ${code}: no second blob`);
+    assert.deepEqual(
+      fxOf(fx, "outbox")[0]?.items.map((i) => i.state),
+      ["refused"],
+    );
+    assert.equal(itemsOf(r.outWrites.at(-1), s.channel).length, 0);
+    assert.notEqual(r.link.send(s.channel, draftTo(s), 12), "fault");
+  }
+});
+
+test("attachments 3.2 a connection dropped during a put keeps the message waiting: the blob is put again on the next one, and no message goes before it", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const posted = post(r, s.channel, fileDraft(s));
+  const first = putsOf(posted.effects)[0];
+  assert.ok(first);
+  r.drop(11);
+  const next = r.connect(2000);
+  assert.deepEqual(
+    putsOf(next).map((p) => toHex(p.blob)),
+    [toHex(first.blob)],
+  );
+  assert.deepEqual(
+    only(next, "submit").filter((f) => f.kind === 4),
+    [],
+  );
+});
+
+test("attachments 3.2 a put the link ends unanswered (it stopped) leaves the message waiting, not refused", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const posted = post(r, s.channel, fileDraft(s));
+  assert.equal(putsOf(posted.effects).length, 1);
+  const stopped = r.settle(r.link.stop(11), 11);
+  assert.deepEqual(
+    fxOf(stopped, "outbox").flatMap((o) => o.items.map((i) => i.state)),
+    [],
+    "nothing is told as refused",
+  );
+});
+
+test("attachments 3.2 D1 outbox.json holds no file, no key and no byte: every write leaves the item with files out, the text ones as before", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const sent = sentWithFiles(r, s);
+  assert.equal(only(sent.effects, "submit").length, 1);
+  post(r, s.channel, draftTo(s, "after"), 13);
+  assert.ok(r.outWrites.length > 0);
+  for (const w of r.outWrites)
+    for (const i of w.channels.flatMap((c) => c.items)) {
+      assert.deepEqual(i.files, [], "no file in a write");
+      assert.notDeepEqual(i.name, sent.name, "the item with files is not written at all");
+    }
+  assert.equal(itemsOf(r.outWrites.at(-1), s.channel).length, 1, "the text item is written");
+});
+
+test("attachments 3.2 D1 an item with files is not restored after a restart, and a stored item with files is never loaded", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  post(r, s.channel, fileDraft(s));
+  const stored = r.outWrites.at(-1);
+  const t = appRig(s, stored && { outbox: stored });
+  const fx = t.connect();
+  assert.deepEqual(putsOf(fx), []);
+  assert.deepEqual(
+    only(fx, "submit").filter((f) => f.kind === 4),
+    [],
+  );
+  const forged = {
+    pending: null,
+    channels: [
+      {
+        channel: s.channel,
+        items: [
+          {
+            name: fill(7, 16),
+            kind: 2,
+            to: s.bot.id,
+            content: "{}",
+            files: [{ id: fill(3), key: fill(4), blob: fill(5, 9), size: 1, type: "x", name: "f" }],
+          },
+        ],
+      },
+    ],
+    faults: [],
+  } as unknown as AppOutbox;
+  const u = appRig(s, { outbox: forged });
+  const loaded = u.connect();
+  assert.deepEqual(putsOf(loaded), []);
+  assert.deepEqual(
+    only(loaded, "submit").filter((f) => f.kind === 4),
+    [],
+  );
+});
+
+test("attachments 3.2 M6 the outbox effect names each file and its type and carries no key", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const posted = post(r, s.channel, fileDraft(s));
+  const told = fxOf(posted.effects, "outbox")[0]?.items[0];
+  assert.deepEqual(told?.files, [
+    { name: "a.png", type: "image/png" },
+    { name: "b.txt", type: "text/plain" },
+  ]);
+  for (const f of told?.files ?? []) assert.deepEqual(Object.keys(f).sort(), ["name", "type"]);
+  const text = fxOf(post(r, s.channel, draftTo(s), 13).effects, "outbox")[0]?.items;
+  assert.deepEqual(text?.at(-1)?.files, []);
+});
+
+test("attachments 3.2 M1 a result 7 puts the blobs again and sends the same bytes; a second 7 in the rest waits", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const sent = sentWithFiles(r, s);
+  const [first] = only(sent.effects, "submit");
+  assert.ok(first);
+  const missing = r.give(results(sent.effects, 7), 13);
+  assert.deepEqual(only(missing, "submit"), [], "the blobs go before the message");
+  assert.deepEqual(
+    putsOf(missing).map((p) => toHex(p.blob)),
+    [toHex((sent.puts[0] as Sent<"put-blob">).blob)],
+  );
+  const mid = answerPut(r, missing, 0, 14);
+  assert.deepEqual(only(mid, "submit"), []);
+  const done = answerPut(r, mid, 0, 15);
+  const [again] = only(done, "submit");
+  assert.ok(again);
+  assert.deepEqual(again.signed, first.signed, "the same bytes");
+  assert.deepEqual(again.sig, first.sig);
+  const twice = r.give(results(done, 7), 16);
+  assert.deepEqual([...putsOf(twice), ...only(twice, "submit")], [], "waits for the next rest");
+});
+
+test("attachments 3.2 M1 a result 9 drops the item and tells it as refused", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const sent = sentWithFiles(r, s);
+  const fx = r.give(results(sent.effects, 9), 13);
+  assert.deepEqual(
+    fxOf(fx, "outbox")[0]?.items.map((i) => i.state),
+    ["refused"],
+  );
+  assert.deepEqual([...putsOf(fx), ...only(fx, "submit")], []);
+  assert.deepEqual(fxOf(fx, "channel-fault"), []);
+});
+
+test("attachments 3.2 D2 the item and its bytes stay at acceptance (a later 7 still puts them) and go at read-back", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const sent = sentWithFiles(r, s);
+  const [submit] = only(sent.effects, "submit");
+  assert.ok(submit);
+  const accepted = r.give(results(sent.effects, 0), 13);
+  assert.deepEqual(
+    fxOf(accepted, "outbox")[0]?.items.map((i) => i.state),
+    ["sent"],
+    "accepted: kept until read back",
+  );
+  // The connection drops before the read-back: the item is sent again, and the relay now lacks a blob.
+  r.drop(20);
+  const resent = only(r.connect(2000), "submit").filter((f) => f.kind === 4);
+  assert.deepEqual(resent[0]?.signed, submit.signed);
+  const again = r.give(
+    [{ type: "result", request: (resent[0] as Sent<"submit">).request, code: 7 }],
+    2003,
+  );
+  assert.equal(putsOf(again).length, 1, "the bytes were still held after acceptance");
+  // Read back: the item, with its bytes, leaves.
+  const n = s.wire.items.length;
+  s.wire.put(4, { signed: submit.signed, sig: submit.sig });
+  const back = r.give(s.wire.push(n), 2004);
+  assert.deepEqual(fxOf(back, "outbox")[0]?.items, [], "read back: no item left to hold a file");
+  assert.equal(itemsOf(r.outWrites.at(-1), s.channel).length, 0);
 });
 
 test("new channel 3.1 a failed write sends nothing more, says store-failed, and refuses what follows", () => {
