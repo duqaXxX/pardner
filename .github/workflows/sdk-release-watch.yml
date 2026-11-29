@@ -5,8 +5,9 @@
 # Dependabot's weekly pull request still moves the pin; this is the checklist beside it.
 #
 # Two jobs, because the release under test is code nobody here has reviewed: `test` installs and
-# runs it with a token that only reads, and `report`, the one job that can write an issue, starts
-# on a runner of its own where that release was never installed.
+# runs it inside a container that holds a copy of the checkout and no Actions variable, and
+# `report`, the one job that can write an issue, starts on a runner of its own where that release
+# was never installed.
 name: SDK release watch
 
 on:
@@ -36,11 +37,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # No npm cache here: this job installs a release nobody has reviewed, and a cache it saved
-      # would be one the CI workflow restores.
+      # No npm cache here: a cache this job saved would be on the scope the other workflows read.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
+          package-manager-cache: false
 
       # `npm view <package> version` prints the release the registry tags `latest`
       # (docs.npmjs.com/cli/commands/npm-view).
@@ -58,25 +59,50 @@ jobs:
           { echo "latest=$latest"; echo "pinned=$pinned"; echo "fixture_cli=$fixture_cli"; } \
             >> "$GITHUB_OUTPUT"
 
+      # The checkout without its `.git`, in a folder of its own. Git and the other steps of this
+      # job read and run the checkout itself (its `.git` configuration, the post step of
+      # `actions/checkout`), so the container never gets it. The copy has a new `.git` made here,
+      # before any release code runs, because `test/english.test.ts` lists the sources with
+      # `git ls-files`.
+      - name: Copy the checkout for the release under test
+        env:
+          COPY: ${{ runner.temp }}/release-under-test
+        run: |
+          set -euo pipefail
+          mkdir "$COPY"
+          tar --exclude=./.git -C "$GITHUB_WORKSPACE" -cf - . | tar -xf - -C "$COPY"
+          git -C "$COPY" init -q
+          git -C "$COPY" add -A
+
       - name: Run the suite on the latest SDK
         id: tests
         env:
           LATEST: ${{ steps.versions.outputs.latest }}
-        # `--no-save` puts the release in node_modules and leaves package.json on the pin. The
-        # suite asks for the pinned release's probe observations, which only the certifying run on
-        # the owner's machine writes: with the pin moved here, every new release failed on that
-        # alone, and a real failure read the same.
+          COPY: ${{ runner.temp }}/release-under-test
+        # The release's code runs only in the container: it sees the copy and none of the runner's
+        # `ACTIONS_*` variables, token or `_actions` folder, which a step run directly would. After
+        # the container exits, the only thing read from the copy is one JSON field, read by `jq` as
+        # text; no step runs a file from it. `--ignore-scripts` skips the install scripts of the
+        # lockfile and of the release. `--no-save` puts the release in node_modules and leaves
+        # package.json on the pin. The suite asks for the pinned release's probe observations,
+        # which only the certifying run on the owner's machine writes: with the pin moved here,
+        # every new release failed on that alone, and a real failure read the same. The image is
+        # the Node release `engines` in package.json names.
         run: |
           set -uo pipefail
-          if ! npm ci --silent ||
-            ! npm install --silent --no-save "@anthropic-ai/claude-agent-sdk@$LATEST"; then
+          if ! docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e LATEST \
+            -v "$COPY:/w" -w /w node:26.5.1 \
+            sh -c 'npm ci --silent --ignore-scripts && npm install --silent --ignore-scripts --no-save "@anthropic-ai/claude-agent-sdk@$LATEST"'; then
             echo "outcome=install failed" >> "$GITHUB_OUTPUT"; echo "cli=0.0.0" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # The SDK's package.json names the Claude Code CLI it bundles.
-          cli="$(jq -r .claudeCodeVersion node_modules/@anthropic-ai/claude-agent-sdk/package.json)"
+          # The SDK's package.json names the Claude Code CLI it bundles. The value comes from the
+          # release, so it is kept only when it is a version.
+          cli="$(jq -r .claudeCodeVersion "$COPY/node_modules/@anthropic-ai/claude-agent-sdk/package.json")"
+          [[ "$cli" =~ ^[0-9]+(\.[0-9]+)+$ ]] || cli=0.0.0
           echo "cli=$cli" >> "$GITHUB_OUTPUT"
-          if npm test; then
+          if docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$COPY:/w" -w /w node:26.5.1 npm test; then
             echo "outcome=pass" >> "$GITHUB_OUTPUT"
           else
             echo "outcome=fail" >> "$GITHUB_OUTPUT"

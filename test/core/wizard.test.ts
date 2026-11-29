@@ -11,6 +11,7 @@ import {
   readdirSync,
   readFileSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -226,9 +227,162 @@ test("--instance writes that instance's folder", async () => {
   assert.match(output.stdout, /pardner --instance dev/);
 });
 
+test("a configuration folder open to others is closed to them, and the setup goes on", {
+  skip: process.platform === "win32" && "folder modes are POSIX",
+}, async () => {
+  const { home, output, asked } = setupOf("");
+  const folder = join(home, ".config/pardner");
+  mkdirSync(folder, { recursive: true });
+  chmodSync(folder, 0o755);
+  const code = await answerWizard(
+    DEFAULT_INSTANCE,
+    chatOf([question("A", accept)]),
+    output,
+    hostOf(home, ["a1", tempDirSync("pardner-projects-")], asked),
+  );
+  assert.equal(code, 0, output.stderr);
+  assert.equal(statSync(folder).mode & 0o777, 0o700);
+  assert.ok(output.stdout.includes("pardner setup: ~/.config/pardner was mode 755; it is now 700"));
+});
+
+test("a configuration folder that is a link is refused before anything is asked", {
+  skip: process.platform === "win32" && "links need rights on Windows",
+}, async () => {
+  const { home, output, asked } = setupOf("");
+  mkdirSync(join(home, ".config"), { recursive: true });
+  mkdirSync(join(home, "elsewhere"));
+  symlinkSync(join(home, "elsewhere"), join(home, ".config/pardner"));
+  const code = await answerWizard(
+    DEFAULT_INSTANCE,
+    chatOf([question("A", accept)]),
+    output,
+    hostOf(home, [], asked),
+  );
+  assert.equal(code, 1);
+  assert.deepEqual(asked, []);
+  assert.match(
+    output.stderr,
+    /^pardner setup: ~\/\.config\/pardner must be a folder, not a link$/m,
+  );
+  assert.deepEqual(readdirSync(join(home, "elsewhere")), []);
+});
+
+/** A chat whose first answer is checked by `during`, which runs between the questions and the write. */
+function chatDuring(during: () => void, finish = false): SetupModules {
+  const modules = chatOf([
+    question("A", () => {
+      during();
+      return {};
+    }),
+  ]);
+  if (!finish) return modules;
+  return {
+    ...modules,
+    chat: {
+      name: "beta",
+      setup: () => ({
+        intro: [],
+        questions: [
+          question("A", () => {
+            during();
+            return {};
+          }),
+        ],
+        finish: async () => [],
+      }),
+    },
+  };
+}
+
+for (const finish of [false, true]) {
+  const how = finish ? "with a last step, before its lock" : "without a last step";
+  test(`a folder made open to others while the questions run is closed to them, ${how}`, {
+    skip: process.platform === "win32" && "folder modes are POSIX",
+  }, async () => {
+    const { home, output, asked } = setupOf("");
+    const folder = join(home, ".config/pardner");
+    const code = await answerWizard(
+      DEFAULT_INSTANCE,
+      chatDuring(() => {
+        mkdirSync(folder, { recursive: true });
+        chmodSync(folder, 0o755);
+      }, finish),
+      output,
+      hostOf(home, ["a1", tempDirSync("pardner-projects-")], asked),
+    );
+    assert.equal(code, 0, output.stderr);
+    assert.equal(statSync(folder).mode & 0o777, 0o700);
+    assert.ok(
+      output.stdout.includes("pardner setup: ~/.config/pardner was mode 755; it is now 700"),
+    );
+    assert.ok(existsSync(envOf(home)));
+  });
+
+  test(`a folder swapped for a link while the questions run is refused, nothing is written, ${how}`, {
+    skip: process.platform === "win32" && "links need rights on Windows",
+  }, async () => {
+    const { home, output, asked } = setupOf("");
+    const elsewhere = join(home, "elsewhere");
+    const code = await answerWizard(
+      DEFAULT_INSTANCE,
+      chatDuring(() => {
+        mkdirSync(join(home, ".config"), { recursive: true });
+        mkdirSync(elsewhere);
+        symlinkSync(elsewhere, join(home, ".config/pardner"));
+      }, finish),
+      output,
+      hostOf(home, ["a1", tempDirSync("pardner-projects-")], asked),
+    );
+    assert.equal(code, 1);
+    assert.match(output.stderr, /pardner setup: ~\/\.config\/pardner must be a folder, not a link/);
+    assert.deepEqual(readdirSync(elsewhere), []);
+  });
+}
+
+test("a dangling link swapped in for the folder while the questions run is refused as a link", {
+  skip: process.platform === "win32" && "links need rights on Windows",
+}, async () => {
+  const { home, output, asked } = setupOf("");
+  const code = await answerWizard(
+    DEFAULT_INSTANCE,
+    chatDuring(() => {
+      mkdirSync(join(home, ".config"), { recursive: true });
+      symlinkSync(join(home, "nowhere"), join(home, ".config/pardner"));
+    }),
+    output,
+    hostOf(home, ["a1", tempDirSync("pardner-projects-")], asked),
+  );
+  assert.equal(code, 1);
+  assert.match(
+    output.stderr,
+    /^pardner setup: ~\/\.config\/pardner must be a folder, not a link$/m,
+  );
+  assert.ok(!existsSync(join(home, "nowhere")));
+});
+
+test("an .env that exists is refused with its folder left as it was", {
+  skip: process.platform === "win32" && "folder modes are POSIX",
+}, async () => {
+  const { home, output, asked } = setupOf("");
+  const folder = join(home, ".config/pardner");
+  mkdirSync(folder, { recursive: true });
+  chmodSync(folder, 0o755);
+  writeFileSync(envOf(home), "KEEP=me\n");
+  const code = await answerWizard(
+    DEFAULT_INSTANCE,
+    chatOf([question("A", accept)]),
+    output,
+    hostOf(home, [], asked),
+  );
+  assert.equal(code, 1);
+  assert.ok(output.stderr.includes("exists already"));
+  assert.equal(statSync(folder).mode & 0o777, 0o755);
+  assert.ok(!output.stdout.includes("was mode"));
+});
+
 test("an .env that exists is refused before anything is asked, and left as it is", async () => {
   const { home, output, asked } = setupOf("");
-  mkdirSync(join(home, ".config/pardner"), { recursive: true });
+  mkdirSync(join(home, ".config/pardner"), { recursive: true, mode: 0o700 });
   writeFileSync(envOf(home), "KEEP=me\n");
   const code = await answerWizard(
     DEFAULT_INSTANCE,

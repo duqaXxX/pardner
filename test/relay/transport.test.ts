@@ -25,11 +25,12 @@ async function relay(
     handshakeMs?: number;
     frameMs?: number;
     session?: ServerDeps["session"];
+    draw?: (n: number) => number;
   } = {},
 ) {
   const lines: string[] = [];
   const budget = new PartialBytes();
-  const limits = new Limits(Date.now, { ...FIGURES, ...over.figures });
+  const limits = new Limits(Date.now, { ...FIGURES, ...over.figures }, over.draw);
   const server = createServer({
     // The session of the first version of the transport: no frame is answered, every one closes.
     session:
@@ -241,10 +242,11 @@ test("a 5th connection without a proof from one address is closed at once, and t
   for (const s of held) s.destroy();
 });
 
-test("the oldest connection without a proof is evicted when the pool is full (4.4, I6)", async (t) => {
+test("the connection the draw names is evicted when the pool is full, and the newcomer is kept (4.4, I6)", async (t) => {
   const { port, server } = await relay({
     handshakeMs: 10_000,
     figures: { unproven: { fine: 10, coarse: 10, all: 3 } },
+    draw: () => 1,
   });
   t.after(() => server.close());
   const ended = (s: Socket) => new Promise<void>((resolve) => s.once("close", () => resolve()));
@@ -254,8 +256,8 @@ test("the oldest connection without a proof is evicted when the pool is full (4.
     await wait(30);
   }
   const fourth = tcp(port, "127.0.0.1");
-  assert.equal(await within(ended(held[0] as Socket), 500), true, "the oldest is cut");
-  assert.equal(held[1]?.destroyed, false);
+  assert.equal(await within(ended(held[1] as Socket), 500), true, "the one the draw names is cut");
+  assert.equal(held[0]?.destroyed, false);
   assert.equal(held[2]?.destroyed, false);
   assert.equal(fourth.destroyed, false, "the newcomer is kept");
   for (const s of [...held, fourth]) s.destroy();

@@ -3899,3 +3899,181 @@ test("deletion 3.6 row 22: a deletion past the frame limit leaves the outbox as 
     "its hold is released",
   );
 });
+
+// Tombstone headers (review row 12): after a start the chain from an item of the outbox to a deleted
+// message passes through two tombstones, which the acting closure no longer grows over, while the relay's does.
+function answeredDeleted(
+  later: (app: Keyed) => Partial<Parameters<Rig["link"]["send"]>[1]>[] = () => [{}],
+) {
+  const s = scene();
+  const epoch = s.epoch();
+  const say = talk(s, epoch);
+  const app = s.alice.first;
+  const at = [
+    say(app, 21),
+    say(s.bot, 22, { re: refOf(app, 21) }),
+    say(app, 23, { re: refOf(s.bot, 22) }),
+  ];
+  // The owner's reply to the third message, and a plain one after it, queued before the deletion exists.
+  const before = appRig(s);
+  before.connect();
+  post(before, s.channel, { kind: 1, content: "{}", re: refOf(app, 23), name: fill(31, 16) }, 10);
+  const after = later(app);
+  let stored = post(
+    before,
+    s.channel,
+    { kind: 1, content: "{}", name: fill(32, 16), ...after[0] },
+    11,
+  );
+  for (const [i, more] of after.slice(1).entries())
+    stored = post(
+      before,
+      s.channel,
+      { kind: 1, content: "{}", name: fill(33 + i, 16), ...more },
+      12 + i,
+    );
+  putDeletion(s, 60, [refOf(app, 21)]);
+  /** The three messages as the relay serves them once it erased them: tombstones that keep the header. */
+  const erased = (frames: Frame[]): Frame[] =>
+    frames.map((f) => {
+      if (f.type !== "item" || f.kind !== 4 || !at.includes(f.position)) return f;
+      const m = decodeMessage(f.signed);
+      assert.ok(m.ok);
+      const h = m.value.header;
+      return {
+        type: "item",
+        position: f.position,
+        kind: 5,
+        tombstone: {
+          id: signedId(platform, f.signed),
+          kind: 4,
+          channel: s.channel,
+          header: { sender: h.sender, name: h.name, re: h.re },
+        },
+      };
+    });
+  const outbox = outboxes(stored.effects).at(-1) as AppOutbox;
+  assert.deepEqual(
+    itemsOf(outbox, s.channel).map((i) => i.name[0]),
+    [31, 32, ...after.slice(1).map((_, i) => 33 + i)],
+    "the items are stored",
+  );
+  return { s, say, erased, outbox };
+}
+
+/** The first byte of the name each submitted message carries. */
+const submittedNames = (fx: AppEffect[]) =>
+  only(fx, "submit").map((f) => {
+    const m = decodeMessage(f.signed);
+    assert.ok(m.ok);
+    return m.value.header.name[0];
+  });
+
+test("tombstone headers: an item the relay answered deleted that the judge covers leaves the app's outbox, and the channel goes on [tombstone headers, review row 12]", () => {
+  const { s, say, erased, outbox } = answeredDeleted();
+  const r = appRig(s, { outbox });
+  const first = r.connect(0, 0, erased);
+  assert.deepEqual(submittedNames(first), [31], "the reply goes first, as the same bytes");
+  // The relay erased the three messages by its own closure: the reply names an erased one, so it answers deleted.
+  const answered = r.give(results(first, 12), 60_001);
+  assert.deepEqual(
+    submittedNames(answered),
+    [32],
+    "the plain message goes out behind it: the channel is not stopped",
+  );
+  assert.deepEqual(fxOf(answered, "channel-fault"), []);
+  const told = fxOf(answered, "outbox").flatMap((o) => o.items);
+  assert.ok(told.length > 0, "the screens are told the outbox as it stands");
+  assert.deepEqual(
+    told.filter((i) => i.state === "refused"),
+    [],
+    "no screen is told the reply was refused",
+  );
+  // It is not fed: its name would start a closure, and the relay's answer must decide nothing the device hides.
+  // The next read moves the store, whose write carries what the device keeps.
+  const written = r.writes.length;
+  const from = s.wire.items.length;
+  say(s.alice.first, 24);
+  r.give(s.wire.push(from), 60_002);
+  assert.ok(r.writes.length > written, "the store was written");
+  assert.deepEqual(r.writes.at(-1)?.kept.fed, [], "no name was kept");
+  const left = outboxes(answered).at(-1);
+  assert.deepEqual(
+    itemsOf(left, s.channel).map((i) => i.name[0]),
+    [32],
+    "the reply is gone from the outbox",
+  );
+  // A start again, from what the store holds: the reply does not come back.
+  const again = appRig(s, { outbox: left as AppOutbox });
+  assert.deepEqual(submittedNames(again.connect(0, 0, erased)), [32]);
+});
+
+test("tombstone headers: read signed, the same reply is dropped at the deletion read; an item no deletion covers that is answered deleted stays and stops the channel [tombstone headers, review row 12]", () => {
+  const { s, outbox } = answeredDeleted();
+  const signed = appRig(s, { outbox });
+  assert.deepEqual(
+    submittedNames(signed.connect(0, 0)),
+    [32],
+    "control: the acting closure covers the reply when the three messages are read signed",
+  );
+  // No deletion on the wire: a relay at fault answers deleted to the first item, and nothing covers it.
+  const bare = scene();
+  const epoch = bare.epoch();
+  const say = talk(bare, epoch);
+  say(bare.alice.first, 21);
+  const r0 = appRig(bare);
+  r0.connect();
+  post(
+    r0,
+    bare.channel,
+    { kind: 1, content: "{}", re: refOf(bare.alice.first, 21), name: fill(31, 16) },
+    10,
+  );
+  const stored = post(r0, bare.channel, { kind: 1, content: "{}", name: fill(32, 16) }, 11);
+  const r = appRig(bare, { outbox: outboxes(stored.effects).at(-1) as AppOutbox });
+  const first = r.connect(0, 0);
+  assert.deepEqual(submittedNames(first), [31]);
+  const answered = r.give(results(first, 12), 5);
+  assert.deepEqual(submittedNames(answered), [], "stuck until the next rest, as today");
+  assert.deepEqual(
+    itemsOf(outboxes(answered).at(-1) ?? outboxes(stored.effects).at(-1), bare.channel).map(
+      (i) => i.name[0],
+    ),
+    [31, 32],
+    "both items stay",
+  );
+});
+
+// I (31) names the erased 23; J (32) names I, by its `re` or by the thread its body names; K (33) names nothing.
+// Nothing is fed when I is dropped, so after a start the chain from J to the deletion has no row for I to run through.
+const namesI: [string, (app: Keyed) => Partial<Parameters<Rig["link"]["send"]>[1]>][] = [
+  ["its re", (app) => ({ re: refOf(app, 31) })],
+  [
+    "its thread",
+    (app) => ({ content: JSON.stringify({ thread: toHex(app.id) + toHex(fill(31, 16)) }) }),
+  ],
+];
+for (const [how, j] of namesI)
+  test(`tombstone headers: an item that names one the judge dropped by ${how} leaves with it, so a start between the two answers leaves no item stuck [tombstone headers, review row 1]`, () => {
+    const { s, erased, outbox } = answeredDeleted((app) => [j(app), {}]);
+    const r = appRig(s, { outbox });
+    const first = r.connect(0, 0, erased);
+    assert.deepEqual(submittedNames(first), [31]);
+    const answered = r.give(results(first, 12), 60_001);
+    const left = outboxes(answered).at(-1) as AppOutbox;
+    assert.deepEqual(
+      itemsOf(left, s.channel).map((i) => i.name[0]),
+      [33],
+      "J leaves with I, before a start can lose its chain",
+    );
+    // A start again, from the store: J is never sent, whatever the relay would answer it (it sees no thread).
+    const again = appRig(s, { outbox: left });
+    const fx = again.connect(0, 0, erased);
+    assert.deepEqual(submittedNames(fx), [33], "K goes out: the channel is not stuck");
+    assert.deepEqual(fxOf(fx, "channel-fault"), []);
+    assert.deepEqual(
+      itemsOf(outboxes(fx).at(-1) ?? left, s.channel).map((i) => i.name[0]),
+      [33],
+      "I and J are both gone",
+    );
+  });

@@ -19,7 +19,7 @@ import { join, sep } from "node:path";
 import { parseEnv } from "node:util";
 import type { Check, ModuleSetup, SetupQuestion } from "../module-setup.ts";
 import { errorCode } from "../values.ts";
-import { allowedRootOf, ConfigError, REQUIRED, SELECTORS } from "./config.ts";
+import { allowedRootOf, ConfigError, privateConfigDir, REQUIRED, SELECTORS } from "./config.ts";
 import { configDirOf, type Instance } from "./instance.ts";
 import { AlreadyRunning, type InstanceLock, singleInstance } from "./lock.ts";
 
@@ -318,6 +318,16 @@ export async function answerWizard(
   const folder = configDirOf(instance, host.home);
   const file = join(folder, ".env");
   const name = shown(file, host.home);
+  // The folder is named with `~` like every other line of the setup. A failure is a refusal that
+  // says what it is, at both places this runs.
+  const guarded = (): void =>
+    privateConfigDir(folder, (line) => output.out(`pardner setup: ${line}\n`), {
+      label: shown(folder, host.home),
+    });
+  const failure = (error: unknown): string =>
+    error instanceof ConfigError
+      ? error.message
+      : `could not write ${name}: ${error instanceof Error ? error.message : String(error)}`;
   try {
     if (exists(file)) {
       return refuse(`${name} exists already. Edit it, or move it away to run setup again.`);
@@ -325,6 +335,12 @@ export async function answerWizard(
   } catch (error) {
     if (!(error instanceof Unreadable)) throw error;
     return refuse(`cannot look at ${name} (${errorCode(error.reason) ?? "unknown error"}).`);
+  }
+  // After the refusal for an existing file, so that a refused setup changes nothing.
+  try {
+    guarded();
+  } catch (error) {
+    return refuse(failure(error));
   }
   output.out(`\npardner setup: writes ${name}\n\n`);
   const [agentSelector] = SELECTORS;
@@ -368,12 +384,21 @@ export async function answerWizard(
   for (const [variable, value] of Object.entries(values)) {
     output.out(`  ${variable}=${secrets.has(variable) ? HIDDEN : shown(value, host.home)}\n`);
   }
+  // The folder is checked again, since another process may have made or swapped it while the
+  // questions ran, before the mkdir (which throws ENOENT on a dangling link) and after it, and
+  // before the lock or any file is put in it.
+  try {
+    guarded();
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    guarded();
+  } catch (error) {
+    return refuse(failure(error));
+  }
   // A module with a last step holds the instance lock from before `.env` exists until that step is
   // done, so that no daemon starts on the file while the step still runs.
   let lock: InstanceLock | null = null;
   if (chatSetup.finish !== undefined) {
     try {
-      mkdirSync(folder, { recursive: true, mode: 0o700 });
       lock = await singleInstance(folder);
     } catch (error) {
       return refuse(

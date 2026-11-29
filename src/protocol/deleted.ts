@@ -23,15 +23,20 @@ interface Channel {
   whole: boolean;
   /** A deletion of the channel made here and not read back: what is read of it is hidden, nothing more (design 3.8, D7). */
   hidden: boolean;
-  /** The messages read with a `re` or a thread, tombstones included: all a closure grows over. */
+  /** The messages read signed with a `re` or a thread: what the closures that decide what a device hides, drops, refuses and sweeps grow over. */
   rows: Held[];
-  /** `closure` is what this device covers; `relay` what the relay erased, from the targets and `re` alone (no thread, no fed name), built when `owed` first finds a row to ask it of. Both grow as rows are noted. `held` is a deletion made here and not read back. */
+  /** The headers of tombstones, which the relay wrote and no one signed: only the judge's closure and the relay's grow over them. */
+  tombs: Held[];
+  /** `closure` is what this device covers; `judge` what a tombstone is judged by, over every row, built when the first tombstone is judged; `relay` what the relay erased, from the targets and `re` alone (no thread, no fed name), built when `owed` first finds a row to ask it of. They grow as rows are noted. `held` is a deletion made here and not read back. */
   deletions: {
     name: Bytes;
     held: boolean;
     targets: Reference[];
+    /** The targets and the names fed when the deletion was applied: what its closures start from. */
+    base: Reference[];
     mine: (sender: Bytes) => boolean;
     closure: Covered;
+    judge?: Covered;
     relay?: Covered;
   }[];
   /** The device's own rows: the sweep's candidates, of which `examined` were asked and `owed` held. */
@@ -86,6 +91,7 @@ export class Deleted {
       whole: false,
       hidden: false,
       rows: [],
+      tombs: [],
       deletions: [],
       own: [],
       examined: 0,
@@ -106,7 +112,7 @@ export class Deleted {
     return this.#channels.get(idKey(channel))?.whole === true;
   }
 
-  /** A message read, a tombstone's header too; `own` is a message of this device, `thread` the root its body names. It grows every closure. */
+  /** A message read signed; `own` is a message of this device, `thread` the root its body names. It grows every closure. */
   note(channel: Bytes, h: Held, own = false, thread?: Reference): void {
     if (!h.re && !thread) return;
     const c = this.#channel(channel);
@@ -114,9 +120,21 @@ export class Deleted {
     c.rows.push(row);
     for (const d of c.deletions) {
       d.closure.covers(row);
+      d.judge?.covers(row);
       d.relay?.covers(plain(row));
     }
     if (own) c.own.push(row);
+  }
+
+  /** A tombstone's header: the relay's word, kept apart. It grows the judge's closure and the relay's, never the one that decides what the device hides. */
+  noteTombstone(channel: Bytes, h: Held): void {
+    if (!h.re) return;
+    const c = this.#channel(channel);
+    c.tombs.push(h);
+    for (const d of c.deletions) {
+      d.judge?.covers(h);
+      d.relay?.covers(plain(h));
+    }
   }
 
   /** A deletion read and checked, at its place: `mine` is the person's devices as the log names them there. A channel already deleted takes nothing more. */
@@ -142,7 +160,7 @@ export class Deleted {
       return;
     }
     if (d.scope === "channel") {
-      Object.assign(c, { whole: true, rows: [], deletions: [], own: [], examined: 0 });
+      Object.assign(c, { whole: true, rows: [], tombs: [], deletions: [], own: [], examined: 0 });
       c.owed.clear();
       // Every name fed in it is covered by the channel now, and nothing asks for one again.
       for (let i = this.#fed.length; i-- > 0; )
@@ -154,6 +172,7 @@ export class Deleted {
       name: d.name,
       held,
       targets: d.targets,
+      base: [...d.targets, ...fed],
       mine,
       closure: new Covered(this.#platform, c.rows, [...d.targets, ...fed], mine),
     });
@@ -165,7 +184,8 @@ export class Deleted {
    * Whether the deletions of `channel` cover a message: the channel deleted, the closure of a deletion's
    * targets, or a thread whose root a deletion covers (`thread`, when the row was not noted with it). A message
    * found covered feeds the closure, so that what names it is covered too. The deletions held count, which hide
-   * at once; `read` asks the deletions read alone, the ones a tombstone is judged by (3.6 point 2).
+   * at once; `read` asks the deletions read alone, through their judge closure, which grows over tombstone headers
+   * too and feeds nothing the others hold (3.6 point 2).
    */
   covers(channel: Bytes, h: Held, thread?: Reference, read = false): boolean {
     const c = this.#channels.get(idKey(channel));
@@ -176,12 +196,18 @@ export class Deleted {
       (!read && c.hidden) ||
       c.deletions.some((d) => {
         if (read && d.held) return false;
+        if (read) return this.#judge(c, d).covers(row);
         const known = d.closure.size;
         const covered = d.closure.covers(row);
         if (d.closure.size > known) c.examined = 0; // a row newly covered may be what an own row named: ask them again
         return covered;
       })
     );
+  }
+
+  #judge(c: Channel, d: Channel["deletions"][number]): Covered {
+    d.judge ??= new Covered(this.#platform, [...c.rows, ...c.tombs], d.base, d.mine);
+    return d.judge;
   }
 
   /**
@@ -242,7 +268,12 @@ export class Deleted {
     const c = this.#channels.get(idKey(channel));
     if (!c || c.whole) return [];
     const relay = (d: Channel["deletions"][number]) =>
-      (d.relay ??= new Covered(this.#platform, c.rows.map(plain), d.targets, d.mine));
+      (d.relay ??= new Covered(
+        this.#platform,
+        [...c.rows, ...c.tombs].map(plain),
+        d.targets,
+        d.mine,
+      ));
     for (; c.examined < c.own.length; c.examined++) {
       const row = c.own[c.examined] as Held;
       const ref = { device: row.sender, name: row.name };

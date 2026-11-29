@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Deleted, type Fed } from "../../src/protocol/deleted.ts";
-import type { Reference } from "../../src/protocol/messages.ts";
+import { answerName, type Reference } from "../../src/protocol/messages.ts";
+import { dropCovered, type OutboxItem } from "../../src/protocol/outbox.ts";
 import { platform } from "../relay/support.ts";
 import { fill } from "../relay/world.ts";
 
@@ -146,4 +147,77 @@ test("a deletion held is released by name: what it hid is shown again, and it ne
   assert.equal(deleted.covers(channel, row), false, "released: it hides nothing");
   deleted.reset();
   assert.equal(deleted.covers(channel, row), false, "and a reset does not bring it back");
+});
+
+test("after a start, a part answering a reply whose chain to the deleted prompt runs through tombstones is covered by the judge closure, not by the one that decides what is dropped [tombstone headers, 3.6 point 2]", () => {
+  const prompt = ref(alice, 11);
+  const reply = ref(bot, 12);
+  const next = ref(alice, 13);
+  const deleted = new Deleted(platform, []);
+  // Read after the start: the request and the owner's reply are tombstones, whose headers no one signed.
+  deleted.noteTombstone(channel, { sender: reply.device, name: reply.name, re: prompt });
+  deleted.noteTombstone(channel, { sender: next.device, name: next.name, re: reply });
+  deleted.add(
+    channel,
+    {
+      channel,
+      signerPerson: alice,
+      signer: alice,
+      name: fill(15, 16),
+      scope: "messages",
+      targets: [prompt],
+    },
+    () => true,
+  );
+  const part: OutboxItem = {
+    name: fill(14, 16),
+    kind: 4,
+    re: { device: bot, name: answerName(platform, next) },
+    content: "{}",
+    files: [],
+  };
+  const { kept } = dropCovered(deleted, channel, bot, [part], () => undefined);
+  assert.equal(kept.length, 1, "the closure that decides what is dropped does not take it");
+  const held = { sender: bot, name: part.name, re: part.re };
+  assert.equal(deleted.covers(channel, held, undefined, true), true, "the judge closure does");
+  assert.equal(
+    deleted.covers(channel, held),
+    false,
+    "and asking the judge fed nothing to the other",
+  );
+});
+
+test("the relay's closure grows over tombstone headers, so the bot owes no deletion of a line the relay erased through one [tombstone headers, review row 5]", () => {
+  const prompt = ref(alice, 21);
+  const reply = ref(alice, 22); // a tombstone: the relay erased it as a reply to the prompt
+  const line = ref(bot, 23); // the bot's own line, naming the answer to that reply
+  const deleted = new Deleted(platform, []);
+  deleted.note(
+    channel,
+    {
+      sender: line.device,
+      name: line.name,
+      re: { device: bot, name: answerName(platform, reply) },
+    },
+    true,
+    prompt,
+  );
+  deleted.noteTombstone(channel, { sender: reply.device, name: reply.name, re: prompt });
+  deleted.add(
+    channel,
+    {
+      channel,
+      signerPerson: alice,
+      signer: alice,
+      name: fill(25, 16),
+      scope: "messages",
+      targets: [prompt],
+    },
+    () => true,
+  );
+  assert.deepEqual(
+    deleted.owed(channel),
+    [],
+    "the relay's closure took it, which is all that is owed",
+  );
 });

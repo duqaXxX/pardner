@@ -4,6 +4,8 @@
  * until then, and the bot deletes the messages of its own the relay did not erase.
  */
 import assert from "node:assert/strict";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fromHex, toHex } from "../../../src/chat/relay/hex.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
@@ -612,6 +614,185 @@ test(
       await b.until(() => b.gone.length === 1);
       assert.deepEqual(b.gone[0]?.stop, [{ channel: hex(r.channel), thread: idOf(first) }]);
       assert.equal(b.inbound.waiting.size, 0);
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+const blobsOf = (dir: string) => {
+  const folder = join(dir, "blobs");
+  return existsSync(folder) ? readdirSync(folder) : [];
+};
+
+test(
+  "after a start, a part the relay answers deleted, whose chain to the deleted prompt runs through tombstones, leaves the outbox with its file and feeds nothing [tombstone headers, 3.6 point 2]",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const first = botOn(r);
+    let root: Reference;
+    try {
+      first.connection.start();
+      await first.rested();
+      root = await prompted(r, first);
+    } finally {
+      await first.stop();
+    }
+    const codes: (number | undefined)[] = [];
+    const b = botOn(r, {
+      put: () => async () => 0, // the blob never reaches the relay: the part is queued while the bot is not connected
+      submit: (real) => async (k, s, g) => {
+        const answer = await real(k, s, g);
+        codes.push(answer);
+        return answer;
+      },
+    });
+    try {
+      // Two replies after the prompt, then the prompt's deletion: the relay erases all three, and the bot reads
+      // the second and the third as tombstones, which no one signed.
+      const reply = await r.send({ kind: 1, re: root }, { text: "again", thread: idOf(root) });
+      const last = await r.send(
+        { kind: 1, re: { device: r.alice.first.id, name: fromHex(reply.name) } },
+        { text: "and again", thread: idOf(root) },
+      );
+      const name = fill(70, 16);
+      const part = {
+        kind: 4,
+        name,
+        re: {
+          device: r.botId,
+          name: answerName(platform, { device: r.alice.first.id, name: fromHex(last.name) }),
+        },
+        content: JSON.stringify({ say: "say", markdown: "x" }), // names no thread: only its `re` ties it to the deleted prompt
+        files: [{ bytes: Uint8Array.of(1, 2, 3), type: "text/plain", name: "a.txt" }],
+      };
+      assert.equal(await b.outbox.queueFile(r.channel, part), "queued");
+      assert.equal(blobsOf(r.dir).length, 1);
+      await erase(r, 9, [root]);
+      b.connection.start();
+      await b.until(() => b.queued().length === 0);
+      assert.ok(codes.includes(12), "the relay answered deleted");
+      assert.equal(await b.outbox.landed([name]), false, "it never landed");
+      assert.deepEqual(blobsOf(r.dir), [], "its file went with it");
+      assert.equal(
+        b.connection.reading.kept.fed?.some((f) => bytesEqual(f.name, name)) ?? false,
+        false,
+        "its name feeds no closure",
+      );
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a part the relay answers deleted with no deletion behind it stays in the outbox [tombstone headers, 3.6 point 2]",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const codes: (number | undefined)[] = [];
+    const b = botOn(r, {
+      submit: (real) => async (k, s, g) => {
+        const m = k === 4 ? decodeMessage(s) : undefined;
+        if (!m?.ok || m.value.header.kind !== 1) return real(k, s, g); // the bot's other messages go through
+        codes.push(12);
+        return 12; // a relay at fault: nothing a device read covers it
+      },
+    });
+    try {
+      b.connection.start();
+      await b.rested();
+      const root = await prompted(r, b);
+      assert.equal(
+        await b.outbox.queue(r.channel, { kind: 1, name: fill(70, 16), content: line(idOf(root)) }),
+        true,
+      );
+      await b.until(() => codes.length > 0);
+      await new Promise((s) => setTimeout(s, 200));
+      assert.equal(b.queued().length, 1, "it stays");
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "an item that names one the judge dropped leaves the outbox with it, so a start between the two answers leaves nothing sent again at every rest [tombstone headers, review row 1]",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const first = botOn(r);
+    let root: Reference;
+    try {
+      first.connection.start();
+      await first.rested();
+      root = await prompted(r, first);
+    } finally {
+      await first.stop();
+    }
+    const reply = await r.send({ kind: 1, re: root }, { text: "again", thread: idOf(root) });
+    const last = await r.send(
+      { kind: 1, re: { device: r.alice.first.id, name: fromHex(reply.name) } },
+      { text: "and again", thread: idOf(root) },
+    );
+    const nameI = fill(70, 16);
+    const nameJ = fill(71, 16);
+    const queue = async (b: ReturnType<typeof botOn>) => {
+      // I names the answer to the last reply, so its chain to the prompt runs through tombstones; J names I.
+      const i = {
+        kind: 4,
+        name: nameI,
+        re: {
+          device: r.botId,
+          name: answerName(platform, { device: r.alice.first.id, name: fromHex(last.name) }),
+        },
+        content: JSON.stringify({ say: "say", markdown: "x" }),
+      };
+      assert.equal(await b.outbox.queue(r.channel, i), true);
+      const j = { kind: 4, name: nameJ, re: { device: r.botId, name: nameI }, content: i.content };
+      assert.equal(await b.outbox.queue(r.channel, j), true);
+    };
+    const codes: [number, number | undefined][] = [];
+    const sent: string[] = [];
+    // The first run: I goes to the relay and is answered 12; J is held, as if the bot stopped before its answer.
+    const a = botOn(r, {
+      submit: (real) => async (k, s, g) => {
+        const m = k === 4 ? decodeMessage(s) : undefined;
+        if (m?.ok && bytesEqual(m.value.header.name, nameJ)) return undefined;
+        const answer = await real(k, s, g);
+        if (m?.ok) codes.push([m.value.header.name[0] as number, answer]);
+        return answer;
+      },
+    });
+    try {
+      await erase(r, 9, [root]);
+      await queue(a);
+      a.connection.start();
+      await a.until(() => codes.length > 0 && !a.queued().some((i) => bytesEqual(i.name, nameI)));
+      assert.deepEqual(codes, [[70, 12]]);
+    } finally {
+      await a.stop();
+    }
+    // The next start reads the log from 0, and the relay still answers 12 to what names the erased.
+    const b = botOn(r, {
+      submit: (real) => async (k, s, g) => {
+        const answer = await real(k, s, g);
+        const m = k === 4 ? decodeMessage(s) : undefined;
+        if (m?.ok) sent.push(`${m.value.header.name[0]}:${answer}`);
+        return answer;
+      },
+    });
+    try {
+      b.connection.start();
+      await b.rested();
+      await new Promise((s) => setTimeout(s, 500));
+      assert.deepEqual(sent, [], "nothing of the chain is sent again");
+      assert.deepEqual(b.queued(), [], "I and J are both gone");
+      assert.deepEqual([...b.store.saved.faults], []);
     } finally {
       await b.stop();
       await r.stop();

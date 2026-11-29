@@ -493,6 +493,42 @@ test("nothing is taken before served or after the connection dropped", () => {
   assert.deepEqual(play(r, s.wire.push(s.wire.items.length - 1)), []);
 });
 
+test("a seal list before served opens no key: nothing of a read is taken until the relay answered the proof", () => {
+  const s = scene();
+  const wrong = platform.random(32);
+  const seals = recipientsOf(platform, s.log).map((x) => {
+    const sealed = sealEpochKey(platform, s.channel, undefined, x.id, x.receiving, wrong);
+    assert.ok(sealed.ok);
+    return sealed.value;
+  });
+  const epoch = s.epoch({ seals }); // its own seals fail the commitment: only a history seal opens it
+  const r = new Reading(s.who);
+  play(r, [s.wire.served(), ...s.wire.read()]);
+  assert.equal(r.channel(s.channel)?.key, undefined, "no key yet");
+  r.dropped();
+  const history = historySeal(s.epochs.at(-1) as never, s.alice.first, s.bot, epoch.key);
+  assert.deepEqual(play(r, [{ type: "seals", items: [history] }]), []);
+  assert.equal(r.channel(s.channel)?.key, undefined, "a seal before served is not used");
+  play(r, [
+    s.wire.served(),
+    { type: "position", from: 0, incarnation: s.wire.incarnation },
+    { type: "seals", items: [history] },
+  ]);
+  assert.deepEqual(r.channel(s.channel)?.key, epoch.key, "after served it is");
+});
+
+test("a head the relay did not sign, before served, is no fault, and nothing of it is taken", () => {
+  const s = scene();
+  const r = new Reading(s.who);
+  const bad = { ...s.wire.head(), sig: fill(1, 64) };
+  assert.deepEqual(play(r, [bad]), []);
+  assert.notEqual(r.state, "fault");
+  assert.ok(
+    kinds(play(r, [s.wire.served(), ...s.wire.read()])).includes("rest"),
+    "the read that follows rests",
+  );
+});
+
 test("a history seal of an earlier read is not kept for a later one: a new read has the relay's list as it stands", () => {
   const s = scene();
   const wrong = platform.random(32);

@@ -44,6 +44,7 @@ import {
 } from "./messages.ts";
 import {
   build,
+  chainedTo,
   type Draft,
   dropCovered,
   KIND_DELETION,
@@ -1794,7 +1795,15 @@ export class AppLink {
         this.#boxes.items(channel).map((i) => (i === held ? rebuild(held) : i)),
       );
     } else if (code === 5 || code === 8) this.#drop(channel, held);
-    else if (code !== 1)
+    else if (code === 12 && this.#judgeCovers(channel, held)) {
+      // Answered deleted, and the judge closure covers it (3.6 point 2): its chain to a deleted message runs through a tombstone, which the closure that decides what is hidden does not grow over. It leaves as one a deletion read covers, with nothing fed and no screen told, and the channel goes on. The items of the outbox that name it leave with it: nothing is fed, so a start would not find their chain.
+      const items = this.#boxes.items(channel);
+      const gone = [held, ...chainedTo(items, this.#self, held, (i) => threadOf(i.content))];
+      this.#put(
+        channel,
+        items.filter((i) => !gone.includes(i)),
+      );
+    } else if (code !== 1)
       this.#stuck.add(k); // a result no rule here handles: the next rest asks again
     else {
       const { signed, signature } = held.built as NonNullable<OutboxItem["built"]>;
@@ -1820,6 +1829,16 @@ export class AppLink {
         this.#notes.push({ do: "channel-fault", channel });
       }
     }
+  }
+
+  // Whether the deletions read cover `item` through the judge closure, which grows over tombstone headers too and feeds nothing the others hold.
+  #judgeCovers(channel: Bytes, item: OutboxItem): boolean {
+    return this.#link.reading.deleted.covers(
+      channel,
+      { sender: this.#self, name: item.name, re: item.re },
+      threadOf(item.content),
+      true,
+    );
   }
 
   // An item that will not be delivered leaves the outbox, and the screen is told once.
