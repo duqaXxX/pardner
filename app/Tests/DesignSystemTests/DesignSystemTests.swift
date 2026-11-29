@@ -7,8 +7,9 @@ import XCTest
 final class DesignSystemTests: XCTestCase {
     /// Each static member with the JSON name it must resolve.
     static let members: [(String, Color)] = [
-        ("bg", PardnerColor.bg), ("side", PardnerColor.side), ("panel", PardnerColor.panel),
+        ("bg", PardnerColor.bg), ("side", PardnerColor.side), ("panel", PardnerColor.panel), ("frame", PardnerColor.frame),
         ("surface", PardnerColor.surface), ("raised", PardnerColor.raised), ("line", PardnerColor.line),
+        ("composer-line", PardnerColor.composerLine), ("composer-shadow", PardnerColor.composerShadow),
         ("text", PardnerColor.text), ("muted", PardnerColor.muted), ("rail", PardnerColor.rail),
         ("brand", PardnerColor.brand), ("brand-ink", PardnerColor.brandInk),
         ("brand-soft", PardnerColor.brandSoft), ("brand-text", PardnerColor.brandText),
@@ -27,24 +28,35 @@ final class DesignSystemTests: XCTestCase {
         ("side-del-text", PardnerColor.sideDelText),
     ]
 
-    func testFortyTwoTokensEachWithBothValues() {
-        XCTAssertEqual(Tokens.pairs.count, 42)
+    func testFortyFiveTokensEachWithBothValues() {
+        XCTAssertEqual(Tokens.pairs.count, 45)
         XCTAssertEqual(Set(Self.members.map(\.0)), Set(Tokens.pairs.keys))
     }
 
     /// The light palette of the reading pass (2026-11-27): the centre and the thread panel on one white, the containers inside a message darker than it,
     /// an inline code span with a ground of its own, and the sidebar's values the corrected reference's.
     func testTheLightPaletteIsTheReadingPass() {
-        let want = ["bg": "#FFFFFF", "panel": "#FFFFFF", "side": "#1F3357", "surface": "#FFFFFF", "raised": "#E3E8F0", "line": "#E3E7EE",
-                    "text": "#1B2434", "muted": "#5B6676", "brand": "#2F5FB3", "brand-soft": "#E3ECFA", "brand-text": "#2452A3",
+        let want = ["bg": "#FFFFFF", "panel": "#FFFFFF", "side": "#1F3357", "surface": "#FFFFFF", "raised": "#E9EDF3", "line": "#D3DAE4",
+                    "text": "#1B2434", "muted": "#566174", "brand": "#2F5FB3", "brand-soft": "#E3ECFA", "brand-text": "#2452A3",
                     "agent": "#E8A33D", "agent-ink": "#2A1B05", "agent-soft": "#FBEFD9", "agent-text": "#85560A", "ok-soft": "#E0F3EA",
-                    "add-bg": "#E3F4EB", "del-bg": "#FBE6E6", "select": "#EEF3FB", "hover": "#F5F7FA", "code-bg": "#F6F8FA",
-                    "container": "#F6F8FA", "code-inline": "#EEF1F5", "table-head": "#EEF1F5", "mention-bg": "#FBEFD9", "mention-text": "#85560A",
+                    "add-bg": "#E3F4EB", "del-bg": "#FBE6E6", "select": "#E4ECF9", "hover": "#F5F7FA", "code-bg": "#F6F8FA",
+                    "container": "#F6F8FA", "code-inline": "#E9EDF3", "table-head": "#EEF1F5", "mention-bg": "#FBEFD9", "mention-text": "#85560A",
                     "side-text": "#F4F6FA", "side-muted": "#B4C2DA", "side-raised": "rgba(255,255,255,.16)", "side-line": "rgba(255,255,255,.14)",
                     "side-surface": "rgba(255,255,255,.07)", "side-brand": "#8FB4F5", "side-brand-soft": "rgba(255,255,255,.18)",
                     "side-brand-text": "#FFFFFF", "side-del-text": "#F2B0B0"]
         for (name, hex) in want { XCTAssertEqual(Tokens.pairs[name]?.light, RGBA(hex), name) }
         XCTAssertNotEqual(Tokens.pairs["select"]?.light, Tokens.pairs["hover"]?.light, "the band of the open thread differs from the one under the pointer")
+    }
+
+    /// The light theme's steps (2026-11-29): a grey frame around the white reading surface, a composer with a firmer border and a soft shadow. In the
+    /// dark theme the frame is the ground itself, the composer keeps the window's border and casts no shadow.
+    func testTheFrameAndTheComposer() {
+        XCTAssertEqual(Tokens.pairs["frame"]?.light, RGBA("#F4F6F9"))
+        XCTAssertEqual(Tokens.pairs["frame"]?.dark, Tokens.pairs["bg"]?.dark)
+        XCTAssertEqual(Tokens.pairs["composer-line"]?.light, RGBA("#C5CEDA"))
+        XCTAssertEqual(Tokens.pairs["composer-line"]?.dark, Tokens.pairs["line"]?.dark)
+        XCTAssertEqual(Tokens.pairs["composer-shadow"]?.light, RGBA("rgba(27,36,52,.08)"))
+        XCTAssertEqual(Tokens.pairs["composer-shadow"]?.dark.alpha, 0)
     }
 
     /// The dark values the pass adds or keeps: containers and code on the grounds of the sketch, and the mention as a gold wash with light gold text (the first hand test's softer one).
@@ -98,7 +110,7 @@ final class DesignSystemTests: XCTestCase {
         ("text", "bg"), ("muted", "bg"), ("side-muted", "side"), ("muted", "raised"), ("side-text", "side"), ("side-del-text", "side"),
         ("brand-ink", "brand"), ("brand-text", "brand-soft"), ("brand-text", "bg"), ("agent-ink", "agent"),
         ("agent-text", "agent-soft"), ("ok-text", "ok-soft"), ("add-text", "add-bg"), ("del-text", "del-bg"),
-        ("badge-ink", "badge"), ("mention-text", "mention-bg"), ("text", "container"), ("muted", "container"), ("text", "code-inline"),
+        ("badge-ink", "badge"), ("mention-text", "mention-bg"), ("text", "container"), ("muted", "container"), ("text", "code-inline"), ("muted", "frame"), ("text", "select"),
     ]
 
     private func over(_ f: RGBA, _ b: [Double]) -> [Double] {
@@ -111,7 +123,7 @@ final class DesignSystemTests: XCTestCase {
     }
 
     func testTextOnGroundPairsKeepAAInBothThemes() {
-        XCTAssertEqual(Self.pairs.count, 19)
+        XCTAssertEqual(Self.pairs.count, 21)
         for theme in ["light", "dark"] {
             let pick = { (n: String) in theme == "light" ? Tokens.pairs[n]!.light : Tokens.pairs[n]!.dark }
             let base = [pick("bg").red, pick("bg").green, pick("bg").blue]
@@ -130,6 +142,7 @@ final class MetricsTests: XCTestCase {
     func testTheRadiiAndTheGapAreDecisionFivesValues() {
         XCTAssertEqual(PardnerMetrics.controlRadius, 7)
         XCTAssertEqual(PardnerMetrics.containerRadius, 12)
+        XCTAssertEqual(PardnerMetrics.thumbnailRadius, 8)
         XCTAssertEqual(PardnerMetrics.gap, 8)
     }
 

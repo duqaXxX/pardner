@@ -43,17 +43,20 @@ struct ChannelView: View {
                 }
             }
             .padding(.horizontal, PardnerMetrics.margin).frame(height: PardnerMetrics.headerHeight)
+            .background(PardnerColor.frame)
             .movesWindow()
             .overlay(alignment: .bottom) { Rectangle().fill(PardnerColor.line).frame(height: 1) }
             if let line = channels?.faultLine(channel.id) {
                 Text(line).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.delText)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PardnerMetrics.margin).padding(.vertical, PardnerMetrics.gap)
+                    .background(PardnerColor.frame)
             }
             HStack(spacing: 4) {
                 ForEach(MainWindow.Tab.allCases, id: \.self) { item in tabButton(item, count: item == .sessions ? Self.sessionsCount(channel) : nil) }
                 Spacer()
             }
             .padding(.horizontal, 10)
+            .background(PardnerColor.frame)
             Divider().overlay(PardnerColor.line)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: PardnerMetrics.messageGap) {
@@ -229,7 +232,7 @@ struct ChannelActions: View {
 struct BotBadge: View {
     var body: some View {
         Text("Bot").font(PardnerFont.ui(size: 11, weight: .semibold)).foregroundStyle(PardnerColor.agentText)
-            .padding(.horizontal, 6).frame(height: 16).background(PardnerColor.agentSoft, in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 6).frame(height: 16).background(PardnerColor.mentionBg, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -481,7 +484,7 @@ struct MessageRow: View {
         let isBot = model.isBot(message.sender, bots: botDevices)
         return HStack(alignment: .top, spacing: mark.gap) {
             if joins { Color.clear.frame(width: mark.size, height: 0) } else {
-                Avatar(name: name, isBot: isBot, icon: icons[message.sender], size: mark.size, plate: tinted ? PardnerColor.surface : nil)
+                Avatar(name: name, isBot: isBot, icon: icons[message.sender], size: mark.size)
             }
             VStack(alignment: .leading, spacing: 4) {
                 if !joins {

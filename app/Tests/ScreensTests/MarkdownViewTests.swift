@@ -513,7 +513,7 @@ final class MentionLabelTests: XCTestCase {
         let row = try XCTUnwrap(goldRows.isEmpty ? nil : goldRows[goldRows.count / 2], "the mention's ground")
         let pixels = (0..<rep.pixelsWide).map { rep.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB) }
         let lastGold = try XCTUnwrap(pixels.lastIndex { $0.map { near($0, 0xFB, 0xEF, 0xD9) } ?? false })
-        let code = try XCTUnwrap(pixels.indices.first { $0 > lastGold && (pixels[$0].map { near($0, 0xEE, 0xF1, 0xF5) } ?? false) }, "the code ground after the mention's")
+        let code = try XCTUnwrap(pixels.indices.first { $0 > lastGold && (pixels[$0].map { near($0, 0xE9, 0xED, 0xF3) } ?? false) }, "the code ground after the mention's")
         return CGFloat(code - lastGold - 1) / scale
     }
 

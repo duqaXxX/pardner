@@ -94,12 +94,18 @@ public enum PardnerColor {
     public static let sideDelText = Tokens.color("side-del-text")
     /// The right-hand panel.
     public static let panel = Tokens.color("panel")
+    /// The frame around the reading surface: the headers, the tabs, the session's data and the composer's zone. Grey in the light theme, the
+    /// ground itself in the dark one.
+    public static let frame = Tokens.color("frame")
     /// Cards and inputs.
     public static let surface = Tokens.color("surface")
     /// Selection, hover, a raised control.
     public static let raised = Tokens.color("raised")
     /// Separators and borders.
     public static let line = Tokens.color("line")
+    /// The composer's border, and its shadow (clear in the dark theme).
+    public static let composerLine = Tokens.color("composer-line")
+    public static let composerShadow = Tokens.color("composer-shadow")
     /// Body text.
     public static let text = Tokens.color("text")
     /// Secondary text, times, counts.
@@ -170,6 +176,8 @@ public enum PardnerMetrics {
     public static let containerRadius = value(file.radii, "container")
     /// An inline code span's ground.
     public static let codeRadius = value(file.radii, "code")
+    /// An image's thumbnail, in a message and in the composer.
+    public static let thumbnailRadius = value(file.radii, "thumbnail")
     /// The one base gap; other gaps are multiples or halves of it.
     public static let gap = value(file.spacing, "gap")
     /// The widest a bot's text is read at: its column is capped here, and left-aligned in a panel wider than this.

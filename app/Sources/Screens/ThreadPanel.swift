@@ -51,6 +51,7 @@ struct ThreadPanel: View {
                     .accessibilityLabel("Close the thread")
             }
             .padding(.leading, PardnerMetrics.margin).padding(.trailing, 12).frame(height: PardnerMetrics.headerHeight)
+            .background(PardnerColor.frame)
             .movesWindow()
             .overlay(alignment: .bottom) { Rectangle().fill(PardnerColor.line).frame(height: 1) }
             SessionRow(model: model, thread: thread)
@@ -357,6 +358,7 @@ struct SessionRow: View {
         .font(PardnerFont.secondary).foregroundStyle(PardnerColor.muted).help(line)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, PardnerMetrics.margin).frame(height: PardnerMetrics.subheaderHeight).clipped()
+        .background(PardnerColor.frame)
     }
 }
 
