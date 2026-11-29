@@ -8,11 +8,6 @@ import Relay
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What a thumbnail says when its image cannot be drawn.
-enum ThumbnailWords {
-    static let unreadable = "This image can no longer be read."
-}
-
 /// A decoded thumbnail: the bytes it came from are not kept.
 final class Thumbnail: @unchecked Sendable {
     let image: CGImage
@@ -152,19 +147,23 @@ struct ThumbnailRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             ForEach(Array(files.enumerated()), id: \.offset) { _, file in
-                ThumbnailView(content: Self.content(of: file, place: place, bot: bot, at: at), opener: opener)
+                ThumbnailView(file: file, place: place, opener: opener, bot: bot, at: at)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// One thumbnail: a grey box while its image loads, the image once it has, and a sentence when it cannot be read.
+/// One thumbnail: a grey box while its image loads, the image once it has, and the file's card when it cannot be drawn.
 struct ThumbnailView: View {
     private enum Phase { case loading, ready(Thumbnail), unreadable }
 
-    let content: FileWindowContent
+    let file: FileInfo
+    let place: FilePlace
     let opener: FileOpener
+    /// The line's bot, which the file window names, and when the image came.
+    let bot: Data
+    let at: Date
     @State private var phase = Phase.loading
     @Environment(\.openWindow) private var openWindow
 
@@ -175,31 +174,23 @@ struct ThumbnailView: View {
                 RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius).fill(PardnerColor.surface).frame(width: ThumbnailRow.height, height: ThumbnailRow.height)
             case .ready(let thumbnail):
                 Button {
+                    let content = ThumbnailRow.content(of: file, place: place, bot: bot, at: at)
                     opener.open(content)
                     openWindow(id: WindowID.file, value: content)
                 } label: {
                     Image(decorative: thumbnail.image, scale: 1).resizable().scaledToFit().frame(maxHeight: ThumbnailRow.height)
                         .clipShape(RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
                 }
-                .buttonStyle(.clickable).help(content.name)
+                .buttonStyle(.clickable).help(file.name).accessibilityLabel(file.name)
             case .unreadable:
-                Text(verbatim: ThumbnailWords.unreadable).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                // The name and a click that opens the file window, which says why the file cannot be read.
+                FileRow(title: file.name, file: file, bot: bot, at: at, place: place, opener: opener)
             }
         }
         // Started the first time the view appears; a view that comes back finds the fetch or the thumbnail the opener kept.
-        .task(id: content.blob) {
-            let thumbnail = await opener.thumbnail(channel: content.channel, blob: content.blob)
+        .task(id: file.blob) {
+            let thumbnail = await opener.thumbnail(channel: place.channel, blob: file.blob)
             phase = thumbnail.map(Phase.ready) ?? .unreadable
         }
-    }
-}
-
-private extension FileWindowContent {
-    var blob: Data {
-        if case .sent(let blob, _, _, _, _) = source { blob } else { Data() }
-    }
-
-    var name: String {
-        if case .sent(_, let name, _, _, _) = source { name } else { "" }
     }
 }

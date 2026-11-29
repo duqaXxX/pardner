@@ -510,7 +510,10 @@ async function fileTurn(s: Stage): Promise<Seen> {
   const token = randomBytes(4).toString("hex");
   const path = join(s.uploads, "probe-note.txt");
   await writeFile(path, `${token}\n`);
-  const turn = await s.main.turn(`Read the file at ${path} and reply with its content only.`);
+  // The prompt the bot builds for a saved file (`promptFor` in `src/chat/relay/attachments.ts`): the text, then the list.
+  const turn = await s.main.turn(
+    `What does this file say? Reply with its content only.\n\nAttached files:\n- ${path}`,
+  );
   const reply = writtenIn(turn.events) + (ofType(turn.events, "turn_ended")[0]?.finalText ?? "");
   const quoted = reply.includes(token);
   return { P5: observation(true, quoted, "") };

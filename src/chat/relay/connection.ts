@@ -65,6 +65,7 @@ export class Connection {
   #armed: string | undefined; // the deadline the timer waits for, and how
   #waitAt = -1; // the deadline of the back-off already logged
   #pending = new Map<number, (code: number | undefined) => void>();
+  #gets = new Map<number, Bytes[]>(); // the chunks received of each get, by request
 
   constructor(options: ConnectionOptions) {
     this.#o = options;
@@ -115,6 +116,34 @@ export class Connection {
    */
   putBlob(id: Bytes, bytes: Bytes): Promise<number | undefined> {
     return this.#ask((now) => this.#link.putBlob(id, bytes, now));
+  }
+
+  /**
+   * Fetches the blob `id` of `size` sealed bytes (the body's size plus `SEAL_OVERHEAD`) and gives its bytes, or
+   * `undefined` for every end but a drop: the relay's refusal, a blob it lacks, a final link. A drop before the end
+   * resumes the get on the next connection (`Link`), so the call may wait through several.
+   */
+  getBlob(id: Bytes, size: number): Promise<Bytes | undefined> {
+    return new Promise((resolve, reject) => {
+      this.#push((now) => {
+        try {
+          const sent = this.#link.getBlob(id, size, now);
+          if (typeof sent === "string") {
+            resolve(undefined); // `busy` (the link is final) or a blob id the link cannot cut
+            return [];
+          }
+          const chunks: Bytes[] = [];
+          this.#gets.set(sent.request, chunks);
+          this.#pending.set(sent.request, (code) =>
+            resolve(code === 0 ? Buffer.concat(chunks) : undefined),
+          );
+          return sent.effects;
+        } catch (error) {
+          reject(error);
+          return [];
+        }
+      }, resolve);
+    });
   }
 
   #ask(
@@ -171,6 +200,7 @@ export class Connection {
     for (const next of this.#events.splice(0)) await this.#run1(next);
     for (const resolve of this.#pending.values()) resolve(undefined);
     this.#pending.clear();
+    this.#gets.clear();
   }
 
   /** One event through the link and its effects; a throw is logged and the loop goes on. */
@@ -240,9 +270,13 @@ export class Connection {
       case "deliver":
         this.#deliver(fx.out);
         break;
+      case "blob":
+        this.#gets.get(fx.request)?.push(fx.chunk);
+        break;
       case "answer":
         this.#pending.get(fx.request)?.(fx.code === "unanswered" ? undefined : fx.code);
         this.#pending.delete(fx.request);
+        this.#gets.delete(fx.request);
         break;
     }
   }

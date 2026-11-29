@@ -4,6 +4,7 @@ import AppKit
 import Conversation
 import DesignSystem
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The field: an `NSTextView` in a scroll view, since Return, Shift-Return, marked text, a paste or drop of a file and Backspace at the start are its
 /// events. It holds rich text and the model holds its Markdown (`ComposerMarkdown`). The view is made again for each composer (`.id` at its use), so
@@ -45,7 +46,6 @@ struct ComposerField: NSViewRepresentable {
         view.autoresizingMask = [.width]
         view.textContainer?.widthTracksTextView = true
         view.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
-        view.registerForDraggedTypes([.fileURL])
         model.hasMarkedText = false
         scroll.documentView = view
         scroll.drawsBackground = false
@@ -198,8 +198,11 @@ struct ComposerField: NSViewRepresentable {
     }
 }
 
-/// An `NSTextView` that refuses a pasted or dropped file, and a pasted image, and says so.
+/// An `NSTextView` that takes a pasted or dropped file, and a pasted image, as attachments of the message.
 final class ComposerTextView: NSTextView {
+    /// The text view registers these again whenever it is made editable, which drops any type registered by hand: the files and pictures are asked for here.
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + [.fileURL, .png, .tiff] }
+
     weak var coordinator: ComposerField.Coordinator?
     /// The room the first line of the text leaves for the bot's chip, which a tool needs to write a paragraph's style.
     var firstLineIndent: CGFloat = 0
@@ -226,6 +229,39 @@ final class ComposerTextView: NSTextView {
             || (board.availableType(from: [.png, .tiff]) != nil && board.string(forType: .string) == nil)
     }
 
+    /// What a pasteboard holds to attach: its files, else its image as PNG when it holds PNG, else as TIFF.
+    static func sources(of board: NSPasteboard) -> [AttachmentSource] {
+        let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        if !urls.isEmpty { return urls.map(AttachmentSource.file) }
+        return (board.data(forType: .png) ?? board.data(forType: .tiff)).map { [.image($0)] } ?? []
+    }
+
+    /// The pictures and files a text view's copy holds: its text has a U+FFFC for each, and the board's RTFD has them. Each goes in under its name, which
+    /// types it and keeps an image's. A wrapper that is no regular file (a folder or a package, whose contents raise an exception) is `skipped`, with every
+    /// picture that has no data.
+    static func pictures(of board: NSPasteboard) -> (found: [AttachmentSource], skipped: Bool) {
+        guard let rtfd = board.data(forType: .rtfd), let text = NSAttributedString(rtfd: rtfd, documentAttributes: nil) else { return ([], true) }
+        var found: [AttachmentSource] = []
+        var skipped = false
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+            // The block also runs for the stretches of text between the attachments, with no value.
+            guard let attachment = value as? NSTextAttachment else { return }
+            guard let wrapper = attachment.fileWrapper, wrapper.isRegularFile, let data = wrapper.regularFileContents else {
+                skipped = true
+                return
+            }
+            found.append(.named(data, wrapper.preferredFilename ?? wrapper.filename ?? "file"))
+        }
+        return (found, skipped || found.isEmpty)
+    }
+
+    /// Attaches what a text view's copy holds, and says so when it could not read all of it: a picture that is dropped silently is a message sent without it.
+    private func attachPictures(of board: NSPasteboard) {
+        let (pictures, skipped) = Self.pictures(of: board)
+        if skipped { coordinator?.parent.model.tell("Pardner could not read a picture or file in that text.") }
+        if !pictures.isEmpty { coordinator?.parent.model.attach(pictures) }
+    }
+
     override func resignFirstResponder() -> Bool {
         coordinator?.parent.model.hasMarkedText = false
         return super.resignFirstResponder()
@@ -246,20 +282,20 @@ final class ComposerTextView: NSTextView {
         return rest.contains(where: { !$0.isWhitespace }) ? rest : nil
     }
 
-    /// Every paste is plain text as typed: a file or a picture alone is refused. A text with a picture in it goes in without the picture, through the
-    /// field's own change cycle as one undo step, and with no automatic substitution, as a paste does.
+    /// Every paste is plain text as typed, except a file or a picture alone, which is attached. A text with a picture in it goes in without the picture, which
+    /// is attached, through the field's own change cycle as one undo step, and with no automatic substitution, as a paste does.
     override func pasteAsPlainText(_ sender: Any?) {
         let board = NSPasteboard.general
         guard !Self.holdsFile(board) else {
-            coordinator?.parent.model.pasteRefused()
+            coordinator?.parent.model.attach(Self.sources(of: board))
             return
         }
         guard let string = board.string(forType: .string), string.contains("\u{FFFC}"), let storage = textStorage else {
             super.pasteAsPlainText(sender)
             return
         }
-        guard let text = Self.withoutPictures(string) else {
-            coordinator?.parent.model.pasteRefused()
+        guard let text = Self.withoutPictures(string) else { // a picture alone: there is no text to paste
+            attachPictures(of: board)
             return
         }
         let range = selectedRange()
@@ -270,22 +306,28 @@ final class ComposerTextView: NSTextView {
         undoManager?.setActionName("Paste")
         setSelectedRange(NSRange(location: range.location + (text as NSString).length, length: 0))
         scrollRangeToVisible(selectedRange())
+        // After the edit, which takes the notice away.
+        attachPictures(of: board)
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        Self.holdsFile(sender.draggingPasteboard) ? [] : super.draggingEntered(sender)
+        Self.holdsFile(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        Self.holdsFile(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         if Self.holdsFile(sender.draggingPasteboard) {
-            coordinator?.parent.model.pasteRefused()
+            coordinator?.parent.model.attach(Self.sources(of: sender.draggingPasteboard))
             return true
         }
         // Text from another view goes in as plain text at the drop point, with none of the formatting it carries but the block it lands in; a drag inside
         // the field is its own.
         if let storage = textStorage, sender.draggingSource as AnyObject? !== self, let string = sender.draggingPasteboard.string(forType: .string) {
             guard let text = Self.withoutPictures(string) else {
-                coordinator?.parent.model.pasteRefused()
+                attachPictures(of: sender.draggingPasteboard)
                 return true
             }
             let range = NSRange(location: characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)), length: 0)
@@ -301,6 +343,7 @@ final class ComposerTextView: NSTextView {
             storage.replaceCharacters(in: range, with: dropped)
             didChangeText()
             setSelectedRange(NSRange(location: range.location + (text as NSString).length, length: 0))
+            if string.contains("\u{FFFC}") { attachPictures(of: sender.draggingPasteboard) }
             return true
         }
         return super.performDragOperation(sender)
@@ -375,6 +418,7 @@ struct ComposerView: View {
                     FormattingRow(model: model)
                     Rectangle().fill(PardnerColor.line).frame(height: 1)
                 }
+                if !model.attachments.isEmpty { AttachmentChips(model: model) }
                 // The chip is laid over the field, and the text's first line starts after it and its next lines under it (#167).
                 let indent = model.label == nil ? 0 : chipWidth + PardnerMetrics.gap
                 ZStack(alignment: .topLeading) {
@@ -415,12 +459,22 @@ struct ComposerView: View {
 }
 
 extension ComposerView {
+    /// The attach button: the system's panel, with several files to choose.
+    private func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.begin { response in
+            if response == .OK { model.attach(panel.urls.map(AttachmentSource.file)) }
+        }
+    }
+
     /// The row under the field, as the design and the reference composer (#112) lay it out: attach, formatting, emoji, mention, video,
     /// audio and commands at the left, then the hint when `hint` and the send button. What does not work yet is drawn off, with the reason
     /// as its help, so that the row keeps its places as each one comes (#41, #42 and the issues #112 names).
     private func buttons(hint: Bool, commandsWord: Bool) -> some View {
         HStack(spacing: 2) {
-            ComposerTool(symbol: "plus", label: "Attach a file", off: "Attachments are not available yet")
+            ComposerTool(symbol: "plus", label: "Attach a file", off: model.availability == .ready ? nil : "") { chooseFiles() }
             ComposerTool(symbol: "textformat", label: model.formatting ? "Hide formatting" : "Show formatting", chosen: model.formatting) { model.formatting.toggle() }
             ComposerTool(symbol: "face.smiling", label: "Emoji", off: model.availability == .ready ? nil : "") { model.startEmoji() }
             // A thread's `@` is plain text, so only a channel's composer opens the bot list.
@@ -635,8 +689,14 @@ struct PendingRows: View {
                         Text("You").font(PardnerFont.ui(size: 14, weight: .semibold))
                     }
                     .designLines()
-                    MarkdownView(text: row.text, mention: row.to.map { "@" + model.name(of: $0) }, wholeSelection: true).designLines().textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !row.text.isEmpty || row.to != nil {
+                        MarkdownView(text: row.text, mention: row.to.map { "@" + model.name(of: $0) }, wholeSelection: true).designLines().textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(Array(row.files.enumerated()), id: \.offset) { _, file in
+                        Label { Text(verbatim: file.name) } icon: { Image(systemName: file.type.hasPrefix("image/") ? "photo" : "doc") }
+                            .font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                    }
                     switch row.status {
                     case .sending: line("Sending\u{2026}", PardnerColor.muted)
                     case .sent: EmptyView()
@@ -657,5 +717,38 @@ struct PendingRows: View {
 
     private func line(_ text: String, _ color: Color) -> some View {
         Text(text).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(color)
+    }
+}
+
+/// The files of the message above the field: an image's thumbnail or a file's icon, its name and a button that removes it.
+struct AttachmentChips: View {
+    let model: ComposerModel
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) { ForEach(model.attachments) { chip($0) } }
+                .padding(.horizontal, 14).padding(.top, 12)
+        }
+    }
+
+    private func chip(_ file: Attachment) -> some View {
+        HStack(spacing: 8) {
+            Group {
+                if let thumbnail = file.thumbnail {
+                    Image(decorative: thumbnail.image, scale: 1).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "doc").font(.system(size: 14, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                }
+            }
+            .frame(width: 32, height: 32).background(PardnerColor.raised).clipShape(RoundedRectangle(cornerRadius: 6))
+            Text(verbatim: file.name).font(PardnerFont.ui(size: 13, weight: .regular)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
+            Button { model.removeAttachment(file.id) } label: {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20).contentShape(Rectangle())
+            }
+            .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted).help("Remove").accessibilityLabel("Remove \(file.name)")
+        }
+        .padding(4).padding(.trailing, 4)
+        .background(PardnerColor.surface, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
+        .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius).stroke(PardnerColor.line))
     }
 }

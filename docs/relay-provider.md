@@ -66,6 +66,10 @@ same store write; a refusal is the sentence in `markdown` with no file. With no 
 `ThreadChat.share` writes a kind 1 `{thread, say: "file", title}` with the file as its blob and resolves once the
 message is appended; a refusal rejects with a `ChatError` whose name is the sentence the owner reads.
 
+## The files of a prompt
+
+A prompt with files is held until the bot has fetched every blob it names, then read as any prompt. `InboundMessage.literal` is true and `content` checks the files with the rules of `docs/limits.md`: an image becomes an image part of the prompt, any other file is saved to the instance's scratch folder and its path is listed under `Attached files:`. A refused file makes `content` answer null after the prompt's own answer (kind 5) says why, and which file when one file is refused.
+
 ## One answer per prompt
 
 Every prompt the bot started must get exactly one answer (kind 5, `re` the prompt, the whole text of

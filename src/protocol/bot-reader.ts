@@ -6,6 +6,7 @@ import {
   cutName,
   type Message,
   type MessageBody,
+  type MessageFile,
   openMessage,
   type Reference,
   unreadName,
@@ -18,6 +19,8 @@ export type Decision = "started" | "done" | "cut" | "unread";
 
 /** A prompt, or a reply, the bot may act on: its sender and name, and its opened body. */
 export interface Prompt {
+  /** The channel the message is in. */
+  channel: Bytes;
   ref: Reference;
   /** The request of the bot's own that this message answers: a reply (kind 10), where a prompt has none. */
   answers?: Reference | undefined;
@@ -54,8 +57,8 @@ export interface Step {
   wait?: boolean | undefined;
 }
 
-/** A blob's ciphertext, `"gone"` when the relay says so, or `"wait"` when it does not answer. */
-export type Blobs = (id: Bytes) => Bytes | "gone" | "wait";
+/** The ciphertext of the blob a body's file names, `"gone"` when the relay says so, or `"wait"` when it does not answer; the entry says the size to fetch it by. */
+export type Blobs = (file: MessageFile) => Bytes | "gone" | "wait";
 
 const NONE: Step = { notices: [] };
 
@@ -126,6 +129,7 @@ export class BotReader {
       return this.#cut(re);
     }
     this.decided.set(key, "started");
+    this.#pending.delete(key); // handed on: `decided` holds the key now
     return { notices: [], run: prompt };
   }
 
@@ -159,7 +163,7 @@ export class BotReader {
     let body = opened?.ok ? opened.value : undefined;
     const files: Bytes[] = [];
     for (const f of body?.files ?? []) {
-      const blob = blobs(f.blob);
+      const blob = blobs(f);
       if (blob === "wait") return { notices: [], wait: true }; // no answer: read again later, never "not read"
       const file = blob === "gone" ? undefined : openBlob(this.#platform, f.blob, f.fileKey, blob);
       if (!file?.ok) {
@@ -172,7 +176,13 @@ export class BotReader {
       this.decided.set(key, "unread"); // never acted on later, when a key arrives
       return { notices: [{ kind: 7, re, name: unreadName(this.#platform, re) }] };
     }
-    this.#pending.set(key, { ref: re, answers: h.kind === 10 ? h.re : undefined, body, files });
+    this.#pending.set(key, {
+      channel: h.channel,
+      ref: re,
+      answers: h.kind === 10 ? h.re : undefined,
+      body,
+      files,
+    });
     return { notices: [{ kind: 3, re, name: this.#platform.random(16) }] }; // it acts when it reads this back
   }
 
@@ -214,6 +224,11 @@ export class BotReader {
     this.#incarnation = incarnation;
     this.#pending.clear();
     this.#requests.clear(); // read again from the start: a reply names a request read earlier in that pass
+  }
+
+  /** Forgets the pending prompts `covered` names, files included: their start never lands. */
+  forgetIf(covered: (prompt: Prompt) => boolean): void {
+    for (const [key, prompt] of this.#pending) if (covered(prompt)) this.#pending.delete(key);
   }
 
   /** The run has answered `ref`: the caller has queued the answer. */

@@ -3,15 +3,26 @@
  * `test/protocol/sequence.ts` fed to `Inbound` as the connection would, the outbox and the store replaced
  * by records.
  */
+import { join } from "node:path";
+import type { ImageLimits } from "../../../src/agent/seam.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import type { Store } from "../../../src/chat/relay/store.ts";
 import type { ChatInbound, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
+import { bytesEqual } from "../../../src/protocol/bytes.ts";
 import type { Message } from "../../../src/protocol/messages.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { Bot } from "../../protocol/bot.ts";
-import { epochOf, fill, Party, Sequence } from "../../protocol/sequence.ts";
+import {
+  channel as defaultChannel,
+  epochOf,
+  fill,
+  Party,
+  Sequence,
+} from "../../protocol/sequence.ts";
+import { IMAGE_LIMITS } from "../../support/image-limits.ts";
+import { tempDirSync } from "../../support/temp.ts";
 
 export const inc = fill(9, 16);
 export const E1 = epochOf(1);
@@ -29,13 +40,16 @@ export function rig() {
     change: async (edit: (s: typeof saved) => void) => edit(saved),
   } as unknown as Store;
   const refusing = { on: false };
+  /** A deletion read covers what `channel` (the default one of the sequence unless a test says) holds: one of another channel covers nothing here. */
+  const covering = { on: false, channel: defaultChannel };
   /** The file answers: what `queueFile` says, and the drafts it was given. */
   const files = {
     says: "queued" as "queued" | "too-large" | "refused" | "not-queued",
     drafts: [] as Draft[],
   };
   const outbox = {
-    covers: () => false, // no deletion is read in these tests
+    covers: (c: Bytes) => covering.on && bytesEqual(c, covering.channel), // no deletion is read unless a test says so
+    pump: () => fetching.pumped++,
     queue: async (channel: Bytes, draft: Draft, also?: (s: typeof saved) => void) => {
       if (refusing.on) return false;
       also?.(saved); // the same write as the message
@@ -50,14 +64,28 @@ export function rig() {
     },
   } as unknown as Outbox;
   const logs: string[] = [];
-  const inbound = new Inbound({
+  /** The blob fetches `Inbound` asked for, each answered by the test; `pumped` counts the outbox's `pump` calls. */
+  const fetching = {
+    asked: [] as { blob: Bytes; size: number; answer: (bytes: Bytes | undefined) => void }[],
+    pumped: 0,
+  };
+  /** The uploads folder of the rig: made when a test saves a file, removed when the test process ends. */
+  const uploads = join(tempDirSync("pardner-uploads-"), "uploads");
+  /** What the agent reads as images: the attachment rules' figures, until a test sets another agent's. */
+  const images = { limits: IMAGE_LIMITS as ImageLimits | undefined };
+  const options = {
     platform: bot.platform,
     self: bot.id,
     store,
     outbox,
     run: bot.run,
-    log: (l) => logs.push(l),
-  });
+    fetch: (blob: Bytes, size: number) =>
+      new Promise<Bytes | undefined>((answer) => fetching.asked.push({ blob, size, answer })),
+    uploads,
+    images: () => images.limits,
+    log: (l: string) => logs.push(l),
+  };
+  let inbound = new Inbound(options);
   const messages: InboundMessage[] = [];
   const answers: [string, OwnerAnswer][] = [];
   let hold: Promise<void> = Promise.resolve();
@@ -83,6 +111,12 @@ export function rig() {
   } as unknown as ChatInbound;
   inbound.start(target);
   let fed = 0;
+  /** A restart of the bot: a new `Inbound` on the same store, which the Reading feeds from the start of the sequence. */
+  const restart = () => {
+    inbound = new Inbound(options);
+    inbound.start(target);
+    fed = 0;
+  };
   /** Feeds what the sequence gained, in order, each at the bot's place. */
   const feed = async (place = bot.place) => {
     for (; fed < seq.items.length; fed++) {
@@ -99,25 +133,33 @@ export function rig() {
     }
     await feed();
   };
-  const prompt = (content: object, to = bot.id) => {
-    app.say({ kind: 2, to, content: JSON.stringify(content) });
-    app.flush(seq, E1, inc);
+  const prompt = (content: object, to = bot.id, files?: Draft["files"], channel?: Bytes) => {
+    const item = app.say({ kind: 2, to, content: JSON.stringify(content), files });
+    app.flush(seq, E1, inc, channel);
+    return item;
   };
   /** What the reading emits on a redial under the same incarnation: no rewind, it reads on. */
   const reconnect = () =>
     inbound.take({ do: "incarnation", incarnation: inc, first: false, changed: false });
   return {
+    covering,
+    uploads,
+    images,
     throwing,
     files,
+    fetching,
     opening,
     reconnect,
+    restart,
     app,
     bot,
     seq,
     queued,
     refusing,
     store,
-    inbound,
+    get inbound() {
+      return inbound;
+    },
     messages,
     answers,
     logs,

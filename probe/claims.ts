@@ -136,9 +136,9 @@ export const CLAIMS: readonly Claim[] = [
   claim(
     "P5",
     "model",
-    "Claude reads a text file named in the prompt and quotes it",
+    "Claude reads a text file listed under `Attached files:` in the prompt and quotes it",
     "src/agent/claude/prompt.ts#userMessage",
-    "name a small text file in a prompt and ask what it says",
+    "attach a small text file to a prompt and ask what it says",
   ),
   claim(
     "P6",

@@ -42,6 +42,20 @@ func splitView(in view: NSView) -> NSSplitView? {
     return view.subviews.lazy.compactMap { splitView(in: $0) }.first
 }
 
+struct SnapshotTimeout: Error, CustomStringConvertible {
+    let waitedFor: String
+    var description: String { "timed out after 10 seconds waiting for \(waitedFor)" }
+}
+
+/// Runs the main loop until `done` holds, and fails naming `what` when it does not within ten seconds: a composer reads its files off the main thread, so
+/// a fixed wait would draw an empty composer on a slow machine.
+@MainActor
+func spin(_ what: String, until done: () -> Bool) throws {
+    let end = Date().addingTimeInterval(10)
+    while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    guard done() else { throw SnapshotTimeout(waitedFor: what) }
+}
+
 @MainActor
 func render<V: View>(_ name: NSAppearance.Name, _ view: V, size: NSSize?, to file: String) throws {
     forgetSavedColumns()
@@ -192,6 +206,52 @@ MainActor.assumeIsolated {
                 for (name, thread, width) in [("docs", live.queuedThread, 1280.0), ("bot", root.hex, 1280.0), ("narrow", live.queuedThread, 1000.0)] {
                     let window = MainWindow(model: live.model, devices: DevicesModel(), channel: live.channel, thread: thread)
                     try render(appearance, window, size: NSSize(width: width, height: 800), to: "band-\(name)-\(theme).png")
+                }
+            }
+            exit(0)
+        }
+        if ProcessInfo.processInfo.environment["SNAPSHOT_ONLY"] == "own-files" {
+            // The owner's own message read back with files (attachments design 3.2): an image drawn as a thumbnail and a PDF as a card, in the channel and in the
+            // thread panel, and a message of files alone.
+            var live = Samples.model()
+            let mini = Data([0x4D, 0x14, 0x10, 0x03] + Array(repeating: 3, count: 28)), alice = Data([0xA1, 0x1C, 0xE0, 0x01] + Array(repeating: 1, count: 28))
+            let (picture, report, second) = (Data(repeating: 0xA1, count: 32), Data(repeating: 0xA2, count: 32), Data(repeating: 0xA3, count: 32))
+            let context = CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            context.setFillColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+            context.setFillColor(red: 0.95, green: 0.7, blue: 0.2, alpha: 1)
+            context.fillEllipse(in: CGRect(x: 350, y: 120, width: 180, height: 180))
+            let png = NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
+            func info(_ blob: Data, _ type: String, _ name: String, size: Int) -> HostValue {
+                .object(["blob": .bytes(blob), "size": .number(Double(size)), "type": .string(type), "name": .string(name)])
+            }
+            var position = 100
+            @discardableResult
+            func put(_ kind: Int, _ sender: Data, _ body: [String: Any], name: UInt8, to: Data? = nil, re: MessageRef? = nil, files: [HostValue] = [], minutes: Double) -> MessageRef {
+                position += 1
+                let text = String(decoding: try! JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]), as: UTF8.self)
+                live.model.take(view: .object([
+                    "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(live.channel), "sender": .bytes(sender),
+                    "name": .bytes(Data(repeating: name, count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_763_600_000_000 + minutes * 60_000),
+                    "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array(files),
+                    "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null, "text": .string(text), "again": .bool(false),
+                ]))
+                return MessageRef(device: sender, name: Data(repeating: name, count: 16))
+            }
+            let root = put(2, alice, ["text": "Here is the screenshot and the quarterly report."], name: 0xF1, to: mini,
+                           files: [info(picture, "image/png", "screenshot.png", size: png.count), info(report, "application/pdf", "quarterly-report-final-v2.pdf", size: 482_000)], minutes: 40)
+            put(3, mini, [:], name: 0xF2, re: root, minutes: 40.1)
+            put(5, mini, ["thread": root.hex, "markdown": "I read both. The report's totals match the screenshot."], name: 0xF3, re: root, minutes: 40.5)
+            let alone = put(2, alice, ["thread": root.hex, "text": ""], name: 0xF4, to: mini,
+                            files: [info(picture, "image/png", "first.png", size: png.count), info(second, "image/png", "second.png", size: png.count), info(report, "application/pdf", "notes.pdf", size: 9_000)], minutes: 41)
+            put(3, mini, [:], name: 0xF5, re: alone, minutes: 41.1)
+            let opener = FileOpener(conversation: ConversationModel(reading: live.model), devices: DevicesModel(), send: { _, _ in .ended }, fetch: { _, _ in .file(png) })
+            for (appearance, theme) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+                let window = MainWindow(model: live.model, devices: DevicesModel(), channel: live.channel, thread: root.hex).environment(opener)
+                // The thumbnails are fetched and decoded off the main thread once the rows appear.
+                for _ in 0..<2 {
+                    try render(appearance, window, size: NSSize(width: 1280, height: 800), to: "own-files-\(theme).png")
+                    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
                 }
             }
             exit(0)
@@ -583,8 +643,34 @@ MainActor.assumeIsolated {
             noticed.composer(channel: live.channel).submit()
             try render(appearance, window(noticed), size: big, to: "composer-notice-\(theme).png")
             let threadNoticed = hub()
-            threadNoticed.composer(channel: live.channel, thread: live.queuedThread).pasteRefused()
+            let threadComposer = threadNoticed.composer(channel: live.channel, thread: live.queuedThread)
+            threadComposer.attach([.file(URL(fileURLWithPath: "/nonexistent/notes.txt"))])
+            try spin("the thread composer's notice") { threadComposer.notice != nil }
             try render(appearance, window(threadNoticed, thread: live.queuedThread), size: big, to: "composer-notice-thread-\(theme).png")
+            // The files of a message (attachments design 3.1): chips above the field, and the row of a message of files alone while it is sent.
+            let attaching = hub()
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-snapshot-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let report = folder.appendingPathComponent("quarterly-report-final-v2.pdf")
+            try Data("%PDF".utf8).write(to: report)
+            let picture = CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            picture.setFillColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1)
+            picture.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+            picture.setFillColor(red: 0.95, green: 0.7, blue: 0.2, alpha: 1)
+            picture.fillEllipse(in: CGRect(x: 350, y: 120, width: 180, height: 180))
+            let tiff = NSBitmapImageRep(cgImage: picture.makeImage()!).tiffRepresentation!
+            let attachingComposer = attaching.composer(channel: live.channel)
+            attachingComposer.attach([.image(tiff), .file(report)])
+            try spin("the attaching composer to hold 2 files") { attachingComposer.attachments.count == 2 }
+            attachingComposer.edited("Here is the screenshot and the report.")
+            try render(appearance, window(attaching), size: big, to: "composer-attachments-\(theme).png")
+            let filesOnly = hub()
+            var filesState = ChannelsState()
+            filesState.outboxes[live.channel] = [OutboxItemRow(name: Data(repeating: 0xC3, count: 16), kind: 1, to: nil, re: nil, content: "{\"markdown\":\"\"}", state: .waiting,
+                                                                files: [OutboxFile(name: "image-1.png", type: "image/png"), OutboxFile(name: "quarterly-report-final-v2.pdf", type: "application/pdf")])]
+            filesOnly.take(filesState)
+            try render(appearance, window(filesOnly), size: big, to: "composer-sending-files-\(theme).png")
+            try? FileManager.default.removeItem(at: folder)
             let threaded = hub()
             threaded.composer(channel: live.channel, thread: live.queuedThread).edited("And add the new folder to the guide.")
             try render(appearance, window(threaded, thread: live.queuedThread), size: big, to: "composer-thread-queued-\(theme).png")

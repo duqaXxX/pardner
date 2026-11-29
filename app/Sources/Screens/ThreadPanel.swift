@@ -60,7 +60,7 @@ struct ThreadPanel: View {
                 LazyVStack(alignment: .leading, spacing: ThreadRow.stack) {
                     if let day = days[0] { DaySeparator(label: day) }
                     if let root = thread.root {
-                        MessageRow(model: model, icons: icons, message: root, queued: queued.contains(root.ref), mark: .thread)
+                        MessageRow(model: model, icons: icons, message: root, queued: queued.contains(root.ref), mark: .thread, place: place)
                         // The count of replies between the opening message and the replies, as the conversation's summary says it; none while
                         // nothing has answered.
                         if !rows.isEmpty {

@@ -33,7 +33,7 @@ export type ApprovalsPort = RequestsApprovals;
 export type HoldsPort = RequestsHolds;
 
 /** What a provider reads of the agent. */
-export type AgentPort = HomeAgent & Pick<AgentBackend, "name" | "words" | "tools">;
+export type AgentPort = HomeAgent & Pick<AgentBackend, "name" | "words" | "tools" | "capabilities">;
 
 /** What a provider reads of the cleanup: a way to ask for a pass now. */
 export type { CleanupPage } from "./port/cleanup.ts";

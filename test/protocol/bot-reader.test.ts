@@ -18,7 +18,7 @@ import { cutName, type Message, unreadName } from "../../src/protocol/messages.t
 import type { OutboxItem } from "../../src/protocol/outbox.ts";
 import { Run, rebuild } from "../../src/protocol/outbox.ts";
 import { Bot, hex } from "./bot.ts";
-import { epochOf, fill, Party, Sequence } from "./sequence.ts";
+import { channel, epochOf, fill, Party, Sequence } from "./sequence.ts";
 
 const inc = fill(9, 16);
 const E1 = epochOf(1);
@@ -362,7 +362,7 @@ test("5.8, 5.10: a relay put back while a bot holds a start it decided under the
   // The relay is put back (P and Q kept, the start lost): a new incarnation, read from the start.
   again.reader.newIncarnation(later);
   again.incarnation = later;
-  again.fetch = (id) => again.blobs.get(hex(id)) ?? "gone";
+  again.fetch = (file) => again.blobs.get(hex(file.blob)) ?? "gone";
   again.seen = new Seen();
   again.cursor = 0;
   again.read(copy);
@@ -466,9 +466,38 @@ test("5.12: a bot reads past a prompt only once it holds its file, and does not 
   const file = (p as OutboxItem).files[0];
   assert.ok(file);
   bot.blobs.set(hex(file.id), file.blob);
-  bot.fetch = (id) => bot.blobs.get(hex(id)) ?? "gone";
+  bot.fetch = (file) => bot.blobs.get(hex(file.blob)) ?? "gone";
   settle(seq, app, bot);
   assert.deepEqual(bot.ran, ["see"]);
+});
+
+test("5.12: the callback is given the file's entry, and a wait on it decides nothing", () => {
+  const { app, bot, seq } = world();
+  const p = app.say({
+    kind: 2,
+    to: bot.id,
+    content: "two",
+    files: [
+      { bytes: Uint8Array.of(1, 2), type: "image/png", name: "a.png" },
+      { bytes: Uint8Array.of(3), type: "application/pdf", name: "b.pdf" },
+    ],
+  });
+  app.flush(seq, E1, inc);
+  const prompt = seq.items[0] as Message;
+  const asked: { blob: string; size: number; type: string }[] = [];
+  const step = bot.reader.read(prompt, bot.place, (file) => {
+    asked.push({ blob: hex(file.blob), size: file.size, type: file.type });
+    return "wait";
+  });
+  const named = (p as OutboxItem).files.map((f) => ({
+    blob: hex(f.id),
+    size: f.size,
+    type: f.type,
+  }));
+  named.sort((a, b) => a.blob.localeCompare(b.blob)); // the body lists its files sorted by blob
+  assert.equal(step.wait, true);
+  assert.deepEqual(asked, [named[0]], "the first file only: the reader stops at a wait");
+  assert.equal(bot.reader.decided.size, 0);
 });
 
 test("5.12: a prompt whose file does not open with the key its message gives is not run, and the bot says so [model]", () => {
@@ -659,8 +688,8 @@ test("5.12: a prompt whose first file fails is said not read without asking for 
   });
   app.flush(seq, E1, inc);
   const asked: string[] = [];
-  bot.fetch = (id) => {
-    asked.push(hex(id));
+  bot.fetch = (file) => {
+    asked.push(hex(file.blob));
     return asked.length === 1 ? "gone" : "wait";
   };
   bot.read(seq);
@@ -853,4 +882,42 @@ test("reply rule: a second reply to an answered request is handed on too, and an
   settle(seq, app, bot);
   assert.deepEqual(bot.ran, ["first", "second"], "the core says false and tells the owner");
   assert.deepEqual(kinds(seq).filter((k) => k === 5).length, 2);
+});
+
+test("a pending prompt knows its channel, and forgetIf drops what the caller names: its start, read back, finds nothing to run", () => {
+  const { app, bot, seq } = world();
+  const other = fill(7, 32);
+  app.say({ kind: 2, to: bot.id, content: "in A" });
+  app.flush(seq, E1, inc);
+  app.say({ kind: 2, to: bot.id, content: "in B" });
+  app.flush(seq, E1, inc, other);
+  bot.read(seq); // both pending, a start each in the outbox
+  const channels: Uint8Array[] = [];
+  bot.reader.forgetIf((prompt) => {
+    channels.push(prompt.channel);
+    return bytesEqual(prompt.channel, other);
+  });
+  assert.deepEqual(
+    channels.map(hex).sort(),
+    [hex(channel), hex(other)].sort(),
+    "each prompt is asked with the channel its message is in",
+  );
+  settle(seq, app, bot);
+  assert.deepEqual(bot.ran, ["in A"], "the prompt forgotten is not run, the other is");
+});
+
+test("a prompt handed on is no longer pending: forgetIf has nothing to ask about it", () => {
+  const { app, bot, seq } = world();
+  app.say({ kind: 2, to: bot.id, content: "p" });
+  app.flush(seq, E1, inc);
+  bot.read(seq);
+  bot.flush(seq, E1, inc);
+  const step = bot.reader.read(seq.items[seq.items.length - 1] as Message, bot.place, bot.fetch); // its start read back
+  assert.equal(step.run?.body.content, "p");
+  const asked: unknown[] = [];
+  bot.reader.forgetIf((prompt) => {
+    asked.push(prompt);
+    return false;
+  });
+  assert.deepEqual(asked, []);
 });

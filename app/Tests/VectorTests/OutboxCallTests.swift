@@ -56,6 +56,24 @@ final class OutboxCallTests: XCTestCase {
         await connection.stop()
     }
 
+    func testADraftWithFilesReachesTheLinkWithEachFilesBytesTypeAndName() async throws {
+        let (connection, _, _) = try await connection(link: """
+            send: function (channel, draft, now) { protocol.sawFiles = (protocol.sawFiles || []).concat([(draft.files || []).map(function (f) { \
+            return [f.bytes instanceof Uint8Array, Array.prototype.join.call(f.bytes, '.'), f.type, f.name].join('|'); }).join(' ')]); \
+            return { name: new Uint8Array(16), effects: [] }; }
+            """)
+        connection.start()
+        let channel = Data(repeating: 7, count: 32)
+        let files = [DraftFile(bytes: Data([1, 2, 3]), type: "image/png", name: "image-1.png"), DraftFile(bytes: Data([255]), type: "application/pdf", name: "r\u{E9}sum\u{E9}.pdf")]
+        let withFiles = try await connection.send(channel: channel, draft: OutboxDraft(kind: 1, content: "{\"markdown\":\"\"}", files: files))
+        let without = try await connection.send(channel: channel, draft: OutboxDraft(kind: 1, content: "{\"markdown\":\"x\"}"))
+        XCTAssertEqual([withFiles, without], [.queued(name: Data(count: 16)), .queued(name: Data(count: 16))])
+        let seen = try await XCTUnwrap(hostUsed).perform { state in state.context!.evaluateScript("JSON.stringify(protocol.sawFiles)")!.toString() ?? "" }
+        let calls = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(seen.utf8)) as? [String])
+        XCTAssertEqual(calls, ["true|1.2.3|image/png|image-1.png true|255|application/pdf|r\u{E9}sum\u{E9}.pdf", ""], "the bytes cross as a Uint8Array; a text has no file")
+        await connection.stop()
+    }
+
     func testASetNameCallReachesTheLinkWithItsKindTargetTextAndSetupFlag() async throws {
         let (connection, _, _) = try await connection(link: "setName: function (kind, target, text, now, options) { protocol.sawName = [kind, target, text, options.setup].join('|'); return { name: new Uint8Array(16), effects: [] }; }")
         connection.start()

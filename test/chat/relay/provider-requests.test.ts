@@ -33,6 +33,9 @@ function setup(queue: () => Promise<boolean> = async () => true) {
     store,
     outbox,
     run: new Run(platform),
+    fetch: async () => undefined,
+    uploads: "uploads",
+    images: () => undefined,
     log: () => {},
   });
   const provider = new RelayProvider(self, outbox, inbound, platform);

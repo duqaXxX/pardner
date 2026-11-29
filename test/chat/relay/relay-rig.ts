@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import type { BlobFiles } from "../../../src/chat/relay/blob-files.ts";
 import { type Clock, Connection } from "../../../src/chat/relay/connection.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
@@ -9,6 +10,7 @@ import { identityOf, Store } from "../../../src/chat/relay/store.ts";
 import type { ChatInbound, Gone, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
 import { checkDeviceEntry, idKey, type LoggedEntry } from "../../../src/protocol/device-log.ts";
 import type { LoggedEpoch } from "../../../src/protocol/epochs.ts";
+import { sealBlob } from "../../../src/protocol/files.ts";
 import { deviceId, signedId } from "../../../src/protocol/ids.ts";
 import {
   checkMemberEntry,
@@ -37,6 +39,7 @@ import {
   person,
   signedBy,
 } from "../../relay/world.ts";
+import { IMAGE_LIMITS } from "../../support/image-limits.ts";
 import { dial } from "../../support/scripted-device/link.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
@@ -48,6 +51,7 @@ export type Submit = (
   sig: Bytes,
 ) => Promise<number | undefined>;
 export type Put = (id: Bytes, bytes: Bytes) => Promise<number | undefined>;
+export type Fetch = (id: Bytes, size: number) => Promise<Bytes | undefined>;
 
 export let counter = 0;
 export let sent = 0;
@@ -128,8 +132,22 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
     const send = async (
       header: Partial<MessageHeader>,
       content: object,
-    ): Promise<{ name: string }> => {
+      files: { bytes: Bytes; type: string; name: string }[] = [],
+    ): Promise<{ name: string; blobs: Bytes[] }> => {
       const epoch = epochs[0] as LoggedEpoch;
+      // Each file is sealed and put to the relay first, as an app does (SD 5.12), and the body lists them sorted by blob.
+      const sealed = files
+        .map((f) => ({
+          ...sealBlob(platform, f.bytes),
+          size: f.bytes.length,
+          type: f.type,
+          name: f.name,
+        }))
+        .sort((a, b) => hex(a.id).localeCompare(hex(b.id)));
+      for (const f of sealed) {
+        const put = (await as((link) => link.putBlob(f.id, f.blob))) as { code: number };
+        assert.equal(put.code, 0);
+      }
       const signed = sealMessage(
         platform,
         keys[0] as Bytes,
@@ -145,13 +163,22 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
           name: fill(100 + sent, 16),
           ...header,
         },
-        { files: [], content: JSON.stringify(content) },
+        {
+          files: sealed.map((f) => ({
+            blob: f.id,
+            fileKey: f.key,
+            size: f.size,
+            type: f.type,
+            name: f.name,
+          })),
+          content: JSON.stringify(content),
+        },
       );
       const e = signedBy(alice.first, signed);
       assert.equal(((await as((link) => link.submit(4, e))) as { code: number }).code, 0);
-      const sealed = decodeMessage(signed);
-      assert.ok(sealed.ok);
-      return { name: hex(sealed.value.header.name) };
+      const decoded = decodeMessage(signed);
+      assert.ok(decoded.ok);
+      return { name: hex(decoded.value.header.name), blobs: decoded.value.header.blobs };
     };
     return { channel, epoch, send };
   };
@@ -231,6 +258,8 @@ export function botOn(
     submit?: (real: Submit) => Submit;
     /** `Connection.putBlob`, wrapped. */
     put?: (real: Put) => Put;
+    /** `Connection.getBlob`, wrapped. */
+    fetch?: (real: Fetch) => Fetch;
     /** The blob files, to watch the order of their writes. */
     blobs?: BlobFiles;
     now?: () => number;
@@ -271,6 +300,7 @@ export function botOn(
   const run = new Run(held);
   const real: Submit = (k, s, g) => connection.submit(k, s, g);
   const realPut: Put = (id, bytes) => connection.putBlob(id, bytes);
+  const realFetch: Fetch = (id, size) => connection.getBlob(id, size);
   const outbox: Outbox = new Outbox({
     platform: over.now ? { ...held, now: over.now } : held,
     pairing,
@@ -289,6 +319,9 @@ export function botOn(
     store,
     outbox,
     run,
+    fetch: over.fetch?.(realFetch) ?? realFetch,
+    uploads: join(dir, "uploads"),
+    images: () => IMAGE_LIMITS,
     log: (l) => lines.push(l),
   });
   const self = deviceId(held, pairing.device.signing, pairing.device.receiving);

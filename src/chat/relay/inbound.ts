@@ -5,11 +5,19 @@
  * not read) are queued in the outbox, and its decisions are stored before anything is handed on.
  */
 
+import type { ImageLimits, PromptContent } from "../../agent/seam.ts";
 import { texts } from "../../core/port.ts";
 import { BotReader, type Notice, type Prompt } from "../../protocol/bot-reader.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { refKey } from "../../protocol/device-reader.ts";
-import { answerName, type Message, openMessage, type Reference } from "../../protocol/messages.ts";
+import { SEAL_OVERHEAD } from "../../protocol/files.ts";
+import {
+  answerName,
+  type Message,
+  type MessageFile,
+  openMessage,
+  type Reference,
+} from "../../protocol/messages.ts";
 import type { Draft, Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out } from "../../protocol/reading.ts";
@@ -21,6 +29,7 @@ import type {
   SetupSelection,
   ThreadRef,
 } from "../seam.ts";
+import { attach } from "./attachments.ts";
 import { referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import { type FileSent, type Outbox, refusedText } from "./outbox.ts";
@@ -51,7 +60,21 @@ export interface InboundOptions {
   outbox: Outbox;
   /** The run of the bot, the outbox's own (R6): a start read back is of this run. */
   run: Run;
+  /** `Connection.getBlob`: the blob's bytes, or `undefined` for any end but a dropped connection, which `Link` resumes. */
+  fetch: (blob: Bytes, size: number) => Promise<Bytes | undefined>;
+  /** Where the files that are not images are saved: `ChatContext.scratchDir`. */
+  uploads: string;
+  /** What the agent reads as images (`Capabilities.images`), asked per message: the agent is known once the daemon runs. */
+  images: () => ImageLimits | undefined;
   log: (line: string) => void;
+}
+
+type MessageOut = Extract<Out, { do: "message" }>;
+
+/** The message the bot waits to read, and the blobs of it it holds, by hex id: `"gone"` is one the relay did not give (design 3.3). */
+interface Wait {
+  out: MessageOut;
+  held: Map<string, Bytes | "gone">;
 }
 
 /** What the app writes before the path in the text of a click (design G 3.3). */
@@ -145,6 +168,8 @@ export class Inbound {
   #reader: BotReader;
   #target: ChatInbound | undefined;
   #chain: Promise<void> = Promise.resolve();
+  #wait: Wait | undefined; // the message whose blob is fetched: the Outs behind it wait in `#behind`, taken in the Reading's order once it is read
+  #behind: Out[] = [];
   #latest = new Map<string, Reference>(); // the latest prompt handed on in each channel's thread, for a request to name
   #channels = new Map<string, Bytes>(); // the channel of each prompt or reply read, for the notices of `caughtUp`
   #replies = new Map<string, { name: Bytes; text: string }>(); // by prompt: its answer's name and the text of its replies
@@ -212,12 +237,33 @@ export class Inbound {
     this.#ended.add(key);
   }
 
-  /** Told of each `Out` of the connection, after the outbox. */
+  /**
+   * Told of each `Out` of the connection, after the outbox. While a message waits for a blob, the Outs after it wait
+   * too (the model's bot stops its pass there); a changed incarnation drops the waiting message and what is queued
+   * behind it, as the Reading gives them all again (design 3.3, rule 2).
+   */
   take(out: Out): void {
+    if (this.#wait) {
+      if (out.do !== "incarnation" || !out.changed) {
+        this.#behind.push(out);
+        return;
+      }
+      this.#wait = undefined; // its fetch runs to its end, and the answer is ignored
+      this.#behind = [];
+      this.#release();
+    }
+    this.#take(out);
+  }
+
+  #take(out: Out): void {
     if (out.do === "incarnation") {
       // A redial under the same incarnation reads on from the cursor: what is in flight stays (reading.ts, #serve).
       if (out.first || out.changed) this.#reader.newIncarnation(out.incarnation);
     } else if (out.do === "deletion") {
+      // A start the outbox drops for it never lands: its prompt's files would stay (D2).
+      this.#reader.forgetIf(
+        (prompt) => bytesEqual(prompt.channel, out.channel) && this.#covers(prompt, out.channel),
+      );
       this.#chain = this.#chain
         .then(() => this.#deleted(out))
         .catch(() => this.#o.log("relay: a deletion was not taken"));
@@ -232,19 +278,71 @@ export class Inbound {
         this.#ownRequest(message, place.key);
       if (bytesEqual(h.sender, this.#o.self) && (h.kind === 1 || h.kind === 11))
         this.#ownLine(message, place.key);
-      const step = this.#reader.read(message, place, () => "gone"); // files come with step 6: a prompt with one is not read (Q5)
-      if (h.kind === 2 || h.kind === 10)
-        this.#channels.set(refKey({ device: h.sender, name: h.name }), h.channel);
-      this.#queue(h.channel, step.notices);
-      if (!step.run) return;
-      const run = step.run;
-      // Stored before it is handed on: a crash after the hand-on is then read as a cut, never run again (5.8, condition 5).
-      // A write that fails hands nothing on: the prompt is said cut after a restart (SD 5.8).
-      this.#chain = this.#chain
-        .then(() => this.#persist())
-        .then(() => this.#handOn(run, h.channel), this.#stored)
-        .catch(() => this.#o.log("relay: a hand-on failed"));
+      this.#read(out, new Map());
     }
+  }
+
+  /**
+   * Reads a message with the blobs held of it. One it lacks is fetched and the message read again, until the step is
+   * not a `wait`: the reader decides nothing meanwhile, and a prompt is handed on only when every file is held or gone.
+   */
+  #read(out: MessageOut, held: Wait["held"]): void {
+    const { message, place } = out;
+    const h = message.header;
+    const lacks: MessageFile[] = [];
+    const step = this.#reader.read(message, place, (file) => {
+      const have = held.get(toHex(file.blob));
+      if (have) return have;
+      lacks.push(file);
+      return "wait";
+    });
+    const [lacking] = lacks;
+    if (step.wait && lacking) {
+      this.#fetch({ out, held }, lacking);
+      return;
+    }
+    if (h.kind === 2 || h.kind === 10)
+      this.#channels.set(refKey({ device: h.sender, name: h.name }), h.channel);
+    this.#queue(h.channel, step.notices);
+    if (!step.run) return;
+    const run = step.run;
+    // Stored before it is handed on: a crash after the hand-on is then read as a cut, never run again (5.8, condition 5).
+    // A write that fails hands nothing on: the prompt is said cut after a restart (SD 5.8).
+    this.#chain = this.#chain
+      .then(() => this.#persist())
+      .then(() => this.#handOn(run, h.channel), this.#stored)
+      .catch(() => this.#o.log("relay: a hand-on failed"));
+  }
+
+  /** Fetches the one blob `wait` lacks; its end reads the message again unless a changed incarnation dropped the wait. */
+  #fetch(wait: Wait, file: MessageFile): void {
+    this.#wait = wait;
+    this.#o.outbox.holdStarts = true; // a start sent now would be read back behind the waiting message
+    this.#o
+      .fetch(file.blob, file.size + SEAL_OVERHEAD)
+      .catch(() => undefined)
+      .then((bytes) => {
+        if (this.#wait !== wait) return;
+        // The bot is stopping: the prompt stays undecided and is read again at the next start (design 1).
+        if (bytes === undefined && !this.#target) return;
+        wait.held.set(toHex(file.blob), bytes ?? "gone");
+        this.#wait = undefined;
+        this.#read(wait.out, wait.held);
+        this.#release();
+      })
+      .catch(() => this.#o.log("relay: a prompt with files was not read"));
+  }
+
+  /** The end of a wait: the Outs behind it are taken in order, up to the next message that waits, and the starts held go at once. */
+  #release(): void {
+    while (!this.#wait) {
+      const next = this.#behind.shift();
+      if (!next) break;
+      this.#take(next);
+    }
+    if (this.#wait) return;
+    this.#o.outbox.holdStarts = false;
+    this.#o.outbox.pump();
   }
 
   /**
@@ -424,6 +522,15 @@ export class Inbound {
     return queued;
   }
 
+  /** Whether a deletion read covers the prompt `run` of `channel`: its message, or the thread it is in. */
+  #covers(run: Prompt, channel: Bytes): boolean {
+    const { device, name } = run.ref;
+    const thread = parse(run.body.content)?.thread;
+    const root =
+      typeof thread === "string" && referenceOf(thread) ? thread : toHex(device) + toHex(name);
+    return this.#o.outbox.covers(channel, { sender: device, name }, referenceOf(root));
+  }
+
   /** Starts the hand-on and returns at once: the chain keeps the order of the calls, and a turn never holds the reading (C7). */
   #handOn(run: Prompt, channel: Bytes): void {
     const body = parse(run.body.content);
@@ -432,7 +539,7 @@ export class Inbound {
     const thread =
       typeof body?.thread === "string" && referenceOf(body.thread) ? body.thread : undefined;
     // A deletion read since the hand-on was queued: a deleted prompt is never run, nor a reply to a request (design 3.7).
-    if (this.#o.outbox.covers(channel, { sender: device, name }, referenceOf(thread ?? id))) return;
+    if (this.#covers(run, channel)) return;
     // The core closes the thread's session for a deletion: this waits for that, then runs again (the thread's other messages, and other threads, do not).
     const closing =
       thread === undefined ? undefined : this.#closing.get(`${toHex(channel)}/${thread}`);
@@ -440,6 +547,7 @@ export class Inbound {
       void closing.then(() => this.#handOn(run, channel));
       return;
     }
+    const held = run.files.splice(0); // `run` outlives its turn: the bytes go to the prompt, or are saved, and leave memory (D2)
     if (run.answers) {
       void this.#answer(run, run.answers, body, channel);
       return;
@@ -465,6 +573,7 @@ export class Inbound {
       return;
     }
     this.#latest.set(`${toHex(channel)}/${thread ?? id}`, run.ref);
+    let built: Promise<PromptContent | null> | undefined; // the files are taken once
     const message: InboundMessage = {
       ref: { channel: toHex(channel), thread: thread ?? id },
       id,
@@ -472,8 +581,8 @@ export class Inbound {
       text,
       plain: text,
       bare: text,
-      literal: false,
-      content: async () => text,
+      literal: held.length > 0,
+      content: () => (built ??= this.#content(run, channel, thread, text, held.splice(0))),
       // The core is done with the prompt: its replies are written, and the answer closes it. Not once
       // stopped: a prompt the core never finished stays unanswered, and is read as cut after a restart.
       handled: (session) => {
@@ -488,6 +597,25 @@ export class Inbound {
     target.message(message).catch(() => {
       this.#o.log("relay: the core did not take a prompt");
     });
+  }
+
+  /**
+   * The prompt of a message with files (design 3.4): the files checked, saved or put in as image parts. A refusal is
+   * the prompt's answer, which the owner reads in the thread, and nothing reaches the agent.
+   */
+  async #content(
+    run: Prompt,
+    channel: Bytes,
+    thread: string | undefined,
+    text: string,
+    opened: Bytes[],
+  ) {
+    if (opened.length === 0) return text;
+    const got = await attach(text, run.body.files, opened, this.#o.uploads, this.#o.images());
+    if (typeof got !== "object" || !("refusal" in got)) return got;
+    const id = toHex(run.ref.device) + toHex(run.ref.name);
+    await this.#finish(run, channel, thread ?? id, got.refusal, undefined, thread !== undefined);
+    return null;
   }
 
   /**

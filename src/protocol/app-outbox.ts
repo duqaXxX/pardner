@@ -45,6 +45,8 @@ export interface OutboxView {
   re: Reference | undefined;
   /** The text the owner wrote, as the body's JSON: held in memory by a screen, on disk already in the outbox. */
   content: string;
+  /** The files it carries, by name and type: never a key (attachments design M6). */
+  files: { name: string; type: string }[];
   state: "waiting" | "sent" | "refused";
 }
 
@@ -87,7 +89,7 @@ function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
     typeof kind === "number" &&
     typeof content === "string" &&
     Array.isArray(files) &&
-    files.length === 0 && // files are refused until their keys can be sealed at rest
+    files.length === 0 && // an item with files is never written (attachments design D1): none is loaded
     (to == null || sized(to, 32)) &&
     (re == null || (ref !== undefined && sized(ref.device, 32) && sized(ref.name, 16))) &&
     fits(item) &&
@@ -196,12 +198,16 @@ export class Boxes {
   unfault(channel: Bytes): void {
     this.#faults.delete(idKey(channel));
   }
-  /** What the store writes: a copy, not changed by what follows. */
+  /** What the store writes: a copy, not changed by what follows. An item with files stays in memory: no file key or byte reaches the disk (attachments design D1). */
   snapshot(): AppOutbox {
+    const channels = [...this.#items.values()].map((c) => ({
+      channel: c.channel,
+      items: c.items.filter((i) => !i.files.length),
+    }));
     return {
       pending: this.pending,
       ...(this.space && { space: this.space }),
-      channels: [...this.#items.values()].map((c) => ({ channel: c.channel, items: [...c.items] })),
+      channels: channels.filter((c) => c.items.length),
       faults: [...this.#faults.values()],
       ...(this.names.length && { names: [...this.names] }),
     };

@@ -14,7 +14,12 @@ import { buildEpoch, type HistorySeal, tickEpoch } from "../../protocol/epochs.t
 import { deviceId, signedId } from "../../protocol/ids.ts";
 import { makeSeal, sealKey, seals, startOf } from "../../protocol/keeper.ts";
 import { encodeMemberEntry, spaceNonce } from "../../protocol/member-log.ts";
-import { KIND_PROFILE, messageChecker, type Reference } from "../../protocol/messages.ts";
+import {
+  KIND_PROFILE,
+  KIND_START,
+  messageChecker,
+  type Reference,
+} from "../../protocol/messages.ts";
 import {
   append,
   build,
@@ -108,6 +113,11 @@ export class Outbox {
    * unwanted): no other is written before the next start (bot-profile design 3.2, condition 5).
    */
   profileDropped = false;
+  /**
+   * Set by `Inbound` while a message waits for a blob: no start (kind 3) goes meanwhile, since it would be read back
+   * behind the waiting message, which the model's bot reads first (design 3.3, rule 1). Every other item goes.
+   */
+  holdStarts = false;
   #o: OutboxOptions;
   #self: Bytes;
   #sent = new Map<string, Set<string>>(); // names given result 0 since the last rest, by channel
@@ -663,7 +673,9 @@ export class Outbox {
     const why = startOf(reading, channel, store.saved.clocks.get(key), now);
     if (why) return this.#start(channel, key, why);
     const sent = this.#sent.get(key) ?? new Set<string>();
-    const item = (store.saved.outboxes.get(key) ?? []).find((i) => !sent.has(toHex(i.name)));
+    const item = (store.saved.outboxes.get(key) ?? []).find(
+      (i) => !sent.has(toHex(i.name)) && !(this.holdStarts && i.kind === KIND_START),
+    );
     if (!item) return false;
     // An item loaded at a start, or answered missing, puts its blobs before it is submitted (design G 3.5).
     const unput = toPut(item)[0];

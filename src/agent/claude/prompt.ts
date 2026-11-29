@@ -7,20 +7,17 @@
 import type { UUID } from "node:crypto";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Prompt } from "../seam.ts";
+import { CAPABILITIES } from "./capabilities.ts";
 
 type Content = SDKUserMessage["message"]["content"];
 type Block = Exclude<Content, string>[number];
 type ImageBlock = Extract<Block, { type: "image" }>;
 type MediaType = Extract<ImageBlock["source"], { type: "base64" }>["media_type"];
 
-// The types the API takes for a base64 image (`@anthropic-ai/sdk` `Base64ImageSource`, with the
-// Agent SDK 0.3.323): a request with another one is refused as a whole.
-const IMAGE_TYPES: ReadonlySet<string> = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/gif",
-  "image/webp",
-]);
+// The types the module declares (`Capabilities.images`): those the API takes for a base64 image
+// (`@anthropic-ai/sdk` `Base64ImageSource`, with the Agent SDK 0.3.323), since a request with another
+// one is refused as a whole.
+const IMAGE_TYPES: readonly string[] = CAPABILITIES.images?.types ?? [];
 
 function contentOf(prompt: Prompt): Content {
   if (typeof prompt.content === "string") return prompt.content;
@@ -28,10 +25,10 @@ function contentOf(prompt: Prompt): Content {
     if (part.type === "text") return { type: "text", text: part.text };
     // The seam's media type is a plain string. An image the API would refuse is not sent: a text
     // block says so, so that the turn goes on and the session tells the owner.
-    if (!IMAGE_TYPES.has(part.mediaType))
+    if (!IMAGE_TYPES.includes(part.mediaType))
       return {
         type: "text",
-        text: `[An attached image of type "${part.mediaType}" was not sent: only image/jpeg, image/png, image/gif and image/webp can be read.]`,
+        text: `[An attached image of type "${part.mediaType}" was not sent: only ${IMAGE_TYPES.slice(0, -1).join(", ")} and ${IMAGE_TYPES.at(-1)} can be read.]`,
       };
     const media_type = part.mediaType as MediaType;
     return { type: "image", source: { type: "base64", media_type, data: part.data } };

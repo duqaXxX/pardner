@@ -132,20 +132,23 @@ struct MonospaceTextView: NSViewRepresentable {
     }
 }
 
-/// A file a bot sent into a thread (`/open` typed, `share_file`): its name and size, and a click opens it in a window. Every member reads it.
+/// A file a bot sent into a thread (`/open` typed, `share_file`) or a person attached to a message: its name and size, and a click opens it in a window.
+/// Every member reads it.
 struct FileRow: View {
     let title: String
-    let message: Message
+    let file: FileInfo?
+    /// The message's sender and time, which the file window names.
+    let bot: Data
+    let at: Date
     let place: FilePlace?
     let opener: FileOpener?
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let size = message.files.first.map { ByteCountFormatter.string(fromByteCount: Int64($0.size), countStyle: .file) }
-        if let opener, let place, let file = message.files.first {
+        let size = file.map { ByteCountFormatter.string(fromByteCount: Int64($0.size), countStyle: .file) }
+        if let opener, let place, let file {
             Button {
-                let content = FileWindowContent(channel: place.channel, thread: place.thread, bot: message.sender,
-                                                source: .sent(blob: file.blob, name: file.name, size: file.size, type: file.type, at: message.time))
+                let content = ThumbnailRow.content(of: file, place: place, bot: bot, at: at)
                 opener.open(content)
                 openWindow(id: WindowID.file, value: content)
             } label: { label(size) }
@@ -161,5 +164,55 @@ struct FileRow: View {
             Text(verbatim: title).font(PardnerFont.mono(size: 13, weight: .regular))
             if let size { Text(verbatim: size).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
         }
+    }
+}
+
+/// The files of a person's message, in body order, as a bot's are drawn: a run of images is a row of thumbnails and any other file a card, each opening
+/// the file window.
+struct MessageFiles: View {
+    enum Part: Equatable {
+        case images([FileInfo])
+        case card(FileInfo)
+    }
+
+    let files: [FileInfo]
+    let bot: Data
+    let at: Date
+    let place: FilePlace?
+    let opener: FileOpener?
+
+    static func parts(of files: [FileInfo]) -> [Part] {
+        var parts: [Part] = []
+        for file in files {
+            if !Attachment.imageTypes.contains(file.type) {
+                parts.append(.card(file))
+            } else if case .images(let run)? = parts.last {
+                parts[parts.count - 1] = .images(run + [file])
+            } else {
+                parts.append(.images([file]))
+            }
+        }
+        return parts
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(Self.parts(of: files).enumerated()), id: \.offset) { _, part in
+                switch part {
+                case .images(let run):
+                    // Without a pairing nothing can be fetched: the images show as cards, by name.
+                    if let place, let opener {
+                        ThumbnailRow(files: run, place: place, opener: opener, bot: bot, at: at)
+                    } else {
+                        ForEach(Array(run.enumerated()), id: \.offset) { _, file in card(file) }
+                    }
+                case .card(let file): card(file)
+                }
+            }
+        }
+    }
+
+    private func card(_ file: FileInfo) -> some View {
+        FileRow(title: file.name, file: file, bot: bot, at: at, place: place, opener: opener)
     }
 }

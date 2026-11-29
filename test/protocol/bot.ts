@@ -8,7 +8,7 @@ import {
   type LoggedEntry,
 } from "../../src/protocol/device-log.ts";
 import { Seen } from "../../src/protocol/device-reader.ts";
-import type { Message } from "../../src/protocol/messages.ts";
+import type { Message, MessageFile } from "../../src/protocol/messages.ts";
 import { Run, readBack } from "../../src/protocol/outbox.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { makeProof } from "./proof.ts";
@@ -64,7 +64,8 @@ export class Bot extends Party {
   crashAfterStart = false;
   /** The ciphertexts of the blobs the relay holds, by id. */
   readonly blobs = new Map<string, Bytes>();
-  fetch: (id: Bytes) => Bytes | "gone" | "wait" = (id) => this.blobs.get(hex(id)) ?? "gone";
+  fetch: (file: MessageFile) => Bytes | "gone" | "wait" = (file) =>
+    this.blobs.get(hex(file.blob)) ?? "gone";
   incarnation: Bytes;
   /** `twin` is this bot again, its folder put back: the same keys, and so the same id. */
   constructor(incarnation: Bytes, decided = new Map(), twin?: Bot) {

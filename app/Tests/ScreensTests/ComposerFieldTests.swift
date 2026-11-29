@@ -211,10 +211,10 @@ final class ComposerFieldTests: XCTestCase {
         XCTAssertEqual((attributes[.font] as? NSFont)?.pointSize, 14)
     }
 
-    private func board(_ text: String) -> NSPasteboard {
+    private func board(_ text: String? = nil) -> NSPasteboard {
         let board = NSPasteboard(name: NSPasteboard.Name("pardner-test-drop-\(UUID().uuidString)"))
         board.clearContents()
-        board.setString(text, forType: .string)
+        if let text { board.setString(text, forType: .string) }
         return board
     }
 
@@ -635,22 +635,153 @@ final class ComposerFieldTests: XCTestCase {
         try body()
     }
 
-    func testPasteAndMatchStyleRefusesAFileAsPasteDoes() throws {
+    func testPasteAndMatchStyleAttachesAFileAsPasteDoes() throws {
+        let file = TestTemp.base.appendingPathComponent("pardner-paste-test-\(UUID().uuidString).txt")
+        try Data("hello".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = model(label: false)
         try withGeneral({
-            $0.writeObjects([URL(fileURLWithPath: "/tmp/pardner-paste-test.txt") as NSURL])
-            $0.setString("pardner-paste-test.txt", forType: .string)
+            $0.writeObjects([file as NSURL])
+            $0.setString(file.lastPathComponent, forType: .string)
         }) {
-            let model = model(label: false)
             let (window, field) = try field("kept", in: model)
             field.pasteAsPlainText(nil)
             settle(window)
-            XCTAssertEqual(model.text, "kept")
-            XCTAssertEqual(model.notice, "Files cannot be sent yet.")
+            XCTAssertEqual(model.text, "kept", "the file's name is not typed")
+        }
+        let end = Date().addingTimeInterval(5)
+        while model.attachments.isEmpty, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        XCTAssertEqual(model.attachments.map(\.name), [file.lastPathComponent])
+        XCTAssertNil(model.notice)
+    }
+
+    /// A 40 x 30 solid image written as `type`.
+    private func image(as type: NSBitmapImageRep.FileType) throws -> Data {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 40, height: 30, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(red: 0.8, green: 0.1, blue: 0.1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+        return try XCTUnwrap(NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage())).representation(using: type, properties: [:]))
+    }
+
+    /// What a text view's copy puts on the board: the text with a U+FFFC for each file, and the same as RTFD with the files in it.
+    private func copied(text: String = "", files: [(name: String, data: Data)], to board: NSPasteboard) throws {
+        let content = NSMutableAttributedString(string: text)
+        for file in files {
+            let wrapper = FileWrapper(regularFileWithContents: file.data)
+            wrapper.preferredFilename = file.name
+            content.append(NSAttributedString(attachment: NSTextAttachment(fileWrapper: wrapper)))
+        }
+        board.setData(try XCTUnwrap(content.rtfd(from: NSRange(location: 0, length: content.length), documentAttributes: [:])), forType: .rtfd)
+        board.setString(content.string, forType: .string)
+    }
+
+    private func wait(for model: ComposerModel, toHold count: Int) {
+        let end = Date().addingTimeInterval(5)
+        while model.attachments.count < count, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        if model.attachments.count < count { XCTFail("the composer holds \(model.attachments.count) of \(count) attachments after 5 seconds") }
+    }
+
+    func testAPictureCopiedFromATextViewIsAttachedAndTheTextBesideItIsPasted() throws {
+        let png = try image(as: .png)
+        for (text, expected) in [("", "kept"), ("look ", "keptlook ")] {
+            try withGeneral({ try? copied(text: text, files: [("shot.png", png)], to: $0) }) {
+                let model = model(label: false)
+                let (window, field) = try field("kept", in: model)
+                field.setSelectedRange(NSRange(location: 4, length: 0))
+                field.paste(nil)
+                wait(for: model, toHold: 1)
+                settle(window)
+                XCTAssertEqual(model.text, expected, "the bot never gets the picture's character")
+                XCTAssertEqual(model.attachments.map(\.type), ["image/png"])
+                XCTAssertEqual(model.attachments.map(\.name), ["shot.png"], "the picture keeps its name")
+                XCTAssertEqual(model.attachments.first?.data, png)
+                XCTAssertNil(model.notice)
+            }
         }
     }
 
-    func testAPictureCopiedAloneIsRefusedAndTheBotNeverGetsItsCharacter() throws {
-        // A text view's copy of a picture holds U+FFFC as its plain text.
+    func testAFileCopiedFromATextViewIsAttachedUnderItsName() throws {
+        try withGeneral({ try? copied(files: [("notes.txt", Data("hello".utf8))], to: $0) }) {
+            let model = model(label: false)
+            let (_, field) = try field("", in: model)
+            field.paste(nil)
+            wait(for: model, toHold: 1)
+            XCTAssertEqual(model.attachments.map(\.name), ["notes.txt"])
+            XCTAssertEqual(model.attachments.first?.type, "text/plain")
+            XCTAssertEqual(model.attachments.first?.data, Data("hello".utf8))
+        }
+    }
+
+    func testAPictureDraggedOutOfATextViewIsAttached() throws {
+        let png = try image(as: .png)
+        let model = model(label: false)
+        let (window, field) = try field("kept", in: model)
+        let board = board()
+        try copied(text: "see ", files: [("shot.png", png)], to: board)
+        XCTAssertEqual(field.draggingEntered(Drop(board, in: window)), .copy)
+        XCTAssertTrue(field.performDragOperation(Drop(board, in: window)))
+        wait(for: model, toHold: 1)
+        settle(window)
+        XCTAssertEqual(model.attachments.map(\.data), [png], "one chip, for the one picture")
+        XCTAssertEqual(model.text, "see kept", "the text beside the picture lands at the drop point, the picture's character does not")
+    }
+
+    /// What an editable rich text view's own copy writes for `build`'s content, as TextEdit's copy does (the board it writes is a real `writeSelection`).
+    private func copiedByATextView(to board: NSPasteboard, _ build: (NSTextStorage) -> Void) {
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+        view.isRichText = true
+        view.importsGraphics = true
+        build(try! XCTUnwrap(view.textStorage))
+        view.setSelectedRange(NSRange(location: 0, length: view.textStorage!.length))
+        XCTAssertTrue(view.writeSelection(to: board, types: view.writablePasteboardTypes))
+    }
+
+    /// A picture, a folder (with a folder in it) and a text file, in a text view's copy.
+    private func copyWithAFolder(to board: NSPasteboard, picture: Data) {
+        copiedByATextView(to: board) { storage in
+            storage.append(NSAttributedString(string: "look "))
+            let shot = FileWrapper(regularFileWithContents: picture)
+            shot.preferredFilename = "shot.png"
+            storage.append(NSAttributedString(attachment: NSTextAttachment(fileWrapper: shot)))
+            let inner = FileWrapper(directoryWithFileWrappers: ["deep.txt": FileWrapper(regularFileWithContents: Data("x".utf8))])
+            inner.preferredFilename = "Inner"
+            let folder = FileWrapper(directoryWithFileWrappers: ["Inner": inner])
+            folder.preferredFilename = "Folder"
+            storage.append(NSAttributedString(attachment: NSTextAttachment(fileWrapper: folder)))
+            let notes = FileWrapper(regularFileWithContents: Data("hello".utf8))
+            notes.preferredFilename = "notes.txt"
+            storage.append(NSAttributedString(attachment: NSTextAttachment(fileWrapper: notes)))
+        }
+    }
+
+    func testAFolderInATextViewsCopyIsSkippedWithANoticeAndTheRestIsAttached() throws {
+        let png = try image(as: .png)
+        for dragged in [false, true] {
+            let model = model(label: false)
+            let (window, field) = try field("kept", in: model)
+            if dragged {
+                let board = board()
+                copyWithAFolder(to: board, picture: png)
+                XCTAssertTrue(field.performDragOperation(Drop(board, in: window)))
+            } else {
+                let board = board()
+                copyWithAFolder(to: board, picture: png)
+                try withGeneral({ general in
+                    general.clearContents()
+                    for type in board.types ?? [] { if let data = board.data(forType: type) { general.setData(data, forType: type) } }
+                }) { field.paste(nil) }
+            }
+            wait(for: model, toHold: 2)
+            settle(window)
+            XCTAssertEqual(model.attachments.map(\.name).sorted(), ["notes.txt", "shot.png"], "dragged: \(dragged)")
+            XCTAssertEqual(model.notice, "Pardner could not read a picture or file in that text.", "dragged: \(dragged)")
+            XCTAssertFalse(model.text.contains("\u{FFFC}"))
+        }
+    }
+
+    func testACopyWithAPictureThatCannotBeReadSaysSoInPlaceOfDoingNothing() throws {
+        // A text view's copy of a picture alone, with no RTFD to read it from.
         try withGeneral({ $0.setString(" \u{FFFC}\n", forType: .string) }) {
             let model = model(label: false)
             let (window, field) = try field("kept", in: model)
@@ -658,14 +789,67 @@ final class ComposerFieldTests: XCTestCase {
             field.paste(nil)
             settle(window)
             XCTAssertEqual(model.text, "kept")
-            XCTAssertEqual(model.notice, "Files cannot be sent yet.")
+            XCTAssertTrue(model.attachments.isEmpty)
+            XCTAssertEqual(model.notice, "Pardner could not read a picture or file in that text.")
         }
         try withGeneral({ $0.setString("a\u{FFFC}b", forType: .string) }) {
             let model = model(label: false)
             let (window, field) = try field("", in: model)
             field.paste(nil)
             settle(window)
-            XCTAssertEqual(model.text, "ab")
+            XCTAssertEqual(model.text, "ab", "the bot never gets the character")
+            XCTAssertNotNil(model.notice)
+        }
+    }
+
+    func testADroppedFileAndABarePictureAreAttachedAndAPNGBeatsATIFF() throws {
+        let png = try image(as: .png), tiff = try image(as: .tiff)
+        let file = TestTemp.base.appendingPathComponent("pardner-drop-test-\(UUID().uuidString).txt")
+        try Data("hello".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = model(label: false)
+        let (window, field) = try field("kept", in: model)
+        let dropped = board()
+        dropped.writeObjects([file as NSURL])
+        XCTAssertTrue(field.performDragOperation(Drop(dropped, in: window)))
+        // One read ends before the next drop: concurrent reads promise no order.
+        wait(for: model, toHold: 1)
+        let both = board()
+        both.setData(tiff, forType: .tiff)
+        both.setData(png, forType: .png)
+        XCTAssertEqual(field.draggingEntered(Drop(both, in: window)), .copy)
+        XCTAssertTrue(field.performDragOperation(Drop(both, in: window)))
+        wait(for: model, toHold: 2)
+        let alone = board()
+        alone.setData(tiff, forType: .tiff)
+        XCTAssertTrue(field.performDragOperation(Drop(alone, in: window)))
+        wait(for: model, toHold: 3)
+        XCTAssertEqual(model.attachments.map(\.type), ["text/plain", "image/png", "image/png"])
+        XCTAssertEqual(model.attachments[1].data, png, "the board's PNG is kept as it is")
+        XCTAssertNotEqual(model.attachments[2].data, tiff, "a TIFF alone is written as PNG")
+        XCTAssertEqual(model.text, "kept")
+    }
+
+    func testAPastedBarePictureIsAttachedAsPNG() throws {
+        let png = try image(as: .png), tiff = try image(as: .tiff)
+        for (types, expected) in [([(NSPasteboard.PasteboardType.png, png)], png), ([(.tiff, tiff), (.png, png)], png)] {
+            try withGeneral({ board in for (type, data) in types { board.setData(data, forType: type) } }) {
+                let model = model(label: false)
+                let (_, field) = try field("", in: model)
+                field.paste(nil)
+                wait(for: model, toHold: 1)
+                XCTAssertEqual(model.attachments.first?.data, expected)
+            }
+        }
+    }
+
+    func testTheFieldStillAcceptsFilesAndPicturesDraggedInAfterItWasMadeNotEditableAndEditable() throws {
+        let (_, field) = try show(model(label: false))
+        // The composer's availability does this in `updateNSView`.
+        field.isEditable = false
+        field.isEditable = true
+        for type in [NSPasteboard.PasteboardType.fileURL, .png, .tiff] {
+            XCTAssertTrue(field.registeredDraggedTypes.contains(type), type.rawValue)
         }
     }
 

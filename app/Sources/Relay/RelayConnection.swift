@@ -695,6 +695,7 @@ public final class RelayConnection: @unchecked Sendable {
         if let to = draft.to { fields["to"] = .bytes(to) }
         if let name = draft.name { fields["name"] = .bytes(name) }
         if let re = draft.re { fields["re"] = .object(["device": .bytes(re.device), "name": .bytes(re.name)]) }
+        if !draft.files.isEmpty { fields["files"] = .array(draft.files.map { .object(["bytes": .bytes($0.bytes), "type": .string($0.type), "name": .string($0.name)]) }) }
         let answer = try await call("send", [.bytes(channel), .object(fields)])
         guard let (made, effects) = try answered(answer) else { return .refused(answer.stringValue ?? "") }
         guard let name = made["name"]?.bytesValue else { throw HostError.faulted("a queued message answered with no name") }
