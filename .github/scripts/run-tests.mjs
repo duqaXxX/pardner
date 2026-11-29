@@ -18,7 +18,7 @@
 //   node .github/scripts/run-tests.mjs [more node --test arguments...]
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chownSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -30,6 +30,10 @@ const base = process.platform === "win32" ? join(tmpdir(), "pt-") : "/tmp/pt-";
 let folder;
 try {
   folder = mkdtempSync(base);
+  // A new folder takes its parent's group, and `/tmp`'s on macOS is `wheel`: the user is not a
+  // member, so a `chmod` in the run folder silently drops setgid (a user may set a group it
+  // belongs to, so this keeps it).
+  if (process.platform !== "win32") chownSync(folder, process.getuid(), process.getgid());
 } catch (error) {
   console.error(`could not make its temp folder in ${dirname(base)}: ${error.message}`);
   process.exit(1);

@@ -116,6 +116,35 @@ test("a run's tests get a temp folder of their own, short, and it is removed at 
   assert.ok(!existsSync(folder.tmpdir), "the run's temp folder is left behind");
 });
 
+/**
+ * A scratch test that makes a folder under `tmpdir()`, gives it `chmod 0o2700` and writes the mode
+ * it reads back to `SYNC_DIR/mode`. A group the user is not a member of makes `chmod` drop setgid.
+ */
+const SETGID = `
+import { test } from "node:test";
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+test("keeps setgid", () => {
+  const folder = mkdtempSync(join(tmpdir(), "pardner-setgid-"));
+  try {
+    chmodSync(folder, 0o2700);
+    writeFileSync(join(process.env.SYNC_DIR, "mode"), String(statSync(folder).mode & 0o7777));
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+`;
+
+test("a folder a test makes in the run's temp folder keeps setgid after a chmod", async (t) => {
+  if (process.platform === "win32") return t.skip("Windows has no setgid bit");
+  const sync = tempDirSync("pardner-runner-sync-");
+  const { code } = await start(suite({ setgid: SETGID }), [], { SYNC_DIR: sync }).done;
+  assert.equal(code, 0);
+  // macOS gives a new folder its parent's group, and /tmp's is `wheel`, which the user is not in.
+  assert.equal(Number(readFileSync(join(sync, "mode"), "utf8")), 0o2700);
+});
+
 /** Waits until a scratch test has written `seen.json`, then returns what it saw. */
 async function seenOnceWaiting(sync: string): Promise<Seen> {
   for (let i = 0; i < 200 && !existsSync(join(sync, "seen.json")); i++) {
