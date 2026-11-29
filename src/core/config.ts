@@ -1,8 +1,17 @@
 /** Load the daemon's configuration from the `.env` of its instance's configuration folder. */
-import { lstatSync, readFileSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { parseEnv } from "node:util";
-import { strip } from "../text.ts";
+import { shellQuote, strip } from "../text.ts";
 import { errorCode } from "../values.ts";
 import { SETUP_SECTIONS, setupGuide } from "../version.ts";
 import { expandUser, resolvePath } from "./paths.ts";
@@ -135,14 +144,93 @@ function isDirectory(path: string): boolean {
 }
 
 /**
- * Whether `!` is on: `on` or `off` in any case, on when the file does not set it. Any other value
- * throws `ConfigError`: a mistyped `off` must not leave the commands on.
+ * Whether `!` is on: `on` gives true and `off` false, in any case, read from `expanded`, the value
+ * after `${...}` was expanded. Any other value throws `ConfigError`, since a mistyped `off` must
+ * not leave the commands on. `written` is the text the file has for the variable, before the
+ * expansion: the commands are on by default only when the file wrote nothing for it, and a
+ * written value that expands to nothing (a variable set to nothing counts as set, so `${V:-off}`
+ * with `V` empty gives nothing) throws too, naming the written text.
  */
-function shellSwitch(written: string | undefined): boolean {
-  if (written === undefined) return true;
-  const value = written.toLowerCase();
+function shellSwitch(expanded: string | undefined, written: string | undefined): boolean {
+  if (expanded === undefined) {
+    const text = strip(written ?? "");
+    if (text !== "") {
+      throw new ConfigError(`${SHELL_VARIABLE} must be on or off; "${text}" expands to nothing`);
+    }
+    return true;
+  }
+  const value = expanded.toLowerCase();
   if (value === "on" || value === "off") return value === "on";
-  throw new ConfigError(`${SHELL_VARIABLE} must be on or off; it is "${written}"`);
+  throw new ConfigError(`${SHELL_VARIABLE} must be on or off; it is "${expanded}"`);
+}
+
+/** `path` as one shell word, a leading `~/` left outside the quotes so that the shell expands it. */
+function shellPath(path: string): string {
+  return path.startsWith("~/") ? `~/${shellQuote(path.slice(2))}` : shellQuote(path);
+}
+
+/**
+ * Checks the instance's configuration folder before the lock on it is taken: the lock is open to
+ * whoever can open the folder, so one that belongs to another user, is a link or is not a folder
+ * throws `ConfigError`, and one of the user's own that grants group or other permissions loses
+ * them, which is said with one line to `say`. A folder that does not exist yet is left alone: the
+ * daemon's `loadConfig` reports the missing `.env`, and setup makes the folder at 700. The folder
+ * is opened once, without following a link, and read and changed through that descriptor, so the
+ * check itself cannot be raced. The callers reopen the path afterwards (for the lock and the
+ * `.env`), so a swap after the check is not caught. `uid` is the user running pardner, `label`
+ * how the folder is named in a message; POSIX only.
+ */
+export function privateConfigDir(
+  directory: string,
+  say: (line: string) => void,
+  { uid = process.getuid?.(), label = directory }: { uid?: number; label?: string } = {},
+): void {
+  if (uid === undefined) return;
+  const fix = `run: chmod 700 ${shellPath(label)}`;
+  let fd: number;
+  try {
+    fd = openSync(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "ENOENT") return;
+    if (code !== "ENOTDIR" && code !== "ELOOP") {
+      throw new ConfigError(`${label} cannot be read (${code ?? "unknown error"}); ${fix}`);
+    }
+    // Neither a folder nor a way in: a link (macOS gives ENOTDIR for one too), another kind of
+    // file, or a parent that is a file. The last is left alone here: the daemon then stops with an
+    // unexpected error (`loadConfig` throws ENOTDIR) and setup's `mkdir` reports it.
+    let st: ReturnType<typeof lstatSync>;
+    try {
+      st = lstatSync(directory);
+    } catch (second) {
+      if (errorCode(second) === "ENOENT" || errorCode(second) === "ENOTDIR") return;
+      throw second;
+    }
+    throw new ConfigError(`${label} must be a folder${st.isSymbolicLink() ? ", not a link" : ""}`);
+  }
+  try {
+    const st = fstatSync(fd);
+    if (st.uid !== uid) throw new ConfigError(`${label} must belong to the user running pardner`);
+    const mode = (bits: number) => bits.toString(8);
+    // An owner without read or execute (a 644 folder) could not use the folder, and narrowing it
+    // would let it pass here and fail later with a raw error.
+    if ((st.mode & 0o500) !== 0o500) {
+      throw new ConfigError(`${label} cannot be read (mode ${mode(st.mode & 0o777)}); ${fix}`);
+    }
+    if (st.mode & 0o077) {
+      const now = st.mode & 0o7700;
+      try {
+        fchmodSync(fd, now);
+      } catch (error) {
+        throw new ConfigError(
+          `${label} grants access to others and its mode cannot be changed (${errorCode(error) ?? "unknown error"}); ${fix}`,
+        );
+      }
+      say(`${label} was mode ${mode(st.mode & 0o777)}; it is now ${mode(now & 0o777)}`);
+    }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -227,7 +315,9 @@ export function loadConfig(modules: Modules, configDir: string, env: Env = proce
     }
     // The tokens drive a shell on this machine: nobody but the owner may read them.
     if (st.mode & 0o077) {
-      throw new ConfigError(`${envPath} is readable by others; run: chmod 600 ${envPath}`);
+      throw new ConfigError(
+        `${envPath} is readable by others; run: chmod 600 ${shellPath(envPath)}`,
+      );
     }
   }
 
@@ -253,7 +343,7 @@ export function loadConfig(modules: Modules, configDir: string, env: Env = proce
     throw new ConfigError(`missing in ${envPath}: ${missing.join(", ")}`);
   }
   const root = allowedRootOf(values.ALLOWED_ROOT as string);
-  const shellCommands = shellSwitch(values.PARDNER_SHELL);
+  const shellCommands = shellSwitch(values.PARDNER_SHELL, parseEnv(text)[SHELL_VARIABLE]);
   return Object.defineProperties(
     { agent, allowedRoot: root, configDir, shellCommands },
     {

@@ -221,6 +221,24 @@ test("the proof of an upload needs the relay's own signature over its head", () 
   assert.equal(rule(checkProof(platform, other, sigs, expect)), "head", "a head of another relay");
 });
 
+test("an upload proof's head is checked before the device's key reaches the platform", () => {
+  const seen: Bytes[] = [];
+  const watched = {
+    ...platform,
+    verify: (k: Bytes, m: Bytes, sg: Bytes) => {
+      seen.push(k);
+      return platform.verify(k, m, sg);
+    },
+  };
+  const strangerSig = sign(stranger, encodeProof(upload));
+  const forged = sign(stranger, encodeHead(head));
+  assert.equal(rule(checkProof(watched, upload, [strangerSig, forged], expect)), "head");
+  assert.deepEqual(seen, [relayKey.pub], "only the relay's key was passed, and the device's never");
+  seen.length = 0;
+  assert.equal(rule(checkProof(watched, upload, [strangerSig, headSig], expect)), "signature");
+  assert.deepEqual(seen, [relayKey.pub, device.pub], "the relay's key first, then the device's");
+});
+
 test("a signature of one proof is no signature of another: each kind has its own label", () => {
   const sig = sign(device, encodeProof(active));
   const twin: Proof = { ...upload, ...session };

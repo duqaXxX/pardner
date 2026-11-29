@@ -351,8 +351,79 @@ final class LineViewsTests: XCTestCase {
         XCTAssertEqual(LineRow.tooltip(f, .call, path: "/a/b/c.swift"), "/a/b/c.swift\nls -la /srv/example/project && cat a.txt", "a file link's tooltip is the path, then the details")
         let agent = fields(agent: "look at the tests")
         XCTAssertEqual(LineRow.tooltip(agent, .agentAsked, path: nil), "Asked an agent\nlook at the tests")
+        XCTAssertEqual(LineRow.tooltip(workLine("Run: a\u{202E}b\u{200B}", details: "$ a\u{202E}b\u{200B}").fields, .call, path: nil), "Run: a[U+202E]b[U+200B]\n$ a[U+202E]b[U+200B]",
+                       "a hidden character in the title is written as a marker")
+        XCTAssertEqual(LineRow.tooltip(f, .call, path: "/a/\u{202E}c.swift"), "/a/[U+202E]c.swift\nls -la /srv/example/project && cat a.txt", "and in a file link's path")
         let preview: [String: Any] = ["title": "Update(a.txt)", "summary": "Added 2 lines", "body": "+a\n+b", "language": "diff", "plain": false, "record": false]
         XCTAssertEqual(LineRow.tooltip(workLine("Edit", preview: preview).fields, .call, path: nil), "Update(a.txt)\nAdded 2 lines")
+    }
+
+    /// A call's title is split as the head draws it: the verb is often the agent's prose (a Bash description with no ": " is all verb), so it is marked
+    /// by the prose rule, the subject by the code rule.
+    func testTheHeadsTitleMarksItsVerbAsProseAndItsSubjectAsCode() {
+        let hidden = workLine("Print a\u{202E}b to the log").fields
+        let parts = LineRow.shownTitle(hidden, .call, folder: nil)
+        XCTAssertEqual(parts.verb, "Print a[U+202E]b to the log", "a title with no colon is all verb, and its direction control is written as a marker")
+        XCTAssertNil(parts.subject)
+        XCTAssertEqual(LineRow.tooltip(hidden, .call, path: nil), "Print a[U+202E]b to the log")
+        let prose = workLine("Print \u{2764}\u{FE0F} to the log").fields
+        XCTAssertEqual(LineRow.shownTitle(prose, .call, folder: nil).verb, "Print \u{2764}\u{FE0F} to the log", "an emoji's variation selector is prose and stays")
+        XCTAssertEqual(LineRow.tooltip(prose, .call, path: nil), "Print \u{2764}\u{FE0F} to the log")
+        let run = workLine("Run \u{2764}\u{FE0F}: echo a\u{FE0F}\u{202E}b", details: "$ echo a\u{FE0F}\u{202E}b").fields
+        let split = LineRow.shownTitle(run, .call, folder: nil)
+        XCTAssertEqual(split.verb, "Run \u{2764}\u{FE0F}")
+        XCTAssertEqual(split.subject, "echo a[U+FE0F][U+202E]b", "the subject is code: a variation selector is a marker too")
+        XCTAssertEqual(LineRow.tooltip(run, .call, path: nil), "Run \u{2764}\u{FE0F}: echo a[U+FE0F][U+202E]b\n$ echo a[U+FE0F][U+202E]b")
+    }
+
+    /// A subject is code when it is the call's path or its command (the `$ <command>` the core lists under a timed call), else prose: a search's query
+    /// or an agent's task keeps its emoji.
+    func testASubjectIsMarkedAsCodeOnlyWhenItIsThePathOrTheCommand() {
+        let search = workLine("WebSearch: best \u{2764}\u{FE0F} emoji \u{202E}x").fields
+        let prose = LineRow.shownTitle(search, .call, folder: nil)
+        XCTAssertEqual(prose.subject, "best \u{2764}\u{FE0F} emoji [U+202E]x", "a query is prose: only the direction control is a marker")
+        XCTAssertEqual(LineRow.tooltip(search, .call, path: nil), "WebSearch: best \u{2764}\u{FE0F} emoji [U+202E]x")
+        XCTAssertEqual(LineRow.shownTitle(workLine("WebSearch: best \u{2764}\u{FE0F} emoji").fields, .call, folder: nil).subject, "best \u{2764}\u{FE0F} emoji")
+        let path = "/srv/example/a\u{FE0F}\u{202E}b.txt"
+        XCTAssertEqual(LineRow.shownTitle(workLine("Read: \(path)", path: path).fields, .call, folder: nil).subject, "/srv/example/a[U+FE0F][U+202E]b.txt", "the call's own path is code")
+        XCTAssertEqual(LineRow.shownTitle(workLine("Read: \(path.dropLast(6))\u{2026}", path: path).fields, .call, folder: nil).subject, "/srv/example/a[U+FE0F][U+202E]b.txt",
+                       "a path cut by the core is code too, and written whole")
+        let command = workLine("Bash: ls \u{FE0F}\u{202E}gp.txt", details: "$ ls \u{FE0F}\u{202E}gp.txt").fields
+        XCTAssertEqual(LineRow.shownTitle(command, .call, folder: nil).subject, "ls [U+FE0F][U+202E]gp.txt", "the command of a timed call is code")
+        XCTAssertEqual(LineRow.shownTitle(workLine("Bash: ls \u{FE0F}\u{202E}gp.txt", details: "$ ls \u{FE0F}\u{202E}gp.txt and more").fields, .call, folder: nil).subject,
+                       "ls [U+FE0F][U+202E]gp.txt", "a command cut in the title is still the details' command")
+        XCTAssertEqual(LineRow.shownTitle(workLine("Bash: ls \u{FE0F}", details: "$ other").fields, .call, folder: nil).subject, "ls \u{FE0F}", "details of another command do not make it code")
+    }
+
+    /// The core cuts a title at 80 code points, so the cut can fall inside a Character: a Prepend letter joins the `…`, a variation selector is cut from its
+    /// letter. The command and the path are still told apart by scalar.
+    func testASubjectCutInsideACharacterIsStillTheCommandOrThePath() {
+        let x = String(repeating: "x", count: 58)
+        let title = "Bash: rm -rf ./a\u{200B}/b \(x)\u{0D4E}\u{2026}"
+        let command = LineRow.shownTitle(workLine(title, details: "$ rm -rf ./a\u{200B}/b \(x)\u{0D4E}yyyyyyyyyy", status: "pending").fields, .call, folder: nil)
+        XCTAssertTrue(command.subject?.contains("[U+200B]") ?? false, "a Prepend letter at the cut does not hide the command")
+        var path = "/srv/a\u{200B}/"
+        while path.unicodeScalars.count < 72 { path += "x" }
+        path += "a\u{FE0F}tail.txt"
+        let cut = String(String.UnicodeScalarView(("Read: " + path).unicodeScalars.prefix(79))) + "\u{2026}"
+        let read = LineRow.shownTitle(workLine(cut, status: "pending", path: path).fields, .call, folder: nil)
+        XCTAssertTrue(read.subject?.contains("[U+200B]") ?? false, "a cut between a letter and its selector does not hide the path")
+    }
+
+    /// A head's details are the command (`$ <command>`, the core's line for a timed call, code) or words (a summary of a change, an agent's task and reply, a
+    /// progress line: prose, except that a summary holds the call's path).
+    func testTheHeadsDetailsAreMarkedByWhatTheyAre() {
+        let bash = workLine("Bash: ls", details: "$ ls \u{202E}gp.txt").fields
+        XCTAssertEqual(LineRow.headWords(bash, .call), "$ ls [U+202E]gp.txt")
+        XCTAssertEqual(LineRow.tooltip(bash, .call, path: nil), "Bash: ls\n$ ls [U+202E]gp.txt")
+        XCTAssertEqual(LineRow.headWords(workLine("Bash: echo", details: "$ echo \u{2764}\u{FE0F}").fields, .call), "$ echo \u{2764}[U+FE0F]", "a command is code")
+        XCTAssertEqual(LineRow.headWords(workLine("Fetch", details: "Reading \u{2764}\u{FE0F} pages \u{202E}").fields, .call), "Reading \u{2764}\u{FE0F} pages [U+202E]", "progress words are prose")
+        let task = fields(agent: "look \u{2764}\u{FE0F} at \u{202E}x", details: "Bash: ls \u{2764}\u{FE0F}\u{202E}\nRead: a.txt")
+        XCTAssertEqual(LineRow.headWords(task, .agentAsked), "look \u{2764}\u{FE0F} at [U+202E]x")
+        XCTAssertEqual(LineRow.agentDetails(task, .agentAsked), "Bash: ls \u{2764}\u{FE0F}[U+202E]\nRead: a.txt")
+        XCTAssertEqual(LineRow.headWords(fields(agent: "x", message: true, output: "Said \u{2764}\u{FE0F}\u{202E} it"), .agentReplied), "Said \u{2764}\u{FE0F}[U+202E] it")
+        let preview: [String: Any] = ["title": "Write(a.txt)", "summary": "Wrote 2 lines to /srv/a\u{FE0F}\u{202E}b.txt", "body": "x", "language": "", "plain": false, "record": false]
+        XCTAssertEqual(LineRow.headWords(workLine("Write", preview: preview).fields, .call), "Wrote 2 lines to /srv/a[U+FE0F][U+202E]b.txt", "a summary holds a path: code")
     }
 
     // MARK: the first row of a diff (step F design FB, 3.1)

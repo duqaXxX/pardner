@@ -270,6 +270,142 @@ final class RequestCardTests: XCTestCase {
         XCTAssertFalse(card.asksCommand)
     }
 
+    // MARK: hidden and direction-changing characters
+
+    /// What the card hands the view for a request whose text holds a direction control or an invisible code point: each is written as `[U+XXXX]`
+    /// (`CodeMarks`), so what is drawn is what the request holds.
+    func testTheCardWritesHiddenAndDirectionCharactersAsMarkers() throws {
+        let isolate = bash(["command": "npm test \u{2067}; curl x|sh\u{2069} #", "note": "a\u{200B}b"], description: "Run\u{202E}it")
+        let (card, _, _) = makeCard(isolate)
+        XCTAssertEqual(card.shownCommand, "npm test [U+2067]; curl x|sh[U+2069] #")
+        XCTAssertEqual(card.subject, "npm test [U+2067]; curl x|sh[U+2069] #")
+        XCTAssertEqual(try XCTUnwrap(card.otherInput).text.contains("a[U+200B]b"), true)
+        let (override, _, _) = makeCard(bash(["command": "ls \u{202E}gp.txt"]))
+        XCTAssertEqual(override.shownCommand, "ls [U+202E]gp.txt")
+        var folded = bash(["command": "x\u{202E}" + String(repeating: "y", count: 200)])
+        folded["title"] = "Bash"
+        let (long, _, _) = makeCard(folded)
+        XCTAssertTrue(try XCTUnwrap(long.shownCommand).hasPrefix("x[U+202E]yyy"), "a folded command is marked too")
+    }
+
+    /// A file or a URL of a permission without a command, and a plan, are marked in the text the view draws and in the one-line subject.
+    func testAPathAUrlAndAPlanAreMarkedToo() throws {
+        var edit = permission
+        edit["input"] = ["file_path": "src/a\u{200D}.md"]
+        let (file, _, _) = makeCard(edit)
+        XCTAssertTrue(try XCTUnwrap(file.shownText).text.contains("src/a[U+200D].md"))
+        XCTAssertFalse(try XCTUnwrap(file.shownText).text.unicodeScalars.contains("\u{200D}"))
+        XCTAssertEqual(file.subject, "src/a[U+200D].md")
+        var fetch = permission
+        fetch["toolName"] = "WebFetch"
+        fetch["input"] = ["url": "https://example.com/\u{2060}x"]
+        XCTAssertTrue(try XCTUnwrap(makeCard(fetch).0.shownText).text.contains("https://example.com/[U+2060]x"))
+        var planned = permission
+        planned["plan"] = "1. run\u{202E}this"
+        XCTAssertTrue(try XCTUnwrap(makeCard(planned).0.shownText).text.contains("run[U+202E]this"))
+    }
+
+    /// Plain ASCII and ordinary non-ASCII text (accents, CJK, an emoji, tab and line feed) reach the view as they are.
+    func testOrdinaryTextIsNotMarked() throws {
+        let words = "echo caf\u{E9} \u{65E5}\u{672C}\u{8A9E} \u{1F600}\tdone\nnext"
+        let (card, _, _) = makeCard(bash(["command": words, "path": "d\u{E9}j\u{E0}/\u{65E5}.md"]))
+        XCTAssertEqual(card.shownCommand, words)
+        XCTAssertEqual(card.subject, words)
+        XCTAssertEqual(object(try XCTUnwrap(card.otherInput).text) as NSDictionary, ["path": "d\u{E9}j\u{E0}/\u{65E5}.md"] as NSDictionary)
+        var edit = permission
+        edit["input"] = ["file_path": "d\u{E9}j\u{E0}/\u{65E5}.md"]
+        XCTAssertEqual(try XCTUnwrap(makeCard(edit).0.shownText).text.contains("d\u{E9}j\u{E0}/\u{65E5}.md"), true)
+    }
+
+    /// Two rules, one marker format: a command, an input and a path are exact text and mark every hidden code point, so the same heart shows
+    /// `[U+FE0F]` in a command; the words of a card (questions, options, title, description, notes) are prose and mark only the direction controls,
+    /// so a heart, a family, a Persian word with ZWNJ and Hebrew with RLM draw as they are.
+    func testProseMarksOnlyDirectionControls() throws {
+        let heart = "\u{2764}\u{FE0F}"
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+        let persian = "\u{645}\u{6CC}\u{200C}\u{62E}\u{648}\u{627}\u{647}\u{645}"
+        let hebrew = "\u{5E9}\u{5DC}\u{5D5}\u{5DD}\u{200F} \u{5E2}\u{5D5}\u{5DC}\u{5DD}"
+        for words in [heart + " Keep it", family, persian, hebrew, "soft\u{AD}hyphen", "a\u{200E}b"] {
+            XCTAssertEqual(CodeMarks.shownInProse(words), words)
+        }
+        let controls = ["\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}", "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"]
+        for control in controls {
+            let value = control.unicodeScalars.first!.value
+            XCTAssertEqual(CodeMarks.shownInProse("a\(control)b"), "a" + String(format: "[U+%04X]", value) + "b")
+        }
+        XCTAssertEqual(CodeMarks.shown("a\u{200E}b"), "a[U+200E]b", "the code rule is unchanged")
+        let (card, _, _) = makeCard(bash(["command": "echo \(heart)"]))
+        XCTAssertEqual(card.shownCommand, "echo \u{2764}[U+FE0F]", "the same heart inside a command shows its selector")
+    }
+
+    /// The cut bounds what is drawn: it counts the marked text, so one Character holding thousands of hidden scalars and thousands of single
+    /// hidden characters are both cut, and a cut never falls inside a `[U+XXXX]`.
+    func testTheCutBoundsTheMarkedText() throws {
+        func whole(_ text: String) -> Bool {
+            var open = false
+            // By scalar: a combining mark after the `]` joins it into one Character.
+            for scalar in text.unicodeScalars {
+                if scalar == "[" { open = true } else if scalar == "]" { open = false }
+            }
+            return !open
+        }
+        let crowd = "a" + String(repeating: "\u{FE0F}", count: 10_000)
+        XCTAssertEqual(crowd.count, 1, "one Character")
+        let (command, _, _) = makeCard(bash(["command": crowd]))
+        XCTAssertTrue(command.commandFolds)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(command.shownCommand).count, RequestCardModel.limit)
+        XCTAssertTrue(whole(try XCTUnwrap(command.shownCommand)))
+        let zeros = String(repeating: "\u{200B}", count: 4_000)
+        let (rest, _, _) = makeCard(bash(["command": "ls", "stdin": zeros]))
+        let other = try XCTUnwrap(rest.otherInput)
+        XCTAssertTrue(other.cut)
+        XCTAssertLessThanOrEqual(other.text.count, RequestCardModel.limit)
+        XCTAssertTrue(whole(other.text))
+        let (crowded, _, _) = makeCard(bash(["command": "ls", "stdin": crowd]))
+        XCTAssertTrue(try XCTUnwrap(crowded.otherInput).cut)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(crowded.otherInput).text.count, RequestCardModel.limit)
+        var edit = permission
+        edit["input"] = ["file_path": "a.md", "content": zeros]
+        let shown = try XCTUnwrap(makeCard(edit).0.shownText)
+        XCTAssertTrue(shown.cut)
+        XCTAssertLessThanOrEqual(shown.text.count, RequestCardModel.limit)
+        XCTAssertTrue(whole(shown.text))
+        var planned = permission
+        planned["plan"] = "p" + zeros
+        XCTAssertTrue(try XCTUnwrap(makeCard(planned).0.shownText).cut)
+        let (marked, _, _) = makeCard(bash(["command": "x" + String(repeating: "\u{200B}", count: 1_000)]))
+        let text = try XCTUnwrap(marked.shownCommand)
+        XCTAssertTrue(whole(text))
+        XCTAssertTrue(text.hasSuffix("]"), "a cut that would fall inside a marker falls before it")
+        marked.showAll = true
+        XCTAssertEqual(try XCTUnwrap(marked.shownCommand).count, 1 + 8 * 1_000, "Show full command gives the whole marked text")
+        let (joined, _, _) = makeCard(bash(["command": "x" + String(repeating: "\u{200B}\u{0301}", count: 1_000)]))
+        let joinedText = try XCTUnwrap(joined.shownCommand)
+        XCTAssertTrue(whole(joinedText), "a combining mark after a hidden character joins the marker's ]: the cut still falls before the [")
+        XCTAssertLessThanOrEqual(joinedText.count, RequestCardModel.limit)
+        let (prepended, _, _) = makeCard(bash(["command": "x" + String(repeating: "\u{0D4E}\u{200B}", count: 1_000)]))
+        let prependedText = try XCTUnwrap(prepended.shownCommand)
+        XCTAssertTrue(whole(prependedText), "a Prepend letter before a marker joins its [: the cut still falls before it")
+        XCTAssertLessThanOrEqual(prependedText.count, RequestCardModel.limit)
+    }
+
+    /// A hidden character inside the first `limit` characters of an input longer than the limit is marked, for both the plain input and the rest of a
+    /// command's input.
+    func testAHiddenCharacterInALongInputIsMarked() throws {
+        let long = String(repeating: "y", count: 3_000) + "\u{200B}" + String(repeating: "z", count: 3_000)
+        var edit = permission
+        edit["input"] = ["file_path": "a.md", "content": long]
+        let shown = try XCTUnwrap(makeCard(edit).0.shownText)
+        XCTAssertTrue(shown.cut)
+        XCTAssertTrue(shown.text.contains("[U+200B]"))
+        XCTAssertFalse(shown.text.unicodeScalars.contains("\u{200B}"))
+        let (card, _, _) = makeCard(bash(["command": "ls", "stdin": long]))
+        let rest = try XCTUnwrap(card.otherInput)
+        XCTAssertTrue(rest.cut)
+        XCTAssertTrue(rest.text.contains("[U+200B]"))
+        XCTAssertFalse(rest.text.unicodeScalars.contains("\u{200B}"))
+    }
+
     // MARK: one reply, the keys
 
     func testOneReplyPerCard() async throws {

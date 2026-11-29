@@ -38,7 +38,11 @@ import {
 } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
+import { getLogger } from "../log.ts";
 import { errorCode } from "../values.ts";
+import { privateConfigDir } from "./config.ts";
+
+export const logger = getLogger("pardner.core.lock");
 
 // `O_EXLOCK` of macOS's `open(2)`: "atomically obtain an exclusive lock", with flock(2) semantics;
 // `#define O_EXLOCK 0x00000020` in `sys/fcntl.h` of the MacOSX SDK (`man 2 open` and that header,
@@ -349,13 +353,20 @@ export function identityDirectory(home: string, identity: string): string {
 
 /**
  * Takes the lock of a chat identity by the mechanism of this platform (see the header), in
- * `identityDirectory(home, identity)`, which it creates private to the owner. Rejects with
+ * `identityDirectory(home, identity)`, which it creates private to the owner and checks as the
+ * instance's folder is (`privateConfigDir`): one made by hand and open to others is closed to
+ * them, and one that is a link or another user's throws `ConfigError`. Rejects with
  * `ChatIdentityTaken` while another process holds it. Held until `release`, which the daemon
  * calls after its chat has stopped.
  */
 export async function chatIdentityLock(identity: string, home: string): Promise<InstanceLock> {
   const directory = identityDirectory(home, identity);
+  // Before the mkdir, which throws ENOENT on a dangling link, and after it, for a folder made
+  // since.
+  const check = () => privateConfigDir(directory, (line) => logger.info(line));
+  check();
   mkdirSync(directory, { recursive: true, mode: 0o700 });
+  check();
   try {
     return await singleInstance(directory);
   } catch (error) {

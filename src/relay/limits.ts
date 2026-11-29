@@ -3,6 +3,7 @@
  * connections without a proof with its eviction, the recovery pool, the ban on reason 5, and each
  * kind's lifetime. Pure bookkeeping on a clock the caller gives; nothing here touches a socket.
  */
+import { randomInt } from "node:crypto";
 import { isIP } from "node:net";
 
 const MINUTE = 60_000;
@@ -19,10 +20,16 @@ export const FIGURES = {
   activeIdleMs: 15 * MINUTE,
 };
 
-/** An address counted at its finest (an IPv4 address, an IPv6 /64) and, for IPv6, at its /56. */
+/**
+ * An address counted at its finest (an IPv4 address, an IPv6 /64) and, for IPv6, at its /56; and its
+ * group, the network an eviction weighs it by: an IPv4 /16, an IPv6 /32, an IPv4-mapped IPv6 address as
+ * its IPv4 one, and `unknown` for anything else. Transition prefixes (6to4, Teredo, NAT64) are
+ * grouped by their IPv6 /32 like any other address, not by the IPv4 address they embed.
+ */
 export interface Where {
   fine: string;
   coarse?: string;
+  group: string;
 }
 
 /** The eight 16-bit groups of an IPv6 address, or null when it is not one. */
@@ -48,12 +55,16 @@ function groupsOf(text: string): number[] | null {
 /** An IPv4 address written as IPv6 (`::ffff:a.b.c.d`) counts as the IPv4 one (design 4.4). */
 export function whereOf(remote: string | undefined): Where {
   const text = (remote ?? "").replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, "");
-  if (isIP(text) === 4) return { fine: `4:${text}` };
+  if (isIP(text) === 4) return { fine: `4:${text}`, group: `4/16:${text.split(".", 2).join(".")}` };
   const g = groupsOf(text);
-  if (g === null) return { fine: "unknown" };
+  if (g === null) return { fine: "unknown", group: "unknown" };
   return {
     fine: `6:${g.slice(0, 4).join(":")}`,
     coarse: `6/56:${g.slice(0, 3).join(":")}:${(g[3] as number) >> 8}`,
+    group: `6/32:${g
+      .slice(0, 2)
+      .map((x) => x.toString(16))
+      .join(":")}`,
   };
 }
 
@@ -75,6 +86,7 @@ export interface Held {
 export class Limits {
   #now: () => number;
   #f: typeof FIGURES;
+  #draw: (n: number) => number;
   #rates = new Map<string, number[]>();
   #refused = new Map<string, number[]>();
   #banned = new Map<string, number>();
@@ -84,10 +96,15 @@ export class Limits {
   #recovering = new Set<Held>();
   #counts = { refused: 0, dropped: 0 };
 
-  /** `figures` is replaced by a test that cannot wait ten seconds. */
-  constructor(now: () => number = Date.now, figures: typeof FIGURES = FIGURES) {
+  /** `figures` is replaced by a test that cannot wait ten seconds, `draw` (an index below `n`) by one that picks the victim. */
+  constructor(
+    now: () => number = Date.now,
+    figures: typeof FIGURES = FIGURES,
+    draw: (n: number) => number = randomInt,
+  ) {
     this.#now = now;
     this.#f = figures;
+    this.#draw = draw;
   }
 
   #keys = (w: Where) => (w.coarse === undefined ? [w.fine] : [w.fine, w.coarse]);
@@ -136,7 +153,9 @@ export class Limits {
 
   /**
    * Takes a connection into the pool of the unserved. Null when its address already holds its share;
-   * past 64 in all, the oldest in the pool is cut to make room (design 4.4).
+   * past 64 in all, one in the pool is cut to make room, drawn at random from the group, or the
+   * groups tied, that hold the most entries when that is more than one address may, else from the whole
+   * pool (design 4.4).
    */
   open(remote: string | undefined, evict: () => void): Held | null {
     const w = whereOf(remote);
@@ -145,16 +164,27 @@ export class Limits {
       return null;
     }
     if (this.#pool.size >= this.#f.unproven.all) {
-      const oldest = this.#pool.values().next().value as Held;
-      this.close(oldest);
+      const victim = this.#victim();
+      this.close(victim);
       this.drop();
-      oldest.evict();
+      victim.evict();
     }
     const now = this.#now();
     const held: Held = { kind: "unproven", where: w, since: now, helloAt: null, last: now, evict };
     this.#pool.add(held);
     this.#bump(this.#inPool, w, 1);
     return held;
+  }
+
+  /** The groups tied for the most entries, when that is over one address's share, are the candidates; else the pool. */
+  #victim(): Held {
+    const pool = [...this.#pool];
+    const sizes = new Map<string, number>();
+    for (const h of pool) sizes.set(h.where.group, (sizes.get(h.where.group) ?? 0) + 1);
+    const most = Math.max(...sizes.values());
+    const candidates =
+      most > this.#f.unproven.fine ? pool.filter((h) => sizes.get(h.where.group) === most) : pool;
+    return candidates[this.#draw(candidates.length)] as Held;
   }
 
   hello(held: Held): void {

@@ -16,7 +16,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -404,6 +412,18 @@ test("a second instance stops before the chat", async (t) => {
   } finally {
     await held.release();
   }
+});
+
+test("a configuration folder open to others is closed to them before the lock is taken", {
+  skip: process.platform === "win32" && "folder modes are POSIX",
+}, async (t) => {
+  const d = new Daemon(t);
+  chmodSync(d.dir, 0o755);
+  const infos = written(t, logger, "info");
+  d.start();
+  await d.booted();
+  assert.equal(statSync(d.dir).mode & 0o777, 0o700);
+  assert.equal(infos().filter((line) => line.includes(d.dir)).length, 1);
 });
 
 test("a second daemon on the same chat identity refuses before it connects", async (t) => {

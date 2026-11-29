@@ -20,7 +20,7 @@ import { dropCovered, KIND_DELETION, type OutboxItem } from "../../src/protocol/
 import { type Kept, Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, type Keyed, keyed, signedBy } from "../relay/world.ts";
-import { historySeal, kinds, play, scene } from "./reading-world.ts";
+import { addChannel, historySeal, kinds, play, scene } from "./reading-world.ts";
 
 /** The thread a test body names: `{"thread": "<sender hex><name hex>"}`, as the relay chat writes it. */
 const threadOf = (content: string): Reference | undefined => {
@@ -526,4 +526,134 @@ test("owed asked again with nothing new does no work, and a new row costs what i
   hashes = 0;
   assert.deepEqual(r.deleted.owed(t.s.channel).length, 61);
   assert.ok(hashes < 20, `a new row costs a few hashes, not a history's worth: ${hashes}`);
+});
+
+/** The frames of a read, the item at `at` served as the relay's own tombstone with the header `header` in `channel`: what a relay at fault writes. */
+const forge = (
+  t: ReturnType<typeof rig>,
+  at: number,
+  channel: Uint8Array,
+  header: { sender: Uint8Array; name: Uint8Array; re: Reference },
+): Frame[] =>
+  t.frames().map((f) =>
+    f.type === "item" && f.position === at && f.kind !== 5
+      ? ({
+          type: "item",
+          position: at,
+          kind: 5,
+          tombstone: { id: signedId(platform, f.signed), kind: 4, channel, header },
+        } as Frame)
+      : f,
+  );
+const applied = (outs: ReturnType<typeof play>) =>
+  outs.flatMap((o) => (o.do === "deletion" ? [toHex(o.channel)] : []));
+
+test("a tombstone header the relay made up covers nothing a device holds, and the judge asks no closure that decides what is hidden [tombstone headers, 3.6 point 2]", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  const target = t.ref(t.alice, 2);
+  t.say(t.alice, 1);
+  t.say(t.alice, 2);
+  t.say(t.s.bot, 3, {}, JSON.stringify({ thread: idOf(root) }));
+  t.del(9, [target]);
+  const forgedAt = t.say(t.alice, 60);
+  const r = new Reading(t.who);
+  const outs = play(r, [
+    t.s.wire.served(),
+    ...forge(t, forgedAt, t.s.channel, { sender: t.alice.id, name: root.name, re: target }),
+  ]);
+  assert.equal(r.state, "rest", "the tombstone is judged covered: no fault");
+  // Asked after the head, which is when the judge has run.
+  assert.equal(
+    r.deleted.covers(t.s.channel, t.held(t.alice, 1)),
+    false,
+    "the message held is not covered",
+  );
+  assert.equal(
+    r.deleted.covers(t.s.channel, t.held(t.s.bot, 3), root),
+    false,
+    "nor a line of the bot in its thread",
+  );
+  assert.deepEqual(r.deleted.owed(t.s.channel), [], "the bot owes no deletion of its line");
+  assert.deepEqual(
+    shown(outs).slice(0, 3),
+    [name(1), name(2), name(3)],
+    "root and the line were shown",
+  );
+});
+
+test("a tombstone header of another channel naming a message of this one does not make a real deletion of it refused [tombstone headers, 3.4]", () => {
+  const t = rig();
+  const other = addChannel(t.s, fill(5, 16));
+  const target = t.ref(t.alice, 2);
+  t.say(t.alice, 1);
+  t.del(8, [target], t.alice, { channel: other.id });
+  const forgedAt = t.say(t.alice, 60);
+  t.del(9, [t.ref(t.alice, 1)]);
+  const outs = play(new Reading(t.who), [
+    t.s.wire.served(),
+    ...forge(t, forgedAt, other.id, {
+      sender: t.alice.id,
+      name: t.ref(t.alice, 1).name,
+      re: target,
+    }),
+  ]);
+  assert.deepEqual(
+    applied(outs),
+    [toHex(other.id), toHex(t.s.channel)],
+    "both deletions are applied",
+  );
+});
+
+test("a target read signed in another channel is still refused [tombstone headers, 3.4]", () => {
+  const t = rig();
+  const other = addChannel(t.s, fill(5, 16));
+  const e = other.epoch();
+  const header = {
+    channel: other.id,
+    counter: 100,
+    epoch: e.id,
+    sender: t.alice.id,
+    run: fill(4, 16),
+    incarnation: t.s.wire.incarnation,
+    time: 1,
+    kind: 1,
+    name: fill(70, 16),
+  };
+  t.s.wire.put(
+    4,
+    signedBy(t.alice, sealMessage(platform, e.key, header, { files: [], content: "{}" })),
+  );
+  t.del(9, [t.ref(t.alice, 70)]);
+  const outs = play(new Reading(t.who), [t.s.wire.served(), ...t.frames()]);
+  assert.deepEqual(applied(outs), []);
+});
+
+test("a message item the relay made up, naming a device of the person but not signed by it, grows no closure [tombstone headers, review row 14]", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  const target = t.ref(t.alice, 2);
+  t.say(t.alice, 1);
+  t.say(t.alice, 2);
+  t.say(t.s.bot, 3, {}, JSON.stringify({ thread: idOf(root) }));
+  t.del(9, [target]);
+  // The header names the root and answers the deleted message; the checker refuses its signature before the reading notes anything.
+  const forged = t.say({ ...t.alice, sign: keyed().sign } as Keyed, 1, { re: target });
+  assert.ok(forged > 3, "it is placed after the real ones");
+  const r = new Reading(t.who);
+  const outs = play(r, [t.s.wire.served(), ...t.frames()]);
+  assert.equal(r.state, "rest");
+  assert.equal(r.deleted.covers(t.s.channel, t.held(t.alice, 1)), false, "the root is not covered");
+  assert.equal(
+    r.deleted.covers(t.s.channel, t.held(t.s.bot, 3), root),
+    false,
+    "nor the bot's line in its thread",
+  );
+  assert.deepEqual(r.deleted.owed(t.s.channel), []);
+  assert.equal(
+    r.deleted.covers(t.s.channel, t.held(t.alice, 1), undefined, true),
+    false,
+    "nor does the judge's closure",
+  );
+  assert.deepEqual(shown(outs).sort(), [name(1), name(2), name(3)].sort());
 });

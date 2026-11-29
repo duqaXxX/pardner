@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   closeSync,
   constants,
   existsSync,
@@ -11,6 +12,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import net from "node:net";
@@ -18,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { ConfigError } from "../../src/core/config.ts";
 import {
   AlreadyRunning,
   ChatIdentityTaken,
@@ -27,6 +30,7 @@ import {
   directoryHeld,
   identityDirectory,
   listenLocal,
+  logger,
   PROBE_TRIES,
   singleInstance,
   socketHeld,
@@ -762,3 +766,62 @@ test("probing a holder that closes at that moment never fails", {
     await probes;
   }
 });
+
+test(
+  "an identity's folder open to others is closed to them before its lock, with one line",
+  POSIX_ONLY,
+  async (t) => {
+    const home = scratch();
+    const directory = identityDirectory(home, IDENTITY);
+    mkdirSync(directory, { recursive: true });
+    chmodSync(directory, 0o755);
+    const infos = t.mock.method(logger, "info", () => {});
+    const lock = await chatIdentityLock(IDENTITY, home);
+    try {
+      assert.equal(statSync(directory).mode & 0o777, 0o700);
+      assert.deepEqual(
+        infos.mock.calls.map((call) => call.arguments[0]),
+        [`${directory} was mode 755; it is now 700`],
+      );
+    } finally {
+      await lock.release();
+    }
+  },
+);
+
+test(
+  "an identity's folder that is a link is refused, and no lock is taken in its target",
+  POSIX_ONLY,
+  async () => {
+    const home = scratch();
+    const target = scratch();
+    const directory = identityDirectory(home, IDENTITY);
+    mkdirSync(join(directory, ".."), { recursive: true });
+    symlinkSync(target, directory);
+    await assert.rejects(
+      chatIdentityLock(IDENTITY, home),
+      (error: unknown) =>
+        error instanceof ConfigError &&
+        error.message === `${directory} must be a folder, not a link`,
+    );
+    assert.deepEqual(readdirSync(target), []);
+  },
+);
+
+test(
+  "an identity's folder that is a dangling link is refused as a link, not as a missing path",
+  POSIX_ONLY,
+  async () => {
+    const home = scratch();
+    const directory = identityDirectory(home, IDENTITY);
+    mkdirSync(join(directory, ".."), { recursive: true });
+    symlinkSync(join(home, "nowhere"), directory);
+    await assert.rejects(
+      chatIdentityLock(IDENTITY, home),
+      (error: unknown) =>
+        error instanceof ConfigError &&
+        error.message === `${directory} must be a folder, not a link`,
+    );
+    assert.ok(!existsSync(join(home, "nowhere")));
+  },
+);

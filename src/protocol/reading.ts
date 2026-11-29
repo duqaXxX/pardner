@@ -273,6 +273,8 @@ export class Reading {
 
   take(f: Frame): Out[] {
     if (["put-back", "fault", "giving-back"].includes(this.#state)) return [];
+    // Like an item, what answers a read is taken once the relay has answered the proof: a `head` (and `seals`, `position`) before `served` is dropped with no output, its signature unchecked, and a relay at fault is faulted on its first head after `served`.
+    if (!this.#served && ["position", "seals", "head"].includes(f.type)) return [];
     switch (f.type) {
       case "served":
         return this.#serve(f.incarnation);
@@ -463,24 +465,18 @@ export class Reading {
     return c && !c.deleted ? this.#world(c) : undefined;
   }
 
-  /** A tombstone: its header is what a closure and a deletion's check still read; it is judged at the relay's end (design 3.6 point 2). */
+  /** A tombstone: its header judges tombstones and decides nothing a device hides, and it is not in `#held`, since its channel is the relay's word; it is judged at the relay's end (design 3.6 point 2). */
   #tomb(t: Tombstone): Out[] {
     // An honest relay places only member entries after a channel's deletion: a tombstone of the channel here hides an entry (design 3.6).
     if (this.deleted.deleted(t.channel))
       return this.#fault("a tombstone placed after its channel's deletion");
     const h = t.header;
-    if (h) {
-      this.#held.set(refKey({ device: h.sender, name: h.name }), {
-        channel: t.channel,
-        deletion: false,
-      });
-      this.deleted.note(t.channel, { sender: h.sender, name: h.name, re: h.re });
-    }
+    if (h) this.deleted.noteTombstone(t.channel, { sender: h.sender, name: h.name, re: h.re });
     this.#tombs.set(idKey(t.id), t);
     return [];
   }
 
-  /** The fault of the first tombstone no deletion covers: a relay cannot make a device lose a message without a signed reason. */
+  /** The fault of the first tombstone no deletion covers: a relay cannot make a device lose a message it holds without a signed reason. Its header decides nothing else. */
   #judge(): string | undefined {
     const tombs = [...this.#tombs.values()];
     this.#tombs.clear();

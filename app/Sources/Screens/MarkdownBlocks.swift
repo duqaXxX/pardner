@@ -11,12 +11,25 @@ enum CodeMarks {
     /// category Cc but tab, line feed and carriage return, or Cf) written as `[U+XXXX]`: monospace reads as an exact command, so
     /// what is drawn must be what a selection copies (#73, section 7).
     static func shown(_ code: String) -> String {
-        var out = ""
-        for scalar in code.unicodeScalars {
+        marked(code) { scalar in
             let category = scalar.properties.generalCategory
             let control = category == .control && scalar != "\t" && scalar != "\n" && scalar != "\r"
-            if scalar.properties.isDefaultIgnorableCodePoint || scalar.value == 0x3164 || scalar.value == 0xFFA0
-                || control || category == .format {
+            return scalar.properties.isDefaultIgnorableCodePoint || scalar.value == 0x3164 || scalar.value == 0xFFA0
+                || control || category == .format
+        }
+    }
+
+    /// `text` with only the direction overrides and isolates (U+202A to U+202E, U+2066 to U+2069) written as `[U+XXXX]`: the words of a card
+    /// are prose, which needs ZWJ, ZWNJ, variation selectors, a soft hyphen and LRM or RLM as they are, and a direction control is what
+    /// reorders a line.
+    static func shownInProse(_ text: String) -> String {
+        marked(text) { (0x202A...0x202E).contains($0.value) || (0x2066...0x2069).contains($0.value) }
+    }
+
+    private static func marked(_ text: String, _ hidden: (Unicode.Scalar) -> Bool) -> String {
+        var out = ""
+        for scalar in text.unicodeScalars {
+            if hidden(scalar) {
                 out += String(format: "[U+%04X]", scalar.value)
             } else {
                 out.unicodeScalars.append(scalar)

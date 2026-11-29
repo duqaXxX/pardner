@@ -105,9 +105,11 @@ export type ProofVerdict =
  * relay, this relay nonce and this binding (`session`); `signer`, the keys the caller's log gives for
  * the device an active proof names or for the current recovery key a recovery proof names, hash to
  * the id the proof names (`signer`); its signatures, one for an active proof, two for the others,
- * are 64 bytes and verify (`signature`); an upload's second is the relay's own over its head
- * (`head`). An upload and the new device of a recovery carry their own keys. `proof` comes from
- * `decodeProof`: a hand-built one with a field of the wrong length throws.
+ * are 64 bytes each (`signature`); an upload's second, the relay's own over its head, holds (`head`);
+ * the signatures verify, in their order (`signature`). An upload and the new device of a recovery
+ * carry their own keys, and a key a proof carries reaches the platform only after a key the relay
+ * already holds has verified. `proof` comes from `decodeProof`: a hand-built one with a field of the
+ * wrong length throws.
  */
 export function checkProof(
   platform: Platform,
@@ -135,6 +137,13 @@ export function checkProof(
     )
   )
     return { ok: false, rule: "signer" };
+  if (signatures.length !== (proof.kind === "active" ? 1 : 2) || !signatures.every(isSig))
+    return { ok: false, rule: "signature" };
+  if (
+    proof.kind === "upload" &&
+    !headHolds(platform, expect.relayPublic, relay, proof.head, signatures[1] as Bytes)
+  )
+    return { ok: false, rule: "head" };
   const bytes = encodeProof(proof);
   const keys =
     proof.kind === "active"
@@ -142,17 +151,8 @@ export function checkProof(
       : proof.kind === "recovery"
         ? [signer?.signing, proof.newDevice.signing]
         : [proof.device.signing];
-  if (
-    signatures.length !== (proof.kind === "active" ? 1 : 2) ||
-    !signatures.every(isSig) ||
-    !keys.every((k, i) => k && platform.verify(k, bytes, signatures[i] as Bytes))
-  )
+  if (!keys.every((k, i) => k && platform.verify(k, bytes, signatures[i] as Bytes)))
     return { ok: false, rule: "signature" };
-  if (
-    proof.kind === "upload" &&
-    !headHolds(platform, expect.relayPublic, relay, proof.head, signatures[1] as Bytes)
-  )
-    return { ok: false, rule: "head" };
   return { ok: true };
 }
 

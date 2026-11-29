@@ -63,7 +63,7 @@ import { AgentConfigError, type AgentEntry } from "./agent/seam.ts";
 import { answerCommand, answerSetup, parseArguments } from "./cli.ts";
 import { type Clock, monotonicClock, systemClock } from "./clock.ts";
 import { CLEAN_EVERY_SECONDS, Cleanups, clean } from "./core/cleanup.ts";
-import { ConfigError, loadConfig } from "./core/config.ts";
+import { ConfigError, loadConfig, privateConfigDir } from "./core/config.ts";
 import { buildFlows } from "./core/flows/flows.ts";
 import { rewriteRestartNotice } from "./core/flows/notices.ts";
 import { repair } from "./core/flows/repair.ts";
@@ -375,6 +375,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
   const steady = options.clock ?? monotonicClock;
 
   const registry = options.registry ?? REGISTRY;
+  privateConfigDir(configDir, (line) => logger.info(line));
   const config = loadConfig(registry, configDir);
   const lock = await singleInstance(configDir);
   let identityLock: InstanceLock | null = null;

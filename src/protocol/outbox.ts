@@ -225,3 +225,32 @@ export function dropCovered(
     dropped.push(item);
   }
 }
+
+/**
+ * The items of `outbox` whose `re`, or the thread their body names, reaches `item` through items of the outbox:
+ * what leaves with `item` when the judge's closure drops it, since its name is kept for nothing and a start
+ * would no longer find the chain. A deletion names no message.
+ */
+export function chainedTo(
+  outbox: readonly OutboxItem[],
+  self: Bytes,
+  item: OutboxItem,
+  thread: (item: OutboxItem) => Reference | undefined,
+): OutboxItem[] {
+  const names = [item.name];
+  const chained: OutboxItem[] = [];
+  const reaches = (r?: Reference) =>
+    !!r && bytesEqual(r.device, self) && names.some((n) => bytesEqual(n, r.name));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const i of outbox) {
+      if (i.kind === KIND_DELETION || chained.includes(i) || bytesEqual(i.name, item.name))
+        continue;
+      if (!reaches(i.re) && !reaches(thread(i))) continue;
+      chained.push(i);
+      names.push(i.name);
+      grew = true;
+    }
+  }
+  return chained;
+}

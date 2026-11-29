@@ -21,11 +21,14 @@ enum ToolPath {
 enum ToolTitle {
     /// A call's title as its verb and its subject (`Read: <path>`): the subject is written from the bound folder only when it is the call's own path, which the
     /// core cuts at 80 characters with `…` (`TITLE_LIMIT`): then the whole path is the one written.
-    static func parts(_ title: String, path: String?, folder: String?) -> (verb: String, subject: String?) {
-        guard let colon = title.range(of: ": ") else { return (title, nil) }
+    static func parts(_ title: String, path: String?, folder: String?) -> (verb: String, subject: String?, isPath: Bool) {
+        guard let colon = title.range(of: ": ") else { return (title, nil, false) }
         let subject = String(title[colon.upperBound...])
-        let isPath = path.map { subject == $0 || (subject.hasSuffix("…") && $0.hasPrefix(subject.dropLast())) } ?? false
-        return (String(title[..<colon.lowerBound]), isPath ? ToolPath.relative(path ?? subject, to: folder) : subject)
+        // By scalar: the core cuts by code point, so the cut can fall inside a Character.
+        let isPath = path.map {
+            subject == $0 || (subject.unicodeScalars.last == "…" && $0.unicodeScalars.starts(with: subject.unicodeScalars.dropLast()))
+        } ?? false
+        return (String(title[..<colon.lowerBound]), isPath ? ToolPath.relative(path ?? subject, to: folder) : subject, isPath)
     }
 
     /// The one symbol of a call's line and card: the agent's own words for a tool are not known to the app (invariant 4).

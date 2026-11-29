@@ -317,7 +317,7 @@ struct LineRow: View {
 
     /// A call's head on one line (step F design FB, 3.1): the title cut in the middle, the details cut at the end, the state words whole on the right.
     private func head(_ f: LineFields, _ form: LineForm, path: String? = nil, link: HeadLink = .none) -> some View {
-        let parts = form.words.map { (verb: $0, subject: String?.none) } ?? ToolTitle.parts(f.preview?.title ?? f.title, path: f.path, folder: folder)
+        let parts = Self.shownTitle(f, form, folder: folder)
         // The row is 12.5 point muted text, the verb alone in semibold, the path or command after it in monospace (visual pass #174, 2; the reading pass).
         let title = HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(verbatim: parts.verb).font(PardnerFont.ui(size: PardnerFont.toolSize, weight: .semibold)).foregroundStyle(PardnerColor.muted).lineLimit(1).truncationMode(.middle)
@@ -377,22 +377,53 @@ struct LineRow: View {
         }
     }
 
-    /// What a head's tooltip says, so that what is cut is not lost: its title (a file's path when the head links to it), then its details, a line each.
-    nonisolated static func tooltip(_ f: LineFields, _ form: LineForm, path: String?) -> String {
-        [path ?? form.words ?? f.preview?.title ?? f.title, headWords(f, form)].compactMap { $0 }.joined(separator: "\n")
+    /// A head's title as drawn: the verb is often the agent's own description (all of the title when it holds no `": "`), so it is marked as prose
+    /// (`CodeMarks.shownInProse`). The subject is marked as code (`CodeMarks.shown`) when it is the call's path or its command, else as prose (a search's
+    /// query, an agent's task). The head knows a command by the core's `$ <command>` details of a timed call, which the title's subject begins (the
+    /// core cuts the title at 80 characters with `…`, the details at 200).
+    nonisolated static func shownTitle(_ f: LineFields, _ form: LineForm, folder: String?) -> (verb: String, subject: String?) {
+        let parts = form.words.map { (verb: $0, subject: String?.none, isPath: false) } ?? ToolTitle.parts(f.preview?.title ?? f.title, path: f.path, folder: folder)
+        let isCode = parts.isPath || parts.subject.map { isCommand($0, of: f.details) } ?? false
+        return (CodeMarks.shownInProse(parts.verb), parts.subject.map(isCode ? CodeMarks.shown : CodeMarks.shownInProse))
     }
 
-    /// What follows the title: an agent's task, or the first line of its reply; else the preview's summary or the details.
+    /// The prefix of a timed call's details, the core's line for its command (`previews.commandLine`).
+    private nonisolated static let commandPrefix = "$ "
+
+    /// Whether `subject`, a title's, is the command `details` lists: it begins the command, less the `…` the core cut it with. Compared by scalar, so that a
+    /// combining mark at the cut does not make the two differ.
+    private nonisolated static func isCommand(_ subject: String, of details: String?) -> Bool {
+        guard let details, details.hasPrefix(commandPrefix) else { return false }
+        let scalars = subject.unicodeScalars
+        let start = scalars.last == "…" ? scalars.dropLast() : scalars[...]
+        return details.unicodeScalars.dropFirst(commandPrefix.unicodeScalars.count).starts(with: start)
+    }
+
+    /// What a head's tooltip says, so that what is cut is not lost: its title (a file's path when the head links to it), then its details, a line each.
+    nonisolated static func tooltip(_ f: LineFields, _ form: LineForm, path: String?) -> String {
+        // The title is marked as the head draws it, its verb as prose and its subject as code; the path is code.
+        let title = path.map(CodeMarks.shown) ?? {
+            let parts = shownTitle(f, form, folder: nil)
+            return parts.subject.map { "\(parts.verb): \($0)" } ?? parts.verb
+        }()
+        return [title, headWords(f, form)].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// What follows the title, marked as drawn: an agent's task, or the first line of its reply; else the preview's summary or the details. The agent's
+    /// words and a call's progress are prose (`CodeMarks.shownInProse`). The command line of a timed call (`$ <command>`) and a preview's summary, which
+    /// holds the call's path, are code (`CodeMarks.shown`).
     nonisolated static func headWords(_ f: LineFields, _ form: LineForm) -> String? {
         switch form {
-        case .agentAsked: f.agent
-        case .agentReplied: firstSaid(f.output).map(Markup.plain)
-        case .call, .message: f.preview?.summary ?? f.details
+        case .agentAsked: return f.agent.map(CodeMarks.shownInProse)
+        case .agentReplied: return firstSaid(f.output).map(Markup.plain).map(CodeMarks.shownInProse)
+        case .call, .message:
+            if let summary = f.preview?.summary { return CodeMarks.shown(summary) }
+            return f.details.map { $0.hasPrefix(commandPrefix) ? CodeMarks.shown($0) : CodeMarks.shownInProse($0) }
         }
     }
 
-    /// An agent's details (its calls, one to a line) on rows of their own under the head: a call's stay in its head.
-    nonisolated static func agentDetails(_ f: LineFields, _ form: LineForm) -> String? { form == .agentAsked ? f.details : nil }
+    /// An agent's details (its calls, one to a line) on rows of their own under the head, marked as prose: a call's stay in its head.
+    nonisolated static func agentDetails(_ f: LineFields, _ form: LineForm) -> String? { form == .agentAsked ? f.details.map(CodeMarks.shownInProse) : nil }
 
     /// How a background command's closed line ends, in the words the app owns (#166): `✓ Done · 5m 00s` or `× Failed · 5m 00s`, timed from the line's start to the
     /// edit that closed it, and with no time when the line has no start. nil for every other line: a call, an agent, a card of words, one the owner stopped or a restart closed (`Stopped` and `Stopped: the bot restarted`).

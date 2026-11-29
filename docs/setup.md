@@ -307,7 +307,7 @@ one starting with `~/`) or is not a directory.
    By hand instead, create the directory and the file, readable by you only:
 
    ```bash
-   mkdir -p ~/.config/pardner
+   mkdir -m 700 -p ~/.config/pardner
    touch ~/.config/pardner/.env
    chmod 600 ~/.config/pardner/.env
    ```
@@ -387,6 +387,10 @@ too, Claude Code's usual `~/.claude` and `~/.claude.json`.
 commands are turned off for this instance (`PARDNER_SHELL`).`` and `/help` and `/guide` leave it
 out. Any value other than `on` or `off`, in any case, stops the start with `PARDNER_SHELL must
 be on or off; it is "<value>"`, so a mistyped `off` never leaves the commands on.
+Any value the file writes that expands to nothing stops the start too: `${V:-}`, and `${V:-off}`
+when `V` is set to nothing in the file above it or in pardner's environment. The message is
+`PARDNER_SHELL must be on or off; "<written text>" expands to nothing`. A file that writes
+nothing for the variable, or leaves it empty, keeps the default.
 
 `ALLOWED_ROOT` guards against a typo such as `/bind /`. It is not a security boundary:
 Claude Code can read and run outside its working directory once you approve it.
@@ -601,6 +605,10 @@ The bot obeys one person, and the rest of this list protects what that person ow
 
 - `~/.config/pardner/.env` is mode `600`. It holds the relay's address and keys and your person
   id; the bot's own keys are in the same folder.
+- `~/.config/pardner/` is mode `700` and belongs to you. At start, the daemon and `pardner setup`
+  take any group or other permission off a folder of yours and say so in one line, and refuse a
+  folder that belongs to another user or is a link (replace a link with a real folder). The
+  folders under `~/.config/pardner_identities` get the same check.
 - The bot obeys the person id it was paired with and nobody else: every message is checked on its
   own, and the core never checks. Whoever controls the device that holds that person id controls
   the machine, and no check in pardner can tell them apart from you.
@@ -656,7 +664,7 @@ the same pairing is refused at start ([One daemon per chat identity](#one-daemon
     in the folder:
 
     ```bash
-    mkdir -p ~/.config/pardner-work
+    mkdir -m 700 -p ~/.config/pardner-work
     touch ~/.config/pardner-work/.env
     chmod 600 ~/.config/pardner-work/.env
     ```
