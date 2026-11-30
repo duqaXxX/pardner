@@ -95,9 +95,10 @@ struct ThreadPanel: View {
                         if let composer { PendingRows(model: composer, mark: .thread) }
                     }
                     .scrollTargetLayout()
-                    .padding(.horizontal, PardnerMetrics.margin).padding(.top, PardnerMetrics.listEnd).padding(.bottom, PardnerMetrics.listEnd)
+                    .padding(.horizontal, PardnerMetrics.margin).padding(.top, PardnerMetrics.listEnd)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Spacer(minLength: 0)
+                    // The room under the last row, at least `listEnd`, and the free space of a short thread.
+                    Spacer(minLength: PardnerMetrics.listEnd)
                     if let composer {
                         if let bot = thread.bot {
                             // A click on a task of the list brings its line into view through the scroll position, which leaves the end.
