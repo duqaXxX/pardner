@@ -232,6 +232,74 @@ final class ScreensTests: XCTestCase {
         }
     }
 
+    /// The channel's header is 78 high from the top, ends at the window's right edge and starts where the conversation does, whatever the
+    /// sidebar's width; it is hidden while no channel is shown.
+    @MainActor
+    func testTheHeaderFollowsTheSidebarsWidth() {
+        withLaunches { name, defaults in
+            _ = NSApplication.shared
+            let parent = WindowColumnsController(defaults: defaults, autosaveName: name)
+            _ = parent.view
+            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(Color.yellow), showsHeader: true, threadOpen: true)
+            let window = UnconstrainedWindow(contentViewController: parent)
+            window.styleMask = [.titled, .resizable]
+            window.setContentSize(NSSize(width: 1400, height: 800))
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)); window.contentView?.layoutSubtreeIfNeeded() }
+            settle()
+            let split = parent.columns.splitView
+            let header = parent.view.subviews.last!
+            XCTAssertEqual(header.frame.height, 78)
+            XCTAssertEqual(header.frame.maxX, parent.view.bounds.width, "to the window's right edge")
+            XCTAssertEqual(header.frame.maxY, parent.view.bounds.height, "from the top")
+            for x in [CGFloat(300), 220, 340] {
+                split.setPosition(x, ofDividerAt: 0)
+                settle()
+                XCTAssertEqual(split.arrangedSubviews[0].frame.maxX, x, accuracy: 1)
+                XCTAssertEqual(header.frame.minX, split.arrangedSubviews[0].frame.maxX + split.dividerThickness, accuracy: 0.5, "the header starts after the sidebar's divider at \(x)")
+            }
+            XCTAssertFalse(header.isHidden)
+            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(EmptyView()), showsHeader: false, threadOpen: false)
+            XCTAssertTrue(header.isHidden, "no channel, no header")
+        }
+    }
+
+    /// VoiceOver reads the channel's header between the sidebar and the conversation, as the header was the first thing of the conversation
+    /// pane before it was hosted beside the split; the splitters stay among the elements and the header is left out while it is hidden.
+    @MainActor
+    func testVoiceOverReadsTheHeaderBetweenTheSidebarAndTheConversation() {
+        withLaunches { name, defaults in
+            _ = NSApplication.shared
+            let parent = WindowColumnsController(defaults: defaults, autosaveName: name)
+            _ = parent.view
+            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(Color.yellow), showsHeader: true, threadOpen: true)
+            let window = UnconstrainedWindow(contentViewController: parent)
+            window.styleMask = [.titled, .resizable]
+            window.setContentSize(NSSize(width: 1400, height: 800))
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            window.contentView?.layoutSubtreeIfNeeded()
+            let split = parent.columns.splitView, panes = split.arrangedSubviews, header = parent.view.subviews.last!
+            @MainActor func order() -> [String] {
+                (split.accessibilityChildren() ?? []).map { element in
+                    let view = element as? NSView
+                    if view?.isDescendant(of: panes[0]) == true { return "sidebar" }
+                    if view === header { return "header" }
+                    if view?.isDescendant(of: panes[1]) == true { return "conversation" }
+                    if view?.isDescendant(of: panes[2]) == true { return "panel" }
+                    return "splitter"
+                }
+            }
+            XCTAssertEqual(order(), ["sidebar", "splitter", "header", "conversation", "splitter", "panel"])
+            XCTAssertEqual((parent.view.accessibilityChildren() ?? []).count, 1, "the window's column holds the split alone: the header is read inside it")
+            XCTAssertTrue((header.accessibilityParent() as AnyObject) === split, "and its parent is the split")
+            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(EmptyView()), showsHeader: false, threadOpen: false)
+            XCTAssertFalse(order().contains("header"), "no channel, no header")
+        }
+    }
+
     @MainActor
     func testAFirstLaunchDrawsTheDefaultWidths() {
         withLaunches { name, defaults in

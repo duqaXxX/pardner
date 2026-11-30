@@ -2,6 +2,7 @@
 import AppKit
 import Conversation
 import ProtocolHost
+@testable import Screens
 import SwiftUI
 import XCTest
 
@@ -94,5 +95,35 @@ enum ScrollHost {
             }
         }
         return ScrollMeasure(documentHeight: document.frame.height, visible: scroll.documentVisibleRect, drawn: drawn)
+    }
+
+    /// The composer's field under `view`.
+    static func composerField(in view: NSView) -> NSTextView? {
+        if let text = view as? ComposerTextView { return text }
+        return view.subviews.lazy.compactMap { composerField(in: $0) }.first
+    }
+
+    /// The tallest run of rows, in points, that hold nothing but the scroll view's background: the free space of a short thread.
+    static func longestBlank(_ hosting: NSView) -> CGFloat? {
+        hosting.layoutSubtreeIfNeeded()
+        guard let scroll = scrollView(in: hosting), let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return nil }
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        var area = scroll.convert(scroll.bounds, to: hosting)
+        let scale = CGFloat(rep.pixelsWide) / hosting.bounds.width
+        if !hosting.isFlipped { area.origin.y = hosting.bounds.height - area.maxY }
+        let (x0, x1, y0, y1) = (Int(area.minX * scale), Int(area.maxX * scale), Int(area.minY * scale), Int(area.maxY * scale))
+        guard let background = rep.colorAt(x: x0 + 2, y: y0 + 2)?.usingColorSpace(.sRGB) else { return nil }
+        var longest = 0, run = 0
+        for y in y0..<y1 {
+            var blank = true
+            for x in x0..<x1 {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if abs(c.redComponent - background.redComponent) + abs(c.greenComponent - background.greenComponent)
+                    + abs(c.blueComponent - background.blueComponent) > 0.03 { blank = false; break }
+            }
+            run = blank ? run + 1 : 0
+            longest = max(longest, run)
+        }
+        return CGFloat(longest) / scale
     }
 }
