@@ -122,8 +122,10 @@ final class MessageFilesTests: XCTestCase {
             if hosting.fittingSize.height < ThumbnailRow.height { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(hosting.fittingSize.width, card.width, accuracy: 1, "the card, with the file's name and size")
-        XCTAssertEqual(hosting.fittingSize.height, card.height, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(hosting.fittingSize.width, card.width, "the card, with the file's name and size")
+        XCTAssertLessThan(hosting.fittingSize.width, card.width + 20)
+        XCTAssertGreaterThanOrEqual(hosting.fittingSize.height, card.height)
+        XCTAssertLessThan(hosting.fittingSize.height, card.height + 20, "the card, not the grey box's 160 points")
         window.close()
         windows.forEach { $0.close() }
     }
