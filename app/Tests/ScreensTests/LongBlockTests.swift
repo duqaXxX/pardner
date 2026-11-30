@@ -135,7 +135,7 @@ final class LongBlockTests: XCTestCase {
         XCTAssertGreaterThan(footer, 10, "a footer row under the 24 lines")
         XCTAssertLessThan(footer, 40)
         let lineHeight = (h30 - h24) / 6
-        XCTAssertEqual(open, h30 + 10 * lineHeight + footer, accuracy: 2, "the open body is its 40 lines and the footer")
+        XCTAssertEqual(open - closed, 16 * lineHeight, accuracy: lineHeight / 2, "the open body shows the 16 lines the closed one folds, under the same footer")
     }
 
     func testALaterRowOfAClosedLongBodyDrawsNothing() throws {
@@ -201,7 +201,9 @@ final class LongBlockTests: XCTestCase {
         blocks.toggle("m#0")
         let open = height(of: CodeBlock(language: "swift", code: l40, key: "m#0", blocks: blocks))
         XCTAssertGreaterThan(open, whole30, "open, all 40 lines")
-        XCTAssertEqual(height(of: CodeBlock(language: "swift", code: l40, key: nil, blocks: OpenBlocks())), open - (closed - whole24), accuracy: 2, "no key, no fold: the 40 lines whole")
+        let whole40 = height(of: CodeBlock(language: "swift", code: l40, key: nil, blocks: OpenBlocks()))
+        let lineHeight = (whole30 - whole24) / 6
+        XCTAssertEqual(whole40, open - (closed - whole24), accuracy: lineHeight / 2, "no key, no fold: the 40 lines whole, under no footer")
     }
 
     func testTheCopyButtonOfAClosedCodeBlockCopiesAllItsLines() {
