@@ -506,16 +506,12 @@ final class FilePreviewTests: XCTestCase {
         }
     }
 
-    /// Every file that holds bytes under the user's temporary folder (read from the system, where Foundation's own call looks) and under the runner's
-    /// `TMPDIR`: what a preview could leave of a file it read is bytes. The folder is shared with every process of the user: an entry another process
-    /// removes while it is read is skipped, not an error, and folders and empty files are left out, as the empty `TemporaryDirectory.*/.keep-directory`
-    /// an atomic write of another Swift process leaves (the app's other suites run beside this one in `npm run check`; 52,345 of them here on
-    /// 2026-11-30). A file with bytes that another process writes during the test still fails it.
-    private func temporaryPaths() throws -> Set<String> {
-        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
-        XCTAssertGreaterThan(confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count), 0)
+    /// Every file that holds bytes under `folders`: what a preview could leave of a file it read is bytes. An entry another process removes while it is read
+    /// is skipped, not an error, and folders and empty files are left out, as the empty `TemporaryDirectory.*/.keep-directory` an atomic write of another
+    /// Swift process leaves in the user's temporary folder (the app's other suites run beside this one in `npm run check`).
+    private func filesWithBytes(under folders: [String]) -> Set<String> {
         var paths: Set<String> = []
-        for folder in [String(cString: buffer), TestTemp.base.path] {
+        for folder in folders {
             let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
             let entries = FileManager.default.enumerator(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: keys, errorHandler: { _, _ in true })
             while let url = entries?.nextObject() as? URL {
@@ -526,14 +522,28 @@ final class FilePreviewTests: XCTestCase {
         return paths
     }
 
+    /// Two places a preview could write: the user's temporary folder, read from the system (where Foundation's own calls look; they ignore `TMPDIR` on
+    /// macOS), and `TMPDIR`, which code of its own reads, pointed for the test at a new empty folder of its own. The runner's `TMPDIR` is shared with
+    /// every test of the run, the relay's journals included (seen on CI, 2026-11-30), so it is not the folder read.
     func testNoPreviewWritesUnderTheTemporaryFolder() async throws {
-        let before = try temporaryPaths()
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        XCTAssertGreaterThan(confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count), 0)
+        let own = TestTemp.base.appending(path: "pardner-preview-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+        let runner = getenv("TMPDIR").map { String(cString: $0) }
+        setenv("TMPDIR", own.path, 1)
+        defer {
+            if let runner { setenv("TMPDIR", runner, 1) } else { unsetenv("TMPDIR") }
+            try? FileManager.default.removeItem(at: own)
+        }
+        let folders = [String(cString: buffer), own.path]
+        let before = filesWithBytes(under: folders)
         let samples: [(Data, PreviewKind)] = [(pdf(), .pdf), (Data("one\ntwo".utf8), .text), (try word(.officeOpenXML), .docx), (try word(.docFormat), .doc), (try word(.openDocument), .odt)]
         for (data, kind) in samples {
             let made = await Task.detached { Thumbnail.preview(data, kind: kind, scale: 2) }.value
             XCTAssertNotNil(made, "\(kind)")
         }
-        XCTAssertEqual(try temporaryPaths().subtracting(before), [], "no file was written")
+        XCTAssertEqual(filesWithBytes(under: folders).subtracting(before), [], "no file was written")
     }
 
     func testAnImageStillDrawsAsAnImageWhateverTheCardAsksFor() async throws {
