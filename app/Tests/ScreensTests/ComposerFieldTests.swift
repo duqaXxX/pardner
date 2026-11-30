@@ -37,10 +37,19 @@ final class ComposerFieldTests: XCTestCase {
         return (window, try XCTUnwrap(Self.field(in: window.contentView!)))
     }
 
+    /// Lays the window out, which also runs the SwiftUI update that an edit of the model asks for. It runs no run loop: a turn of the main window's run loop costs
+    /// 0.05 to 0.2 s, and three of them after each step made this suite last 111 s (#230). What comes on a later turn is waited for on its condition, with `wait`.
     private func settle(_ window: NSWindow) {
-        for _ in 0..<3 {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-            window.contentView?.layoutSubtreeIfNeeded()
+        window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    /// Runs the main loop until `done`, for at most `seconds`, and fails with `message` when the bound passes: what a view draws after an offset is written
+    /// comes on a later turn of the run loop. It returns at once when `done` already holds.
+    private func wait(_ message: String, seconds: Double = 5, until done: () throws -> Bool, file: StaticString = #filePath, line: UInt = #line) rethrows {
+        let end = Date().addingTimeInterval(seconds)
+        while try !done() {
+            if Date() >= end { return XCTFail("gave up after \(seconds) s: \(message)", file: file, line: line) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
     }
 
@@ -284,7 +293,8 @@ final class ComposerFieldTests: XCTestCase {
         settle(window)
         XCTAssertGreaterThan(try chipPixels(in: window), 100, "at the top the chip is drawn")
         field.scrollToEndOfDocument(nil)
-        settle(window)
+        // The offset reaches the chip on a later turn: the bounds notification comes while the scroll view lays out, and the offset is written after it.
+        try wait("the chip is drawn after the text was scrolled to its end") { try chipPixels(in: window) == 0 }
         XCTAssertEqual(try chipPixels(in: window), 0, "scrolled down it is gone, and does not cover the line that is there")
     }
 
@@ -870,7 +880,8 @@ final class ComposerFieldTests: XCTestCase {
             field.isAutomaticQuoteSubstitutionEnabled = true
             field.isAutomaticDashSubstitutionEnabled = true
             field.insertText("typed ", replacementRange: field.selectedRange())
-            settle(window)
+            // The undo manager closes a group at the end of the event's turn: the typing and the paste are two events, which one undo takes back apart.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
             field.paste(nil)
             settle(window)
             XCTAssertEqual(model.text, "typed it's \"x\" a--b ", "no smart quote or dash")
