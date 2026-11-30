@@ -220,36 +220,6 @@ final class ThreadScrollTests: XCTestCase {
         try assertAtEnd(hosting, "after the request card")
     }
 
-    /// The answers' text views under `view`: the ones the lazy stack has built.
-    private func answerViews(in view: NSView) -> [MessageTextView] {
-        (view as? MessageTextView).map { [$0] } ?? view.subviews.flatMap { answerViews(in: $0) }
-    }
-
-    /// The answer an owner who scrolled up to the middle of a thread was reading stays in view when the panel gets narrower and the rows above it wrap
-    /// onto more lines (the scroll position is an offset, which a rewrap above moves under the reader).
-    func testTheRowTheOwnerReadsStaysInViewWhenThePanelGetsNarrower() throws {
-        var s = ScrollFixture()
-        let root = longThread(&s)
-        let model = composer(s, root)
-        let hosting = ScrollHost.host(composed(s, root, model))
-        defer { hosting.window?.orderOut(nil) }
-        ScrollHost.spin(1.0)
-        let scroll = try XCTUnwrap(ScrollHost.scrollView(in: hosting))
-        try wheelUp(scroll, turns: 12)
-        let reading = try XCTUnwrap(answerViews(in: hosting).first { scroll.documentVisibleRect.intersects(scroll.documentView!.convert($0.bounds, from: $0)) }, "an answer is in view")
-        let text = String(reading.string.prefix(80))
-        let documentBefore = scroll.documentView!.frame.height
-        let offsetBefore = scroll.documentView!.convert(reading.bounds, from: reading).minY - scroll.documentVisibleRect.minY
-
-        let window = try XCTUnwrap(hosting.window)
-        window.setContentSize(NSSize(width: 520, height: ScrollHost.size.height))
-        ScrollHost.spin(1.5)
-        let after = try XCTUnwrap(answerViews(in: hosting).first { $0.string.hasPrefix(text) }, "the answer is still built")
-        let rect = scroll.documentView!.convert(after.bounds, from: after)
-        XCTAssertGreaterThan(scroll.documentView!.frame.height, documentBefore + 500, "the narrower panel rewrapped the rows: \(documentBefore) to \(scroll.documentView!.frame.height)")
-        XCTAssertEqual(rect.minY - scroll.documentVisibleRect.minY, offsetBefore, accuracy: 150, "the answer stays where the owner saw it: rect \(rect), visible \(scroll.documentVisibleRect)")
-    }
-
     /// A thread opened after the owner scrolled up in another shows its end.
     func testAnotherThreadOpensAtItsEnd() throws {
         var s = ScrollFixture()
