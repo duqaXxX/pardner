@@ -202,6 +202,8 @@ enum Event: Sendable {
     case opened(Int, Data)
     case received(Int, Data)
     case closed(Int)
+    /// The stack took the bytes of a `paced` send of this connection: a put's chunk.
+    case written(Int)
     case timer(Double)
     case networkUp
     case submit(UInt8, Data, Data, CheckedContinuation<SubmitOutcome, Error>)
@@ -276,9 +278,12 @@ private final class Socket: @unchecked Sendable {
         connection.cancel()
     }
 
-    func send(_ bytes: Data) {
-        connection.send(content: bytes, completion: .contentProcessed { [connection] error in
+    /// A `paced` send reports its completion, which comes once per send (`nw_connection_send_completion_t`): the link sends a put's next
+    /// chunk only then. An error reports nothing: the cancel errs every outstanding send, and the `closed` resets the put.
+    func send(_ bytes: Data, paced: Bool) {
+        connection.send(content: bytes, completion: .contentProcessed { [self] error in
             if error != nil { connection.cancel() } // the pending receive then brings the `closed`
+            else if paced { events.yield(.written(id)) }
         })
     }
 }
@@ -545,6 +550,7 @@ public final class RelayConnection: @unchecked Sendable {
             if sockets[conn] != nil { readyConnections.insert(conn); out.yield(.reached) }
             try await perform(try await call("opened", [.number(Double(conn)), .bytes(binding)]))
         case .received(let conn, let bytes): try await perform(try await call("received", [.number(Double(conn)), .bytes(bytes)]))
+        case .written(let conn): try await perform(try await call("sent", [.number(Double(conn))]))
         case .closed(let conn):
             // The dial is over, whoever ended it: a failed one leaves nothing behind. One that the `close` effect already ended was told then.
             let known = sockets.removeValue(forKey: conn) != nil
@@ -760,7 +766,7 @@ public final class RelayConnection: @unchecked Sendable {
             switch fx["do"]?.stringValue {
             case "dial": dial(fx)
             case "send":
-                if let conn = fx["conn"]?.numberValue, let bytes = fx["bytes"]?.bytesValue { sockets[Int(conn)]?.send(bytes) }
+                if let conn = fx["conn"]?.numberValue, let bytes = fx["bytes"]?.bytesValue { sockets[Int(conn)]?.send(bytes, paced: fx["paced"] == .bool(true)) }
             case "close":
                 if let conn = fx["conn"]?.numberValue, let socket = sockets.removeValue(forKey: Int(conn)) {
                     socket.connection.cancel()
