@@ -1,9 +1,11 @@
 // What the file window holds (file-content design, 3.3, 3.6 and 3.7): a click on a call's path is a hidden prompt to the call's bot, whose
 // answer carries the file; a file row names its file in its own message. Either way the bytes are fetched whole and drawn in the window.
+import AppKit
 import Conversation
 import Foundation
 import Observation
 import Relay
+import UniformTypeIdentifiers
 
 /// What a file window shows, by value: the channel, the thread, the bot and one file. A path stands for one window per thread, whichever line
 /// it was clicked on.
@@ -99,34 +101,53 @@ enum FileStates {
     }
 }
 
-/// How a window draws a file's bytes.
+/// How a window draws a file's bytes (file-viewer design, 3.1): the bytes decide, in the order of the cases.
 enum FileContent: Equatable {
+    case image(NSImage)
     case markdown(String)
     case text(String)
+    /// A file Quick Look draws, written to a temporary file that goes with this value.
+    case quickLook(ViewerFile)
+    /// The name card: a type nothing here draws, or a file that could not be written.
     case other
 
-    /// By the name's ending, then by whether the bytes read as UTF-8 text (no NUL). A Markdown file over what `MarkdownView` reads is drawn as text:
-    /// past that bound it would be one SwiftUI `Text`, rebuilt at every message the relay delivers.
-    init(name: String, data: Data) {
-        let lower = name.lowercased()
-        guard !data.contains(0), let text = String(validating: data, as: UTF8.self) else { self = .other; return }
-        let markdown = lower.hasSuffix(".md") || lower.hasSuffix(".markdown")
-        self = markdown && text.utf8.count <= CodeSpans.most ? .markdown(text) : .text(text)
+    /// By the bytes: an image ImageIO reads, then UTF-8 text with no NUL (Markdown by the name's ending), then Quick Look from a temporary file in
+    /// `root`. A Markdown file over what `MarkdownView` reads is drawn as text: past that bound it would be one SwiftUI `Text`, rebuilt at every
+    /// message the relay delivers. A web type (HTML, SVG, a web archive) that is not UTF-8 text, and a file that cannot be written, get the name card.
+    init(name: String, data: Data, viewer root: URL = ViewerFile.root()) {
+        if let image = Self.image(from: data) { self = .image(image); return }
+        if !data.contains(0), let text = String(validating: data, as: UTF8.self) {
+            let lower = name.lowercased()
+            let markdown = lower.hasSuffix(".md") || lower.hasSuffix(".markdown")
+            self = markdown && text.utf8.count <= CodeSpans.most ? .markdown(text) : .text(text)
+            return
+        }
+        if !Self.isWeb(ViewerFile.fileName(name)), let file = ViewerFile.make(name: name, data: data, in: root) { self = .quickLook(file) } else { self = .other }
+    }
+
+    /// The types `Web.qlgenerator` serves (`qlmanage -m plugins`, 2026-11-29).
+    private static let webTypes = [UTType.html, UTType("public.xhtml"), .svg, UTType("com.apple.webarchive")].compactMap { $0 }
+
+    /// `name` is the one the file is written under (`ViewerFile.fileName`), so that `page.html/.` is judged as the `page.html` Quick Look is given.
+    private static func isWeb(_ name: String) -> Bool {
+        UTType(filenameExtension: (name as NSString).pathExtension).map { type in webTypes.contains { type.conforms(to: $0) } } ?? false
     }
 }
 
 @MainActor @Observable
 public final class FileOpener {
     private struct Session {
-        /// The showing of the click that made this: a close from an earlier showing of the same path ends nothing (as `ChannelsModel.epoch`).
-        var showing: Int
         /// The click this state belongs to: what an earlier click's send writes is dropped.
         var generation: Int
+        /// How many times a fetch a view abandoned was reset, which another view of the session starts again from (`Wanted`).
+        var restarts = 0
         var prompt: MessageRef?
         var notSent = false
         /// The end of the line the latest click was on.
         var lineEnd: Date?
         var fetch = FileFetch.idle
+        /// The fetched bytes while the file is shown, which Save writes (one copy, beside the drawn form).
+        var bytes: Data?
     }
 
     private let conversation: ConversationModel
@@ -134,10 +155,19 @@ public final class FileOpener {
     private let send: ComposerSender
     /// How long a fetch the connection could not make waits before it asks again.
     var retryAfter = Duration.seconds(3)
+    /// Where Quick Look's temporary files go (`ViewerFile`); the tests use a folder of their own.
+    var viewerRoot = ViewerFile.root()
+    /// How fetched bytes are drawn, off the main actor; a seam for the tests.
+    var classify: @Sendable (String, Data, URL) -> FileContent = { FileContent(name: $0, data: $1, viewer: $2) }
     let fetchFile: @Sendable (Data, Data) async -> FetchOutcome
     /// The thumbnails of the images calls returned, by blob id (step E2 design 3.1); `Thumbnails.swift` is its reader.
     let thumbnails = ThumbnailStore()
     private var sessions: [FileWindowContent: Session] = [:]
+    /// The tokens that hold a session open (design 3.4): the overlay's, the windows', and one added for a window `openWindow` is about to make.
+    private struct Holds { var overlay = 0, windows = 0, pending = 0 }
+    private var holds: [FileWindowContent: Holds] = [:]
+    /// The file the viewer shows over the main window.
+    public private(set) var shown: FileWindowContent?
     private var counter = 0
     /// The names the relay refused while a click's send was in flight, by channel: an item may be refused before its send returns its name.
     private var refused: [Data: Set<Data>] = [:]
@@ -151,25 +181,27 @@ public final class FileOpener {
     /// Whether `bot` is one of the person's own bots that can still answer.
     func isOwnBot(_ bot: Data) -> Bool { devices.state.rows.contains { $0.id == bot && $0.kind == .bot && $0.active } }
 
+    /// Whether `device` is an active row of the account's device list, an app or a bot: the owner's own devices, never another member's (file-viewer V4 design, 3).
+    func isOwnDevice(_ device: Data) -> Bool { devices.state.rows.contains { $0.id == device && $0.active } }
+
     /// The path a call's line links to, or nil.
     func link(for line: WorkLine) -> String? { FileStates.path(of: line, ownBot: isOwnBot(line.ref.device)) }
 
-    /// A click on a path, or on a file row: the session starts, or starts again (a click on an open window asks the bot again; a file row's bytes
-    /// already held stay), then the caller opens the window. The task ends when the prompt has been queued.
+    /// A click on a path, or on a file row: the session starts, or starts again (a click on an open viewer asks the bot again; a file row's bytes
+    /// already held stay), then the caller shows it. It adds no token: the views that draw the session hold it. The task ends when the prompt is queued.
     @discardableResult
     public func open(_ content: FileWindowContent, lineEnd: Date? = nil) -> Task<Void, Never> {
         counter += 1
         let generation = counter
-        let showing = generation
         guard case .path(let path) = content.source else {
             // A file row's bytes held, or on their way, stay: only a failed or idle fetch starts again.
             switch sessions[content]?.fetch {
-            case .done?, .loading?: sessions[content]?.showing = showing
-            default: sessions[content] = Session(showing: showing, generation: generation)
+            case .done?, .loading?: break
+            default: sessions[content] = Session(generation: generation)
             }
             return Task {}
         }
-        sessions[content] = Session(showing: showing, generation: generation, lineEnd: lineEnd)
+        sessions[content] = Session(generation: generation, lineEnd: lineEnd)
         guard let device = devices.state.rows.first(where: \.isThisMac)?.id else {
             sessions[content]?.notSent = true
             return Task {}
@@ -203,10 +235,43 @@ public final class FileOpener {
         }
     }
 
-    /// The window of showing `showing` is closed: its bytes go, unless a newer showing of the same path holds the session.
-    public func close(_ content: FileWindowContent, showing: Int) {
-        if sessions[content]?.showing == showing { sessions[content] = nil }
+    /// The viewer shows `content` over the main window, or closes (Close, `Esc`, a change of channel).
+    func show(_ content: FileWindowContent) { shown = content }
+    func hide() { shown = nil }
+    /// The overlay for `content` appeared: it takes a token. With no session (the main window was closed and came back) it clears `shown` instead.
+    func overlayAppeared(_ content: FileWindowContent) {
+        if sessions[content] != nil { holds[content, default: Holds()].overlay += 1 } else if shown == content { shown = nil }
     }
+
+    func overlayGone(_ content: FileWindowContent) { give(content, \.overlay) }
+    func windowGone(_ content: FileWindowContent) { give(content, \.windows) }
+    /// A window of `content` appeared: it takes the pending token, else one of its own when the session exists. False, and no token, for a restored
+    /// or stray window, which dismisses itself.
+    func windowAppeared(_ content: FileWindowContent) -> Bool {
+        var held = holds[content] ?? Holds()
+        guard held.pending > 0 || sessions[content] != nil else { return false }
+        (held.pending, held.windows) = (max(0, held.pending - 1), held.windows + 1)
+        holds[content] = held
+        return true
+    }
+
+    /// Open in a window: a window of the content that holds a token is only brought forward by `open` (`openWindow`); otherwise a pending token
+    /// holds the session for the window about to appear, whichever of the two views' callbacks runs first. The viewer closes either way.
+    func openInWindow(_ content: FileWindowContent, using open: () -> Void) {
+        if holds[content]?.windows ?? 0 == 0, sessions[content] != nil { holds[content, default: Holds()].pending += 1 }
+        open()
+        shown = nil
+    }
+
+    /// A token given back; the last one ends the session, and its bytes and temporary file go.
+    private func give(_ content: FileWindowContent, _ token: WritableKeyPath<Holds, Int>) {
+        guard var held = holds[content], held[keyPath: token] > 0 else { return }
+        held[keyPath: token] -= 1
+        holds[content] = held.overlay + held.windows + held.pending > 0 ? held : nil
+        if holds[content] == nil { sessions[content] = nil }
+    }
+
+    func hasSession(_ content: FileWindowContent) -> Bool { sessions[content] != nil }
 
     /// How many refused names are held: for the tests.
     var refusedKept: Int { refused.values.reduce(0) { $0 + $1.count } }
@@ -214,8 +279,11 @@ public final class FileOpener {
     /// The name of the prompt the latest click queued, once it has: for the tests of which click a send belongs to.
     func promptName(of content: FileWindowContent) -> Data? { sessions[content]?.prompt?.name }
 
-    /// The window's showing, which its close names; nil without a session: a stray window does not stay.
-    public func showing(of content: FileWindowContent) -> Int? { sessions[content]?.showing }
+    /// The fetched bytes of the file the window shows, which Save writes.
+    func bytes(of content: FileWindowContent) -> Data? { sessions[content]?.bytes }
+
+    /// At launch, before any window draws, and when the app quits: the viewer's temporary files go.
+    public static func sweepViewerFiles() { ViewerFile.sweep(ViewerFile.root()) }
 
     private func answer(of content: FileWindowContent) -> OpenAnswer? {
         guard let prompt = sessions[content]?.prompt else { return nil }
@@ -233,9 +301,9 @@ public final class FileOpener {
     func wanted(_ content: FileWindowContent) -> Wanted? {
         guard let session = sessions[content] else { return nil }
         switch content.source {
-        case .sent(let blob, let name, _, _, _): return Wanted(blob: blob, name: name, stamp: 0, generation: session.generation)
+        case .sent(let blob, let name, _, _, _): return Wanted(blob: blob, name: name, stamp: 0, generation: session.generation, restarts: session.restarts)
         case .path:
-            if case .file(let info, _, _, let position)? = answer(of: content) { return Wanted(blob: info.blob, name: info.name, stamp: position, generation: session.generation) }
+            if case .file(let info, _, _, let position)? = answer(of: content) { return Wanted(blob: info.blob, name: info.name, stamp: position, generation: session.generation, restarts: session.restarts) }
             return nil
         }
     }
@@ -245,31 +313,96 @@ public final class FileOpener {
         let name: String
         let stamp: Int
         let generation: Int
+        let restarts: Int
     }
 
     /// Fetches what the window waits for, unless it has it or no longer exists. A fetch the connection could not make (no link, a history not
     /// read yet) is asked again every few seconds while the window is open; only a blob the relay lacks, or that does not open, is unreadable.
     func fetchWanted(_ content: FileWindowContent) async {
-        // Still the fetch of this click and this answer: a window closed, a click again or an answer read at a new place makes it stale.
-        func current(_ want: Wanted) -> Bool {
-            !Task.isCancelled && sessions[content]?.generation == want.generation && sessions[content]?.fetch.stamp == want.stamp
+        // Still this click's and this answer's: a window closed, a click again or an answer read at a new place makes it stale.
+        func same(_ want: Wanted) -> Bool { sessions[content]?.generation == want.generation && sessions[content]?.fetch.stamp == want.stamp }
+        func loading(_ want: Wanted) -> Bool {
+            if case .loading(let stamp)? = sessions[content]?.fetch { return sessions[content]?.generation == want.generation && stamp == want.stamp }
+            return false
+        }
+        // A view cancelled mid-fetch (or in the wait before it asks again) leaves the session loading or idle for a second view that found it so and went
+        // by: the fetch is reset, and `restarts` changes what the views wait for, which starts that view's task again.
+        func abandon(_ want: Wanted) {
+            // A task whose `restarts` was overtaken no longer owns the fetch: resetting it would cancel the restarted task, and offline the two would
+            // restart each other for as long as the link is down.
+            guard sessions[content]?.generation == want.generation, sessions[content]?.restarts == want.restarts else { return }
+            switch sessions[content]?.fetch {
+            case .loading(let stamp)? where stamp == want.stamp: break
+            case .idle?: break
+            default: return
+            }
+            sessions[content]?.fetch = .idle
+            sessions[content]?.restarts += 1
         }
         while !Task.isCancelled, let want = wanted(content), sessions[content]?.fetch.stamp != want.stamp {
             sessions[content]?.fetch = .loading(stamp: want.stamp)
+            sessions[content]?.bytes = nil
             let outcome = await fetchFile(content.channel, want.blob)
-            guard current(want) else { return }
+            // A download that finished is kept by a view cancelled meanwhile (Open in a window) while the session still waits for it: the other view
+            // draws it with no second fetch. Any other result of a cancelled view is dropped.
+            let finished: Bool = if case .file = outcome { loading(want) } else { false }
+            guard finished || (!Task.isCancelled && same(want)) else { return abandon(want) }
             switch outcome {
             case .file(let data):
-                // Classified and decoded off the main actor; only the drawn form is kept.
-                let (name, stamp) = (want.name, want.stamp)
-                let drawn = await Task.detached(priority: .userInitiated) { FileContent(name: name, data: data) }.value
-                guard current(want) else { return }
+                // Classified, decoded and written off the main actor; the drawn form and the bytes (for Save) are kept. A result dropped as stale
+                // goes out of scope here, and its temporary file with it.
+                let (name, stamp, root, classify) = (want.name, want.stamp, viewerRoot, classify)
+                let drawn = await Task.detached(priority: .userInitiated) { classify(name, data, root) }.value
+                guard loading(want) else { return abandon(want) }
                 sessions[content]?.fetch = .done(stamp: stamp, drawn)
+                sessions[content]?.bytes = data
             case .gone: sessions[content]?.fetch = .failed(stamp: want.stamp)
             case .ended:
                 sessions[content]?.fetch = .idle
                 try? await Task.sleep(for: retryAfter)
+                if Task.isCancelled { return abandon(want) }
             }
         }
+    }
+}
+
+extension FileOpener {
+    /// The files of `content`'s thread the reading holds, in message order (design 3.4): a file row's, a person's message's and a tool call's images, each
+    /// as the content its click opens. A path is in no sequence, nor is a file row outside every thread (a bot's `/open` file in the channel's list).
+    func sequence(of content: FileWindowContent) -> [FileWindowContent] {
+        let reading = conversation.reading
+        guard case .sent = content.source, let thread = reading.channels[content.channel]?.threads[content.thread] else { return [] }
+        let place = FilePlace(channel: content.channel, thread: content.thread)
+        func contents(_ files: [FileInfo], bot: Data, at: Date) -> [FileWindowContent] { files.map { ThumbnailRow.content(of: $0, place: place, bot: bot, at: at) } }
+        return ([thread.root.map(Item.message)].compactMap { $0 } + thread.items).flatMap { item -> [FileWindowContent] in
+            switch item {
+            case .message(let m):
+                if case .file = m.body { return contents(Array(m.files.prefix(1)), bot: m.sender, at: m.time) }
+                return MessageRow.showsFiles(m.body, files: m.files, isBot: reading.isBot(m.sender, bots: devices.botIDs)) ? contents(m.files, bot: m.sender, at: m.time) : []
+            case .line(let line): return contents(ThumbnailRow.titled(thread.images[line.ref] ?? [], of: line), bot: line.ref.device, at: line.ended ?? line.time)
+            case .answer: return []
+            }
+        }
+    }
+
+    /// The file `step` places from `content` in its sequence; nil past either end.
+    func neighbour(of content: FileWindowContent, step: Int) -> FileWindowContent? {
+        let files = sequence(of: content)
+        guard let at = files.firstIndex(of: content), files.indices.contains(at + step) else { return nil }
+        return files[at + step]
+    }
+
+    /// An arrow: the file is opened as a click opens it, then shown in place of this one.
+    func move(_ step: Int) {
+        guard let shown, let next = neighbour(of: shown, step: step) else { return }
+        open(next)
+        show(next)
+    }
+
+    /// Who sent `content` and where, for the viewer's header.
+    func sender(of content: FileWindowContent) -> (name: String, isBot: Bool, icon: NSImage?, channel: String) {
+        let reading = conversation.reading
+        return (Naming.sender(content.bot, in: reading), reading.isBot(content.bot, bots: devices.botIDs), reading.profiles[content.bot]?.icon.flatMap(NSImage.init(data:)),
+                Naming.channel(content.channel, in: reading))
     }
 }

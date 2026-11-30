@@ -140,6 +140,9 @@ public struct FileInfo: Sendable, Equatable {
     public let size: Int
     public let type: String
     public let name: String
+
+    /// The same file under another name.
+    public func named(_ name: String) -> FileInfo { FileInfo(blob: blob, size: size, type: type, name: name) }
 }
 
 /// What a body says, by kind. Requests and replies keep their JSON as written: the screen of questions and

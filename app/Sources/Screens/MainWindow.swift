@@ -81,6 +81,7 @@ public struct MainWindow: View {
     @State private var channel: Data?
     @State private var thread: String?
     @State private var tab: Tab = .conversation
+    @Environment(FileOpener.self) private var opener: FileOpener?
 
     enum Tab: String, CaseIterable { case conversation = "Conversation", sessions = "Sessions" }
 
@@ -169,14 +170,17 @@ public struct MainWindow: View {
             conversation: pane(Group {
                 if let c = shown {
                     // The header stands over this column from the top: the list starts under it.
+                    // The file viewer covers this column under the header and leaves the thread panel as it is (file-viewer design, 3.4).
                     ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, tab: $tab, thread: $thread)
+                        .overlay { FileOverlayHost() }
                         .padding(.top, Columns.headerHeight)
                 } else {
                     Empty(hint: Self.emptyHint(devicesRead: devices?.ready ?? false, hasBot: !bots.isEmpty,
                                                creating: channels?.creatingRow(known: Set(model.channels.keys)) != nil)).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            },
             // With no channel the pane has no header to move the window by, so it keeps the title bar's inset.
-            }, underTitleBar: shown != nil),
+            underTitleBar: shown != nil),
             panel: pane(Group {
                 if let c = shown, let key = thread, let t = openThread {
                     ThreadPanel(model: model, icons: icons, thread: t, close: { thread = nil }, composer: composers?.composer(channel: c.id, thread: key), channel: c.id)
@@ -192,7 +196,11 @@ public struct MainWindow: View {
         // The window's top edge is the window's own, under the hidden title bar. Each pane's host has a 32 point inset there (measured, macOS 27):
         // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
         .ignoresSafeArea(.container, edges: .top)
-        .onChange(of: shown?.id) { thread = nil }
+        .onChange(of: shown?.id) { thread = nil; opener?.hide() }
+        // A tab chosen in the header, which stays above the viewer, is shown: the viewer would cover it.
+        .onChange(of: tab) { opener?.hide() }
+        // A main window that appears again (the Dock) opens on a channel of its own: a file shown before it closed is not drawn over it.
+        .onAppear { opener?.hide() }
         // A channel deleted, here or on another device, moves the choice to the one above it (deletion design 3.8).
         .onChange(of: order) { old, new in if let next = Self.afterDeletion(chosen: channel, before: old, after: new, erased: model.erasedChannels) { channel = next } }
         .modifier(DeletionAlerts(deletions: channels?.deletions))

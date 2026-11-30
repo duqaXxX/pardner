@@ -7,7 +7,7 @@ import Conversation
 import Platform
 import ProtocolHost
 import Relay
-import Screens
+@testable import Screens
 import SwiftUI
 
 let out = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? ".")
@@ -211,7 +211,7 @@ MainActor.assumeIsolated {
             exit(0)
         }
         if ProcessInfo.processInfo.environment["SNAPSHOT_ONLY"] == "own-files" {
-            // The owner's own message read back with files (attachments design 3.2): an image drawn as a thumbnail and a PDF as a card, in the channel and in the
+            // The owner's own message read back with files (attachments design 3.2): an image drawn as the image under its name line (design 3.5, 8) and a PDF as a card, in the channel and in the
             // thread panel, and a message of files alone.
             var live = Samples.model()
             let mini = Data([0x4D, 0x14, 0x10, 0x03] + Array(repeating: 3, count: 28)), alice = Data([0xA1, 0x1C, 0xE0, 0x01] + Array(repeating: 1, count: 28))
@@ -245,12 +245,41 @@ MainActor.assumeIsolated {
             let alone = put(2, alice, ["thread": root.hex, "text": ""], name: 0xF4, to: mini,
                             files: [info(picture, "image/png", "first.png", size: png.count), info(second, "image/png", "second.png", size: png.count), info(report, "application/pdf", "notes.pdf", size: 9_000)], minutes: 41)
             put(3, mini, [:], name: 0xF5, re: alone, minutes: 41.1)
-            let opener = FileOpener(conversation: ConversationModel(reading: live.model), devices: DevicesModel(), send: { _, _ in .ended }, fetch: { _, _ in .file(png) })
+            // The report is a PDF page drawn here; alice is a device of the account here, so that her PDF cards draw their preview (V4 design, 3).
+            let pdf = NSMutableData()
+            var page = CGRect(x: 0, y: 0, width: 612, height: 792)
+            let writer = CGContext(consumer: CGDataConsumer(data: pdf as CFMutableData)!, mediaBox: &page, nil)!
+            writer.beginPDFPage(nil)
+            writer.setFillColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1)
+            writer.fill(CGRect(x: 60, y: 600, width: 492, height: 90))
+            for row in 0..<14 { writer.setFillColor(gray: 0.75, alpha: 1); writer.fill(CGRect(x: 60, y: 540 - row * 34, width: row % 4 == 3 ? 300 : 492, height: 12)) }
+            writer.endPDFPage()
+            writer.closePDF()
+            let reportBytes = pdf as Data
+            var account = DevicesState()
+            account.rows = [DeviceRow(id: alice, kind: .app, label: nil, shortForm: "", adder: .none, position: 0, active: true, isThisMac: true, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false)]
+            let opener = FileOpener(conversation: ConversationModel(reading: live.model), devices: DevicesModel(state: account), send: { _, _ in .ended },
+                                    fetch: { _, blob in .file(blob == report ? reportBytes : png) })
             for (appearance, theme) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 let window = MainWindow(model: live.model, devices: DevicesModel(), channel: live.channel, thread: root.hex).environment(opener)
                 // The thumbnails are fetched and decoded off the main thread once the rows appear.
                 for _ in 0..<2 {
                     try render(appearance, window, size: NSSize(width: 1280, height: 800), to: "own-files-\(theme).png")
+                    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+                }
+            }
+            // The viewer over the channel (file-viewer design, 3.4): the first of the prompt's two files, with the thread panel beside it and the arrow to the PDF.
+            let shot = FileWindowContent(channel: live.channel, thread: root.hex, bot: alice,
+                                         source: .sent(blob: picture, name: "screenshot.png", size: png.count, type: "image/png", at: Date(timeIntervalSince1970: (1_763_600_000_000 + 40 * 60_000) / 1000)))
+            // A token held across the renders, as a file window holds one: each render builds a new view, whose overlay would otherwise end the session.
+            opener.open(shot)
+            _ = opener.windowAppeared(shot)
+            for (appearance, theme) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+                // Shown once the window has appeared, as a click would be: MainWindow clears what was shown before it appeared.
+                let window = MainWindow(model: live.model, devices: DevicesModel(), channel: live.channel, thread: root.hex).environment(opener)
+                    .task { opener.show(shot) }
+                for _ in 0..<2 {
+                    try render(appearance, window, size: NSSize(width: 1280, height: 800), to: "file-viewer-\(theme).png")
                     RunLoop.main.run(until: Date().addingTimeInterval(1.5))
                 }
             }

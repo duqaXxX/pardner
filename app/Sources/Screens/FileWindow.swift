@@ -1,9 +1,11 @@
-// The window a file opens in (file-content design, 3.7): the path or the name, what the bot answered or the fetch is doing, and the file as
-// Markdown, as monospace text or by its name, type and size. A real window closed by its controls, never a sheet (app windows design).
+// The viewer a file opens in (file-viewer design, 3.4; file-content design, 3.7): who sent it and when, what the bot answered or the fetch is doing, and the file
+// as an image, Markdown, monospace text, Quick Look's preview or its name, type and size, with Save. Over the main window, or in a real window closed by its
+// controls, never a sheet (app windows design).
 import AppKit
 import Conversation
 import DesignSystem
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Where a thread's rows open files from: the thread the click belongs to.
 struct FilePlace {
@@ -15,33 +17,20 @@ public struct FileWindow: View {
     let content: FileWindowContent?
     let opener: FileOpener
     @Environment(\.dismiss) private var dismiss
-    /// The showing of the session this window was drawn for: its close ends that one only.
-    @State private var showing: Int?
+    /// Whether this window took a token of its content's session, which it gives back when it goes (design 3.4).
+    @State private var holds = false
 
     /// The window of `content` over the opener that holds its session; nil, or a content with none, closes itself.
     public init(content: FileWindowContent?, opener: FileOpener) { (self.content, self.opener) = (content, opener) }
 
     public var body: some View {
-        if let content, opener.showing(of: content) != nil {
-            let state = opener.state(of: content)
-            VStack(alignment: .leading, spacing: 0) {
-                switch state {
-                case .waiting(let bot): Self.status("Waiting for \(bot)\u{2026}")
-                case .opening(let name): Self.status("Opening \(name)\u{2026}")
-                case .message(let sentence): Self.status(sentence)
-                case .unreadable: Self.status(FileWords.unreadable)
-                case .file(let shown): FileBody(shown: shown)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(PardnerColor.bg)
-            .background(Button("", action: { dismiss() }).keyboardShortcut(.cancelAction).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true))
-            .navigationTitle(Self.title(content))
-            .windowMinimizeBehavior(.disabled)
-            .task(id: opener.wanted(content)) { await opener.fetchWanted(content) }
-            .onAppear { showing = opener.showing(of: content) }
-            .onChange(of: opener.showing(of: content)) { _, new in if let new { showing = new } }
-            .onDisappear { if let showing { opener.close(content, showing: showing) } }
+        if let content, opener.hasSession(content) {
+            FileViewer(content: content, opener: opener)
+                .background(Button("", action: { dismiss() }).keyboardShortcut(.cancelAction).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true))
+                .navigationTitle(Self.title(content))
+                .windowMinimizeBehavior(.disabled)
+                .onAppear { if opener.windowAppeared(content) { holds = true } else { dismiss() } }
+                .onDisappear { if holds { opener.windowGone(content) } }
         } else {
             // A restored or stray window is not left empty (as `ReplyWindow`).
             Color.clear.onAppear { dismiss() }
@@ -55,30 +44,176 @@ public struct FileWindow: View {
         }
     }
 
-    private static func status(_ words: String) -> some View {
+    fileprivate static func status(_ words: String) -> some View {
         Text(verbatim: words).font(PardnerFont.ui(size: 14, weight: .regular)).foregroundStyle(PardnerColor.muted)
             .frame(maxWidth: .infinity, maxHeight: .infinity).padding(PardnerMetrics.gap * 2)
     }
 }
 
-/// The file with its header: the path, the size, when it was read, and a note when it changed after the call.
+/// The viewer over the conversation column while the opener shows a file (design 3.4), keyed by the file: a change of file is one disappear and one appear.
+struct FileOverlayHost: View {
+    @Environment(FileOpener.self) private var opener: FileOpener?
+
+    var body: some View {
+        if let opener, let shown = opener.shown { FileOverlay(content: shown, opener: opener).id(shown) }
+    }
+}
+
+/// The viewer with its keys: the left and right arrows move through the thread's files, `Esc` closes. `onKeyPress` runs before the responder chain, so `Esc`
+/// does not reach the thread panel's `onExitCommand`; this one's answers it when focus is in a view that passes it on (a text view).
+struct FileOverlay: View {
+    let content: FileWindowContent
+    let opener: FileOpener
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        FileViewer(content: content, opener: opener, overlay: true)
+            .focusable().focused($focused).focusEffectDisabled()
+            .onKeyPress(.escape) { opener.hide(); return .handled }
+            .onKeyPress(.leftArrow) { opener.move(-1); return .handled }
+            .onKeyPress(.rightArrow) { opener.move(1); return .handled }
+            .onExitCommand { opener.hide() }
+            .onAppear { focused = true; opener.overlayAppeared(content) }
+            .onDisappear { opener.overlayGone(content) }
+    }
+}
+
+/// The viewer (design 3.4): the header, the file on its ground, and the bar. Over the main window (`overlay`) the ground is darkened and the arrows,
+/// Open in a window and Close are drawn.
+struct FileViewer: View {
+    let content: FileWindowContent
+    let opener: FileOpener
+    var overlay = false
+    /// The image view's magnification, which the bar's slider and the view's own pinch both write.
+    @State private var zoom: CGFloat = 1
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let state = opener.state(of: content)
+        VStack(alignment: .leading, spacing: 0) {
+            header(state)
+            Divider()
+            ZStack {
+                switch state {
+                case .waiting(let bot): FileWindow.status("Waiting for \(bot)\u{2026}")
+                case .opening(let name): FileWindow.status("Opening \(name)\u{2026}")
+                case .message(let sentence): FileWindow.status(sentence)
+                case .unreadable: FileWindow.status(FileWords.unreadable)
+                case .file(let shown): FileBody(shown: shown, zoom: $zoom)
+                }
+                if overlay { arrows }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(overlay ? PardnerColor.viewerGround : PardnerColor.bg)
+            Divider()
+            bar(state)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(PardnerColor.bg)
+        .task(id: opener.wanted(content)) { await opener.fetchWanted(content) }
+    }
+
+    /// The sender's avatar and name, then when and where (a path: the path, and when it was read).
+    private func header(_ state: FileState) -> some View {
+        let sender = opener.sender(of: content)
+        return HStack(spacing: PardnerMetrics.gap) {
+            Avatar(name: sender.name, isBot: sender.isBot, icon: sender.icon, size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: sender.name).font(PardnerFont.ui(size: 14, weight: .semibold))
+                switch content.source {
+                case .sent(_, let name, _, let type, let at):
+                    Text(verbatim: "\(Naming.time(at)) in \(sender.channel) \u{00B7} \(name) \u{00B7} \(FileKind.words(name: name, type: type))").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).help(Naming.dateTime(at))
+                case .path(let path):
+                    Text(verbatim: path).font(PardnerFont.mono(size: 12, weight: .regular)).textSelection(.enabled)
+                    if case .file(let shown) = state {
+                        Text(verbatim: "\(ByteCountFormatter.string(fromByteCount: Int64(shown.size), countStyle: .file)) \u{00B7} Read at \(Naming.time(shown.readAt))").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                        if let changed = shown.changed {
+                            Text(verbatim: "Changed after this call (modified \(Naming.time(changed)))").font(PardnerFont.ui(size: 12, weight: .medium)).foregroundStyle(PardnerColor.agentText)
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, PardnerMetrics.gap * 1.5).padding(.vertical, PardnerMetrics.gap).frame(minHeight: PardnerMetrics.headerHeight).movesWindow()
+    }
+
+    /// Previous and next at the centre's edges; none where the file has no neighbour, and none for a path.
+    private var arrows: some View {
+        HStack {
+            ForEach([-1, 1], id: \.self) { step in
+                if step > 0 { Spacer() }
+                if opener.neighbour(of: content, step: step) != nil {
+                    let label = step < 0 ? "Previous file" : "Next file"
+                    Button { opener.move(step) } label: {
+                        Image(systemName: step < 0 ? "chevron.left" : "chevron.right").font(.system(size: 14, weight: .semibold)).frame(width: 36, height: 36)
+                            .background(PardnerColor.surface, in: Circle()).overlay(Circle().stroke(PardnerColor.line))
+                    }
+                    .buttonStyle(.clickable).help(label).accessibilityLabel(label)
+                }
+            }
+        }
+        .padding(.horizontal, PardnerMetrics.gap * 1.5)
+    }
+
+    /// The zoom (the image view only), Save, and over the main window Open in a window and Close.
+    private func bar(_ state: FileState) -> some View {
+        HStack(spacing: PardnerMetrics.gap) {
+            if case .file(let shown) = state {
+                if case .image = shown.content {
+                    Button { zoom = max(0.1, zoom / 1.25) } label: { Image(systemName: "minus") }.buttonStyle(.clickable).help("Zoom out").accessibilityLabel("Zoom out")
+                    Slider(value: $zoom, in: 0.1...8).frame(maxWidth: 160).accessibilityLabel("Zoom")
+                    Button { zoom = min(8, zoom * 1.25) } label: { Image(systemName: "plus") }.buttonStyle(.clickable).help("Zoom in").accessibilityLabel("Zoom in")
+                }
+                if let bytes = opener.bytes(of: content) { Button("Save\u{2026}") { FileSave.present(name: shown.name, data: bytes) }.keyboardShortcut("s").fixedSize() }
+            }
+            Spacer(minLength: 0)
+            if overlay {
+                Button("Open in a window") { opener.openInWindow(content) { openWindow(id: WindowID.file, value: content) } }.fixedSize()
+                Button("Close") { opener.hide() }.fixedSize()
+            }
+        }
+        .padding(.horizontal, PardnerMetrics.gap * 1.5).frame(height: Self.barHeight)
+    }
+
+    /// The bar's height: the 40 points of the channel's subheader the viewer was designed on, which #220 removed; #220's thread data row (28) and tab row
+    /// (34) leave no room for the slider and the buttons.
+    private static let barHeight: CGFloat = 40
+}
+
+/// A file's type in words (file-viewer design, 3.6; #169).
+enum FileKind {
+    /// What the system calls the type: of the name's extension when the bot sent `application/octet-stream` (it holds no table of types), else of the type sent;
+    /// with neither known, the type as sent.
+    static func words(name: String, type: String) -> String {
+        let known = type == "application/octet-stream" ? UTType(filenameExtension: (name as NSString).pathExtension) : UTType(mimeType: type)
+        return known?.localizedDescription ?? type
+    }
+
+    /// The system's icon for the type of the name's extension, whoever sent the file and with no bytes read (file-viewer V4 design, 4.1); `.data` for a type it does not know.
+    @MainActor static func icon(for name: String) -> NSImage {
+        NSWorkspace.shared.icon(for: UTType(filenameExtension: (name as NSString).pathExtension) ?? .data)
+    }
+}
+
+/// A file's type icon, `size` points square.
+struct FileIcon: View {
+    let name: String
+    var size: CGFloat = 16
+
+    var body: some View { Image(nsImage: FileKind.icon(for: name)).resizable().frame(width: size, height: size).accessibilityHidden(true) }
+}
+
+/// The file as its type is drawn.
 private struct FileBody: View {
     let shown: FileShown
+    @Binding var zoom: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: shown.title).font(PardnerFont.mono(size: 12, weight: .regular)).textSelection(.enabled)
-                Text(verbatim: "\(ByteCountFormatter.string(fromByteCount: Int64(shown.size), countStyle: .file)) \u{00B7} Read at \(Naming.time(shown.readAt))")
-                    .font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
-                if let changed = shown.changed {
-                    Text(verbatim: "Changed after this call (modified \(Naming.time(changed)))")
-                        .font(PardnerFont.ui(size: 12, weight: .medium)).foregroundStyle(PardnerColor.agentText)
-                }
-            }
-            .padding(PardnerMetrics.gap * 1.5).frame(maxWidth: .infinity, alignment: .leading)
-            Divider()
             switch shown.content {
+            case .image(let image): ImageFileView(image: image, magnification: $zoom)
+            case .quickLook(let file): QuickLookFileView(file: file)
             case .markdown(let text):
                 ScrollView {
                     MarkdownView(text: text, copy: { Clipboard.copy(text) }).designLines()
@@ -88,7 +223,7 @@ private struct FileBody: View {
             case .other:
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: shown.name).font(PardnerFont.ui(size: 14, weight: .semibold))
-                    Text(verbatim: "\(shown.type) \u{00B7} \(ByteCountFormatter.string(fromByteCount: Int64(shown.size), countStyle: .file))")
+                    Text(verbatim: "\(FileKind.words(name: shown.name, type: shown.type)) \u{00B7} \(ByteCountFormatter.string(fromByteCount: Int64(shown.size), countStyle: .file))")
                         .font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted)
                 }
                 .padding(PardnerMetrics.gap * 2).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -132,7 +267,7 @@ struct MonospaceTextView: NSViewRepresentable {
     }
 }
 
-/// A file a bot sent into a thread (`/open` typed, `share_file`) or a person attached to a message: its name and size, and a click opens it in a window.
+/// A file a bot sent into a thread (`/open` typed, `share_file`) or a person attached to a message: its name and size, and a click shows it in the viewer.
 /// Every member reads it.
 struct FileRow: View {
     let title: String
@@ -142,33 +277,84 @@ struct FileRow: View {
     let at: Date
     let place: FilePlace?
     let opener: FileOpener?
-    @Environment(\.openWindow) private var openWindow
+    /// Whether a file named as an image is drawn as one (file-viewer design, 3.5); false where the image was tried and is no image.
+    var asImage = true
 
     var body: some View {
+        if asImage, let opener, let place, let file, Thumbnail.isImageName(file.name) {
+            ImageFileRow(title: title, file: file, bot: bot, at: at, place: place, opener: opener)
+        } else {
+            icon
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
         let size = file.map { ByteCountFormatter.string(fromByteCount: Int64($0.size), countStyle: .file) }
         if let opener, let place, let file {
             Button {
                 let content = ThumbnailRow.content(of: file, place: place, bot: bot, at: at)
                 opener.open(content)
-                openWindow(id: WindowID.file, value: content)
-            } label: { label(size) }
+                opener.show(content)
+            } label: { FileCard(title: title, size: size, file: file, bot: bot, place: place, opener: opener) }
             .buttonStyle(.clickable)
         } else {
-            label(size)
-        }
-    }
-
-    private func label(_ size: String?) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "doc.text").font(.system(size: 12, weight: .medium)).accessibilityHidden(true)
-            Text(verbatim: title).font(PardnerFont.ui(size: 13, weight: .regular))
-            if let size { Text(verbatim: size).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
+            FileCard(title: title, size: size, file: file, bot: bot, place: place, opener: opener)
         }
     }
 }
 
-/// The files of a person's message, in body order, as a bot's are drawn: a run of images is a row of thumbnails and any other file a card, each opening
-/// the file window.
+/// A file card: the name line with the file's type icon and, for a file the owner's own devices sent whose type has a preview (file-viewer V4 design, 3 and 4.3), the
+/// preview above it, as wide as the card allows and at most `Thumbnail.maxHeight` high with its ratio kept, on a border. The icon stands while the bytes load.
+private struct FileCard: View {
+    /// What the preview waits on: the blob and whether the sender is a device of the account now, which the list (empty until it arrives) can change.
+    private struct Wanted: Hashable {
+        let blob: Data?
+        let eligible: Bool
+    }
+
+    let title: String
+    let size: String?
+    let file: FileInfo?
+    let bot: Data
+    let place: FilePlace?
+    let opener: FileOpener?
+    @Environment(\.displayScale) private var scale
+    @State private var preview: Thumbnail?
+
+    private var kind: PreviewKind? { file.flatMap { PreviewKind(name: $0.name) } }
+
+    private var eligible: Bool { kind != nil && (file?.size ?? .max) <= Thumbnail.mostBytes && opener?.isOwnDevice(bot) == true }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let preview {
+                // A preview is drawn at the size it was made for, and any bytes behind a preview's name (an image ImageIO read first) at their pixels over the display's scale:
+                // the height is bounded either way, with the ratio kept.
+                let natural = preview.points ?? CGSize(width: CGFloat(preview.image.width) / scale, height: CGFloat(preview.image.height) / scale)
+                let height = min(natural.height, Thumbnail.maxHeight)
+                Image(decorative: preview.image, scale: scale).resizable().aspectRatio(preview.ratio, contentMode: .fit)
+                    .frame(maxWidth: min(natural.width, height * preview.ratio), maxHeight: height)
+                    .overlay(Rectangle().stroke(PardnerColor.line, lineWidth: 1))
+            }
+            HStack(spacing: 6) {
+                FileIcon(name: file?.name ?? title)
+                Text(verbatim: title).font(PardnerFont.ui(size: 13, weight: .regular))
+                if let size { Text(verbatim: size).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
+            }
+        }
+        .task(id: Wanted(blob: file?.blob, eligible: eligible)) {
+            preview = nil
+            guard eligible, let opener, let place, let file, let kind else { return }
+            let made = await opener.thumbnail(channel: place.channel, blob: file.blob, kind: kind)
+            // A cancelled task still resumes when its blob's fetch ends: the card now shows another file, or its new task has the answer.
+            guard !Task.isCancelled else { return }
+            preview = made
+        }
+    }
+}
+
+/// The files of a person's message, in body order, as a bot's file row is drawn: an image as its image under a name line (file-viewer design, 3.5 and 8) and
+/// any other file a card, each showing the viewer.
 struct MessageFiles: View {
     enum Part: Equatable {
         case images([FileInfo])
@@ -202,7 +388,9 @@ struct MessageFiles: View {
                 case .images(let run):
                     // Without a pairing nothing can be fetched: the images show as cards, by name.
                     if let place, let opener {
-                        ThumbnailRow(files: run, place: place, opener: opener, bot: bot, at: at)
+                        ForEach(Array(run.enumerated()), id: \.offset) { _, file in
+                            ImageFileRow(title: file.name, file: file, bot: bot, at: at, place: place, opener: opener)
+                        }
                     } else {
                         ForEach(Array(run.enumerated()), id: \.offset) { _, file in card(file) }
                     }
@@ -213,6 +401,6 @@ struct MessageFiles: View {
     }
 
     private func card(_ file: FileInfo) -> some View {
-        FileRow(title: file.name, file: file, bot: bot, at: at, place: place, opener: opener)
+        FileRow(title: file.name, file: file, bot: bot, at: at, place: place, opener: opener, asImage: false)
     }
 }

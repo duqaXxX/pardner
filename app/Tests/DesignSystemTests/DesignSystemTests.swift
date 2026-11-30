@@ -25,11 +25,11 @@ final class DesignSystemTests: XCTestCase {
         ("side-text", PardnerColor.sideText), ("side-muted", PardnerColor.sideMuted), ("side-raised", PardnerColor.sideRaised),
         ("side-line", PardnerColor.sideLine), ("side-surface", PardnerColor.sideSurface), ("side-brand", PardnerColor.sideBrand),
         ("side-brand-soft", PardnerColor.sideBrandSoft), ("side-brand-text", PardnerColor.sideBrandText),
-        ("side-del-text", PardnerColor.sideDelText),
+        ("side-del-text", PardnerColor.sideDelText), ("viewer-ground", PardnerColor.viewerGround),
     ]
 
-    func testFortyFiveTokensEachWithBothValues() {
-        XCTAssertEqual(Tokens.pairs.count, 45)
+    func testFortySixTokensEachWithBothValues() {
+        XCTAssertEqual(Tokens.pairs.count, 46)
         XCTAssertEqual(Set(Self.members.map(\.0)), Set(Tokens.pairs.keys))
     }
 
@@ -111,6 +111,7 @@ final class DesignSystemTests: XCTestCase {
         ("brand-ink", "brand"), ("brand-text", "brand-soft"), ("brand-text", "bg"), ("agent-ink", "agent"),
         ("agent-text", "agent-soft"), ("ok-text", "ok-soft"), ("add-text", "add-bg"), ("del-text", "del-bg"),
         ("badge-ink", "badge"), ("mention-text", "mention-bg"), ("text", "container"), ("muted", "container"), ("text", "code-inline"), ("muted", "frame"), ("text", "select"),
+        ("text", "viewer-ground"), ("muted", "viewer-ground"),
     ]
 
     private func over(_ f: RGBA, _ b: [Double]) -> [Double] {
@@ -122,8 +123,16 @@ final class DesignSystemTests: XCTestCase {
         return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
     }
 
+    /// The file viewer's ground is `bg` darkened in both themes (file-viewer design, 3.4).
+    func testTheViewerGroundIsDarkerThanTheWindowsInBothThemes() throws {
+        let ground = try XCTUnwrap(Tokens.pairs["viewer-ground"]), bg = try XCTUnwrap(Tokens.pairs["bg"])
+        func lum(_ c: RGBA) -> Double { luminance([c.red, c.green, c.blue]) }
+        XCTAssertLessThan(lum(ground.light), lum(bg.light), "light")
+        XCTAssertLessThan(lum(ground.dark), lum(bg.dark), "dark")
+    }
+
     func testTextOnGroundPairsKeepAAInBothThemes() {
-        XCTAssertEqual(Self.pairs.count, 21)
+        XCTAssertEqual(Self.pairs.count, 23)
         for theme in ["light", "dark"] {
             let pick = { (n: String) in theme == "light" ? Tokens.pairs[n]!.light : Tokens.pairs[n]!.dark }
             let base = [pick("bg").red, pick("bg").green, pick("bg").blue]
