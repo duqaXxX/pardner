@@ -274,8 +274,8 @@ struct LineRow: View {
                 if form == .agentReplied, let reply = ReplyContent(f) {
                     head(f, form, link: .words { openWindow(id: WindowID.reply, value: reply) })
                 } else if let opener, let place, let path = LongBlock.file(of: line, place: place, opener: opener) {
-                    // The call's file: a click opens its content in a window of its own (file-content design, 3.7).
-                    head(f, form, path: path, link: .title { Self.openFile(path, of: line, place: place, opener: opener, openWindow: openWindow) })
+                    // The call's file: a click shows its content in the viewer (file-viewer design, 3.4).
+                    head(f, form, path: path, link: .title { Self.openFile(path, of: line, place: place, opener: opener) })
                 } else {
                     head(f, form)
                 }
@@ -293,7 +293,7 @@ struct LineRow: View {
                     }
                 }
                 if !images.isEmpty, let opener, let place {
-                    ThumbnailRow(files: images, place: place, opener: opener, bot: line.ref.device, at: line.ended ?? line.time)
+                    ThumbnailRow(files: ThumbnailRow.titled(images, of: line), place: place, opener: opener, bot: line.ref.device, at: line.ended ?? line.time)
                 }
             }
         }
@@ -301,11 +301,11 @@ struct LineRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A click on a call's path, or on its preview's `Open file`: the file's content in a window of its own.
-    static func openFile(_ path: String, of line: WorkLine, place: FilePlace, opener: FileOpener, openWindow: OpenWindowAction) {
+    /// A click on a call's path, or on its preview's `Open file`: the file's content in the viewer.
+    static func openFile(_ path: String, of line: WorkLine, place: FilePlace, opener: FileOpener) {
         let content = FileWindowContent(channel: place.channel, thread: place.thread, bot: line.ref.device, source: .path(path))
         opener.open(content, lineEnd: line.ended)
-        openWindow(id: WindowID.file, value: content)
+        opener.show(content)
     }
 
     /// What of a head is a link: nothing, its title alone (a file), or its title and details (a reply). The blank part of the row is never one.
@@ -494,7 +494,6 @@ struct LineBodyRow: View {
     /// The thread the line is in, which `Open file` opens its file by; nil where the window has no pairing.
     var place: FilePlace?
     var blocks: OpenBlocks = .shared
-    @Environment(\.openWindow) private var openWindow
     @Environment(FileOpener.self) private var opener: FileOpener?
 
     /// How far under its head the first row of a body stands.
@@ -537,7 +536,7 @@ struct LineBodyRow: View {
                     if last, let label = LongBlock.footer(total: total, open: open) {
                         let path = LongBlock.file(of: line, place: place, opener: opener)
                         LongBlockFooter(label: label, toggle: { blocks.toggle(key) }, openFile: path.map { path in
-                            { if let place, let opener { LineRow.openFile(path, of: line, place: place, opener: opener, openWindow: openWindow) } }
+                            { if let place, let opener { LineRow.openFile(path, of: line, place: place, opener: opener) } }
                         })
                         .padding(.horizontal, PardnerMetrics.previewPadX).padding(.bottom, PardnerMetrics.previewPadY)
                     }

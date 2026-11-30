@@ -78,12 +78,12 @@ final class LineImagesViewTests: XCTestCase {
         XCTAssertEqual([thumb.image.width, thumb.image.height], [64, 32])
     }
 
-    func testALargeImageIsBoundedTo320PixelsOnItsLongSide() throws {
+    func testALargeImageIsBoundedTo1024PixelsOnItsLongSide() throws {
         let thumb = try XCTUnwrap(Thumbnail.make(from: encoded(2000, 1000, as: .png)))
-        XCTAssertEqual([thumb.image.width, thumb.image.height], [320, 160])
+        XCTAssertEqual([thumb.image.width, thumb.image.height], [1024, 512])
         let tall = try XCTUnwrap(Thumbnail.make(from: encoded(500, 1500, as: .jpeg)))
-        XCTAssertEqual(tall.image.height, 320)
-        XCTAssertLessThanOrEqual(tall.image.width, 320)
+        XCTAssertEqual(tall.image.height, 1024)
+        XCTAssertLessThanOrEqual(tall.image.width, 1024)
     }
 
     func testPngJpegAndGifAreDrawnAndNothingElseIs() {

@@ -24,6 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// The viewer's temporary files go with a normal quit (a crash leaves them to the next launch's sweep).
+    func applicationWillTerminate(_ notification: Notification) { FileOpener.sweepViewerFiles() }
+
     // A click on the Dock icon while the main window is not on screen (Settings or a form may be): the scene's own window is shown again.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         showMainWindowIfHidden()
@@ -71,6 +74,8 @@ struct PardnerApp: App {
         for failure in PardnerFonts.register() { log.error("a font did not register: \(failure.description, privacy: .public)") }
         // Before the first window, so that it never draws once in the system's appearance.
         (Theme(rawValue: UserDefaults.standard.string(forKey: Theme.storageKey) ?? "") ?? Theme.fallback).apply()
+        // Before any window draws: what a run that crashed left of the viewer's temporary files goes.
+        FileOpener.sweepViewerFiles()
     }
 
     var body: some Scene {

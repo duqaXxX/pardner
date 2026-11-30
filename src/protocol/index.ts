@@ -458,6 +458,10 @@ export class AppLink {
   closed(conn: number, now: number): AppEffect[] {
     return this.#view(this.#link.closed(conn, now), now);
   }
+  /** The driver wrote out a `paced` send of connection `conn` (`Link.written`): the put's next chunk, or its deadline. */
+  sent(conn: number, now: number): AppEffect[] {
+    return this.#view(this.#link.written(conn, now), now);
+  }
   tick(now: number): AppEffect[] {
     return this.#view(this.#link.tick(now), now);
   }

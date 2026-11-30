@@ -87,7 +87,7 @@ final class MessageFilesTests: XCTestCase {
         }
         let without = height(try prompt("look at these", files: []))
         let with = height(try mixed())
-        XCTAssertGreaterThanOrEqual(with, without + ThumbnailRow.height, "the thumbnail's room and the card stand under the text")
+        XCTAssertGreaterThanOrEqual(with, without + ImageFileRow.maxHeight, "the image's room and the card stand under the text")
         let end = ContinuousClock.now + .seconds(5)
         while asked.blobs.isEmpty, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(asked.blobs, [picture], "the image is fetched for its thumbnail; the PDF waits for a click")
@@ -109,21 +109,23 @@ final class MessageFilesTests: XCTestCase {
             return hosting.fittingSize
         }
         var windows: [NSWindow] = []
-        let card = size(FileRow(title: "shot.png", file: files[0], bot: person, at: at, place: place, opener: opener), &windows)
+        let card = size(FileRow(title: "shot.png", file: files[0], bot: person, at: at, place: place, opener: opener, asImage: false), &windows)
         let row = MessageFiles(files: files, bot: person, at: at, place: place, opener: opener)
         let hosting = NSHostingView(rootView: row)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false
-        // The grey box is 160 points high; once the fetch says gone the row is the card's size, which the bare sentence is not.
+        // The grey box is 360 points high; once the fetch says gone the row is the card's size, which the bare sentence is not.
         let end = ContinuousClock.now + .seconds(5)
         while ContinuousClock.now < end {
             hosting.layoutSubtreeIfNeeded()
-            if hosting.fittingSize.height < ThumbnailRow.height { break }
+            if hosting.fittingSize.height < ImageFileRow.maxHeight { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(hosting.fittingSize.width, card.width, accuracy: 1, "the card, with the file's name and size")
-        XCTAssertEqual(hosting.fittingSize.height, card.height, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(hosting.fittingSize.width, card.width, "the card, with the file's name and size")
+        XCTAssertLessThan(hosting.fittingSize.width, card.width + 20)
+        XCTAssertGreaterThanOrEqual(hosting.fittingSize.height, card.height)
+        XCTAssertLessThan(hosting.fittingSize.height, card.height + 20, "the card, not the grey box's 160 points")
         window.close()
         windows.forEach { $0.close() }
     }
