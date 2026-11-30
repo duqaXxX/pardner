@@ -271,7 +271,15 @@ final class MessageTableTests: XCTestCase {
         XCTAssertLessThan(right, 0.05, message, line: line)
     }
 
+    /// The two tests below sample the card's pixels against the system's selection colours, which differ between macOS releases and were measured on
+    /// macOS 27.2.1: they run on that major and later alone (rules 4 and 7 of "The app's view tests", `.claude/rules/testing.md`).
+    private func requireTheMeasuredSystem() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)),
+                          "the selection colours of the system were measured on macOS 27 and differ on earlier releases")
+    }
+
     func testASelectedTableIsDrawnInTheSelectionColourThatTakesNoClick() throws {
+        try requireTheMeasuredSystem()
         let (_, view, window) = try shown("Before.\n\n\(small)\n\nAfter.")
         defer { withExtendedLifetime(window) {} }
         window.key = true
@@ -289,6 +297,7 @@ final class MessageTableTests: XCTestCase {
     }
 
     func testTheOverlayIsTheUnemphasizedColourOnceTheWindowResignsKey() throws {
+        try requireTheMeasuredSystem()
         let (_, view, window) = try shown("Before.\n\n\(small)\n\nAfter.")
         defer { withExtendedLifetime(window) {} }
         window.key = true

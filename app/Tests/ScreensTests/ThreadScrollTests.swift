@@ -36,16 +36,30 @@ final class ThreadScrollTests: XCTestCase {
         let prompt = s.put(2, s.alice, ["text": text, "thread": root.hex], to: s.bot)
         s.put(3, s.bot, [:], re: prompt)
         let running = MessageRef(device: s.bot, name: Data(repeating: answer, count: 16))
-        s.put(4, s.bot, ["thread": root.hex, "markdown": "Starting on it. "], re: running)
+        s.put(4, s.bot, ["thread": root.hex, "markdown": "Starting on answer \(answer). "], re: running)
         return running
     }
 
-    /// Asserts that the visible area reaches the end of the document (within a point) and holds drawn rows.
-    private func assertAtEnd(_ hosting: NSView, _ step: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    /// The frame, in the scroll view's document, of the text view of the newest row, found by a word of its text; nil while that row is not built.
+    private func newestRow(_ hosting: NSView, holding word: String) -> (frame: CGRect, visible: CGRect, documentHeight: CGFloat)? {
+        guard let scroll = ScrollHost.scrollView(in: hosting), let document = scroll.documentView else { return nil }
+        func found(_ view: NSView) -> MessageTextView? {
+            if let text = view as? MessageTextView, text.string.contains(word) { return text }
+            return view.subviews.lazy.compactMap(found).first
+        }
+        guard let text = found(document) else { return nil }
+        return (text.convert(text.bounds, to: document), scroll.documentVisibleRect, document.frame.height)
+    }
+
+    /// Asserts that the newest row (the text view holding `newest`) is in view at its bottom, and that rows are drawn. The owner sees the newest
+    /// reply; the offset of the visible area to the end of the document is SwiftUI's and differs between macOS releases.
+    private func assertAtEnd(_ hosting: NSView, _ step: String, newest: String, file: StaticString = #filePath, line: UInt = #line) throws {
         let m = try XCTUnwrap(ScrollHost.measure(hosting), file: file, line: line)
         let note = "\(step): visible \(m.visible), document \(m.documentHeight), drawn \(m.drawn)"
         XCTAssertGreaterThan(m.drawn, 1000, "drawn rows, \(note)", file: file, line: line)
-        XCTAssertEqual(m.visible.maxY, m.documentHeight, accuracy: 1, "the end, \(note)", file: file, line: line)
+        let row = try XCTUnwrap(newestRow(hosting, holding: newest), "the newest row (\"\(newest)\") is built, \(note)", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(row.frame.maxY, row.visible.minY, "the newest row ends below the top of the view, row \(row.frame), \(note)", file: file, line: line)
+        XCTAssertLessThanOrEqual(row.frame.maxY, row.visible.maxY, "the newest row ends in view, row \(row.frame), \(note)", file: file, line: line)
     }
 
     private func wheelUp(_ scroll: NSScrollView, turns: Int) throws {
@@ -65,24 +79,24 @@ final class ThreadScrollTests: XCTestCase {
         let hosting = ScrollHost.host(panel(s, root))
         defer { hosting.window?.orderOut(nil) }
         ScrollHost.spin(1.0)
-        try assertAtEnd(hosting, "before the send")
+        try assertAtEnd(hosting, "before the send", newest: "Section 99")
 
         var running = send(&s, root, "a new question after launch", answer: 0xEF)
         hosting.rootView = panel(s, root)
         ScrollHost.spin(0.2)
-        try assertAtEnd(hosting, "0.2 s after the send")
+        try assertAtEnd(hosting, "0.2 s after the send", newest: "answer 239")
         ScrollHost.spin(0.8)
-        try assertAtEnd(hosting, "1 s after the send")
+        try assertAtEnd(hosting, "1 s after the send", newest: "answer 239")
 
         running = send(&s, root, "and a second one", answer: 0xF0)
         hosting.rootView = panel(s, root)
         ScrollHost.spin(0.5)
-        try assertAtEnd(hosting, "after the second send")
+        try assertAtEnd(hosting, "after the second send", newest: "answer 240")
         for part in 1...3 {
             s.put(4, s.bot, ["thread": root.hex, "markdown": String(repeating: "More words arrive in the answer, with a [link](https://example.com). ", count: 20 * part)], re: running)
             hosting.rootView = panel(s, root)
             ScrollHost.spin(0.5)
-            try assertAtEnd(hosting, "after part \(part)")
+            try assertAtEnd(hosting, "after part \(part)", newest: "More words arrive")
         }
     }
 
@@ -111,7 +125,7 @@ final class ThreadScrollTests: XCTestCase {
         let hosting = ScrollHost.host(panel(s))
         defer { hosting.window?.orderOut(nil) }
         ScrollHost.spin(1.0)
-        try assertAtEnd(hosting, "before the send")
+        try assertAtEnd(hosting, "before the send", newest: "Section 99")
 
         let text = "A question with a list\n\n- first\n- second\n\n| Name | Size |\n|---|---|\n| a.txt | 12 |\n\nand a last paragraph that goes on for a while, long enough to wrap in the narrow panel of the thread."
         composer.edited(text)
@@ -120,7 +134,7 @@ final class ThreadScrollTests: XCTestCase {
         hosting.rootView = panel(s)
         for (label, wait) in [("0.2 s", 0.2), ("1 s", 0.8)] {
             ScrollHost.spin(wait)
-            try assertAtEnd(hosting, "the pending row, \(label)")
+            try assertAtEnd(hosting, "the pending row, \(label)", newest: "and a last paragraph")
         }
 
         let prompt = s.put(2, s.alice, ["text": text, "thread": root.hex], to: s.bot, name: sentName)
@@ -129,14 +143,14 @@ final class ThreadScrollTests: XCTestCase {
         hosting.rootView = panel(s)
         for (label, wait) in [("0.2 s", 0.2), ("1 s", 0.8)] {
             ScrollHost.spin(wait)
-            try assertAtEnd(hosting, "the sent message, \(label)")
+            try assertAtEnd(hosting, "the sent message, \(label)", newest: "and a last paragraph")
         }
 
         s.put(3, s.bot, [:], re: prompt)
         s.put(4, s.bot, ["thread": root.hex, "markdown": "Starting on it. "], re: MessageRef(device: s.bot, name: Data(repeating: 0xD2, count: 16)))
         hosting.rootView = panel(s)
         ScrollHost.spin(0.5)
-        try assertAtEnd(hosting, "the bot's answer begins")
+        try assertAtEnd(hosting, "the bot's answer begins", newest: "Starting on it.")
     }
 
     /// An owner who scrolled up to read is not taken to the bottom by a send.
@@ -178,7 +192,7 @@ final class ThreadScrollTests: XCTestCase {
         let hosting = ScrollHost.host(composed(s, root, model))
         defer { hosting.window?.orderOut(nil) }
         ScrollHost.spin(1.0)
-        try assertAtEnd(hosting, "the opening")
+        try assertAtEnd(hosting, "the opening", newest: "Section 99")
         let scroll = try XCTUnwrap(ScrollHost.scrollView(in: hosting))
         try wheelUp(scroll, turns: 10)
         let reading = scroll.documentVisibleRect.origin.y
@@ -203,13 +217,13 @@ final class ThreadScrollTests: XCTestCase {
         let hosting = ScrollHost.host(composed(s, root, model))
         defer { hosting.window?.orderOut(nil) }
         ScrollHost.spin(1.0)
-        try assertAtEnd(hosting, "the opening")
+        try assertAtEnd(hosting, "the opening", newest: "Section 99")
 
         let running = MessageRef(device: s.bot, name: Data(repeating: 0xEE, count: 16))
         s.put(4, s.bot, ["thread": root.hex, "markdown": String(repeating: "More words arrive in the answer. ", count: 60)], re: running)
         hosting.rootView = composed(s, root, model)
         ScrollHost.spin(0.7)
-        try assertAtEnd(hosting, "after the reply")
+        try assertAtEnd(hosting, "after the reply", newest: "More words arrive")
         let documentBefore = try XCTUnwrap(ScrollHost.measure(hosting)).documentHeight
 
         let permission: [String: Any] = ["type": "permission", "toolName": "Edit", "input": ["file_path": "a.md"], "title": NSNull(), "description": NSNull(), "plan": NSNull()]
@@ -217,7 +231,10 @@ final class ThreadScrollTests: XCTestCase {
         hosting.rootView = composed(s, root, model)
         ScrollHost.spin(0.7)
         XCTAssertGreaterThan(try XCTUnwrap(ScrollHost.measure(hosting)).documentHeight, documentBefore + 50, "the card is a row")
-        try assertAtEnd(hosting, "after the request card")
+        // The card is not a text view: the newest text stands above it, and the view reaches past that text over more than half of what lies below it.
+        try assertAtEnd(hosting, "after the request card", newest: "More words arrive")
+        let reply = try XCTUnwrap(newestRow(hosting, holding: "More words arrive"))
+        XCTAssertGreaterThanOrEqual(reply.visible.maxY, reply.frame.maxY + (reply.documentHeight - reply.frame.maxY) / 2, "the card is in view: reply \(reply.frame), visible \(reply.visible), document \(reply.documentHeight)")
     }
 
     /// A thread opened after the owner scrolled up in another shows its end.
@@ -234,7 +251,7 @@ final class ThreadScrollTests: XCTestCase {
 
         hosting.rootView = panel(s, b)
         ScrollHost.spin(1.0)
-        try assertAtEnd(hosting, "the other thread")
+        try assertAtEnd(hosting, "the other thread", newest: "Section 99")
     }
 
     /// The id a click on a task of the list gives the scroll position (C2 3.3) is the id of that line's row, early in a long thread. The click
