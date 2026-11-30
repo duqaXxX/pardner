@@ -175,10 +175,12 @@ Prose, comments and commit messages are English; `test/docs.test.ts` (markdown) 
 `test/english.test.ts` (source comments) fail on an Italian paragraph.
 
 CI runs the tests on macOS, the one system the daemon supports, and lint and types on Linux, which
-claims no support. A pull request is ready once every job is green. `npm run test:linux` runs the
-suite in Docker (Node 26, a clean copy, a user that is not root) to find what a Linux host would
-change; `npm run test:linux -- --ref <rev>` runs it on one commit. CI does not run it. A test whose
-subject exists on some systems only says so with `skip` and the reason.
+claims no support. The app's JavaScriptCore test (`test/protocol/jsc.test.ts`) has a macOS job of its
+own, `App tests (macOS)`, and `Tests (macOS)` skips it. A pull request is ready once every job is
+green. `npm run test:linux` runs the suite in Docker (Node 26, a clean copy, a user that is not
+root) to find what a Linux host would change; `npm run test:linux -- --ref <rev>` runs it on one
+commit. CI does not run it. A test whose subject exists on some systems only says so with `skip` and
+the reason.
 
 Test fixtures are synthetic in content (ids such as `U000ALICE`) and recorded in shape, under
 `test/fixtures/`, which `test/support/fixtures.ts` reads. Never write the shape of an SDK message

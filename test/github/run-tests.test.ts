@@ -322,6 +322,30 @@ test("b keeps an entry until a has ended", async () => {
   if (process.platform === "win32") assert.deepEqual(readdirSync(shared), []);
 });
 
+/** A scratch file of two tests, each writing a mark file in `SYNC_DIR` when it runs. */
+const TWO_MARKS = `
+import { test } from "node:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+test("first one", () => { writeFileSync(join(process.env.SYNC_DIR, "ran-first"), ""); });
+test("second one", () => { writeFileSync(join(process.env.SYNC_DIR, "ran-second"), ""); });
+`;
+
+test("a test flag in the arguments reaches the tests: a skipped test does not run", async () => {
+  // The summary cannot show it: it leaves a skipped test out or counts its file as passed, so a mark file is read.
+  const sync = tempDirSync("pardner-runner-sync-");
+  const skipping = await start(suite({ marks: TWO_MARKS }), ["--test-skip-pattern=^first one$"], {
+    SYNC_DIR: sync,
+  }).done;
+  assert.equal(skipping.code, 0, skipping.stderr);
+  assert.ok(!existsSync(join(sync, "ran-first")), "the skipped test ran");
+  assert.ok(existsSync(join(sync, "ran-second")), "the other test did not run");
+
+  const whole = tempDirSync("pardner-runner-sync-");
+  assert.equal((await start(suite({ marks: TWO_MARKS }), [], { SYNC_DIR: whole }).done).code, 0);
+  assert.ok(existsSync(join(whole, "ran-first")) && existsSync(join(whole, "ran-second")));
+});
+
 // ---- the record of a passing run
 
 const PASSING = `import { test } from "node:test";\ntest("passes", () => {});\n`;
