@@ -113,8 +113,8 @@ struct ThreadPanel: View {
             // One identity per thread: the anchor is read when the scroll view is made, so a thread opened after another would keep its offset.
             .id(thread.key)
             .followsBottom($position, viewport: $viewport)
-            .onAppear { position.scrollTo(edge: .bottom) }
-            .onChange(of: thread.key) { position.scrollTo(edge: .bottom) }
+            .onAppear { print("SCROLLTRACE appear"); position.scrollTo(edge: .bottom) }
+            .onChange(of: thread.key) { print("SCROLLTRACE key"); position.scrollTo(edge: .bottom) }
             // The newest entry in view.
             .defaultScrollAnchor(.bottom)
         }
@@ -177,7 +177,9 @@ extension View {
                 ScrollExtent(offset: $0.contentOffset.y, viewport: $0.containerSize.height, content: $0.contentSize.height)
             } action: { old, new in
                 if viewport.wrappedValue != new.viewport { viewport.wrappedValue = new.viewport }
-                if old.atBottom, new.content != old.content, new.offset == old.offset { position.wrappedValue.scrollTo(edge: .bottom) }
+                let follows = old.atBottom && new.content != old.content && new.offset == old.offset
+                print("SCROLLTRACE old=\(old.offset)/\(old.viewport)/\(old.content) bottom=\(old.atBottom) new=\(new.offset)/\(new.viewport)/\(new.content) bottom=\(new.atBottom) follows=\(follows)")
+                if follows { position.wrappedValue.scrollTo(edge: .bottom) }
             }
     }
 }
