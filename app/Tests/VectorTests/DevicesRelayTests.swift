@@ -14,6 +14,13 @@ private final class Held: @unchecked Sendable {
     func add(_ connection: AnyObject) { lock.lock(); held.append(connection); lock.unlock() }
 }
 
+private final class ReadBackFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+    var value: Bool { lock.lock(); defer { lock.unlock() }; return on }
+    func set() { lock.lock(); on = true; lock.unlock() }
+}
+
 final class DevicesRelayTests: XCTestCase {
     private func env(_ name: String) throws -> String {
         try XCTUnwrap(ProcessInfo.processInfo.environment[name], "\(name) is not set: run test/protocol/app-devices.test.ts")
@@ -133,6 +140,24 @@ final class DevicesRelayTests: XCTestCase {
         await until(60, "the creation is not told") { await first.channels.creating?.channel == channel }
         // Read back, the creation is dropped and the bind goes once the first epoch is open.
         await until(90, "the channel is not created at the relay") { let state = await first.channels; return state.creating == nil && state.outboxes.isEmpty }
+
+        // A file of more than one 512 KiB chunk (#215): each chunk goes once the socket took the last, the put is answered, and the
+        // message is submitted and read back with its blob.
+        let readings = first.readings
+        let withFile = try await first.send(channel: channel, draft: OutboxDraft(kind: 2, to: botID, content: "{\"text\":\"file\"}", files: [DraftFile(bytes: Data(repeating: 7, count: 600 * 1024), type: "application/octet-stream", name: "big.bin")]))
+        guard case .queued(let name) = withFile else { return XCTFail("the message with a file is not queued: \(withFile)") }
+        let readBack = ReadBackFlag()
+        let watch = Task {
+            for await event in readings {
+                if case .delivered(let view) = event, view["do"]?.stringValue == "message", view["name"]?.bytesValue == name,
+                   view["blobs"]?.arrayValue?.count == 1 { return readBack.set() }
+            }
+        }
+        await until(60, "the message with a file of two chunks is not read back") { readBack.value }
+        watch.cancel()
+        await until(30, "the outbox does not empty") { await first.channels.outboxes.isEmpty }
+        let undelivered = await first.channels.undelivered
+        XCTAssertTrue(undelivered.isEmpty, "nothing was refused: \(undelivered)")
 
         // A write the disk refuses: the draft is not saved, the connection ends, and Retry is offered.
         let link = firstBase.appendingPathComponent("link")

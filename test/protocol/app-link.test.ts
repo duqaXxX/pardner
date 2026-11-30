@@ -169,6 +169,8 @@ function rig(s: Scene, over: Partial<AppLinkOptions> = {}, app: Keyed = s.bot) {
       ];
     },
     drop: (now: number) => settle(link.closed(conn, now), now),
+    /** The driver wrote out the last `paced` send of the connection. */
+    sent: (now: number) => settle(link.sent(conn, now), now),
   };
 }
 
@@ -1132,6 +1134,38 @@ test("attachments 3.2 a draft with two files puts two blobs, one after the other
     [first.blob, next.blob].map(toHex).sort(),
   );
   assert.deepEqual(m.value.header.name, posted.name);
+});
+
+test("#215 a file of more than one chunk: each chunk is a paced send, the next goes once the driver reports it sent, and the message follows the put's answer", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const bytes = new Uint8Array(600 * 1024).fill(7);
+  const posted = post(r, s.channel, {
+    ...draftTo(s),
+    files: [{ bytes, type: "application/octet-stream", name: "big.bin" }],
+  });
+  const paced = fxOf(posted.effects, "send").filter((e) => e.paced);
+  assert.equal(paced.length, 1, "one chunk in flight");
+  assert.deepEqual(
+    putsOf(posted.effects).map((p) => p.offset),
+    [0],
+  );
+  const next = r.sent(11);
+  const second = putsOf(next);
+  assert.deepEqual(
+    second.map((p) => p.offset),
+    [524_288],
+    "the second chunk",
+  );
+  assert.equal(fxOf(next, "send").filter((e) => e.paced).length, 1);
+  assert.equal(second[0]?.chunk.length, bytes.length + SEAL_OVERHEAD - 524_288);
+  const last = r.sent(12);
+  assert.deepEqual(putsOf(last), [], "no third chunk");
+  assert.deepEqual(only(last, "submit"), [], "no message before the put's answer");
+  const done = answerPut(r, posted.effects, 0, 13);
+  assert.equal(only(done, "submit").length, 1, "the message is submitted");
 });
 
 test("attachments 3.2 a put the relay refuses, removed or finds too large refuses the message: dropped, told once, nothing sent, the channel not faulted", () => {
