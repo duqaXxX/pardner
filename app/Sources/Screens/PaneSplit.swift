@@ -13,6 +13,10 @@ enum Columns {
     static let panelLeast: CGFloat = 320, panelDefault: CGFloat = 560
     /// The width the panel opened at before `panelDefault`: an install that kept it is moved to `panelDefault` once (`ColumnsController.applyFirstLaunch`).
     static let panelOldDefault: CGFloat = 380
+    /// The width of the file's thread beside the file viewer, near Slack's (file-viewer design, 3.4).
+    static let viewerPanel: CGFloat = 380
+    /// The least width of the file beside that panel: the image's bar, the widest, needs 379 (measured, 2026-11-30, with the panel's toggle in it), on the card's width.
+    static let viewerFileLeast: CGFloat = 400
     /// The channel's header across the conversation and the panel (`PardnerMetrics.channelHeaderHeight`).
     static let headerHeight = PardnerMetrics.channelHeaderHeight
     /// The window's least height.
@@ -24,6 +28,9 @@ enum Columns {
     static func leastWidth(threadOpen: Bool) -> CGFloat {
         sidebarLeast + divider + conversationLeast + (threadOpen ? divider + panelLeast : 0)
     }
+
+    /// Whether a card `width` wide holds the viewer's thread panel beside the file; narrower, the file takes the whole width. The width is the card's, not the window's.
+    static func viewerHoldsPanel(width: CGFloat) -> Bool { width >= viewerFileLeast + divider + viewerPanel }
 
     /// Where the panel's divider sits so that the panel is `panelDefault` wide in a split of `width`, but never left of where the conversation
     /// keeps its least width beside a sidebar `sidebarWidth` wide: a split too narrow for both keeps the sidebar and gives the panel less.

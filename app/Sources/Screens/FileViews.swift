@@ -107,11 +107,17 @@ struct ImageFileView: NSViewRepresentable {
 
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+        /// The size the view was last fitted at and the magnification the fit gave: a view that grows or shrinks while it still shows that magnification (the owner
+        /// has not zoomed) is fitted again, as when the viewer's thread panel closes.
+        private var fit: (size: NSSize, magnification: CGFloat)?
+
         override func layout() {
             super.layout()
-            guard !fitted, bounds.width > 0, bounds.height > 0, let document = documentView, document.frame.width > 0, document.frame.height > 0 else { return }
+            guard bounds.width > 0, bounds.height > 0, let document = documentView, document.frame.width > 0, document.frame.height > 0 else { return }
+            if fitted, let fit, bounds.size == fit.size || abs(magnification - fit.magnification) > 0.001 { return }
             fitted = true
             magnification = min(1, bounds.width / document.frame.width, bounds.height / document.frame.height)
+            fit = (bounds.size, magnification)
             magnified?(magnification)
         }
 
@@ -130,6 +136,8 @@ struct ImageFileView: NSViewRepresentable {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
+        // A scroll bar set to show always takes room beside the fitted image and would show with nothing to scroll (the maintainer's screenshot, 2026-11-30).
+        scroll.autohidesScrollers = true
         scroll.documentView = NSImageView(frame: NSRect(origin: .zero, size: image.size))
         update(scroll)
         return scroll
@@ -161,7 +169,8 @@ struct ImageFileView: NSViewRepresentable {
 /// activated before being deactivated", macOS 27.2). A removed view is closed while its window is still open; a window that closes detaches its views
 /// only afterwards, so the view closes on the window's `willCloseNotification` too, once.
 final class ClosingPreviewView: QLPreviewView {
-    private var closed = false
+    /// Whether `close()` was called: a closed view is never given an item (`QuickLookFileView.updateNSView`).
+    private(set) var closed = false
     private var observer: NSObjectProtocol?
 
     private func shut() {
@@ -192,7 +201,10 @@ struct QuickLookFileView: NSViewRepresentable {
         return view
     }
 
+    /// A closed view is left as it is: `close()` sets its item to nil, and SwiftUI updates it once more before it removes it (the window closed first), where
+    /// `setPreviewItem:` aborts the process (macOS 27.2; file-viewer design, 3.4, revision 6).
     func updateNSView(_ view: QLPreviewView, context: Context) {
+        if (view as? ClosingPreviewView)?.closed == true { return }
         if (view.previewItem as? NSURL) as URL? != file.url { view.previewItem = file.url as NSURL }
     }
 }

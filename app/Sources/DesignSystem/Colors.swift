@@ -161,6 +161,8 @@ public enum PardnerColor {
     public static let badgeInk = Tokens.color("badge-ink")
     /// The ground the file viewer draws a file on over the main window: `bg` darkened, so that the file stands out from the columns around it.
     public static let viewerGround = Tokens.color("viewer-ground")
+    /// The dimming under the file viewer's card, over the whole window: black at 50 percent in both appearances.
+    public static let viewerScrim = Tokens.color("viewer-scrim")
 }
 
 /// The radii, the base gap, the answer's width (first-screens decision 5) and the layout's rows and rhythm (visual pass, #174), from the same `tokens.json`.

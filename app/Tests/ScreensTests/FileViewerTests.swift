@@ -120,6 +120,25 @@ final class FileViewerTests: XCTestCase {
         XCTAssertEqual(try scroll(small).magnification, 1, "a small image is not enlarged")
     }
 
+    func testAFittedImageShowsNoScrollBarWithScrollBarsThatAlwaysShow() throws {
+        // the maintainer's screenshot of 2026-11-30: with the scroll bars set to show always, a 1600 by 900 image fitted to the view had a horizontal scroll bar.
+        guard case .image(let image) = content("photo.png", encoded(1600, 900, as: .png)) else { return XCTFail("png") }
+        let host = NSHostingView(rootView: ImageFileView(image: image, magnification: .constant(1)))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 677, height: 391), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        func find(_ view: NSView) -> NSScrollView? { (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first }
+        let scroll = try XCTUnwrap(find(host))
+        scroll.scrollerStyle = .legacy
+        scroll.tile()
+        scroll.layoutSubtreeIfNeeded()
+        XCTAssertTrue(scroll.horizontalScroller?.isHidden ?? true, "the fitted image is as wide as the view: no horizontal scroll bar")
+        XCTAssertTrue(scroll.verticalScroller?.isHidden ?? true, "nor a vertical one")
+        scroll.magnification = 2
+        scroll.layoutSubtreeIfNeeded()
+        XCTAssertFalse(scroll.horizontalScroller?.isHidden ?? true, "an image zoomed past the view scrolls")
+    }
+
     func testTheImageViewFitsOnlyOnceItsHeightAndTheImagesSizeAreKnown() {
         let scroll = ImageFileView.Scroll(frame: NSRect(x: 0, y: 0, width: 400, height: 0))
         scroll.documentView = NSImageView(frame: NSRect(x: 0, y: 0, width: 1000, height: 500))
