@@ -320,10 +320,11 @@ final class RelayConnectionTests: XCTestCase {
         XCTAssertEqual(code, .code(0))
         let own = await log.wait(from: followed ?? 0, seconds: 30, message(from: app1, named: try env("PARDNER_NAME_OWN")))
         XCTAssertNotNil(own, "the item the app submitted came back")
+        // The mark is taken before the restart: the link dials again about half a second after the relay stops, which can be before `step` returns.
+        let mark = log.count
         try await step("exchanged") // the relay stops and serves again on its port
 
         // A dial within the back-off (at most 4 s apart), and a read under the new incarnation (the relay draws a fresh one at every start, directory kept: `changed`).
-        let mark = log.count
         let redial = await log.wait(from: mark, seconds: 30) { isDialing($0) }
         XCTAssertNotNil(redial, "the link dialed the relay again")
         let again = await log.wait(from: mark, seconds: 60) { isDelivered($0, "incarnation") }
