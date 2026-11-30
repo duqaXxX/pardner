@@ -455,7 +455,8 @@ struct ComposerView: View {
             .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.containerRadius).stroke(PardnerColor.composerLine))
         }
         // The card alone on the messages' ground, the same in the conversation and in the thread panel so that the two cards' lower borders sit at one height.
-        .padding(.horizontal, PardnerMetrics.margin).padding(.bottom, PardnerMetrics.margin)
+        // The room above keeps a row scrolled under the list's edge off the card's border.
+        .padding(.horizontal, PardnerMetrics.margin).padding(.top, 14).padding(.bottom, PardnerMetrics.margin)
     }
 }
 
