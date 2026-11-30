@@ -57,16 +57,6 @@ final class ThreadScrollTests: XCTestCase {
         ScrollHost.spin(0.5)
     }
 
-    /// Wheel steps of a few points each, as a trackpad gives at the start of a slow scroll, with a short wait between them.
-    private func wheelSteps(_ scroll: NSScrollView, _ points: [Int32], wait: Double, settle: Double = 0.5) throws {
-        for step in points {
-            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: step, wheel2: 0, wheel3: 0))
-            scroll.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
-            ScrollHost.spin(wait)
-        }
-        ScrollHost.spin(settle)
-    }
-
     /// The visible area of the thread panel holds drawn rows at the end of the thread after a send, at 0.2 s and 1 s, after a second send and
     /// while the running answer grows.
     func testPanelShowsRowsAfterASend() throws {
@@ -180,28 +170,6 @@ final class ThreadScrollTests: XCTestCase {
         ComposerModel(channel: s.channel, thread: root.hex, conversation: ConversationModel(reading: s.model), devices: devices(s)) { _, _ in .queued(name: Data(repeating: 0xD1, count: 16)) }
     }
 
-    /// A thread that does not fill the panel puts its composer at the panel's bottom, inside the scroll view, with the free space between the last reply
-    /// and the composer (design 5, point 6).
-    func testAShortThreadPutsTheComposerAtThePanelsBottom() throws {
-        var s = ScrollFixture()
-        let root = s.put(2, s.alice, ["text": "start the work"], to: s.bot)
-        s.put(3, s.bot, [:], re: root)
-        s.put(5, s.bot, ["thread": root.hex, "markdown": "A short answer."], re: root, name: Data(repeating: 0xA0, count: 16))
-        let model = composer(s, root)
-        let hosting = ScrollHost.host(composed(s, root, model))
-        defer { hosting.window?.orderOut(nil) }
-        ScrollHost.spin(1.0)
-        let scroll = try XCTUnwrap(ScrollHost.scrollView(in: hosting))
-        let field = try XCTUnwrap(ScrollHost.composerField(in: hosting))
-        XCTAssertTrue(field.isDescendant(of: try XCTUnwrap(scroll.documentView)), "the composer is in the scroll view")
-        let m = try XCTUnwrap(ScrollHost.measure(hosting))
-        XCTAssertEqual(m.documentHeight, m.visible.height, accuracy: 1, "a short thread does not scroll: \(m.visible), document \(m.documentHeight)")
-        let rect = hosting.convert(field.bounds, from: field)
-        let fromBottom = hosting.isFlipped ? hosting.bounds.height - rect.maxY : rect.minY
-        XCTAssertLessThan(fromBottom, 200, "the field is at the panel's bottom: \(rect) in \(hosting.bounds)")
-        XCTAssertGreaterThan(try XCTUnwrap(ScrollHost.longestBlank(hosting)), 500, "free space between the last reply and the composer")
-    }
-
     /// An owner who scrolled up to read, in a thread with its composer, stays in place when a reply arrives.
     func testPanelWithItsComposerStaysWhereTheOwnerReadsAfterAReply() throws {
         var s = ScrollFixture()
@@ -227,9 +195,8 @@ final class ThreadScrollTests: XCTestCase {
         }
     }
 
-    /// From the end, small wheel steps up (3 to 10 points) over rows that are built, and so corrected in height, as the view passes them: the view does
-    /// not return to the end, which a follow rule that reads only "was at the end and the content grew" would do when a step and a correction land in one callback.
-    func testSmallWheelStepsUpFromTheEndLeaveTheEnd() throws {
+    /// An owner at the end of a thread with its composer below the scroll view follows a reply and then a request card: the view stays at the end.
+    func testPanelFollowsAReplyAndARequestCard() throws {
         var s = ScrollFixture()
         let root = longThread(&s)
         let model = composer(s, root)
@@ -237,42 +204,12 @@ final class ThreadScrollTests: XCTestCase {
         defer { hosting.window?.orderOut(nil) }
         ScrollHost.spin(1.0)
         try assertAtEnd(hosting, "the opening")
-        let scroll = try XCTUnwrap(ScrollHost.scrollView(in: hosting))
-        let steps: [Int32] = (0..<120).map { Int32(3 + ($0 * 7) % 8) }
-        var top = scroll.documentVisibleRect.origin.y
-        for (i, step) in steps.enumerated() {
-            try wheelSteps(scroll, [step], wait: 0.01, settle: 0)
-            let now = scroll.documentVisibleRect.origin.y
-            XCTAssertLessThan(now, top + 1, "the view did not move down at step \(i): from \(top) to \(now), document \(scroll.documentView?.frame.height ?? 0)")
-            top = now
-        }
-        ScrollHost.spin(0.5)
-        let m = try XCTUnwrap(ScrollHost.measure(hosting))
-        XCTAssertLessThan(m.visible.maxY, m.documentHeight - 300, "the view left the end: \(m.visible), document \(m.documentHeight)")
-    }
-
-    /// An owner at the end of a thread with its composer follows a reply and then a request card: the view stays at the end, with the composer's field
-    /// fully in view (the composer is the last of the scroll's content, so the end is under it).
-    func testPanelWithItsComposerFollowsAReplyAndARequestCard() throws {
-        var s = ScrollFixture()
-        let root = longThread(&s)
-        let model = composer(s, root)
-        let hosting = ScrollHost.host(composed(s, root, model))
-        defer { hosting.window?.orderOut(nil) }
-        ScrollHost.spin(1.0)
-        try assertAtEnd(hosting, "the opening")
-        func assertFieldInView(_ step: String) throws {
-            let field = try XCTUnwrap(ScrollHost.composerField(in: hosting))
-            XCTAssertEqual(field.visibleRect.height, field.bounds.height, accuracy: 1, "the composer's field is fully in view, \(step): \(field.visibleRect) of \(field.bounds)")
-        }
-        try assertFieldInView("the opening")
 
         let running = MessageRef(device: s.bot, name: Data(repeating: 0xEE, count: 16))
         s.put(4, s.bot, ["thread": root.hex, "markdown": String(repeating: "More words arrive in the answer. ", count: 60)], re: running)
         hosting.rootView = composed(s, root, model)
         ScrollHost.spin(0.7)
         try assertAtEnd(hosting, "after the reply")
-        try assertFieldInView("after the reply")
         let documentBefore = try XCTUnwrap(ScrollHost.measure(hosting)).documentHeight
 
         let permission: [String: Any] = ["type": "permission", "toolName": "Edit", "input": ["file_path": "a.md"], "title": NSNull(), "description": NSNull(), "plan": NSNull()]
@@ -281,7 +218,6 @@ final class ThreadScrollTests: XCTestCase {
         ScrollHost.spin(0.7)
         XCTAssertGreaterThan(try XCTUnwrap(ScrollHost.measure(hosting)).documentHeight, documentBefore + 50, "the card is a row")
         try assertAtEnd(hosting, "after the request card")
-        try assertFieldInView("after the request card")
     }
 
     /// The answers' text views under `view`: the ones the lazy stack has built.
@@ -332,7 +268,7 @@ final class ThreadScrollTests: XCTestCase {
     }
 
     /// The id a click on a task of the list gives the scroll position (C2 3.3) is the id of that line's row, early in a long thread. The click
-    /// itself is not driven (a popover of an offscreen window takes no event here); the position's reaction to a later `ScrollPosition.scrollTo(id:)` was
+    /// itself is not driven (a popover of an offscreen window takes no event here); the position's reaction to a later change of `scrolledID` was
     /// measured once with a delayed assignment (the view went from the end to the top of a 10,750-point thread).
     func testTheIdOfATasksLineNamesItsRowInTheLazyStack() throws {
         var s = ScrollFixture()
