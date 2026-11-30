@@ -695,7 +695,7 @@ struct PendingRows: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(Array(row.files.enumerated()), id: \.offset) { _, file in
-                        Label { Text(verbatim: file.name) } icon: { Image(systemName: file.type.hasPrefix("image/") ? "photo" : "doc") }
+                        Label { Text(verbatim: file.name) } icon: { FileIcon(name: file.name) }
                             .font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted)
                     }
                     switch row.status {

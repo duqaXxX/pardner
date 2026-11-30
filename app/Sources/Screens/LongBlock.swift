@@ -6,7 +6,7 @@ import Observation
 import SwiftUI
 
 /// Which long blocks the owner has opened, in memory for the app's run: a restart draws every block closed. A key names a block by what stays
-/// the same while it is written (`LongBlock.key`), so a diff that grows keeps its state.
+/// the same while it is written (`LongBlock.key`), so a diff that grows keeps its state. For an image's key (`ImageFileRow`) a member means folded.
 @MainActor @Observable
 final class OpenBlocks {
     static let shared = OpenBlocks()
@@ -63,6 +63,9 @@ enum LongBlock {
 
     /// A code block is named by its message (or answer) and its place among the message's pieces.
     static func key(message: String, block: Int) -> String { "\(message)#\(block)" }
+
+    /// An image file row is named by its blob, which one message holds: its key in `OpenBlocks` is the image folded away.
+    static func key(of file: FileInfo) -> String { "image " + file.blob.base64EncodedString() }
 
     /// The path of the file a call's head links to, which its footer opens too: nil where the head has no such link.
     @MainActor static func file(of line: WorkLine, place: FilePlace?, opener: FileOpener?) -> String? {

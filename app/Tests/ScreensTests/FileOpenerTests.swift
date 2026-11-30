@@ -99,11 +99,12 @@ final class FileOpenerTests: XCTestCase {
         XCTAssertEqual(fields["text"] as? String, "/open /work/notes.md")
         XCTAssertEqual(fields["thread"] as? String, "t")
         XCTAssertEqual(fields["open"] as? Bool, true)
-        let showing = try XCTUnwrap(o.showing(of: content))
-        o.close(content, showing: showing + 1)
-        XCTAssertNotNil(o.showing(of: content), "a close of another showing ends nothing")
-        o.close(content, showing: showing)
-        XCTAssertNil(o.showing(of: content))
+        XCTAssertTrue(o.hasSession(content), "open starts the session and adds no token")
+        o.show(content)
+        o.overlayAppeared(content)
+        XCTAssertTrue(o.hasSession(content))
+        o.overlayGone(content)
+        XCTAssertFalse(o.hasSession(content), "the last token given back ends it")
     }
 
     func testAClickThatCouldNotBeSentSaysSo() async {
@@ -153,13 +154,14 @@ final class FileOpenerTests: XCTestCase {
         guard case .unreadable = o.state(of: row) else { return XCTFail("a blob the relay lacks") }
     }
 
-    func testALateCloseOfAnEarlierShowingEndsNothingAfterAReClick() async throws {
+    func testAReClickOfAPathKeepsTheTokensOfTheViewsThatDrawIt() async throws {
         let o = opener()
         await o.open(content).value
-        let old = try XCTUnwrap(o.showing(of: content))
-        await o.open(content).value
-        o.close(content, showing: old)
-        XCTAssertNotNil(o.showing(of: content), "the earlier window's late close does not end the new showing")
+        o.overlayAppeared(content)
+        await o.open(content).value // the session starts again, the overlay still draws it
+        XCTAssertTrue(o.hasSession(content))
+        o.overlayGone(content)
+        XCTAssertFalse(o.hasSession(content), "the re-click added no token: the overlay's is the last")
     }
 
     func testAFileRowReClickedWhileItLoadsStartsNoSecondDownload() async {
@@ -333,15 +335,18 @@ final class FileOpenerTests: XCTestCase {
         XCTAssertNil(again.changed, "the latest click's line ended after the change")
     }
 
-    func testTheContentIsMarkdownTextOrOtherByNameAndBytes() {
+    func testTheContentIsMarkdownTextOrQuickLookByNameAndBytes() throws {
+        let scratch = TestTemp.base.appending(path: "pardner-content-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: scratch) }
         XCTAssertEqual(FileContent(name: "README.md", data: Data("# hi".utf8)), .markdown("# hi"))
         XCTAssertEqual(FileContent(name: "a.MARKDOWN", data: Data("x".utf8)), .markdown("x"))
         let long = String(repeating: "a ", count: CodeSpans.most)
         XCTAssertEqual(FileContent(name: "long.md", data: Data(long.utf8)), .text(long), "over what MarkdownView reads: drawn as text")
         XCTAssertEqual(FileContent(name: "main.swift", data: Data("let x = 1".utf8)), .text("let x = 1"))
         XCTAssertEqual(FileContent(name: "notes", data: Data("é".utf8)), .text("é"))
-        XCTAssertEqual(FileContent(name: "a.bin", data: Data([0xFF, 0xFE, 0x41])), .other, "not UTF-8")
-        XCTAssertEqual(FileContent(name: "a.md", data: Data([0x41, 0x00, 0x42])), .other, "a NUL is no text")
-        XCTAssertEqual(FileContent(name: "a.png", data: Data([0x89, 0x50, 0x4E, 0x47])), .other)
+        // Bytes that are neither an image nor text go to Quick Look, whatever the name says (the rows of the viewer are in FileViewerTests).
+        for (name, bytes) in [("a.bin", [0xFF, 0xFE, 0x41]), ("a.md", [0x41, 0x00, 0x42]), ("a.png", [0x89, 0x50, 0x4E, 0x47])] as [(String, [UInt8])] {
+            guard case .quickLook = FileContent(name: name, data: Data(bytes), viewer: scratch) else { return XCTFail(name) }
+        }
     }
 }
