@@ -16,19 +16,22 @@ struct UsageBoxes: View {
             let date = now ?? context.date
             let boxes = UsageBox.boxes(bots: bots, windows: model.windows, apiBots: model.apiBots)
             ForEach(Array(boxes.enumerated()), id: \.offset) { _, box in
-                VStack(alignment: .leading, spacing: 6) {
+                // 8 between the blocks and 4 inside one (#203), so a window's line sits nearer its own bar than the block above.
+                VStack(alignment: .leading, spacing: 8) {
                     // The plan on a line of its own, under the account, so a long email keeps the box's whole width.
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: box.title).font(PardnerFont.ui(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                         Text(verbatim: box.plan).foregroundStyle(PardnerColor.sideMuted).lineLimit(1)
                     }
                     ForEach(box.rows(now: date), id: \.label) { row in
-                        HStack {
-                            Text(verbatim: row.label)
-                            Spacer()
-                            if let resets = row.resets { Text(verbatim: resets).foregroundStyle(PardnerColor.sideMuted) }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(verbatim: row.label)
+                                Spacer()
+                                if let resets = row.resets { Text(verbatim: resets).foregroundStyle(PardnerColor.sideMuted) }
+                            }
+                            Bar(fraction: row.percent / 100, fill: PardnerColor.sideBrand).accessibilityElement().accessibilityLabel("\(Int(row.percent.rounded())) percent used")
                         }
-                        Bar(fraction: row.percent / 100, fill: PardnerColor.sideBrand).accessibilityElement().accessibilityLabel("\(Int(row.percent.rounded())) percent used")
                     }
                 }
                 .font(PardnerFont.secondary).padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
