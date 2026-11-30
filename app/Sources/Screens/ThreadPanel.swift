@@ -173,6 +173,9 @@ extension View {
     /// A change that also moved the offset is the owner's scroll with a row's height correction in the same callback, which is left alone.
     func followsBottom(_ position: Binding<ScrollPosition>, viewport: Binding<CGFloat>) -> some View {
         scrollPosition(position)
+            .onScrollGeometryChange(for: String.self) {
+                "insets=\($0.contentInsets.top)/\($0.contentInsets.bottom) visible=\($0.visibleRect.minY)/\($0.visibleRect.maxY) bounds=\($0.bounds.minY)/\($0.bounds.height) container=\($0.containerSize.height) content=\($0.contentSize.height) offset=\($0.contentOffset.y)"
+            } action: { _, new in print("SCROLLGEOM " + new) }
             .onScrollGeometryChange(for: ScrollExtent.self) {
                 ScrollExtent(offset: $0.contentOffset.y, viewport: $0.containerSize.height, content: $0.contentSize.height)
             } action: { old, new in
