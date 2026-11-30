@@ -36,26 +36,21 @@ struct ThreadPanel: View {
         let rows = ThreadRows.build(thread, isSystem: { model.isSystemEvent($0, bots: botDevices) }, isOpen: OpenBlocks.shared.isOpen)
         let days = Naming.dayLabels([thread.root?.time] + rows.map(\.time), now: Date(), calendar: .current)
         VStack(spacing: 0) {
-            HStack(spacing: PardnerMetrics.gap) {
-                VStack(alignment: .leading, spacing: 0) {
+            // The title row and the session's data, one block on the panel's ground with one line under it.
+            VStack(spacing: 0) {
+                HStack(spacing: PardnerMetrics.gap) {
                     Text(verbatim: thread.sessionTitle ?? "Thread").font(PardnerFont.title).lineLimit(1)
-                    if let bot = thread.bot {
-                        Text([Naming.sender(bot, in: model), thread.state.pill].compactMap { $0 }.joined(separator: " · "))
-                            .font(PardnerFont.secondary).foregroundStyle(PardnerColor.muted).lineLimit(1)
-                    }
+                    Spacer()
+                    if let composer { SessionControls(composer: composer, state: thread.state, deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
+                    Button(action: close) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30).contentShape(Rectangle()) }
+                        .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted)
+                        .accessibilityLabel("Close the thread")
                 }
-                Spacer()
-                if let composer { SessionControls(composer: composer, state: thread.state, deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
-                Button(action: close) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30).contentShape(Rectangle()) }
-                    .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted)
-                    .accessibilityLabel("Close the thread")
+                .padding(.leading, PardnerMetrics.margin).padding(.trailing, 12).frame(height: PardnerMetrics.threadTitleRow)
+                .movesWindow()
+                SessionRow(model: model, thread: thread)
             }
-            .padding(.leading, PardnerMetrics.margin).padding(.trailing, 12).frame(height: PardnerMetrics.headerHeight)
-            .background(PardnerColor.frame)
-            .movesWindow()
             .overlay(alignment: .bottom) { Rectangle().fill(PardnerColor.line).frame(height: 1) }
-            SessionRow(model: model, thread: thread)
-            Divider().overlay(PardnerColor.line)
             ScrollView {
                 // Lazy, as the conversation is: a turn of hundreds of lines and a diff of thousands build the rows on screen alone.
                 LazyVStack(alignment: .leading, spacing: ThreadRow.stack) {
@@ -64,14 +59,8 @@ struct ThreadPanel: View {
                         MessageRow(model: model, icons: icons, message: root, queued: queued.contains(root.ref), mark: .thread, place: place)
                         // The count of replies between the opening message and the replies, as the conversation's summary says it; none while
                         // nothing has answered.
-                        if !rows.isEmpty {
-                            HStack(spacing: 10) {
-                                if let words = Naming.dividerWords(thread.replies) {
-                                    Text(words).font(PardnerFont.ui(size: 12, weight: .semibold)).foregroundStyle(PardnerColor.muted)
-                                }
-                                Rectangle().fill(PardnerColor.line).frame(height: 1)
-                            }
-                            .accessibilityElement(children: .ignore).accessibilityLabel(Naming.dividerWords(thread.replies) ?? "")
+                        if !rows.isEmpty, let words = Naming.dividerWords(thread.replies) {
+                            Text(words).font(PardnerFont.ui(size: 12, weight: .semibold)).foregroundStyle(PardnerColor.muted)
                         }
                     }
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -100,7 +89,7 @@ struct ThreadPanel: View {
                         .padding(.top, row.offset)
                     }
                     if let composer { PendingRows(model: composer, mark: .thread) }
-                    // The end of the thread, the row the scroll position names while the view follows it; its spacing is the room under the last row, one point more than before.
+                    // The end of the thread, the row the scroll position names while the view follows it; its spacing is the room under the last row.
                     Color.clear.frame(height: 1).id(Self.end)
                 }
                 .scrollTargetLayout()
@@ -319,7 +308,7 @@ struct StopButton: View {
     }
 }
 
-/// The session's data under the header, in the 40 point row the conversation's tabs share: the values at its newest work's end, and the
+/// The session's data under the thread's title, in a row of its own: the values at its newest work's end, and the
 /// session's cost when its account has no plan. The model and effort first, the branch with its diff in monospace, then the context with its
 /// bar and the tokens, set apart on the right; one line, the branch cut first. The whole text is the help tag.
 struct SessionRow: View {
@@ -357,8 +346,7 @@ struct SessionRow: View {
         }
         .font(PardnerFont.secondary).foregroundStyle(PardnerColor.muted).help(line)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, PardnerMetrics.margin).frame(height: PardnerMetrics.subheaderHeight).clipped()
-        .background(PardnerColor.frame)
+        .padding(.horizontal, PardnerMetrics.margin).frame(height: PardnerMetrics.threadDataRow).clipped()
     }
 }
 

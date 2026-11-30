@@ -454,11 +454,8 @@ struct ComposerView: View {
                 .shadow(color: PardnerColor.composerShadow, radius: 1, y: 1))
             .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.containerRadius).stroke(PardnerColor.composerLine))
         }
-        // The composer's zone, the same in the conversation and in the thread panel so that the two cards' lower borders sit at one height: a
-        // rule under the messages, then the card on the frame's ground.
-        .padding(.horizontal, PardnerMetrics.margin).padding(.top, 14).padding(.bottom, PardnerMetrics.margin)
-        .background(PardnerColor.frame)
-        .overlay(alignment: .top) { Rectangle().fill(PardnerColor.line).frame(height: 1) }
+        // The card alone on the messages' ground, the same in the conversation and in the thread panel so that the two cards' lower borders sit at one height.
+        .padding(.horizontal, PardnerMetrics.margin).padding(.bottom, PardnerMetrics.margin)
     }
 }
 

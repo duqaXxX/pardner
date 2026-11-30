@@ -2,6 +2,7 @@
 // (`autosaveName`), the items' limits stop a drag, and a narrowed window takes its width from the conversation first. The panes are
 // SwiftUI views, one hosting controller each; the selection and the sheets stay in `MainWindow`.
 import AppKit
+import DesignSystem
 import SwiftUI
 
 /// The columns' limits and first-launch widths, in points.
@@ -12,6 +13,8 @@ enum Columns {
     static let panelLeast: CGFloat = 320, panelDefault: CGFloat = 560
     /// The width the panel opened at before `panelDefault`: an install that kept it is moved to `panelDefault` once (`ColumnsController.applyFirstLaunch`).
     static let panelOldDefault: CGFloat = 380
+    /// The channel's header across the conversation and the panel (`PardnerMetrics.channelHeaderHeight`).
+    static let headerHeight = PardnerMetrics.channelHeaderHeight
     /// The window's least height.
     static let leastHeight: CGFloat = 560
     /// The system's thin divider.
@@ -51,6 +54,19 @@ final class ColumnSplitView: NSSplitView {
     /// Sets divider `index` to its default width: the sidebar's, or the panel's.
     func resetDivider(_ index: Int) {
         setPosition(index == 0 ? Columns.sidebarDefault : Columns.panelDividerPosition(width: bounds.width, thickness: dividerThickness, sidebarWidth: arrangedSubviews[0].frame.width), ofDividerAt: index)
+    }
+
+    /// The channel's header, hosted beside the split (`WindowColumnsController`) and so absent from the split's own accessibility children.
+    weak var headerView: NSView?
+
+    /// The split's elements with the header read between the sidebar's divider and the conversation, where it stood when it was the first
+    /// element of the conversation pane. The elements are the system's: the panes' views and the dividers (the splitters VoiceOver moves).
+    override func accessibilityChildren() -> [Any]? {
+        guard var children = super.accessibilityChildren(), let headerView, !headerView.isHidden, arrangedSubviews.count > 1 else { return super.accessibilityChildren() }
+        let conversation = arrangedSubviews[1]
+        let index = children.firstIndex { ($0 as? NSView)?.isDescendant(of: conversation) == true } ?? children.count
+        children.insert(headerView, at: index)
+        return children
     }
 
     /// Told which divider a mouse-down landed on: the person has taken it over, so its first-launch width is never set again.
@@ -192,23 +208,73 @@ final class ColumnsController: NSSplitViewController {
     }
 }
 
-/// The three columns of the main window; the panel is shown while `threadOpen`.
+/// The split with the channel's header over its conversation and panel (one-header design, 2). The header is a second child, added after the
+/// split so that it draws above it; Auto Layout pins its leading edge to the sidebar's trailing edge plus the divider, so a sidebar drag
+/// moves it live. The split and its three items are `ColumnsController`'s, unchanged.
+final class WindowColumnsController: NSViewController {
+    let columns: ColumnsController
+    private let header = NSHostingController(rootView: AnyView(EmptyView()))
+
+    init(defaults: UserDefaults, autosaveName: String = "MainWindow.columns") {
+        columns = ColumnsController(defaults: defaults, autosaveName: autosaveName)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not decoded") }
+
+    override func loadView() { view = NSView() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        columns.loadViewIfNeeded() // its items, and so the sidebar's view, exist from here
+        header.sizingOptions = [] // the constraints below size it; its content's own size would fight them
+        for child in [columns, header] {
+            addChild(child)
+            view.addSubview(child.view)
+            child.view.translatesAutoresizingMaskIntoConstraints = false
+        }
+        let split = columns.splitView, sidebar = split.arrangedSubviews[0]
+        // The header is the last subview so that it draws above the split; VoiceOver is told to read it inside the split instead, after the sidebar.
+        (split as? ColumnSplitView)?.headerView = header.view
+        header.view.setAccessibilityParent(split)
+        view.setAccessibilityChildren([split])
+        NSLayoutConstraint.activate([
+            split.topAnchor.constraint(equalTo: view.topAnchor), split.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            split.leadingAnchor.constraint(equalTo: view.leadingAnchor), split.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            header.view.topAnchor.constraint(equalTo: view.topAnchor), header.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            header.view.heightAnchor.constraint(equalToConstant: Columns.headerHeight),
+            header.view.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: split.dividerThickness),
+        ])
+    }
+
+    /// Hands the panes and the header their views; the header is hidden while `showsHeader` is false (no channel).
+    func update(sidebar: AnyView, conversation: AnyView, panel: AnyView, header content: AnyView, showsHeader: Bool, threadOpen: Bool) {
+        loadViewIfNeeded()
+        header.rootView = content
+        header.view.isHidden = !showsHeader
+        columns.update(sidebar: sidebar, conversation: conversation, panel: panel, threadOpen: threadOpen)
+    }
+}
+
+/// The three columns of the main window under the channel's header; the panel is shown while `threadOpen`, the header while `showsHeader`.
 struct PaneSplit: NSViewControllerRepresentable {
     let threadOpen: Bool
     let sidebar: AnyView
     let conversation: AnyView
     let panel: AnyView
+    let header: AnyView
+    let showsHeader: Bool
 
-    func makeNSViewController(context: Context) -> ColumnsController { ColumnsController(defaults: .standard) }
+    func makeNSViewController(context: Context) -> WindowColumnsController { WindowColumnsController(defaults: .standard) }
 
     /// The split takes the size it is offered, never below the window's least. Without this SwiftUI reads its fitting size (the columns'
     /// widths now) as the window's, and a drag of the panel's divider shrank the window instead of growing the panel (measured, #98). The
     /// clamp keeps SwiftUI's smallest-size probe (it proposes 0) at the real least size, which bounds the window.
-    func sizeThatFits(_ proposal: ProposedViewSize, nsViewController: ColumnsController, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, nsViewController: WindowColumnsController, context: Context) -> CGSize? {
         CGSize(width: max(proposal.width ?? 0, Columns.leastWidth(threadOpen: threadOpen)), height: max(proposal.height ?? 0, Columns.leastHeight))
     }
 
-    func updateNSViewController(_ controller: ColumnsController, context: Context) {
-        controller.update(sidebar: sidebar, conversation: conversation, panel: panel, threadOpen: threadOpen)
+    func updateNSViewController(_ controller: WindowColumnsController, context: Context) {
+        controller.update(sidebar: sidebar, conversation: conversation, panel: panel, header: header, showsHeader: showsHeader, threadOpen: threadOpen)
     }
 }

@@ -161,6 +161,65 @@ final class ThreadScrollTests: XCTestCase {
         XCTAssertGreaterThan(after.drawn, 1000, note)
     }
 
+    /// The panel with the thread's own composer, as the window builds it.
+    private func composed(_ s: ScrollFixture, _ root: MessageRef, _ composer: ComposerModel) -> ThreadPanel {
+        ThreadPanel(model: s.model, icons: [:], thread: s.model.channels[s.channel]!.threads[root.hex]!, close: {}, composer: composer, channel: s.channel)
+    }
+
+    private func composer(_ s: ScrollFixture, _ root: MessageRef) -> ComposerModel {
+        ComposerModel(channel: s.channel, thread: root.hex, conversation: ConversationModel(reading: s.model), devices: devices(s)) { _, _ in .queued(name: Data(repeating: 0xD1, count: 16)) }
+    }
+
+    /// An owner who scrolled up to read, in a thread with its composer, stays in place when a reply arrives.
+    func testPanelWithItsComposerStaysWhereTheOwnerReadsAfterAReply() throws {
+        var s = ScrollFixture()
+        let root = longThread(&s)
+        let model = composer(s, root)
+        let hosting = ScrollHost.host(composed(s, root, model))
+        defer { hosting.window?.orderOut(nil) }
+        ScrollHost.spin(1.0)
+        try assertAtEnd(hosting, "the opening")
+        let scroll = try XCTUnwrap(ScrollHost.scrollView(in: hosting))
+        try wheelUp(scroll, turns: 10)
+        let reading = scroll.documentVisibleRect.origin.y
+        let before = try XCTUnwrap(ScrollHost.measure(hosting))
+        XCTAssertLessThan(reading, before.documentHeight - before.visible.height - 1000, "the wheel moved the view up: \(before.visible), document \(before.documentHeight)")
+
+        let running = MessageRef(device: s.bot, name: Data(repeating: 0xEE, count: 16))
+        for part in 1...3 {
+            s.put(4, s.bot, ["thread": root.hex, "markdown": String(repeating: "More words arrive in the answer. ", count: 30 * part)], re: running)
+            hosting.rootView = composed(s, root, model)
+            ScrollHost.spin(0.5)
+            let after = try XCTUnwrap(ScrollHost.measure(hosting))
+            XCTAssertEqual(after.visible.origin.y, reading, accuracy: 20, "the view stays where the owner reads, part \(part): visible \(after.visible), document \(after.documentHeight)")
+        }
+    }
+
+    /// An owner at the end of a thread with its composer below the scroll view follows a reply and then a request card: the view stays at the end.
+    func testPanelFollowsAReplyAndARequestCard() throws {
+        var s = ScrollFixture()
+        let root = longThread(&s)
+        let model = composer(s, root)
+        let hosting = ScrollHost.host(composed(s, root, model))
+        defer { hosting.window?.orderOut(nil) }
+        ScrollHost.spin(1.0)
+        try assertAtEnd(hosting, "the opening")
+
+        let running = MessageRef(device: s.bot, name: Data(repeating: 0xEE, count: 16))
+        s.put(4, s.bot, ["thread": root.hex, "markdown": String(repeating: "More words arrive in the answer. ", count: 60)], re: running)
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(0.7)
+        try assertAtEnd(hosting, "after the reply")
+        let documentBefore = try XCTUnwrap(ScrollHost.measure(hosting)).documentHeight
+
+        let permission: [String: Any] = ["type": "permission", "toolName": "Edit", "input": ["file_path": "a.md"], "title": NSNull(), "description": NSNull(), "plan": NSNull()]
+        s.put(9, s.bot, ["thread": root.hex, "request": permission, "title": "Allow Edit?"], re: root)
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(0.7)
+        XCTAssertGreaterThan(try XCTUnwrap(ScrollHost.measure(hosting)).documentHeight, documentBefore + 50, "the card is a row")
+        try assertAtEnd(hosting, "after the request card")
+    }
+
     /// A thread opened after the owner scrolled up in another shows its end.
     func testAnotherThreadOpensAtItsEnd() throws {
         var s = ScrollFixture()

@@ -30,34 +30,10 @@ struct ChannelView: View {
             channel.threads[m.ref.hex].map { $0.isWord || $0.showsSummary(openedBy: m.kind) } ?? false
         }, isTinted: isTinted)
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Text(Naming.channel(channel.id, in: model)).font(PardnerFont.title).lineLimit(1).layoutPriority(1)
-                Spacer(minLength: 0)
-                // The channel's bot, as a fact and not a button.
-                if let bot = ChannelsModel.bot(of: channel) {
-                    BotChip(name: Naming.sender(bot, in: model), icon: icons[bot])
-                }
-                if let channels {
-                    Menu { ChannelActions(model: model, channels: channels, channel: channel) } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).clickable().fixedSize().accessibilityLabel("Channel actions")
-                }
-            }
-            .padding(.horizontal, PardnerMetrics.margin).frame(height: PardnerMetrics.headerHeight)
-            .background(PardnerColor.frame)
-            .movesWindow()
-            .overlay(alignment: .bottom) { Rectangle().fill(PardnerColor.line).frame(height: 1) }
             if let line = channels?.faultLine(channel.id) {
                 Text(line).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.delText)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PardnerMetrics.margin).padding(.vertical, PardnerMetrics.gap)
-                    .background(PardnerColor.frame)
             }
-            HStack(spacing: 4) {
-                ForEach(MainWindow.Tab.allCases, id: \.self) { item in tabButton(item, count: item == .sessions ? Self.sessionsCount(channel) : nil) }
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .background(PardnerColor.frame)
-            Divider().overlay(PardnerColor.line)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: PardnerMetrics.messageGap) {
                     switch tab {
@@ -78,13 +54,13 @@ struct ChannelView: View {
                     }
                     if tab == .conversation, let composers { PendingRows(model: composers.composer(channel: channel.id)) }
                 }
-                // Room under the tabs before the first message and under the last; the sides line the text up with the header's title.
+                // Room under the header before the first message and under the last; the sides line the text up with the header's title.
                 .padding(.top, PardnerMetrics.listEnd).padding(.horizontal, PardnerMetrics.margin).padding(.bottom, PardnerMetrics.listEnd)
             }
             // One identity per channel and tab: the anchor is read when the scroll view is made, so without it a channel or a tab opened after
             // another would keep the offset of the one before.
             .id(channel.id.base64EncodedString() + tab.rawValue)
-            // The conversation opens at its newest message and follows a new one; one shorter than the view starts under the tabs, never at the
+            // The conversation opens at its newest message and follows a new one; one shorter than the view starts under the header, never at the
             // bottom. The Sessions tab starts at the top.
             .defaultScrollAnchor(tab == .conversation ? .bottom : .top)
             .defaultScrollAnchor(.top, for: .alignment)
@@ -109,34 +85,6 @@ struct ChannelView: View {
             above = drawsBelow(m) || isTinted(m) ? nil : head
         }
         return out
-    }
-
-    /// The Sessions tab's count: the channel's sessions, nil while it has none. Counted, not sorted as `sessions` does.
-    static func sessionsCount(_ channel: Channel) -> Int? {
-        let count = channel.threads.values.filter(\.isSession).count
-        return count == 0 ? nil : count
-    }
-
-    /// A tab of the row under the title: the chosen one in `text` over a rule in `brand`, the other in `muted`; the count of sessions in a pill.
-    private func tabButton(_ item: MainWindow.Tab, count: Int?) -> some View {
-        let chosen = tab == item
-        return Button { tab = item } label: {
-            VStack(spacing: 0) {
-                HStack(spacing: 6) {
-                    Text(item.rawValue).font(PardnerFont.ui(size: 13, weight: .semibold))
-                    if let count {
-                        Text("\(count)").font(PardnerFont.ui(size: 11, weight: .semibold)).foregroundStyle(PardnerColor.text)
-                            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(PardnerColor.raised, in: Capsule())
-                    }
-                }
-                .foregroundStyle(chosen ? PardnerColor.text : PardnerColor.muted)
-                .padding(.horizontal, 10).frame(height: PardnerMetrics.subheaderHeight - 2)
-                Rectangle().fill(chosen ? PardnerColor.brand : .clear).frame(height: 2)
-            }
-            .fixedSize().contentShape(Rectangle())
-        }
-        .buttonStyle(.clickable)
-        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     /// Whether `m` opens the thread the panel shows: the one message whose block is the selected band.

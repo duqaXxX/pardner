@@ -168,7 +168,9 @@ public struct MainWindow: View {
                                   channels: channels, sections: sections, usageBots: bots.map { ($0.id, $0.name, $0.profile) }, now: now), background: PardnerColor.side, foreground: PardnerColor.sideText, underTitleBar: true),
             conversation: pane(Group {
                 if let c = shown {
+                    // The header stands over this column from the top: the list starts under it.
                     ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, tab: $tab, thread: $thread)
+                        .padding(.top, Columns.headerHeight)
                 } else {
                     Empty(hint: Self.emptyHint(devicesRead: devices?.ready ?? false, hasBot: !bots.isEmpty,
                                                creating: channels?.creatingRow(known: Set(model.channels.keys)) != nil)).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -178,8 +180,14 @@ public struct MainWindow: View {
             panel: pane(Group {
                 if let c = shown, let key = thread, let t = openThread {
                     ThreadPanel(model: model, icons: icons, thread: t, close: { thread = nil }, composer: composers?.composer(channel: c.id, thread: key), channel: c.id)
+                        .padding(.top, Columns.headerHeight)
                 }
-            }))
+            }),
+            // One header over the conversation and the panel; it goes through `pane` for the font, the environment (`deletions`) and Escape.
+            header: pane(Group {
+                if let c = shown { ChannelHeader(model: model, icons: icons, channel: c, channels: channels, tab: $tab) }
+            }, underTitleBar: true),
+            showsHeader: shown != nil)
         .frame(minWidth: Self.leastWidth(threadOpen: threadOpen))
         // The window's top edge is the window's own, under the hidden title bar. Each pane's host has a 32 point inset there (measured, macOS 27):
         // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
