@@ -82,6 +82,8 @@ public struct MainWindow: View {
     @State private var thread: String?
     @State private var tab: Tab = .conversation
     @Environment(FileOpener.self) private var opener: FileOpener?
+    /// Whether the viewer's thread panel was hidden by the bar's toggle, until the viewer closes.
+    @State private var viewerPanelHidden = false
 
     enum Tab: String, CaseIterable { case conversation = "Conversation", sessions = "Sessions" }
 
@@ -170,9 +172,7 @@ public struct MainWindow: View {
             conversation: pane(Group {
                 if let c = shown {
                     // The header stands over this column from the top: the list starts under it.
-                    // The file viewer covers this column under the header and leaves the thread panel as it is (file-viewer design, 3.4).
                     ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, tab: $tab, thread: $thread)
-                        .overlay { FileOverlayHost() }
                         .padding(.top, Columns.headerHeight)
                 } else {
                     Empty(hint: Self.emptyHint(devicesRead: devices?.ready ?? false, hasBot: !bots.isEmpty,
@@ -182,8 +182,11 @@ public struct MainWindow: View {
             // With no channel the pane has no header to move the window by, so it keeps the title bar's inset.
             underTitleBar: shown != nil),
             panel: pane(Group {
+                // The panel stays mounted under the viewer, which keeps its scroll position and folds; while the viewer shows a file of this thread it draws
+                // the thread's composer itself, so the composer is drawn once (file-viewer design, 3.4).
                 if let c = shown, let key = thread, let t = openThread {
-                    ThreadPanel(model: model, icons: icons, thread: t, close: { thread = nil }, composer: composers?.composer(channel: c.id, thread: key), channel: c.id)
+                    let viewerHasIt = opener?.shown.map { $0.channel == c.id && $0.thread == key } ?? false
+                    ThreadPanel(model: model, icons: icons, thread: t, close: { thread = nil }, composer: viewerHasIt ? nil : composers?.composer(channel: c.id, thread: key), channel: c.id)
                         .padding(.top, Columns.headerHeight)
                 }
             }),
@@ -192,20 +195,66 @@ public struct MainWindow: View {
                 if let c = shown { ChannelHeader(model: model, icons: icons, channel: c, channels: channels, tab: $tab) }
             }, underTitleBar: true),
             showsHeader: shown != nil)
+        // The controls under the viewer are out of reach of VoiceOver as they are out of the pointer's (as `StartCover`'s `covered`).
+        .accessibilityHidden(opener?.shown != nil)
+        // The file viewer is a card over a scrim that covers the whole window, the file's thread beside it, as Slack's does (file-viewer design, 3.4, revisions 5 and 6).
+        .overlay { if let opener, let content = opener.shown { viewer(content, opener: opener, icons: icons) } }
         .frame(minWidth: Self.leastWidth(threadOpen: threadOpen))
         // The window's top edge is the window's own, under the hidden title bar. Each pane's host has a 32 point inset there (measured, macOS 27):
         // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: shown?.id) { thread = nil; opener?.hide() }
-        // A tab chosen in the header, which stays above the viewer, is shown: the viewer would cover it.
-        .onChange(of: tab) { opener?.hide() }
         // A main window that appears again (the Dock) opens on a channel of its own: a file shown before it closed is not drawn over it.
         .onAppear { opener?.hide() }
+        // A file shown after the viewer closed draws its thread's panel again.
+        .onChange(of: opener?.shown == nil) { if opener?.shown == nil { viewerPanelHidden = false } }
         // A channel deleted, here or on another device, moves the choice to the one above it (deletion design 3.8).
         .onChange(of: order) { old, new in if let next = Self.afterDeletion(chosen: channel, before: old, after: new, erased: model.erasedChannels) { channel = next } }
         .modifier(DeletionAlerts(deletions: channels?.deletions))
         .background(PardnerColor.bg)
     }
+
+    /// The viewer: a card over a scrim that covers the window (the title bar strip too, which still moves it), the file with the thread of `content` on its right when the
+    /// channel holds that thread, the bar's toggle did not hide it and the card is wide enough for the file and the panel; `Esc` in the panel's composer closes the
+    /// viewer, as it closes the thread panel in the window. The file is the first child whatever the panel does, so a resize across the fit keeps it mounted. Hosted with
+    /// the window, so it carries the panes' font, colour and environment itself.
+    private func viewer(_ content: FileWindowContent, opener: FileOpener, icons: [Data: NSImage]) -> some View {
+        GeometryReader { proxy in
+            let card = CGSize(width: max(0, proxy.size.width - 2 * Self.cardInset), height: max(0, proxy.size.height - Self.cardTopInset - Self.cardInset))
+            let holds = Columns.viewerHoldsPanel(width: card.width)
+            let open = Self.openThread(in: model.channels[content.channel], key: content.thread)
+            let thread = holds && !viewerPanelHidden ? open : nil
+            ZStack(alignment: .topLeading) {
+                Self.scrim.movesWindow()
+                HStack(spacing: 0) {
+                    FileOverlayHost(panel: thread != nil, panelHidden: holds && open != nil ? $viewerPanelHidden : nil)
+                    if let t = thread {
+                        Divider()
+                        ThreadPanel(model: model, icons: icons, thread: t, close: { opener.hide() }, closeLabel: "Close the viewer",
+                                    composer: composers?.composer(channel: content.channel, thread: content.thread), channel: content.channel)
+                            .frame(width: Columns.viewerPanel)
+                    }
+                }
+                .frame(width: card.width, height: card.height)
+                .background(PardnerColor.bg)
+                .clipShape(RoundedRectangle(cornerRadius: Self.cardRadius))
+                .overlay(RoundedRectangle(cornerRadius: Self.cardRadius).stroke(PardnerColor.line))
+                .padding(EdgeInsets(top: Self.cardTopInset, leading: Self.cardInset, bottom: Self.cardInset, trailing: Self.cardInset))
+            }
+        }
+        .font(PardnerFont.ui(size: 14, weight: .regular)).foregroundStyle(PardnerColor.text)
+        .environment(\.botDevices, devices?.botIDs ?? [])
+        .environment(\.deletions, channels?.deletions)
+        .environment(\.personDevices, devices?.loggedIDs ?? [])
+        .onExitCommand { opener.hide() }
+    }
+
+    /// The dimming over the window. It takes no click itself: the window-moving gesture `movesWindow()` puts behind it must see the click, and that
+    /// layer's own shape still keeps the click from the panes underneath.
+    static var scrim: some View { PardnerColor.viewerScrim.allowsHitTesting(false) }
+
+    /// The viewer's card: it starts under the hidden title bar (the panes' 32 point inset), leaves 8 points to the window's other edges, and has 10 point corners.
+    private static let cardTopInset: CGFloat = 32, cardInset: CGFloat = 8, cardRadius: CGFloat = 10
 
     private func pane<Content: View>(_ content: Content, background: Color = PardnerColor.bg, foreground: Color = PardnerColor.text, underTitleBar: Bool = true) -> AnyView {
         AnyView(content.font(PardnerFont.ui(size: 14, weight: .regular)).foregroundStyle(foreground)
@@ -321,8 +370,9 @@ struct Sidebar: View {
         row(id).modifier(zone(sections, "row-\(id.base64EncodedString())", .row(id)))
     }
 
-    /// The header's room for the window's three buttons, which the hidden title bar leaves over the sidebar's top left corner.
-    private static let trafficLights: CGFloat = 80
+    /// The room the window's three buttons take at the left of a header drawn from the window's top edge: the sidebar's, which the hidden title bar leaves them
+    /// over, and the viewer's, which covers the sidebar.
+    static let trafficLights: CGFloat = 80
 
     var body: some View {
         VStack(spacing: 0) {

@@ -50,24 +50,31 @@ public struct FileWindow: View {
     }
 }
 
-/// The viewer over the conversation column while the opener shows a file (design 3.4), keyed by the file: a change of file is one disappear and one appear.
+/// The viewer over the main window while the opener shows a file (design 3.4), keyed by the file: a change of file is one disappear and one appear.
 struct FileOverlayHost: View {
+    /// Whether the viewer's thread panel is drawn beside the file.
+    var panel = false
+    /// Whether the panel is hidden, where the bar draws the toggle that sets it; nil where there is no panel to show.
+    var panelHidden: Binding<Bool>?
     @Environment(FileOpener.self) private var opener: FileOpener?
 
     var body: some View {
-        if let opener, let shown = opener.shown { FileOverlay(content: shown, opener: opener).id(shown) }
+        if let opener, let shown = opener.shown { FileOverlay(content: shown, opener: opener, panel: panel, panelHidden: panelHidden).id(shown) }
     }
 }
 
 /// The viewer with its keys: the left and right arrows move through the thread's files, `Esc` closes. `onKeyPress` runs before the responder chain, so `Esc`
-/// does not reach the thread panel's `onExitCommand`; this one's answers it when focus is in a view that passes it on (a text view).
+/// does not reach an `onExitCommand` of the window's panes; this one's answers it when focus is in a view that passes it on (a text view). The `Esc` of the viewer's
+/// own thread panel (its composer's text field) reaches the responder chain and closes the viewer through the `onExitCommand` of `MainWindow.viewer`.
 struct FileOverlay: View {
     let content: FileWindowContent
     let opener: FileOpener
+    var panel = false
+    var panelHidden: Binding<Bool>?
     @FocusState private var focused: Bool
 
     var body: some View {
-        FileViewer(content: content, opener: opener, overlay: true)
+        FileViewer(content: content, opener: opener, overlay: true, panel: panel, panelHidden: panelHidden)
             .focusable().focused($focused).focusEffectDisabled()
             .onKeyPress(.escape) { opener.hide(); return .handled }
             .onKeyPress(.leftArrow) { opener.move(-1); return .handled }
@@ -75,15 +82,20 @@ struct FileOverlay: View {
             .onExitCommand { opener.hide() }
             .onAppear { focused = true; opener.overlayAppeared(content) }
             .onDisappear { opener.overlayGone(content) }
+            // The panel going (the bar's toggle, the card too narrow) takes a focused composer with it: the file takes the keys back.
+            .onChange(of: panel) { if !panel { focused = true } }
     }
 }
 
 /// The viewer (design 3.4): the header, the file on its ground, and the bar. Over the main window (`overlay`) the ground is darkened and the arrows,
-/// Open in a window and Close are drawn.
+/// Open in a window and Close are drawn, the header's close button where the thread's `panel` is not drawn (the panel's own closes the viewer), and the bar's
+/// toggle of the panel where `panelHidden` is given.
 struct FileViewer: View {
     let content: FileWindowContent
     let opener: FileOpener
     var overlay = false
+    var panel = false
+    var panelHidden: Binding<Bool>?
     /// The image view's magnification, which the bar's slider and the view's own pinch both write.
     @State private var zoom: CGFloat = 1
     @Environment(\.openWindow) private var openWindow
@@ -135,8 +147,23 @@ struct FileViewer: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, PardnerMetrics.gap * 1.5).padding(.vertical, PardnerMetrics.gap).frame(minHeight: PardnerMetrics.headerHeight).movesWindow()
+        .padding(.leading, PardnerMetrics.gap * 1.5).padding(.trailing, closeBesideHeader ? Self.closeInset + Self.closeSize : PardnerMetrics.gap * 1.5).padding(.vertical, PardnerMetrics.gap)
+        .frame(minHeight: PardnerMetrics.headerHeight).movesWindow()
+        .overlay(alignment: .topTrailing) {
+            // Where the panel's own close button would be (its title row, its trailing inset), so that it stays put as the panel comes and goes.
+            if closeBesideHeader {
+                Button { opener.hide() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: Self.closeSize, height: Self.closeSize).contentShape(Rectangle()) }
+                    .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted).help("Close the viewer").accessibilityLabel("Close the viewer")
+                    .frame(height: PardnerMetrics.threadTitleRow).padding(.trailing, Self.closeInset)
+            }
+        }
     }
+
+    /// The panel's close button (`ThreadPanel`): 30 points square, 12 from the trailing edge.
+    private static let closeSize: CGFloat = 30, closeInset: CGFloat = 12
+
+    /// Over the main window and with no panel, the header draws the close button the panel would.
+    private var closeBesideHeader: Bool { overlay && !panel }
 
     /// Previous and next at the centre's edges; none where the file has no neighbour, and none for a path.
     private var arrows: some View {
@@ -156,7 +183,7 @@ struct FileViewer: View {
         .padding(.horizontal, PardnerMetrics.gap * 1.5)
     }
 
-    /// The zoom (the image view only), Save, and over the main window Open in a window and Close.
+    /// The zoom (the image view only), Save, and over the main window the panel's toggle, Open in a window and Close.
     private func bar(_ state: FileState) -> some View {
         HStack(spacing: PardnerMetrics.gap) {
             if case .file(let shown) = state {
@@ -169,6 +196,10 @@ struct FileViewer: View {
             }
             Spacer(minLength: 0)
             if overlay {
+                if let panelHidden {
+                    let label = panelHidden.wrappedValue ? "Show thread" : "Hide thread"
+                    Button { panelHidden.wrappedValue.toggle() } label: { Image(systemName: "sidebar.right") }.buttonStyle(.clickable).help(label).accessibilityLabel(label)
+                }
                 Button("Open in a window") { opener.openInWindow(content) { openWindow(id: WindowID.file, value: content) } }.fixedSize()
                 Button("Close") { opener.hide() }.fixedSize()
             }

@@ -10,6 +10,8 @@ struct ThreadPanel: View {
     let icons: [Data: NSImage]
     let thread: MessageThread
     let close: () -> Void
+    /// The close button's help and accessibility label: the file viewer's panel closes the viewer (file-viewer design, 3.4, revision 6).
+    var closeLabel = "Close the thread"
     /// This thread's composer; nil where the window has no pairing.
     var composer: ComposerModel?
     /// The channel the thread is in, where its calls' paths and file rows open their files; nil where the window has no pairing.
@@ -44,7 +46,7 @@ struct ThreadPanel: View {
                     if let composer { SessionControls(composer: composer, state: thread.state, deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
                     Button(action: close) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30).contentShape(Rectangle()) }
                         .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted)
-                        .accessibilityLabel("Close the thread")
+                        .help(closeLabel).accessibilityLabel(closeLabel)
                 }
                 .padding(.leading, PardnerMetrics.margin).padding(.trailing, 12).frame(height: PardnerMetrics.threadTitleRow)
                 .movesWindow()

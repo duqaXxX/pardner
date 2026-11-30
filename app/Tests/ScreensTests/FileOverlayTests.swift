@@ -14,6 +14,13 @@ import XCTest
 private let flag = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAIAAAAt/+nTAAAAOElEQVR4nO3PsQkAAAzDsPz/dHpFliLwbFCaTBvvu94DAAAAAAAAAAAAAAAAAAAAAAAAAAAAPAQcOkv4asq/aw0AAAAASUVORK5CYII=")!
 private let zip = Data([0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00])
 
+/// The state a hosted view draws a file from, as the session's is: it goes after the window closed.
+@MainActor @Observable
+private final class ShowsFile { var shown = true }
+
+/// A press counter a view's closure can reach.
+private final class Presses { var count = 0 }
+
 @MainActor
 final class FileOverlayTests: XCTestCase {
     private static func id(_ byte: UInt8) -> Data { Data(repeating: byte, count: 32) }
@@ -193,16 +200,24 @@ final class FileOverlayTests: XCTestCase {
         windows = []
     }
 
-    /// The owner closes a file window that shows a Quick Look file: the window closes, and AppKit lets its views go after that (macOS 27.2).
-    func testAWindowClosedWhileItShowsAQuickLookFileDoesNotAbort() throws {
-        let file = try XCTUnwrap(ViewerFile.make(name: "a.zip", data: zip, in: root))
-        autoreleasepool {
-            let (_, window) = host(QuickLookFileView(file: file), width: 400, height: 300)
-            window.close()
-            settle(NSView(), 0.3)
-            windows = []
+    /// What the app's own sequence does (design 3.4, revision 6): the window closes (the view is closed on `willClose`), then the state the view hangs on goes (the
+    /// session's token given back), so SwiftUI calls `updateNSView` on the closed view before it removes it. `setPreviewItem:` on a closed `QLPreviewView` aborts the
+    /// process (macOS 27.2): a render with equal inputs, a changed environment or a forced layout calls no `updateNSView` and would pass without the guard.
+    func testAWindowClosedWhileItShowsAQuickLookFileDoesNotAbortWhenItsStateGoesAfterwards() throws {
+        struct Drawn: View {
+            let state: ShowsFile
+            let file: ViewerFile
+            var body: some View { if state.shown { QuickLookFileView(file: file) } else { Text(verbatim: "Opening") } }
         }
-        settle(NSView(), 0.5)
+        let file = try XCTUnwrap(ViewerFile.make(name: "a.zip", data: zip, in: root))
+        let state = ShowsFile()
+        let (hosting, window) = host(Drawn(state: state, file: file), width: 400, height: 300)
+        XCTAssertEqual(find(ClosingPreviewView.self, in: hosting).count, 1, "the file is drawn by Quick Look")
+        window.close()
+        settle(hosting, 0.3)
+        state.shown = false // the update reaches the closed view here
+        settle(hosting, 0.5)
+        XCTAssertEqual(find(ClosingPreviewView.self, in: hosting).count, 0, "the view went with its state, and the process is still here")
     }
 
     func testAClickOnAFileRowShowsItsFile() throws {
@@ -340,11 +355,12 @@ final class FileOverlayTests: XCTestCase {
     }
 
     /// The main window hosted over a model of two channels and `o`; the content a file of the first.
-    private func mainWindow(_ o: FileOpener, _ sample: (model: ReadingModel, channel: Data, thread: String, queuedThread: String)) -> NSHostingView<some View> {
+    private func mainWindow(_ o: FileOpener, _ sample: (model: ReadingModel, channel: Data, thread: String, queuedThread: String), width: CGFloat = 1400,
+                            composers: Composers? = nil, thread: String? = nil) -> NSHostingView<some View> {
         _ = NSApplication.shared
         PardnerFonts.register()
-        let hosting = NSHostingView(rootView: MainWindow(model: sample.model, channel: sample.channel).environment(o))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
+        let hosting = NSHostingView(rootView: MainWindow(model: sample.model, devices: composers == nil ? nil : devices(), composers: composers, channel: sample.channel, thread: thread).environment(o))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false
         window.orderFront(nil)
@@ -352,7 +368,33 @@ final class FileOverlayTests: XCTestCase {
         return hosting
     }
 
-    func testAChangeOfChannelClearsShown() async throws {
+    /// The colour of the window's pixel at `point` (the view's own coordinates, y down).
+    private func colour(_ hosting: NSView, at point: CGPoint) throws -> NSColor {
+        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / hosting.bounds.width
+        return try XCTUnwrap(rep.colorAt(x: Int(point.x * scale), y: Int(point.y * scale)))
+    }
+
+    /// A click on the bar's panel toggle, found by where it is: the leftmost button of the bar's right end, which starts 300 points left of the file's right edge
+    /// (`fileRight`, in the window's own coordinates), left of Open in a window and Close, and right of the zoom and Save. The toggle is not idempotent, so the
+    /// window settles after each click before `done` is asked.
+    private func clickToggle(_ hosting: NSView, fileRight: CGFloat, until done: () -> Bool) throws {
+        for x in stride(from: fileRight - 300, to: fileRight - 12, by: 4) {
+            try click(hosting, at: CGPoint(x: x, y: 772))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            if done() { return }
+        }
+    }
+
+    /// One click on the close button of the panel's title row, which is also where the header draws it when the panel is not there: 12 points from the card's right
+    /// edge (8 from the window's), at the middle of the 44 point title row under the 32 point title bar. One click, so that the panel's own button is told from the header's.
+    private func clickCardsClose(_ hosting: NSView, width: CGFloat) throws {
+        try click(hosting, at: CGPoint(x: width - 8 - 12 - 15, y: 32 + 22))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    }
+
+    func testTheViewerCoversTheSidebarAndTheHeadersTabs() async throws {
         var sample = Samples.model()
         let other = Self.id(0x4F)
         sample.model.take(view: .object([
@@ -369,14 +411,13 @@ final class FileOverlayTests: XCTestCase {
         o.show(content) // the window is up: the overlay appears and takes its token
         settle(hosting, 0.5)
         XCTAssertEqual(o.shown, content, "the overlay found its session and stays")
-        // The second channel's row is the sidebar's second row under the 56 point header and the section's label.
-        try clickAround(hosting, area: CGRect(x: 40, y: 100, width: 120, height: 100), step: 12) { o.shown == nil }
-        XCTAssertNil(o.shown, "another channel was chosen")
-        settle(hosting, 0.5)
-        XCTAssertFalse(o.hasSession(content), "the overlay went and gave back its token, which only a mounted overlay holds")
+        // Where the second channel's row and the header's Sessions tab are without the viewer (file-viewer design, 3.4, revision 5: Slack's viewer covers them).
+        try clickAround(hosting, area: CGRect(x: 40, y: 100, width: 120, height: 100), step: 12) { o.shown != content }
+        try clickAround(hosting, area: CGRect(x: 340, y: 48, width: 160, height: 24), step: 8) { o.shown != content }
+        XCTAssertEqual(o.shown, content, "no click reached the sidebar or the tabs under the viewer")
     }
 
-    func testATabChosenInTheHeaderClearsShown() async throws {
+    func testTheViewerDrawsTheFilesThreadBesideItAndTheBarsToggleHidesAndShowsOnlyThatPanel() async throws {
         let sample = Samples.model()
         let o = opener(sample.model)
         let content = FileWindowContent(channel: sample.channel, thread: sample.thread, bot: Samples.mini, source: .sent(blob: Self.id(7), name: "a.txt", size: 1, type: "x", at: Date()))
@@ -385,10 +426,205 @@ final class FileOverlayTests: XCTestCase {
         settle(hosting, 0.5)
         o.show(content)
         settle(hosting, 0.5)
+        // The 1400 point window: the file's ground at 600, the thread's panel on the right at 1300.
+        let ground = try colour(hosting, at: CGPoint(x: 600, y: 400))
+        func panel() throws -> Bool { try colour(hosting, at: CGPoint(x: 1300, y: 400)) != ground }
+        XCTAssertTrue(try panel(), "the thread's panel stands beside the file")
+        try clickToggle(hosting, fileRight: 1011) { (try? panel()) == false }
+        XCTAssertFalse(try panel(), "the toggle hid the panel and the file took its width")
+        XCTAssertEqual(o.shown, content, "hiding the panel leaves the file shown")
+        try clickToggle(hosting, fileRight: 1392) { (try? panel()) == true }
+        XCTAssertTrue(try panel(), "the toggle draws the panel again")
         XCTAssertEqual(o.shown, content)
-        // The channel's header (#220) stands above the viewer: its Sessions tab, right of Conversation in the tab row under the title row.
-        try clickAround(hosting, area: CGRect(x: 340, y: 48, width: 160, height: 24), step: 8) { o.shown == nil }
-        XCTAssertNil(o.shown, "the tab chosen is shown, not covered by the viewer")
+        try clickToggle(hosting, fileRight: 1011) { (try? panel()) == false }
+        // The panel's close button is gone, and the header draws the same one where it was.
+        try clickCardsClose(hosting, width: 1400)
+        XCTAssertNil(o.shown, "the header's close button, in the panel's place")
+        await o.open(content).value // a click opens the session before it shows the file
+        o.show(content)
+        settle(hosting, 0.5)
+        XCTAssertEqual(o.shown, content)
+        XCTAssertTrue(try panel(), "the next showing draws the panel again")
+        try clickToggle(hosting, fileRight: 1011) { (try? panel()) == false }
+        XCTAssertFalse(try panel(), "the toggle works in the next showing too")
+    }
+
+    func testThePanelsCloseClosesTheViewerAndTheHeaderHasNoCloseOfItsOwnBesideThePanel() async throws {
+        var (o, content, hosting) = try await imageViewer(width: 1400)
+        // The file's header ends at the panel: a close button there would be a second one.
+        try clickAround(hosting, area: CGRect(x: 940, y: 36, width: 68, height: 40), step: 4, reversed: true) { o.shown == nil }
+        XCTAssertNotNil(o.shown, "no close button at the file header's end while the panel is drawn")
+        try clickCardsClose(hosting, width: 1400)
+        XCTAssertNil(o.shown, "the panel's close button closes the viewer")
+        settle(hosting, 0.3)
+        XCTAssertFalse(o.hasSession(content), "its token went back")
+        // No room for the panel: the header draws the close button at the card's top right.
+        (o, content, hosting) = try await imageViewer(width: 700)
+        try clickCardsClose(hosting, width: 700)
+        XCTAssertNil(o.shown, "the header's close button closes the viewer")
+    }
+
+    func testAFileOutsideEveryThreadHasTheHeadersClose() async throws {
+        let sample = Samples.model()
+        let o = opener(sample.model)
+        let content = FileWindowContent(channel: sample.channel, thread: "no such thread", bot: Samples.mini, source: .sent(blob: Self.id(7), name: "a.txt", size: 1, type: "x", at: Date()))
+        await o.open(content).value
+        let hosting = mainWindow(o, sample)
+        settle(hosting, 0.5)
+        o.show(content)
+        settle(hosting, 0.5)
+        try clickCardsClose(hosting, width: 1400)
+        XCTAssertNil(o.shown)
+    }
+
+    func testTheFilesWindowHasNoCloseButtonInItsHeader() async throws {
+        let sample = Samples.model()
+        let o = opener(sample.model)
+        let content = FileWindowContent(channel: sample.channel, thread: sample.thread, bot: Samples.mini, source: .sent(blob: Self.id(7), name: "a.txt", size: 1, type: "x", at: Date()))
+        await o.open(content).value
+        o.show(content) // no overlay is hosted here: the window's viewer is the one drawn, and a close button of it would clear `shown`
+        let (hosting, _) = host(FileViewer(content: content, opener: o), width: 1000, height: 400, opener: o)
+        try await waitForFile(o, content)
+        settle(hosting)
+        try clickAround(hosting, area: CGRect(x: 940, y: 4, width: 56, height: 40), step: 4, reversed: true) { o.shown == nil }
+        XCTAssertEqual(o.shown, content, "the window has its title bar's close button and no panel or toggle of its own")
+    }
+
+    /// What the owner does on the strip above the card: drag the window by it, as by a header. `movesWindow()` puts a gesture in a background under the scrim, and
+    /// synthetic clicks do not drive SwiftUI's drag gesture in this harness, so a button stands where `movesWindow()` puts its gesture: a click that reaches it
+    /// would reach the gesture.
+    func testAClickOnTheScrimReachesTheLayerUnderItThatMovesTheWindow() throws {
+        let presses = Presses()
+        let button = Button { presses.count += 1 } label: { Color.clear.contentShape(Rectangle()) }.buttonStyle(.plain)
+        let (hosting, _) = host(MainWindow.scrim.background { button })
+        try click(hosting, at: CGPoint(x: 200, y: 100))
+        XCTAssertEqual(presses.count, 1, "the scrim lets the click through to the layer under it")
+    }
+
+    func testTheViewerIsACardOverADimmedWindow() async throws {
+        let sample = Samples.model()
+        let o = opener(sample.model)
+        let content = FileWindowContent(channel: sample.channel, thread: sample.thread, bot: Samples.mini, source: .sent(blob: Self.id(7), name: "a.txt", size: 1, type: "x", at: Date()))
+        await o.open(content).value
+        let hosting = mainWindow(o, sample)
+        hosting.appearance = NSAppearance(named: .aqua)
+        settle(hosting, 0.5)
+        func brightness(_ point: CGPoint) throws -> CGFloat { try colour(hosting, at: point).usingColorSpace(.sRGB)?.brightnessComponent ?? -1 }
+        // The strip under the title bar, and the window's three other edges: what the window shows there, then under the scrim.
+        let edges = [CGPoint(x: 700, y: 12), CGPoint(x: 3, y: 400), CGPoint(x: 1397, y: 400), CGPoint(x: 600, y: 797)]
+        let before = try edges.map(brightness)
+        o.show(content)
+        settle(hosting, 0.5)
+        for (point, was) in Array(Swift.zip(edges, before)) {
+            XCTAssertGreaterThan(was, 0.05, "the window shows something at \(point) to dim")
+            XCTAssertLessThan(try brightness(point), was * 0.7, "dimmed at \(point): the card stands inside the window's edges")
+        }
+        // The card is not dimmed: at a point the layout fixes, inside the card's left edge above the arrows, the file's own ground shows as the token holds it (light: the hosting's appearance; the bitmap's components are the token's as they are, with no conversion).
+        let ground = try XCTUnwrap(Tokens.pairs["viewer-ground"]?.light)
+        let at = try colour(hosting, at: CGPoint(x: 40, y: 200))
+        let want = [ground.red, ground.green, ground.blue]
+        for (got, wanted) in Swift.zip([at.redComponent, at.greenComponent, at.blueComponent], want) { XCTAssertEqual(got, wanted, accuracy: 0.02, "the card shows the viewer's ground, undimmed") }
+    }
+
+    private func find<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
+        ((view as? V).map { [$0] } ?? []) + view.subviews.flatMap { find(type, in: $0) }
+    }
+
+    /// The viewer showing a PNG of the sample's thread in a window of `width`, with the composers the app has.
+    private func imageViewer(width: CGFloat, thread: String? = nil) async throws -> (FileOpener, FileWindowContent, NSHostingView<some View>) {
+        let sample = Samples.model()
+        let o = opener(sample.model)
+        let composers = Composers(conversation: ConversationModel(reading: sample.model), devices: devices()) { _, _ in .ended }
+        let content = FileWindowContent(channel: sample.channel, thread: sample.thread, bot: Samples.mini, source: .sent(blob: Self.id(7), name: "shot.png", size: 113, type: "image/png", at: Date()))
+        await o.open(content).value
+        let hosting = mainWindow(o, sample, width: width, composers: composers, thread: thread.map { _ in sample.thread })
+        settle(hosting, 0.5)
+        o.show(content)
+        try await waitForFile(o, content)
+        settle(hosting, 0.5)
+        return (o, content, hosting)
+    }
+
+    func testEscClosesTheViewerAfterThePanelGoesWithTheFocusInItsComposer() async throws {
+        // The bar's toggle, and the window narrowing under the panel's fit: the focused composer goes, and the file's keys must work again.
+        for narrows in [false, true] {
+            let (o, _, hosting) = try await imageViewer(width: 1400)
+            let window = try XCTUnwrap(hosting.window)
+            let field = try XCTUnwrap(find(ComposerTextView.self, in: hosting).max { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX })
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let fields = find(ComposerTextView.self, in: hosting).count // the channel's composer under the viewer, and the panel's
+            if narrows {
+                window.setContentSize(NSSize(width: 700, height: 800))
+            } else {
+                try clickToggle(hosting, fileRight: 1011) { find(ComposerTextView.self, in: hosting).count < fields }
+            }
+            settle(hosting, 0.4)
+            XCTAssertEqual(find(ComposerTextView.self, in: hosting).count, fields - 1, "the panel went (\(narrows ? "narrowed" : "hidden"))")
+            try press(window, keyCode: 53, "\u{1b}")
+            XCTAssertNil(o.shown, "Esc closes the viewer once the panel went (\(narrows ? "narrowed" : "hidden"))")
+            settle(hosting, 0.3)
+        }
+    }
+
+    func testTheViewersPanelIsDrawnOnlyWhereItFitsBesideTheFileAndNothingSpillsOverTheWindow() async throws {
+        for (width, panel) in [(621.0, false), (700.0, false), (1400.0, true)] {
+            let (o, content, hosting) = try await imageViewer(width: width)
+            let scroll = try XCTUnwrap(find(ImageFileView.Scroll.self, in: hosting).first, "the image is drawn at \(width)")
+            let frame = scroll.convert(scroll.bounds, to: hosting)
+            XCTAssertGreaterThanOrEqual(frame.minX, -0.5, "the file starts inside the window at \(width)")
+            XCTAssertLessThanOrEqual(frame.maxX, width + 0.5, "the file ends inside the window at \(width)")
+            let ground = try colour(hosting, at: CGPoint(x: 150, y: 400))
+            XCTAssertEqual(try colour(hosting, at: CGPoint(x: width - 60, y: 400)) != ground, panel, "the panel is \(panel ? "" : "not ")drawn at \(width)")
+            o.hide()
+            settle(hosting, 0.3)
+            XCTAssertFalse(o.hasSession(content), "one overlay held the session at \(width), and gave it back")
+        }
+    }
+
+    func testAWindowResizedAcrossTheFitKeepsTheFileMountedAndItsSessionTokenOnce() async throws {
+        let (o, content, hosting) = try await imageViewer(width: 1400)
+        let window = try XCTUnwrap(hosting.window)
+        let scroll = try XCTUnwrap(find(ImageFileView.Scroll.self, in: hosting).first)
+        for width in [700.0, 1400.0, 650.0, 1400.0] {
+            window.setContentSize(NSSize(width: width, height: 800))
+            settle(hosting, 0.4)
+            XCTAssertTrue(find(ImageFileView.Scroll.self, in: hosting).first === scroll, "the image view is the same one at \(width): the file was not mounted again")
+        }
+        o.hide()
+        settle(hosting, 0.3)
+        XCTAssertFalse(o.hasSession(content), "the session's one token went back: no resize took a second")
+    }
+
+    func testTheWindowsThreadPanelKeepsItsViewsWhileTheViewerShowsAndWhenItCloses() async throws {
+        let sample = Samples.model()
+        let o = opener(sample.model)
+        let composers = Composers(conversation: ConversationModel(reading: sample.model), devices: devices()) { _, _ in .ended }
+        let content = FileWindowContent(channel: sample.channel, thread: sample.thread, bot: Samples.mini, source: .sent(blob: Self.id(7), name: "a.txt", size: 1, type: "x", at: Date()))
+        await o.open(content).value
+        let hosting = mainWindow(o, sample, composers: composers, thread: sample.thread)
+        settle(hosting, 0.5)
+        // The panel's own scroll view, the tall one at the window's right (the composer's text field has a small one of its own, which goes while the viewer draws it).
+        func panelViews() -> [NSScrollView] { find(NSScrollView.self, in: hosting).filter { let frame = $0.convert($0.bounds, to: hosting); return frame.minX > 800 && frame.height > 300 } }
+        let before = panelViews()
+        XCTAssertEqual(before.count, 1, "the thread panel's scroll view is drawn")
+        o.show(content)
+        settle(hosting, 0.5)
+        o.hide()
+        settle(hosting, 0.5)
+        let after = panelViews()
+        XCTAssertEqual(before.map(ObjectIdentifier.init), after.map(ObjectIdentifier.init), "the panel's views are the same ones: its scroll position and folds are kept")
+    }
+
+    func testAFileOutsideEveryThreadHasNoPanel() async throws {
+        let sample = Samples.model()
+        let o = opener(sample.model)
+        let content = FileWindowContent(channel: sample.channel, thread: "no such thread", bot: Samples.mini, source: .sent(blob: Self.id(7), name: "a.txt", size: 1, type: "x", at: Date()))
+        await o.open(content).value
+        let hosting = mainWindow(o, sample)
+        settle(hosting, 0.5)
+        o.show(content)
+        settle(hosting, 0.5)
+        XCTAssertEqual(try colour(hosting, at: CGPoint(x: 1300, y: 400)), try colour(hosting, at: CGPoint(x: 600, y: 400)), "the file takes the whole width")
     }
 
     func testTheMainWindowAppearingClearsAFileShownWhileAWindowHoldsItsSession() async throws {
@@ -595,10 +831,37 @@ final class FileOverlayTests: XCTestCase {
         settle(hosting)
         XCTAssertEqual(zoom.value, 1.5, accuracy: 0.01, "the view tells the slider")
     }
+
+    func testTheImageViewFitsAgainWhenItsWidthChangesUntilTheOwnerZoomed() throws {
+        struct Probe: View {
+            @ObservedObject var zoom: Zoom
+            let image: NSImage
+            var body: some View {
+                ImageFileView(image: image, magnification: Binding(get: { zoom.value }, set: { zoom.value = $0 })).frame(width: zoom.width, height: 300)
+            }
+        }
+        let zoom = Zoom()
+        let image = NSImage(size: NSSize(width: 2000, height: 500))
+        image.lockFocus(); NSColor.red.setFill(); NSRect(x: 0, y: 0, width: 2000, height: 500).fill(); image.unlockFocus()
+        let (hosting, _) = host(Probe(zoom: zoom, image: image), width: 900, height: 300)
+        func find(_ view: NSView) -> NSScrollView? { (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first }
+        let scroll = try XCTUnwrap(find(hosting))
+        XCTAssertEqual(scroll.magnification, 0.25, accuracy: 0.01, "fitted to 500 points wide")
+        zoom.width = 800 // the viewer's thread panel closed: the view is wider
+        settle(hosting)
+        XCTAssertEqual(scroll.magnification, 0.4, accuracy: 0.01, "the owner had not zoomed: the fit follows the width")
+        XCTAssertEqual(zoom.value, 0.4, accuracy: 0.01, "and is told to the bar's slider")
+        zoom.value = 2 // the owner zoomed
+        settle(hosting)
+        zoom.width = 400
+        settle(hosting)
+        XCTAssertEqual(scroll.magnification, 2, accuracy: 0.01, "a zoom of the owner's is kept through a resize")
+    }
 }
 
 private final class Zoom: ObservableObject {
     @Published var value: CGFloat = 1
+    @Published var width: CGFloat = 500
     /// How many times the view told the value.
     var told = 0
 }

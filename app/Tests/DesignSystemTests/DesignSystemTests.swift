@@ -26,10 +26,11 @@ final class DesignSystemTests: XCTestCase {
         ("side-line", PardnerColor.sideLine), ("side-surface", PardnerColor.sideSurface), ("side-brand", PardnerColor.sideBrand),
         ("side-brand-soft", PardnerColor.sideBrandSoft), ("side-brand-text", PardnerColor.sideBrandText),
         ("side-del-text", PardnerColor.sideDelText), ("viewer-ground", PardnerColor.viewerGround),
+        ("viewer-scrim", PardnerColor.viewerScrim),
     ]
 
-    func testFortySixTokensEachWithBothValues() {
-        XCTAssertEqual(Tokens.pairs.count, 46)
+    func testFortySevenTokensEachWithBothValues() {
+        XCTAssertEqual(Tokens.pairs.count, 47)
         XCTAssertEqual(Set(Self.members.map(\.0)), Set(Tokens.pairs.keys))
     }
 
@@ -129,6 +130,12 @@ final class DesignSystemTests: XCTestCase {
         func lum(_ c: RGBA) -> Double { luminance([c.red, c.green, c.blue]) }
         XCTAssertLessThan(lum(ground.light), lum(bg.light), "light")
         XCTAssertLessThan(lum(ground.dark), lum(bg.dark), "dark")
+    }
+
+    /// The scrim dims the window's content under the viewer's card: black at half opacity, the same in both themes (file-viewer design, 3.4, revision 6).
+    func testTheViewerScrimIsBlackAtHalfOpacityInBothThemes() throws {
+        let scrim = try XCTUnwrap(Tokens.pairs["viewer-scrim"])
+        for colour in [scrim.light, scrim.dark] { XCTAssertEqual(colour, RGBA("rgba(0,0,0,.5)")) }
     }
 
     func testTextOnGroundPairsKeepAAInBothThemes() {
