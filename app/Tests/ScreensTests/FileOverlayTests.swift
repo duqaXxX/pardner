@@ -135,7 +135,9 @@ final class FileOverlayTests: XCTestCase {
         hosting.layoutSubtreeIfNeeded()
     }
 
-    /// A real click at `point` (the view's own coordinates, y down) through the window's event path.
+    /// A real click at `point` (the view's own coordinates, y down) through the window's event path. It runs no run loop: a button's action has run when it returns,
+    /// and a click that finds nothing costs nothing (a turn of the main window's run loop costs 0.15 s, which made a search of 170 clicks last half a minute).
+    /// What a click does on a later turn (a token given back, what a view draws) is waited for with `wait`.
     private func click(_ hosting: NSView, at point: CGPoint) throws {
         let window = try XCTUnwrap(hosting.window)
         let location = hosting.convert(NSPoint(x: point.x, y: hosting.isFlipped ? point.y : hosting.bounds.height - point.y), to: nil)
@@ -144,7 +146,18 @@ final class FileOverlayTests: XCTestCase {
                                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
             window.sendEvent(event)
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+
+    /// Runs the main loop until `done`, for at most `seconds`: what a view draws or a token given back comes on a later turn of the run loop. It returns at once
+    /// when `done` already holds, and tells whether it did.
+    @discardableResult
+    private func wait(_ seconds: Double = 5, until done: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while !done() {
+            if Date() >= end { return false }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        return true
     }
 
     /// Clicks over the grid of `area` until `done`, rightmost and lowest first when `reversed`: the row's controls are found by where they are, not by a label.
@@ -321,6 +334,7 @@ final class FileOverlayTests: XCTestCase {
         // The bar's buttons stand at its right end, Close last.
         try clickAround(hosting, area: CGRect(x: 400, y: 260, width: 200, height: 40), reversed: true) { o.shown == nil }
         XCTAssertNil(o.shown, "Close")
+        wait { !o.hasSession(content) }
         XCTAssertFalse(o.hasSession(content), "closing the viewer gave back the last token")
 
         o.hide()
@@ -376,22 +390,24 @@ final class FileOverlayTests: XCTestCase {
         return try XCTUnwrap(rep.colorAt(x: Int(point.x * scale), y: Int(point.y * scale)))
     }
 
-    /// A click on the bar's panel toggle, found by where it is: the leftmost button of the bar's right end, which starts 300 points left of the file's right edge
-    /// (`fileRight`, in the window's own coordinates), left of Open in a window and Close, and right of the zoom and Save. The toggle is not idempotent, so the
-    /// window settles after each click before `done` is asked.
-    private func clickToggle(_ hosting: NSView, fileRight: CGFloat, until done: () -> Bool) throws {
-        for x in stride(from: fileRight - 300, to: fileRight - 12, by: 4) {
-            try click(hosting, at: CGPoint(x: x, y: 772))
-            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-            if done() { return }
-        }
+    /// The width of a system button as it is drawn alone: the bar's two text buttons size themselves, and the bar's controls stand against its right end.
+    private func width(ofButton title: String) -> CGFloat {
+        NSHostingView(rootView: Button(title) {}.fixedSize().font(PardnerFont.ui(size: 14, weight: .regular))).fittingSize.width
+    }
+
+    /// One click on the bar's panel toggle, at the point the bar's layout gives: the bar (`FileViewer.bar`) lays its right end out as the toggle, Open in a window and
+    /// Close, `PardnerMetrics.gap` apart, with a padding of 1.5 gaps after Close; the file ends at `fileRight` (the window's own coordinates) and the bar's 40 points are
+    /// the card's last, 8 above the window's bottom. The click is 6 points inside the toggle's right side, which the gap left of Open in a window gives. A click that missed
+    /// would show as a panel that did not change, which the caller asserts; the toggle is not idempotent, so no other point is tried.
+    private func clickToggle(_ hosting: NSView, fileRight: CGFloat) throws {
+        let toggleRight = fileRight - PardnerMetrics.gap * 1.5 - width(ofButton: "Close") - PardnerMetrics.gap - width(ofButton: "Open in a window") - PardnerMetrics.gap
+        try click(hosting, at: CGPoint(x: toggleRight - 6, y: hosting.bounds.height - 8 - 20))
     }
 
     /// One click on the close button of the panel's title row, which is also where the header draws it when the panel is not there: 12 points from the card's right
     /// edge (8 from the window's), at the middle of the 44 point title row under the 32 point title bar. One click, so that the panel's own button is told from the header's.
     private func clickCardsClose(_ hosting: NSView, width: CGFloat) throws {
         try click(hosting, at: CGPoint(x: width - 8 - 12 - 15, y: 32 + 22))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
 
     func testTheViewerCoversTheSidebarAndTheHeadersTabs() async throws {
@@ -414,6 +430,7 @@ final class FileOverlayTests: XCTestCase {
         // Where the second channel's row and the header's Sessions tab are without the viewer (file-viewer design, 3.4, revision 5: Slack's viewer covers them).
         try clickAround(hosting, area: CGRect(x: 40, y: 100, width: 120, height: 100), step: 12) { o.shown != content }
         try clickAround(hosting, area: CGRect(x: 340, y: 48, width: 160, height: 24), step: 8) { o.shown != content }
+        wait(1) { o.shown != content } // a click on the second channel's row closes the viewer on a later turn: `MainWindow` hides it when the shown channel changes
         XCTAssertEqual(o.shown, content, "no click reached the sidebar or the tabs under the viewer")
     }
 
@@ -430,22 +447,27 @@ final class FileOverlayTests: XCTestCase {
         let ground = try colour(hosting, at: CGPoint(x: 600, y: 400))
         func panel() throws -> Bool { try colour(hosting, at: CGPoint(x: 1300, y: 400)) != ground }
         XCTAssertTrue(try panel(), "the thread's panel stands beside the file")
-        try clickToggle(hosting, fileRight: 1011) { (try? panel()) == false }
+        try clickToggle(hosting, fileRight: 1011)
+        wait { (try? panel()) == false }
         XCTAssertFalse(try panel(), "the toggle hid the panel and the file took its width")
         XCTAssertEqual(o.shown, content, "hiding the panel leaves the file shown")
-        try clickToggle(hosting, fileRight: 1392) { (try? panel()) == true }
+        try clickToggle(hosting, fileRight: 1392)
+        wait { (try? panel()) == true }
         XCTAssertTrue(try panel(), "the toggle draws the panel again")
         XCTAssertEqual(o.shown, content)
-        try clickToggle(hosting, fileRight: 1011) { (try? panel()) == false }
+        try clickToggle(hosting, fileRight: 1011)
+        wait { (try? panel()) == false }
         // The panel's close button is gone, and the header draws the same one where it was.
         try clickCardsClose(hosting, width: 1400)
         XCTAssertNil(o.shown, "the header's close button, in the panel's place")
+        wait { !o.hasSession(content) } // the closed overlay goes on a later turn, and gives its token back
         await o.open(content).value // a click opens the session before it shows the file
         o.show(content)
-        settle(hosting, 0.5)
+        wait { (try? panel()) == true }
         XCTAssertEqual(o.shown, content)
         XCTAssertTrue(try panel(), "the next showing draws the panel again")
-        try clickToggle(hosting, fileRight: 1011) { (try? panel()) == false }
+        try clickToggle(hosting, fileRight: 1011)
+        wait { (try? panel()) == false }
         XCTAssertFalse(try panel(), "the toggle works in the next showing too")
     }
 
@@ -456,7 +478,7 @@ final class FileOverlayTests: XCTestCase {
         XCTAssertNotNil(o.shown, "no close button at the file header's end while the panel is drawn")
         try clickCardsClose(hosting, width: 1400)
         XCTAssertNil(o.shown, "the panel's close button closes the viewer")
-        settle(hosting, 0.3)
+        wait { !o.hasSession(content) }
         XCTAssertFalse(o.hasSession(content), "its token went back")
         // No room for the panel: the header draws the close button at the card's top right.
         (o, content, hosting) = try await imageViewer(width: 700)
@@ -556,9 +578,9 @@ final class FileOverlayTests: XCTestCase {
             if narrows {
                 window.setContentSize(NSSize(width: 700, height: 800))
             } else {
-                try clickToggle(hosting, fileRight: 1011) { find(ComposerTextView.self, in: hosting).count < fields }
+                try clickToggle(hosting, fileRight: 1011)
             }
-            settle(hosting, 0.4)
+            wait { find(ComposerTextView.self, in: hosting).count < fields }
             XCTAssertEqual(find(ComposerTextView.self, in: hosting).count, fields - 1, "the panel went (\(narrows ? "narrowed" : "hidden"))")
             try press(window, keyCode: 53, "\u{1b}")
             XCTAssertNil(o.shown, "Esc closes the viewer once the panel went (\(narrows ? "narrowed" : "hidden"))")
