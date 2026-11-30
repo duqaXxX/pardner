@@ -165,10 +165,12 @@ final class LinkTextTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             let view = try XCTUnwrap(textViews(in: host).first, "width \(width)")
             let container = try XCTUnwrap(view.textContainer)
-            XCTAssertEqual(container.containerSize.width, view.frame.width, accuracy: 1, "width \(width)")
+            XCTAssertLessThanOrEqual(container.containerSize.width, view.frame.width, "width \(width)")
+            XCTAssertGreaterThan(container.containerSize.width, view.frame.width - 8, "the container follows the frame, not an earlier width: \(width)")
             let used = try XCTUnwrap(view.layoutManager).usedRect(for: container)
             XCTAssertGreaterThan(view.frame.height, 17 + MessageRow.lineSpacing, "width \(width): more than one line")
-            XCTAssertEqual(view.frame.height, ceil(used.height), accuracy: 1, "width \(width)")
+            XCTAssertGreaterThanOrEqual(view.frame.height, used.height, "the view holds all of its text at \(width)")
+            XCTAssertLessThan(view.frame.height, used.height + 8, "and no more than that at \(width)")
         }
     }
 

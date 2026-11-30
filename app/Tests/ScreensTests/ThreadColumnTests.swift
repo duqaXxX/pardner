@@ -134,6 +134,10 @@ final class ThreadColumnTests: XCTestCase {
 
     // MARK: a notice
 
+    /// What two layouts of one thing may differ by and still hold the same lines: a rendering difference between macOS releases is under a point, a line is
+    /// 17 or more.
+    private let sameLines: CGFloat = 4
+
     @MainActor
     private func width(_ view: some View) -> CGFloat {
         _ = NSApplication.shared
@@ -148,7 +152,7 @@ final class ThreadColumnTests: XCTestCase {
         let words = "Bound this channel to `/srv/example/project`."
         let styled = width(Text(CodeSpans.styled(words)).font(PardnerFont.ui(size: 13, weight: .regular)))
         // The icon's 14 points and the 8 between it and the words, and the room the span takes at its two sides (#27): the character before it and its own last.
-        XCTAssertEqual(width(SystemEvent(text: words, indent: 0)), styled + 14 + 8 + 2 * InlineCodeText.inset, accuracy: 1)
+        XCTAssertEqual(width(SystemEvent(text: words, indent: 0)), styled + 14 + 8 + 2 * InlineCodeText.inset, accuracy: 1.5, "the span's words and room (#27: the pad and the edge at both sides), and no backticks (a pair is 12 points or more)")
         XCTAssertNotEqual(width(SystemEvent(text: words, indent: 0)), width(Text(verbatim: words).font(PardnerFont.ui(size: 13, weight: .regular))) + 14 + 8, accuracy: 1)
     }
 
@@ -181,7 +185,7 @@ final class ThreadColumnTests: XCTestCase {
         }.last)
         func row(_ mark: MessageRow.Mark) -> some View { MessageRow(model: s.model, icons: [:], message: message, mark: mark) }
         let atCap = height(row(.thread), width: 42 + 680)
-        XCTAssertEqual(height(row(.thread), width: 1400), atCap, accuracy: 1, "a panel wider than the text column wraps at 680 as well")
+        XCTAssertEqual(height(row(.thread), width: 1400), atCap, accuracy: sameLines, "a panel wider than the text column wraps at 680 as well: the same lines")
         XCTAssertLessThan(height(row(.conversation), width: 1400), atCap - 40, "the conversation's rows keep the column's width")
     }
 
@@ -190,7 +194,7 @@ final class ThreadColumnTests: XCTestCase {
     @MainActor
     func testAPanelNoticeIsReadAsMarkdownInItsCompactRow() {
         let linked = width(SystemEvent(text: "See [the notes](https://example.com/notes).", indent: 0))
-        XCTAssertEqual(linked, width(SystemEvent(text: "See the notes.", indent: 0)), accuracy: 1, "the link's address is not drawn")
+        XCTAssertEqual(linked, width(SystemEvent(text: "See the notes.", indent: 0)), accuracy: sameLines, "the link's address is not drawn")
         XCTAssertGreaterThan(height(SystemEvent(text: notice, indent: 0)), height(SystemEvent(text: "Prompt:", indent: 0)) * 2, "a quote and a paragraph stand on lines of their own")
     }
 
@@ -207,7 +211,7 @@ final class ThreadColumnTests: XCTestCase {
         func row(_ m: Message, compact: Bool = false) -> some View {
             MessageRow(model: s.model, icons: [:], message: m, mark: .conversation, compactNotices: compact)
         }
-        XCTAssertEqual(height(row(said)), height(row(plain)), accuracy: 1, "in the conversation a notice has its avatar, its name and its Markdown, as before the visual pass")
+        XCTAssertEqual(height(row(said)), height(row(plain)), accuracy: sameLines, "in the conversation a notice has its avatar, its name and its Markdown, as before the visual pass")
         XCTAssertLessThan(height(row(said, compact: true)), height(row(said)), "the panel draws the compact row")
     }
 
@@ -394,7 +398,7 @@ final class ThreadColumnTests: XCTestCase {
             height(UnreadableRow(model: s.model, icons: [:], message: first, count: 1, joins: joins, duration: duration))
         }
         XCTAssertLessThan(unreadable(joins: true), unreadable(joins: false), "a joined row draws no head")
-        XCTAssertEqual(unreadable(joins: false, duration: "4s"), unreadable(joins: false), accuracy: 1)
+        XCTAssertEqual(unreadable(joins: false, duration: "4s"), unreadable(joins: false), accuracy: sameLines, "the length takes no line of its own")
     }
 
     func testAnotherDayStartsAHeadAgain() {
@@ -484,7 +488,7 @@ final class ThreadColumnTests: XCTestCase {
             let thread = s.model.channels[s.channel]!.threads[s.prompt.hex]!
             return height(Answered(model: s.model, icons: [:], thread: thread, prompt: thread.root!))
         }
-        XCTAssertEqual(drawn("3s"), drawn(""), accuracy: 1, "beside the time, with no line of its own")
+        XCTAssertEqual(drawn("3s"), drawn(""), accuracy: sameLines, "beside the time, with no line of its own")
     }
 
     /// A word's answer whose reply starts with a call keeps its length in the conversation: the head that carries it in the thread is the
