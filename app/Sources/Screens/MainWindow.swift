@@ -164,6 +164,28 @@ public struct MainWindow: View {
         let icons = model.profiles.compactMapValues { $0.icon.flatMap(NSImage.init(data:)) }
         let bots = Self.listedBots(devices: devices, profiles: model.profiles)
         let threadOpen = openThread != nil
+        panes(icons: icons, bots: bots, threadOpen: threadOpen)
+        // The controls under the viewer are out of reach of VoiceOver as they are out of the pointer's (as `StartCover`'s `covered`).
+        .accessibilityHidden(opener?.shown != nil)
+        // The file viewer is a card over a scrim that covers the whole window, the file's thread beside it, as Slack's does (file-viewer design, 3.4, revisions 5 and 6).
+        .overlay { if let opener, let content = opener.shown { viewer(content, opener: opener, icons: icons) } }
+        .frame(minWidth: Self.leastWidth(threadOpen: threadOpen))
+        // The window's top edge is the window's own, under the hidden title bar. Each pane's host has a 32 point inset there (measured, macOS 27):
+        // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
+        .ignoresSafeArea(.container, edges: .top)
+        .onChange(of: shown?.id) { thread = nil; opener?.hide() }
+        // A main window that appears again (the Dock) opens on a channel of its own: a file shown before it closed is not drawn over it.
+        .onAppear { opener?.hide() }
+        // A file shown after the viewer closed draws its thread's panel again.
+        .onChange(of: opener?.shown == nil) { if opener?.shown == nil { viewerPanelHidden = false } }
+        // A channel deleted, here or on another device, moves the choice to the one above it (deletion design 3.8).
+        .onChange(of: order) { old, new in if let next = Self.afterDeletion(chosen: channel, before: old, after: new, erased: model.erasedChannels) { channel = next } }
+        .modifier(DeletionAlerts(deletions: channels?.deletions))
+        .background(PardnerColor.bg)
+    }
+
+    /// The window's columns. Kept apart from `body` so the Xcode 26 compiler of the CI runners type-checks `body` in time.
+    private func panes(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], threadOpen: Bool) -> some View {
         // The panes are hosted apart, so each one carries the window's font, colour and background itself.
         PaneSplit(
             threadOpen: threadOpen,
@@ -195,23 +217,6 @@ public struct MainWindow: View {
                 if let c = shown { ChannelHeader(model: model, icons: icons, channel: c, channels: channels, tab: $tab) }
             }, underTitleBar: true),
             showsHeader: shown != nil)
-        // The controls under the viewer are out of reach of VoiceOver as they are out of the pointer's (as `StartCover`'s `covered`).
-        .accessibilityHidden(opener?.shown != nil)
-        // The file viewer is a card over a scrim that covers the whole window, the file's thread beside it, as Slack's does (file-viewer design, 3.4, revisions 5 and 6).
-        .overlay { if let opener, let content = opener.shown { viewer(content, opener: opener, icons: icons) } }
-        .frame(minWidth: Self.leastWidth(threadOpen: threadOpen))
-        // The window's top edge is the window's own, under the hidden title bar. Each pane's host has a 32 point inset there (measured, macOS 27):
-        // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
-        .ignoresSafeArea(.container, edges: .top)
-        .onChange(of: shown?.id) { thread = nil; opener?.hide() }
-        // A main window that appears again (the Dock) opens on a channel of its own: a file shown before it closed is not drawn over it.
-        .onAppear { opener?.hide() }
-        // A file shown after the viewer closed draws its thread's panel again.
-        .onChange(of: opener?.shown == nil) { if opener?.shown == nil { viewerPanelHidden = false } }
-        // A channel deleted, here or on another device, moves the choice to the one above it (deletion design 3.8).
-        .onChange(of: order) { old, new in if let next = Self.afterDeletion(chosen: channel, before: old, after: new, erased: model.erasedChannels) { channel = next } }
-        .modifier(DeletionAlerts(deletions: channels?.deletions))
-        .background(PardnerColor.bg)
     }
 
     /// The viewer: a card over a scrim that covers the window (the title bar strip too, which still moves it), the file with the thread of `content` on its right when the
