@@ -204,6 +204,8 @@ final class ComposerTextView: NSTextView {
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + [.fileURL, .png, .tiff] }
 
     weak var coordinator: ComposerField.Coordinator?
+    /// The board a paste reads: the general one in the app, a board of its own in a test, which then shares nothing with the Mac.
+    var pasteboard = NSPasteboard.general
     /// The room the first line of the text leaves for the bot's chip, which a tool needs to write a paragraph's style.
     var firstLineIndent: CGFloat = 0
 
@@ -282,16 +284,20 @@ final class ComposerTextView: NSTextView {
         return rest.contains(where: { !$0.isWhitespace }) ? rest : nil
     }
 
-    /// Every paste is plain text as typed, except a file or a picture alone, which is attached. A text with a picture in it goes in without the picture, which
+    /// Every paste is plain text as typed, from `pasteboard`, except a file or a picture alone, which is attached. A text goes in through AppKit's own read of
+    /// the board's string, with its smart spacing and its undo step; a text with a picture in it goes in without the picture, which
     /// is attached, through the field's own change cycle as one undo step, and with no automatic substitution, as a paste does.
     override func pasteAsPlainText(_ sender: Any?) {
-        let board = NSPasteboard.general
+        let board = pasteboard
         guard !Self.holdsFile(board) else {
             coordinator?.parent.model.attach(Self.sources(of: board))
             return
         }
-        guard let string = board.string(forType: .string), string.contains("\u{FFFC}"), let storage = textStorage else {
-            super.pasteAsPlainText(sender)
+        let plain = board.string(forType: .string)
+        // A board with no string (HTML alone, say) gives the text of the rich text it holds, read from this board and never from the general one.
+        guard let string = plain ?? (board.readObjects(forClasses: [NSAttributedString.self])?.first as? NSAttributedString)?.string, let storage = textStorage else { return }
+        if let plain, !plain.contains("\u{FFFC}") {
+            _ = readSelection(from: board, type: .string)
             return
         }
         guard let text = Self.withoutPictures(string) else { // a picture alone: there is no text to paste
@@ -307,7 +313,7 @@ final class ComposerTextView: NSTextView {
         setSelectedRange(NSRange(location: range.location + (text as NSString).length, length: 0))
         scrollRangeToVisible(selectedRange())
         // After the edit, which takes the notice away.
-        attachPictures(of: board)
+        if string.contains("\u{FFFC}") { attachPictures(of: board) }
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {

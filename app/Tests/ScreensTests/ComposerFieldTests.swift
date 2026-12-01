@@ -205,8 +205,7 @@ final class ComposerFieldTests: XCTestCase {
         let (window, field) = try show(model(label: false))
         let rich = NSAttributedString(string: "dropped", attributes: [.underlineStyle: 1, .foregroundColor: NSColor.red, .font: NSFont.boldSystemFont(ofSize: 20),
                                                                       .link: URL(string: "https://example.com")!])
-        let board = NSPasteboard(name: NSPasteboard.Name("pardner-test-drop-\(UUID().uuidString)"))
-        board.clearContents()
+        let board = board()
         board.setData(try rich.data(from: NSRange(location: 0, length: rich.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]), forType: .rtf)
         board.setString("dropped", forType: .string)
         let drop = Drop(board, in: window)
@@ -222,6 +221,8 @@ final class ComposerFieldTests: XCTestCase {
 
     private func board(_ text: String? = nil) -> NSPasteboard {
         let board = NSPasteboard(name: NSPasteboard.Name("pardner-test-drop-\(UUID().uuidString)"))
+        // A named board lives in the pasteboard server until it is released.
+        addTeardownBlock { board.releaseGlobally() }
         board.clearContents()
         if let text { board.setString(text, forType: .string) }
         return board
@@ -289,12 +290,15 @@ final class ComposerFieldTests: XCTestCase {
         let (window, field) = try show(model())
         window.appearance = NSAppearance(named: .aqua)
         field.insertText((1...14).map { "line \($0)" }.joined(separator: "\n"), replacementRange: NSRange(location: NSNotFound, length: 0))
+        let clip = try XCTUnwrap(field.enclosingScrollView?.contentView)
         field.scrollToBeginningOfDocument(nil)
         settle(window)
+        // The typing left the text scrolled to its end: the top is reached, and the chip drawn there, on a later turn.
+        try wait("the text was scrolled to its beginning and the chip is drawn there") { try clip.bounds.origin.y <= 0 && chipPixels(in: window) > 100 }
         XCTAssertGreaterThan(try chipPixels(in: window), 100, "at the top the chip is drawn")
         field.scrollToEndOfDocument(nil)
         // The offset reaches the chip on a later turn: the bounds notification comes while the scroll view lays out, and the offset is written after it.
-        try wait("the chip is drawn after the text was scrolled to its end") { try chipPixels(in: window) == 0 }
+        try wait("the chip is drawn after the text was scrolled to its end") { try clip.bounds.origin.y > 0 && chipPixels(in: window) == 0 }
         XCTAssertEqual(try chipPixels(in: window), 0, "scrolled down it is gone, and does not cover the line that is there")
     }
 
@@ -628,39 +632,19 @@ final class ComposerFieldTests: XCTestCase {
         XCTAssertTrue(try gutter("> a"))
     }
 
-    /// Runs `body` with the general pasteboard holding `fill`'s content, and puts back whatever it held before: the paste reads `.general`.
-    private func withGeneral(_ fill: (NSPasteboard) -> Void, _ body: () throws -> Void) rethrows {
-        let general = NSPasteboard.general
-        let saved = (general.pasteboardItems ?? []).map { item in item.types.compactMap { type in item.data(forType: type).map { (type, $0) } } }
-        defer {
-            general.clearContents()
-            for item in saved {
-                let restored = NSPasteboardItem()
-                for (type, data) in item { restored.setData(data, forType: type) }
-                general.writeObjects([restored])
-            }
-        }
-        general.clearContents()
-        fill(general)
-        try body()
-    }
-
     func testPasteAndMatchStyleAttachesAFileAsPasteDoes() throws {
         let file = TestTemp.base.appendingPathComponent("pardner-paste-test-\(UUID().uuidString).txt")
         try Data("hello".utf8).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         let model = model(label: false)
-        try withGeneral({
-            $0.writeObjects([file as NSURL])
-            $0.setString(file.lastPathComponent, forType: .string)
-        }) {
-            let (window, field) = try field("kept", in: model)
-            field.pasteAsPlainText(nil)
-            settle(window)
-            XCTAssertEqual(model.text, "kept", "the file's name is not typed")
-        }
-        let end = Date().addingTimeInterval(5)
-        while model.attachments.isEmpty, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        let (window, field) = try field("kept", in: model)
+        field.pasteboard = board()
+        field.pasteboard.writeObjects([file as NSURL])
+        field.pasteboard.setString(file.lastPathComponent, forType: .string)
+        field.pasteAsPlainText(nil)
+        settle(window)
+        XCTAssertEqual(model.text, "kept", "the file's name is not typed")
+        wait(for: model, toHold: 1)
         XCTAssertEqual(model.attachments.map(\.name), [file.lastPathComponent])
         XCTAssertNil(model.notice)
     }
@@ -695,32 +679,32 @@ final class ComposerFieldTests: XCTestCase {
     func testAPictureCopiedFromATextViewIsAttachedAndTheTextBesideItIsPasted() throws {
         let png = try image(as: .png)
         for (text, expected) in [("", "kept"), ("look ", "keptlook ")] {
-            try withGeneral({ try? copied(text: text, files: [("shot.png", png)], to: $0) }) {
-                let model = model(label: false)
-                let (window, field) = try field("kept", in: model)
-                field.setSelectedRange(NSRange(location: 4, length: 0))
-                field.paste(nil)
-                wait(for: model, toHold: 1)
-                settle(window)
-                XCTAssertEqual(model.text, expected, "the bot never gets the picture's character")
-                XCTAssertEqual(model.attachments.map(\.type), ["image/png"])
-                XCTAssertEqual(model.attachments.map(\.name), ["shot.png"], "the picture keeps its name")
-                XCTAssertEqual(model.attachments.first?.data, png)
-                XCTAssertNil(model.notice)
-            }
+            let model = model(label: false)
+            let (window, field) = try field("kept", in: model)
+            field.pasteboard = board()
+            try copied(text: text, files: [("shot.png", png)], to: field.pasteboard)
+            field.setSelectedRange(NSRange(location: 4, length: 0))
+            field.paste(nil)
+            wait(for: model, toHold: 1)
+            settle(window)
+            XCTAssertEqual(model.text, expected, "the bot never gets the picture's character")
+            XCTAssertEqual(model.attachments.map(\.type), ["image/png"])
+            XCTAssertEqual(model.attachments.map(\.name), ["shot.png"], "the picture keeps its name")
+            XCTAssertEqual(model.attachments.first?.data, png)
+            XCTAssertNil(model.notice)
         }
     }
 
     func testAFileCopiedFromATextViewIsAttachedUnderItsName() throws {
-        try withGeneral({ try? copied(files: [("notes.txt", Data("hello".utf8))], to: $0) }) {
-            let model = model(label: false)
-            let (_, field) = try field("", in: model)
-            field.paste(nil)
-            wait(for: model, toHold: 1)
-            XCTAssertEqual(model.attachments.map(\.name), ["notes.txt"])
-            XCTAssertEqual(model.attachments.first?.type, "text/plain")
-            XCTAssertEqual(model.attachments.first?.data, Data("hello".utf8))
-        }
+        let model = model(label: false)
+        let (_, field) = try field("", in: model)
+        field.pasteboard = board()
+        try copied(files: [("notes.txt", Data("hello".utf8))], to: field.pasteboard)
+        field.paste(nil)
+        wait(for: model, toHold: 1)
+        XCTAssertEqual(model.attachments.map(\.name), ["notes.txt"])
+        XCTAssertEqual(model.attachments.first?.type, "text/plain")
+        XCTAssertEqual(model.attachments.first?.data, Data("hello".utf8))
     }
 
     func testAPictureDraggedOutOfATextViewIsAttached() throws {
@@ -775,12 +759,9 @@ final class ComposerFieldTests: XCTestCase {
                 copyWithAFolder(to: board, picture: png)
                 XCTAssertTrue(field.performDragOperation(Drop(board, in: window)))
             } else {
-                let board = board()
-                copyWithAFolder(to: board, picture: png)
-                try withGeneral({ general in
-                    general.clearContents()
-                    for type in board.types ?? [] { if let data = board.data(forType: type) { general.setData(data, forType: type) } }
-                }) { field.paste(nil) }
+                field.pasteboard = board()
+                copyWithAFolder(to: field.pasteboard, picture: png)
+                field.paste(nil)
             }
             wait(for: model, toHold: 2)
             settle(window)
@@ -792,23 +773,16 @@ final class ComposerFieldTests: XCTestCase {
 
     func testACopyWithAPictureThatCannotBeReadSaysSoInPlaceOfDoingNothing() throws {
         // A text view's copy of a picture alone, with no RTFD to read it from.
-        try withGeneral({ $0.setString(" \u{FFFC}\n", forType: .string) }) {
+        for (text, held, expected) in [(" \u{FFFC}\n", "kept", "kept"), ("a\u{FFFC}b", "", "ab")] {
             let model = model(label: false)
-            let (window, field) = try field("kept", in: model)
-            field.setSelectedRange(NSRange(location: 4, length: 0))
+            let (window, field) = try field(held, in: model)
+            field.pasteboard = board(text)
+            field.setSelectedRange(NSRange(location: held.count, length: 0))
             field.paste(nil)
             settle(window)
-            XCTAssertEqual(model.text, "kept")
+            XCTAssertEqual(model.text, expected, "the bot never gets the character")
             XCTAssertTrue(model.attachments.isEmpty)
             XCTAssertEqual(model.notice, "Pardner could not read a picture or file in that text.")
-        }
-        try withGeneral({ $0.setString("a\u{FFFC}b", forType: .string) }) {
-            let model = model(label: false)
-            let (window, field) = try field("", in: model)
-            field.paste(nil)
-            settle(window)
-            XCTAssertEqual(model.text, "ab", "the bot never gets the character")
-            XCTAssertNotNil(model.notice)
         }
     }
 
@@ -843,13 +817,13 @@ final class ComposerFieldTests: XCTestCase {
     func testAPastedBarePictureIsAttachedAsPNG() throws {
         let png = try image(as: .png), tiff = try image(as: .tiff)
         for (types, expected) in [([(NSPasteboard.PasteboardType.png, png)], png), ([(.tiff, tiff), (.png, png)], png)] {
-            try withGeneral({ board in for (type, data) in types { board.setData(data, forType: type) } }) {
-                let model = model(label: false)
-                let (_, field) = try field("", in: model)
-                field.paste(nil)
-                wait(for: model, toHold: 1)
-                XCTAssertEqual(model.attachments.first?.data, expected)
-            }
+            let model = model(label: false)
+            let (_, field) = try field("", in: model)
+            field.pasteboard = board()
+            for (type, data) in types { field.pasteboard.setData(data, forType: type) }
+            field.paste(nil)
+            wait(for: model, toHold: 1)
+            XCTAssertEqual(model.attachments.first?.data, expected)
         }
     }
 
@@ -864,31 +838,77 @@ final class ComposerFieldTests: XCTestCase {
     }
 
     func testAPlainPasteStaysAsTyped() throws {
-        try withGeneral({ $0.setString("**not bold** and  \n", forType: .string) }) {
-            let model = model(label: false)
-            let (window, field) = try field("", in: model)
-            field.paste(nil)
-            settle(window)
-            XCTAssertEqual(model.text, "**not bold** and  \n")
-        }
+        let model = model(label: false)
+        let (window, field) = try field("", in: model)
+        field.pasteboard = board("**not bold** and  \n")
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(model.text, "**not bold** and  \n")
+        XCTAssertNil(model.notice, "a text with no picture in it says nothing")
+        XCTAssertTrue(model.attachments.isEmpty)
+    }
+
+    func testAPlainPasteKeepsTheTextViewsSmartSpacing() throws {
+        let model = model(label: false)
+        let (window, field) = try field("ab", in: model)
+        XCTAssertTrue(field.smartInsertDeleteEnabled, "the field's own setting is the default of a text view")
+        // A word a text view copied with smart insert on: the board carries the smart-paste marker beside the text.
+        let board = board()
+        let marker = NSPasteboard.PasteboardType("NeXT smart paste pasteboard type")
+        copiedByATextView(to: board) { $0.append(NSAttributedString(string: "X")) }
+        board.addTypes([marker], owner: nil)
+        board.setData(Data(), forType: marker)
+        XCTAssertTrue(board.types?.contains(marker) == true, "\(board.types ?? [])")
+        field.pasteboard = board
+        field.setSelectedRange(NSRange(location: 1, length: 0))
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(model.text, "a X b", "the paste between two words gets its spaces, as the terminal's text fields give it")
+        try XCTUnwrap(field.undoManager).undo()
+        settle(window)
+        XCTAssertEqual(model.text, "ab", "and one undo takes the paste back")
+    }
+
+    func testAPasteOfHTMLAloneGivesItsTextAsTyped() throws {
+        let model = model(label: false)
+        let (window, field) = try field("", in: model)
+        field.pasteboard = board()
+        field.pasteboard.setData(Data("<p style=\"font-size: 30px\"><b>html</b> words</p>".utf8), forType: .html)
+        XCTAssertNil(field.pasteboard.string(forType: .string), "the board has no string to read")
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(model.text.trimmingCharacters(in: .whitespacesAndNewlines), "html words", "plain text, read from the board the field was given")
+        XCTAssertNotEqual((field.textStorage!.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 30, "with none of the HTML's look")
+        XCTAssertNil(model.notice)
+    }
+
+    func testABoardWithNoTextPastesNothing() throws {
+        let model = model(label: false)
+        let (window, field) = try field("kept", in: model)
+        field.pasteboard = board()
+        field.pasteboard.setData(Data([1, 2, 3]), forType: NSPasteboard.PasteboardType("com.pardner.test.other"))
+        field.setSelectedRange(NSRange(location: 4, length: 0))
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(model.text, "kept", "what is on the field's board is all a paste can give")
+        XCTAssertTrue(model.attachments.isEmpty)
     }
 
     func testATextWithAPictureGoesInAsTypedAndUndoesAlone() throws {
-        try withGeneral({ $0.setString("it's \"x\" a--b \u{FFFC}", forType: .string) }) {
-            let model = model(label: false)
-            let (window, field) = try field("", in: model)
-            field.isAutomaticQuoteSubstitutionEnabled = true
-            field.isAutomaticDashSubstitutionEnabled = true
-            field.insertText("typed ", replacementRange: field.selectedRange())
-            // The undo manager closes a group at the end of the event's turn: the typing and the paste are two events, which one undo takes back apart.
-            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-            field.paste(nil)
-            settle(window)
-            XCTAssertEqual(model.text, "typed it's \"x\" a--b ", "no smart quote or dash")
-            try XCTUnwrap(field.undoManager).undo()
-            settle(window)
-            XCTAssertEqual(field.string, "typed ", "the paste undoes alone")
-        }
+        let model = model(label: false)
+        let (window, field) = try field("", in: model)
+        field.pasteboard = board("it's \"x\" a--b \u{FFFC}")
+        field.isAutomaticQuoteSubstitutionEnabled = true
+        field.isAutomaticDashSubstitutionEnabled = true
+        field.insertText("typed ", replacementRange: field.selectedRange())
+        // The undo manager closes a group at the end of the event's turn: the typing and the paste are two events, which one undo takes back apart.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(model.text, "typed it's \"x\" a--b ", "no smart quote or dash")
+        try XCTUnwrap(field.undoManager).undo()
+        settle(window)
+        XCTAssertEqual(field.string, "typed ", "the paste undoes alone")
     }
 
     func testADroppedPictureAloneIsRefusedAndADroppedTextLosesItsPicture() throws {
