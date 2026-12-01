@@ -192,6 +192,9 @@ public actor PairingController {
     var connectionID = 0
     /// Every change publishes the names the store holds (`publishNames`): they show at launch, before the log is read.
     var stored: PairingState? { didSet { publishNames() } }
+    /// The avatars the owner set, by bot id: read from the store at launch of a paired pairing, changed by each Save, emptied by `eraseAll`, so that nothing of an
+    /// earlier pairing is published within one run (bot avatar design 2).
+    var avatars: [Data: Data] = [:] { didSet { publishNames() } }
     var cancelRequested = false
     private var launching = false
     var isShutDown = false
@@ -278,6 +281,7 @@ public actor PairingController {
                 phase = .unpaired(intent == .enrol ? .staleSheet : nil) // `.recover` is taken above
             case .enrolling, .joining, .paired:
                 guard keys.has(Self.signName), keys.has(Self.receiveName) else { return phase = .keysMissing }
+                avatars = state.stage == .paired ? pairing.avatars() : [:]
                 stored = state
                 // The string is made again from the kept proof (signed once) before the connection starts: nothing it tells can land during this wait.
                 let joining: JoiningInfo?
@@ -771,8 +775,9 @@ public actor PairingController {
             readingOut.yield(.reset)
             for name in [Self.signName, Self.receiveName] where keys.has(name) { try keys.delete(name) }
             try LinkStore.erase(folder: linkFolder)
+            try pairing.eraseAvatars() // also when the pairing file stays: a new pairing of the same bots must not show these
             if !keepingPairing { try pairing.erase() }
-            stored = nil
+            (stored, avatars) = (nil, [:])
             (snapshot, joiningScreen, deviceList, channels) = (nil, nil, DevicesState(), ChannelsState())
         }
     }

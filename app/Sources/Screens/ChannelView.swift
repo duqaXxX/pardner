@@ -65,7 +65,7 @@ struct ChannelView: View {
             .defaultScrollAnchor(tab == .conversation ? .bottom : .top)
             .defaultScrollAnchor(.top, for: .alignment)
             if tab == .conversation, let composers {
-                ComposerView(model: composers.composer(channel: channel.id))
+                ComposerView(model: composers.composer(channel: channel.id), icons: icons)
             }
         }
         .background(PardnerColor.bg)

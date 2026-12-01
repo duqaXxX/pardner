@@ -1,6 +1,7 @@
 // What the Devices screen reads and does (device pairing design 3.1, 3.4, 3.6, 3.9): the controller's list as the views draw it, the
 // add flow's form, the removal's choices and one method for each act the controller allows. The controller decides; this holds only what
 // a view needs between two states (the pasted text and its refusal, the page, the choices the person has ticked).
+import AppKit
 import Conversation
 import Foundation
 import Observation
@@ -92,6 +93,11 @@ public final class DevicesModel {
     /// The name a row shows: a bot by `Naming.botName` (nil when nothing but its short id names it), a Mac by its label.
     public func shownName(_ row: DeviceRow) -> String? {
         row.kind == .bot ? Naming.namedBot(row.id, in: reading?() ?? ReadingModel(), label: row.label) : row.label
+    }
+
+    /// The image a bot's row shows in its mark (`Naming.botIcon`); nil for a Mac and for a bot with none.
+    public func shownIcon(_ row: DeviceRow) -> NSImage? {
+        row.kind == .bot ? reading.flatMap { Naming.botIcon(row.id, in: $0()) } : nil
     }
 
     /// The name a notice's subject shows: a bot as everywhere else, anything else as the notice carries it.

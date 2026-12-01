@@ -803,6 +803,8 @@ public struct ReadingModel: Sendable, Equatable {
     public private(set) var profiles: [Data: BotProfile] = [:]
     /// The display names the owner gave bots, by device id: kept on this Mac alone, set from the pairing store (bot display name design 3).
     public private(set) var botNames: [Data: String] = [:]
+    /// The avatars the owner set for bots (PNG bytes), by device id: kept on this Mac alone, set from the pairing store (bot avatar design 4).
+    public private(set) var botAvatars: [Data: Data] = [:]
     /// The channels a `deletion` view of scope channel took, since the relay was last recreated: what tells a channel that was deleted from one that left the model by a reset.
     public private(set) var erasedChannels: Set<Data> = []
     // The person's own app devices, as the Devices list names them.
@@ -878,6 +880,11 @@ public struct ReadingModel: Sendable, Equatable {
     /// The display names the pairing store holds changed.
     public mutating func setBotNames(_ names: [Data: String]) {
         if names != botNames { botNames = names }
+    }
+
+    /// The avatars the pairing store holds changed.
+    public mutating func setBotAvatars(_ avatars: [Data: Data]) {
+        if avatars != botAvatars { botAvatars = avatars }
     }
 
     /// One `names` effect of the link.

@@ -105,6 +105,16 @@ extension DevicesState {
     }
 }
 
+/// A synthetic avatar as the app keeps one: a 256 pixel PNG, a colour field with a disc (no real image).
+func sampleAvatar(red: CGFloat, green: CGFloat, blue: CGFloat) -> Data {
+    let context = CGContext(data: nil, width: 256, height: 256, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.setFillColor(red: red, green: green, blue: blue, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
+    context.setFillColor(red: 1, green: 1, blue: 1, alpha: 0.85)
+    context.fillEllipse(in: CGRect(x: 64, y: 64, width: 128, height: 128))
+    return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
+}
+
 let handoff = PairingHandoff(relayAddress: "relay.example.net:7443", relayKey: "04" + String(repeating: "abcd", count: 32), person: String(repeating: "0123456789abcdef", count: 4))
 let candidate = DeviceCandidate(kind: .app, name: "Laptop", shortForm: "aaaa-bbbb-cccc-dddd", device: .null, proof: Data())
 let hostileCandidate = DeviceCandidate(kind: .app, name: "A\u{201D}, position 0, \u{201C}B and a name that goes on past the edge of the card", shortForm: "aaaa-bbbb-cccc-dddd", device: .null, proof: Data())
@@ -670,6 +680,17 @@ MainActor.assumeIsolated {
                 (model.nameText, model.descriptionText) = (text, description)
                 try render(appearance, BotEditSheet(model: model, handle: "mini"), size: nil, to: "\(name)-\(theme).png")
             }
+            // The avatar row (bot avatar design 4): a chosen image with Remove, and the line of a refused file over the last choice.
+            let chosen = sampleAvatar(red: 0.16, green: 0.45, blue: 0.62)
+            let avatarSheets: [(String, AvatarChange, NSImage?, String?)] = [
+                ("bots-edit-avatar", .set(chosen), NSImage(data: chosen), nil),
+                ("bots-edit-avatar-refused", .set(chosen), NSImage(data: chosen), BotAvatarImport.Refusal.notAnImage.line),
+            ]
+            for (name, change, image, problem) in avatarSheets {
+                let model = ChannelsModel(devices: DevicesModel(state: busy), sheet: .editBot(bot: miniBot), avatar: change, avatarImage: image, avatarProblem: problem)
+                (model.nameText, model.descriptionText) = ("Study", "The Mac mini in the study")
+                try render(appearance, BotEditSheet(model: model, handle: "mini"), size: nil, to: "\(name)-\(theme).png")
+            }
             // The channel's name at its creation, with what the field left out and the warning that another channel has the name.
             let sameName = ChannelsModel(devices: DevicesModel(state: busy), sheet: .create)
             sameName.nameText = "docs"
@@ -802,8 +823,11 @@ MainActor.assumeIsolated {
             botSettings.present = {}
             botSettings.open(.bots)
             let listed = botDevices.listedBots(reading: botReading)
-            let icons = profiles.compactMapValues { $0.icon.flatMap(NSImage.init(data:)) }
+            let icons = Naming.botIcons(botReading)
             try render(appearance, SettingsPanel(model: botSettings, bots: listed, icons: icons, editBot: { _ in }), size: NSSize(width: 760, height: 560), to: "settings-bots-\(theme).png")
+            // The same list with the avatars the owner set for two of the bots: one wins over a profile's icon, the third bot keeps its initial.
+            botReading.setBotAvatars([shownBots[0]: sampleAvatar(red: 0.16, green: 0.45, blue: 0.62), shownBots[1]: sampleAvatar(red: 0.74, green: 0.32, blue: 0.2)])
+            try render(appearance, SettingsPanel(model: botSettings, bots: botDevices.listedBots(reading: botReading), icons: Naming.botIcons(botReading), editBot: { _ in }), size: NSSize(width: 760, height: 560), to: "settings-bots-avatars-\(theme).png")
             let noBots = DevicesModel(state: sampleDevices().withoutBots)
             let emptyBots = SettingsModel(devices: noBots)
             emptyBots.present = {}

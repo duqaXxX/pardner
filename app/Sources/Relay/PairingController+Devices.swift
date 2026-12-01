@@ -395,7 +395,10 @@ extension PairingController {
     /// Writes the pairing whole; a failed write is a fault the screen names, and the state in memory stays the one on disk.
     func save(_ state: PairingState) -> Bool {
         var state = state
-        if let snapshot { dropRemovedBots(&state, snapshot) }
+        if let snapshot {
+            dropRemovedBots(&state, snapshot)
+            dropRemovedAvatars(snapshot)
+        }
         do {
             try pairing.write(state)
         } catch {
@@ -406,28 +409,53 @@ extension PairingController {
         return true
     }
 
+    /// A bot's avatar goes with the bot, at the same write as its note: the file of every bot the snapshot lists as inactive, loaded or not (a file skipped at
+    /// load is still on the disk; removing a missing one is a no-op). A file that cannot be removed stays held, and the next write tries again.
+    private func dropRemovedAvatars(_ snap: DeviceSnapshot) {
+        for device in snap.devices where !device.active {
+            guard (try? pairing.setAvatar(nil, bot: device.id)) != nil else { continue }
+            if avatars[device.id] != nil { avatars[device.id] = nil }
+        }
+    }
+
     /// A bot's note goes with the bot: an entry is removed only for a bot the snapshot lists as inactive (a bot the log does not name yet keeps its own).
     private func dropRemovedBots(_ state: inout PairingState, _ snap: DeviceSnapshot) {
         for device in snap.devices where !device.active { state.bots[device.id] = nil }
     }
 
-    /// The owner's notes, which the screens read before the log: from the store alone.
+    /// The owner's notes and avatars, which the screens read before the log: from the store alone. An avatar of a bot the snapshot lists as inactive is not
+    /// published; one of a bot the log does not name yet is.
     func publishNames() {
         let notes = stored?.bots.filter { !$0.value.isEmpty } ?? [:]
-        guard deviceList.notes != notes else { return }
-        deviceList.notes = notes
+        if deviceList.notes != notes { deviceList.notes = notes }
+        let gone = Set(snapshot?.devices.filter { !$0.active }.map(\.id) ?? [])
+        let shown = avatars.filter { !gone.contains($0.key) }
+        if deviceList.avatars != shown { deviceList.avatars = shown }
     }
 
-    // MARK: a bot's display name and description (bot display name design 3)
+    // MARK: a bot's display name, description and avatar (bot display name design 3, bot avatar design 2)
 
-    /// Keeps `name` and `description` for an active bot of the log, a cleared one (nil or empty) gone and an entry with neither removed. It runs on the
-    /// queue and reads `stored` and writes with no wait between, so an add or a removal waiting on the relay cannot write an older copy over it.
-    public func setBotNote(bot: Data, name: String?, description: String?) async -> BotNoteOutcome {
+    /// Keeps `name` and `description` for an active bot of the log, a cleared one (nil or empty) gone and an entry with neither removed, and `avatar`. It runs on the
+    /// queue and reads `stored` and writes with no wait between, so an add or a removal waiting on the relay cannot write an older copy over it. The avatar's
+    /// file is written first and the pairing after it, when the note changed: a failed avatar write leaves the note unwritten and the pairing unaffected; a failed
+    /// note write after a written avatar keeps the avatar.
+    public func setBotNote(bot: Data, name: String?, description: String?, avatar: AvatarChange = .keep) async -> BotNoteOutcome {
         await serially {
             guard stored?.stage == .paired, var state = stored, let snap = snapshot else { return .notReady }
             guard snap.devices.contains(where: { $0.id == bot && $0.kind == .bot && $0.active }) else { return .notABot }
             let note = BotNote(name: name.flatMap { $0.isEmpty ? nil : $0 }, description: description.flatMap { $0.isEmpty ? nil : $0 })
-            state.bots[bot] = note.isEmpty ? nil : note
+            let kept = note.isEmpty ? nil : note
+            switch avatar {
+            case .keep: break
+            case .set(let data):
+                guard (try? pairing.setAvatar(data, bot: bot)) != nil else { return .notSaved }
+                avatars[bot] = data
+            case .remove:
+                guard (try? pairing.setAvatar(nil, bot: bot)) != nil else { return .notSaved }
+                avatars[bot] = nil
+            }
+            guard avatar == .keep || state.bots[bot] != kept else { return .saved } // an avatar alone writes no pairing
+            state.bots[bot] = kept
             return save(state) ? .saved : .notSaved
         }
     }
@@ -465,5 +493,6 @@ extension PairingController {
         let times = list.rows.compactMap(\.seenAt)
         list.seenTogether = Dictionary(grouping: times, by: { $0 }).values.contains { $0.count > 1 }
         if list != deviceList { deviceList = list }
+        publishNames() // the snapshot decides which avatars show
     }
 }

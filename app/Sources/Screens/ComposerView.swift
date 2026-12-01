@@ -401,6 +401,8 @@ struct ComposerNotice: View {
 
 struct ComposerView: View {
     let model: ComposerModel
+    /// The bots' mark images, as the conversation above draws them (`Naming.botIcons`): the `@` list shows them.
+    var icons: [Data: NSImage] = [:]
     @State private var height: CGFloat = 34
     @State private var chipWidth: CGFloat = 0
     @State private var scroll: CGFloat = 0
@@ -408,7 +410,7 @@ struct ComposerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if model.picking {
-                BotList(model: model)
+                BotList(model: model, icons: icons)
             }
             if let line = model.disabledLine {
                 Text(line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
@@ -666,12 +668,14 @@ struct LinkPopover: View {
 /// The person's active bots that match what follows the `@`, under the field, while it waits for a pick.
 struct BotList: View {
     let model: ComposerModel
+    let icons: [Data: NSImage]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(model.matches().enumerated()), id: \.element.id) { index, choice in
                 Button { model.pick(choice.id) } label: {
                     HStack(spacing: PardnerMetrics.gap) {
+                        Avatar(name: choice.name, isBot: true, icon: icons[choice.id], size: 18).accessibilityHidden(true)
                         Text(verbatim: choice.shown)
                         // The handle beside a display name tells two bots with alike names apart.
                         if let handle = choice.handle { Text(verbatim: handle).foregroundStyle(PardnerColor.muted) }

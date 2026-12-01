@@ -15,7 +15,12 @@ import { deviceId } from "../../protocol/ids.ts";
 import { Run } from "../../protocol/outbox.ts";
 import { checkPairingName, decodePairingString, shortForm } from "../../protocol/pairing-string.ts";
 import type { Bytes } from "../../protocol/platform.ts";
-import { encodeProfile, type Profile, refusedInName } from "../../protocol/profile.ts";
+import {
+  encodeProfile,
+  type Profile,
+  readableIcon,
+  refusedInName,
+} from "../../protocol/profile.ts";
 import { errorName } from "../../values.ts";
 import type { ChatProvider } from "../seam.ts";
 import { prepareUploads, sweepEvery } from "./attachments.ts";
@@ -94,7 +99,11 @@ export function configuredProfile(
     throw new ConfigError(NAME_RULE);
   }
   const path = context.variables.PARDNER_BOT_ICON;
-  if (path === undefined) return { name };
+  return path === undefined ? { name } : { name, icon: configuredIcon(path) };
+}
+
+/** The bytes of the icon file at `path`, which must be absolute and one a profile takes; a refusal stops the start or the setup, naming the variable. */
+export function configuredIcon(path: string): Bytes {
   if (!isAbsolute(path))
     throw new ConfigError("PARDNER_BOT_ICON: write the icon file's absolute path.");
   let icon: Bytes;
@@ -107,19 +116,16 @@ export function configuredProfile(
     if (error instanceof ConfigError) throw error;
     throw new ConfigError("PARDNER_BOT_ICON: the icon file cannot be read.");
   }
-  try {
-    encodeProfile({ name, icon });
-  } catch {
-    throw new ConfigError(ICON_RULE);
-  }
-  return { name, icon };
+  // The protocol's own check: a file grown between the size and the read is refused here.
+  if (!readableIcon(icon)) throw new ConfigError(ICON_RULE);
+  return icon;
 }
 
-/** A question for the bot's handle or icon, which an empty answer skips. Its check is the start's, the agent's brand included. */
+/** A question for the bot's handle or icon, which an empty answer skips. `validate` is the start's own check of the answer, and throws a `ConfigError`. */
 function profileQuestion(
   variable: string,
   message: string,
-  brand: readonly string[],
+  validate: (answer: string) => void,
 ): SetupQuestion {
   return {
     variable,
@@ -128,7 +134,7 @@ function profileQuestion(
     optional: true,
     async check(answer): Promise<Check> {
       try {
-        configuredProfile({ variables: { [variable]: answer }, brand });
+        validate(answer);
         return {};
       } catch (error) {
         return { refusal: (error as Error).message.replace(`${variable}: `, "") };
@@ -139,7 +145,10 @@ function profileQuestion(
 
 /** The bot's handle question: the profile's check, and then the pairing string's, so that `finish` meets no typed handle it cannot carry. */
 function nameQuestion(message: string, brand: readonly string[]): SetupQuestion {
-  const question = profileQuestion("PARDNER_BOT_HANDLE", message, brand);
+  // The agent's brand is part of the start's check of a handle.
+  const question = profileQuestion("PARDNER_BOT_HANDLE", message, (answer) => {
+    configuredProfile({ variables: { PARDNER_BOT_HANDLE: answer }, brand });
+  });
   return {
     ...question,
     async check(answer): Promise<Check> {
@@ -183,7 +192,11 @@ export function pairingName(
 }
 
 /** Setup of the pairing: `finish` pairs the bot once the wizard has written `.env`, so ending it earlier leaves no keys. */
-function relaySetup(instance: Instance, brand: readonly string[] = []): ModuleSetup {
+export function relaySetup(
+  instance: Instance,
+  brand: readonly string[] = [],
+  host = hostname(),
+): ModuleSetup {
   const questions: SetupQuestion[] = [
     {
       variable: "RELAY_ADDRESS",
@@ -227,10 +240,13 @@ function relaySetup(instance: Instance, brand: readonly string[] = []): ModuleSe
       "The bot's handle: this machine and instance as your devices show it (Enter for this Mac's name):",
       brand,
     ),
+    // The icon alone: through `configuredProfile` the host's default name, which setup does not choose, could refuse it.
     profileQuestion(
       "PARDNER_BOT_ICON",
       "The absolute path of the bot's icon, a square PNG or JPEG (Enter for none):",
-      brand,
+      (answer) => {
+        configuredIcon(answer);
+      },
     ),
   ];
   return {
@@ -241,7 +257,7 @@ function relaySetup(instance: Instance, brand: readonly string[] = []): ModuleSe
     questions,
     async finish(configDir, values) {
       const warnings: string[] = [];
-      const name = pairingName(values, instance.name ?? undefined, brand);
+      const name = pairingName(values, instance.name ?? undefined, brand, host);
       const string = await pair(
         configDir,
         fromHex(values.RELAY_OWNER ?? ""),

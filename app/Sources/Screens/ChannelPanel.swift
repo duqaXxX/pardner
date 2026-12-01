@@ -88,7 +88,7 @@ public struct ChannelPanelView: View {
     private func card(_ card: ChannelPanel.BotCard) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Avatar(name: card.name, isBot: true, icon: model.profiles[card.bot]?.icon.flatMap(NSImage.init(data:)), size: 26).accessibilityHidden(true)
+                Avatar(name: card.name, isBot: true, icon: Naming.botIcon(card.bot, in: model), size: 26).accessibilityHidden(true)
                 Text(verbatim: card.name).font(PardnerFont.ui(size: 14, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 12)
                 Button("Change\u{2026}") { channels.openSetup(channel: id, bot: card.bot, mode: .change) }

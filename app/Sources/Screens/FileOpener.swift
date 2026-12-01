@@ -402,7 +402,7 @@ extension FileOpener {
     /// Who sent `content` and where, for the viewer's header.
     func sender(of content: FileWindowContent) -> (name: String, isBot: Bool, icon: NSImage?, channel: String) {
         let reading = conversation.reading
-        return (Naming.sender(content.bot, in: reading), reading.isBot(content.bot, bots: devices.botIDs), reading.profiles[content.bot]?.icon.flatMap(NSImage.init(data:)),
+        return (Naming.sender(content.bot, in: reading), reading.isBot(content.bot, bots: devices.botIDs), Naming.botIcon(content.bot, in: reading),
                 Naming.channel(content.channel, in: reading))
     }
 }

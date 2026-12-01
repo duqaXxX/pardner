@@ -204,6 +204,58 @@ public final class PairingStore: @unchecked Sendable {
         }
     }
 
+    // MARK: the avatars (bot avatar design 2)
+
+    /// The most a stored avatar holds: the app keeps a PNG of 256 pixels at most, a few hundred KB; a larger file is no avatar of ours and is not read whole.
+    static let avatarLimit = 1 << 20
+    private var avatarsFolder: URL { folder.appendingPathComponent("avatars") }
+
+    private static func avatarName(_ bot: Data) -> String { StoreDisk.hex(bot) + ".png" }
+
+    /// The avatars the owner set, by bot device id: one file each in `avatars/`. A file that gives more than 1 MiB, or whose name is not 64 hex
+    /// digits and `.png`, is skipped, as is one that cannot be read; the folder missing is no avatar.
+    public func avatars() -> [Data: Data] {
+        calls.withLock {
+            var found: [Data: Data] = [:]
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: avatarsFolder.path)) ?? [] {
+                guard name.hasSuffix(".png"), let bot = StoreDisk.hex(String(name.dropLast(4))), bot.count == 32,
+                      let data = try? StoreDisk.read(avatarsFolder.appendingPathComponent(name).path, upTo: Self.avatarLimit + 1), data.count <= Self.avatarLimit else { continue }
+                found[bot] = data
+            }
+            return found
+        }
+    }
+
+    /// Keeps `data` as the avatar of `bot` (whole, flushed and renamed), or removes it for nil. `avatars/` is made `0700` with its entry flushed in the
+    /// pairing folder, so that a power loss cannot lose the folder. Data over 1 MiB, or a bot id of another length, is refused: `avatars()` would skip it.
+    public func setAvatar(_ data: Data?, bot: Data) throws {
+        try calls.withLock {
+            guard bot.count == 32 else { throw StoreError(description: "a bot's device id is 32 bytes") }
+            let file = avatarsFolder.appendingPathComponent(Self.avatarName(bot)).path
+            guard let data else {
+                if unlink(file) == 0 { try StoreDisk.syncFolder(avatarsFolder) } else if Darwin.errno != ENOENT { throw StoreDisk.errno("remove the avatar") }
+                return
+            }
+            guard data.count <= Self.avatarLimit else { throw StoreError(description: "an avatar is 1 MiB at most") }
+            var info = stat()
+            let made = lstat(avatarsFolder.path, &info) != 0
+            try StoreDisk.prepareFolder(avatarsFolder)
+            if made { try StoreDisk.syncFolder(folder) }
+            try StoreDisk.replace(file, with: data)
+            try StoreDisk.syncFolder(avatarsFolder)
+        }
+    }
+
+    /// Removes every avatar, the folder with them (a reset, a recovery's start): none stays for a later pairing of the same bots.
+    public func eraseAvatars() throws {
+        try calls.withLock {
+            var info = stat()
+            guard lstat(avatarsFolder.path, &info) == 0 else { return }
+            try FileManager.default.removeItem(at: avatarsFolder)
+            try StoreDisk.syncFolder(folder)
+        }
+    }
+
     // MARK: the file
 
     private static let keys: Set<String> = ["version", "stage", "intent", "relay", "person", "genesis", "proof", "name", "device", "earlier", "pending", "labels", "seen", "bots", "removal", "recovery"]
