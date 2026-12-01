@@ -57,11 +57,11 @@ public struct LiveSettingsWindow: View {
     public var body: some View {
         let reading = conversation.reading
         let icons = reading.profiles.compactMapValues { $0.icon.flatMap(NSImage.init(data:)) }
-        SettingsPanel(model: settings, bots: MainWindow.listedBots(devices: settings.devices, profiles: reading.profiles), usage: reading.windows, apiBots: reading.apiBots, icons: icons, personName: reading.personName, renameThisMac: {
+        SettingsPanel(model: settings, bots: MainWindow.listedBots(devices: settings.devices, reading: reading), usage: reading.windows, apiBots: reading.apiBots, icons: icons, personName: reading.personName, renameThisMac: {
             // Settings stays open under the form window.
             let this = settings.devices.rows.first(where: \.isThisMac)
             channels.openRename(.device, current: this.flatMap { reading.names.devices[$0.id] ?? $0.label })
-        })
+        }, editBot: { channels.openEditBot($0) })
         .modifier(WindowRoot(id: WindowID.settings, isOpen: settings.pane != nil, title: "Settings", escape: settings.escape, epoch: { settings.epoch }, close: { settings.close(ifEpoch: $0) }))
     }
 }
@@ -80,6 +80,7 @@ public struct LiveFormWindow: View {
         case .rename(.channel)?: "Rename Channel"
         case .rename(.device)?: "Rename This Mac"
         case .settings?: "Channel Settings"
+        case .editBot?: "Edit Bot"
         case nil: ""
         }
     }
@@ -91,6 +92,7 @@ public struct LiveFormWindow: View {
             case .rename?: NameSheet(model: channels, channelNames: reading.channelNames)
             case .settings(let id)?: ChannelPanelView(model: reading, channels: channels, id: id)
             case .create?: ChannelSheet(model: channels, channelNames: reading.channelNames)
+            case .editBot(let bot)?: BotEditSheet(model: channels, handle: reading.profiles[bot]?.name)
             case .setup(_, let bot, _)?: channels.setup.map { BotSetupView(model: $0, icon: reading.profiles[bot]?.icon.flatMap(NSImage.init(data:))) }
             case nil: EmptyView()
             }

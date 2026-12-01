@@ -14,6 +14,10 @@ public final class DevicesModel {
     /// The Devices pane is open; only `SettingsModel` sets it.
     public var isOpen = false
     public private(set) var page: Page = .list
+    /// The pane that opened the page: Devices and Bots each show the add and the remove page they opened and never the other's (bot display name design 4).
+    public private(set) var owner: SettingsModel.Pane = .devices
+    /// The reading model, for the names of bots (`Naming.botName`): set where the model is part of the app.
+    public var reading: (@MainActor () -> ReadingModel)?
     public private(set) var state = DevicesState()
     /// The three values for a new device; nil until the controller has them.
     public private(set) var handoff: PairingHandoff?
@@ -36,9 +40,9 @@ public final class DevicesModel {
     public init(controller: PairingController) { self.controller = controller }
 
     /// A model with a fixed state and no controller: what the screenshot tool and the previews draw.
-    public init(state: DevicesState = DevicesState(), handoff: PairingHandoff? = nil, page: Page = .list, pasted: String = "", candidate: DeviceCandidate? = nil,
-                refusal: DeviceRefusal? = nil, clicked: Data? = nil) {
-        (controller, self.state, self.handoff, self.page, self.pasted, self.candidate, self.refusal) = (nil, state, handoff, page, pasted, candidate, refusal)
+    public init(state: DevicesState = DevicesState(), handoff: PairingHandoff? = nil, page: Page = .list, owner: SettingsModel.Pane = .devices, pasted: String = "",
+                candidate: DeviceCandidate? = nil, refusal: DeviceRefusal? = nil, clicked: Data? = nil, working: Bool = false) {
+        (controller, self.state, self.handoff, self.page, self.owner, self.pasted, self.candidate, self.refusal, self.working) = (nil, state, handoff, page, owner, pasted, candidate, refusal, working)
         if let clicked { (self.clicked, chosen, offered) = (clicked, [clicked], Set(state.removalChoices(clicked: clicked).map(\.id))) }
     }
 
@@ -73,17 +77,40 @@ public final class DevicesModel {
 
     // MARK: what the views draw
 
-    /// The person's active bots by the name they show (`botName`), the id breaking a tie: two bots may share a name.
-    public func activeBots(names: [Data: String]) -> [ChannelsModel.BotChoice] {
+    /// The person's active bots by the name they show (`Naming.botName`), the id breaking a tie: two bots may share a name. The handle comes with
+    /// a display name that hides it.
+    public func activeBots(reading: ReadingModel) -> [ChannelsModel.BotChoice] {
         state.rows.filter { $0.kind == .bot && $0.active }
-            .map { ChannelsModel.BotChoice(id: $0.id, name: Self.botName(id: $0.id, profile: names[$0.id], label: $0.label),
-                                           isLabel: names[$0.id] == nil && $0.label != nil) }
+            .map { row in
+                let (name, handle) = (Naming.botName(row.id, in: reading, label: row.label), reading.profiles[row.id]?.name)
+                return ChannelsModel.BotChoice(id: row.id, name: name, isLabel: Naming.isLabel(row.id, in: reading, label: row.label),
+                                               handle: handle == name ? nil : handle)
+            }
             .sorted { Self.precedes(($0.name, $0.id), ($1.name, $1.id)) }
     }
 
-    /// A bot's name wherever the app lists it: its profile's once a channel carries it, else the label its pairing string gave, else the
-    /// short id.
-    nonisolated static func botName(id: Data, profile: String?, label: String?) -> String { profile ?? label ?? Naming.short(id) }
+    /// The name a row shows: a bot by `Naming.botName` (nil when nothing but its short id names it), a Mac by its label.
+    public func shownName(_ row: DeviceRow) -> String? {
+        row.kind == .bot ? Naming.namedBot(row.id, in: reading?() ?? ReadingModel(), label: row.label) : row.label
+    }
+
+    /// The name a notice's subject shows: a bot as everywhere else, anything else as the notice carries it.
+    public func subjectName(_ subject: DeviceSubject) -> String? {
+        guard case .label(let name, let kind, let id) = subject else { return nil }
+        return kind == .bot ? Naming.botName(id, in: reading?() ?? ReadingModel(), label: name) : name
+    }
+
+    /// Whether the name a row shows is a claim of a pairing string, which the views draw in quotes: a Mac's label always, a bot's only when no
+    /// display name, handle or shown device name came ahead of its label.
+    public func isClaim(_ row: DeviceRow) -> Bool {
+        row.kind != .bot || Naming.isLabel(row.id, in: reading?() ?? ReadingModel(), label: row.label)
+    }
+
+    /// The same for the name a notice's subject shows (`subjectName`).
+    public func isClaim(_ subject: DeviceSubject) -> Bool {
+        guard case .label(let name, .bot, let id) = subject else { return true }
+        return Naming.isLabel(id, in: reading?() ?? ReadingModel(), label: name)
+    }
 
     /// The order of a list of bots: by name as Finder sorts, the id breaking a tie.
     nonisolated static func precedes(_ a: (String, Data), _ b: (String, Data)) -> Bool {
@@ -91,25 +118,41 @@ public final class DevicesModel {
         return order != .orderedSame ? order == .orderedAscending : a.1.lexicographicallyPrecedes(b.1)
     }
 
-    /// A bot of the Bots pane. Its profile names it once a channel carries it; until then the label its pairing string gave (a claim, drawn
-    /// in quotes like the Devices screen draws it) or the short id.
+    /// A bot of the Bots pane, named as every place names it (`Naming.botName`): its display name, else its profile's name (its handle), else
+    /// the label its pairing string gave (a claim, drawn in quotes like the Devices screen draws it), else the short id.
     public struct ListedBot: Equatable, Identifiable {
         public let id: Data
         public let profile: BotProfile?
-        public let label: String?
-        /// The name the pickers show too (`botName`).
-        public var name: String { DevicesModel.botName(id: id, profile: profile?.name, label: label) }
+        /// The device log's row for it; nil while the log is not read.
+        public let row: DeviceRow?
+        public let name: String
+        public let description: String?
+        /// The name is the pairing string's label, a claim.
+        public let isLabel: Bool
+
+        init(id: Data, row: DeviceRow?, reading: ReadingModel, description: String? = nil) {
+            (self.id, self.row, self.description) = (id, row, description)
+            profile = reading.profiles[id]
+            name = Naming.botName(id, in: reading, label: row?.label)
+            isLabel = Naming.isLabel(id, in: reading, label: row?.label)
+        }
+
+        /// The handle, under the display name that hides it.
+        public var handle: String? { profile.map(\.name).flatMap { $0 == name ? nil : $0 } }
     }
 
     /// Every active bot of the person, a removed one gone, in the pickers' order.
-    public func listedBots(profiles: [Data: BotProfile]) -> [ListedBot] {
+    public func listedBots(reading: ReadingModel) -> [ListedBot] {
         state.rows.filter { $0.kind == .bot && $0.active }
-            .map { ListedBot(id: $0.id, profile: profiles[$0.id], label: $0.label) }
+            .map { ListedBot(id: $0.id, row: $0, reading: reading, description: state.notes[$0.id]?.description) }
             .sorted { Self.precedes(($0.name, $0.id), ($1.name, $1.id)) }
     }
 
     /// The active devices, newest first: a removed device is not listed (design 3.9).
     public var rows: [DeviceRow] { state.rows.filter(\.active) }
+
+    /// The Macs among them: what the Devices pane lists. The bots are the Bots pane's.
+    public var macs: [DeviceRow] { rows.filter { $0.kind == .app } }
 
     /// The rows of the confirmation, newest first, from the same rule as the controller's `removalChoices(clicked:)`.
     public var choices: [RemovalChoice] { state.removalChoices(clicked: clicked ?? Data()) }
@@ -147,8 +190,11 @@ public final class DevicesModel {
     /// the views draw a name with `NameText`, in a `Text` of its own.
     public nonisolated static func quoted(_ name: String) -> String { "\u{201C}\(name)\u{201D}" }
 
-    /// The label in quotes, else the kind (design 3.3).
-    public static func title(_ row: DeviceRow) -> String { row.label.map(quoted) ?? kindName(row.kind) }
+    /// The label in quotes, else the kind (design 3.3); `shown` is the name a bot shows in its place.
+    public static func title(_ row: DeviceRow, shown: String? = nil) -> String { (shown ?? row.label).map(quoted) ?? kindName(row.kind) }
+
+    /// The title of a row as the screens name it: a bot by `Naming.botName`.
+    public func title(of row: DeviceRow) -> String { Self.title(row, shown: shownName(row)) }
 
     public static func kindName(_ kind: DeviceKind) -> String { kind == .bot ? "Bot" : "App" }
 
@@ -163,11 +209,14 @@ public final class DevicesModel {
         case .none: row.position == 0 ? .firstDevice : nil
         case .removedDevice: .removedDevice
         case .device(let id):
-            state.rows.first { $0.id == id }.map { $0.label.map(AdderLine.label) ?? .shortForm($0.shortForm) } ?? .unknown
+            state.rows.first { $0.id == id }.map { row in shownName(row).map(AdderLine.label) ?? .shortForm(row.shortForm) } ?? .unknown
         }
     }
 
     // MARK: the pane
+
+    /// The page `pane` shows: the one it opened, else its list.
+    public func page(in pane: SettingsModel.Pane) -> Page { owner == pane ? page : .list }
 
     /// A pane that was left open earlier does not come back half done.
     public func open() {
@@ -191,9 +240,11 @@ public final class DevicesModel {
 
     // MARK: adding a device (design 3.1, 3.4, 3.6)
 
-    public func showAdd() {
-        guard canAdd else { return }
-        page = .add
+    /// Nothing opens while an act waits for the controller: its answer applies to the page it was asked on, and a page switch would drop it.
+    public func showAdd(from pane: SettingsModel.Pane = .devices) {
+        guard canAdd, !working else { return }
+        if owner != pane { back() } // the other pane's half-made page is not carried over
+        (owner, page) = (pane, .add)
         guard let controller else { return }
         Task { handoff = await controller.handoffValues() }
     }
@@ -243,8 +294,10 @@ public final class DevicesModel {
     // MARK: removing devices (design 3.9)
 
     /// Opens the confirmation with the clicked device chosen.
-    public func askRemoval(clicked: Data) {
-        guard let row = state.rows.first(where: { $0.id == clicked }), canRemove(row) else { return }
+    public func askRemoval(clicked: Data, from pane: SettingsModel.Pane = .devices) {
+        guard !working, let row = state.rows.first(where: { $0.id == clicked }), canRemove(row) else { return }
+        if owner != pane { back() }
+        owner = pane
         (self.clicked, chosen, removalProblem, page) = (clicked, [clicked], nil, .remove)
         offered = Set(choices.map(\.id))
     }
@@ -285,6 +338,9 @@ extension RemovalRefusal {
 }
 
 extension DevicesNotice {
+    /// The pane the notice shows in: a bot's notice in Bots, any other (a Mac's, or one that names no device) in Devices.
+    public var pane: SettingsModel.Pane { subject.kind == .bot ? .bots : .devices }
+
     /// The device the notice is about: a `.label` came in a pairing string, so the view draws it apart from the app's own words.
     public var subject: DeviceSubject {
         switch self {

@@ -56,7 +56,7 @@ const validAddress = (address: string) => {
 };
 
 const NAME_RULE =
-  "PARDNER_BOT_NAME: write 1 to 32 characters, with no @, no control or invisible character and no space at either end.";
+  "PARDNER_BOT_HANDLE: write 1 to 32 characters, with no @, no control or invisible character and no space at either end.";
 const MAX_ICON_FILE = 65_536;
 const ICON_RULE =
   "PARDNER_BOT_ICON: the icon is a square PNG or JPEG of 16 to 256 pixels a side, 65,536 bytes at most.";
@@ -70,7 +70,7 @@ function defaultName(host: string, instance: string | undefined, branded: (n: st
 }
 
 /**
- * The bot's name and icon (bot-profile design 4.1). A configured name is stricter than what a reader
+ * The bot's handle and icon (bot-profile design 4.1). A configured handle is stricter than what a reader
  * takes: NFC, no character of the categories Cc, Cf, Zl or Zp, and no brand of the agent's
  * (invariant 6). A configured value that fails stops the start, naming the variable and the rule.
  */
@@ -80,13 +80,13 @@ export function configuredProfile(
 ): Omit<Profile, "account"> {
   const brand = (context.brand ?? []).filter((b) => folded(b) !== "");
   const branded = (n: string) => brand.find((b) => folded(n).includes(folded(b)));
-  const set = context.variables.PARDNER_BOT_NAME;
+  const set = context.variables.PARDNER_BOT_HANDLE;
   const name = set ?? defaultName(host, context.instance, (n) => !!branded(n));
   if (set !== undefined) {
     if (set.normalize("NFC") !== set || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(set))
-      throw new ConfigError(`${NAME_RULE} The name must be in NFC and hold no format character.`);
+      throw new ConfigError(`${NAME_RULE} The handle must be in NFC and hold no format character.`);
     const held = branded(set);
-    if (held) throw new ConfigError(`PARDNER_BOT_NAME: a bot's name may not hold "${held}".`);
+    if (held) throw new ConfigError(`PARDNER_BOT_HANDLE: a bot's handle may not hold "${held}".`);
   }
   try {
     encodeProfile({ name });
@@ -115,7 +115,7 @@ export function configuredProfile(
   return { name, icon };
 }
 
-/** A question for the bot's name or icon, which an empty answer skips. Its check is the start's, the agent's brand included. */
+/** A question for the bot's handle or icon, which an empty answer skips. Its check is the start's, the agent's brand included. */
 function profileQuestion(
   variable: string,
   message: string,
@@ -137,23 +137,23 @@ function profileQuestion(
   };
 }
 
-/** The bot's name question: the profile's check, and then the pairing string's, so that `finish` meets no typed name it cannot carry. */
+/** The bot's handle question: the profile's check, and then the pairing string's, so that `finish` meets no typed handle it cannot carry. */
 function nameQuestion(message: string, brand: readonly string[]): SetupQuestion {
-  const question = profileQuestion("PARDNER_BOT_NAME", message, brand);
+  const question = profileQuestion("PARDNER_BOT_HANDLE", message, brand);
   return {
     ...question,
     async check(answer): Promise<Check> {
       const checked = await question.check(answer);
       if ("refusal" in checked || checkPairingName(createNodePlatform(), answer)) return checked;
       return {
-        refusal: "the name travels in the pairing string, which takes 64 bytes of text at most.",
+        refusal: "the handle travels in the pairing string, which takes 64 bytes of text at most.",
       };
     },
   };
 }
 
 /**
- * The name the pairing string carries: the bot's name as the start reads it (the brand included),
+ * The name the pairing string carries: the bot's handle as the start reads it (the brand included),
  * the host's default when none was typed. A default the string cannot carry (a host name past 64
  * bytes, or with an invisible character) is refused here, naming what to do, before `pair` runs.
  */
@@ -163,14 +163,14 @@ export function pairingName(
   brand: readonly string[],
   host = hostname(),
 ): string {
-  const typed = values.PARDNER_BOT_NAME;
+  const typed = values.PARDNER_BOT_HANDLE;
   const cannotTravel = new ConfigError(
-    "PARDNER_BOT_NAME: this Mac's name cannot travel in the pairing string (64 bytes at most, no invisible character). Move .env away, then run setup again and type a name.",
+    "PARDNER_BOT_HANDLE: this Mac's name cannot travel in the pairing string (64 bytes at most, no invisible character). Move .env away, then run setup again and type a handle.",
   );
   let name: string;
   try {
     name = configuredProfile(
-      { variables: typed === undefined ? {} : { PARDNER_BOT_NAME: typed }, instance, brand },
+      { variables: typed === undefined ? {} : { PARDNER_BOT_HANDLE: typed }, instance, brand },
       host,
     ).name;
   } catch (error) {
@@ -223,7 +223,10 @@ function relaySetup(instance: Instance, brand: readonly string[] = []): ModuleSe
         return {};
       },
     },
-    nameQuestion("The bot's name as your devices show it (Enter for this Mac's name):", brand),
+    nameQuestion(
+      "The bot's handle: this machine and instance as your devices show it (Enter for this Mac's name):",
+      brand,
+    ),
     profileQuestion(
       "PARDNER_BOT_ICON",
       "The absolute path of the bot's icon, a square PNG or JPEG (Enter for none):",
@@ -267,7 +270,7 @@ function relaySetup(instance: Instance, brand: readonly string[] = []): ModuleSe
 export function relayChat(): ChatEntry {
   return {
     required: ["RELAY_ADDRESS", "RELAY_KEY", "RELAY_OWNER"],
-    optional: ["PARDNER_BOT_NAME", "PARDNER_BOT_ICON"],
+    optional: ["PARDNER_BOT_HANDLE", "PARDNER_BOT_ICON"],
     name: "relay",
     limitsHeading: "Limits of the relay chat",
     words: { names: [], literals: [], patterns: [] },

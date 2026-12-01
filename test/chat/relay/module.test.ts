@@ -242,16 +242,35 @@ test("a configuration directory that cannot be made is reported as a write failu
   assert.match(text, /could not write .*\.env: /);
 });
 
+test("the entry takes PARDNER_BOT_HANDLE and no longer PARDNER_BOT_NAME", () => {
+  const { optional } = relayChat();
+  assert.ok(optional.includes("PARDNER_BOT_HANDLE"));
+  assert.ok(!optional.includes("PARDNER_BOT_NAME"));
+});
+
+test("the setup asks for the bot's handle, and its refusal speaks of the handle", async () => {
+  const questions = relayChat().setup?.(DEFAULT_INSTANCE, []).questions ?? [];
+  const handle = questions.find((q) => q.variable === "PARDNER_BOT_HANDLE");
+  assert.equal(
+    handle?.message,
+    "The bot's handle: this machine and instance as your devices show it (Enter for this Mac's name):",
+  );
+  assert.ok(!questions.some((q) => q.variable === "PARDNER_BOT_NAME"));
+  const refusal = await handle?.check("a@b");
+  assert.ok(refusal && "refusal" in refusal);
+  assert.match(refusal.refusal, /^write 1 to 32 characters/);
+});
+
 test("a default name the pairing string cannot carry is refused, naming what to do", () => {
   assert.equal(pairingName({}, undefined, [], "studio.local"), "studio");
-  assert.equal(pairingName({ PARDNER_BOT_NAME: "Studio Mac" }, undefined, [], "x"), "Studio Mac");
+  assert.equal(pairingName({ PARDNER_BOT_HANDLE: "Studio Mac" }, undefined, [], "x"), "Studio Mac");
   assert.equal(pairingName({}, undefined, ["Acme Agent"], "acme-agent-mini.local"), "bot");
   for (const host of [`${"日".repeat(40)}.local`, "Mac\u200bmini.local"]) {
     assert.throws(
       () => pairingName({}, undefined, [], host),
       (error: unknown) => {
         assert.ok(error instanceof ConfigError);
-        assert.match(error.message, /^PARDNER_BOT_NAME: .*type a name\.$/);
+        assert.match(error.message, /^PARDNER_BOT_HANDLE: .*type a handle\.$/);
         return true;
       },
     );

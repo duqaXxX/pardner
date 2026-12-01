@@ -109,6 +109,7 @@ final class DevicesControllerTests: XCTestCase {
         var by: String?
         var position: Int
         var held = 0
+        var kind = "app"
         /// What the package says as the short form; the id's own groups when a test does not set it.
         var short: String?
     }
@@ -119,7 +120,7 @@ final class DevicesControllerTests: XCTestCase {
             "self": .bytes(bytes(me)),
             "devices": .array(devices.map { d in
                 .object([
-                    "id": .bytes(bytes(d.id)), "kind": .string("app"), "active": .bool(d.active), "short": .string(d.short ?? groups(d.id)),
+                    "id": .bytes(bytes(d.id)), "kind": .string(d.kind), "active": .bool(d.active), "short": .string(d.short ?? groups(d.id)),
                     "addedBy": d.by.map { .bytes(bytes($0)) } ?? .null, "position": .number(Double(d.position)),
                     "onlyHolder": .array((0..<d.held).map { _ in .object(["channel": .bytes(Data(repeating: 1, count: 32)), "epoch": .bytes(Data(repeating: 2, count: 32))]) }),
                 ])
@@ -252,6 +253,118 @@ final class DevicesControllerTests: XCTestCase {
         _ = await started(rig)
         let values = await rig.controller.handoffValues()
         XCTAssertEqual(values, PairingHandoff(relayAddress: "relay.example:8443", relayKey: hex(relayKey), person: F.person))
+    }
+
+    // MARK: a bot's display name and description (bot display name design 3)
+
+    /// The log `[genesis, addA1, addB2]` with A and B as bots.
+    private func logTwoBots(a: Bool = true, b: Bool = true) -> RelayEvent {
+        effect(length: 3, last: F.addB2, devices: [
+            Dev(id: F.first, by: nil, position: 0), Dev(id: F.a, active: a, by: F.first, position: 1, kind: "bot"), Dev(id: F.b, active: b, by: F.first, position: 2, kind: "bot"),
+        ])
+    }
+
+    private func paired(bots: [Data: BotNote] = [:]) -> PairingState {
+        var state = PairingState(stage: .paired, relay: relay, person: person)
+        state.labels[bytes(F.a)] = "Studio Mac"
+        state.bots = bots
+        return state
+    }
+
+    /// Round 2 M-A: the names show before the log is read, from the store alone.
+    func testTheNamesAreInTheStateAtLaunchBeforeTheLogIsRead() async throws {
+        let rig = try rig(state: paired(bots: [bytes(F.a): BotNote(name: "Mini", description: "In the study")]))
+        _ = await started(rig)
+        let state = await rig.controller.deviceList
+        XCTAssertTrue(state.rows.isEmpty, "no log read yet")
+        XCTAssertEqual(state.notes, [bytes(F.a): BotNote(name: "Mini", description: "In the study")])
+    }
+
+    func testSavingANoteWritesVersionFiveAndPublishesItAndClearingBothRemovesTheEntry() async throws {
+        let rig = try rig()
+        let link = await started(rig)
+        link.emit(logTwoBots())
+        _ = await list(rig, "no list") { $0.rows.count == 3 }
+        let saved = await rig.controller.setBotNote(bot: bytes(F.a), name: "Mini", description: "In the study")
+        XCTAssertEqual(saved, .saved)
+        XCTAssertEqual(try stored(rig).bots, [bytes(F.a): BotNote(name: "Mini", description: "In the study")])
+        let published = await rig.controller.deviceList
+        XCTAssertEqual(published.notes[bytes(F.a)]?.name, "Mini")
+        let version = try String(contentsOf: rig.folders.pairing.appendingPathComponent("pairing.json"), encoding: .utf8)
+        XCTAssertTrue(version.contains("\"version\":5"))
+        let second = await rig.controller.setBotNote(bot: bytes(F.a), name: nil, description: "Only a line")
+        XCTAssertEqual(second, .saved)
+        XCTAssertEqual(try stored(rig).bots, [bytes(F.a): BotNote(name: nil, description: "Only a line")], "the second Edit replaces the first")
+        let cleared = await rig.controller.setBotNote(bot: bytes(F.a), name: nil, description: "")
+        XCTAssertEqual(cleared, .saved)
+        XCTAssertTrue(try stored(rig).bots.isEmpty, "an entry with neither is removed")
+        let empty = await rig.controller.deviceList
+        XCTAssertTrue(empty.notes.isEmpty)
+    }
+
+    func testANoteIsRefusedForADeviceThatIsNoActiveBotOrBeforeTheLogIsRead() async throws {
+        let rig = try rig()
+        let link = await started(rig)
+        let early = await rig.controller.setBotNote(bot: bytes(F.a), name: "Mini", description: nil)
+        XCTAssertEqual(early, .notReady, "no snapshot")
+        link.emit(logTwoBots(b: false))
+        _ = await list(rig, "no list") { $0.rows.count == 3 }
+        let app = await rig.controller.setBotNote(bot: bytes(F.first), name: "Mini", description: nil)
+        XCTAssertEqual(app, .notABot, "this Mac is no bot")
+        let removed = await rig.controller.setBotNote(bot: bytes(F.b), name: "Mini", description: nil)
+        XCTAssertEqual(removed, .notABot, "a removed bot takes no note")
+        let unknown = await rig.controller.setBotNote(bot: Data(repeating: 9, count: 32), name: "Mini", description: nil)
+        XCTAssertEqual(unknown, .notABot)
+        XCTAssertTrue(try stored(rig).bots.isEmpty)
+    }
+
+    /// Round 2 M-E: only an id the snapshot lists as inactive is cleaned; a bot the log does not name yet, and a write with no snapshot, keep theirs.
+    func testOnlyTheNotesOfBotsTheSnapshotListsInactiveAreCleaned() async throws {
+        let stranger = Data(repeating: 9, count: 32)
+        let notes = [bytes(F.a): BotNote(name: "Mini"), bytes(F.b): BotNote(name: "Gone"), stranger: BotNote(description: "Not in the log")]
+        let rig = try rig(state: paired(bots: notes))
+        let link = await started(rig)
+        var early = try stored(rig)
+        early.seen[bytes(F.a)] = 1
+        let wrote = await rig.controller.save(early)
+        XCTAssertTrue(wrote)
+        XCTAssertEqual(try stored(rig).bots, notes, "no snapshot: nothing is removed")
+        link.emit(logTwoBots(b: false))
+        _ = await list(rig, "no list") { $0.rows.count == 3 }
+        await until("not cleaned") { (try? self.stored(rig).bots.keys.contains(self.bytes(F.b))) == false }
+        XCTAssertEqual(try stored(rig).bots, [bytes(F.a): BotNote(name: "Mini"), stranger: BotNote(description: "Not in the log")])
+        let published = await rig.controller.deviceList
+        XCTAssertEqual(Set(published.notes.keys), [bytes(F.a), stranger], "the screens stop showing a removed bot's note")
+    }
+
+    /// Round 2 M-B: Save runs on the one queue, so an add that waits on the link never writes an older copy over it. The order is forced: the add
+    /// is held at the link, then Save is asked. A Save that ran outside the queue would write its note in that gap, and the add would then write
+    /// the copy it read before it.
+    func testASaveBesideAnAddKeepsBoth() async throws {
+        let rig = try rig()
+        let link = await started(rig)
+        link.emit(logTwo([Dev(id: F.first, by: nil, position: 0), Dev(id: F.a, by: F.first, position: 1, kind: "bot")]))
+        _ = await list(rig, "no list") { $0.rows.count == 2 }
+        link.buildOutcomes = [.built(entry(F.addB2))]
+        let candidate = try await candidate(rig)
+        let (controller, bot) = (rig.controller, bytes(F.a))
+        let gate = Latch()
+        link.buildGate = gate
+        let add = Task { await controller.confirmAdd(candidate) }
+        await until("the add is not held at the link") { link.buildsWaiting == 1 }
+        let save = Task { await controller.setBotNote(bot: bot, name: "Mini", description: nil) }
+        // A Save on the queue cannot land while the add holds it; one outside the queue lands within a few turns. The bound is spent only when it is right.
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(500))
+        while ContinuousClock.now < deadline, try stored(rig).bots[bot] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(try stored(rig).bots[bot], "Save waits for the add: it runs on the same queue")
+        await gate.open()
+        let (added, saved) = await (add.value, save.value)
+        XCTAssertNil(added)
+        XCTAssertEqual(saved, .saved)
+        let state = try stored(rig)
+        XCTAssertEqual(state.pending, entry(F.addB2), "the add's pending entry is there")
+        XCTAssertEqual(state.labels[bytes(F.b)], "Studio Mac", "and its label")
+        XCTAssertEqual(state.bots[bytes(F.a)]?.name, "Mini", "and the note: neither write erased the other")
     }
 
     // MARK: checks before the confirmation (3.4)
@@ -388,9 +501,35 @@ final class DevicesControllerTests: XCTestCase {
         link.submitOutcomes = [.code(1)]
         _ = await rig.controller.confirmAdd(try await candidate(rig))
         let state = await rig.controller.deviceList
-        XCTAssertEqual(state.notice, .addRefused(.label("Studio Mac")))
+        XCTAssertEqual(state.notice, .addRefused(.label("Studio Mac", .app, id: bytes(F.b))))
         XCTAssertNil(try stored(rig).pending)
         XCTAssertFalse(state.pendingEntry)
+    }
+
+    /// Review round 1: the notice of a refused add takes the device's own kind, so a bot's notice shows in Bots (its pane follows the kind, BotNamingTests); the store holds no note for it yet.
+    func testARefusedBotAddNamesItsKindSoItsNoticeShowsInBots() async throws {
+        let rig = try rig()
+        let link = await readTwo(rig)
+        link.buildOutcomes = [.built(entry(F.addB2))]
+        link.submitOutcomes = [.code(1)]
+        let app = try await candidate(rig)
+        let bot = DeviceCandidate(kind: .bot, name: app.name, shortForm: app.shortForm, device: app.device, proof: app.proof)
+        _ = await rig.controller.confirmAdd(bot)
+        let state = await rig.controller.deviceList
+        XCTAssertEqual(state.notice, .addRefused(.label("Studio Mac", .bot, id: bytes(F.b))))
+    }
+
+    /// The same for an entry the add of a bot sent invalid: its notice names the kind too.
+    func testAnInvalidBotAddNamesItsKindSoItsNoticeShowsInBots() async throws {
+        let rig = try rig()
+        let link = await readTwo(rig)
+        link.buildOutcomes = [.built(entry(F.addB2))]
+        link.submitError = RelayError.invalidItem
+        let app = try await candidate(rig)
+        let bot = DeviceCandidate(kind: .bot, name: app.name, shortForm: app.shortForm, device: app.device, proof: app.proof)
+        _ = await rig.controller.confirmAdd(bot)
+        let state = await rig.controller.deviceList
+        XCTAssertEqual(state.notice, .entryInvalid(.label("Studio Mac", .bot, id: bytes(F.b))))
     }
 
     func testARemovedAnswerMeansThisDeviceWasRemoved() async throws {
@@ -803,7 +942,7 @@ final class DevicesControllerTests: XCTestCase {
         link.submitOutcomes = [.code(1)]
         _ = await rig.controller.confirmRemoval(chosen: [bytes(F.a), bytes(F.b)], clicked: bytes(F.a))
         let notice = await rig.controller.deviceList.notice
-        XCTAssertEqual(notice, .removeRefused(.label("Mac Studio")))
+        XCTAssertEqual(notice, .removeRefused(.label("Mac Studio", .app, id: bytes(F.a))))
     }
 
     func testARemoveTheLogRefusedIsNamedAsARemoveAndLeavesTheAct() async throws {
@@ -816,7 +955,7 @@ final class DevicesControllerTests: XCTestCase {
         let refusal = await rig.controller.confirmRemoval(chosen: [bytes(F.a), bytes(F.b)], clicked: bytes(F.a))
         XCTAssertNil(refusal)
         let notice = await rig.controller.deviceList.notice
-        XCTAssertEqual(notice, .removeRefused(.label("Studio Mac")))
+        XCTAssertEqual(notice, .removeRefused(.label("Studio Mac", .app, id: bytes(F.a))))
         XCTAssertNil(try stored(rig).pending)
         XCTAssertEqual(try stored(rig).removal?.devices, [bytes(F.b)], "the refused device is not built again at every rest")
         XCTAssertEqual(link.builds, [.remove(target: bytes(F.a))])

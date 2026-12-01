@@ -241,6 +241,54 @@ final class ComposerModelTests: XCTestCase {
         XCTAssertNil(thread.label, "in a thread @ is plain text")
     }
 
+    /// `studio` is read as "alpha" and shown as "Study" by the owner; `mini` is read as "Mini Dev" with no display name.
+    private func displayed(studioShown: String = "Study", miniShown: String? = nil) -> ComposerModel {
+        var m = ReadingModel()
+        m.take(profile: .object(["do": .string("profile"), "bot": .bytes(studio), "profile": .object(["name": .string("alpha")])]))
+        m.take(profile: .object(["do": .string("profile"), "bot": .bytes(mini), "profile": .object(["name": .string("Mini Dev")])]))
+        m.setBotNames([studio: studioShown].merging(miniShown.map { [mini: $0] } ?? [:]) { $1 })
+        return composer(reading: m)
+    }
+
+    func testTheBotListNamesABotByItsDisplayNameWithItsHandleBesideIt() {
+        let c = displayed()
+        type(c, "@")
+        XCTAssertEqual(c.matches().map(\.name), ["Mini Dev", "Study"])
+        XCTAssertEqual(c.matches().map(\.handle), [nil, "alpha"], "the handle shows only where the display name hides it")
+        XCTAssertEqual(c.name(of: studio), "Study", "a label's chip and the setup window use the same name")
+    }
+
+    func testAtMatchesTheDisplayNameAndTheHandle() {
+        let c = displayed()
+        type(c, "@alp")
+        XCTAssertEqual(c.matches().map(\.name), ["Study"], "the handle starts with it")
+        type(c, "@stu")
+        XCTAssertEqual(c.matches().map(\.name), ["Study"], "the display name starts with it")
+        let byHandle = displayed()
+        type(byHandle, "@alpha go")
+        XCTAssertEqual(byHandle.label, studio, "a whole handle makes the label, which is the bot's id")
+        XCTAssertEqual(byHandle.text, "go")
+        let byName = displayed()
+        type(byName, "@study go")
+        XCTAssertEqual(byName.label, studio)
+    }
+
+    func testAWordThatMatchesTwoBotsMakesNoLabelAndTheListShowsBothWithTheirHandles() {
+        // One bot's display name is the other's handle.
+        let c = displayed(studioShown: "Mini Dev")
+        type(c, "@Mini Dev go")
+        XCTAssertNil(c.label, "two bots match: nothing is chosen for the person")
+        XCTAssertEqual(c.text, "@Mini Dev go")
+        let both = displayed(studioShown: "Mini Dev")
+        type(both, "@mini")
+        XCTAssertEqual(both.matches().map(\.id), [mini, studio], "both are listed")
+        XCTAssertEqual(Set(both.matches().compactMap(\.handle)), ["alpha"], "the one whose display name differs shows its handle; the other's name is its handle")
+        // Two display names alike.
+        let twins = displayed(studioShown: "Twin", miniShown: "twin")
+        type(twins, "@twin hi")
+        XCTAssertNil(twins.label)
+    }
+
     func testANameThatStartsALongerOneWaitsForTheNextKey() {
         var m = ReadingModel()
         m.take(profile: .object(["do": .string("profile"), "bot": .bytes(studio), "profile": .object(["name": .string("mini")])]))

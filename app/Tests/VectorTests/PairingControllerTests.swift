@@ -19,9 +19,13 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
     var buildOutcomes: [BuildOutcome] = []
     var checkOutcome = BuildOutcome.checked
     var buildGate: Latch?
+    /// The builds waiting at `buildGate`: a test knows an act is suspended at the link.
+    var buildsWaiting = 0
     /// The items sent, with what was answered: `submitOutcomes` in order, then `submitOutcome`. `onSubmit` runs as one is sent.
     var submitted: [(kind: UInt8, signed: Data, sig: Data)] = []
     var submitOutcomes: [SubmitOutcome] = []
+    /// Thrown by `submit` once the item is recorded, as the connection does for an item the relay named invalid.
+    var submitError: Error?
     var onSubmit: (() -> Void)?
     /// The channels and messages the controller asked for, and what each is answered.
     var createOutcome = CreateOutcome.created(channel: Data(repeating: 0xC1, count: 32))
@@ -54,6 +58,7 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
     func submit(kind: UInt8, signed: Data, sig: Data) async throws -> SubmitOutcome {
         submitted.append((kind, signed, sig))
         onSubmit?()
+        if let submitError { throw submitError }
         return submitOutcomes.isEmpty ? submitOutcome : submitOutcomes.removeFirst()
     }
     func createChannel(name: String) async throws -> CreateOutcome {
@@ -86,7 +91,9 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
         return reading
     }
     func build(_ act: DeviceAct) async throws -> BuildOutcome {
+        buildsWaiting += 1
         await buildGate?.wait()
+        buildsWaiting -= 1
         builds.append(act)
         if case .check = act { return checkOutcome }
         return buildOutcomes.isEmpty ? .refused("busy") : buildOutcomes.removeFirst()
@@ -278,7 +285,7 @@ final class PairingControllerTests: XCTestCase {
 
     /// Design 4.1: a file written by a newer app is the newer app's: nothing is erased and no action is offered but updating.
     func testANewerVersionStoreErasesNothingAndRefusesPairAgain() async throws {
-        let rig = try rig(keys: true, rawStore: #"{"version": 5}"#)
+        let rig = try rig(keys: true, rawStore: #"{"version": 6}"#)
         await rig.controller.launch()
         let phase = await rig.controller.phase
         guard case .fault(.newerStore, let advice) = phase else { return XCTFail("\(phase)") }

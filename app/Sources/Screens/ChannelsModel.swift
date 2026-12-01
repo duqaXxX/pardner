@@ -14,13 +14,15 @@ public final class ChannelsModel {
         case device
     }
 
-    /// What the open sheet is for: a new channel, a bot's setup in a channel (`setup` holds its model), or a name.
+    /// What the open sheet is for: a new channel, a bot's setup in a channel (`setup` holds its model), a name, or a bot's display name and description.
     public enum Sheet: Equatable {
         case create
         case setup(channel: Data, bot: Data, mode: BotSetupModel.Mode)
         case rename(NameTarget)
         /// The channel's panel (channel folder design, 2).
         case settings(channel: Data)
+        /// A bot's Edit form (bot display name design 4): `nameText` and `descriptionText` hold its fields.
+        case editBot(bot: Data)
     }
 
     /// What Save would ask of the controller: the kind of name (14 a channel's, 16 this device's), its channel and the text.
@@ -37,8 +39,15 @@ public final class ChannelsModel {
         public let name: String
         /// The name is the label its pairing string gave, a claim: drawn in quotes, as the Devices screen and the sidebar draw it.
         public var isLabel = false
+        /// The bot's handle (its profile's name) when its display name hides it: the picker draws it beside the name, and `@` matches it too.
+        public var handle: String?
         /// The name as a picker draws it.
         public var shown: String { isLabel ? DevicesModel.quoted(name) : name }
+        /// Every word typed after `@` that names this bot: its name and its handle.
+        var words: [String] { [name] + (handle.map { [$0] } ?? []) }
+
+        /// Whether a word of this bot starts with what follows the `@`, in any case.
+        func startsWith(_ typed: String) -> Bool { words.contains { $0.lowercased().hasPrefix(typed.lowercased()) } }
     }
 
     /// The deletions the menus ask for: one alert for a message, a thread and a channel (deletion design 3.8).
@@ -47,6 +56,10 @@ public final class ChannelsModel {
     public private(set) var sheet: Sheet?
     /// What the name sheet's field holds.
     public var nameText = ""
+    /// What the Edit form's description field holds.
+    public var descriptionText = ""
+    /// What the Edit form opened with.
+    private var botShown = BotNote()
     /// The name the sheet opened with.
     private var nameShown: String?
     /// What the channel-name field left out or cut, until the next good edit.
@@ -221,7 +234,7 @@ public final class ChannelsModel {
 
     private func clearFields() {
         setup?.stop()
-        (setup, nameText, nameNote, written, problem, working) = (nil, "", nil, "", nil, false)
+        (setup, nameText, descriptionText, nameNote, written, problem, working) = (nil, "", "", nil, "", nil, false)
         createSection = nil
     }
 
@@ -304,6 +317,54 @@ public final class ChannelsModel {
             case ("not-member", _): "This Mac is not a member of this channel."
             default: "Pardner could not set the name. Try again in a moment."
             }
+        }
+    }
+
+    // MARK: a bot's display name and description (bot display name design 3, 4)
+
+    /// Opens the Edit form of an active bot, filled with what the owner set; nothing opens before the log is read.
+    public func openEditBot(_ bot: Data) {
+        guard admitsRequest(), ready, devices.state.rows.contains(where: { $0.id == bot && $0.kind == .bot && $0.active }) else { return }
+        open(.editBot(bot: bot))
+        botShown = devices.state.notes[bot] ?? BotNote()
+        (nameText, descriptionText) = (botShown.name ?? "", botShown.description ?? "")
+        present?()
+    }
+
+    /// The line the name field breaks, nil when it holds a good name or none (a cleared field goes back to the handle).
+    public var botNameProblem: String? { BotNameRule.nameProblem(Self.trimmed(nameText)) }
+    /// The line the description field breaks, nil when it holds a good line or none.
+    public var botDescriptionProblem: String? { BotNameRule.descriptionProblem(Self.trimmed(descriptionText)) }
+
+    /// A field as the rule and the store read it: composed (NFC), so a name pasted in decomposed form is the name it looks like, then trimmed.
+    private static func trimmed(_ text: String) -> String { text.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// What Save would keep: composed and the ends trimmed, a cleared field as none; nil while a field breaks its rule.
+    func botRequest() -> (bot: Data, note: BotNote)? {
+        guard case .editBot(let bot)? = sheet, botNameProblem == nil, botDescriptionProblem == nil else { return nil }
+        let (name, description) = (Self.trimmed(nameText), Self.trimmed(descriptionText))
+        return (bot, BotNote(name: name.isEmpty ? nil : name, description: description.isEmpty ? nil : description))
+    }
+
+    /// Save is offered with fields that follow their rules and differ from what the form opened with, and no act in flight.
+    public var canSaveBot: Bool { ready && !working && botRequest().map { $0.note != botShown } ?? false }
+
+    /// Asks the controller to keep the fields; the answer lands in `finishBot`.
+    public func saveBot() {
+        guard let controller, canSaveBot, let request = botRequest() else { return }
+        (working, problem) = (true, nil)
+        let asked = ticket
+        Task { finishBot(await controller.setBotNote(bot: request.bot, name: request.note.name, description: request.note.description), for: asked) }
+    }
+
+    func finishBot(_ outcome: BotNoteOutcome, for asked: Int? = nil) {
+        guard asked ?? ticket == ticket, case .editBot? = sheet else { return }
+        working = false
+        switch outcome {
+        case .saved: close()
+        case .notSaved: problem = "Pardner could not save the changes. Try again."
+        case .notReady: problem = Self.notReady
+        case .notABot: problem = "This bot is no longer in your devices."
         }
     }
 

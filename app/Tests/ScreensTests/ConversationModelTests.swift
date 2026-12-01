@@ -58,6 +58,18 @@ final class ConversationModelTests: XCTestCase {
         ])
     }
 
+    func testTheBotsDisplayNamesComeFromTheDeviceListAndOutliveAReset() {
+        let model = ConversationModel()
+        var state = DevicesState()
+        state.notes = [bot: BotNote(name: "Study", description: "In the study"), alice: BotNote(description: "No name")]
+        model.learn(state)
+        XCTAssertEqual(model.reading.botNames, [bot: "Study"], "a description alone gives no name")
+        model.apply(.reset)
+        XCTAssertEqual(model.reading.botNames, [bot: "Study"], "the store's names do not come with a connection")
+        model.learn(DevicesState())
+        XCTAssertEqual(model.reading.botNames, [:], "an erased pairing takes them away")
+    }
+
     func testThePersonsOwnDevicesOutliveAReset() {
         // The Devices list of a new connection can come before its reset: the reply of a Mac that never prompted still counts.
         let model = ConversationModel()

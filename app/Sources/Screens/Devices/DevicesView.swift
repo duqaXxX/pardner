@@ -1,5 +1,5 @@
-// The Devices pane of the Settings panel (device pairing design 3.1, 3.4, 3.6, 3.9): the list of devices, the form that adds one and the
-// confirmation that removes some, as three pages of one pane. Colours, radii and the gap are the design system's tokens; every
+// The Devices pane of the Settings panel (device pairing design 3.1, 3.4, 3.6, 3.9): the list of Macs, the form that adds a device and the
+// confirmation that removes some, as three pages of one pane; the Bots pane opens the same two pages (`SettingsView`). Colours, radii and the gap are the design system's tokens; every
 // control carries an accessibility label.
 import AppKit
 import DesignSystem
@@ -19,11 +19,12 @@ struct DevicesPane: View {
     let renameThisMac: (() -> Void)?
 
     var body: some View {
+        let page = model.page(in: .devices)
         VStack(spacing: 0) {
             // Escape goes back through the window's own action (`SettingsModel.escape`): a second shortcut here would never win.
-            PaneHeader(title: title, subtitle: model.page == .list ? "Every Mac and bot that holds your keys." : nil) {
-                if model.page == .list {
-                    Button("Add a device") { model.showAdd() }
+            PaneHeader(title: Self.title(page), subtitle: page == .list ? "Every Mac that holds your keys." : nil) {
+                if page == .list {
+                    Button("Add a device") { model.showAdd(from: .devices) }
                         .buttonStyle(PardnerButton(prominent: true)).disabled(!model.canAdd).accessibilityLabel("Add a device")
                 } else {
                     Button("Back") { model.back() }.buttonStyle(PardnerButton(prominent: false)).accessibilityLabel("Back to the devices")
@@ -31,7 +32,7 @@ struct DevicesPane: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: PardnerMetrics.gap * 2) {
-                    switch model.page {
+                    switch page {
                     case .list: DeviceList(model: model, rename: renameThisMac)
                     case .add: AddDevice(model: model)
                     case .remove: RemoveDevices(model: model)
@@ -42,8 +43,8 @@ struct DevicesPane: View {
         }
     }
 
-    private var title: String {
-        switch model.page {
+    static func title(_ page: DevicesModel.Page) -> String {
+        switch page {
         case .list: "Devices"
         case .add: "Add a device"
         case .remove: "Remove devices"
@@ -53,27 +54,31 @@ struct DevicesPane: View {
 
 /// A name that came from another device, drawn in a `Text` of its own between its own quotes: the app's words never run into it, and the
 /// middle of a long name is cut, never the closing quote (design 3.4). A name that holds quotes of its own cannot end the app's sentence.
+/// `quoted` is false for a name the owner or the bot chose, which no pairing string claimed (`DevicesModel.isClaim`): it is drawn plain.
 struct NameText: View {
     let name: String
     var font = PardnerFont.ui(size: 14, weight: .semibold)
+    var quoted = true
 
     var body: some View {
         HStack(spacing: 0) {
-            Text("\u{201C}").fixedSize()
+            if quoted { Text("\u{201C}").fixedSize() }
             Text(name).lineLimit(1).truncationMode(.middle)
-            Text("\u{201D}").fixedSize()
+            if quoted { Text("\u{201D}").fixedSize() }
         }
-        .font(font).accessibilityElement(children: .ignore).accessibilityLabel(DevicesModel.quoted(name))
+        .font(font).accessibilityElement(children: .ignore).accessibilityLabel(quoted ? DevicesModel.quoted(name) : name)
     }
 }
 
 /// A device's mark at the left of its row: the bot's mark for a bot, a laptop in a round for an app.
 struct DeviceMark: View {
     let row: DeviceRow
+    /// The name a bot shows (`DevicesModel.shownName`).
+    var name: String?
 
     var body: some View {
         if row.kind == .bot {
-            Avatar(name: row.label ?? DevicesModel.kindName(row.kind), isBot: true, icon: nil, size: 32)
+            Avatar(name: name ?? DevicesModel.kindName(row.kind), isBot: true, icon: nil, size: 32)
         } else {
             Image(systemName: "laptopcomputer").foregroundStyle(PardnerColor.brandText)
                 .frame(width: 32, height: 32).background(PardnerColor.brandSoft, in: Circle())
@@ -87,25 +92,34 @@ struct DeviceInfo: View {
     let row: DeviceRow
 
     var body: some View {
+        let name = model.shownName(row)
         HStack(alignment: .top, spacing: PardnerMetrics.gap * 1.5) {
-            DeviceMark(row: row).accessibilityHidden(true)
-            texts
+            DeviceMark(row: row, name: name).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: PardnerMetrics.gap) {
+                    if let name {
+                        NameText(name: name, quoted: model.isClaim(row))
+                    } else {
+                        Text(DevicesModel.kindName(row.kind)).font(PardnerFont.ui(size: 14, weight: .semibold))
+                    }
+                    if row.isThisMac { Pill(text: "This Mac", ground: PardnerColor.brandSoft, ink: PardnerColor.brandText) }
+                    if row.isEarlierKeys { Pill(text: RecoveryScreenWords.earlierKeysMark, ground: PardnerColor.agentSoft, ink: PardnerColor.agentText) }
+                    if name != nil { Pill(text: DevicesModel.kindName(row.kind), ground: PardnerColor.raised, ink: PardnerColor.muted) }
+                    if row.addedWhileRemoving { Pill(text: "added while you were removing", ground: PardnerColor.agentSoft, ink: PardnerColor.agentText) }
+                }
+                DeviceFacts(model: model, row: row)
+            }
         }
     }
+}
 
-    private var texts: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: PardnerMetrics.gap) {
-                if let label = row.label {
-                    NameText(name: label)
-                } else {
-                    Text(DevicesModel.kindName(row.kind)).font(PardnerFont.ui(size: 14, weight: .semibold))
-                }
-                if row.isThisMac { Pill(text: "This Mac", ground: PardnerColor.brandSoft, ink: PardnerColor.brandText) }
-                if row.isEarlierKeys { Pill(text: RecoveryScreenWords.earlierKeysMark, ground: PardnerColor.agentSoft, ink: PardnerColor.agentText) }
-                if row.label != nil { Pill(text: DevicesModel.kindName(row.kind), ground: PardnerColor.raised, ink: PardnerColor.muted) }
-                if row.addedWhileRemoving { Pill(text: "added while you were removing", ground: PardnerColor.agentSoft, ink: PardnerColor.agentText) }
-            }
+/// What the log and this Mac know of a device: its short form, who added it, its position and when this Mac first read the add.
+struct DeviceFacts: View {
+    let model: DevicesModel
+    let row: DeviceRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
             Text(row.shortForm).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).textSelection(.enabled)
             HStack(spacing: 0) {
                 switch model.adder(row) {
@@ -161,15 +175,17 @@ struct Note: View {
     }
 }
 
-struct DeviceList: View {
+/// What a pane tells above its list: the notice of an act that did not end as asked (in the pane of its subject's kind), the removal and the add in
+/// progress, and the note on the times.
+struct DeviceStatus: View {
     let model: DevicesModel
-    var rename: (() -> Void)?
+    let pane: SettingsModel.Pane
 
     var body: some View {
-        if let notice = model.state.notice {
+        if let notice = model.state.notice, notice.pane == pane {
             VStack(alignment: .leading, spacing: 4) {
                 Text(notice.headline)
-                if case .label(let name) = notice.subject { NameText(name: name).foregroundStyle(PardnerColor.text) } else if let words = notice.subjectWords { Text(words) }
+                if let name = model.subjectName(notice.subject) { NameText(name: name, quoted: model.isClaim(notice.subject)).foregroundStyle(PardnerColor.text) } else if let words = notice.subjectWords { Text(words) }
                 if let detail = notice.detail { Text(detail) }
             }
             .foregroundStyle(PardnerColor.delText).font(PardnerFont.ui(size: 13, weight: .regular))
@@ -180,24 +196,33 @@ struct DeviceList: View {
         if model.isAdding {
             Note(lead: model.addingName == nil ? "Adding a device" : "Adding this device", name: model.addingName, rest: "Pardner waits until the log shows it.")
         }
-        if !model.ready {
-            Text("Pardner is still reading your devices.").foregroundStyle(PardnerColor.muted)
-        }
         if model.state.seenTogether {
             Text("This Mac read part of the log in one go, so some of the times below are one moment, not the moments the devices were added.")
                 .font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+struct DeviceList: View {
+    let model: DevicesModel
+    var rename: (() -> Void)?
+
+    var body: some View {
+        DeviceStatus(model: model, pane: .devices)
+        if !model.ready {
+            Text("Pardner is still reading your devices.").foregroundStyle(PardnerColor.muted)
+        }
         // One card, a thin line between its rows (the Settings mock).
         VStack(spacing: 0) {
-            ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
+            ForEach(Array(model.macs.enumerated()), id: \.element.id) { index, row in
                 if index > 0 { Divider().overlay(PardnerColor.line) }
                 HStack(alignment: .center) {
                     DeviceInfo(model: model, row: row)
                     Spacer(minLength: PardnerMetrics.gap)
                     if !row.isThisMac {
-                        Button("Remove") { model.askRemoval(clicked: row.id) }
+                        Button("Remove") { model.askRemoval(clicked: row.id, from: .devices) }
                             .buttonStyle(PardnerButton(prominent: false)).disabled(!model.canRemove(row))
-                            .accessibilityLabel("Remove \(DevicesModel.title(row))")
+                            .accessibilityLabel("Remove \(model.title(of: row))")
                     } else if let rename {
                         Button("Rename…") { rename() }
                             .buttonStyle(PardnerButton(prominent: false)).disabled(!model.ready).accessibilityLabel("Rename this Mac")
@@ -207,15 +232,6 @@ struct DeviceList: View {
             }
         }
         .card()
-        Text(Self.hint).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// Under the card: where a bot's pairing string comes from, the command in a chip.
-    static var hint: AttributedString {
-        var command = AttributedString("pardner setup")
-        command.font = PardnerFont.mono(size: 12, weight: .regular)
-        command.backgroundColor = PardnerColor.raised
-        return AttributedString("To add a bot, run ") + command + AttributedString(" on its machine and paste the pairing string it prints into Add a device.")
     }
 }
 
@@ -223,7 +239,9 @@ struct AddDevice: View {
     @Bindable var model: DevicesModel
 
     var body: some View {
-        Text("On the new device, give these three values. pardner setup asks for them as RELAY_ADDRESS, RELAY_KEY and RELAY_OWNER; a Mac asks for them once you choose I already use Pardner on another device on its first screen.")
+        Text(model.owner == .bots
+             ? "On the bot's machine, give these three values: pardner setup asks for them as RELAY_ADDRESS, RELAY_KEY and RELAY_OWNER."
+             : "On the new Mac, choose I already use Pardner on another device on its first screen, and give these three values.")
             .foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
         if let handoff = model.handoff {
             Value(title: "Relay address", variable: "RELAY_ADDRESS", value: handoff.relayAddress)
@@ -310,7 +328,7 @@ struct RemoveDevices: View {
                     }
                 }
             }
-            .toggleStyle(.checkbox).clickable().accessibilityLabel("Remove \(DevicesModel.title(choice.row))")
+            .toggleStyle(.checkbox).clickable().accessibilityLabel("Remove \(model.title(of: choice.row))")
             .padding(PardnerMetrics.gap * 1.5).frame(maxWidth: .infinity, alignment: .leading).card()
         }
         if !model.onlyHolders.isEmpty {

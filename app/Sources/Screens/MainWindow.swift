@@ -144,9 +144,9 @@ public struct MainWindow: View {
 
     /// The bots the Bots pane lists and the empty window's hint counts: the person's active bots from the device list. Until that list is
     /// read (and in the samples, which have no pairing), the bots whose profile a channel carries.
-    static func listedBots(devices: DevicesModel?, profiles: [Data: BotProfile]) -> [DevicesModel.ListedBot] {
-        if let devices, devices.ready { return devices.listedBots(profiles: profiles) }
-        return profiles.map { DevicesModel.ListedBot(id: $0.key, profile: $0.value, label: nil) }
+    static func listedBots(devices: DevicesModel?, reading: ReadingModel) -> [DevicesModel.ListedBot] {
+        if let devices, devices.ready { return devices.listedBots(reading: reading) }
+        return reading.profiles.keys.map { DevicesModel.ListedBot(id: $0, row: nil, reading: reading, description: devices?.state.notes[$0]?.description) }
             .sorted { DevicesModel.precedes(($0.name, $0.id), ($1.name, $1.id)) }
     }
 
@@ -155,14 +155,14 @@ public struct MainWindow: View {
     static func emptyHint(devicesRead: Bool, hasBot: Bool, creating: Bool) -> String? {
         guard devicesRead, !creating else { return nil }
         return hasBot ? "Make one with + beside Channels: it binds a folder on your bot's machine."
-            : "Add your bot first: in Devices…, Add a device takes the pairing string pardner setup printed on the bot's machine."
+            : "Add your bot first: in Bots, Add a bot takes the pairing string pardner setup printed on the bot's machine."
     }
 
     public var body: some View {
         // Each bot's icon decoded once per drawing, not once per row; the protocol bounds it (PD 6.8: 65,536 bytes,
         // a PNG or a JPEG of at most 256 pixels a side, read from its own header).
         let icons = model.profiles.compactMapValues { $0.icon.flatMap(NSImage.init(data:)) }
-        let bots = Self.listedBots(devices: devices, profiles: model.profiles)
+        let bots = Self.listedBots(devices: devices, reading: model)
         let threadOpen = openThread != nil
         panes(icons: icons, bots: bots, threadOpen: threadOpen)
         // The controls under the viewer are out of reach of VoiceOver as they are out of the pointer's (as `StartCover`'s `covered`).

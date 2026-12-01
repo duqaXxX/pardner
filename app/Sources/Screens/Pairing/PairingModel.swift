@@ -1,6 +1,7 @@
 // What the pairing screens read and do (device pairing design 3.5, 3.10, 4.1): the controller's phase as the views draw it, the
 // form, and one method for each action the controller allows. The controller decides; this holds only what a view needs between two
 // phases (the form's text and its errors, the cancel's second question, the recovery sheet's model).
+import Conversation
 import Foundation
 import Observation
 import Platform
@@ -76,7 +77,8 @@ public final class PairingModel {
     public init(controller: PairingController) {
         let devices = DevicesModel(controller: controller)
         let (channels, conversation) = (ChannelsModel(controller: controller, devices: devices), ConversationModel(controller: controller))
-        devices.onState = { [weak conversation] in conversation?.setOwnDevices(Set($0.rows.filter { $0.kind == .app && $0.active }.map(\.id))) }
+        devices.onState = { [weak conversation] in conversation?.learn($0) }
+        devices.reading = { [weak conversation] in conversation?.reading ?? ReadingModel() }
         let composers = Composers(conversation: conversation, devices: devices) { channel, draft in try await controller.send(channel: channel, draft: draft) }
         channels.composers = composers
         sections = SectionsModel(conversation: conversation, channels: channels) { try await controller.arrange($0) }

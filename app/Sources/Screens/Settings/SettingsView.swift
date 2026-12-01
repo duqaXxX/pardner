@@ -16,9 +16,11 @@ public struct SettingsPanel: View {
     let icons: [Data: NSImage]
     /// The person's name as the device read it, for the Profile pane.
     let personName: String?
+    /// Opens a bot's Edit form (`ChannelsModel.openEditBot`); nil where the window has no pairing.
+    let editBot: ((Data) -> Void)?
 
-    public init(model: SettingsModel, bots: [DevicesModel.ListedBot] = [], usage: [Data: SessionUsage] = [:], apiBots: Set<Data> = [], icons: [Data: NSImage] = [:], personName: String? = nil, renameThisMac: (() -> Void)? = nil) {
-        (self.model, self.bots, self.usage, self.apiBots, self.icons, self.personName, self.renameThisMac) = (model, bots, usage, apiBots, icons, personName, renameThisMac)
+    public init(model: SettingsModel, bots: [DevicesModel.ListedBot] = [], usage: [Data: SessionUsage] = [:], apiBots: Set<Data> = [], icons: [Data: NSImage] = [:], personName: String? = nil, renameThisMac: (() -> Void)? = nil, editBot: ((Data) -> Void)? = nil) {
+        (self.model, self.bots, self.usage, self.apiBots, self.icons, self.personName, self.renameThisMac, self.editBot) = (model, bots, usage, apiBots, icons, personName, renameThisMac, editBot)
     }
 
     public var body: some View {
@@ -30,7 +32,7 @@ public struct SettingsPanel: View {
                 case .general?: GeneralPane()
                 case .profile?: ProfilePane(model: model.profile, live: personName, ready: model.devices.ready)
                 case .devices?: DevicesPane(model: model.devices, renameThisMac: renameThisMac)
-                case .bots?: BotsPane(bots: bots, usage: usage, apiBots: apiBots, icons: icons, listRead: model.devices.ready)
+                case .bots?: BotsPane(model: model.devices, bots: bots, usage: usage, apiBots: apiBots, icons: icons, edit: editBot)
                 case nil: EmptyView()
                 }
             }
@@ -150,52 +152,94 @@ struct ProfilePane: View {
     }
 }
 
-/// Bots: each active bot of the person by its mark, its name and its account, or its label and `Not seen yet` until a channel carries its profile.
+/// Bots: each active bot of the person by its mark, its display name (else its handle), its account, usage and description, with Edit… and Remove;
+/// Add a bot opens the same add page as Devices, and Remove the same remove page, which lists every device.
 struct BotsPane: View {
+    @Bindable var model: DevicesModel
     let bots: [DevicesModel.ListedBot]
     let usage: [Data: SessionUsage]
     let apiBots: Set<Data>
     let icons: [Data: NSImage]
-    /// The device list is read: before that the bots are not known, and an empty list says nothing about them.
-    let listRead: Bool
+    /// Opens a bot's Edit form; nil where there is no pairing.
+    let edit: ((Data) -> Void)?
 
     var body: some View {
+        let page = model.page(in: .bots)
         VStack(spacing: 0) {
-            PaneHeader(title: "Bots", subtitle: "The bots that hold your keys.") {}
+            PaneHeader(title: page == .add ? "Add a bot" : page == .remove ? DevicesPane.title(page) : "Bots", subtitle: page == .list ? "Every bot that holds your keys." : nil) {
+                if page == .list {
+                    Button("Add a bot") { model.showAdd(from: .bots) }
+                        .buttonStyle(PardnerButton(prominent: true)).disabled(!model.canAdd).accessibilityLabel("Add a bot")
+                } else {
+                    Button("Back") { model.back() }.buttonStyle(PardnerButton(prominent: false)).accessibilityLabel("Back to the bots")
+                }
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: PardnerMetrics.gap * 1.5) {
-                    if bots.isEmpty {
-                        Text(listRead ? "No bots yet. Add one in Devices." : "Reading your devices…").foregroundStyle(PardnerColor.muted)
-                    }
-                    ForEach(bots) { bot in
-                        HStack(spacing: PardnerMetrics.gap) {
-                            Avatar(name: bot.name, isBot: true, icon: icons[bot.id], size: 32).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 0) {
-                                if let profile = bot.profile {
-                                    Text(profile.name)
-                                    if let account = profile.account {
-                                        Text(account).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
-                                    }
-                                } else {
-                                    if let label = bot.label { NameText(name: label, font: PardnerFont.ui(size: 14, weight: .regular)) } else { Text(Naming.short(bot.id)) }
-                                    // The profile comes with the first channel that carries the bot.
-                                    Text("Not seen yet").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
-                                }
-                                // Redrawn each minute, so a reset's `↻` counts down and goes once it has passed.
-                                TimelineView(.periodic(from: .now, by: 60)) { context in
-                                    if let line = UsageLine.text(profileRead: bot.profile != nil, plan: bot.profile?.plan, windows: usage[bot.id], cost: nil,
-                                                                 apiSeen: apiBots.contains(bot.id), place: .bots, now: context.date) {
-                                        Text(verbatim: line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
-                                    }
-                                }
-                            }
-                            Spacer()
-                        }
-                        .accessibilityElement(children: .combine)
+                    switch page {
+                    case .list: list
+                    case .add: AddDevice(model: model)
+                    case .remove: RemoveDevices(model: model)
                     }
                 }
                 .padding(PardnerMetrics.gap * 2.5).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    @ViewBuilder private var list: some View {
+        DeviceStatus(model: model, pane: .bots)
+        if bots.isEmpty {
+            Text(model.ready ? "No bots yet. Add one with Add a bot." : "Reading your devices…").foregroundStyle(PardnerColor.muted)
+        }
+        ForEach(bots) { bot in
+            HStack(alignment: .top, spacing: PardnerMetrics.gap * 1.5) {
+                Avatar(name: bot.name, isBot: true, icon: icons[bot.id], size: 32).accessibilityHidden(true)
+                details(bot)
+                Spacer(minLength: PardnerMetrics.gap)
+                if let row = bot.row {
+                    VStack(spacing: PardnerMetrics.gap) {
+                        Button { edit?(bot.id) } label: { Text("Edit…").frame(maxWidth: .infinity) }
+                            .buttonStyle(PardnerButton(prominent: false)).disabled(edit == nil || !model.ready).accessibilityLabel("Edit \(bot.name)")
+                        Button { model.askRemoval(clicked: row.id, from: .bots) } label: { Text("Remove").frame(maxWidth: .infinity) }
+                            .buttonStyle(PardnerButton(prominent: false)).disabled(!model.canRemove(row)).accessibilityLabel("Remove \(model.title(of: row))")
+                    }
+                    .fixedSize(horizontal: true, vertical: false) // else the labels' maxWidth: .infinity stretches both buttons to the row
+                }
+            }
+            .accessibilityElement(children: .contain)
+        }
+        Text(Self.hint).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func details(_ bot: DevicesModel.ListedBot) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if bot.isLabel { NameText(name: bot.name, font: PardnerFont.ui(size: 14, weight: .semibold)) } else { Text(bot.name).font(PardnerFont.ui(size: 14, weight: .semibold)) }
+            // The handle under the display name that hides it.
+            if let handle = bot.handle { Text(verbatim: handle).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
+            if let profile = bot.profile {
+                if let account = profile.account { Text(account).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
+            } else {
+                // The bot writes its profile in your space: until it is read, the bot is not seen yet.
+                Text("Not seen yet").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+            }
+            // Redrawn each minute, so a reset's `↻` counts down and goes once it has passed.
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                if let line = UsageLine.text(profileRead: bot.profile != nil, plan: bot.profile?.plan, windows: usage[bot.id], cost: nil,
+                                             apiSeen: apiBots.contains(bot.id), place: .bots, now: context.date) {
+                    Text(verbatim: line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                }
+            }
+            if let description = bot.description { Text(verbatim: description).font(PardnerFont.ui(size: 13, weight: .regular)).fixedSize(horizontal: false, vertical: true) }
+            if let row = bot.row { DeviceFacts(model: model, row: row) }
+        }
+    }
+
+    /// Under the list: where a bot's pairing string comes from, the command in a chip.
+    static var hint: AttributedString {
+        var command = AttributedString("pardner setup")
+        command.font = PardnerFont.mono(size: 12, weight: .regular)
+        command.backgroundColor = PardnerColor.raised
+        return AttributedString("To add a bot, run ") + command + AttributedString(" on its machine and paste the pairing string it prints into Add a bot.")
     }
 }

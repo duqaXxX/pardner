@@ -125,7 +125,6 @@ public final class ComposerModel {
 
     // MARK: where it sends
 
-    private var names: [Data: String] { conversation.reading.profiles.mapValues(\.name) }
     private var threadRoot: Message? { thread.flatMap { conversation.reading.channels[channel]?.threads[$0]?.root } }
 
     /// The bot a thread's prompts go to: the root's `to` while it is a prompt to one of the person's bots.
@@ -155,11 +154,11 @@ public final class ComposerModel {
     /// The bot a message goes to as a prompt, or nil when it is a text.
     private var promptBot: Data? { thread == nil ? label : sessionBot?.id }
 
-    /// The bots the label offers: the person's active ones, by profile name.
-    public func choices() -> [ChannelsModel.BotChoice] { devices.activeBots(names: names) }
+    /// The bots the label offers: the person's active ones, by the name `Naming.botName` gives.
+    public func choices() -> [ChannelsModel.BotChoice] { devices.activeBots(reading: conversation.reading) }
 
     /// The name a label or a row's chip shows for a bot: as the `@` list draws it while the bot is active.
-    public func name(of bot: Data) -> String { choices().first { $0.id == bot }?.shown ?? names[bot] ?? Naming.short(bot) }
+    public func name(of bot: Data) -> String { choices().first { $0.id == bot }?.shown ?? Naming.botName(bot, in: conversation.reading) }
 
     // MARK: the field and its keys
 
@@ -169,7 +168,7 @@ public final class ComposerModel {
         guard thread == nil, label == nil, text.first == "@", !text.contains(where: \.isNewline) else { return nil }
         let typed = String(text.dropFirst())
         guard typed.contains(where: \.isWhitespace) else { return typed }
-        return choices().contains { $0.name.lowercased().hasPrefix(typed.lowercased()) } ? typed : nil
+        return choices().contains { $0.startsWith(typed) } ? typed : nil
     }
 
     /// The bot list, open while a leading `@` is typed and some bot's name matches it, until Escape.
@@ -179,8 +178,8 @@ public final class ComposerModel {
     public func matches() -> [ChannelsModel.BotChoice] {
         let all = choices()
         guard let typed = query?.lowercased(), !typed.isEmpty else { return all }
-        let starts = all.filter { $0.name.lowercased().hasPrefix(typed) }
-        return starts + all.filter { !$0.name.lowercased().hasPrefix(typed) && $0.name.lowercased().contains(typed) }
+        let starts = all.filter { $0.startsWith(typed) }
+        return starts + all.filter { !$0.startsWith(typed) && $0.words.contains { $0.lowercased().contains(typed) } }
     }
 
     /// The field's text changed. A leading `@` in a channel composer opens the bot list and filters it as the person types; a bot's whole
@@ -194,20 +193,21 @@ public final class ComposerModel {
         pickIndex = 0
         if text.first != "@" || freshAt { pickerClosed = false }
         let typed = text.dropFirst().lowercased()
-        let startsAName = choices().contains { $0.name.lowercased().hasPrefix(typed) }
+        let startsAName = choices().contains { $0.startsWith(typed) }
         if thread == nil, label == nil, !pickerClosed, !startsAName, let named = Self.mention(in: text, bots: choices()) {
             (label, text, textRestored, pickerClosed) = (named.bot, named.rest, true, false)
         }
     }
 
-    /// The bot whose whole name follows the leading `@` and a whitespace, with the text after that whitespace; nil when no bot has that
-    /// name or two bots share it. The longest name wins: `@mini dev` is not `@mini` followed by `dev`.
+    /// The bot whose whole name or handle follows the leading `@` and a whitespace, with the text after that whitespace; nil when no bot has that
+    /// word or two bots share it (two display names, or one's display name and another's handle: the list shows both and no label is made). The
+    /// longest word wins: `@mini dev` is not `@mini` followed by `dev`.
     static func mention(in text: String, bots: [ChannelsModel.BotChoice]) -> (bot: Data, rest: String)? {
         guard text.first == "@" else { return nil }
         let typed = text.dropFirst()
-        for name in Set(bots.map { $0.name.lowercased() }).sorted(by: { $0.count > $1.count }) {
+        for name in Set(bots.flatMap { $0.words.map { $0.lowercased() } }).sorted(by: { $0.count > $1.count }) {
             guard typed.count > name.count, typed.prefix(name.count).lowercased() == name, typed.dropFirst(name.count).first?.isWhitespace == true else { continue }
-            let named = bots.filter { $0.name.lowercased() == name }
+            let named = bots.filter { $0.words.contains { $0.lowercased() == name } }
             return named.count == 1 ? (named[0].id, String(typed.dropFirst(name.count + 1))) : nil
         }
         return nil

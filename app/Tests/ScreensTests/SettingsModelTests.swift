@@ -117,9 +117,11 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(SettingsModel.Pane.allCases.map(\.rawValue), ["General", "Profile", "Devices", "Bots"])
         let settings = SettingsModel(devices: DevicesModel())
         settings.present = {}
+        settings.open(.profile)
+        XCTAssertFalse(settings.devices.isOpen, "only the panes that list devices open the Devices model")
         settings.open(.bots)
         XCTAssertEqual(settings.pane, .bots)
-        XCTAssertFalse(settings.devices.isOpen, "only the Devices pane opens the Devices model")
+        XCTAssertTrue(settings.devices.isOpen, "Bots opens the add and remove pages too")
     }
 
     func testTheThemeIsLightOrDarkAndAppliesToTheApp() {
@@ -166,8 +168,10 @@ final class SettingsModelTests: XCTestCase {
         settings.present = {}
         settings.open(.bots)
         let read = BotProfile(name: "mini", account: "a@example.com", plan: nil, icon: nil)
-        let seen = try picture(SettingsPanel(model: settings, bots: devices.listedBots(profiles: [botId: read])))
-        let unseen = try picture(SettingsPanel(model: settings, bots: devices.listedBots(profiles: [:])))
+        var reading = ReadingModel()
+        reading.take(profile: .object(["do": .string("profile"), "bot": .bytes(botId), "profile": .object(["name": .string(read.name), "account": .object(["name": .string("a@example.com")])])]))
+        let seen = try picture(SettingsPanel(model: settings, bots: devices.listedBots(reading: reading)))
+        let unseen = try picture(SettingsPanel(model: settings, bots: devices.listedBots(reading: ReadingModel())))
         XCTAssertNotEqual(seen, unseen, "the profile's name and account, or the label and Not seen yet")
     }
 
