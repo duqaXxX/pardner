@@ -1,4 +1,4 @@
-# Runs on every push to main and every pull request. Four jobs, kept separate: a leak is not a
+# Runs on every push to main and every pull request. Five jobs, kept separate: a leak is not a
 # reason to stop reporting a broken test, nor the reverse, so a red check names what broke. The
 # tests run on macOS alone, the one system the daemon supports; lint and types run on Linux, which
 # claims no support.
@@ -80,11 +80,30 @@ jobs:
           node-version: 26
           package-manager-cache: false
       - run: npm ci
-      - run: npm test
+      # The app's JavaScriptCore test runs in `app-tests` below, on a runner of its own (issue #230).
+      - run: npm test -- --test-skip-pattern="^every vector file passes in JavaScriptCore on CryptoKit$"
       # The shell app, signed ad hoc (no identity, no team): built from the package beside it.
       - run: xcodebuild -project app/Pardner.xcodeproj -scheme Pardner -configuration Release -derivedDataPath "$RUNNER_TEMP/derived" build
       # The app pairs nothing without its protocol script, which a build phase joins into the bundle.
       - run: test -s "$RUNNER_TEMP/derived/Build/Products/Release/Pardner.app/Contents/Resources/protocol.js"
+
+  # The app's own tests in JavaScriptCore on CryptoKit (test/protocol/jsc.test.ts), on a runner of their own: their
+  # build and XCTest run share no CPU with the rest of the suite (issue #230).
+  app-tests:
+    name: App tests (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No npm cache: a restored cache is code the job runs that no commit reviewed.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci
+      - run: node --test test/protocol/jsc.test.ts
 
   # The app's floor is macOS 15, and the split view's setup order (the autosave name set before the items are added) is not documented by
   # Apple: the tests that drive it run there, as well as on the latest runner above. No Node: the split's tests need none of the scripts.

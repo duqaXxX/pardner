@@ -31,7 +31,7 @@ function skipReason(): string | false {
 test("every vector file passes in JavaScriptCore on CryptoKit", {
   skip: skipReason(),
   timeout: 1_260_000, // the sum of the steps below: 120 + 750 + 240 + 60 + 30 s, and the Node checks,
-}, () => {
+}, (t) => {
   const folder = tempDirSync("pardner-jsc-");
   try {
     const script = join(folder, "protocol.js");
@@ -62,6 +62,7 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
         env: { ...process.env, ...env },
       });
     // RelayConnectionTests, FirstDeviceRelayTests and DevicesRelayTests need a relay: app-relay.test.ts, app-first-device.test.ts and app-devices.test.ts run them.
+    const swiftStart = Date.now();
     const tests = swift(
       [
         "test",
@@ -79,6 +80,12 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
         PARDNER_JOINED_SCRIPT: script,
         PARDNER_APP_SCRIPT: appScript,
       },
+    );
+    // Printed before any assert, so a failed or timed-out run reports its split too (issue #230). Nothing is asserted on it.
+    // The time is kept as SwiftPM prints it: "12.34s" on an English system, "88,82 sec" on an Italian one.
+    const build = /Build complete! \(([^)]+)\)/.exec(tests.stdout + tests.stderr);
+    t.diagnostic(
+      `swift test: build ${build ? build[1] : "not found"}, whole run ${((Date.now() - swiftStart) / 1000).toFixed(1)} s`,
     );
     assert.equal(tests.status, 0, tests.stdout + tests.stderr);
     // Never zero, and never fewer than the package defines: a run that executes nothing is no pass.

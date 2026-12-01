@@ -126,10 +126,11 @@ function finish(code) {
   process.exit(code);
 }
 
-// Arguments are added after the suite's files, as `npm test -- <args>` did before this script.
+// Arguments go before the suite's files: `node --test` ignores a test flag (`--test-skip-pattern`,
+// `--test-name-pattern`) that comes after them.
 const child = spawn(
   process.execPath,
-  ["--test", "--test-timeout=300000", "test/**/*.test.ts", ...process.argv.slice(2)],
+  ["--test", "--test-timeout=300000", ...process.argv.slice(2), "test/**/*.test.ts"],
   { stdio: "inherit", env: { ...process.env, TMPDIR: folder, TMP: folder, TEMP: folder } },
 );
 
