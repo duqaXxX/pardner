@@ -193,11 +193,6 @@ public final class ChannelsModel {
         return true
     }
 
-    /// The bot the channel's header shows: the `to` of its latest `/bind` prompt, else the `to` of its newest prompt (a word has no session, and still names its bot).
-    static func bot(of channel: Channel) -> Data? {
-        channel.messages.last { $0.kind == 2 && $0.shown.hasPrefix("/bind ") }?.to ?? channel.messages.last { $0.kind == 2 }?.to
-    }
-
     private func open(_ next: Sheet) {
         if sheet == nil { epoch += 1 }
         ticket += 1

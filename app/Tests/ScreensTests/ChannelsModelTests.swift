@@ -1,9 +1,7 @@
 // What the channels model decides (new channel design 5): when New channel and Create are offered, what each outcome does to the sheet, the
-// sidebar's `Creating…` and refusal lines, a faulted channel's header, and the bot the channel's panel is about. Over fixed states and the
+// sidebar's `Creating…` and refusal lines, and a faulted channel's header. Over fixed states and the
 // outcomes the model's own methods take; no controller runs.
-import Conversation
 import Foundation
-import ProtocolHost
 @testable import Relay
 @testable import Screens
 import XCTest
@@ -144,69 +142,6 @@ final class ChannelsModelTests: XCTestCase {
         XCTAssertEqual(model.problem, "Pardner could not do this: the link broke. Try again.")
     }
 
-    // MARK: the panel's bot
-
-    private func channel(_ build: ((Int, Data, String, Data?) -> Void) -> Void) -> Channel {
-        var m = ReadingModel()
-        var position = 1
-        let channel = Self.id(0x3F)
-        build { kind, sender, text, to in
-            m.take(view: .object([
-                "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(channel), "sender": .bytes(sender),
-                "name": .bytes(Data(repeating: UInt8(position), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)),
-                "time": .number(1_763_600_000_000.0 + Double(position) * 60_000), "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null,
-                "blobs": .array([]), "files": .array([]), "re": .null, "text": .string(#"{"text":"\#(text)"}"#), "again": .bool(false),
-            ]))
-            position += 1
-        }
-        return m.channels[channel]!
-    }
-
-    func testThePanelIsAboutTheBotOfTheLatestBindPrompt() {
-        let (alice, mini, studio) = (Self.id(1), Self.id(2), Self.id(3))
-        let found = channel { put in
-            put(2, alice, "/bind /work/app", studio)
-            put(2, alice, "fix the test", mini) // a later session of another bot
-        }
-        XCTAssertEqual(ChannelsModel.bot(of: found), studio, "the bind goes to studio, which sorts after mini")
-        let rebound = channel { put in
-            put(2, alice, "/bind /work/app", studio)
-            put(2, alice, "/bind /work/other", mini)
-        }
-        XCTAssertEqual(ChannelsModel.bot(of: rebound), mini, "the latest bind")
-    }
-
-    func testThePanelFallsBackToTheNewestSessionsBotThenToNothing() {
-        let (alice, mini, studio) = (Self.id(1), Self.id(2), Self.id(3))
-        let sessions = channel { put in
-            put(2, alice, "first", mini)
-            put(2, alice, "second", studio)
-        }
-        XCTAssertEqual(ChannelsModel.bot(of: sessions), studio, "the newest session's bot, not the oldest")
-        let none = channel { put in put(1, alice, "hello", nil) }
-        XCTAssertNil(ChannelsModel.bot(of: none))
-    }
-
-    func testThePanelFallsBackToTheNewestPromptsBotWhateverItWasSettledAs() {
-        let (alice, mini, studio) = (Self.id(1), Self.id(2), Self.id(3))
-        var m = ReadingModel()
-        let channel = Self.id(0x3F)
-        func put(_ position: Int, kind: Int, sender: Data, text: String, to: Data?, re: Data? = nil) {
-            m.take(view: .object([
-                "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(channel), "sender": .bytes(sender),
-                "name": .bytes(Data(repeating: UInt8(position), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)),
-                "time": .number(1_763_600_000_000.0 + Double(position) * 60_000), "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null,
-                "blobs": .array([]), "files": .array([]),
-                "re": re.map { .object(["device": .bytes(alice), "name": .bytes($0)]) } ?? .null, "text": .string(text), "again": .bool(false),
-            ]))
-        }
-        put(1, kind: 2, sender: alice, text: #"{"text":"first"}"#, to: mini)
-        put(2, kind: 2, sender: alice, text: #"{"text":"/stop"}"#, to: studio)
-        // The newest prompt is answered as a word: no session of its own, and no session of studio's to read the bot from.
-        put(3, kind: 5, sender: studio, text: "{\"thread\":\"\(MessageRef(device: alice, name: Data(repeating: 2, count: 16)).hex)\",\"markdown\":\"\",\"session\":false}", to: nil, re: Data(repeating: 2, count: 16))
-        put(4, kind: 5, sender: mini, text: "{\"thread\":\"\(MessageRef(device: alice, name: Data(repeating: 1, count: 16)).hex)\",\"markdown\":\"done\"}", to: nil, re: Data(repeating: 1, count: 16)) // the session replies last
-        XCTAssertEqual(ChannelsModel.bot(of: m.channels[channel]!), studio)
-    }
     // MARK: names (names design 4.1 to 4.3)
 
     func testARenameOpensFilledWithTheNameShownAndAsksForTheKindOfItsTarget() throws {

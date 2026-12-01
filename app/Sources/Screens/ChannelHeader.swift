@@ -6,7 +6,6 @@ import SwiftUI
 
 struct ChannelHeader: View {
     let model: ReadingModel
-    let icons: [Data: NSImage]
     let channel: Channel
     /// The channel acts; nil where the window has no pairing.
     var channels: ChannelsModel?
@@ -18,10 +17,6 @@ struct ChannelHeader: View {
             HStack(spacing: 10) {
                 Text(Naming.channel(channel.id, in: model)).font(PardnerFont.title).lineLimit(1).layoutPriority(1)
                 Spacer(minLength: 0)
-                // The channel's bot, as a fact and not a button.
-                if let bot = ChannelsModel.bot(of: channel) {
-                    BotChip(name: Naming.sender(bot, in: model), icon: icons[bot])
-                }
                 if let channels {
                     Menu { ChannelActions(model: model, channels: channels, channel: channel) } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).clickable().fixedSize().accessibilityLabel("Channel actions")

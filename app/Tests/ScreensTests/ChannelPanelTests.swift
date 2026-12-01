@@ -125,7 +125,7 @@ final class ChannelPanelTests: XCTestCase {
 
     func testABotThatNeverAnsweredABindIsNoCardAndNeitherIsThePromptsBot() {
         let plain = Step(bot: mini, text: "hello", answer: ["say": "notice", "markdown": "Hi."])
-        XCTAssertEqual(cards([plain]), [], "bot(of:) would name mini: the list comes from `bound`")
+        XCTAssertEqual(cards([plain]), [], "the prompt's bot is no card: the list comes from `bound`")
         XCTAssertEqual(cards([plain, bind(pico, "/srv/code/web")]).map(\.name), ["pico"])
         XCTAssertEqual(cards([Step(bot: mini, text: "/bind /srv/code/a", answer: ["say": "notice", "markdown": "Bound."], control: true)]), [], "an older bot's answer has no field")
     }

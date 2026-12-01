@@ -214,7 +214,7 @@ public struct MainWindow: View {
             }),
             // One header over the conversation and the panel; it goes through `pane` for the font, the environment (`deletions`) and Escape.
             header: pane(Group {
-                if let c = shown { ChannelHeader(model: model, icons: icons, channel: c, channels: channels, tab: $tab) }
+                if let c = shown { ChannelHeader(model: model, channel: c, channels: channels, tab: $tab) }
             }, underTitleBar: true),
             showsHeader: shown != nil)
     }
