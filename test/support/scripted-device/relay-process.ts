@@ -47,7 +47,8 @@ const seam = { ...nodeSeam, sync: async (fd) => {
 } };
 const big = { fine: 1e6, coarse: 1e6, all: 1e6, windowMs: 60_000 };
 const figures = { ...FIGURES, rate: big, recovery: big, ban: { ...FIGURES.ban, after: 1e6 } };
-process.exitCode = await run(["serve", "--dir", ${JSON.stringify(dir)}, "--listen", "127.0.0.1:${port}"], { seam, figures, exec: () => {} });
+// Exits as src/relay/main.ts does: a held sync's poll must not keep the stopped process alive.
+process.exit(await run(["serve", "--dir", ${JSON.stringify(dir)}, "--listen", "127.0.0.1:${port}"], { seam, figures, exec: () => {} }));
 `;
 
 /** Makes `to` hold exactly what `from` holds, writing each file over the live one so the journal keeps its inode (5.2). */
@@ -165,8 +166,8 @@ export class RelayProcess implements World {
   private async end(signal: "SIGTERM" | "SIGKILL", code: number | null) {
     const serving = this.serving;
     assert.ok(serving, "no relay is running");
-    // A stop releases the hold first: a round held longer than STOP_MS would not exit in time. A kill leaves it: the held write must stay unsynced.
-    if (signal === "SIGTERM") this.release();
+    // The hold stays until the process has ended, for a stop as for a kill: released before the signal, a held round could
+    // sync and answer before the stop closes the connections. A stop closes them and exits with the sync still waiting.
     serving.child.kill(signal);
     assert.equal(await this.exited(serving, this.acting), code, serving.err());
     // A process that ends releases every hold: the start's barrier never waits on one a killed process left (design 4.1).
