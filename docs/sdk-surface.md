@@ -7,8 +7,8 @@ from. A new SDK release is checked against this table before it is pinned.
 Read against `@anthropic-ai/claude-agent-sdk` 0.3.296 (bundled Claude Code 2.1.296), its
 declarations in `sdk.d.ts` and the
 [Agent SDK reference for TypeScript](https://code.claude.com/docs/en/agent-sdk/typescript) on
-2026-10-10. The release probe found every row in 0.3.332 (bundled Claude Code 2.1.332) on
-2026-11-28.
+2026-10-10. The release probe found every row in 0.3.333 (bundled Claude Code 2.1.333) on
+2026-12-01.
 
 ## How to read it
 
@@ -278,7 +278,7 @@ a release with no notice, so it is the first place to look when a release misbeh
 | `SDKSystemMessage` | `claude_code_version` | field | translate.ts: init | reference | P1 |
 | `SDKSystemMessage` | `mcp_servers` | field | translate.ts: init | reference | none |
 | `SDKSystemMessage` | `session_id` | field | translate.ts: init | reference | none |
-| `SDKSystemMessage.mcp_servers[]` | `name` | field | translate.ts: init | reference | none |
+| `SDKSystemMessage.mcp_servers[]` | `name` | field | translate.ts: init | package | none |
 | `SDKTaskNotificationMessage` | `status` | field | translate.ts: taskNotification | reference | none |
 | `SDKTaskNotificationMessage` | `summary` | field | translate.ts: taskNotification | reference | none |
 | `SDKTaskNotificationMessage` | `task_id` | field | translate.ts: taskNotification | reference | none |

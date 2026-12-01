@@ -38,7 +38,8 @@
     },
     "rate_limit_event": {
       "rate_limit_info.unifiedWindows.five_hour.status:string": "2.1.310",
-      "rate_limit_info.unifiedWindows.seven_day.status:string": "2.1.310"
+      "rate_limit_info.unifiedWindows.seven_day.status:string": "2.1.310",
+      "written_at:string": "2.1.333"
     },
     "result/error_during_execution": {
       "modelUsage.*.cacheCreationEphemeral1hInputTokens:number": "2.1.312",
@@ -64,7 +65,8 @@
       "model_usage_since_last_result.*.cacheCreationEphemeral1hInputTokens:number": "2.1.316",
       "model_usage_since_last_result.*.cacheCreationEphemeral5mInputTokens:number": "2.1.316",
       "credential_expires_at:string": "2.1.318",
-      "begun_message_ids:array": "2.1.330"
+      "begun_message_ids:array": "2.1.330",
+      "written_at:string": "2.1.333"
     },
     "result/success": {
       "modelUsage.*.cacheCreationEphemeral1hInputTokens:number": "2.1.312",
@@ -90,7 +92,8 @@
       "first_request_cache_read_input_tokens:number": "2.1.321",
       "api_error_type:string": "2.1.327",
       "origin.handbackToolUseId:string": "2.1.327",
-      "begun_message_ids:array": "2.1.330"
+      "begun_message_ids:array": "2.1.330",
+      "written_at:string": "2.1.333"
     },
     "stream_event/message_delta": {
       "event.context_management:null": "2.1.304",
@@ -114,7 +117,8 @@
       "ultrathink_typed_raises:boolean": "2.1.318",
       "plugins[].version:string": "2.1.319",
       "served_by_anthropic:boolean": "2.1.330",
-      "sandbox_enabled:boolean": "2.1.332"
+      "sandbox_enabled:boolean": "2.1.332",
+      "written_at:string": "2.1.333"
     },
     "user": {
       "message.content[].content[].source.data:string": "2.1.304",
@@ -149,7 +153,11 @@
       "tool_use_result:array": "2.1.323",
       "tool_use_result[].text:string": "2.1.323",
       "tool_use_result[].type:string": "2.1.323",
-      "origin.handbackToolUseId:string": "2.1.327"
+      "origin.handbackToolUseId:string": "2.1.327",
+      "local_command_run.args:string": "2.1.333",
+      "local_command_run.command:string": "2.1.333",
+      "local_command_run:object": "2.1.333",
+      "tool_result_meta[].screened_by_plugin:boolean": "2.1.333"
     },
     "stream_event/message_start": {
       "event.message.input_transformations[].path:string": "2.1.318",
@@ -161,7 +169,44 @@
       "handback_report.toolUseId:string": "2.1.327",
       "summary_is_report:boolean": "2.1.327",
       "description:string": "2.1.332",
-      "owned_by_subagent:boolean": "2.1.332"
+      "owned_by_subagent:boolean": "2.1.332",
+      "written_at:string": "2.1.333"
+    },
+    "command_lifecycle": {
+      "written_at:string": "2.1.333"
+    },
+    "prompt_suggestion": {
+      "written_at:string": "2.1.333"
+    },
+    "system/background_tasks_changed": {
+      "written_at:string": "2.1.333"
+    },
+    "system/compact_boundary": {
+      "written_at:string": "2.1.333"
+    },
+    "system/hook_response": {
+      "written_at:string": "2.1.333"
+    },
+    "system/hook_started": {
+      "written_at:string": "2.1.333"
+    },
+    "system/notification": {
+      "written_at:string": "2.1.333"
+    },
+    "system/session_state_changed": {
+      "written_at:string": "2.1.333"
+    },
+    "system/status": {
+      "written_at:string": "2.1.333"
+    },
+    "system/task_progress": {
+      "written_at:string": "2.1.333"
+    },
+    "system/task_started": {
+      "written_at:string": "2.1.333"
+    },
+    "system/task_updated": {
+      "written_at:string": "2.1.333"
     }
   },
   "tools": {
