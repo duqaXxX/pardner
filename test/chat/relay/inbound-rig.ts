@@ -26,7 +26,6 @@ import { tempDirSync } from "../../support/temp.ts";
 
 export const inc = fill(9, 16);
 export const E1 = epochOf(1);
-export const SEL = { model: "default", effort: "default", bypass: false };
 export const wait = () => new Promise((r) => setTimeout(r, 20));
 
 export function rig() {

@@ -16,7 +16,7 @@ import type { Instance } from "./instance.ts";
 import type { CleanupPage } from "./port/cleanup.ts";
 import type { FilesSessions, FilesState } from "./port/file-flows.ts";
 import type { HomeAgent, HomeState } from "./port/home.ts";
-import type { RequestsApprovals, RequestsHolds, RequestsSessions } from "./port/requests.ts";
+import type { RequestsApprovals, RequestsSessions } from "./port/requests.ts";
 import type { ThreadsSessions, ThreadsState } from "./port/threads.ts";
 import type { UpdatesPage } from "./port/updates.ts";
 
@@ -28,9 +28,6 @@ export type StatePort = FilesState & ThreadsState & HomeState;
 
 /** The requests of the agent that wait for the owner. */
 export type ApprovalsPort = RequestsApprovals;
-
-/** The questions of the daemon's own that wait for the owner. */
-export type HoldsPort = RequestsHolds;
 
 /** What a provider reads of the agent. */
 export type AgentPort = HomeAgent & Pick<AgentBackend, "name" | "words" | "tools" | "capabilities">;
@@ -45,7 +42,6 @@ export interface CorePort {
   readonly sessions: SessionsPort;
   readonly state: StatePort;
   readonly approvals: ApprovalsPort;
-  readonly holds: HoldsPort;
   readonly agent: AgentPort;
   /** Absent in a daemon built without a way to update itself. */
   readonly updates?: UpdatesPage;
@@ -141,7 +137,7 @@ export { Cancelled, cancellable, Mutex, Semaphore, Task } from "./sessions/tasks
 export type { Choice } from "./setup.ts";
 export { choiceOf, DEFAULT, effortLevels } from "./setup.ts";
 export type { RequestKind } from "./state.ts";
-export { asksOwner, blocksOnOwner } from "./state.ts";
+export { asksOwner } from "./state.ts";
 export type { Names } from "./texts.ts";
 export * as texts from "./texts.ts";
 export { fill, Named, named } from "./texts.ts";

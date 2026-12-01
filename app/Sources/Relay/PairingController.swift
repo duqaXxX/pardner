@@ -30,7 +30,7 @@ public protocol RelayLinking: AnyObject, Sendable {
     func enrol(_ enrolment: Enrolment) async -> Bool
     func submit(kind: UInt8, signed: Data, sig: Data) async throws -> SubmitOutcome
     func build(_ act: DeviceAct) async throws -> BuildOutcome
-    func createChannel(bot: Data, folder: String, name: String?) async throws -> CreateOutcome
+    func createChannel(name: String) async throws -> CreateOutcome
     func send(channel: Data, draft: OutboxDraft) async throws -> SendOutcome
     func setName(kind: Int, target: Data?, text: String, setup: Bool) async throws -> SendOutcome
     func arrange(_ act: SectionAct) async throws -> SendOutcome
@@ -453,11 +453,11 @@ public actor PairingController {
         return outcome
     }
 
-    /// Makes a channel bound to `folder` through the running connection (new channel design 3.2); the link's `creating` effect puts it
+    /// Makes a channel with its name through the running connection (bot setup design 3.2); the link's `creating` effect puts it
     /// in `channels.creating`, and takes it out when it is read back or refused.
-    public func createChannel(bot: Data, folder: String, name: String? = nil) async throws -> CreateOutcome {
+    public func createChannel(name: String) async throws -> CreateOutcome {
         guard let link else { return .ended }
-        return try await link.createChannel(bot: bot, folder: folder, name: name)
+        return try await link.createChannel(name: name)
     }
 
     /// Queues one message in a channel's outbox through the running connection (new channel design 3.3).
@@ -613,14 +613,14 @@ public actor PairingController {
         channels.refusal = CreationRefusal(channel: channel, code: Int(code))
     }
 
-    /// The link's `creating` effect: the channel being created with its bot and folder, or none. A new creation clears the last refusal.
+    /// The link's `creating` effect: the channel being created, or none. A new creation clears the last refusal.
     private func creationChanged(_ effect: HostValue) {
-        guard let channel = effect["channel"]?.bytesValue, let bot = effect["bot"]?.bytesValue, let folder = effect["folder"]?.stringValue else {
+        guard let channel = effect["channel"]?.bytesValue else {
             channels.creating = nil
             return
         }
         channels.refusal = nil
-        channels.creating = PendingChannel(channel: channel, bot: bot, folder: folder)
+        channels.creating = PendingChannel(channel: channel)
     }
 
     /// A host that faulted is over for good: the next action makes a new one.

@@ -1,5 +1,5 @@
-// The channel's panel (channel folder design, 2): what it shows from the latest `bind` field, and how it holds the one-sheet rule and hands
-// over to the bind sheet. Over fixed messages; no controller runs.
+// The channel's panel (bot setup design 3.5): the bots set up in the channel, read from the answers to their `/bind`, and how it holds the one-sheet
+// rule and hands over to the setup window. Over fixed messages; no controller runs.
 import Conversation
 import Foundation
 import ProtocolHost
@@ -15,13 +15,33 @@ final class ChannelPanelTests: XCTestCase {
     private func devices() -> DevicesModel {
         var s = DevicesState()
         s.rows = [DeviceRow(id: Self.id(1), kind: .app, label: nil, shortForm: "", adder: .none, position: 0, active: true, isThisMac: true, seenAt: nil,
+                            onlyHolderEpochs: 0, addedWhileRemoving: false),
+                  DeviceRow(id: bot, kind: .bot, label: "mini", shortForm: "", adder: .none, position: 1, active: true, isThisMac: false, seenAt: nil,
                             onlyHolderEpochs: 0, addedWhileRemoving: false)]
         return DevicesModel(state: s)
     }
 
-    /// A channel in which each (prompt text, answer content) pair was sent to `bot` and answered by it.
-    private func channel(_ pairs: [(String, [String: Any])]) -> Channel {
+    /// One thing said in a channel: a prompt to a bot, answered by it with `answer`; a control prompt is hidden and its answer read for `bound` and `defaults`.
+    private struct Step {
+        let bot: Data
+        let text: String
+        let answer: [String: Any]
+        var control = false
+    }
+
+    private let (mini, pico) = (ChannelPanelTests.id(2), ChannelPanelTests.id(4))
+
+    private let models: [HostValue] = [
+        .object(["value": .string("default"), "name": .string("Default (recommended)")]),
+        .object(["value": .string("opus"), "name": .string("Opus 5.5"), "effort": .array([.string("low"), .string("high")])]),
+    ]
+
+    /// The reading of a channel in which each step was sent to its bot and answered; `mini` and `pico` have profiles of their own.
+    private func reading(_ steps: [Step]) -> ReadingModel {
         var m = ReadingModel()
+        m.setOwnDevices([alice])
+        m.take(profile: .object(["bot": .bytes(mini), "profile": .object(["name": .string("mini"), "models": .array(models)])]))
+        m.take(profile: .object(["bot": .bytes(pico), "profile": .object(["name": .string("pico"), "models": .array(models)])]))
         var position = 1
         func put(kind: Int, from sender: Data, json: [String: Any], to: Data? = nil, re: MessageRef? = nil) -> MessageRef {
             let name = Data(repeating: UInt8(position), count: 16)
@@ -35,61 +55,117 @@ final class ChannelPanelTests: XCTestCase {
             position += 1
             return MessageRef(device: sender, name: name)
         }
-        for (text, answer) in pairs {
-            let prompt = put(kind: 2, from: alice, json: ["text": text], to: bot)
-            _ = put(kind: 1, from: bot, json: answer, re: prompt)
+        for step in steps {
+            var prompt: [String: Any] = ["text": step.text]
+            if step.control { prompt["control"] = true }
+            let ref = put(kind: 2, from: alice, json: prompt, to: step.bot)
+            _ = put(kind: 1, from: step.bot, json: step.answer, re: ref)
         }
-        return m.channels[channelId]!
+        return m
     }
 
-    private func answer(_ folder: String, _ state: String, _ text: String = "Bound.") -> [String: Any] {
-        ["say": "notice", "markdown": text, "bind": ["folder": folder, "state": state]]
+    private func answer(_ folder: String, _ state: String, applied: Bool? = true, _ text: String = "Bound.") -> [String: Any] {
+        var bind: [String: Any] = ["folder": folder, "state": state]
+        if let applied { bind["applied"] = applied }
+        return ["say": "notice", "markdown": text, "bind": bind]
     }
 
-    func testEachStateHasItsWords() throws {
-        let words: [(String, String)] = [
-            ("usable", "Usable"),
+    private func bind(_ bot: Data, _ folder: String, _ state: String = "usable", applied: Bool? = true) -> Step {
+        Step(bot: bot, text: "/bind \(folder)", answer: answer(folder, state, applied: applied), control: true)
+    }
+
+    private func started(_ bot: Data, _ model: String, _ effort: String, _ mode: String) -> Step {
+        Step(bot: bot, text: "/model \(model)", answer: ["say": "notice", "markdown": "x", "defaults": ["model": model, "effort": effort, "mode": mode]], control: true)
+    }
+
+    private func cards(_ steps: [Step]) -> [ChannelPanel.BotCard] {
+        let read = reading(steps)
+        return ChannelPanel.cards(of: read.channels[channelId]!, in: read)
+    }
+
+    // MARK: what the panel lists (bot setup design 3.5)
+
+    func testEachBotSetUpHereIsACardWithItsFolderAndWhatItsNewThreadsStartWith() {
+        let list = cards([bind(mini, "/srv/code/demo"), started(mini, "opus", "high", "normal")])
+        XCTAssertEqual(list, [ChannelPanel.BotCard(bot: mini, name: "mini", folder: "/srv/code/demo", starts: "Opus 5.5 \u{B7} Effort high \u{B7} Normal", state: nil)])
+    }
+
+    func testStartsReadsNotKnownYetUntilTheBotHasSaidAndDefaultForDefault() {
+        XCTAssertEqual(cards([bind(mini, "/srv/code/demo")]).first?.starts, "not known yet")
+        XCTAssertEqual(cards([bind(mini, "/srv/code/demo"), started(mini, "default", "default", "plan")]).first?.starts, "Default \u{B7} Effort default \u{B7} Plan")
+        XCTAssertEqual(cards([bind(mini, "/srv/code/demo"), started(mini, "retired-model", "max", "bypass")]).first?.starts, "retired-model \u{B7} Effort max \u{B7} Bypass",
+                       "a model the list no longer holds shows as its value")
+    }
+
+    func testEachStateOtherThanUsableHasItsLineAndUsableHasNone() throws {
+        let words: [(String, String?)] = [
+            ("usable", nil),
             ("untrusted", "Not trusted in Claude Code: open the folder in Claude Code once and accept the trust prompt"),
             ("missing", "The folder is missing"),
             ("unreadable", "The folder cannot be read"),
         ]
         for (state, line) in words {
-            let panel = try XCTUnwrap(ChannelPanel(channel: channel([("/bind /srv/code/demo", answer("/srv/code/demo", state, "Text of \(state)."))])), state)
-            XCTAssertEqual(panel, ChannelPanel(bot: bot, folder: "/srv/code/demo", state: line, text: "Text of \(state)."), state)
+            XCTAssertEqual(try XCTUnwrap(cards([bind(mini, "/srv/code/demo", state)]).first).state, line, state)
         }
     }
 
-    func testWithNoFieldTheChannelIsNotKnownYet() {
-        XCTAssertNil(ChannelPanel(channel: channel([("/bind /srv/code/demo", ["say": "notice", "markdown": "Bound."])])), "an older bot")
+    func testTwoBotsAreTwoCardsInTheOrderOfTheirNamesAndAFolderIsEachBotsOwn() {
+        let list = cards([bind(pico, "/srv/code/web"), bind(mini, "/srv/code/api"), started(pico, "opus", "low", "plan")])
+        XCTAssertEqual(list.map(\.name), ["mini", "pico"])
+        XCTAssertEqual(list.map(\.folder), ["/srv/code/api", "/srv/code/web"])
+        XCTAssertEqual(list.map(\.starts), ["not known yet", "Opus 5.5 \u{B7} Effort low \u{B7} Plan"])
     }
 
-    func testANewerFieldReplacesTheOlderAndARefusalWithoutOneChangesNothing() throws {
-        let both = channel([("/bind /srv/code/a", answer("/srv/code/a", "usable")), ("/bind /srv/code/b", answer("/srv/code/b", "missing", "Gone."))])
-        XCTAssertEqual(try XCTUnwrap(ChannelPanel(channel: both)).folder, "/srv/code/b")
-        let refused = channel([("/bind /srv/code/a", answer("/srv/code/a", "usable")), ("/bind /elsewhere", ["say": "notice", "markdown": "Not allowed."])])
-        XCTAssertEqual(try XCTUnwrap(ChannelPanel(channel: refused)).folder, "/srv/code/a", "the folder that stays")
+    func testTheNewerAnswerOfABotReplacesTheOlderAndARefusalKeepsTheFolderThatStays() {
+        XCTAssertEqual(cards([bind(mini, "/srv/code/a"), bind(mini, "/srv/code/b", "missing")]).map(\.folder), ["/srv/code/b"])
+        let refused = Step(bot: mini, text: "/bind /elsewhere", answer: answer("/srv/code/a", "usable", applied: false, "Not allowed."), control: true)
+        XCTAssertEqual(cards([bind(mini, "/srv/code/a"), refused]).map(\.folder), ["/srv/code/a"], "the folder that stays")
+        XCTAssertEqual(cards([refused]).count, 1, "a refusal that carries a stored folder is a card")
     }
 
-    func testChangeFolderMovesThePanelToTheBindFormInOneStepInTheSameWindow() {
-        let channels = ChannelsModel(devices: devices())
+    func testABotThatNeverAnsweredABindIsNoCardAndNeitherIsThePromptsBot() {
+        let plain = Step(bot: mini, text: "hello", answer: ["say": "notice", "markdown": "Hi."])
+        XCTAssertEqual(cards([plain]), [], "bot(of:) would name mini: the list comes from `bound`")
+        XCTAssertEqual(cards([plain, bind(pico, "/srv/code/web")]).map(\.name), ["pico"])
+        XCTAssertEqual(cards([Step(bot: mini, text: "/bind /srv/code/a", answer: ["say": "notice", "markdown": "Bound."], control: true)]), [], "an older bot's answer has no field")
+    }
+
+    func testTheEmptyStateAndTheFooterAreThePlannedWords() {
+        XCTAssertEqual(ChannelPanel.emptyLine, "No bot is set up here. Mention one in the channel to set it up.")
+        XCTAssertEqual(ChannelPanel.footer, "Mention another bot in the channel to add it. Changes apply to new threads; threads already open keep what they use.")
+    }
+
+    /// The composers of the model under test: the model holds them weakly, as the app's pairing model keeps them.
+    private var composers: Composers?
+
+    /// A channels model over composers that share an empty reading, with the bot as an active device.
+    private func channelsWithComposers(faulted: Bool = false) -> ChannelsModel {
+        var state = ChannelsState()
+        if faulted { state.faulted = [channelId] }
+        let channels = ChannelsModel(state: state, devices: devices())
+        composers = Composers(conversation: ConversationModel(), devices: devices()) { _, _ in .ended }
+        channels.composers = composers
+        channels.present = {}
+        return channels
+    }
+
+    func testChangeMovesThePanelToTheSetupWindowInOneStepInTheSameWindow() {
+        let channels = channelsWithComposers()
         var shown = 0
         channels.present = { shown += 1 }
         channels.openSettings(channel: channelId)
         XCTAssertEqual(shown, 1)
-        channels.folder = "/typed"
-        channels.changeFolder(bot: bot)
-        XCTAssertEqual(channels.sheet, .bind(channel: channelId))
-        XCTAssertEqual(channels.bot, bot)
-        XCTAssertEqual(channels.folder, "", "the fields of the panel are cleared, as for any new form")
-        XCTAssertEqual(shown, 1, "the window is the one already open")
+        XCTAssertTrue(channels.openSetup(channel: channelId, bot: bot, mode: .change))
+        XCTAssertEqual(channels.sheet, .setup(channel: channelId, bot: bot, mode: .change))
+        XCTAssertEqual(channels.setup?.bot, bot)
+        XCTAssertEqual(shown, 2, "the same window is brought forward, not a second one")
     }
 
-    func testALateCloseEndsNothingNewerAndChangeFolderIsTheSameShowing() {
-        let channels = ChannelsModel(devices: devices())
-        channels.present = {}
+    func testALateCloseEndsNothingNewerAndChangeIsTheSameShowing() {
+        let channels = channelsWithComposers()
         channels.openSettings(channel: channelId)
         let first = channels.epoch
-        channels.changeFolder(bot: bot)
+        channels.openSetup(channel: channelId, bot: bot, mode: .change)
         XCTAssertEqual(channels.epoch, first)
         channels.close()
         channels.openNew()
@@ -99,27 +175,34 @@ final class ChannelPanelTests: XCTestCase {
         XCTAssertNil(channels.sheet)
     }
 
-    func testChangeFolderOpensNothingFromAnotherFormAndNothingForAFaultedChannel() {
-        let channels = ChannelsModel(devices: devices())
-        channels.present = {}
+    func testChangeOpensNothingFromAnotherFormAndNothingForAFaultedChannel() {
+        let channels = channelsWithComposers()
         channels.openNew()
-        channels.changeFolder(bot: bot)
+        XCTAssertFalse(channels.openSetup(channel: channelId, bot: bot, mode: .change))
         XCTAssertEqual(channels.sheet, .create)
-        var state = ChannelsState()
-        state.faulted = [channelId]
-        let faulted = ChannelsModel(state: state, devices: devices())
-        faulted.present = {}
+        let faulted = channelsWithComposers(faulted: true)
         faulted.openSettings(channel: channelId)
-        faulted.changeFolder(bot: bot)
+        XCTAssertFalse(faulted.openSetup(channel: channelId, bot: bot, mode: .change))
         XCTAssertEqual(faulted.sheet, .settings(channel: channelId), "the panel stays")
+        let other = channelsWithComposers()
+        other.openSettings(channel: Data(repeating: 0x40, count: 32))
+        XCTAssertFalse(other.openSetup(channel: channelId, bot: bot, mode: .change), "the panel of another channel is not this one's")
     }
 
-    func testResetEndsTheBindForm() {
-        let channels = ChannelsModel(devices: devices())
-        channels.present = {}
+    func testChangeIsOfferedForAnActiveBotOfAChannelThatTakesASend() {
+        let channels = channelsWithComposers()
+        XCTAssertTrue(channels.canChange(channel: channelId, bot: bot))
+        XCTAssertFalse(channels.canChange(channel: channelId, bot: Self.id(9)), "a removed bot's card stays, with no Change…")
+        XCTAssertFalse(channelsWithComposers(faulted: true).canChange(channel: channelId, bot: bot))
+        XCTAssertFalse(ChannelsModel(devices: devices()).canChange(channel: channelId, bot: bot), "no composers yet")
+    }
+
+    func testResetEndsTheSetupWindow() {
+        let channels = channelsWithComposers()
         channels.openSettings(channel: channelId)
-        channels.changeFolder(bot: bot)
+        channels.openSetup(channel: channelId, bot: bot, mode: .change)
         channels.reset()
         XCTAssertNil(channels.sheet)
+        XCTAssertNil(channels.setup)
     }
 }

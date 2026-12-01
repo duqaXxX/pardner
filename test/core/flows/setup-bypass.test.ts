@@ -1,15 +1,15 @@
 /**
- * The bypass of a session's setup over the memory chat: the box ticked or unticked at Start, what
+ * The bypass of a thread's start over the memory chat: the mode the channel's defaults ask for, what
  * `/bypass` does before and after it, and the folder whose own settings start the agent in bypass
- * (`native`), where an unticked box is an explicit off that outlives a rebuilt session, a lost
- * process and a restart. The agent is the plain one with models and the modes of `ModeAgent`.
+ * (`native`), where `normal` leaves the folder's mode alone and an explicit `/bypass off` outlives
+ * a rebuilt session, a lost process and a restart. The agent is the plain one with models and the modes of `ModeAgent`.
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import type { FooterFields, SetupRequest, ThreadRef } from "../../../src/chat/seam.ts";
+import type { FooterFields } from "../../../src/chat/seam.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { named } from "../../../src/core/texts.ts";
-import { AsyncEvent } from "../../support/fake-clock.ts";
+import { OWNER } from "../../support/memory-chat.ts";
 import { say } from "../../support/plain-agent.ts";
 import { HoldWorld } from "./hold-world.ts";
 import { PLAIN_NAMES } from "./messages-world.ts";
@@ -30,56 +30,61 @@ async function worldOf(t: TestContext, native = DEFAULT_MODE, auto = false) {
   return { world, agent };
 }
 
-/** The first message of a new thread, its setup open. */
-async function waiting(world: HoldWorld, text = "hello") {
-  const sending = world.says(text);
-  const open = await world.asked("setup");
-  return { ref: open.ref, open, sending };
-}
-
-const selectionOf = (request: unknown) => (request as SetupRequest).selection;
-
-const summaryEnds = (world: HoldWorld, ref: ThreadRef, ending: string) =>
-  world.shown(ref).some((line) => line.startsWith("Model:") && line.endsWith(ending));
-
 for (const word of ["/bypass on", "/bypass off"]) {
-  test(`bypass typed while the setup waits points at the setup [${word}]`, LIMIT, async (t) => {
+  test(`bypass typed in a thread whose start was undone is refused [${word}]`, LIMIT, async (t) => {
     const { world, agent } = await worldOf(t);
-    const { ref, sending } = await waiting(world);
-    await world.says(word, ref.thread);
-    // Start alone sets bypass before the first prompt: the word changes nothing and says so.
-    assert.deepEqual(agent.recorded.at(-1)?.modes, []);
-    assert.equal(world.stored(ref)?.bypass, null);
-    assert.ok(world.shown(ref).includes(texts.BYPASS_BEFORE_START));
-    assert.ok(world.chat.calls("showStatus").length > 0); // the chat records what it is asked
-    assert.deepEqual(world.chat.calls("acknowledge"), []); // nothing took effect: no mark
-    await world.start(ref); // bypass unticked
+    await world.busy(); // a neighbour in the folder: the hold asks, and Cancel undoes the start
+    const { ref, sending, question } = await world.held();
+    await world.chat.as(OWNER).answers(question.requestId, { type: "hold", send: false });
     await sending;
     await world.settle();
-    assert.deepEqual(agent.recorded.at(-1)?.modes, []); // never left the folder's own mode
-    assert.equal(world.stored(ref)?.bypass, false);
-    assert.deepEqual(await world.prompts(), ["hello"]);
-    assert.ok(summaryEnds(world, ref, "Bypass: off"));
+    await world.says(word, ref.thread);
+    assert.equal(world.stored(ref)?.bypass ?? null, null);
+    assert.ok(world.shown(ref).includes(texts.BYPASS_BEFORE_START));
+    assert.deepEqual(world.chat.calls("acknowledge"), []); // nothing took effect: no mark
+    assert.deepEqual(agent.recorded.at(-1)?.modes ?? [], []);
   });
 }
 
-// The folder's own bypass makes the session run in bypass before any Start: the word is refused
-// all the same, since the box is what sets it.
-for (const word of ["/bypass on", "/bypass off"]) {
-  test(
-    `bypass typed while the setup waits in a native bypass folder is refused [${word}]`,
-    LIMIT,
-    async (t) => {
-      const { world } = await worldOf(t, BYPASS_MODE);
-      const { ref, sending } = await waiting(world);
-      await world.says(word, ref.thread);
-      assert.ok(world.shown(ref).includes(texts.BYPASS_BEFORE_START));
-      assert.equal(world.stored(ref)?.bypass, null);
-      await world.start(ref, { bypass: true });
-      await sending;
-    },
-  );
-}
+test("the refusal before a start names no setup card", () => {
+  assert.ok(!texts.BYPASS_BEFORE_START.includes("setup"));
+  assert.ok(!texts.PLAN_BEFORE_START.includes("setup"));
+});
+
+test(
+  "a native bypass folder starts in bypass with nothing stored and no explicit off",
+  LIMIT,
+  async (t) => {
+    const { world, agent } = await worldOf(t, BYPASS_MODE);
+    const ref = await world.opened("hello");
+    assert.equal(world.session(ref).nativeMode, BYPASS_MODE);
+    assert.deepEqual(await world.prompts(), ["hello"]);
+    assert.deepEqual(agent.recorded.at(-1)?.modes, []); // the process already runs in bypass
+    assert.equal(world.stored(ref)?.bypass, null); // the owner's settings decide
+    assert.equal(world.session(ref).bypass, true);
+  },
+);
+
+test("a channel's bypass default stores bypass and switches a default folder", LIMIT, async (t) => {
+  const { world, agent } = await worldOf(t);
+  world.useDefaults({ mode: "bypass" });
+  const ref = await world.opened("hello");
+  assert.equal(world.stored(ref)?.bypass, true);
+  assert.equal(agent.recorded.at(-1)?.modes.at(-1), BYPASS_MODE);
+  assert.deepEqual(await world.prompts(), ["hello"]);
+});
+
+test(
+  "a native bypass folder with bypass in the settings stays on through a model and an effort",
+  LIMIT,
+  async (t) => {
+    const { world } = await worldOf(t, BYPASS_MODE);
+    world.useDefaults({ model: "big", effort: "brief", mode: "bypass" });
+    const ref = await world.opened("hello");
+    assert.equal(world.stored(ref)?.bypass, true);
+    assert.equal(world.stored(ref)?.effort, "brief");
+  },
+);
 
 test("/bypass off in an auto mode thread returns to auto mode", LIMIT, async (t) => {
   // An owner whose own settings start the agent in its automatic mode.
@@ -95,102 +100,22 @@ test("/bypass off in an auto mode thread returns to auto mode", LIMIT, async (t)
 test("a connect records the mode the agent answers to the one it asked for", LIMIT, async (t) => {
   const { world, agent } = await worldOf(t, BYPASS_MODE, true);
   agent.answers.set(DEFAULT_MODE, AUTO_MODE); // the agent returns to its automatic mode instead
-  const { ref, sending } = await waiting(world);
-  await world.start(ref); // unticked: bypass off, the default mode asked for
-  await sending;
-  await world.settle();
+  const ref = await world.opened("hello");
+  await world.says("/bypass off", ref.thread);
   assert.equal(agent.recorded.at(-1)?.modes.at(-1), DEFAULT_MODE);
   assert.equal(world.session(ref).mode, AUTO_MODE);
 });
 
-test("a native bypass folder starts the box ticked", LIMIT, async (t) => {
-  const { world, agent } = await worldOf(t, BYPASS_MODE);
-  const { ref, open, sending } = await waiting(world);
-  assert.equal(selectionOf(open.request).bypass, true);
-  await world.start(ref, { bypass: true }); // the ticked default
-  await sending;
-  await world.settle();
-  assert.equal(world.session(ref).nativeMode, BYPASS_MODE);
-  assert.deepEqual(await world.prompts(), ["hello"]);
-  assert.deepEqual(agent.recorded.at(-1)?.modes, []); // the process already runs in bypass
-  assert.ok(summaryEnds(world, ref, "Bypass: on"));
-});
-
-test("unticking in a native bypass folder turns bypass off", LIMIT, async (t) => {
-  const { world, agent } = await worldOf(t, BYPASS_MODE);
-  const { ref, sending } = await waiting(world);
-  await world.start(ref); // unticked: an explicit off, as `/bypass off`
-  await sending;
-  await world.settle();
-  assert.equal(world.session(ref).bypass, false);
-  assert.equal(agent.recorded.at(-1)?.modes.at(-1), DEFAULT_MODE);
-  assert.deepEqual(await world.prompts(), ["hello"]);
-  assert.ok(summaryEnds(world, ref, "Bypass: off"));
-});
-
-test(
-  "a box left ticked in a native bypass folder stays on through a model and an effort",
-  LIMIT,
-  async (t) => {
-    const { world } = await worldOf(t, BYPASS_MODE);
-    const { ref, sending } = await waiting(world);
-    await world.start(ref, { model: "big", effort: "brief", bypass: true });
-    await sending;
-    assert.ok(summaryEnds(world, ref, "Effort: brief · Bypass: on"));
-    assert.equal(world.stored(ref)?.bypass, true);
-  },
-);
-
-test("a connect racing start does not record bypass as off", LIMIT, async (t) => {
-  const { world, agent } = await worldOf(t);
-  const { ref, sending } = await waiting(world);
-  const session = world.session(ref);
-  await (session as unknown as Internals).dropClient(); // the process is gone while the setup waits
-  world.state.setBypass(ref.channel, ref.thread, true); // what a restart left
-  const gate = new AsyncEvent();
-  agent.gates.setPermissionMode = gate;
-  const status = world.says("/status", ref.thread);
-  await world.settle();
-  assert.deepEqual(agent.recorded.at(-1)?.modes, [BYPASS_MODE]); // connect blocked mid-switch
-  const click = world.start(ref); // bypass off
-  await world.settle();
-  gate.set();
-  await Promise.all([status, click, sending]);
-  await world.settle();
-  assert.deepEqual(await world.prompts(), ["hello"]);
-  assert.equal(agent.recorded.at(-1)?.modes.at(-1), DEFAULT_MODE); // what Start said, not the process's first mode
-});
-
-test("a native bypass folder asks again with the box ticked after a stop", LIMIT, async (t) => {
-  const { world } = await worldOf(t, BYPASS_MODE);
-  const gate = new AsyncEvent();
-  world.hooks.rewriteGate = gate;
-  const { ref } = await waiting(world);
-  void world.start(ref); // unticked: native mode moves to default
-  await world.settle();
-  await world.says("/stop", ref.thread);
-  gate.set();
-  await world.settle();
-  delete world.hooks.rewriteGate;
-  const again = world.says("again", ref.thread);
-  await world.asked("setup", ref);
-  assert.equal(selectionOf(world.open("setup", ref)[0]?.request).bypass, true);
-  await world.start(ref, { bypass: true });
-  await again;
-});
-
-/** A native-bypass folder's thread that started with a box and ran a turn. */
-async function ranInANativeBypassFolder(world: HoldWorld, agent: ModeAgent, unticked = true) {
+/** A native-bypass folder's thread that ran a turn, then `/bypass off` when `off`. */
+async function ranInANativeBypassFolder(world: HoldWorld, agent: ModeAgent, off = true) {
   agent.native = BYPASS_MODE;
-  const { ref, sending } = await waiting(world);
-  await world.start(ref, { bypass: !unticked });
-  await sending;
-  await world.settle();
+  const ref = await world.opened("hello");
+  if (off) await world.says("/bypass off", ref.thread);
   assert.ok(world.stored(ref)?.sessionId, "the thread ran");
   return ref;
 }
 
-test("an unticked off survives an idle close", LIMIT, async (t) => {
+test("an explicit off survives an idle close", LIMIT, async (t) => {
   const { world, agent } = await worldOf(t);
   const ref = await ranInANativeBypassFolder(world, agent);
   const session = world.session(ref);
@@ -204,7 +129,7 @@ test("an unticked off survives an idle close", LIMIT, async (t) => {
   assert.equal(fresh.bypass, false);
 });
 
-test("an unticked off survives a lost client", LIMIT, async (t) => {
+test("an explicit off survives a lost client", LIMIT, async (t) => {
   const { world, agent } = await worldOf(t);
   const ref = await ranInANativeBypassFolder(world, agent);
   const session = world.session(ref);
@@ -231,7 +156,7 @@ test("/bypass off in a native folder survives a restart", LIMIT, async (t) => {
 
 test("a thread that never chose keeps the folders own bypass", LIMIT, async (t) => {
   const { world, agent } = await worldOf(t);
-  const ref = await ranInANativeBypassFolder(world, agent, false); // Start pressed with the box ticked
+  const ref = await ranInANativeBypassFolder(world, agent, false); // started in the folder's own bypass
   await world.says("/bypass off", ref.thread);
   world.state.setBypass(ref.channel, ref.thread, null); // never chosen
   const session = world.session(ref);
@@ -305,10 +230,8 @@ test(
     const { world, agent } = await worldOf(t, BYPASS_MODE);
     agent.answers.set(DEFAULT_MODE, BYPASS_MODE); // asked to leave bypass, the agent stays in it
     agent.next(say("one"));
-    const { ref, sending } = await waiting(world);
-    await world.start(ref); // unticked: bypass off stored, the default mode asked for
-    await sending;
-    await world.settle();
+    const ref = await world.opened("hello");
+    await world.says("/bypass off", ref.thread); // bypass off stored, the default mode asked for
     assert.equal(world.stored(ref)?.bypass, false);
     assert.equal(footersOf(world).at(-1)?.bypass, true);
     await world.says("/status", ref.thread);

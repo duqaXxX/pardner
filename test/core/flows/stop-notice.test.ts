@@ -42,7 +42,7 @@ test(
     const ref = await world.opened("hello");
     await world.says("/stop", ref.thread);
     await world.settle();
-    const [, reply, notice] = replies(world, ref); // the setup's summary, the reply, the notice
+    const [reply, notice] = replies(world, ref);
     assert.ok(reply !== undefined && notice !== undefined);
     assert.equal(reply.kind, "reply");
     assert.ok(hasFooter(world, reply.text), "the footer is on the reply");
@@ -79,13 +79,13 @@ test(
     });
     process.release();
     await world.settle();
-    const [, before] = replies(world, ref);
+    const [before] = replies(world, ref);
     assert.ok(before !== undefined && !hasFooter(world, before.text), "the task runs: no footer");
     await world.says("/stop", ref.thread);
     await world.settle();
     // The stop closes the process: no task is stopped one by one, and the tasks end with it.
     assert.ok(process.closed);
-    const [, reply, notice] = replies(world, ref);
+    const [reply, notice] = replies(world, ref);
     assert.ok(reply !== undefined && notice !== undefined);
     assert.ok(hasFooter(world, reply.text), "the footer is on the reply");
     assert.equal(notice.text, texts.STOPPED_THREAD);

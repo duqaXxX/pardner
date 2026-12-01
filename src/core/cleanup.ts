@@ -221,7 +221,7 @@ export async function clean(
     }
   }
   // A stop closes the sessions after this pass: the keep set `live` gives would then be empty,
-  // and a thread whose setup is still open (no session id yet) would be pruned for its age.
+  // and a thread whose start is still open (no session id yet) would be pruned for its age.
   // The next start prunes.
   if (options.stopping?.()) return;
   try {

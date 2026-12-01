@@ -286,10 +286,10 @@ export function wordFlow(
         const have = agent.capabilities;
         const offered = {
           folderTrust: have.folderTrust,
-          models: have.models,
-          efforts: have.effortLevels.length > 0,
           bypass: have.permissionModes.bypass !== null,
           plan: have.permissionModes.plan !== null,
+          modelWord: have.models ? agent.words.model : null,
+          effortWord: have.effortLevels.length > 0 ? agent.words.effort : null,
           commands: have.commands,
           questions: have.questions,
           backgroundTasks: have.backgroundTasks,
@@ -326,7 +326,10 @@ export function wordFlow(
         return;
       case "bypass": {
         if (session === null) {
-          await talk.inChannel(channel, texts.BYPASS_TOP_LEVEL, answers);
+          // At the top of the channel the word sets its default; in a thread with no session it
+          // has nothing to switch.
+          if (outside) await talk.inChannel(channel, texts.BYPASS_NO_SESSION, answers);
+          else await others.defaults.set(channel, { kind: "bypass", on: command.on }, answers);
           return;
         }
         let switched: boolean;
@@ -334,19 +337,20 @@ export function wordFlow(
           switched = await session.switchBypass(command.on);
         } catch (error) {
           if (!(error instanceof BypassUnavailable)) throw error;
-          await talk.tell(ref, named(texts.BYPASS_UNAVAILABLE, names));
+          await talk.tell(ref, named(texts.BYPASS_UNAVAILABLE, names), { answers: message });
           return;
         }
         if (!switched) {
-          // Start writes the setup's box over the switch (`applySetup`): one flipped before
+          // The start writes its own choice over the switch (`applyChoice`): one flipped before
           // it would not hold, so the word changed nothing.
-          await talk.tell(ref, texts.BYPASS_BEFORE_START);
+          await talk.tell(ref, texts.BYPASS_BEFORE_START, { answers: message });
         } else if (session.bypassInForce !== command.on) {
           // The choice is stored, but the agent answered another mode: no mark, since nothing
           // took effect, and the line names the mode the session is in.
           await talk.tell(
             ref,
             texts.fill(named(texts.BYPASS_KEPT_MODE, names), { mode: session.mode }),
+            { settings: session.knownSettings(), answers: message },
           );
         } else {
           // Both: the line says what changed and is gone on reload, the mark stays.
@@ -354,6 +358,7 @@ export function wordFlow(
           await talk.tell(
             ref,
             command.on ? texts.BYPASS_ON_THREAD : named(texts.BYPASS_OFF_THREAD, names),
+            { settings: session.knownSettings(), answers: message },
           );
         }
         return;
@@ -361,11 +366,12 @@ export function wordFlow(
       case "plan": {
         if (command.on === null) {
           if (session === null) await talk.inChannel(channel, texts.PLAN_TAKES_NO_TEXT, answers);
-          else await talk.tell(ref, texts.PLAN_TAKES_NO_TEXT);
+          else await talk.tell(ref, texts.PLAN_TAKES_NO_TEXT, { answers: message });
           return;
         }
         if (session === null) {
-          await talk.inChannel(channel, texts.PLAN_TOP_LEVEL, answers);
+          if (outside) await talk.inChannel(channel, texts.PLAN_NO_SESSION, answers);
+          else await others.defaults.set(channel, { kind: "plan", on: command.on }, answers);
           return;
         }
         let switched: boolean;
@@ -373,16 +379,17 @@ export function wordFlow(
           switched = await session.switchPlan(command.on);
         } catch (error) {
           if (!(error instanceof PlanUnavailable)) throw error;
-          await talk.tell(ref, named(texts.PLAN_UNAVAILABLE, names));
+          await talk.tell(ref, named(texts.PLAN_UNAVAILABLE, names), { answers: message });
           return;
         }
         if (!switched) {
-          await talk.tell(ref, texts.PLAN_BEFORE_START);
+          await talk.tell(ref, texts.PLAN_BEFORE_START, { answers: message });
         } else {
           await talk.acknowledge(ref, message);
           await talk.tell(
             ref,
             command.on ? named(texts.PLAN_ON_THREAD, names) : texts.PLAN_OFF_THREAD,
+            { settings: session.knownSettings(), answers: message },
           );
         }
         return;

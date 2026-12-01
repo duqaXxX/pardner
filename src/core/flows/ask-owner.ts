@@ -1,21 +1,19 @@
 /**
- * The question that holds the owner's message: the same-folder hold, the session's setup and
- * the confirmation of a shell command.
+ * The question that holds the owner's message: the same-folder hold and the confirmation of a
+ * shell command.
  * It is shown through the chat seam, waits on a `Holds` entry that only the owner's answer, a
  * `/stop` or a drain settles, and ends with the message sent or not.
  */
-import type { ModelInfo } from "../../agent/seam.ts";
 import {
   ChatError,
   type HoldRequest,
   type MessageId,
-  type SetupRequest,
   type ShellRequest,
   type TerminalRequest,
   type ThreadRef,
 } from "../../chat/seam.ts";
 import { errorName } from "../../values.ts";
-import type { HoldAnswer, HoldKind, Pending } from "../hold.ts";
+import type { HoldAnswer, HoldKind } from "../hold.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import type { RequestKind } from "../state.ts";
 import * as texts from "../texts.ts";
@@ -23,17 +21,12 @@ import { named } from "../texts.ts";
 import { rootGone } from "./gone.ts";
 import { type FlowDeps, isCancelled, logger, type Talk } from "./talk.ts";
 
-/** What applies an answer while its hold is still open (`askOwner`). */
-export type Settle = (answer: HoldAnswer, shownAt: MessageId, pending: Pending) => Promise<void>;
-
-/** The question to put: what to show, and what to do with the answer. */
+/** The question to put: what to show. */
 export interface Question {
   /** Which answer settles it; stored beside the message for the crash repair (`recorded`). */
   readonly kind: HoldKind;
   /** The request, given the id only its answer carries. */
-  readonly request: (
-    requestId: string,
-  ) => HoldRequest | SetupRequest | ShellRequest | TerminalRequest;
+  readonly request: (requestId: string) => HoldRequest | ShellRequest | TerminalRequest;
   /**
    * The line the question becomes once answered, sent or not, in place of being removed: an
    * edit, which notifies nobody. The owner is then not told `Not sent.` apart. A question a
@@ -42,9 +35,6 @@ export interface Question {
   readonly ends?: { readonly sent: string; readonly cancelled: string };
   /** The request in one line. */
   readonly title: string;
-  readonly settle?: Settle;
-  /** What comes back with an answer that carries only the id. */
-  readonly context?: readonly ModelInfo[];
   /**
    * The prompt's ticket: aborted before the hold opens, the question is not asked and `Not sent.`
    * is told here. An abort after that reaches the hold through `session.stop()`.
@@ -55,11 +45,8 @@ export interface Question {
 /**
  * Put a question that holds the owner's message and wait for the answer: whatever the owner
  * answered, or null when it was cancelled (`/stop`, a drain) or never shown (`Not sent.` or the
- * unposted notice, told already). `settle(answer, shownAt, pending)` applies an answer and
- * writes its summary while the thread still shows it waiting and the hold is still open, so a
- * `/stop` or drain meanwhile cancels (`Pending.cancelled`: nothing is sent, the message is
- * removed, `Not sent.`). When it throws, the message is removed, the hold ends as a cancel would
- * and the error goes on.
+ * unposted notice, told already). A `/stop` or drain that lands after the answer cancels it
+ * (`Pending.cancelled`: nothing is sent, the message is removed, `Not sent.`).
  */
 export async function askOwner(
   deps: FlowDeps,
@@ -86,12 +73,7 @@ export async function askOwner(
     logger.info(`asked nothing in ${ref.channel}/${ref.thread}: its thread is being forgotten`);
     return null;
   }
-  const [holdId, pending] = holds.open(
-    ref.channel,
-    ref.thread,
-    question.context ?? null,
-    question.kind,
-  );
+  const [holdId, pending] = holds.open(ref.channel, ref.thread, question.kind);
   let shownAt: MessageId;
   try {
     shownAt = await talk.thread(ref).ask(holdId, question.request(holdId), question.title);
@@ -134,26 +116,9 @@ export async function askOwner(
   try {
     if (waiting) session.holdStart();
     answer = await pending.answer;
-    if (answer === null) {
-      if (!waiting) await talk.removeRequest(ref, shownAt);
-    } else if (question.settle !== undefined) {
-      try {
-        await question.settle(answer, shownAt, pending);
-      } catch (error) {
-        if (isCancelled(error)) throw error;
-        if (!pending.cancelled) {
-          await talk.removeRequest(ref, shownAt);
-          throw error;
-        }
-        logger.warning(
-          `a cancelled hold in ${ref.channel}/${ref.thread} failed while applied: ${errorName(error)}`,
-        );
-      }
-    }
-    if (pending.cancelled) {
-      answer = null;
-      if (!waiting) await talk.removeRequest(ref, shownAt);
-    }
+    if (pending.cancelled) answer = null;
+    // once, though a cancelled hold is also a null answer
+    if (answer === null && !waiting) await talk.removeRequest(ref, shownAt);
     sent = answer !== null;
   } finally {
     if (waiting) await session.holdEnd({ continued: sent });

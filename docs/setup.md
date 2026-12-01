@@ -1022,8 +1022,9 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/guide` | Explains in a few lines how pardner works | Same |
 | `/bind` | Lists the folders you can bind | Refused |
 | `/bind <folder>` | Binds the channel to a folder under `ALLOWED_ROOT` | Refused |
-| `/bypass on` / `off` | Refused | Switches that session's bypass |
-| `/plan` / `/plan off` | Refused | Switches that session to plan mode and back |
+| `/bypass on` / `off` | Sets the mode new threads of the channel start in (bypass, or back to normal) | Switches that session's bypass |
+| `/plan` / `/plan off` | Sets the mode new threads of the channel start in (plan, or back to normal) | Switches that session to plan mode and back |
+| `/model <name>`, `/effort <level>` | Set the model and the effort level new threads of the channel start with; `default` leaves the choice to the agent. The answer names the three values, and the word with no value answers the current ones; a model or level the newest model list does not hold is refused; a new model that does not take the stored level resets it to `default` | Claude Code's own commands, sent as typed |
 | `/status` | The channel's directory and its threads that hold a session | That session's details |
 | `/stop` | Stops every running session of the channel | Stops that session |
 | `/memory` | Refused | The memory files that session loaded, with their sizes |
@@ -1048,12 +1049,23 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/pardner update` / `restart` | Offers an update, or restarts pardner | Refused |
 | `/clear` (or `/reset`, `/new`) | Opens a new session (harmless: nothing to clear yet) | Refused: `One thread is one session: send a new message in the channel to start a new one.` |
 | `/login`, `/logout` | Answered with how to do it on the host | Same |
-| any other `/name [args]` | Opens a session; runs `/name args` if the agent offers it, else sends the text as written. A command [limits.md](limits.md) lists as not offered is answered and opens no session | Runs `/name args` if the session offers it, else suggests the commands it could mean |
+| any other `/name [args]` | Opens a session (`/model` and `/effort` are the two above); runs `/name args` if the agent offers it, else sends the text as written. A command [limits.md](limits.md) lists as not offered is answered and opens no session | Runs `/name args` if the session offers it, else suggests the commands it could mean |
 | `/` alone | Opens a session, then sends `/` as written | Shows every command |
-| a message | Opens a session and sends the message; the reply grows in the thread | Continues that session |
+| a message | Opens a session and sends the message, asking nothing first: the session starts with the channel's model, effort and mode; the reply grows in the thread | Continues that session |
 
 A message you send while a turn runs goes to Claude Code at once, which takes it into the running
 turn or runs it next.
+
+A thread asks nothing before its first message. It starts with its channel's model, effort and
+mode (`/model`, `/effort`, `/bypass` and `/plan` typed at the top of the channel, each `default`
+or `normal` until you set it), and a client that sends its own choice with the message, as the
+app's composer does, overrides each field it names. The mode `normal` is the one your Claude Code
+settings give; `bypass` is kept for the thread like `/bypass on`; `plan` lasts for the running
+session only, so a restart of pardner or an idle close returns the thread to its normal mode.
+After a stop or a Cancel on the same-folder question before the first turn, the thread's next
+message starts it again with the same choice, also after an idle close of the session; a restart
+of pardner in between loses it, and the thread starts from the channel's defaults. A model or
+level that Claude Code does not list is read as `default`.
 
 A word that depends on what the agent can do exists when the agent declares that capability, and
 the word's meaning is the agent's mapping. In this release the agent is the Claude Code module:
@@ -1069,20 +1081,20 @@ needs a feature the chat lacks (sharing a file, a list with a control per row, t
 deleting a thread, cleaning a channel) is not offered on that chat: the relay chat has none of
 those features yet ([limits.md](limits.md)).
 
-- `/bind`: lists `ALLOWED_ROOT` itself (shown as `.`) and the folders up to two levels below it,
+- `/bind`: lists `ALLOWED_ROOT` itself (shown as `.`) and the folders up to three levels below it,
   never inside a git repository, that Claude Code trusts. At most 20 are shown, in path order;
   when there are more, the higher levels fill the list first. Refused inside a thread.
 - `/bind <folder>`: binds the channel to a folder under `ALLOWED_ROOT`, given relative to it
   (`/bind my-project`); an absolute path inside it works too. A typed path may go deeper than the
-  two levels the list shows (`/bind clients/acme/api`). A new channel does nothing else until
+  three levels the list shows (`/bind clients/acme/api/src`). A new channel does nothing else until
   bound. The answer names the folder each existing thread keeps working in, when it differs from
   the new one. Refused inside a thread.
 - `/bypass on` / `off`: switches that session to `bypassPermissions` and back, kept in
   `state.json` per thread: an idle close and a restart of pardner keep it, `/resume` starts a
-  session with it off. Refused at the top level, since bypass belongs to one session.
+  session with it off. At the top level it sets what new threads of the channel start with.
 - `/plan` / `/plan off`: `/plan` switches that session to Claude Code's plan mode, where it
   plans first and asks you to approve the plan before it acts; `/plan off` returns to the mode
-  the thread would otherwise have. Refused at the top level.
+  the thread would otherwise have. At the top level it sets what new threads of the channel start with.
 - `/status`: at the top level, the channel's directory and the threads that hold a session; in a
   thread, that session's directory, session id, the command that continues it in the terminal,
   its title when Claude Code has one, its mode, then the footer's values one per line.
@@ -1342,7 +1354,7 @@ Detail that the install sequence links to, kept out of its way.
 | File | Written by | Holds |
 |---|---|---|
 | `.env` | you | the relay's values and the settings of Part 2 |
-| `state.json` | pardner | the names of the agent and the chat that wrote it; for each channel, its directory; for each of its threads, the folder it was opened in, its Claude Code session id, its bypass choice, the `/effort` level, the status of its root message, the ids and kinds of the replies and requests a crash repair needs, and the text the root message had before pardner replaced it with the session's title (`root_prompt`, the only message content in the file), and for a thread `/fork` opened, the session it copies and when (`fork_of`; for a copy made with no prompt, `ran` and `named` while false: whether a turn has started in it and whether its first message has named it), and for a rewind no message has followed yet, the prompt it cut at and the agent's token for it (`pending_cut`: two ids), and the terminals you chose **Send here** for (`terminals_allowed`: one id of a process and its start time each, replaced at the next answer, cleared when the thread's session id changes); at the top of the file, `update_notice` and `restart_notice`. The fields one by one and how they are written are in [State and the single-instance lock](architecture.md#state-and-the-single-instance-lock) |
+| `state.json` | pardner | the names of the agent and the chat that wrote it; for each channel, its directory and, once you set them with `/model`, `/effort`, `/bypass` or `/plan` at its top, the `defaults` a new thread starts with (`model`, `effort` and `mode`: `normal`, `plan` or `bypass`); for each of its threads, the folder it was opened in, its Claude Code session id, its bypass choice, the `/effort` level, the status of its root message, the ids and kinds of the replies and requests a crash repair needs, and the text the root message had before pardner replaced it with the session's title (`root_prompt`, the only message content in the file), and for a thread `/fork` opened, the session it copies and when (`fork_of`; for a copy made with no prompt, `ran` and `named` while false: whether a turn has started in it and whether its first message has named it), and for a rewind no message has followed yet, the prompt it cut at and the agent's token for it (`pending_cut`: two ids), and the terminals you chose **Send here** for (`terminals_allowed`: one id of a process and its start time each, replaced at the next answer, cleared when the thread's session id changes); at the top of the file, `update_notice` and `restart_notice`. The fields one by one and how they are written are in [State and the single-instance lock](architecture.md#state-and-the-single-instance-lock) |
 
 `state.json` looks like this; you never need to edit it:
 

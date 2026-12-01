@@ -159,20 +159,14 @@ test("Enter in the field from somebody else reaches nothing", async (t) => {
 
 test("in the channel an unknown word opens its session and reaches the agent as before", async (t) => {
   const world = await MessagesWorld.make(t, { suggests: true });
-  const sending = world.says("/ech hello");
-  const { ref } = await world.asked("setup");
-  await world.start(ref);
-  await sending;
+  await world.says("/ech hello");
   assert.deepEqual(await world.prompts(), ["/ech hello"]);
   assert.deepEqual(world.chat.suggestions(), []);
 });
 
 test("/ alone in the channel is a prompt, as before", async (t) => {
   const world = await MessagesWorld.make(t, { suggests: true });
-  const sending = world.says("/");
-  const { ref } = await world.asked("setup");
-  await world.start(ref);
-  await sending;
+  await world.says("/");
   assert.deepEqual(await world.prompts(), ["/"]);
   assert.deepEqual(world.chat.suggestions(), []);
 });

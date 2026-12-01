@@ -80,12 +80,12 @@ test("/stop ends the turn that runs, in a thread or in the channel, and says so 
   await world.start();
   world.script(say("Working"), hold());
   const thread = await world.open("take your time");
-  await world.until(() => world.shown(thread).length === 3, "the reply under way");
+  await world.until(() => world.shown(thread).length === 2, "the reply under way");
 
   await world.owner.says(world.channel, "/stop", { thread });
   await world.ended(thread);
   // The reply ends where it stood, with its footer, and the answer is a message under it.
-  assert.deepEqual(world.kinds(thread).slice(2), [
+  assert.deepEqual(world.kinds(thread).slice(1), [
     ["reply", `Working\nworked · full · ${world.folder}`],
     ["message", "/stop"],
     ["notice", texts.STOPPED_THREAD],
@@ -188,7 +188,7 @@ test("/bypass is refused by an agent with one permission mode, and /open by a ch
 
   await world.owner.says(world.channel, "/bypass on", { thread });
   await world.owner.says(world.channel, "/bypass off", { thread });
-  assert.deepEqual(world.kinds(thread).slice(3), [
+  assert.deepEqual(world.kinds(thread).slice(2), [
     ["message", "/bypass on"],
     ["notice", named(texts.BYPASS_UNAVAILABLE, NAMES)],
     ["message", "/bypass off"],
@@ -213,7 +213,7 @@ test("/bypass is refused by an agent with one permission mode, and /open by a ch
   await world.owner.says(world.channel, "/open");
   assert.deepEqual(channelLines(world).slice(-4), [
     ["message", "/bypass on"],
-    ["notice", texts.BYPASS_TOP_LEVEL],
+    ["notice", named(texts.BYPASS_UNAVAILABLE, NAMES)],
     ["message", "/open"],
     ["notice", texts.OPEN_TOP_LEVEL],
   ]);
@@ -316,10 +316,10 @@ test("/guide describes only what this agent and this chat can serve", async (t) 
     guide,
     guideText(NAMES, {
       folderTrust: false,
-      models: false,
-      efforts: true,
       bypass: false,
       plan: false,
+      modelWord: null,
+      effortWord: null,
       commands: true,
       questions: true,
       backgroundTasks: false,
@@ -349,7 +349,6 @@ test("/guide describes only what this agent and this chat can serve", async (t) 
   // What they do declare is there, in the words of the pair.
   for (const sentence of [
     "1. `/bind` lists the folders under your allowed root, with a Bind button each;",
-    "the thread asks for the **Effort** (`Default` leaves Plain's own choice); **Start** sends",
     "Plain's commands start with `/`, as in the terminal: `/echo hello`, `/count one two`.",
     "**Approvals and questions**",
     "A question from Plain comes with **Answer**",

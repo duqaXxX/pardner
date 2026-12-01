@@ -340,6 +340,38 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(w.c.messages.count, 1)
     }
 
+    func testAProfileCarriesTheFoldersTheBotListsInItsOrder() {
+        var w = World()
+        func tell(_ fields: [String: HostValue]) {
+            w.conversation.take(profile: .object(["do": .string("profile"), "bot": .bytes(w.bot), "profile": .object(["name": .string("mini")].merging(fields) { $1 })]))
+        }
+        tell([:])
+        XCTAssertNil(w.conversation.profiles[w.bot]?.folders, "a bot that has not scanned tells no list")
+        tell(["folders": .array([.string("work/b"), .string("Work/a"), .string(" spaced ")])])
+        XCTAssertEqual(w.conversation.profiles[w.bot]?.folders, ["work/b", "Work/a", " spaced "], "the bot's order and its spaces are kept")
+        tell(["folders": .array([.string("a"), .string("b"), .string("a"), .string("c"), .string("b")])])
+        XCTAssertEqual(w.conversation.profiles[w.bot]?.folders, ["a", "b", "c"], "a path listed twice is kept once, at its first place")
+        tell(["folders": .array([])])
+        XCTAssertEqual(w.conversation.profiles[w.bot]?.folders, [], "an empty list is a list the bot knows")
+    }
+
+    func testAProfileCarriesTheRootOfItsFoldersAsOnePair() {
+        var w = World()
+        func tell(_ fields: [String: HostValue]) {
+            w.conversation.take(profile: .object(["do": .string("profile"), "bot": .bytes(w.bot), "profile": .object(["name": .string("mini")].merging(fields) { $1 })]))
+        }
+        tell(["folders": .array([.string("app")]), "root": .string("/work/my projects")])
+        XCTAssertEqual(w.conversation.profiles[w.bot]?.root, "/work/my projects")
+        tell(["folders": .array([.string("app")])])
+        XCTAssertNil(w.conversation.profiles[w.bot]?.root, "a bot older than the field has none")
+        tell(["folders": .array([]), "root": .string("/")])
+        XCTAssertEqual(w.conversation.profiles[w.bot]?.root, "/", "the filesystem's own root is a root")
+        tell(["root": .string("/work")])
+        XCTAssertNil(w.conversation.profiles[w.bot]?.root, "a root with no folders is no pair")
+        tell(["folders": .array([.string("app")]), "root": .number(5)])
+        XCTAssertNil(w.conversation.profiles[w.bot]?.root, "a root that is no text is skipped")
+    }
+
     func testAProfileIsShownThenDropped() {
         var w = World()
         w.conversation.take(profile: .object([
@@ -947,6 +979,19 @@ extension ConversationTests {
         XCTAssertEqual(model.names.persons[person], "Ada", "the others stay")
     }
 
+    /// A deleted channel's name stays in the names log; the names the person's channels hold, which a new name is checked against, leave it out.
+    func testTheNamesOfThePersonsChannelsLeaveOutADeletedOne() {
+        var w = World()
+        let other = Data(repeating: 0x77, count: 32)
+        func effect(_ target: Data, _ name: String) -> HostValue { .object(["kind": .number(14), "target": .bytes(target), "name": .string(name)]) }
+        w.conversation.take(names: .object(["do": .string("names"), "names": .array([effect(w.channel, "demo2"), effect(other, "docs")])]))
+        w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot)
+        XCTAssertEqual(w.conversation.channelNames, [w.channel: "demo2", other: "docs"])
+        w.conversation.take(view: w.deletion([], scope: "channel"))
+        XCTAssertEqual(w.conversation.names.channels[w.channel], "demo2", "the log still names it")
+        XCTAssertEqual(w.conversation.channelNames, [other: "docs"], "a deleted channel holds no name")
+    }
+
     // MARK: the bind answer (channel folder design, 2)
 
     private func bindAnswer(_ w: inout World, text: String = "/bind /srv/code/demo", bind: [String: Any]? = ["folder": "/srv/code/demo", "state": "usable"],
@@ -963,16 +1008,16 @@ extension ConversationTests {
         let root = bindAnswer(&w)
         XCTAssertEqual(w.c.timeline, [], "the prompt is hidden")
         XCTAssertEqual(w.c.threads[root.hex]?.items.count, 1, "its line stays under it, undrawn with it")
-        XCTAssertEqual(w.c.bound?.bind, Bind(folder: "/srv/code/demo", state: .usable))
-        XCTAssertEqual(w.c.bound?.bot, w.bot)
-        XCTAssertEqual(w.c.bound?.text, "Bound this channel to `/srv/code/demo`.")
+        XCTAssertEqual(w.c.bound[w.bot]?.bind, Bind(folder: "/srv/code/demo", state: .usable))
+        XCTAssertEqual(w.c.bound[w.bot]?.bot, w.bot)
+        XCTAssertEqual(w.c.bound[w.bot]?.text, "Bound this channel to `/srv/code/demo`.")
     }
 
     func testABindPromptWithNoSuchAnswerIsDrawnAsToday() {
         var w = World()
         _ = bindAnswer(&w, bind: nil, markdown: "That folder is not allowed.")
         XCTAssertEqual(w.c.timeline, [10], "an answer with no field: prompt and refusal stay")
-        XCTAssertNil(w.c.bound)
+        XCTAssertTrue(w.c.bound.isEmpty)
         let lone = w.deliver(kind: 2, from: w.alice, json: ["text": "/bind /srv/code/other"], to: w.bot)
         XCTAssertEqual(w.c.timeline, [10, 12], "no answer yet")
         XCTAssertNotNil(w.c.threads[lone.hex])
@@ -982,21 +1027,21 @@ extension ConversationTests {
         var w = World()
         _ = bindAnswer(&w, from: w.alice)
         XCTAssertTrue(w.c.timeline.contains(10), "another sender's line is no answer: the prompt stays")
-        XCTAssertNil(w.c.bound)
+        XCTAssertTrue(w.c.bound.isEmpty)
     }
 
     func testThePromptsTextDoesNotDecide() {
         var w = World()
         _ = bindAnswer(&w, text: " /Bind\n/srv/code/demo")
         XCTAssertEqual(w.c.timeline, [], "the bot parses it as a bind, so the field is what counts")
-        XCTAssertNotNil(w.c.bound)
+        XCTAssertNotNil(w.c.bound[w.bot])
     }
 
     func testANewerFieldReplacesTheOlder() {
         var w = World()
         _ = bindAnswer(&w)
         _ = bindAnswer(&w, text: "/bind /srv/code/other", bind: ["folder": "/srv/code/other", "state": "missing"])
-        XCTAssertEqual(w.c.bound?.bind, Bind(folder: "/srv/code/other", state: .missing))
+        XCTAssertEqual(w.c.bound[w.bot]?.bind, Bind(folder: "/srv/code/other", state: .missing))
         XCTAssertEqual(w.c.timeline, [])
     }
 }

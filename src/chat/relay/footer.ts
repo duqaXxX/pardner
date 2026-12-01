@@ -78,6 +78,7 @@ export function footerContent(footer: FooterFields, now: number, alone: boolean)
     say: "footer",
     markdown: footer.work ? formatWorkDuration(footer.work.durationMs) : "",
     ...(session ? { session } : {}),
+    ...(footer.settings ? { settings: footer.settings } : {}),
     ...(usage ? { usage } : {}),
   };
 }

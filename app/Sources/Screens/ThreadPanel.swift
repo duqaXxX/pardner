@@ -152,8 +152,8 @@ struct ThreadPanel: View {
     }
 
     private var place: FilePlace? { channel.map { FilePlace(channel: $0, thread: thread.key) } }
-    /// The folder the channel is bound to, which a call's path is written from.
-    private var folder: String? { channel.flatMap { model.channels[$0]?.bound?.bind.folder } }
+    /// The folder the channel is bound to for the thread's bot, which a call's path is written from.
+    private var folder: String? { channel.flatMap { c in thread.bot.flatMap { model.channels[c]?.bound[$0]?.bind.folder } } }
 }
 
 /// A bot's answer: drawn from its parts while it is written, whole once it lands.
@@ -265,8 +265,9 @@ struct UnreadableRow: View {
     }
 }
 
-/// Stop while the session runs or waits, and the menu of the session's mode: each sends its word as a prompt in the thread (requests design 2.3 and 2.4),
-/// through the composer, with the field as it is. Both are off for a session whose bot was removed. The menu also holds `Delete Thread…`, which stays on then.
+/// Stop while the session runs or waits, which sends its word as a prompt in the thread (requests design 2.3), through the composer, with the field as it is;
+/// it is off for a session whose bot was removed. The thread's menu holds `Delete Thread…`, which stays on then. The session's mode, model and effort
+/// are the composer's session settings.
 struct SessionControls: View {
     let composer: ComposerModel
     let state: SessionState
@@ -276,21 +277,12 @@ struct SessionControls: View {
     var body: some View {
         HStack(spacing: PardnerMetrics.gap) {
             if state != .idle { StopButton(composer: composer, blinks: false) }
-            Menu {
-                Group {
-                    Button("Bypass on") { composer.command("/bypass on") }
-                    Button("Bypass off") { composer.command("/bypass off") }
-                    Divider()
-                    Button("Plan mode on") { composer.command("/plan on") }
-                    Button("Plan mode off") { composer.command("/plan off") }
-                }
-                .disabled(!composer.canCommand)
-                if let deleteEntry {
-                    Divider()
+            if let deleteEntry {
+                Menu {
                     Button(deleteEntry.title, action: deleteEntry.run)
-                }
-            } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).clickable(composer.canCommand || deleteEntry != nil).fixedSize().disabled(!composer.canCommand && deleteEntry == nil).accessibilityLabel("Thread actions")
+                } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).clickable().fixedSize().accessibilityLabel("Thread actions")
+            }
         }
     }
 }

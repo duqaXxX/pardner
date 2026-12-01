@@ -270,7 +270,11 @@ export function botOn(
     /** The fake core's `message` rejects after it took the prompt, as a `Cancelled` of a stop does. */
     rejects?: boolean;
     /** The configured name and icon of a bot that writes its profile; absent, it writes none. */
-    profile?: Omit<Profile, "account">;
+    profile?: Omit<Profile, "account" | "models">;
+    /** The clock of the profile's one-minute interval (session settings design 3.9); real time by default. */
+    profileClock?: Clock;
+    /** The profile's first decision waits for the folder scan (session settings design 3.8). */
+    scansFolders?: boolean;
     /** The folder of another bot of alice's (`addBot`); the rig's own by default. */
     dir?: string;
     /** What the fake core does when told of a deletion, after it is recorded. */
@@ -335,6 +339,8 @@ export function botOn(
       outbox,
       store,
       configured: over.profile,
+      ...(over.profileClock ? { clock: over.profileClock } : {}),
+      ...(over.scansFolders ? { scansFolders: true } : {}),
       log: (l) => lines.push(l),
     });
   const messages: InboundMessage[] = [];
@@ -380,8 +386,43 @@ export function botOn(
     queued,
     rested: () => until(() => outs.some((o) => o.do === "rest")),
     async stop() {
+      profile?.stop();
       await connection.stop();
       held.erase();
+    },
+  };
+}
+
+/** A clock whose time moves when a test says so: a wait ends in `advance`, or is dropped by its signal. */
+export function stepClock() {
+  let now = 1_000_000;
+  const waits = new Set<{ due: number; done: (passed: boolean) => void }>();
+  const wait = (ms: number, signal: AbortSignal) =>
+    new Promise<boolean>((resolve) => {
+      if (signal.aborted) return resolve(false);
+      const w = { due: now + ms, done: resolve };
+      waits.add(w);
+      signal.addEventListener(
+        "abort",
+        () => {
+          waits.delete(w);
+          resolve(false);
+        },
+        { once: true },
+      );
+    });
+  const clock: Clock = { now: () => now, wait, idle: wait };
+  return {
+    clock,
+    /** The waits not yet ended. */
+    waiting: () => waits.size,
+    advance(ms: number) {
+      now += ms;
+      for (const w of [...waits])
+        if (w.due <= now) {
+          waits.delete(w);
+          w.done(true);
+        }
     },
   };
 }

@@ -545,8 +545,8 @@ export class Outbox {
 
   /**
    * A profile not built yet holds what an earlier run would have written: built now, it would count
-   * as this run's (bot-profile design 3.2, condition 3) and keep a changed name or a newly learned
-   * account out of its epoch. Dropped at start, the writer decides again at rest from this run's
+   * as this run's newest profile (session settings design 3.9) and land beside the one this run's
+   * configuration asks for. Dropped at start, the writer decides again at rest from this run's
    * configuration; a built one carries its own run and stays.
    */
   #dropProfiles(): void {

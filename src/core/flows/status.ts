@@ -142,7 +142,7 @@ export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
       sessions.sessionsOf(channel).map((session) => [session.threadId, session]),
     );
     // Every thread that holds a session, as the session index lists them, and a live one whose
-    // session has no id yet (its setup is still open): a restart closes every session, and an
+    // session has no id yet (its start is still under way): a restart closes every session, and an
     // answer of live ones alone was empty right after one (the owner, 2026-10-19).
     const threads = state
       .threads()

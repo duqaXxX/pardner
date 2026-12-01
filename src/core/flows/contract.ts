@@ -12,20 +12,31 @@ import type {
 import type { ThreadSession } from "../sessions/session.ts";
 import type { Ticket } from "./in-flight.ts";
 
-/** A session's setup, asked before its first prompt. */
-export interface SetupFlow {
+/** The words that set what a channel's next thread starts with. */
+export interface DefaultsFlow {
   /**
-   * Asks for the model, the effort and bypass and applies the answer to the live session. The
-   * session to send the message on, which can be another object than `session` when that one
-   * closed meanwhile; null when the message is not sent, and the owner was told. An aborted
-   * `signal` (the owner stopped the prompt) before the question opens ends as null with `Not sent.`
-   * told; a stop caught later rejects with `StoppedByOwner`, which the caller maps to `Not sent.`.
+   * Applies a word typed at the top of `channel` to its defaults and answers it (`answers`: the
+   * prompt it answers) with one notice that carries them as stored, or refuses it with none.
    */
-  beforeSending(
+  set(
+    channel: string,
+    change:
+      | { readonly kind: "model" | "effort"; readonly word: string; readonly argument: string }
+      | { readonly kind: "bypass" | "plan"; readonly on: boolean },
+    answers?: MessageId,
+  ): Promise<void>;
+  /**
+   * `/model <value>` or `/effort <value>` typed in the thread of `session` (`message`: the word's
+   * own message): checks the value against the session's models and sets it on the session
+   * once it is idle, then answers with a line that carries the thread's settings, or refuses it
+   * with none.
+   */
+  thread(
     ref: ThreadRef,
     session: ThreadSession,
-    signal?: AbortSignal,
-  ): Promise<ThreadSession | null>;
+    change: { readonly kind: "model" | "effort"; readonly word: string; readonly argument: string },
+    message: MessageId,
+  ): Promise<void>;
 }
 
 /** The same-folder hold. */
@@ -60,7 +71,7 @@ export interface TerminalFlow {
   move(ref: ThreadRef, session: ThreadSession): Promise<void>;
 }
 
-/** The owner's answer to a request: a permission, a question, the hold, the setup. */
+/** The owner's answer to a request: a permission, a question, the hold. */
 export interface AnswersFlow {
   /** As `ChatInbound.answer`. */
   answer(
@@ -180,7 +191,7 @@ export interface MessagesFlow {
 
 /** What the message flow calls of the others. */
 export interface OtherFlows {
-  readonly setup: SetupFlow;
+  readonly defaults: DefaultsFlow;
   readonly hold: HoldFlow;
   readonly terminal: TerminalFlow;
   readonly resume: ResumeFlow;

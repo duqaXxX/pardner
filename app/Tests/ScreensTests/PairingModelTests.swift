@@ -271,23 +271,23 @@ final class PairingModelTests: XCTestCase {
         let model = PairingModel(phase: .paired, devices: DevicesModel(state: list))
         model.channels.present = {}
         model.channels.openNew()
-        model.channels.folder = "/work/app"
-        // A failed write ends the connection with this fault: the sheet and the typed folder wait for Retry and the answer.
+        model.channels.nameText = "docs"
+        // A failed write ends the connection with this fault: the sheet and the typed name wait for Retry and the answer.
         model.apply(.fault(.failed, "Pardner could not save what it is sending"))
         model.apply(.paired)
         model.channels.finishCreate(.notSaved)
         XCTAssertEqual(model.channels.sheet, .create)
-        XCTAssertEqual(model.channels.folder, "/work/app")
+        XCTAssertEqual(model.channels.nameText, "docs")
         XCTAssertEqual(model.channels.problem, "Pardner could not save the new channel. Try again.")
         for phase: PairingPhase in [.removed, .unpaired(nil)] {
             model.apply(.paired)
             model.apply(phase)
             XCTAssertNil(model.channels.sheet, "\(phase)")
-            XCTAssertEqual(model.channels.folder, "")
+            XCTAssertEqual(model.channels.nameText, "")
             model.apply(.paired)
             model.channels.present = {}
             model.channels.openNew()
-            model.channels.folder = "/work/app"
+            model.channels.nameText = "docs"
         }
     }
 

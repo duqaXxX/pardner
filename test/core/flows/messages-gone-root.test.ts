@@ -1,16 +1,17 @@
 /**
- * A first message the chat no longer has (#221): a form asked into such a thread posts nothing
- * and leaves no entry, and a root that goes while a setup or a hold waits cancels the question
- * first (the form is deleted, the asker answers nothing) and forgets the thread after.
+ * A first message the chat no longer has (#221): a root that goes while the thread's session
+ * starts or a hold waits cancels the wait first (a hold's question is deleted, its asker answers
+ * nothing) and forgets the thread after.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import type { ThreadRef } from "../../../src/chat/seam.ts";
 import { logger } from "../../../src/core/flows/talk.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import { hold, type PlainAgent } from "../../support/plain-agent.ts";
 import { MessagesWorld } from "./messages-world.ts";
+import { ModeAgent } from "./mode-agent.ts";
 
 /** What the thread forgot and froze: no entry, no hold, no request, and nothing reached the agent. */
 async function assertForgotten(world: MessagesWorld, ref: ThreadRef): Promise<void> {
@@ -26,27 +27,26 @@ async function deleteRoot(world: MessagesWorld, ref: ThreadRef): Promise<void> {
   await world.chat.as(OWNER).deletes({ id: ref.thread, ref });
 }
 
-test("a setup asked into a root that is already gone posts nothing and leaves no entry", async (t) => {
-  t.mock.method(logger, "info", () => {});
-  const world = await MessagesWorld.make(t);
-  const ref = world.chat.openThread(world.channel);
-  const before = world.shown(ref);
-  const inChannel = world.inChannel();
-  world.chat.removeThread(ref);
-  await world.send({ ref, id: ref.thread, topLevel: true, text: "hello" });
-  await world.settle();
-  assert.deepEqual(world.shown(ref), before);
-  assert.deepEqual(world.inChannel(), inChannel);
-  await assertForgotten(world, ref);
-});
+/** A world whose agent holds the next process start until the returned gate is set. */
+async function holdingStart(t: TestContext) {
+  const agent = new ModeAgent();
+  const gate = new AsyncEvent();
+  agent.gates.start = gate;
+  const world = await MessagesWorld.make(t, { agent });
+  return { world, gate };
+}
 
-test("rootGone while a setup waits deletes the form, answers the asker with nothing and forgets the thread", async (t) => {
+test("rootGone while the thread's session starts answers the message with nothing and forgets the thread", async (t) => {
   t.mock.method(logger, "info", () => {});
-  const world = await MessagesWorld.make(t);
-  const sending = world.says("hello");
-  const { ref } = await world.asked("setup");
-  await deleteRoot(world, ref);
-  await sending;
+  const { world, gate } = await holdingStart(t);
+  const ref = world.chat.openThread(world.channel, "hello");
+  const sending = world.send({ ref, id: ref.thread, topLevel: true, text: "hello" });
+  await world.settle();
+  // The forget waits for the session's start to end, as a close does.
+  const gone = deleteRoot(world, ref);
+  await world.settle();
+  gate.set();
+  await Promise.all([sending, gone]);
   await world.settle();
   assert.ok(!world.shown(ref).some((line) => line.includes("Not sent")), "says nothing");
   assert.deepEqual(world.chat.dropped, [], "not even a line the chat would drop");
@@ -75,10 +75,10 @@ test("rootGone while a hold waits does the same", async (t) => {
   assert.equal((await world.prompts()).includes("and this"), false);
 });
 
-test("a reply queued behind the cancelled setup is dropped while the thread is marked gone", async (t) => {
+test("a reply queued behind the start is dropped while the thread is marked gone", async (t) => {
   const lines: string[] = [];
   t.mock.method(logger, "info", (line: string) => lines.push(line));
-  const world = await MessagesWorld.make(t);
+  const { world, gate } = await holdingStart(t);
   const closing = new AsyncEvent();
   const closeHeld = world.sessions.closeHeld.bind(world.sessions);
   // The session stays open and the thread marked gone while the queued reply runs.
@@ -86,17 +86,20 @@ test("a reply queued behind the cancelled setup is dropped while the thread is m
     await closing.wait();
     return closeHeld(channel, thread);
   });
-  const first = world.says("hello");
-  const { ref } = await world.asked("setup");
+  const ref = world.chat.openThread(world.channel, "hello");
+  const first = world.send({ ref, id: ref.thread, topLevel: true, text: "hello" });
+  await world.settle();
   const second = world.says("and this", ref.thread);
   await world.settle();
   const gone = deleteRoot(world, ref);
+  await world.settle();
+  gate.set();
   await world.settle();
   assert.ok(
     lines.some((line) => line.includes("dropped a message")),
     "the queued reply was dropped by the check",
   );
-  assert.deepEqual(world.chat.requests(), [], "no second form");
+  assert.deepEqual(world.chat.requests(), [], "no request");
   closing.set();
   await Promise.all([first, second, gone]);
   await world.settle();
@@ -115,65 +118,133 @@ test("a thread held by a delete is not marked gone; a gone one is, until freed",
   assert.equal(world.sessions.gone(ref.channel, ref.thread), false);
 });
 
-test("Start, then a stop, then rootGone: the thread stays until the asker discarded the hold", async (t) => {
+test("rootGone while the start's model command runs forgets the thread and tells nothing", async (t) => {
   t.mock.method(logger, "info", () => {});
-  const rewrite = new AsyncEvent();
-  const world = await MessagesWorld.make(t, { gates: { rewrite } });
-  const sending = world.says("hello");
-  const open = await world.asked("setup");
-  const ref = open.ref;
-  const clicked = world.chat.as(OWNER).answers(open.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "default", bypass: false },
+  const agent = new ModeAgent({ models: true });
+  const gate = new AsyncEvent();
+  agent.gates.setModel = gate;
+  const world = await MessagesWorld.make(t, { agent });
+  const ref = world.chat.openThread(world.channel, "hello");
+  const before = world.inChannel();
+  world.state.setDefaults(world.channel, { model: "big", effort: "default", mode: "normal" });
+  const sending = world.send({
+    ref,
+    id: ref.thread,
+    topLevel: true,
+    text: "hello",
   });
   await world.settle();
-  await world.chat.as(OWNER).stops(ref);
-  await world.settle();
+  assert.deepEqual(agent.recorded.at(-1)?.models, ["big"], "the model command runs");
   const gone = deleteRoot(world, ref);
   await world.settle();
-  assert.notEqual(
-    world.state.thread(ref.channel, ref.thread),
-    null,
-    "not removed before the asker ended",
-  );
-  rewrite.set();
-  await Promise.all([sending, clicked, gone]);
-  await world.settle();
-  await assertForgotten(world, ref);
-});
-
-test("rootGone while the form's ask is in flight deletes the form once it is posted", async (t) => {
-  t.mock.method(logger, "info", () => {});
-  const ask = new AsyncEvent();
-  const world = await MessagesWorld.make(t, { gates: { ask } });
-  const sending = world.says("hello");
-  const { ref } = await world.asked("setup");
-  // The form is posted; `ask` has not returned, so the core does not know its message yet.
-  const gone = deleteRoot(world, ref);
-  await world.settle();
-  assert.equal(world.sessions.held(ref.channel, ref.thread), true, "the thread is taken first");
-  ask.set();
+  gate.set();
   await Promise.all([sending, gone]);
   await world.settle();
+  assert.deepEqual(world.inChannel().slice(before.length), [], "nothing told in the channel");
+  assert.ok(
+    !world.shown(ref).some((line) => /could not|gone|Not sent/i.test(line)),
+    "nothing in the thread",
+  );
   await assertForgotten(world, ref);
 });
 
-test("Start clicked as the root goes sends nothing, and the thread is forgotten", async (t) => {
+/**
+ * A world whose start is stuck inside the agent's model command, until the process is interrupted:
+ * then the command fails, as the agent's does.
+ */
+async function stuckModelCommand(t: TestContext) {
+  const agent = new ModeAgent({ models: true });
+  const gate = new AsyncEvent();
+  agent.gates.setModel = gate;
+  agent.modelFails = Object.assign(new Error("interrupted"), { name: "Interrupted" });
+  const world = await MessagesWorld.make(t, { agent });
+  t.after(() => gate.set());
+  const ref = world.chat.openThread(world.channel, "hello");
+  world.state.setDefaults(world.channel, { model: "big", effort: "default", mode: "normal" });
+  const sending = world.send({
+    ref,
+    id: ref.thread,
+    topLevel: true,
+    text: "hello",
+  });
+  await world.settle();
+  assert.deepEqual(agent.recorded.at(-1)?.models, ["big"], "the model command runs");
+  const process = agent.sessions[0];
+  assert.ok(process !== undefined);
+  const interrupt = process.interrupt.bind(process);
+  process.interrupt = async () => {
+    gate.set();
+    await interrupt();
+  };
+  return { world, ref, sending, gate };
+}
+
+test("rootGone while the start's model command is stuck interrupts it, forgets the thread and tells nothing [CR2-1]", async (t) => {
   t.mock.method(logger, "info", () => {});
-  const rewrite = new AsyncEvent();
-  const world = await MessagesWorld.make(t, { gates: { rewrite } });
-  const sending = world.says("hello");
-  const open = await world.asked("setup");
-  const ref = open.ref;
-  const clicked = world.chat.as(OWNER).answers(open.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "default", bypass: false },
+  const { world, ref, sending } = await stuckModelCommand(t);
+  const before = world.inChannel();
+  let forgot = false;
+  const gone = deleteRoot(world, ref).then(() => {
+    forgot = true;
+  });
+  await world.settle();
+  assert.ok(forgot, "the forget did not wait for a command that never ends");
+  await Promise.all([sending, gone]);
+  await world.settle();
+  assert.deepEqual(world.inChannel().slice(before.length), [], "nothing told in the channel");
+  assert.ok(
+    !world.shown(ref).some((line) => /could not|gone|Not sent|Interrupted/i.test(line)),
+    "nothing in the thread",
+  );
+  await assertForgotten(world, ref);
+});
+
+test("a start that fails while the thread is being forgotten tells nothing [CR2-4]", async (t) => {
+  t.mock.method(logger, "info", () => {});
+  const agent = new ModeAgent({ models: true });
+  const gate = new AsyncEvent();
+  agent.gates.setModel = gate;
+  agent.modelFails = Object.assign(new Error("no such model"), { name: "ModelRefused" });
+  const world = await MessagesWorld.make(t, { agent });
+  const ref = world.chat.openThread(world.channel, "hello");
+  const before = world.inChannel();
+  world.state.setDefaults(world.channel, { model: "big", effort: "default", mode: "normal" });
+  const sending = world.send({
+    ref,
+    id: ref.thread,
+    topLevel: true,
+    text: "hello",
   });
   await world.settle();
   const gone = deleteRoot(world, ref);
   await world.settle();
-  rewrite.set();
-  await Promise.all([sending, clicked, gone]);
+  gate.set(); // the command ends, with its own failure
+  await Promise.all([sending, gone]);
   await world.settle();
+  assert.deepEqual(world.inChannel().slice(before.length), [], "nothing told in the channel");
+  assert.ok(
+    !world.shown(ref).some((line) => /ModelRefused|could not|gone|Not sent/i.test(line)),
+    "nothing in the thread",
+  );
   await assertForgotten(world, ref);
+});
+
+test("a thread deleted with /delete-thread while its start's model command runs tells nothing [CR2-3]", async (t) => {
+  t.mock.method(logger, "info", () => {});
+  const { world, ref, sending, gate } = await stuckModelCommand(t);
+  const before = world.inChannel();
+  // What the chat tells the core once the relay returns the deletion of the thread.
+  const deleting = world.inbound.deleted?.({ stop: [], threads: [ref], channels: [] });
+  await world.settle();
+  gate.set();
+  await Promise.all([sending, deleting]);
+  await world.settle();
+  assert.deepEqual(world.inChannel().slice(before.length), [], "nothing told in the channel");
+  assert.ok(
+    !world.shown(ref).some((line) => /Interrupted|could not|gone|Not sent/i.test(line)),
+    "nothing in the thread",
+  );
+  assert.equal(world.state.thread(ref.channel, ref.thread), null, "forgotten");
+  assert.equal(world.sessions.held(ref.channel, ref.thread), false, "hold freed");
+  assert.deepEqual(await world.prompts(), [], "nothing sent");
 });

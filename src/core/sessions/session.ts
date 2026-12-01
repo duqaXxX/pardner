@@ -80,6 +80,7 @@ import type {
   SessionStatus,
   ThreadChat,
   ThreadRef,
+  ThreadSettings,
 } from "../../chat/seam.ts";
 import { getLogger } from "../../log.ts";
 import { blank, strip } from "../../text.ts";
@@ -523,7 +524,7 @@ export class ThreadSession {
   // is genuinely cancelled there, not reset to fire again mid-await.
   private pendingSubmits = 0;
   commands: CommandInfo[] = [];
-  /** The agent's own model list, for the setup. */
+  /** The agent's own model list, for a thread's start. */
   models: ModelInfo[] = [];
   // The account the agent reported at its last connect, which a login switched meanwhile leaves
   // behind: the footer and `/status` name it only while no usage limits name theirs.
@@ -531,15 +532,37 @@ export class ThreadSession {
   // A prompt was ever queued on this object; with no stored session id it tells a thread that
   // never ran a turn from one whose first turn is still starting.
   private submitted = false;
-  /** `applySetup` changed something that `forgetSetup` has not undone. */
+  /** `applyChoice` changed something that `forgetSetup` has not undone. */
   private setupApplied = false;
-  /** Held while Start is applied, so a `/bypass` typed meanwhile acts after it. */
+  /**
+   * What the thread starts with, resolved from the channel's defaults when its first prompt
+   * arrives. Kept until that prompt is queued: a hold's Cancel or a stop before it drops the
+   * client (`forgetSetup`) but not the choice, which the next message applies again.
+   */
+  startChoice: Choice | null = null;
+  /**
+   * The model this session object knows the agent runs, as the list's value or `DEFAULT`: the
+   * start's choice, a `/model` typed since, or a switch the agent reported. Null until then: a
+   * close or a restart loses it, and `settings` then reads the model the agent last reported.
+   */
+  private chosenModel: string | null = null;
+  /**
+   * Whether `chosenModel` came from the agent (a read after a close, a `model_changed`) and not
+   * from the owner: it may stand for a listed model that only shares the id of the one running
+   * (the default's), so a model word sets the model anyway.
+   */
+  private modelLearned = false;
+  /** The `/model` and `/effort` words waiting for the session to be idle: a stop drops them. */
+  private readonly settingWaits = new Set<AbortController>();
+  /** Held while the thread's start connects and applies, so a `/bypass` typed meanwhile acts after it. */
   private readonly setupLock = new Mutex();
-  /** `applySetup` is running: a model command may be in flight in the agent. */
+  /** `applyChoice` is running: a model command may be in flight in the agent. */
   private applying = false;
+  /** The thread is being forgotten: a start still connecting applies nothing (`interruptStart`). */
+  private startEnded = false;
   // What the live client was started with or switched to: the effort, and whether the mode the
   // agent answered is the bypass one (the switch, or the folder's own settings starting it so).
-  // `applySetup` compares the owner's choice with these, not with what was stored, which a
+  // `applyChoice` compares the owner's choice with these, not with what was stored, which a
   // restart or a `/bypass on` can have moved.
   private clientEffort: string | null = null;
   private clientBypass = false;
@@ -548,7 +571,7 @@ export class ThreadSession {
   // then whatever the agent reports (`dispatch`).
   mode: string;
   cliVersion: string | null = null;
-  // The level the owner fixed (setup, `/effort`, `/model ... with X effort`, the stored one), or
+  // The level the owner fixed (the start's choice, `/effort`, `/model ... with X effort`, the stored one), or
   // null for the agent's default. Kept apart from `effort`: a default setting still runs at some
   // level, and the footer says both (`auto (medium)`), as the terminal's `/effort` does.
   effortSetting: string | null = null;
@@ -634,6 +657,7 @@ export class ThreadSession {
   private readonly previews: Previews;
   /** The agent's last guess at the next prompt (`/next`): the manager's, or the session's own. */
   private readonly suggestions: Suggestions;
+  private readonly modelsSeen: ((models: readonly ModelInfo[]) => void) | undefined;
   // Tasks whose start the agent had no capability for, by the capability: their later events
   // are ignored with them.
   private readonly refusedTasks = new Map<string, string>();
@@ -649,6 +673,8 @@ export class ThreadSession {
       readonly stopped?: () => boolean;
       /** The store the thread's suggestion is held in; the manager's, shared with the flows. */
       readonly suggestions: Suggestions;
+      /** Told the agent's model list at each connect that brings one. */
+      readonly modelsSeen?: (models: readonly ModelInfo[]) => void;
     },
   ) {
     this.channelId = channelId;
@@ -662,6 +688,7 @@ export class ThreadSession {
     this.thread = deps.chat.thread({ channel: channelId, thread: threadId });
     this.predecessor = options.predecessor ?? null;
     this.suggestions = options.suggestions;
+    this.modelsSeen = options.modelsSeen;
     this.settled.set();
     this.noTurn.set();
     this.goalCleared.set();
@@ -823,7 +850,7 @@ export class ThreadSession {
 
   /**
    * Whether this thread runs in bypass: the one answer the footer's ⚡, `/status`, the channel
-   * list and the setup's checkbox read.
+   * list read.
    */
   get bypass(): boolean {
     return this.bypassRuns(this.bypassChoice);
@@ -883,7 +910,7 @@ export class ThreadSession {
   }
 
   /**
-   * `inUse` with the owner's same-folder hold or setup question left out (`HOLD_MARKER`): a turn,
+   * `inUse` with the owner's same-folder hold left out (`HOLD_MARKER`): a turn,
    * a rewind, an approval or an agent question still count. What a deleted first message may
    * cancel (`SessionManager.holdGone`).
    */
@@ -1310,6 +1337,13 @@ export class ThreadSession {
       // read with nothing in between.
       this.queue.putNowait(turn);
       this.markRan();
+      // Only a queued prompt uses the start's choice up: one lost to a close meanwhile leaves it
+      // for the thread's next session.
+      if (this.startChoice !== null) {
+        this.chosenModel = this.startChoice.model;
+        this.modelLearned = false;
+      }
+      this.startChoice = null;
       // A submitted turn is working, unless an approval or question already open in this
       // thread still holds it (that state stands until it is answered). New work, so any
       // standing ❌ ends here.
@@ -1425,12 +1459,17 @@ export class ThreadSession {
       const offered = this.deps.agent.capabilities;
       this.commands = offered.commands ? [...info.commands] : [];
       this.models = offered.models ? [...info.models] : [];
+      // The chat's profile writer batches the account and the models told in this tick into one write.
       this.account = info.account;
       this.deps.chat.agentAccount?.(info.account);
+      if (this.models.length > 0) {
+        this.modelsSeen?.(this.models);
+        this.deps.chat.agentModels?.(this.models);
+      }
       const modes = this.deps.agent.capabilities.permissionModes;
       this.nativeMode = info.permissionMode || modes.default;
-      // Read once: a Start writing the switch meanwhile must not make the client's mode and
-      // what is recorded for it disagree.
+      // Read once: the thread's start writing the switch meanwhile must not make the client's
+      // mode and what is recorded for it disagree.
       choice = this.bypassChoice;
       mode = this.nativeMode;
       if (choice === true) {
@@ -1616,8 +1655,8 @@ export class ThreadSession {
 
   /**
    * `/plan` or `/plan off` typed in the thread: true once switched, false, changing nothing,
-   * before Start. Off returns to the mode the thread would otherwise have (bypass when it is
-   * on). Like `switchBypass`, it waits for a Start being applied.
+   * before the thread's start. Off returns to the mode the thread would otherwise have (bypass when it is
+   * on). Like `switchBypass`, it waits for a start under way.
    */
   async switchPlan(on: boolean): Promise<boolean> {
     const plan = this.deps.agent.capabilities.permissionModes.plan;
@@ -1636,9 +1675,9 @@ export class ThreadSession {
 
   /**
    * `/bypass on` or `off` typed in the thread: switch and store it, true; or false, changing
-   * nothing, before Start (`beforeStart`). A Start being applied is waited for, so the word,
-   * typed after the click, is what holds; one that failed has undone itself by then, and the
-   * word is refused.
+   * nothing, before the thread's start (`beforeStart`). A start under way is waited for, so the
+   * word, typed after the first prompt, is what holds; one that failed has undone itself by then,
+   * and the word is refused.
    */
   async switchBypass(on: boolean): Promise<boolean> {
     // Before anything is stored or sent: there is no mode to switch to, or to come back from.
@@ -1654,8 +1693,151 @@ export class ThreadSession {
   }
 
   /**
-   * No turn was ever queued in this thread: its next message is a first prompt, which asks for
-   * the setup again (after a cancelled setup or a hold's Cancel, nothing was sent).
+   * What the thread runs with, as the app selects by it (session settings design 3.5): the
+   * model and the effort by value, the mode in force, and the stored bypass switch, which `mode`
+   * hides while plan runs. `ran`: the full id of the model the agent last reported, which names
+   * the model of a session whose own choice a close or a restart lost. The model reads `default`
+   * where nothing says which runs (`knownSettings` tells).
+   */
+  settings(ran: string | null = this.lastContext?.model ?? null): ThreadSettings {
+    return {
+      model: this.chosenModel ?? this.modelOf(ran) ?? DEFAULT,
+      // Unconnected, the level a connect will start with is the stored one.
+      effort:
+        (this.client === null
+          ? this.validEffort(this.deps.state.thread(this.channelId, this.threadId)?.effort ?? null)
+          : this.effortSetting) ?? DEFAULT,
+      mode: this.planning ? "plan" : this.bypassInForce ? "bypass" : "normal",
+      bypass: this.bypass,
+    };
+  }
+
+  /** `settings`, or undefined while nothing says which model runs: a line leaves out what it does not know. */
+  knownSettings(ran: string | null = this.lastContext?.model ?? null): ThreadSettings | undefined {
+    return this.chosenModel !== null || this.modelOf(ran) !== null ? this.settings(ran) : undefined;
+  }
+
+  /** The model the list's `value` stands for (the default entry for `default`) is the one `id` names. */
+  private isModel(value: string, id: string): boolean {
+    const entry = this.models.find((m) => (value === DEFAULT ? m.isDefault : m.value === value));
+    return entry !== undefined && (entry.resolvedModel === id || entry.value === id);
+  }
+
+  /** The list's value of the model the full id `ran` names, or null when the list holds none that it does. */
+  private modelOf(ran: string | null): string | null {
+    if (ran === null) return null;
+    const own = this.models.find(
+      (m) => !m.isDefault && (m.resolvedModel === ran || m.value === ran),
+    );
+    if (own !== undefined) return own.value;
+    return this.models.some((m) => m.isDefault && m.resolvedModel === ran) ? DEFAULT : null;
+  }
+
+  /**
+   * `/model` or `/effort` typed in the thread: `decide` is given the settings once the session is
+   * idle and connected, and `known` whether it says which model runs (`knownSettings`), and returns
+   * what to set or the sentence that refuses the word, so that a word queued behind another is
+   * judged against what the other left. It sets what changed on the
+   * live session, as `nameCopy` does, since the seam's `setModel` wants an idle session and an
+   * interrupt during it closes the session. A turn that runs is waited for; a stop before the
+   * change is made drops it (`stopped`). `before-start`: the thread has no session yet, so
+   * nothing is changed.
+   */
+  async changeSettings(
+    kind: "model" | "effort",
+    decide: (current: ThreadSettings, known: boolean) => Choice | string,
+  ): Promise<"done" | "stopped" | "before-start" | { readonly refused: string }> {
+    // The start of the thread, if one is under way, finishes first, as for `/bypass`.
+    const setup = await this.setupLock.acquire();
+    const early = this.beforeStart;
+    setup();
+    if (early) return "before-start";
+    const wait = new AbortController();
+    this.settingWaits.add(wait);
+    try {
+      for (;;) {
+        const client = await this.ensureConnected();
+        const release = await this.idleUnderLock(wait.signal);
+        // A close while waiting leaves the client this was to change: connect again.
+        if (this.client !== client) {
+          release();
+          continue;
+        }
+        try {
+          await this.learnModel(client, wait.signal);
+          const next = decide(this.settings(), this.knownSettings() !== undefined);
+          if (typeof next === "string") return { refused: next };
+          await this.applySettings(client, kind, next);
+        } finally {
+          release();
+        }
+        return "done";
+      }
+    } catch (error) {
+      // Only the wait's own cancel says nothing was changed: another failure may follow a change.
+      if (error instanceof Cancelled && wait.signal.aborted) return "stopped";
+      throw error;
+    } finally {
+      this.settingWaits.delete(wait);
+    }
+  }
+
+  /**
+   * A session built again (an idle close, a restart) lost its own choice of model, which the agent
+   * kept (measured 2026-09-30): read it once, as the footer does. Left unknown when the agent
+   * names none or one the list does not hold.
+   */
+  private async learnModel(client: AgentSession, signal: AbortSignal): Promise<void> {
+    if (this.chosenModel !== null) return;
+    try {
+      const usage = await cancellable(client.contextUsage(), signal);
+      this.chosenModel = this.modelOf(usage.model);
+      this.modelLearned = this.chosenModel !== null;
+    } catch (error) {
+      if (error instanceof Cancelled) throw error;
+      logger.warning(`could not read the model in ${this.where}: ${errorName(error)}`);
+    }
+  }
+
+  /**
+   * What the word changed, by the word's kind: a model word sets the model (always, while it is
+   * not known or only learned from the agent) and the effort it leaves differing, an effort word
+   * the effort alone.
+   */
+  private async applySettings(
+    client: AgentSession,
+    kind: "model" | "effort",
+    next: Choice,
+  ): Promise<void> {
+    if (
+      kind === "model" &&
+      (this.chosenModel === null || this.modelLearned || next.model !== this.settings().model)
+    ) {
+      await client.setModel(next.model === DEFAULT ? null : next.model);
+      this.chosenModel = next.model;
+      this.modelLearned = false;
+      // The footer names the new model now, not at the next turn's usage.
+      this.modelSwitched = this.models.find((m) => m.value === next.model)?.resolvedModel ?? null;
+      this.forgetContext();
+    }
+    const effort = next.effort === DEFAULT ? null : next.effort;
+    if (effort !== this.effortSetting && client.setEffort !== undefined) {
+      this.deps.state.setEffort(this.channelId, this.threadId, effort);
+      await this.changeEffort(client.setEffort.bind(client), effort);
+    } else if (kind === "model" && effort === null && this.effortSetting !== null) {
+      // No live setter, and the level is now the default (the new model takes no effort, or the
+      // word reset it): nothing is set on the process, but the level the thread shows and the
+      // next connect starts with is the default.
+      this.deps.state.setEffort(this.channelId, this.threadId, null);
+      this.effortSetting = null;
+      this.effort = null;
+      this.effortReported = false;
+    }
+  }
+
+  /**
+   * No turn was ever queued in this thread: its next message is a first prompt, which starts the
+   * session again (after a stop or a hold's Cancel, nothing was sent).
    */
   get neverRan(): boolean {
     const stored = this.deps.state.thread(this.channelId, this.threadId);
@@ -1663,62 +1845,103 @@ export class ThreadSession {
   }
 
   /**
-   * No first prompt was sent and no Start applied: the setup's Bypass box is what sets bypass,
-   * and `applySetup` writes it over anything set before.
+   * No first prompt was sent and no start applied: a thread whose start was undone (a hold's
+   * Cancel, a stop), which a word typed now cannot switch; its next message starts it again.
    */
   get beforeStart(): boolean {
     return this.neverRan && !this.setupApplied;
   }
 
   /**
-   * Apply the owner's session setup before the first prompt. Start is authoritative: the
-   * effort and the bypass switch are written from the choice whatever state.json held (a
-   * restart can have left either; `/bypass` is refused before Start), so what runs is what the
-   * summary line says. An effort the live client does not run at is set on it when the back end
-   * can (`liveEffort`), and goes through a fresh client when it cannot (no prompt has been
-   * sent, so no session is lost); then the model on the live client, then the permission mode:
-   * when the choice differs from what the client effectively runs (the switch, or a folder
-   * whose own settings start it in bypass), `setBypass` moves it. Unticking in such a folder is
-   * an explicit off with the semantics of `/bypass off`: the mode it returns to is the default
-   * one. Measured 2026-09-30 (CLI 2.1.285): a model set on the live session survives a resume
-   * and leaves the owner's own default alone, so the daemon does not store the model. A failure
-   * undoes what was applied (`forgetSetup`) and goes on. All of it under the setup lock, which
-   * a word's `switchBypass` waits on.
+   * A thread's start: `prepare` (what comes before the choice: the connect, the choice itself),
+   * then the choice applied, all under the setup lock, so a `/bypass` or `/plan` typed while the
+   * session connects waits for the start as it does while the choice is applied. An aborted
+   * `signal` (the owner stopped the prompt) applies nothing and rejects with its reason, the
+   * choice kept for the next prompt. The agent's own failure leaves the choice the thread had
+   * before: a later change of the channel's defaults is read again.
    */
-  async applySetup(choice: Choice): Promise<void> {
+  async start(prepare: () => Promise<Choice>, signal?: AbortSignal): Promise<void> {
     const release = await this.setupLock.acquire();
+    const before = this.startChoice;
     try {
-      this.setupApplied = true;
-      this.applying = true;
-      const effort = choice.effort === DEFAULT ? null : choice.effort;
-      try {
-        this.deps.state.setEffort(this.channelId, this.threadId, effort);
-        this.deps.state.setBypass(this.channelId, this.threadId, choice.bypass);
-        let client = await this.ensureConnected();
-        if (effort !== this.clientEffort) {
-          if (this.deps.agent.capabilities.liveEffort && client.setEffort !== undefined) {
-            await this.changeEffort(client.setEffort.bind(client), effort);
-          } else client = await this.reconnect();
-        }
-        if (choice.model !== DEFAULT && this.deps.agent.capabilities.models) {
-          await client.setModel(choice.model);
-        }
-        if (choice.bypass !== this.clientBypass) {
-          // A client connected above applies the stored switch itself: this only moves one that
-          // was already live, off meaning the mode it would have had without bypass.
-          await this.setBypass(choice.bypass);
-        }
-      } catch (error) {
-        try {
-          await this.forgetSetup();
-        } catch (undo) {
-          logger.warning(`could not undo a failed setup in ${this.where}: ${errorName(undo)}`);
-        }
-        throw error;
+      this.startChoice = await prepare();
+      signal?.throwIfAborted();
+      if (this.startEnded) throw new SessionClosed();
+      await this.applyChoice(this.startChoice);
+    } catch (error) {
+      // A close is the thread's own to carry on with (the next session starts again with the
+      // choice), and a stop keeps what the prompt chose.
+      if (!(error instanceof SessionClosed) && signal?.aborted !== true) this.startChoice = before;
+      throw error;
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * End the start of a thread being forgotten: the model command of one applying its choice is
+   * interrupted, as a stop does, and one still connecting applies nothing once it has connected
+   * (else its model command, which may never answer, would hold the setup lock for good).
+   */
+  async interruptStart(): Promise<void> {
+    this.startEnded = true;
+    const client = this.client;
+    if (this.applying && client !== null) await this.interruptApplied(client);
+  }
+
+  /** Resolves once no start is under way (the setup lock is free). */
+  async startSettled(): Promise<void> {
+    (await this.setupLock.acquire())();
+  }
+
+  /**
+   * Apply what the thread starts with, before its first prompt. The effort is written from the
+   * choice whatever state.json held (a restart can have left one; the words are refused before
+   * the start). Bypass is written only for a `bypass` choice: `normal` applies and stores no
+   * mode, so the owner's own settings decide, a folder that starts in bypass included, and a
+   * bypass a restart left is cleared by the `forgetSetup` the start runs first. An effort the live client does not
+   * run at is set on it when the back end can (`liveEffort`), and goes through a fresh client
+   * when it cannot (no prompt has been sent, so no session is lost); then the model on the live
+   * client, then the mode: bypass through `setBypass`, plan through `applyMode`, session only
+   * like `/plan` (measured to make the first turn run in plan, SDK 0.3.332, 2026-11-30).
+   * Measured 2026-09-30 (CLI 2.1.285): a model set on the live session survives a resume and
+   * leaves the owner's own default alone, so the daemon does not store the model. A failure
+   * undoes what was applied (`forgetSetup`) and goes on. The caller holds the setup lock, which
+   * a word's `switchBypass` waits on (`start`).
+   */
+  private async applyChoice(choice: Choice): Promise<void> {
+    this.setupApplied = true;
+    this.applying = true;
+    const effort = choice.effort === DEFAULT ? null : choice.effort;
+    const bypass = choice.mode === "bypass";
+    try {
+      this.deps.state.setEffort(this.channelId, this.threadId, effort);
+      if (bypass) this.deps.state.setBypass(this.channelId, this.threadId, true);
+      let client = await this.ensureConnected();
+      if (effort !== this.clientEffort) {
+        if (this.deps.agent.capabilities.liveEffort && client.setEffort !== undefined) {
+          await this.changeEffort(client.setEffort.bind(client), effort);
+        } else client = await this.reconnect();
       }
+      if (choice.model !== DEFAULT && this.deps.agent.capabilities.models) {
+        await client.setModel(choice.model);
+      }
+      if (bypass && !this.clientBypass) {
+        // A client connected above applies the stored switch itself: this only moves one that
+        // was already live.
+        await this.setBypass(true);
+      }
+      const plan = this.deps.agent.capabilities.permissionModes.plan;
+      if (choice.mode === "plan" && plan !== null) this.mode = await this.applyMode(client, plan);
+    } catch (error) {
+      try {
+        await this.forgetSetup();
+      } catch (undo) {
+        logger.warning(`could not undo a failed setup in ${this.where}: ${errorName(undo)}`);
+      }
+      throw error;
     } finally {
       this.applying = false;
-      release();
     }
   }
 
@@ -1743,7 +1966,7 @@ export class ThreadSession {
   }
 
   /**
-   * Undo a Start whose message was not sent (a failure, a stop, a hold's Cancel, or a restart
+   * Undo a thread's start whose message was not sent (a failure, a stop, a hold's Cancel, or a restart
    * that kept what it wrote): the stored effort and bypass go back to never chosen, and the
    * client is dropped, since it carries the effort, the model and the mode, which the next
    * connect rebuilds. A no-op for a thread that ran a turn (its choices are the owner's) and
@@ -1969,6 +2192,7 @@ export class ThreadSession {
    * owner already reads `Not sent.` or the note, and a further notice would only repeat it.
    */
   async stop(): Promise<boolean | null> {
+    for (const wait of this.settingWaits) wait.abort(new Cancelled());
     // (sync) With no hold open, nothing waits between the call and the lines below.
     const hold = this.deps.holds.cancel(this.channelId, this.threadId);
     const queued = this.takeQueued();
@@ -2007,10 +2231,10 @@ export class ThreadSession {
     // there: that is still work to stop.
     const reportOwed = this.injectedExpected || this.reporting;
     if (!this.busy && tasks.length === 0 && !reportOwed) {
-      // A Start being applied may be inside the agent's own model command, a turn no reply
-      // shows: the interrupt ends it, and the setup then fails into `forgetSetup`, which the
-      // cancelled hold turns into `Not sent.`
-      if (held && this.applying) await this.interruptApplied(client);
+      // A start being applied may be inside the agent's own model command, a turn no reply
+      // shows: the interrupt ends it, and the start then fails into `forgetSetup`; the stopped
+      // prompt says `Not sent.` itself.
+      if (this.applying) await this.interruptApplied(client);
       return shell ? true : held ? null : false;
     }
     // What the agent said it was doing is void once the owner stops it. It says `idle` only
@@ -2275,7 +2499,7 @@ export class ThreadSession {
     try {
       await client.interrupt();
     } catch (error) {
-      logger.warning(`could not interrupt a setup in ${this.where}: ${errorName(error)}`);
+      logger.warning(`could not interrupt a start in ${this.where}: ${errorName(error)}`);
     }
   }
 
@@ -3291,6 +3515,13 @@ export class ThreadSession {
       case "model_changed":
         this.modelSwitched = event.model;
         this.modelSwitchedInTurn = this.active !== null;
+        // The settings name what runs: a fallback or a resume (an agent need not report the
+        // daemon's own `setModel`). A choice the new id already names stays (the default's id
+        // may be a listed model's too); an id the list does not hold leaves the model unknown.
+        if (this.chosenModel === null || !this.isModel(this.chosenModel, event.model)) {
+          this.chosenModel = this.modelOf(event.model);
+          this.modelLearned = true;
+        }
         // The share was measured against the old model's window.
         this.forgetContext();
         return;
@@ -5577,6 +5808,7 @@ export class ThreadSession {
       // from before a login switch can still name.
       sessionCost: this.account?.plan ? null : this.sessionCost,
       work: null,
+      settings: this.knownSettings(model ?? undefined),
     };
     return { fields, untrusted: reading.untrusted };
   }

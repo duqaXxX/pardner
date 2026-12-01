@@ -2,6 +2,7 @@
 import type { ListPick } from "../../chat/seam.ts";
 import { asking } from "./asking.ts";
 import type { OtherFlows } from "./contract.ts";
+import { defaultsFlow } from "./defaults.ts";
 import { deleted } from "./deleted.ts";
 import { diffFlow } from "./diff.ts";
 import { rootGone } from "./gone.ts";
@@ -22,13 +23,13 @@ export interface Built {
 
 export function buildFlows(deps: FlowDeps): Built {
   const talk = new Talk(deps);
-  const { setup, hold, terminal, answers } = asking(deps, talk);
+  const { hold, terminal, answers } = asking(deps, talk);
   const { resume, bind, picks } = lists(deps, talk);
   const diff = diffFlow(deps, talk);
   const rewind = rewindFlow(deps, talk);
   const pardner = deps.updates === undefined ? undefined : updating(deps, deps.updates, talk);
   const flows: OtherFlows = {
-    setup,
+    defaults: defaultsFlow(deps, talk),
     hold,
     terminal,
     resume,

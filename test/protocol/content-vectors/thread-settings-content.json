@@ -1,0 +1,80 @@
+{
+  "structure": "thread-settings-content",
+  "version": 1,
+  "source": "session settings in the composer design (#72), section 3.5, 2026-11-30; synthetic models. `content` is the JSON of a kind 1 message of the bot's, a line that answers /model, /effort, /bypass or /plan in a thread (`say`: tell) or a footer; `settings` is what a reader takes from it, null when it skips the field and draws the text alone. The four fields are read together: one that does not read leaves the others unread. `mode` is what is in force (plan hides bypass); `bypass` is the thread's stored switch",
+  "cases": [
+    {
+      "name": "a line after /model",
+      "content": {
+        "say": "tell",
+        "markdown": "This thread runs Opus 5.5 · effort high · normal.",
+        "settings": { "model": "opus", "effort": "high", "mode": "normal", "bypass": false }
+      },
+      "settings": { "model": "opus", "effort": "high", "mode": "normal", "bypass": false }
+    },
+    {
+      "name": "plan in force over a stored bypass",
+      "content": {
+        "say": "tell",
+        "markdown": "Plan mode is on in this session.",
+        "settings": { "model": "default", "effort": "default", "mode": "plan", "bypass": true }
+      },
+      "settings": { "model": "default", "effort": "default", "mode": "plan", "bypass": true }
+    },
+    {
+      "name": "a footer",
+      "content": {
+        "say": "footer",
+        "markdown": "12s",
+        "settings": { "model": "default", "effort": "low", "mode": "bypass", "bypass": true }
+      },
+      "settings": { "model": "default", "effort": "low", "mode": "bypass", "bypass": true }
+    },
+    {
+      "name": "a footer of a bot that sends no settings",
+      "content": { "say": "footer", "markdown": "12s" },
+      "settings": null
+    },
+    {
+      "name": "no bypass field",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "settings": { "model": "opus", "effort": "high", "mode": "normal" }
+      },
+      "settings": null
+    },
+    {
+      "name": "a bypass that is not a boolean",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "settings": { "model": "opus", "effort": "high", "mode": "normal", "bypass": "yes" }
+      },
+      "settings": null
+    },
+    {
+      "name": "an unknown mode",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "settings": { "model": "opus", "effort": "high", "mode": "turbo", "bypass": false }
+      },
+      "settings": null
+    },
+    {
+      "name": "a model that is not a text",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "settings": { "model": 3, "effort": "high", "mode": "normal", "bypass": false }
+      },
+      "settings": null
+    },
+    {
+      "name": "settings that is not an object",
+      "content": { "say": "footer", "markdown": "12s", "settings": "plan" },
+      "settings": null
+    }
+  ]
+}

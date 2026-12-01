@@ -61,7 +61,7 @@ public final class PairingModel {
     public let settings: SettingsModel
     /// The pairing left `.paired`: the shell shows the main window, which may be closed, so the person is never left with no window.
     @ObservationIgnored public var onLeftPaired: (() -> Void)?
-    /// The main window's channel acts (New channel, Bind to a folder…), over the same controller and the devices' list.
+    /// The main window's channel acts (New channel, the bot setup window), over the same controller and the devices' list.
     public let channels: ChannelsModel
     /// What the main window draws, over the same controller: it is emptied by an erase, not by a phase, since a new connection after a
     /// fault reads the sequence again from its start and replaces what it drew.

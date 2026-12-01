@@ -95,6 +95,8 @@ export interface MemoryChatOptions {
   readonly channelLists?: boolean;
   /** The provider declares `lookups` unless false: the relay does not. */
   readonly lookups?: boolean;
+  /** The provider takes the folder list the daemon scans (`agentFolders`) and records each. */
+  readonly folders?: boolean | { readonly limit: number };
   /** The provider has a session index that records its refreshes (`Recorded.index`). */
   readonly index?: { readonly page?: () => unknown };
   /**
@@ -213,6 +215,7 @@ export function memoryChat(options: MemoryChatOptions = {}): MemoryChat {
       channelLists: options.channelLists,
       lookups: options.lookups,
       index: options.index,
+      folders: options.folders,
     },
   );
   chat.noUnshare = options.unshare === false;

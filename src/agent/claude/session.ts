@@ -141,11 +141,18 @@ export interface SessionConfig extends StartOptions {
   readonly settingsSources: readonly SettingsSource[];
   readonly chrome: boolean;
   /**
-   * A session the daemon starts for itself (the usage probe), not for a thread: it is not given
+   * A session the daemon starts for itself (the usage and model probes), not for a thread: it is not given
    * the permission to bypass that a thread's `/bypass on` needs, and it keeps the SDK's own
    * defaults.
    */
   readonly bare?: boolean;
+  /** No hook of the owner's runs (`settings.disableAllHooks`), for a probe that reads their settings. */
+  readonly disableHooks?: boolean;
+  /**
+   * Only the servers `mcpServers` names run, not those of the owner's user configuration or of a
+   * plugin, which Claude Code starts with the process before any prompt (measured 2026-12-01).
+   */
+  readonly strictMcp?: boolean;
   /** What the model may ask the daemon to do; each present member becomes a tool of its own server. */
   readonly actions?: DaemonActions;
   /**
@@ -424,6 +431,8 @@ export class ClaudeSession implements AgentSession {
       // The usage probe starts a session for each read and never resumes one: kept on disk, each
       // would leave a transcript in the owner's projects.
       ...(bare && { persistSession: false }),
+      ...(this.#config.disableHooks === true && { settings: { disableAllHooks: true } }),
+      ...(this.#config.strictMcp === true && { strictMcpConfig: true }),
       ...(server !== undefined && { mcpServers: { [DAEMON_SERVER]: server } }),
       ...(!bare && {
         // A checkpoint of the files at each prompt, which `/rewind` puts back (a session started
@@ -572,11 +581,11 @@ export class ClaudeSession implements AgentSession {
 
   /**
    * What the transcript held when `record` came (up to `until`), then `record`'s own events;
-   * nothing of either for a record of the hidden command's turn.
+   * nothing of either for a record of the hidden command's turn but its last saved message.
    */
   async #handle(record: unknown, until: number | null | undefined, hidden: boolean): Promise<void> {
     const written = await this.#readTranscript(until);
-    if (hidden) return;
+    if (hidden) return this.#savedOnly(written);
     for (const event of written) this.#queue.push(event);
     // One record that fails to read must not end the session: its line logs it (`#inLine`).
     for (const event of this.#translator.translate(record)) this.#queue.push(event);
@@ -589,7 +598,8 @@ export class ClaudeSession implements AgentSession {
    * that never exists), one more hidden read follows, with a mark taken in line. A mark that is
    * valid is kept: the caller is resolved at the `result`, so the next prompt may already be
    * running and a mark taken here could cover its lines. On the two paths that do take it, it can
-   * cover next-turn lines already written, which are then dropped. Left as they were: a line flushed after
+   * cover next-turn lines already written: of those only the last saved message reaches the core
+   * (through `#savedOnly`). Left as they were: a line flushed after
    * this read, and a `stat` that keeps failing past the end of the command, are read with a later
    * record.
    */
@@ -601,8 +611,18 @@ export class ClaudeSession implements AgentSession {
     if (transcript === undefined) return;
     const moved = transcript.path !== pathAtMark;
     if (until !== null && until !== undefined && !moved) return;
-    await this.#readTranscript(null);
-    await this.#readTranscript(transcript.mark());
+    this.#savedOnly(await this.#readTranscript(null));
+    this.#savedOnly(await this.#readTranscript(transcript.mark()));
+  }
+
+  /**
+   * The hidden command's lines are this process's own: their last saved message still reaches the
+   * core, which reads what another process wrote after it (`turnsAfter`). Without it, the
+   * command's prompt was taken for a terminal's turn and the client dropped, and a resume loses
+   * a model the command set (measured 2026-12-01, CLI 2.1.332).
+   */
+  #savedOnly(events: readonly SessionEvent[]): void {
+    for (const event of events) if (event.type === "message_saved") this.#queue.push(event);
   }
 
   /**

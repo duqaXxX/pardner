@@ -114,7 +114,7 @@ export interface Capabilities {
   readonly questions: boolean;
   /** `AgentBackend.usageLimits`. */
   readonly usageLimits: boolean;
-  /** `AgentInfo.models` lists what `setModel` takes. */
+  /** `AgentInfo.models` lists what `setModel` takes, and `AgentBackend.models` reads them with no thread. */
   readonly models: boolean;
   /** `AgentInfo.commands` lists commands of the agent's own, which a prompt can run. */
   readonly commands: boolean;
@@ -325,6 +325,14 @@ export interface AgentWords {
    * set.
    */
   readonly goalClear: string | null;
+  /**
+   * The agent's command, without the slash, that sets the model; null when it has none. Typed at
+   * the top of a channel it sets the channel's default model, and only an agent that names it
+   * offers that.
+   */
+  readonly model: string | null;
+  /** The same for the command that sets the effort level. */
+  readonly effort: string | null;
 }
 
 /**
@@ -571,6 +579,9 @@ export interface AgentInfo {
   readonly account: AgentAccount | null;
 }
 
+/** What the agent lists of itself with no thread's session: its models and its account. */
+export type AgentModels = Pick<AgentInfo, "models" | "account">;
+
 /** An account of the agent's, as the owner tells his accounts apart. */
 export interface AgentAccount {
   /** What names the account to its owner (an email). */
@@ -687,7 +698,7 @@ export type SessionEvent =
   /**
    * The agent names its session. It can come again, and the id can change (a cleared conversation).
    * An id is announced only once a `start` that resumes it would succeed: the core stores it as
-   * the event arrives, and the setup's Start may start a fresh client that resumes it before any
+   * the event arrives, and a thread's start may start a fresh client that resumes it before any
    * prompt was sent. An agent that keeps no record until its first prompt names the session with
    * that prompt.
    */
@@ -843,10 +854,11 @@ export type SessionEvent =
    */
   | { readonly type: "effort_changed"; readonly level: string | null }
   /**
-   * The agent runs another model from now on, however the switch came (a command, the daemon's
-   * own `setModel`, a fallback, a resume): the id its `ContextUsage` will name once a request
-   * has gone to it. Said before the end of the turn that ran a command, ahead of the usage,
-   * which after a command still names the model before it.
+   * The agent runs another model from now on, however the switch came (a command of the owner's,
+   * a fallback, a resume; not the daemon's own `setModel`, which an agent need not report): the
+   * id its `ContextUsage` will name once a request has gone to it. Said before the end of the
+   * turn that ran a command, ahead of the usage, which after a command still names the model
+   * before it.
    */
   | { readonly type: "model_changed"; readonly model: string }
   | { readonly type: "folder_changed"; readonly folder: string }
@@ -1231,6 +1243,18 @@ export interface AgentBackend {
    */
   folderTrusted?(folder: string): Promise<boolean>;
   /**
+   * The file where the agent keeps the record `folderTrusted` reads: the daemon watches its
+   * directory to list a folder the owner trusts without a restart. Present with `folderTrust`.
+   */
+  trustRecord?(): string;
+  /**
+   * A fingerprint of the set of folders the owner trusted in the agent: it differs between two
+   * calls exactly when the set does. The agent rewrites its record for its own reasons, and the
+   * daemon re-checks the trust of every folder only when the fingerprint moved. Present with
+   * `folderTrust`.
+   */
+  trustFingerprint?(): Promise<string>;
+  /**
    * The repository holding `folder` when the daemon's own git may run in it: one the owner
    * trusted in the agent, by itself. Null anywhere else. Present with `folderTrust`.
    */
@@ -1247,6 +1271,12 @@ export interface AgentBackend {
    * take a while, and rejects when the agent gave none. Present with `usageLimits`.
    */
   usageLimits?(): Promise<UsageLimits>;
+  /**
+   * The models the agent lists and the account it is logged in to, read on a session of its own
+   * that sends no prompt, so that a bot knows them before any thread connects; it can take a
+   * while, and rejects when the agent gave none. Present with `models`.
+   */
+  models?(): Promise<AgentModels>;
   /**
    * Sets the tag of the session `session` of `folder`, or clears it when `tag` is null; the
    * agent keeps it with the session, and rejects when it cannot write it. Present with

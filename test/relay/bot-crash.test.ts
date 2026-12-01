@@ -14,7 +14,7 @@ import { DARWIN } from "./process-support.ts";
 type Rig = Awaited<ReturnType<typeof rig>>;
 const named = (h: { re?: { name: Uint8Array } }) => hex(h.re?.name ?? new Uint8Array());
 
-/** A bound channel, a prompt through its setup, and the first child holding its turn; `first` is ended by `stop`. */
+/** A bound channel, a prompt, and the first child holding its turn; `first` is ended by `stop`. */
 async function held(r: Rig, onBound?: () => void) {
   const w = world(r);
   const first = daemon(r, w, ["hold"]);
@@ -28,7 +28,6 @@ async function held(r: Rig, onBound?: () => void) {
     );
     onBound?.();
     const prompt = await device.says("hello");
-    await device.answersSetup(prompt.thread);
     await until(() => first.count("held") === 1, `the agent to hold the turn: ${first.err()}`);
     return { w, first, device, prompt, stop };
   } catch (error) {

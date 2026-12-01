@@ -11,6 +11,7 @@ import type { ForkSource } from "../agent/seam.ts";
 import type { SessionStatus, ThreadRef } from "../chat/seam.ts";
 import { getLogger } from "../log.ts";
 import { errorName } from "../values.ts";
+import type { Choice } from "./setup.ts";
 
 export const logger = getLogger("pardner.core.state");
 
@@ -44,8 +45,9 @@ export type SessionsChange = (changed: readonly ThreadRef[]) => void;
 
 /**
  * What a request message is, one word stored beside its id for the crash repair: a question or an
- * approval of a turn, the session's setup form, the same-folder hold, the confirmation of a shell
- * command.
+ * approval of a turn, the same-folder hold, the confirmation of a shell command. `setup` is only
+ * an older daemon's leftover (its setup form, which no daemon asks any more) that the repair
+ * withdraws.
  */
 export type RequestKind = "question" | "approval" | "setup" | "hold" | "shell";
 
@@ -61,20 +63,11 @@ export function asksInTurn(kind: RequestKind | undefined): boolean {
 /**
  * Whether a request of `kind` waits for the owner's answer, the waits he is told of: a turn's
  * question or approval (`asksInTurn`), or a message of his held back, by another session at work
- * in the folder or by a terminal (`hold`), which he may have sent and left (#163). The setup form
- * and a shell command's confirmation answer what he has just written.
+ * in the folder or by a terminal (`hold`), which he may have sent and left (#163). A shell
+ * command's confirmation answers what he has just written.
  */
 export function asksOwner(kind: RequestKind | undefined): boolean {
   return asksInTurn(kind) || kind === "hold";
-}
-
-/**
- * Whether a thread waiting on a request of `kind` can go no further until the owner answers it:
- * a wait he is told of (`asksOwner`), or the setup form, before which no turn runs (#233). A shell
- * command's confirmation comes while a session runs beside it.
- */
-export function blocksOnOwner(kind: RequestKind | undefined): boolean {
-  return asksOwner(kind) || kind === "setup";
 }
 
 const REQUEST_KINDS: ReadonlySet<unknown> = new Set<RequestKind>([
@@ -90,11 +83,11 @@ export interface ThreadState {
   readonly directory: string;
   readonly sessionId: string | null;
   // The owner's last word on bypass, kept across restarts (a restart is the daemon's doing, not
-  // the owner's): true after `/bypass on` or a ticked setup, false after `/bypass off` or an
-  // unticked one, null when never chosen, which leaves the agent's own mode alone. On disk,
-  // `bypass` holds `true` on or `false` not on, and an explicit off adds `bypass_off: true`,
-  // written for that alone: `bypass: false` alone is also what "never chosen" writes, so only the
-  // extra key tells an explicit off apart on the next start.
+  // the owner's): true after `/bypass on`, false after `/bypass off`, null when never chosen,
+  // which leaves the agent's own mode alone. On disk, `bypass` holds `true` on or `false` not on,
+  // and an explicit off adds `bypass_off: true`, written for that alone: `bypass: false` alone is
+  // also what "never chosen" writes, so only the extra key tells an explicit off apart on the next
+  // start.
   readonly bypass: boolean | null;
   /** The level the owner set by command; null when unset or set back to the default. */
   readonly effort: string | null;
@@ -105,7 +98,10 @@ export interface ThreadState {
   // known to have landed. A sink that gave up on that write leaves its entry: the next start's
   // crash repair (`repairCrash`) finishes the message and removes it.
   readonly openReplies: readonly string[];
-  /** Id of every approval, question, setup form or same-folder hold request still carrying buttons. */
+  /**
+   * Id of every approval, question, same-folder hold or shell request still carrying buttons, and
+   * an older daemon's `setup` entry, which the repair withdraws.
+   */
   readonly requests: readonly string[];
   // The kind of each request, by its message id. An entry written before the kinds existed has none; the
   // repair treats it as a request to delete.
@@ -151,6 +147,8 @@ export interface PendingCut {
 
 export interface ChannelRecord {
   readonly directory: string;
+  /** What the channel's next thread starts with (`/model`, `/effort`, `/bypass`, `/plan` at its top); null when none was set. */
+  readonly defaults: Choice | null;
   readonly threads: ReadonlyMap<string, ThreadState>;
 }
 
@@ -184,7 +182,7 @@ export function channelRecord(
   directory: string,
   fields: Partial<Omit<ChannelRecord, "directory">> = {},
 ): ChannelRecord {
-  return { directory, threads: new Map(), ...fields };
+  return { directory, defaults: null, threads: new Map(), ...fields };
 }
 
 /** state.json exists but cannot be read; the daemon refuses to guess. */
@@ -347,6 +345,17 @@ export function parseThread(raw: Raw): ThreadState {
   };
 }
 
+const MODES: ReadonlySet<unknown> = new Set(["normal", "plan", "bypass"]);
+
+/** A channel's `defaults`; one that is not whole is read as none. */
+function parseDefaults(value: unknown): Choice | null {
+  if (!isRaw(value)) return null;
+  const { model, effort, mode } = value;
+  return typeof model === "string" && typeof effort === "string" && MODES.has(mode)
+    ? { model, effort, mode: mode as Choice["mode"] }
+    : null;
+}
+
 function parseChannels(raw: Raw): Map<string, ChannelRecord> {
   const channels = new Map<string, ChannelRecord>();
   for (const [channelId, rawEntry] of Object.entries(
@@ -362,6 +371,7 @@ function parseChannels(raw: Raw): Map<string, ChannelRecord> {
     }
     channels.set(channelId, {
       directory: requiredString(entry, "directory"),
+      defaults: parseDefaults(entry.defaults),
       threads,
     });
   }
@@ -374,17 +384,15 @@ function parseChannels(raw: Raw): Map<string, ChannelRecord> {
  */
 function shown(threads: ReadonlyMap<string, ThreadState>): Map<string, string> {
   return new Map(
-    // Whether the thread blocks on the owner (`blocksOnOwner`) and whether it asks him
-    // (`asksOwner`) too, which the channel's line shows: a request can change either while the
-    // root's status stays waiting (the setup form answered, then the same-folder hold), and a
-    // turn's request is written after its status.
+    // Whether the thread asks the owner (`asksOwner`), which the channel's line shows: a request
+    // can change it while the root's status stays waiting, and a turn's request is written after
+    // its status.
     [...threads].map(([id, t]) => [
       id,
       JSON.stringify([
         t.sessionId,
         t.status,
         t.ended,
-        Object.values(t.requestKinds).some(blocksOnOwner),
         Object.values(t.requestKinds).some(asksOwner),
       ]),
     ]),
@@ -532,10 +540,22 @@ export class StateStore {
     const current = this.channelsById.get(channelId);
     this.channelsById.set(channelId, {
       directory,
+      defaults: current?.defaults ?? null,
       threads: current?.threads ?? new Map(),
     });
     this.save();
     if (current === undefined) this.announce(); // a new channel in the session index; a rebind changes no row
+  }
+
+  /**
+   * Set what the channel's next thread starts with; threads already open keep theirs. Throws
+   * `UnknownChannel` for a channel that has never been bound.
+   */
+  setDefaults(channelId: string, defaults: Choice): void {
+    const channel = this.channelsById.get(channelId);
+    if (channel === undefined) throw new UnknownChannel(channelId);
+    this.channelsById.set(channelId, { ...channel, defaults });
+    this.save();
   }
 
   /** Forget a channel: its binding and every thread in it. A no-op for one that is not bound. */
@@ -977,6 +997,13 @@ export class StateStore {
           channelId,
           {
             directory: c.directory,
+            ...(c.defaults !== null && {
+              defaults: {
+                model: c.defaults.model,
+                effort: c.defaults.effort,
+                mode: c.defaults.mode,
+              },
+            }),
             threads: Object.fromEntries(
               [...c.threads].map(([threadId, t]) => [
                 threadId,

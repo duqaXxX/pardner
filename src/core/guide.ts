@@ -1,5 +1,5 @@
 /** `/guide`: the guide assembled from the parts of `texts.ts` that the agent and the chat can serve. */
-import { COMMAND_PREFIX } from "./commands.ts";
+import { COMMAND_PREFIX, WORD } from "./commands.ts";
 import * as texts from "./texts.ts";
 import { fill, type Named, type Names, named } from "./texts.ts";
 
@@ -7,14 +7,14 @@ import { fill, type Named, type Names, named } from "./texts.ts";
 export interface GuideOffer {
   /** The agent keeps a record of trust (`folderTrust`). */
   readonly folderTrust: boolean;
-  /** The agent lists models (`models`). */
-  readonly models: boolean;
-  /** The agent has effort levels (`effortLevels` is not empty). */
-  readonly efforts: boolean;
   /** The agent has a bypass mode (`permissionModes.bypass` is not null). */
   readonly bypass: boolean;
   /** The agent has a plan mode (`permissionModes.plan` is not null). */
   readonly plan: boolean;
+  /** The agent's command that sets the model (`AgentWords.model`), when it lists models; else null. */
+  readonly modelWord: string | null;
+  /** The same for the effort level (`AgentWords.effort`), when the agent has levels; else null. */
+  readonly effortWord: string | null;
   /** The agent has commands of its own (`commands`). */
   readonly commands: boolean;
   /** The agent asks questions (`questions`). */
@@ -64,16 +64,10 @@ export function guideText(names: Names, offered: GuideOffer): string {
   const say = (text: string | Named): string =>
     typeof text === "string" ? text : named(text, names);
 
-  const choices = [
-    offered.models ? texts.GUIDE_SETUP_MODEL : null,
-    offered.efforts ? texts.GUIDE_SETUP_EFFORT : null,
-    offered.bypass ? texts.GUIDE_SETUP_BYPASS : null,
-  ].flatMap((item) => (item === null ? [] : [say(item)]));
   const start = [
     texts.GUIDE_START,
     say(offered.folderTrust ? texts.GUIDE_BIND_TRUSTED : texts.GUIDE_BIND_ANY),
     say(texts.GUIDE_FIRST_MESSAGE),
-    ...(choices.length > 0 ? [fill(texts.GUIDE_SETUP, { choices: joined(choices) })] : []),
   ];
 
   const approvals = [
@@ -97,6 +91,13 @@ export function guideText(names: Names, offered: GuideOffer): string {
       : ` ${fill(texts.GUIDE_NEW_SESSION, { names: others.length > 0 ? `${first} (${others.join(", ")})` : first })}`;
   const commands = say(texts.GUIDE_COMMANDS) + newSession;
 
+  const defaults = [
+    offered.modelWord === null ? null : `\`${COMMAND_PREFIX}${offered.modelWord} <name>\``,
+    offered.effortWord === null ? null : `\`${COMMAND_PREFIX}${offered.effortWord} <level>\``,
+    offered.bypass ? `\`${COMMAND_PREFIX}${WORD.bypass} on|off\`` : null,
+    offered.plan ? `\`${COMMAND_PREFIX}${WORD.plan} on|off\`` : null,
+  ].flatMap((item) => (item === null ? [] : [item]));
+
   const sections = [
     say(texts.GUIDE_INTRO),
     start.join("\n"),
@@ -109,6 +110,7 @@ export function guideText(names: Names, offered: GuideOffer): string {
     ...(offered.next ? [say(texts.GUIDE_NEXT)] : []),
     ...(offered.bypass ? [say(texts.GUIDE_BYPASS)] : []),
     ...(offered.plan ? [say(texts.GUIDE_PLAN)] : []),
+    ...(defaults.length > 0 ? [fill(texts.GUIDE_DEFAULTS, { words: joined(defaults) })] : []),
     ...(offered.threadTags ? [say(texts.GUIDE_TAGS)] : []),
     ...(offered.threadPins ? [say(texts.GUIDE_PINS)] : []),
     ...(offered.shell ? [say(texts.GUIDE_SHELL)] : []),

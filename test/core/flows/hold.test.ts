@@ -180,12 +180,9 @@ test("no hold when the other session is idle", LIMIT, async (t) => {
 test("no hold when the other session is in another folder", LIMIT, async (t) => {
   const world = await HoldWorld.make(t);
   await world.busy("busy elsewhere", world.elsewhere);
-  const sending = world.says("hello");
-  const { ref } = await world.asked("setup");
-  await world.start(ref);
+  await world.says("hello");
   await world.settle();
-  assert.ok(!world.questions.includes("hold")); // asked before the message is waited for
-  await sending;
+  assert.ok(!world.questions.includes("hold"));
   assert.deepEqual(await world.prompts(), ["busy elsewhere", "hello"]);
 });
 
@@ -527,10 +524,7 @@ test("an unpostable question fails closed", LIMIT, async (t) => {
   const world = await HoldWorld.make(t);
   world.hooks.askFails = (type) => type === "hold";
   await world.busy();
-  const sending = world.says("hello");
-  const { ref } = await world.asked("setup");
-  await world.start(ref);
-  await sending;
+  const { ref } = await world.says("hello");
   await unsent(world);
   assert.equal(world.shown(ref).at(-1), named(texts.HOLD_UNPOSTED, PLAIN_NAMES));
   assert.equal(world.open("hold").length, 0);
@@ -609,14 +603,11 @@ test("a hold decided before its message id is known does not flicker", LIMIT, as
   world.hooks.afterAsk = (ref) => {
     if (world.questions.at(-1) === "hold") world.holds.cancel(ref.channel, ref.thread);
   };
-  const sending = world.says("hello");
-  const { ref } = await world.asked("setup");
-  await world.start(ref);
-  await sending;
+  const { ref } = await world.says("hello");
   await world.settle();
   assert.ok(world.shown(ref).includes(texts.NOT_SENT));
-  // Only the setup's own raised hand: `holdStart`/`holdEnd` never ran for the question.
-  assert.equal(shownStatuses(world.chat, ref).filter((status) => status === "waiting").length, 1);
+  // `holdStart`/`holdEnd` never ran for the question: no raised hand shows.
+  assert.equal(shownStatuses(world.chat, ref).filter((status) => status === "waiting").length, 0);
 });
 
 /** The agent's own turn that reports a finished background task, as it plays after the task ends. */
@@ -704,9 +695,7 @@ test(
     const gate = new AsyncEvent();
     world.hooks.holdGate = gate;
     const sending = world.says("hello");
-    const { ref } = await world.asked("setup");
-    await world.start(ref);
-    await world.asked("hold", ref); // the question is in the chat, and the core does not know it yet
+    const { ref } = await world.asked("hold"); // the question is in the chat, and the core does not know it yet
     // The owner stops the thread while the post has not yet answered.
     await world.says("/stop", ref.thread);
     gate.set();
@@ -718,8 +707,25 @@ test(
     const entry = world.stored(ref);
     assert.deepEqual([entry?.status, entry?.requests], [null, []]);
     assert.equal(world.open("hold").length, 0);
-    assert.ok(shownStatuses(world.chat, ref).includes("waiting")); // the setup's own raised hand showed
+    // The question's own raised hand is drawn once the core records it, which never came.
+    assert.ok(!shownStatuses(world.chat, ref).includes("waiting"));
     assert.equal(standing(world.chat, ref), null);
     await unsent(world);
   },
 );
+
+// The stop cancels the hold before its post returned: the request is cancelled and answered null,
+// and the question is still withdrawn once, not once per reading of the same outcome.
+test("a hold stopped while its question is being posted is withdrawn once", LIMIT, async (t) => {
+  const world = await HoldWorld.make(t);
+  await world.busy();
+  const gate = new AsyncEvent();
+  world.hooks.holdGate = gate;
+  const sending = world.says("hello");
+  const { ref, message } = await world.asked("hold");
+  await world.says("/stop", ref.thread);
+  gate.set();
+  await sending;
+  await world.settle();
+  assert.deepEqual(world.hooks.withdrawn, [String(message)]);
+});

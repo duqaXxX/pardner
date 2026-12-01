@@ -872,8 +872,8 @@ function drive(s: Scene, r: Rig, fx: AppEffect[], now: number): AppEffect[] {
 }
 
 /** `createChannel` and `send`, their effects taken through the rig's store. */
-const create = (r: Rig, s: Scene, now = 10, folder = "/work/x") => {
-  const made = r.link.createChannel({ bot: s.bot.id, folder }, now);
+const create = (r: Rig, _s: Scene, now = 10, name = "work") => {
+  const made = r.link.createChannel({ name }, now);
   assert.ok(typeof made === "object", `a channel is made, not ${made}`);
   return { channel: made.channel, effects: r.settle(made.effects, now) };
 };
@@ -883,7 +883,7 @@ const post = (r: Rig, channel: Bytes, draft: Parameters<Rig["link"]["send"]>[1],
   return { name: sent.name, effects: r.settle(sent.effects, now) };
 };
 
-test("new channel 3.2 createChannel writes entry 0 and the bind in one write, then submits the same bytes", () => {
+test("new channel 3.2 createChannel writes entry 0 and the name in one write, with no bind item, then submits the same bytes", () => {
   const s = scene();
   s.epoch();
   const r = appRig(s);
@@ -900,11 +900,16 @@ test("new channel 3.2 createChannel writes entry 0 and the bind in one write, th
   assert.deepEqual(entry.value.signerDevice, s.alice.first.id);
   assert.deepEqual(entry.value.signerPerson, s.alice.id);
   assert.deepEqual(signedId(platform, w.pending.signed), made.channel);
-  const [bind] = itemsOf(w, made.channel);
-  assert.equal(bind?.kind, 2);
-  assert.deepEqual(bind?.to, s.bot.id);
-  assert.equal(bind?.content, JSON.stringify({ text: "/bind /work/x" }));
-  assert.equal(bind?.built, undefined, "the bind is built once its epoch is read");
+  assert.deepEqual(
+    itemsOf(w, made.channel),
+    [],
+    "no bind and no first message: the outbox holds nothing",
+  );
+  assert.deepEqual(
+    w.names?.map((n) => [n.kind, n.content]),
+    [[14, encodeName(14, "work")]],
+    "the name goes in the same write",
+  );
   const after = r.answer(true, 11);
   const [sent] = only(after, "submit");
   assert.equal(sent?.kind, 2);
@@ -914,24 +919,22 @@ test("new channel 3.2 createChannel writes entry 0 and the bind in one write, th
   assert.deepEqual(fxOf(answered, "answer"), [], "the request is the link's own, not the driver's");
 });
 
-test("new channel 3.2 createChannel is not-ready before the log reads active, busy while one is pending, bad-input for a bot that is none", () => {
+test("new channel 3.2 createChannel is not-ready before the log reads active, busy while one is pending, bad-input for a name that is none or that readName refuses", () => {
   const s = scene();
   s.epoch();
   const r = appRig(s);
-  assert.equal(r.link.createChannel({ bot: s.bot.id, folder: "/x" }, 1), "not-ready");
+  assert.equal(r.link.createChannel({ name: "x" }, 1), "not-ready");
   r.connect();
-  assert.equal(
-    r.link.createChannel({ bot: s.alice.first.id, folder: "/x" }, 2),
-    "bad-input",
-    "an app",
-  );
-  assert.equal(r.link.createChannel({ bot: fill(1), folder: "/x" }, 2), "bad-input", "no device");
-  assert.equal(
-    r.link.createChannel({ bot: s.bot.id, folder: 5 as unknown as string }, 2),
-    "bad-input",
-  );
-  create(r, s, 3);
-  assert.equal(r.link.createChannel({ bot: s.bot.id, folder: "/y" }, 4), "busy");
+  const bad = (name: unknown) => r.link.createChannel({ name } as { name: string }, 2);
+  assert.equal(bad(undefined), "bad-input", "the name is required");
+  assert.equal(bad(""), "bad-input", "an empty name");
+  assert.equal(bad(5), "bad-input", "not a string");
+  assert.equal(bad("Not Allowed"), "bad-input", "a name readName refuses");
+  assert.equal(bad("a".repeat(81)), "bad-input", "one past the 80 characters of the rule");
+  assert.equal(bad("name\n"), "bad-input", "a line feed after the name");
+  assert.equal(r.outWrites.length, 0, "a refused call leaves nothing to write");
+  create(r, s, 3, "a".repeat(80)); // the longest name the rule takes
+  assert.equal(r.link.createChannel({ name: "y" }, 4), "busy");
 });
 
 test("new channel 3.2 entry 0 is sent as the same bytes after a reconnection and a restart, and at the next rest after a busy", () => {
@@ -960,7 +963,7 @@ test("new channel 3.2 entry 0 is sent as the same bytes after a reconnection and
   assert.equal(only(u.connect(2000), "submit").filter((f) => f.kind === 2).length, 1);
 });
 
-test("new channel 3.2 a read back entry 0 drops the pending creation by a write, the keeper starts the first epoch, and the bind waits for its key then goes", () => {
+test("new channel 3.2 a read back entry 0 drops the pending creation by a write and the keeper starts the first epoch; no bind is built", () => {
   const s = scene();
   s.epoch();
   const r = appRig(s);
@@ -968,10 +971,15 @@ test("new channel 3.2 a read back entry 0 drops the pending creation by a write,
   r.hold(true);
   const made = create(r, s);
   const sent = r.answer(true, 11);
+  r.hold(false);
   const placed = place(s, r, sent, 12);
-  const dropped = outboxes(placed).at(-1);
+  const dropped = r.outWrites.at(-1);
   assert.equal(dropped?.pending, null, "read back: the pending creation is dropped");
-  assert.equal(itemsOf(dropped, made.channel).length, 1, "the bind stays");
+  assert.deepEqual(
+    itemsOf(dropped, made.channel).map((i) => i.kind),
+    [14],
+    "the name is the one item: no bind",
+  );
   const [start] = only(placed, "submit").filter((f) => f.kind === 3);
   assert.ok(start, "the keeper owes the first epoch");
   const epoch = decodeEpochEntry(start.signed);
@@ -980,17 +988,35 @@ test("new channel 3.2 a read back entry 0 drops the pending creation by a write,
   assert.deepEqual(
     only(placed, "submit").filter((f) => f.kind === 4),
     [],
-    "no bind while the channel has no open epoch",
+    "nothing is sent while the channel has no open epoch",
   );
-  // The epoch read: the bind is built, its bytes written, and only then submitted.
-  r.answer(true, 12);
-  const withEpoch = place(s, r, placed, 13);
-  assert.deepEqual(only(withEpoch, "submit"), [], "written first");
-  const built = itemsOf(outboxes(withEpoch).at(-1), made.channel)[0]?.built;
-  assert.ok(built, "the built bytes are in the write");
-  const [bind] = only(r.answer(true, 14), "submit");
-  assert.equal(bind?.kind, 4);
-  assert.deepEqual(bind?.signed, built.signed);
+});
+
+test("new channel 3.2 a channel is created with a name and no first message: entry 0, the keeper's first epoch and the name, nothing else is sent", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const made = create(r, s, 10, "docs");
+  const fx = drive(s, r, made.effects, 11);
+  assert.ok(
+    namesOf(fx).some(([k, t, n]) => k === 14 && t === idKey(made.channel) && n === "docs"),
+    "the name is read in the channel",
+  );
+  assert.deepEqual(
+    only(fx, "submit").map((f) => f.kind),
+    [2, 3, 4],
+    "entry 0, the first epoch and the name's message: no prompt of any bot",
+  );
+  assert.ok(
+    r.outWrites.flatMap((w) => itemsOf(w, made.channel)).every((i) => i.kind === 14),
+    "the outbox never held an item but the name",
+  );
+  assert.equal(r.outWrites.at(-1)?.pending, null, "entry 0 is placed");
+  assert.deepEqual(
+    fxOf(fx, "creating").map((e) => e.channel),
+    [made.channel, null],
+  );
 });
 
 test("new channel 3.2 a result 1 or 5 for entry 0 drops the creation and its outbox with channel-refused; 2 is treated as 1; 0 keeps it", () => {
@@ -1012,13 +1038,12 @@ test("new channel 3.2 a result 1 or 5 for entry 0 drops the creation and its out
     );
     const last = r.outWrites.at(-1);
     assert.equal(last?.pending === null, dropped, `result ${code}`);
-    assert.equal(itemsOf(last, made.channel).length, dropped ? 0 : 1);
-    if (dropped)
-      assert.deepEqual(
-        fxOf(fx, "outbox").flatMap((e) => e.items.map((i) => i.state)),
-        ["refused"],
-        "the bind is told refused",
-      );
+    assert.equal(itemsOf(last, made.channel).length, 0, "no outbox either way");
+    assert.deepEqual(
+      (last?.names ?? []).map((n) => n.kind),
+      dropped ? [] : [14],
+      "the name goes with a refused channel",
+    );
   }
 });
 
@@ -1376,7 +1401,7 @@ test("new channel 3.1 a failed write sends nothing more, says store-failed, and 
   post(r, s.channel, draftTo(s));
   assert.deepEqual(r.answer(false, 11), [{ do: "store-failed" }]);
   assert.equal(r.link.send(s.channel, draftTo(s), 12), "not-ready");
-  assert.equal(r.link.createChannel({ bot: s.bot.id, folder: "/x" }, 12), "not-ready");
+  assert.equal(r.link.createChannel({ name: "x" }, 12), "not-ready");
   assert.deepEqual(only(r.link.tick(5000), "submit"), []);
   assert.equal(r.outWrites.length, 1, "no other write is emitted");
 });
@@ -1700,26 +1725,22 @@ test("new channel 5 start tells the stored outbox: an outbox effect for each cha
   s.epoch();
   const r = appRig(s);
   r.connect();
-  const made = create(r, s, 10, "/work/y");
+  const made = create(r, s, 10, "y");
   const told = fxOf(made.effects, "creating").flatMap((e) => (e.channel ? [e] : []));
   assert.deepEqual(
-    told.map((e) => [e.channel, e.bot, e.folder]),
-    [[made.channel, s.bot.id, "/work/y"]],
-    "createChannel tells the creation",
+    told.map((e) => e),
+    [{ do: "creating", channel: made.channel }],
+    "createChannel tells the creation, with no bot and no folder",
   );
   const stored = r.outWrites.at(-1);
   assert.ok(stored?.pending, "the creation is stored");
   const t = appRig(s, { outbox: stored });
   const start = t.connect();
   assert.deepEqual(
-    fxOf(start, "creating")
-      .flatMap((e) => (e.channel ? [e] : []))
-      .map((e) => [e.channel, e.bot, e.folder]),
-    [[made.channel, s.bot.id, "/work/y"]],
-    "a restart tells the stored creation",
+    fxOf(start, "creating").flatMap((e) => (e.channel ? [e] : [])),
+    [{ do: "creating", channel: made.channel }],
+    "a restart tells the stored creation, read from the pending entry 0 alone",
   );
-  const items = fxOf(start, "outbox").filter((e) => bytesEqual(e.channel, made.channel));
-  assert.equal(items.length >= 1 && items[0]?.items.length, 1, "and the stored bind, first");
   assert.equal(fxOf(appRig(s).connect(), "creating").length, 0, "nothing stored, nothing told");
 });
 
@@ -2332,7 +2353,7 @@ test("review P1: the space's entry 0 has a slot of its own, so the person's New 
   const w = r.outWrites.at(-1);
   assert.ok(w?.space, "kept in its own slot");
   assert.equal(w.pending, null, "the creation slot is free");
-  const made = r.link.createChannel({ bot: s.bot.id, folder: "/work/x" }, 10);
+  const made = r.link.createChannel({ name: "x" }, 10);
   assert.ok(typeof made === "object", `a channel is made, not ${made}`);
   const sent = only(r.settle(made.effects, 10), "submit").filter((f) => f.kind === 2);
   assert.equal(sent.length, 1, "its entry goes beside the space's");
@@ -2660,17 +2681,14 @@ test("names 4.3: a device that is not the first keeps the typed name as its devi
   );
 });
 
-test("names 4.1: a channel's name given at its creation is pending in the same write as entry 0 and the bind, and shows once the channel is read", () => {
+test("names 4.1: a channel's name given at its creation is pending in the same write as entry 0, and shows once the channel is read", () => {
   const s = scene();
   s.epoch();
   const r = appRig(s);
   r.connect();
-  assert.equal(
-    r.link.createChannel({ bot: s.bot.id, folder: "/work", name: "Not Allowed" }, 5),
-    "bad-input",
-  );
+  assert.equal(r.link.createChannel({ name: "Not Allowed" }, 5), "bad-input");
   r.hold(true);
-  const made = r.link.createChannel({ bot: s.bot.id, folder: "/work", name: "docs" }, 10);
+  const made = r.link.createChannel({ name: "docs" }, 10);
   assert.ok(typeof made === "object");
   const [w] = outboxes(r.settle(made.effects, 10));
   assert.ok(w?.pending, "entry 0 is in the write");
@@ -2690,7 +2708,7 @@ test("names 4.1, review V1: a refused creation leaves no pending name for the ch
   s.epoch();
   const r = appRig(s);
   r.connect();
-  const made = r.link.createChannel({ bot: s.bot.id, folder: "/work/docs", name: "docs" }, 10);
+  const made = r.link.createChannel({ name: "docs" }, 10);
   assert.ok(typeof made === "object", `made: ${String(made)}`);
   const fx = r.settle(made.effects, 10);
   assert.equal(r.outWrites.at(-1)?.names?.length, 1, "the name is kept with entry 0");

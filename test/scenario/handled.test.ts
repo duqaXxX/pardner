@@ -15,14 +15,8 @@ test("a prompt is handled when its turn ends, a queued one when its own turn end
   world.script(say("Working"), hold(), say("two"));
   const events: string[] = [];
   const mark = (name: string) => () => events.push(name);
-  const opening = world.owner.says(world.channel, "first", { handled: mark("first") });
-  const setup = await world.request("setup", undefined, new Set());
-  await world.owner.answers(setup.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "full", bypass: false },
-  });
-  await opening;
-  const thread = setup.ref.thread;
+  const opened = await world.owner.says(world.channel, "first", { handled: mark("first") });
+  const thread = opened.ref.thread;
   await world.settle();
   assert.deepEqual(events, [], "message() has resolved and the turn is held: not handled");
   await world.owner.says(world.channel, "/status", { thread, handled: mark("word") });

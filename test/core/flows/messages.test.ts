@@ -32,14 +32,11 @@ function logged(t: TestContext): string[] {
 
 // --- Where a message was written
 
-test("a message in the channel opens a thread, asks the setup and sends the prompt once started", async (t) => {
+test("a message in the channel opens a thread and sends the prompt, asking nothing first", async (t) => {
   const world = await MessagesWorld.make(t);
-  const sending = world.says("build the module");
-  const open = await world.asked("setup");
-  assert.deepEqual(await world.prompts(), [], "nothing is sent before Start");
-  await world.start(open.ref);
-  const sent = await sending;
+  const sent = await world.says("build the module");
   assert.equal(sent.topLevel, true);
+  assert.deepEqual(world.chat.requests(), [], "no setup request is asked");
   assert.deepEqual(await world.prompts(), ["build the module"]);
   assert.equal(world.state.thread(sent.ref.channel, sent.ref.thread)?.directory, world.folder);
   assert.deepEqual(world.chat.strayCalls(), []);
@@ -84,10 +81,7 @@ test("a reply in a thread that holds no session is told so, and sent nowhere", a
 test("a message the chat marks literal is a prompt, whatever its first characters", async (t) => {
   const world = await MessagesWorld.make(t);
   const ref = world.chat.openThread(world.channel); // the root exists: a form can be asked under it
-  const sending = world.send({ ref, id: ref.thread, topLevel: true, text: "/stop", literal: true });
-  const open = await world.asked("setup");
-  await world.start(open.ref);
-  await sending;
+  await world.send({ ref, id: ref.thread, topLevel: true, text: "/stop", literal: true });
   assert.deepEqual(await world.prompts(), ["/stop"]);
 });
 
@@ -526,10 +520,7 @@ test("a reply in a thread whose session is being deleted starts nothing, and a f
 
 test("the word that starts a new session is no word of a thread at the top level: it opens a session like any text", async (t) => {
   const world = await MessagesWorld.make(t);
-  const sending = world.says("/restart");
-  const { ref } = await world.asked("setup");
-  await world.start(ref);
-  await sending;
+  const { ref } = await world.says("/restart");
   await world.settle();
   assert.deepEqual(await world.prompts(), ["/restart"]);
   assert.ok(!world.shown(ref).includes(texts.CLEAR_IN_THREAD));
@@ -652,8 +643,6 @@ test("a bind while the files of a message download never moves the thread alread
   await world.says("/bind docs");
   assert.equal(world.state.channel(world.channel)?.directory, docs);
   slow.set();
-  const setup = await world.asked("setup");
-  await world.start(setup.ref);
   await sending;
   await world.settle();
   assert.deepEqual(await world.prompts(), ["with a file"]);
@@ -691,8 +680,6 @@ test("a channel status during a stop counts the other channels' waits without na
   world.state.bind(other, elsewhere);
   (world.agent as PlainAgent).next(hold());
   const sending = world.chat.as(OWNER).says(other, "busy elsewhere");
-  const setup = await world.asked("setup");
-  await world.start(setup.ref);
   await sending;
   await world.settle();
   assert.deepEqual((await world.prompts()).slice(-2), ["hello", "busy elsewhere"]);

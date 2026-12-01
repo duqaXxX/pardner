@@ -6,14 +6,13 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import type { ApprovalRequest, HoldRequest, SetupRequest } from "../../../src/chat/seam.ts";
+import type { ApprovalRequest, HoldRequest } from "../../../src/chat/seam.ts";
 import { logger } from "../../../src/core/flows/talk.ts";
-import { SessionClosed, SessionGone } from "../../../src/core/sessions/errors.ts";
 import { StateStore } from "../../../src/core/state.ts";
 import * as texts from "../../../src/core/texts.ts";
-import { fill, named } from "../../../src/core/texts.ts";
+import { fill } from "../../../src/core/texts.ts";
 import { OWNER, SOMEONE } from "../../support/memory-chat.ts";
-import { call, PlainAgent, plainModel, question, say } from "../../support/plain-agent.ts";
+import { call, type PlainAgent, question, say } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
 import { STATE_MODULES } from "../../support/state-modules.ts";
 import { AskingWorld } from "./asking-world.ts";
@@ -30,18 +29,6 @@ function logged(t: TestContext): string[] {
   }
   return lines;
 }
-
-// The names the texts take when the plain agent and the memory chat are the two modules.
-const PLAIN_NAMES = {
-  agent: "Plain",
-  author: "Plain",
-  cli: "plain",
-  chat: "Memory chat",
-  examples: "`/echo hello`, `/count one two`",
-  login: "signin",
-  logout: "signout",
-  newSession: ["restart"],
-};
 
 /** A second thread with its session, working in the folder: the one a hold names. */
 async function busyNeighbour(world: AskingWorld) {
@@ -180,45 +167,21 @@ test("a drain that began before the question refuses it and shows nothing", asyn
   assert.equal(await world.flows.hold.beforeSending(ref, session, other.session), false);
   assert.equal(world.shown(ref).at(-1)?.startsWith(texts.RESTARTING), true);
   assert.deepEqual(world.chat.requests(), []);
-  assert.equal(await world.flows.setup.beforeSending(ref, session), null);
-  assert.deepEqual(world.chat.requests(), []);
 });
 
 test("a drain that starts while the question is shown cancels it", async (t) => {
   const world = await AskingWorld.make(t);
   const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
+  const other = await busyNeighbour(world);
+  const asked = world.flows.hold.beforeSending(ref, session, other.session);
+  const open = await world.asked(ref, "hold");
 
   const cut = new AbortController();
   const drain = world.sessions.drain(cut.signal);
-  assert.equal(await asked, null);
+  assert.equal(await asked, false);
   assert.deepEqual(world.shown(ref).slice(-1), [texts.NOT_SENT]);
-  assert.ok(!world.shown(ref).includes(texts.SETUP_FALLBACK));
+  assert.ok(!world.shown(ref).includes(open.title));
   assert.equal(world.holds.get(open.requestId), null);
-  cut.abort();
-  await drain;
-});
-
-test("a drain that starts while Start is applied cancels it: nothing is sent", async (t) => {
-  const world = await AskingWorld.make(t, { gated: true });
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  await world.answers(open.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "full", bypass: false },
-  });
-  // The summary waits on the chat: Start is still being applied when the drain begins.
-  for (let round = 0; round < 20; round += 1) await settledTurn();
-  const cut = new AbortController();
-  const drain = world.sessions.drain(cut.signal);
-  for (let round = 0; round < 20; round += 1) await settledTurn();
-  world.gate.set();
-
-  assert.equal(await asked, null);
-  assert.ok(world.shown(ref).includes(texts.NOT_SENT));
-  assert.deepEqual(world.state.thread(ref.channel, ref.thread)?.requests, []);
   cut.abort();
   await drain;
 });
@@ -226,335 +189,16 @@ test("a drain that starts while Start is applied cancels it: nothing is sent", a
 test("a drain that starts after the answer finds nothing to cancel", async (t) => {
   const world = await AskingWorld.make(t);
   const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  await world.answers(open.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "default", bypass: false },
-  });
-  assert.equal(await asked, session);
+  const other = await busyNeighbour(world);
+  const asked = world.flows.hold.beforeSending(ref, session, other.session);
+  const open = await world.asked(ref, "hold");
+  await world.answers(open.requestId, { type: "hold", send: true });
+  assert.equal(await asked, true);
 
   const cut = new AbortController();
   cut.abort();
   await world.sessions.drain(cut.signal);
   assert.ok(!world.shown(ref).includes(texts.NOT_SENT));
-  assert.ok(
-    world
-      .shown(ref)
-      .includes(fill(texts.SETUP_SUMMARY, { model: "default", effort: "Default", bypass: "off" })),
-  );
-});
-
-// --- The session's setup
-
-test("a setup of an agent with no model list offers its effort levels and no bypass", async (t) => {
-  const world = await AskingWorld.make(t);
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  const request = open.request as SetupRequest;
-
-  assert.deepEqual(request, {
-    type: "setup",
-    requestId: open.requestId,
-    models: [],
-    efforts: ["brief", "full"],
-    bypassOffered: false,
-    selection: { model: "default", effort: "default", bypass: false },
-  });
-  assert.equal(open.title, texts.SETUP_FALLBACK);
-  assert.deepEqual(world.state.thread(ref.channel, ref.thread)?.requests, [open.message]);
-  assert.deepEqual(world.state.thread(ref.channel, ref.thread)?.requestKinds, {
-    [open.message]: "setup",
-  });
-
-  const lines = logged(t);
-  assert.equal(
-    await world.answers(open.requestId, {
-      type: "setup",
-      selection: { model: "default", effort: "full", bypass: false },
-    }),
-    true,
-  );
-  assert.equal(await asked, session);
-  assert.deepEqual(lines, [
-    `accepted a setup start in ${ref.channel}/${ref.thread} on message ${open.message}`,
-  ]);
-  assert.equal(world.state.thread(ref.channel, ref.thread)?.effort, "full");
-  assert.deepEqual(world.state.thread(ref.channel, ref.thread)?.requests, []);
-  // The message stays as the record of what was set, with nothing left to press.
-  const kept = world.messages(ref).find((m) => m.id === open.message);
-  assert.equal(
-    kept?.text,
-    fill(texts.SETUP_SUMMARY, { model: "default", effort: "full", bypass: "off" }),
-  );
-  assert.equal(kept?.pressable, false);
-  assert.deepEqual(world.open(ref), []);
-  assert.deepEqual(world.chat.strayCalls(), []);
-});
-
-test("a setup reads what the owner left against what was offered", async (t) => {
-  const world = await AskingWorld.make(t);
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  await world.answers(open.requestId, {
-    type: "setup",
-    selection: { model: "gpt-x", effort: "turbo", bypass: false },
-  });
-  await asked;
-  // A model nobody listed, an effort the agent does not take: both read as the default.
-  assert.equal(world.state.thread(ref.channel, ref.thread)?.effort, null);
-  assert.ok(
-    world
-      .shown(ref)
-      .includes(fill(texts.SETUP_SUMMARY, { model: "default", effort: "Default", bypass: "off" })),
-  );
-});
-
-test("a setup holds bypass to what was offered: an agent with no bypass mode gets none", async (t) => {
-  const world = await AskingWorld.make(t);
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  assert.equal((open.request as SetupRequest).bypassOffered, false);
-  // The controls offered no bypass: an answer that ticks it anyway reads as off.
-  await world.answers(open.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "full", bypass: true },
-  });
-  await asked;
-  assert.notEqual(world.state.thread(ref.channel, ref.thread)?.bypass, true);
-  assert.ok(
-    world
-      .shown(ref)
-      .includes(fill(texts.SETUP_SUMMARY, { model: "default", effort: "full", bypass: "off" })),
-  );
-});
-
-test("an agent that lists models and gave none offers no effort, and takes none", async (t) => {
-  // The capability says the agent lists models; this session's list came back empty.
-  const agent = new PlainAgent({ models: [] });
-  const world = await AskingWorld.make(t, { agent });
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  const request = open.request as SetupRequest;
-  assert.deepEqual(request.models, []);
-  assert.deepEqual(request.efforts, []);
-  // No effort was offered: one of the agent's own levels in the answer reads as the default.
-  await world.answers(open.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "high", bypass: false },
-  });
-  await asked;
-  assert.equal(world.state.thread(ref.channel, ref.thread)?.effort, null);
-  assert.equal(agent.sessions.at(-1)?.options.effort ?? null, null);
-});
-
-test("a setup of an agent with models offers them, and checks the choice", async (t) => {
-  const agent = new PlainAgent({
-    models: [
-      plainModel("standard", { isDefault: true }),
-      plainModel("big", { efforts: ["brief", "full"] }),
-    ],
-  });
-  const world = await AskingWorld.make(t, { agent });
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  const request = open.request as SetupRequest;
-  assert.ok(request.models.length > 1);
-  assert.deepEqual(request.efforts, []);
-  assert.equal(request.bypassOffered, false);
-  const withEffort = request.models.find((m) => m.supportsEffort);
-  const without = request.models.find((m) => !m.supportsEffort);
-  assert.ok(withEffort !== undefined && without !== undefined);
-  const level = withEffort.supportedEffortLevels[0] as string;
-
-  // An effort the chosen model does not take reads as the default.
-  await world.answers(open.requestId, {
-    type: "setup",
-    selection: { model: without.value, effort: level, bypass: true },
-  });
-  await asked;
-  const stored = world.state.thread(ref.channel, ref.thread);
-  assert.equal(stored?.effort, null);
-  assert.notEqual(stored?.bypass, true);
-  assert.ok(
-    world
-      .shown(ref)
-      .includes(
-        fill(texts.SETUP_SUMMARY, { model: without.displayName, effort: "Default", bypass: "off" }),
-      ),
-  );
-});
-
-test("a stop cancels a setup: Not sent., the message removed, nothing applied", async (t) => {
-  const world = await AskingWorld.make(t);
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-
-  await session.stop();
-  assert.equal(await asked, null);
-  assert.deepEqual(world.shown(ref).slice(-1), [texts.NOT_SENT]);
-  assert.ok(!world.shown(ref).includes(open.title));
-  assert.equal(world.state.thread(ref.channel, ref.thread)?.effort, null);
-  assert.deepEqual(world.state.thread(ref.channel, ref.thread)?.requests, []);
-});
-
-test("a stop that lands while the summary waits on the chat sends nothing and writes no summary", async (t) => {
-  const world = await AskingWorld.make(t, { gated: true });
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  await world.answers(open.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "full", bypass: false },
-  });
-  for (let round = 0; round < 20; round += 1) await settledTurn();
-  await session.stop();
-  world.gate.set();
-
-  assert.equal(await asked, null);
-  assert.deepEqual(world.shown(ref).slice(-1), [texts.NOT_SENT]);
-  assert.ok(!world.shown(ref).some((text) => text.startsWith("Model:")));
-});
-
-test("a setup answered twice is refused the second time", async (t) => {
-  const world = await AskingWorld.make(t);
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  const selection = { model: "default", effort: "default", bypass: false };
-  await world.inbound.answer(ref, open.requestId, { type: "setup", selection }, open.message);
-  await asked;
-  const lines = logged(t);
-
-  assert.equal(
-    await world.inbound.answer(ref, open.requestId, { type: "setup", selection }, open.message),
-    false,
-  );
-  assert.deepEqual(world.shown(ref).slice(-1), [texts.HOLD_GONE]);
-  assert.deepEqual(lines, [
-    `refused a click (setup start, not held) in ${ref.channel}/${ref.thread} on message ${open.message}; held=False`,
-  ]);
-});
-
-// a second Start while the first is applied finds the setup decided. The summary that
-// replaces the controls is on its way, and a notice under it would contradict it.
-test("a second start while the first is applied is refused with no word", async (t) => {
-  const world = await AskingWorld.make(t, { gated: true });
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  const selection = { model: "default", effort: "default", bypass: false };
-  await world.inbound.answer(ref, open.requestId, { type: "setup", selection }, open.message);
-  for (let round = 0; round < 20; round += 1) await settledTurn();
-  const shownBefore = world.shown(ref).length;
-  const lines = logged(t);
-
-  assert.equal(
-    await world.inbound.answer(ref, open.requestId, { type: "setup", selection }, open.message),
-    false,
-  );
-  assert.equal(world.shown(ref).length, shownBefore);
-  assert.deepEqual(lines, [
-    `refused a click (setup start, not resolved) in ${ref.channel}/${ref.thread} on message ${open.message}; held=True, decided=True, same_thread=True`,
-  ]);
-  world.gate.set();
-  assert.equal(await asked, session);
-  assert.ok(!world.shown(ref).includes(texts.HOLD_GONE));
-});
-
-test("a second start says nothing, and a stop while the first is applied still says Not sent", async (t) => {
-  const world = await AskingWorld.make(t, { gated: true });
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  const selection = { model: "default", effort: "default", bypass: false };
-  await world.inbound.answer(ref, open.requestId, { type: "setup", selection }, open.message);
-  for (let round = 0; round < 20; round += 1) await settledTurn();
-  await world.inbound.answer(ref, open.requestId, { type: "setup", selection }, open.message);
-  await session.stop();
-  world.gate.set();
-
-  assert.equal(await asked, null);
-  assert.deepEqual(world.shown(ref).slice(-1), [texts.NOT_SENT]);
-  assert.ok(!world.shown(ref).includes(texts.HOLD_GONE));
-});
-
-test("a setup answered from another thread is refused with what differs", async (t) => {
-  const world = await AskingWorld.make(t);
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  const elsewhere = world.thread().ref;
-  const lines = logged(t);
-
-  const selection = { model: "default", effort: "default", bypass: false };
-  assert.equal(
-    await world.inbound.answer(
-      elsewhere,
-      open.requestId,
-      { type: "setup", selection },
-      open.message,
-    ),
-    false,
-  );
-  assert.deepEqual(world.shown(elsewhere).slice(-1), [texts.HOLD_GONE]);
-  assert.deepEqual(lines, [
-    `refused a click (setup start, not resolved) in ${elsewhere.channel}/${elsewhere.thread} on message ${open.message}; held=True, decided=False, same_thread=False`,
-  ]);
-  await world.answers(open.requestId, { type: "setup", selection });
-  assert.equal(await asked, session);
-});
-
-test("a setup for a session that closed before it is asked goes on with the thread's fresh one", async (t) => {
-  const world = await AskingWorld.make(t);
-  const { ref, session } = world.thread();
-  await session.close();
-
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  await world.answers(open.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "default", bypass: false },
-  });
-  const live = await asked;
-  assert.ok(live !== null && live !== session, "the message is sent on the fresh session");
-  assert.equal(live.closed, false);
-});
-
-test("a setup for a session whose thread is gone fails with SessionGone", async (t) => {
-  const world = await AskingWorld.make(t);
-  const { ref, session } = world.thread();
-  await session.close();
-  world.state.removeThread(ref.channel, ref.thread);
-
-  await assert.rejects(
-    world.flows.setup.beforeSending(ref, session),
-    (error: unknown) =>
-      error instanceof SessionGone && error.message === named(texts.SESSION_GONE, PLAIN_NAMES),
-  );
-  assert.deepEqual(world.chat.requests(), []);
-});
-
-test("a session that closes while its setup is open: the answer fails, the message is removed", async (t) => {
-  const world = await AskingWorld.make(t);
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  const failure = assert.rejects(asked, (error: unknown) => error instanceof SessionClosed);
-  await session.close();
-  await world.answers(open.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "full", bypass: false },
-  });
-  await failure;
-  assert.ok(!world.shown(ref).includes(open.title));
-  assert.deepEqual(world.state.thread(ref.channel, ref.thread)?.requests, []);
 });
 
 // --- A tool's permission and the agent's questions
@@ -781,9 +425,6 @@ test("an answer from someone else never reaches the core, whatever the request",
   const held = world.thread();
   const hold = world.flows.hold.beforeSending(held.ref, held.session, other.session);
   const holdOpen = await world.asked(held.ref, "hold");
-  const setupThread = world.thread();
-  const setup = world.flows.setup.beforeSending(setupThread.ref, setupThread.session);
-  const setupOpen = await world.asked(setupThread.ref, "setup");
   (world.agent as PlainAgent).next(question("Which one?", ["red", "blue"]));
   const asking = world.thread();
   await asking.session.submit("pick one");
@@ -793,10 +434,6 @@ test("an answer from someone else never reaches the core, whatever the request",
   const answers = [
     [permission.open.requestId, { type: "permission", allow: true }],
     [holdOpen.requestId, { type: "hold", send: true }],
-    [
-      setupOpen.requestId,
-      { type: "setup", selection: { model: "default", effort: "full", bypass: true } },
-    ],
     [questionOpen.requestId, { type: "question", answers: { "Which one?": "red" }, notes: {} }],
     [questionOpen.requestId, { type: "question", answers: null, notes: {} }],
   ] as const;
@@ -806,7 +443,6 @@ test("an answer from someone else never reaches the core, whatever the request",
   assert.equal(world.reached.length, reachedBefore, "nothing reached the core");
   assert.equal(world.open(permission.ref).length, 1);
   assert.equal(world.open(held.ref).length, 1);
-  assert.equal(world.open(setupThread.ref).length, 1);
   assert.equal(world.open(asking.ref).length, 1);
 
   // The owner still can.
@@ -815,11 +451,6 @@ test("an answer from someone else never reaches the core, whatever the request",
     true,
   );
   assert.equal(await hold, false);
-  await world.answers(setupOpen.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "default", bypass: false },
-  });
-  await setup;
   await world.answers(permission.open.requestId, { type: "permission", allow: true });
   await permission.turn.done.wait();
   await world.answers(questionOpen.requestId, { type: "question", answers: null, notes: {} });
@@ -827,77 +458,27 @@ test("an answer from someone else never reaches the core, whatever the request",
 
 // --- An answer is of the kind of the request it names
 
-const ANY_SELECTION = { model: "default", effort: "default", bypass: false };
-
-test("a setup answer with a hold's id is refused, logged, and the hold stays answerable", async (t) => {
+test("a hold answer with a shell's id is refused, logged, and the shell stays answerable", async (t) => {
   const world = await AskingWorld.make(t);
-  const other = await busyNeighbour(world);
-  const { ref, session } = world.thread();
-  const sent = world.flows.hold.beforeSending(ref, session, other.session);
-  const open = await world.asked(ref, "hold");
+  const { ref } = world.thread();
+  const [shellId, shell] = world.holds.open(ref.channel, ref.thread, "shell");
   const lines = logged(t);
 
   assert.equal(
-    await world.inbound.answer(
-      ref,
-      open.requestId,
-      { type: "setup", selection: ANY_SELECTION },
-      open.message,
-    ),
+    await world.inbound.answer(ref, shellId, { type: "hold", send: true }, "msg-1"),
     false,
   );
   assert.deepEqual(world.shown(ref).slice(-1), [texts.HOLD_GONE]);
   assert.deepEqual(lines, [
-    `refused a click (setup start, wrong kind) in ${ref.channel}/${ref.thread} on message ${open.message}; held=True, decided=False, kind_matches=False`,
+    `refused a click (hold decision, wrong kind) in ${ref.channel}/${ref.thread} on message msg-1; send=True, held=True, decided=False, kind_matches=False`,
   ]);
-  assert.equal(world.open(ref).length, 1, "the hold is still open");
-  assert.equal(world.holds.get(open.requestId)?.decided, false);
-
-  assert.equal(await world.answers(open.requestId, { type: "hold", send: true }), true);
-  assert.equal(await sent, true);
-});
-
-test("a hold answer with a setup's id is refused, logged, and the setup stays answerable", async (t) => {
-  const world = await AskingWorld.make(t);
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-  const lines = logged(t);
+  assert.equal(shell.decided, false);
 
   assert.equal(
-    await world.inbound.answer(ref, open.requestId, { type: "hold", send: true }, open.message),
-    false,
-  );
-  assert.deepEqual(world.shown(ref).slice(-1), [texts.HOLD_GONE]);
-  assert.deepEqual(lines, [
-    `refused a click (hold decision, wrong kind) in ${ref.channel}/${ref.thread} on message ${open.message}; send=True, held=True, decided=False, kind_matches=False`,
-  ]);
-  assert.equal(world.open(ref).length, 1, "the setup is still open");
-
-  assert.equal(
-    await world.answers(open.requestId, { type: "setup", selection: ANY_SELECTION }),
+    await world.inbound.answer(ref, shellId, { type: "shell", run: true }, "msg-1"),
     true,
   );
-  assert.equal(await asked, session);
-});
-
-test("a setup of an agent with no models is still told from a hold", async (t) => {
-  const agent = new PlainAgent({ models: [] });
-  const world = await AskingWorld.make(t, { agent });
-  const { ref, session } = world.thread();
-  const asked = world.flows.setup.beforeSending(ref, session);
-  const open = await world.asked(ref, "setup");
-
-  assert.equal(
-    await world.inbound.answer(ref, open.requestId, { type: "hold", send: true }, open.message),
-    false,
-  );
-  assert.equal(world.open(ref).length, 1, "the setup is still open");
-  assert.equal(
-    await world.answers(open.requestId, { type: "setup", selection: ANY_SELECTION }),
-    true,
-  );
-  await asked;
+  assert.equal(await shell.answer, true);
 });
 
 test("a permission answer with a question's id is refused and the question stays answerable", async (t) => {

@@ -456,6 +456,10 @@ export function agentConformance(name: string, harness: AgentHarness): void {
       assert.equal(typeof world.backend.usageLimits === "function", caps.usageLimits);
     });
 
+    check("models is a member exactly when it is declared", LIMIT, async (world) => {
+      assert.equal(typeof world.backend.models === "function", caps.models);
+    });
+
     check("tagSession is a member exactly when it is declared", LIMIT, async (world) => {
       assert.equal(typeof world.backend.tagSession === "function", caps.sessionTags);
     });
@@ -1113,6 +1117,8 @@ export function agentConformance(name: string, harness: AgentHarness): void {
         assert.ok(listing.every((member) => (member !== undefined) === caps.sessionListing));
         const trust = [
           backend.folderTrusted,
+          backend.trustRecord,
+          backend.trustFingerprint,
           backend.trustedRepository,
           backend.untrustedRepository,
         ];
@@ -1223,7 +1229,7 @@ export function agentConformance(name: string, harness: AgentHarness): void {
           : `${name}'s world accepts any resume, so it cannot refuse a named id`,
       },
       async (world, t) => {
-        // The core stores the id as the event arrives, and a setup's Start may then start a
+        // The core stores the id as the event arrives, and a thread's start may then start a
         // fresh client that resumes it before any prompt was sent. An agent that names its
         // session at start, or with the first prompt, must hold a record by then.
         world.say("Named.");

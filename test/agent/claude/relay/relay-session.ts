@@ -25,8 +25,6 @@ const threadOfFirst = (r: Awaited<ReturnType<typeof rig>>) => hex(r.alice.first.
 
 /** What alice's device reads from the relay, decoded. */
 export interface Read {
-  /** The setup request's edits (kind 11). */
-  setup: { edits: { re: string; body: JsonObject }[] };
   /** The bot's texts (kind 1). */
   texts: { name: string; body: JsonObject }[];
   /** The parts of replies (kind 4), in the relay's order, with the answer each names. */
@@ -84,7 +82,6 @@ export async function relayWorld(t: TestContext) {
   // A test that throws before `attach` registers the ordered stop still stops the relay process.
   let attached = false;
   t.after(() => (attached ? undefined : stop()));
-  const setups = new Set<string>(); // the names of the setup requests
   const mine = new Set<string>(); // the names of alice's own replies: the answers to them are the bot's about them
   let counter = 0;
   const world = {
@@ -140,25 +137,9 @@ export async function relayWorld(t: TestContext) {
       );
       return hex(name);
     },
-    /**
-     * alice's first prompt, and her answer to the session's setup, which every first prompt of a
-     * thread is met with: the setup request and its answer are the seam's too, and `read` leaves
-     * them out so that the blocks read the request they play.
-     */
+    /** alice's first prompt: a thread asks nothing before it starts, so the bot goes on with it. */
     async begin(text: string) {
       await world.prompt(text);
-      await b.until(async () =>
-        (await r.held()).messages.some((m) => m.kind === 9 && !setups.has(hex(m.name))),
-      );
-      const held = await r.held();
-      const asked = held.messages.find(
-        (m) => m.kind === 9 && !setups.has(hex(m.name)),
-      ) as (typeof held.messages)[number];
-      const request = r.body(asked).request as { type: string; selection: unknown };
-      assert.equal(request.type, "setup");
-      setups.add(hex(asked.name));
-      await world.answer(hex(asked.name), { type: "setup", selection: request.selection });
-      await world.until((read) => read.setup.edits.length === 1);
     },
     /** alice answers the request `name` of the bot's. */
     async answer(name: string, answer: object) {
@@ -181,19 +162,14 @@ export async function relayWorld(t: TestContext) {
     async until(done: (read: Read) => boolean) {
       await b.until(async () => done(await world.read()));
     },
-    /** What alice's device reads back now, less the setup's request, its edit and the answers to alice's replies. */
+    /** What alice's device reads back now, less the answers to alice's replies. */
     async read(): Promise<Read> {
       const held = await r.held();
       const of = (kind: number) => held.messages.filter((m) => m.kind === kind);
       const name = (m: { name: Uint8Array }) => hex(m.name);
       const re = (m: { re?: { name: Uint8Array } }) => hex(m.re?.name ?? new Uint8Array());
-      const requests = of(9).filter((m) => !setups.has(name(m)));
+      const requests = of(9);
       return {
-        setup: {
-          edits: of(11)
-            .filter((m) => setups.has(re(m)))
-            .map((m) => ({ re: re(m), body: r.body(m) as JsonObject })),
-        },
         texts: of(1).map((m) => ({ name: name(m), body: r.body(m) as JsonObject })),
         parts: of(4).map((m) => ({ re: re(m), body: r.body(m) as JsonObject })),
         answers: of(5)
@@ -203,7 +179,7 @@ export async function relayWorld(t: TestContext) {
         requests: requests.map((m) => ({ name: name(m), body: r.body(m) as JsonObject })),
         // A line's edit (a body with a task) names a line's text: the turn's lines are not requests.
         edits: of(11)
-          .filter((m) => !setups.has(re(m)) && (r.body(m) as JsonObject).task === undefined)
+          .filter((m) => (r.body(m) as JsonObject).task === undefined)
           .map((m) => ({ re: re(m), body: r.body(m) as JsonObject })),
       };
     },

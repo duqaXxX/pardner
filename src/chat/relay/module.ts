@@ -359,6 +359,8 @@ export function relayChat(): ChatEntry {
           outbox,
           store,
           configured,
+          scansFolders: true,
+          clock,
           log,
         });
         return new RelayProvider(
@@ -374,10 +376,13 @@ export function relayChat(): ChatEntry {
             },
             stop: () => {
               sweeping?.abort();
+              profile.stop();
               return connection.stop();
             },
             close: () => platform.erase(),
             account: (account) => profile.account(account),
+            models: (models) => profile.models(models),
+            folders: (folders, root) => profile.folders(folders, root),
           },
           context.steady,
           clock,

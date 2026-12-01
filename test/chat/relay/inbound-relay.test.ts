@@ -34,7 +34,7 @@ test(
 );
 
 test(
-  "the owner's answer to the setup request reaches the core, and the bot answers the reply",
+  "the owner's answer to a request reaches the core, and the bot answers the reply",
   DARWIN,
   async () => {
     const r = await rig();
@@ -44,9 +44,9 @@ test(
       await b.rested();
       const name = fill(8, 16);
       b.inbound.expect(name, {
-        requestId: "setup-1",
+        requestId: "hold-1",
         ref: { channel: hex(r.channel), thread: "t" },
-        type: "setup",
+        type: "hold",
       });
       await b.outbox.queue(r.channel, {
         kind: 9,
@@ -57,16 +57,11 @@ test(
       await b.until(async () => (await r.held()).messages.length === 1);
       await r.send(
         { kind: 10, to: r.botId, re: { device: r.botId, name } },
-        {
-          answer: {
-            type: "setup",
-            selection: { model: "default", effort: "default", bypass: false },
-          },
-        },
+        { answer: { type: "hold", send: true } },
       );
       await b.until(() => b.answers.length === 1);
       await b.until(async () => (await r.held()).messages.some((m) => m.kind === 5));
-      assert.deepEqual(b.answers[0]?.[0], "setup-1");
+      assert.deepEqual(b.answers[0]?.[0], "hold-1");
       assert.deepEqual(b.messages, []);
     } finally {
       await b.stop();

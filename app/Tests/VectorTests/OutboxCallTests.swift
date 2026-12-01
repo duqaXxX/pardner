@@ -47,7 +47,7 @@ final class OutboxCallTests: XCTestCase {
         }
         connection.start()
         do {
-            let outcome = try await connection.createChannel(bot: Data(repeating: 2, count: 32), folder: "/work")
+            let outcome = try await connection.createChannel(name: "docs")
             XCTFail("a fault after the answer must be the call's error, not \(outcome)")
         } catch {}
         // Answered once: a second answer of the same continuation traps this process, which is the failure.

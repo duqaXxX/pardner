@@ -707,9 +707,9 @@ export class MessagesWorld {
 
   /** The owner writes `text` in the channel, or inside `thread`. */
   says(text: string, thread?: string) {
-    return this.chat
-      .as(OWNER)
-      .says(this.channel, text, thread === undefined ? undefined : { thread });
+    return this.chat.as(OWNER).says(this.channel, text, {
+      ...(thread !== undefined && { thread }),
+    });
   }
 
   /** The owner's message handed to the flow as the test wrote it. */
@@ -745,24 +745,12 @@ export class MessagesWorld {
     throw new Error(`no ${type} request was asked`);
   }
 
-  /** The owner presses Start on the setup asked in `ref`. */
-  async start(ref: ThreadRef, bypass = false): Promise<void> {
-    const open = await this.asked("setup", ref);
-    await this.chat.as(OWNER).answers(open.requestId, {
-      type: "setup",
-      selection: { model: "default", effort: "default", bypass },
-    });
-  }
-
   /**
-   * The owner's first message of a new thread, its setup answered: the thread, once the prompt
-   * reached the agent.
+   * The owner's first message of a new thread: the thread, once the prompt reached the agent.
+   * Nothing is asked first; `settings` ride the message as the app's composer sends them.
    */
   async opened(prompt = "first"): Promise<ThreadRef> {
-    const sending = this.says(prompt);
-    const { ref } = await this.asked("setup");
-    await this.start(ref);
-    await sending;
+    const { ref } = await this.says(prompt, undefined);
     await this.settle();
     return ref;
   }

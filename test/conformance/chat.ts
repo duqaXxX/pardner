@@ -247,27 +247,6 @@ function hold(requestId: string, channel: string): OwnerRequest {
   };
 }
 
-function setup(requestId: string): OwnerRequest {
-  return {
-    type: "setup",
-    requestId,
-    models: [
-      {
-        value: "model-a",
-        isDefault: false,
-        resolvedModel: null,
-        displayName: "Model A",
-        description: null,
-        supportsEffort: true,
-        supportedEffortLevels: ["low", "high"],
-      },
-    ],
-    efforts: [],
-    bypassOffered: true,
-    selection: { model: "model-a", effort: "low", bypass: false },
-  };
-}
-
 function shell(requestId: string): OwnerRequest {
   return { type: "shell", requestId, command: "git status --short", folder: "~/work" };
 }
@@ -309,15 +288,6 @@ const REQUESTS: ReadonlyArray<{
     control: "click",
     request: terminal,
     answer: { type: "terminal", go: true },
-  },
-  {
-    name: "setup",
-    control: "form",
-    request: setup,
-    answer: {
-      type: "setup",
-      selection: { model: "model-a", effort: "high", bypass: true },
-    },
   },
 ];
 
@@ -721,6 +691,17 @@ export function chatConformance(
         assert.equal(new Set(marks).size, marks.length, "two statuses share a mark");
       });
 
+      check("has agentFolderRules exactly when it has agentFolders", async ({ provider }) => {
+        // Without the rules the daemon runs no scan: a chat with one and not the other is silent.
+        assert.equal(
+          provider.agentFolderRules !== undefined,
+          provider.agentFolders !== undefined,
+          "agentFolders and agentFolderRules come together",
+        );
+        const rules = provider.agentFolderRules;
+        if (rules !== undefined) assert.ok(Number.isInteger(rules.limit) && rules.limit > 0);
+      });
+
       check("has openFile exactly when it declares fileUpload", async ({ provider }) => {
         assert.equal(typeof provider.openFile === "function", provider.capabilities.fileUpload);
       });
@@ -857,7 +838,7 @@ export function chatConformance(
         s.rig.removeThread(s.ref);
         const failure = await s.provider
           .thread(s.ref)
-          .ask("request-gone", setup("request-gone"), "A setup")
+          .ask("request-gone", hold("request-gone", s.ref.channel), "A hold")
           .catch((error: unknown) => error);
         assert.ok(failure instanceof ChatError);
         assert.equal(failure.failure, "gone");
@@ -989,12 +970,16 @@ export function chatConformance(
 
       check("rewrite turns a message into a notice with nothing to press", async (s) => {
         const thread = s.provider.thread(s.ref);
-        const id = await thread.ask("request-setup", setup("request-setup"), "A setup");
-        await thread.rewrite(id, "Started with model-a");
+        const id = await thread.ask(
+          "request-rewrite",
+          hold("request-rewrite", s.ref.channel),
+          "A hold",
+        );
+        await thread.rewrite(id, "Not sent.");
         const shown = s.rig.read(s.ref).find((m) => m.id === id);
         assert.ok(shown, "the notice stays in the thread");
         assert.equal(shown.pressable, false);
-        assert.match(shown.text, /Started with model-a/);
+        assert.match(shown.text, /Not sent\./);
       });
     });
 

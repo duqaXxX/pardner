@@ -28,6 +28,7 @@ import { locate, Unkeyed } from "../../src/agent/claude/trust.ts";
 import type {
   AgentBackend,
   AgentInfo,
+  AgentModels,
   AgentSession,
   Capabilities,
   ClosedReport,
@@ -431,6 +432,12 @@ export class FakeAgentBackend implements AgentBackend {
   /** The members of the listing, the trust and the usage limits called, in order. */
   readonly called: string[] = [];
   trusted: (folder: string) => Promise<boolean> = async () => true;
+  /** The models and account read with no thread; none unless a test sets it, as for an agent that has no such read. */
+  models?: () => Promise<AgentModels>;
+  /** The file of the agent's record of trust; none unless a test sets it. */
+  trustRecord?: () => string;
+  /** What the agent's trusted set is, as a word; a test changes it with the set. */
+  trustFingerprint?: () => Promise<string>;
   repository: (folder: string) => Promise<Repository | null> = (folder) => anyRepository(folder);
   readonly #scripts: Script[];
 

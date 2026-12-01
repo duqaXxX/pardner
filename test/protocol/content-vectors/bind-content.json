@@ -1,7 +1,7 @@
 {
   "structure": "bind-content",
   "version": 1,
-  "source": "channel-folder design (#69) section 1, 2026-11-22; synthetic paths. `content` is the JSON of a kind 1 message; `bind` is what a reader takes from it, null when it skips the field and draws the text alone",
+  "source": "channel-folder design (#69) section 1, 2026-11-22; synthetic paths. `content` is the JSON of a kind 1 message; `bind` is what a reader takes from it, null when it skips the field and draws the text alone. `applied` (bot setup design 3.4, 2026-12-01) is true on a bind that took effect and false on a reply that only carries the stored folder; absent from a bot older than the field, and skipped alone when it is not a boolean",
   "cases": [
     {
       "name": "state usable",
@@ -111,6 +111,101 @@
         "say": "notice",
         "markdown": "Bound this channel to `/srv/code/demo`.",
         "bind": "usable"
+      },
+      "bind": null
+    },
+    {
+      "name": "applied true: the bind took effect",
+      "content": {
+        "say": "notice",
+        "markdown": "Bound this channel to `/srv/code/demo`.",
+        "bind": {
+          "folder": "/srv/code/demo",
+          "state": "usable",
+          "applied": true
+        }
+      },
+      "bind": {
+        "folder": "/srv/code/demo",
+        "state": "usable",
+        "applied": true
+      }
+    },
+    {
+      "name": "applied false: a refusal that carries the stored folder",
+      "content": {
+        "say": "notice",
+        "markdown": "Bound this channel to `/srv/code/demo`.",
+        "bind": {
+          "folder": "/srv/code/demo",
+          "state": "usable",
+          "applied": false
+        }
+      },
+      "bind": {
+        "folder": "/srv/code/demo",
+        "state": "usable",
+        "applied": false
+      }
+    },
+    {
+      "name": "applied true on a state that is not usable",
+      "content": {
+        "say": "notice",
+        "markdown": "Bound this channel to `/srv/code/demo`.",
+        "bind": {
+          "folder": "/srv/code/demo",
+          "state": "untrusted",
+          "applied": true
+        }
+      },
+      "bind": {
+        "folder": "/srv/code/demo",
+        "state": "untrusted",
+        "applied": true
+      }
+    },
+    {
+      "name": "applied that is not a boolean is skipped alone: the bind reads as an older bot's",
+      "content": {
+        "say": "notice",
+        "markdown": "Bound this channel to `/srv/code/demo`.",
+        "bind": {
+          "folder": "/srv/code/demo",
+          "state": "usable",
+          "applied": "yes"
+        }
+      },
+      "bind": {
+        "folder": "/srv/code/demo",
+        "state": "usable"
+      }
+    },
+    {
+      "name": "applied that is null is skipped alone",
+      "content": {
+        "say": "notice",
+        "markdown": "Bound this channel to `/srv/code/demo`.",
+        "bind": {
+          "folder": "/srv/code/demo",
+          "state": "usable",
+          "applied": null
+        }
+      },
+      "bind": {
+        "folder": "/srv/code/demo",
+        "state": "usable"
+      }
+    },
+    {
+      "name": "applied with no state: the bind is skipped whole",
+      "content": {
+        "say": "notice",
+        "markdown": "Bound this channel to `/srv/code/demo`.",
+        "bind": {
+          "folder": "/srv/code/demo",
+          "applied": true
+        }
       },
       "bind": null
     }

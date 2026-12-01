@@ -7,11 +7,13 @@
 import type { AgentBackend } from "../../agent/seam.ts";
 import {
   type ChannelBind,
+  type ChannelDefaults,
   ChatError,
   type ChatProvider,
   type MessageId,
   type ThreadChat,
   type ThreadRef,
+  type ThreadSettings,
 } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
 import { getLogger } from "../../log.ts";
@@ -101,7 +103,11 @@ export class Talk {
   async tell(
     ref: ThreadRef,
     text: string,
-    options: { readonly stays?: boolean } = {},
+    options: {
+      readonly stays?: boolean;
+      readonly settings?: ThreadSettings;
+      readonly answers?: MessageId;
+    } = {},
   ): Promise<void> {
     if (this.stopped) return;
     await this.thread(ref).tell(text, options);
@@ -133,8 +139,9 @@ export class Talk {
     text: string,
     answers?: MessageId,
     bind?: ChannelBind,
+    defaults?: ChannelDefaults,
   ): Promise<void> {
-    await this.postInChannel(channel, text, answers, bind);
+    await this.postInChannel(channel, text, answers, bind, defaults);
   }
 
   /**
@@ -146,9 +153,10 @@ export class Talk {
     text: string,
     answers?: MessageId,
     bind?: ChannelBind,
+    defaults?: ChannelDefaults,
   ): Promise<MessageId | null> {
     if (this.stopped) return null;
-    return this.deps.chat.channel(channel).notice(text, answers, bind);
+    return this.deps.chat.channel(channel).notice(text, answers, bind, defaults);
   }
 
   /** The mark that a word took effect, on the owner's own message, where the chat has one. */

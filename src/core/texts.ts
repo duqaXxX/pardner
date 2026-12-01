@@ -446,16 +446,40 @@ export const BIND_ALREADY = "This channel is already bound to `{directory}`.";
 export const BIND_BUSY =
   "Sessions are running in this channel: binding another folder now would cut their work. " +
   "Let them finish or send `/stop`, then bind again.";
-export const BYPASS_TOP_LEVEL =
-  "Bypass belongs to one session: send `/bypass on` inside its thread.";
-// True with the setup on screen and without it (after a stop, a restart or a Cancel).
+// Said for a word typed in a thread that holds no session; at the top of a channel it sets the
+// channel's default.
+export const BYPASS_NO_SESSION =
+  "This thread holds no session, so there is no bypass to switch. In the channel, `/bypass on` " +
+  "sets what new threads start with.";
+// What a word typed at the top of a channel answers once it set the channel's default.
+export const DEFAULTS_SET = "New threads here start with {model} · effort {effort} · {mode}.";
+export const DEFAULTS_MODEL_DEFAULT = "the default model";
+export const DEFAULTS_ONE_VALUE =
+  "`{word}` takes one value: `{word} <value>`, or `{word} default`.";
+// The refusals of a value, said for the channel's defaults and for a thread's own settings: `{kept}`
+// is what stays as it was.
+export const DEFAULTS_UNKNOWN_MODEL = naming(
+  "`{model}` is not one of the models {agent} lists here: {known}. {kept}",
+);
+export const DEFAULTS_UNKNOWN_EFFORT =
+  "`{effort}` is not an effort level that applies here: {levels}. {kept}";
+export const DEFAULTS_NO_EFFORT = "{model} takes no effort level. {kept}";
+export const DEFAULTS_KEPT = "The default is unchanged.";
+// What `/model` and `/effort` typed in a thread answer; the line carries the thread's settings.
+export const THREAD_SET = "This thread runs {model} · effort {effort} · {mode}.";
+export const THREAD_KEPT = "The thread's settings are unchanged.";
+export const THREAD_SET_STOPPED = "`/stop` came before the change was made: nothing changed.";
+export const THREAD_SET_BEFORE_START =
+  "This thread has no session yet: send a first message, then {words}.";
+// An effort word typed where the model the agent runs is not known: the line names no model.
+export const THREAD_SET_NO_MODEL = "This thread runs effort {effort} · {mode}.";
 // Shown only by an agent with no mode that skips permission requests.
 export const BYPASS_UNAVAILABLE = naming(
   "{agent} has no mode that runs tools without asking, so there is no bypass to switch.",
 );
+// Said after a stop, a restart or a hold's Cancel left the thread with no first prompt sent.
 export const BYPASS_BEFORE_START =
-  "This session has not started yet: tick Bypass in its setup and press Start. " +
-  "If no setup is shown, send a message here first.";
+  "This session has not started yet: send a first message to start it, then `/bypass`.";
 export const BYPASS_ON_THREAD =
   "Bypass is on in this session: every tool runs without asking, until `/bypass off`. " +
   "It survives a restart.";
@@ -468,8 +492,11 @@ export const BYPASS_OFF_THREAD = naming(
 export const BYPASS_KEPT_MODE = naming(
   "{agent} kept this session in `{mode}`. Your bypass choice is saved, but it is not in force.",
 );
-export const PLAN_TOP_LEVEL =
-  "Plan mode is set per thread: start a thread with a first message, then send `/plan` on its own inside it, and your request after.";
+// Said for a word typed in a thread that holds no session; at the top of a channel it sets the
+// channel's default.
+export const PLAN_NO_SESSION =
+  "This thread holds no session, so there is no plan mode to switch. In the channel, `/plan on` " +
+  "sets what new threads start with.";
 export const PLAN_TAKES_NO_TEXT =
   "`/plan` takes no text: send `/plan` on its own inside a thread, then your request as a separate message.";
 // Shown only by an agent with no plan mode.
@@ -715,12 +742,7 @@ export const LOADED_TOP_LEVEL =
   "`/memory` and `/skills` list what a session loaded, inside its thread.";
 export const LOADED_UNAVAILABLE = naming("{agent} does not list what a session loaded.");
 export const SHELL_FIRST_PROMPT =
-  "Send this session its first prompt before a shell command: it starts with its setup.";
-// Session setup: asked once per top-level message, before the first prompt of a new session.
-export const SETUP_FALLBACK = "Set up this session";
-// The line that replaces the setup's controls once the owner started the session.
-export const SETUP_SUMMARY = "Model: {model} · Effort: {effort} · Bypass: {bypass}";
-export const SETUP_EFFORT_DEFAULT = "Default";
+  "Send this session its first prompt before a shell command: the session starts with it.";
 /** The effort the footer shows for a model a turn reported takes none. */
 export const EFFORT_NOT_SUPPORTED = "not supported";
 export const STATUS = "Directory: `{directory}`\nSession: `{session}`";
@@ -830,10 +852,10 @@ export const HELP_WORDS: readonly Named[] = [
   "`/bind [folder]` the folders {agent} trusts, or bind this channel to one, its path " +
     "relative to the allowed root; in the channel, refused inside a thread",
   "`/bypass on|off` run every tool without asking, until `/bypass off`; it survives a " +
-    "restart; inside a thread, refused in the channel",
+    "restart; in a thread it is that session's, in the channel it is what new threads start with",
   "`/plan [off]` plan before acting: {agent} proposes a plan and asks you to approve it; " +
-    "`/plan off` leaves plan mode; this session only, it does not survive a restart; inside a " +
-    "thread, refused in the channel",
+    "`/plan off` leaves plan mode; in a thread it is that session's, which does not survive a " +
+    "restart; in the channel it is what new threads start with",
   "`/resume [session]` this directory's sessions, or resume one by id or name in the " +
     "thread of your `/resume` message; in the channel, refused inside a thread",
   "`/open [file]` share a file of the session's folder into the thread, where {chat} opens it in " +
@@ -958,13 +980,6 @@ export const GUIDE_FIRST_MESSAGE = naming(
     "own, growing as {author} works, with a line for each tool it uses. Reply inside that thread to " +
     "continue the same session.",
 );
-// Step 3 holds what the setup asks for; `{choices}` is the items on offer, joined as a list.
-export const GUIDE_SETUP =
-  "3. Before that first message is sent, the thread asks for {choices}; **Start** sends your " +
-  "message with those choices, and `/stop` cancels it instead.";
-export const GUIDE_SETUP_MODEL = "the **Model**";
-export const GUIDE_SETUP_EFFORT = naming("the **Effort** (`Default` leaves {agent}'s own choice)");
-export const GUIDE_SETUP_BYPASS = "**Bypass permissions**";
 export const GUIDE_COMMANDS = naming(
   "**Commands**\n" +
     "{agent}'s commands start with `/`, as in the terminal: {examples}. They run inside " +
@@ -1060,6 +1075,10 @@ export const GUIDE_PLAN = naming(
     "`/bypass off`. It belongs to the running session: a restart of pardner or an idle close " +
     "puts the session back in its normal mode.",
 );
+export const GUIDE_DEFAULTS =
+  "**What new threads start with**\n" +
+  "Typed in the channel, outside a thread, {words} set what the next threads of that channel " +
+  "start with. Each channel keeps its own, and threads already open keep theirs.";
 export const GUIDE_TAGS = naming(
   "**Tags**\n" +
     "`/tag <name>`, sent inside a session's thread, marks it: {chat} shows `[name]` at the start " +

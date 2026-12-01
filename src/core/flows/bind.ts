@@ -75,12 +75,15 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
    * place among the channel's lines at the call, `ChannelChat.notice`), so of two binds in flight
    * the last reply names the folder the store ends with. A check awaits, so a folder changed
    * meanwhile is read again. A refusal always reaches the owner: a check that fails sends the text alone.
+   * `appliedOn` is the folder a bind took effect on, which the answer says applied only while the
+   * store still holds it: a bind another one replaced meanwhile answers with the other's folder.
    */
   const reply = async (
     channel: string,
     text: string,
     answers?: MessageId,
     known?: { directory: string; unavailable: DirectoryUnavailable | null },
+    appliedOn: string | null = null,
   ): Promise<void> => {
     let checked = known;
     for (;;) {
@@ -92,7 +95,9 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
           channel,
           text,
           answers,
-          bindState === null ? undefined : { folder, state: bindState },
+          bindState === null
+            ? undefined
+            : { folder, state: bindState, applied: folder === appliedOn },
         );
       }
       try {
@@ -153,6 +158,7 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
       [boundText(directory, unavailable, oldFolders, inNotice), ...below].join("\n"),
       answers,
       { directory, unavailable },
+      directory,
     );
   };
 
@@ -202,7 +208,13 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
       if (directory === null) return;
       const record = state.channel(channel);
       if (record !== null && record.directory === directory) {
-        await reply(channel, fill(texts.BIND_ALREADY, { directory: inNotice(directory) }));
+        await reply(
+          channel,
+          fill(texts.BIND_ALREADY, { directory: inNotice(directory) }),
+          undefined,
+          undefined,
+          directory,
+        );
         return;
       }
       // A list can be old: unlike a typed `/bind`, a pick never ends work in flight either.

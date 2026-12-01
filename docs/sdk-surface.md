@@ -129,6 +129,9 @@ a release with no notice, so it is the first place to look when a release misbeh
 | `Options` | `resumeDropsTurn` | option | session.ts: ClaudeSession.#options | package | P45 |
 | `Options` | `promptSuggestions` | option | session.ts: ClaudeSession.#options | reference | P47 |
 | `Options` | `persistSession` | option | session.ts: ClaudeSession.#options | package | none |
+| `Options` | `settings` | option | session.ts: ClaudeSession.#options | package | none |
+| `Options.settings` | `disableAllHooks` | option | session.ts: ClaudeSession.#options | package | none |
+| `Options` | `strictMcpConfig` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `settingSources` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `stderr` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `systemPrompt` | option | session.ts: ClaudeSession.#options | reference | none |

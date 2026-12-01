@@ -395,7 +395,7 @@ test("a restart rebuilds a stored thread with its bypass", async (t) => {
 test("plan mode is session only: a reconnect does not reapply it, and a bypass word ends it", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] }, {});
   const session = h.session();
-  await (await session.submit("list the files")).done.wait(); // the setup's Start is behind it
+  await (await session.submit("list the files")).done.wait(); // the thread's start is behind it
   assert.equal(await session.switchPlan(true), true);
   assert.deepEqual(h.clients[0]?.modes, ["plan"]);
   assert.ok(session.planning);

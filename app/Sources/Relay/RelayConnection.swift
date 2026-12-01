@@ -212,7 +212,7 @@ enum Event: Sendable {
     case hold(id: Data, receiving: String, CheckedContinuation<Bool, Never>)
     case reading(CheckedContinuation<RecoveryReading?, Never>)
     case build(DeviceAct, CheckedContinuation<BuildOutcome, Error>)
-    case createChannel(bot: Data, folder: String, name: String?, CheckedContinuation<CreateOutcome, Error>)
+    case createChannel(name: String, CheckedContinuation<CreateOutcome, Error>)
     case send(channel: Data, draft: OutboxDraft, CheckedContinuation<SendOutcome, Error>)
     case setName(kind: Int, target: Data?, text: String, setup: Bool, CheckedContinuation<SendOutcome, Error>)
     case arrange(SectionAct, CheckedContinuation<SendOutcome, Error>)
@@ -431,11 +431,11 @@ public final class RelayConnection: @unchecked Sendable {
         }
     }
 
-    /// Makes a channel with a `/bind <folder>` prompt to `bot`, kept in the app outbox before anything is sent (new channel design 3.2); the
+    /// Makes a channel with its name, kept in the app outbox before anything is sent (bot setup design 3.2); the
     /// link's refusal is the outcome's, and `.ended` when the connection has ended.
-    public func createChannel(bot: Data, folder: String, name: String? = nil) async throws -> CreateOutcome {
+    public func createChannel(name: String) async throws -> CreateOutcome {
         try await withCheckedThrowingContinuation { continuation in
-            if case .terminated = feed.yield(.createChannel(bot: bot, folder: folder, name: name, continuation)) { continuation.resume(returning: .ended) }
+            if case .terminated = feed.yield(.createChannel(name: name, continuation)) { continuation.resume(returning: .ended) }
         }
     }
 
@@ -593,10 +593,10 @@ public final class RelayConnection: @unchecked Sendable {
                 continuation.resume(throwing: error)
                 throw error
             }
-        case .createChannel(let bot, let folder, let name, let continuation):
+        case .createChannel(let name, let continuation):
             // Answered once, after the call's effects ran: a failure of them (a host fault) is its error, and the run ends on it as elsewhere.
             let outcome: CreateOutcome
-            do { outcome = try await created(bot: bot, folder: folder, name: name) } catch {
+            do { outcome = try await created(name: name) } catch {
                 continuation.resume(throwing: error)
                 throw error
             }
@@ -678,10 +678,9 @@ public final class RelayConnection: @unchecked Sendable {
         return (answer, effects)
     }
 
-    private func created(bot: Data, folder: String, name: String?) async throws -> CreateOutcome {
-        var bind: [String: HostValue] = ["bot": .bytes(bot), "folder": .string(folder)]
-        if let name { bind["name"] = .string(name) } // the channel's name goes in the write that keeps entry 0 (names design 4.1)
-        let answer = try await call("createChannel", [.object(bind)])
+    private func created(name: String) async throws -> CreateOutcome {
+        // The channel's name goes in the write that keeps entry 0 (names design 4.1).
+        let answer = try await call("createChannel", [.object(["name": .string(name)])])
         guard let (made, effects) = try answered(answer) else { return .refused(answer.stringValue ?? "") }
         guard let channel = made["channel"]?.bytesValue else { throw HostError.faulted("a new channel answered with no id") }
         // `notSaved` when the write this call made failed: the caller keeps what it typed (new channel design 9).
@@ -949,7 +948,7 @@ public final class RelayConnection: @unchecked Sendable {
             case .hold(_, _, let continuation): continuation.resume(returning: false)
             case .reading(let continuation): continuation.resume(returning: nil)
             case .build(_, let continuation): continuation.resume(returning: .refused("ended"))
-            case .createChannel(_, _, _, let continuation): continuation.resume(returning: .ended)
+            case .createChannel(_, let continuation): continuation.resume(returning: .ended)
             case .send(_, _, let continuation): continuation.resume(returning: .ended)
             case .setName(_, _, _, _, let continuation): continuation.resume(returning: .ended)
             case .arrange(_, let continuation): continuation.resume(returning: .ended)

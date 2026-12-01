@@ -351,7 +351,7 @@ export function parseCommand(text: string, bare: string = text): Command | null 
  * What follows `word` in `bare`, when `bare` is a `/` message of the same word; null otherwise,
  * so the caller keeps the argument as typed.
  */
-function bareArgument(bare: string, word: string): string | null {
+export function bareArgument(bare: string, word: string): string | null {
   const stripped = strip(bare);
   if (!stripped.startsWith(COMMAND_PREFIX)) return null;
   const split = WORD_AND_REST.exec(stripped.slice(COMMAND_PREFIX.length));

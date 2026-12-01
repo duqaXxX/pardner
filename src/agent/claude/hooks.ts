@@ -62,8 +62,9 @@ export function postToolUseHookEvents(input: unknown): SessionEvent[] {
 
 /**
  * A PostModelSwitch hook's input: the model the session runs after the switch. Every `source`
- * counts (command, picker, sdk, auto, resume): each is a change of the model the footer names,
- * and the one the daemon's own `setModel` makes is true as well.
+ * counts (command, picker, sdk, auto, resume): each is a change of the model the footer names.
+ * The daemon's own `setModel` is not reported: `#hook` drops every hook while the hidden command
+ * runs.
  */
 export function postModelSwitchHookEvents(input: unknown): SessionEvent[] {
   const model = isRecord(input) ? words(input.to_model) : null;

@@ -147,6 +147,11 @@ export interface WorldOptions {
   readonly writeDelay?: number;
   /** More lines of the `.env`, after the selection and the allowed root. */
   readonly env?: readonly string[];
+  /**
+   * The effort the channel's defaults give every new thread: `full` when absent, none for `null`.
+   * A start at an effort restarts the plain agent's process, which the scenarios count.
+   */
+  readonly effort?: string | null;
 }
 
 /** A promise settled from outside. */
@@ -243,6 +248,9 @@ export class World {
       modules: { agent: AGENT_NAME, chat: CHAT_NAME },
     });
     state.bind(this.channel, this.folder);
+    const effort = options.effort === undefined ? "full" : options.effort;
+    if (effort !== null)
+      state.setDefaults(this.channel, { model: "default", effort, mode: "normal" });
 
     // An agent with a record of trust declares the two members that read it.
     const absent = new Set(
@@ -431,19 +439,11 @@ export class World {
   }
 
   /**
-   * The owner writes `text` in the channel and answers the setup it opens with `effort`: the
-   * thread, once the prompt has gone to the agent.
+   * The owner writes `text` in the channel: the thread, once the prompt has gone to the agent.
    */
-  async open(text: string, effort = "full"): Promise<string> {
-    const before = new Set(this.chat.requests().map((r) => r.requestId));
-    const sending = this.owner.says(this.channel, text);
-    const setup = await this.request("setup", undefined, before);
-    await this.owner.answers(setup.requestId, {
-      type: "setup",
-      selection: { model: "default", effort, bypass: false },
-    });
-    await sending;
-    return setup.ref.thread;
+  async open(text: string): Promise<string> {
+    const sent = await this.owner.says(this.channel, text);
+    return sent.ref.thread;
   }
 
   /** Waits until the thread holds `replies` replies of the daemon and none is unfinished. */

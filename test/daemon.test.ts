@@ -16,20 +16,25 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import {
+import fs, {
   chmodSync,
+  type FSWatcher,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { claudeAgent } from "../src/agent/claude/module.ts";
+import type { AgentModels, ModelInfo } from "../src/agent/seam.ts";
 import {
   type AgentBackend,
   AgentConfigError,
@@ -48,6 +53,7 @@ import {
 import type { Clock } from "../src/clock.ts";
 import { CLEAN_EVERY_SECONDS, logger as cleanupLog } from "../src/core/cleanup.ts";
 import { AlreadyRunning, identityDirectory, singleInstance, updateLock } from "../src/core/lock.ts";
+import { RETRY_LIMIT_SECONDS, RETRY_SECONDS } from "../src/core/model-watch.ts";
 import type { ChatContext, ChatEntry } from "../src/core/port.ts";
 import { StateError, StateStore } from "../src/core/state.ts";
 import * as texts from "../src/core/texts.ts";
@@ -123,6 +129,16 @@ function configDirectory(t: TestContext): string {
  * of it. `events` keeps the order of the connection (`connect`, `app.stop`) for the tests of an
  * order; `receiver` is the connection, which a test can make hang or fail.
  */
+const LISTED_MODEL: ModelInfo = {
+  value: "big",
+  isDefault: false,
+  resolvedModel: null,
+  displayName: "Big",
+  description: null,
+  supportsEffort: false,
+  supportedEffortLevels: [],
+};
+
 class Daemon {
   readonly chat: MemoryChat;
   /** The channel the daemon is bound to in the chat. */
@@ -158,7 +174,12 @@ class Daemon {
 
   constructor(
     t: TestContext,
-    options: { scripts?: Script[]; identities?: readonly string[]; lookups?: boolean } = {},
+    options: {
+      scripts?: Script[];
+      identities?: readonly string[];
+      lookups?: boolean;
+      folders?: boolean | { limit: number };
+    } = {},
   ) {
     const identities = options.identities ?? [MEMORY_IDENTITY];
     this.dir = configDirectory(t);
@@ -170,6 +191,7 @@ class Daemon {
     this.chat = memoryChat({
       identities,
       lookups: options.lookups,
+      folders: options.folders,
       rootStatus: true,
       index: {
         page: () => ({
@@ -363,6 +385,35 @@ class Daemon {
   }
 }
 
+/**
+ * Stands in for `fs.watch` in a test of the daemon's wiring of the folder watch: no real watch
+ * opens, so no FSEvents replay of the last second reaches it, and the test says what changed and
+ * when. The watch's own reading of real events is tested in `test/core/folder-watch.test.ts`.
+ */
+function fakeWatches(t: TestContext) {
+  const watches: { path: string; closed: boolean; emit: (name: string) => void }[] = [];
+  const real = fs.watch;
+  const patched = t.mock.method(fs, "watch", ((
+    path: string,
+    _options: unknown,
+    listener: (event: string, name: string) => void,
+  ) => {
+    const watcher = new EventEmitter() as FSWatcher;
+    const watch = { path, closed: false, emit: (name: string) => listener("rename", name) };
+    watcher.close = () => {
+      watch.closed = true;
+    };
+    watches.push(watch);
+    return watcher;
+  }) as typeof real);
+  syncBuiltinESMExports();
+  t.after(() => {
+    patched.mock.restore();
+    syncBuiltinESMExports();
+  });
+  return watches;
+}
+
 function tick(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
@@ -550,7 +601,9 @@ test("a session the daemon starts receives the name of its instance", async (t) 
     question: async () => ({ answered: false, message: "" }),
   };
   const session = await (backend as AgentBackend).start(start, requests);
-  assert.equal(sdk.only.options.env?.PARDNER_INSTANCE, "work");
+  // The daemon's own read of the agent's models is a session too, with no environment of the owner's.
+  const thread = sdk.queries.find((query) => query.options.env !== undefined);
+  assert.equal(thread?.options.env?.PARDNER_INSTANCE, "work");
   await session.close();
   await d.stop();
 });
@@ -604,6 +657,208 @@ test("run repairs a crashed thread before pruning it", async (t) => {
   );
   // Repaired, then pruned: nothing left of the thread at all.
   assert.equal(new StateStore(d.path, { modules: MODULES }).thread(d.channel, "thread-old"), null);
+  await d.stop();
+});
+
+test("a chat that takes the folder list is told the allowed root's folders before it connects and after a change, and nothing once the daemon stopped", async (t) => {
+  const watches = fakeWatches(t);
+  const d = new Daemon(t, { folders: true });
+  mkdirSync(join(d.dir, "alpha"));
+  const told = () => d.chat.calls("agentFolders").map((call) => call.args[0] as string[] | null);
+  const connect = d.receiver.start.bind(d.receiver);
+  let before = -1;
+  t.mock.method(d.receiver, "start", async () => {
+    before = told().length;
+    await connect();
+  });
+  d.start();
+  await d.booted();
+  await d.until(() => told().some((list) => list?.includes("alpha")));
+  assert.ok(before >= 0, "the scan started before the connection opened");
+  const root = watches.find((watch) => watch.path === realpathSync(d.dir));
+  assert.ok(root, "the watch of the allowed root is open");
+  mkdirSync(join(d.dir, "beta"));
+  root.emit("beta");
+  await d.until(() => told().at(-1)?.includes("beta") === true);
+  await d.stop();
+  assert.ok(
+    watches.every((watch) => watch.closed),
+    "every watch was closed",
+  );
+  const count = told().length;
+  mkdirSync(join(d.dir, "gamma"));
+  root.emit("gamma"); // a closed watch delivers nothing; this one still did
+  await d.clock.advance(10);
+  assert.equal(told().length, count, "the watch ended with the daemon");
+});
+
+test("a chat that takes the profile's models is told the agent's models and account before it connects, and the root with the folders", async (t) => {
+  const d = new Daemon(t, { folders: true });
+  d.backend.models = async () => ({
+    models: [LISTED_MODEL],
+    account: { name: "alice", plan: null },
+  });
+  const connect = d.receiver.start.bind(d.receiver);
+  let before = -1;
+  t.mock.method(d.receiver, "start", async () => {
+    before = d.chat.modelLists.length;
+    await connect();
+  });
+  d.start();
+  await d.booted();
+  await d.until(() => d.chat.modelLists.length > 0);
+  assert.ok(before >= 0, "the read started before the connection opened");
+  assert.deepEqual(d.chat.modelLists, [[LISTED_MODEL]]);
+  assert.deepEqual(d.chat.accounts, [{ name: "alice", plan: null }]);
+  await d.until(() => d.chat.calls("agentFolders").length > 0);
+  assert.equal(
+    realpathSync(d.chat.calls("agentFolders")[0]?.args[1] as string),
+    realpathSync(d.dir),
+    "the scan's allowed root rides with the list",
+  );
+  await d.stop();
+});
+
+test("the models read at the start are the ones a typed /model at the top of a channel is checked against", async (t) => {
+  const d = new Daemon(t);
+  new StateStore(d.path, { modules: MODULES }).bind(d.channel, d.dir);
+  d.backend.models = async () => ({ models: [LISTED_MODEL], account: null });
+  d.start();
+  await d.booted();
+  await d.until(() => d.chat.modelLists.length > 0);
+  await d.chat.as(OWNER).says(d.channel, "/model opsu");
+  const refused = d.chat.written(d.channel).at(-1)?.text ?? "";
+  assert.match(refused, /opsu/);
+  assert.match(refused, /default, big/, "the refusal lists the startup list");
+  await d.chat.as(OWNER).says(d.channel, "/model big");
+  assert.equal(
+    new StateStore(d.path, { modules: MODULES }).channel(d.channel)?.defaults?.model,
+    "big",
+  );
+  await d.stop();
+});
+
+test("a read of the models that fails is tried again, five minutes later and then at doubling waits, until a list comes, and not after a session listed one", async (t) => {
+  const d = new Daemon(t);
+  let reads = 0;
+  d.backend.models = async () => {
+    reads += 1;
+    if (reads < 3) throw new Error("not logged in");
+    return { models: [LISTED_MODEL], account: null };
+  };
+  d.start();
+  await d.booted();
+  await d.until(() => reads === 1);
+  await d.clock.advance(RETRY_SECONDS);
+  await d.until(() => reads === 2);
+  assert.equal(d.chat.modelLists.length, 0);
+  await d.clock.advance(RETRY_SECONDS * 2);
+  await d.until(() => d.chat.modelLists.length === 1);
+  await d.clock.advance(RETRY_LIMIT_SECONDS * 2);
+  assert.equal(reads, 3, "a list is known: no more reads");
+  await d.stop();
+});
+
+test("a read of the models still running at the stop reports nothing, and the stop does not wait for it", async (t) => {
+  const d = new Daemon(t);
+  let answer: (read: AgentModels) => void = () => {};
+  d.backend.models = () => {
+    d.backend.called.push("models");
+    return new Promise<AgentModels>((resolve) => (answer = resolve));
+  };
+  d.start();
+  await d.booted();
+  await d.until(() => d.backend.called.includes("models"));
+  await d.stop();
+  answer({ models: [LISTED_MODEL], account: null });
+  await d.clock.advance(1);
+  assert.equal(d.chat.modelLists.length, 0);
+  assert.equal(d.chat.accounts.length, 0);
+});
+
+test("an agent that cannot list its models without a thread starts no read", async (t) => {
+  const d = new Daemon(t);
+  d.start();
+  await d.booted();
+  await d.clock.advance(RETRY_SECONDS * 2);
+  assert.equal(d.chat.modelLists.length, 0);
+  await d.stop();
+});
+
+test("the limit of the folder list is the chat's: the daemon's scan cuts at it, in alphabetical order", async (t) => {
+  const d = new Daemon(t, { folders: { limit: 2 } });
+  for (const name of ["delta", "Bravo", "alpha", "charlie"]) mkdirSync(join(d.dir, name));
+  const told = () => d.chat.calls("agentFolders").map((call) => call.args[0] as string[] | null);
+  d.start();
+  await d.booted();
+  await d.until(() => told().length > 0);
+  assert.deepEqual(told().at(-1), ["alpha", "Bravo"]);
+  await d.stop();
+});
+
+test("a rewrite of the agent's record that leaves its fingerprint as it was starts no scan", async (t) => {
+  const watches = fakeWatches(t);
+  const d = new Daemon(t, { folders: true });
+  mkdirSync(join(d.dir, "alpha"));
+  const home = join(d.dir, "agent-home");
+  const record = join(home, ".claude.json");
+  let scans = 0;
+  d.backend.trusted = async () => {
+    scans += 1;
+    return true;
+  };
+  let print = "one";
+  let reads = 0;
+  d.backend.trustRecord = () => record;
+  d.backend.trustFingerprint = async () => {
+    reads += 1;
+    return print;
+  };
+  const told = () => d.chat.calls("agentFolders").map((call) => call.args[0] as string[] | null);
+  d.start();
+  await d.booted();
+  await d.until(() => told().length > 0);
+  const watch = watches.find((open) => open.path === home);
+  assert.ok(watch, "the directory of the record is watched");
+  assert.equal(reads, 1, "the first scan read the fingerprint");
+  const began = told().length;
+  const checked = scans;
+  // The agent rewrites the record, and a file beside it, for its own reasons.
+  watch.emit("other.txt");
+  watch.emit(".claude.json");
+  // The wait ends and the fingerprint is read; a scan would read it again, first thing.
+  await d.until(() => reads === 2);
+  await d.clock.advance(10);
+  assert.equal(reads, 2, "the fingerprint is the same: nothing went on to a scan");
+  assert.equal(scans, checked, "no trust check ran");
+  assert.equal(told().length, began);
+  print = "two";
+  watch.emit(".claude.json");
+  await d.until(() => told().length > began);
+  assert.ok(scans > checked, "the changed fingerprint led to a scan");
+  await d.stop();
+});
+
+test("the agent's record of trust is watched through the seam: a folder trusted later is told", async (t) => {
+  const d = new Daemon(t, { folders: true });
+  mkdirSync(join(d.dir, "alpha"));
+  mkdirSync(join(d.dir, "beta"));
+  const home = join(d.dir, "agent-home");
+  mkdirSync(home);
+  const record = join(home, ".claude.json");
+  writeFileSync(record, "{}");
+  const root = realpathSync(d.dir); // the allowed root is read with its links resolved
+  const trusted = new Set([join(root, "alpha")]);
+  d.backend.trusted = async (folder) => trusted.has(folder);
+  d.backend.trustRecord = () => record;
+  const told = () => d.chat.calls("agentFolders").map((call) => call.args[0] as string[] | null);
+  d.start();
+  await d.booted();
+  await d.until(() => told().some((list) => list?.join() === "alpha"));
+  trusted.add(join(root, "beta"));
+  writeFileSync(`${record}.tmp`, "{}");
+  renameSync(`${record}.tmp`, record);
+  await d.until(() => told().at(-1)?.join() === "alpha,beta");
   await d.stop();
 });
 

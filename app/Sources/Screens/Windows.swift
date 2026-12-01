@@ -76,7 +76,7 @@ public struct LiveFormWindow: View {
     private var title: String {
         switch channels.sheet {
         case .create?: "New Channel"
-        case .bind?: "Bind to a Folder"
+        case .setup?: "Bot Setup"
         case .rename(.channel)?: "Rename Channel"
         case .rename(.device)?: "Rename This Mac"
         case .settings?: "Channel Settings"
@@ -88,9 +88,10 @@ public struct LiveFormWindow: View {
         let reading = conversation.reading
         Group {
             switch channels.sheet {
-            case .rename?: NameSheet(model: channels, channelNames: reading.names.channels)
+            case .rename?: NameSheet(model: channels, channelNames: reading.channelNames)
             case .settings(let id)?: ChannelPanelView(model: reading, channels: channels, id: id)
-            case .create?, .bind?: ChannelSheet(model: channels, names: reading.profiles.mapValues(\.name), channelNames: reading.names.channels)
+            case .create?: ChannelSheet(model: channels, channelNames: reading.channelNames)
+            case .setup(_, let bot, _)?: channels.setup.map { BotSetupView(model: $0, icon: reading.profiles[bot]?.icon.flatMap(NSImage.init(data:))) }
             case nil: EmptyView()
             }
         }

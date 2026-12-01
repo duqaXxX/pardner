@@ -1,5 +1,5 @@
 /**
- * What the tests of the hold and of the setup share: the message flows over the memory chat and a
+ * What the tests of the hold and of a thread's start share: the message flows over the memory chat and a
  * real `SessionManager` driving a scripted agent, in a folder of its own, with the `Holds` and the
  * clock within reach. The memory chat records the root status calls (`rootStatus`) and the
  * acknowledgements, a link to a thread is drawn as `[label]` so that a test reads the label the
@@ -17,7 +17,6 @@ import type {
   InboundMessage,
   Markup,
   OwnerAnswer,
-  SetupSelection,
   ThreadChat,
   ThreadRef,
 } from "../../../src/chat/seam.ts";
@@ -27,6 +26,7 @@ import { Holds } from "../../../src/core/hold.ts";
 import { Approvals } from "../../../src/core/requests.ts";
 import { SessionManager } from "../../../src/core/sessions/manager.ts";
 import type { ThreadSession } from "../../../src/core/sessions/session.ts";
+import type { Choice } from "../../../src/core/setup.ts";
 import { StateStore } from "../../../src/core/state.ts";
 import { namesOf } from "../../../src/core/texts.ts";
 import { type AsyncEvent, FakeClock } from "../../support/fake-clock.ts";
@@ -44,14 +44,14 @@ export interface Hooks {
   askFails?: (type: string) => boolean;
   /** `ask` of a hold returns only once set: the question is posted, and the core does not know it yet. */
   holdGate?: AsyncEvent;
-  /** `rewrite` of a message runs only once set: a setup's summary, say. */
-  rewriteGate?: AsyncEvent;
   /** `tell` posts nothing, as the seam lets a chat that could not post: nobody is left to tell. */
   tellFails?: boolean;
   /** The texts `tell` was called with while `tellFails` was set. */
   readonly attempts: string[];
   /** The type of every request asked, in order. */
   readonly questions: string[];
+  /** The message of every `withdraw` of a thread, in order. */
+  readonly withdrawn: string[];
 }
 
 export interface HoldWorldOptions {
@@ -106,11 +106,10 @@ function hooked(inner: ChatProvider, hooks: Hooks): ChatProvider {
                 return shown;
               };
             }
-            if (name === "rewrite" && hooks.rewriteGate !== undefined) {
-              const gate = hooks.rewriteGate;
-              return async (...args: Parameters<ThreadChat["rewrite"]>) => {
-                await gate.wait();
-                return thread.rewrite(...args);
+            if (name === "withdraw") {
+              return async (message: Parameters<ThreadChat["withdraw"]>[0]) => {
+                hooks.withdrawn.push(String(message));
+                return thread.withdraw(message);
               };
             }
             if (name === "tell" && hooks.tellFails === true) {
@@ -226,13 +225,13 @@ export class HoldWorld {
     const world = new HoldWorld(folder, chat, provider, options.agent ?? new PlainAgent(), {
       attempts: [],
       questions: [],
+      withdrawn: [],
     });
     await world.provider.start(world.inbound);
     t.after(async () => {
       // A block that failed on an assertion leaves its gates shut: open them, or `closeAll`
       // waits for ever on what they hold and the rest of the file never reports.
       world.hooks.holdGate?.set();
-      world.hooks.rewriteGate?.set();
       (world.agent as { openGates?: () => void }).openGates?.();
       await world.sessions.closeAll();
       await world.provider.stop();
@@ -246,9 +245,25 @@ export class HoldWorld {
     return this.hooks.questions;
   }
 
+  /**
+   * Sets the fields of `settings` on the main channel's defaults, the others as they were: what
+   * the next thread starts with.
+   */
+  useDefaults(settings: Partial<Choice>): void {
+    this.state.setDefaults(this.channel, {
+      model: "default",
+      effort: "default",
+      mode: "normal",
+      ...this.state.channel(this.channel)?.defaults,
+      ...settings,
+    });
+  }
+
   /** The owner writes `text` in `channel` (the main one when absent), or inside `thread`. */
   says(text: string, thread?: string, channel = this.channel) {
-    return this.chat.as(OWNER).says(channel, text, thread === undefined ? undefined : { thread });
+    return this.chat.as(OWNER).says(channel, text, {
+      ...(thread !== undefined && { thread }),
+    });
   }
 
   /** Lets what is ready run, and what it starts. */
@@ -289,15 +304,6 @@ export class HoldWorld {
     } satisfies InboundMessage);
   }
 
-  /** The owner presses Start on the setup asked in `ref`, with the controls as given. */
-  async start(ref: ThreadRef, selection: Partial<SetupSelection> = {}): Promise<void> {
-    const open = await this.asked("setup", ref);
-    await this.chat.as(OWNER).answers(open.requestId, {
-      type: "setup",
-      selection: { model: "default", effort: "default", bypass: false, ...selection },
-    });
-  }
-
   /** The owner answers the open hold of `ref`. */
   answerHold(ref: ThreadRef, send: boolean): Promise<boolean | null> {
     return this.answer(ref, "hold", { type: "hold", send });
@@ -308,15 +314,9 @@ export class HoldWorld {
     return this.chat.as(OWNER).answers(open.requestId, answer);
   }
 
-  /**
-   * The first message of a new thread of `channel`, its setup answered with the defaults: the
-   * thread, once the message went on (the prompt reached the agent, or the hold asks).
-   */
+  /** The first message of a new thread of `channel`: the thread, once the prompt reached the agent. */
   async opened(prompt: string, channel = this.channel): Promise<ThreadRef> {
-    const sending = this.says(prompt, undefined, channel);
-    const { ref } = await this.asked("setup");
-    await this.start(ref);
-    await sending;
+    const { ref } = await this.says(prompt, undefined, channel);
     await this.settle();
     return ref;
   }
@@ -337,14 +337,12 @@ export class HoldWorld {
 
   /**
    * The first message of a new thread of `channel` while another session works in the folder:
-   * its setup answered, the hold open. `sending` ends when the message did.
+   * the hold open. `sending` ends when the message did.
    */
   async held(prompt = "hello", channel = this.channel) {
     const sending = this.says(prompt, undefined, channel);
-    const { ref } = await this.asked("setup");
-    await this.start(ref);
-    const question = await this.asked("hold", ref);
-    return { ref, sending, question };
+    const question = await this.asked("hold");
+    return { ref: question.ref, sending, question };
   }
 
   /** The live session of an existing thread. */

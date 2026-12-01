@@ -1,0 +1,114 @@
+{
+  "structure": "thread-answers-content",
+  "version": 1,
+  "source": "session settings in the composer design (#72), section 3.5, 2026-12-01 (app unit U3, review round 1, row 4); synthetic ids. `content` is the JSON of a kind 1 message of the bot's, a line that answers /model, /effort, /bypass or /plan in a thread (`say`: tell); `answers` is the id of the owner's message that held the word, as a reader takes it: the sender's 64 lowercase hex digits and then the name's, at least one byte; null when it skips the field and draws the line as any other. The field is optional and independent of `settings`: a bot older than the field writes none, and the app then draws the line",
+  "cases": [
+    {
+      "name": "a confirmation names the word's message",
+      "content": {
+        "say": "tell",
+        "markdown": "This thread runs Opus 5.5 · effort high · normal.",
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false
+        },
+        "answers": "ababababababababababababababababababababababababababababababababcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+      },
+      "answers": "ababababababababababababababababababababababababababababababababcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    },
+    {
+      "name": "a refusal names it with no settings",
+      "content": {
+        "say": "tell",
+        "markdown": "`max` is not a level of Opus 5.5.",
+        "answers": "ababababababababababababababababababababababababababababababababcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+      },
+      "answers": "ababababababababababababababababababababababababababababababababcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    },
+    {
+      "name": "a line that says nothing took effect names it with settings",
+      "content": {
+        "say": "tell",
+        "markdown": "The bypass choice is stored, but the session is in standard.",
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false
+        },
+        "answers": "ababababababababababababababababababababababababababababababababcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+      },
+      "answers": "ababababababababababababababababababababababababababababababababcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    },
+    {
+      "name": "a line of an older bot has no field",
+      "content": {
+        "say": "tell",
+        "markdown": "This thread runs Opus 5.5 · effort high · normal.",
+        "settings": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "normal",
+          "bypass": false
+        }
+      },
+      "answers": null
+    },
+    {
+      "name": "a name that is not text",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "answers": 7
+      },
+      "answers": null
+    },
+    {
+      "name": "an empty name",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "answers": ""
+      },
+      "answers": null
+    },
+    {
+      "name": "a name of only the sender",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "answers": "abababababababababababababababababababababababababababababababab"
+      },
+      "answers": null
+    },
+    {
+      "name": "a name that is not hex",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "answers": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+      },
+      "answers": null
+    },
+    {
+      "name": "a name in upper case",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "answers": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCD"
+      },
+      "answers": null
+    },
+    {
+      "name": "a name with a half byte",
+      "content": {
+        "say": "tell",
+        "markdown": "x",
+        "answers": "ababababababababababababababababababababababababababababababababcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcda"
+      },
+      "answers": null
+    }
+  ]
+}

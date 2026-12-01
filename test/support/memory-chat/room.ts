@@ -16,6 +16,7 @@ import {
   type CommandSuggestion,
   type ListPick,
   type MessageId,
+  type ModelInfo,
   type OwnerAnswer,
   type OwnerList,
   type OwnerRequest,
@@ -174,7 +175,7 @@ export interface Person {
   says(channel: string, text: string, options?: SaysOptions): Promise<Sent>;
   /**
    * Answers the open request `requestId` with the answer its control would give (a permission's
-   * allow or deny, a question form's answers, the hold's choice, the setup's selection). Throws
+   * allow or deny, a question form's answers, the hold's choice). Throws
    * when no such request is open or the answer is of another type. Resolves with what
    * `ChatInbound.answer` answered, or null when nothing reached the daemon.
    */
@@ -281,6 +282,10 @@ export class Room {
   readonly edits: boolean;
   /** Every account the core handed the chat (`agentAccount`), in order. */
   readonly accounts: (AgentAccount | null)[] = [];
+  /** Every model list the core handed the chat (`agentModels`), in order. */
+  readonly modelLists: (readonly ModelInfo[])[] = [];
+  /** What the core told the chat about the agent (`agentAccount`, `agentModels`), in the order it did. */
+  readonly told: ("account" | "models")[] = [];
   #clock: ChatContext["clock"] | null = null;
   #inbound: ChatInbound | null = null;
   #sequence = 0;

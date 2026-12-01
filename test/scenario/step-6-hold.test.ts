@@ -1,6 +1,6 @@
 /**
  * Step 6 of the scenario the memory chat carries: a second thread in the same folder while the
- * first one works. The hold is asked in the second thread, after its setup; "send" releases the
+ * first one works. The hold is asked in the second thread, once its session has started; "send" releases the
  * prompt, "don't send" tells the owner it was not sent.
  */
 import assert from "node:assert/strict";
@@ -10,30 +10,21 @@ import { fill } from "../../src/core/texts.ts";
 import { hold, say } from "../support/plain-agent.ts";
 import { World } from "./world.ts";
 
-const SETUP = {
-  type: "setup",
-  selection: { model: "default", effort: "brief", bypass: false },
-} as const;
-
 /**
- * The owner writes a second message in the channel while the first thread works, answers its
- * setup and is put the hold. Resolves with the new thread, the hold's request and the message
- * that waits for the answer.
+ * The owner writes a second message in the channel while the first thread works and is put the
+ * hold. Resolves with the new thread, the hold's request and the message that waits for the answer.
  */
 async function secondWhileFirstWorks(world: World) {
   world.script(say("Working"), hold());
   const first = await world.open("first");
-  await world.until(() => world.shown(first).length === 3, "the first reply under way");
-  const before = new Set(world.chat.requests().map((r) => r.requestId));
+  await world.until(() => world.shown(first).length === 2, "the first reply under way");
   const sending = world.owner.says(world.channel, "second");
-  const setup = await world.request("setup", undefined, before);
-  await world.owner.answers(setup.requestId, SETUP);
-  const asked = await world.request("hold", setup.ref.thread);
-  return { first, second: setup.ref.thread, asked, sending };
+  const asked = await world.request("hold");
+  return { first, second: asked.ref.thread, asked, sending };
 }
 
 test("a second thread in a busy folder is asked before it sends, and 'send' releases the prompt", async (t) => {
-  const world = World.make(t);
+  const world = World.make(t, { effort: "brief" });
   await world.start();
   const { first, second, asked, sending } = await secondWhileFirstWorks(world);
 
@@ -61,12 +52,11 @@ test("a second thread in a busy folder is asked before it sends, and 'send' rele
   assert.deepEqual(world.chat.requests(), []);
   assert.deepEqual(world.shown(second), [
     "second",
-    "Model: default · Effort: brief · Bypass: off",
     `Second reply.\nworked · brief · ${world.folder}`,
   ]);
   // The first thread is untouched: its turn still runs, in a session of its own.
   assert.equal(world.plain.running.length, 2);
-  assert.equal(world.chat.messages(world.channel, first)[2]?.unfinished, true);
+  assert.equal(world.chat.messages(world.channel, first)[1]?.unfinished, true);
   await world.finish();
 });
 
@@ -82,7 +72,6 @@ test("'don't send' tells the owner the message was not sent, and nothing reaches
   assert.deepEqual(world.chat.requests(), []);
   assert.deepEqual(world.kinds(second), [
     ["message", "second"],
-    ["notice", "Model: default · Effort: brief · Bypass: off"],
     ["notice", texts.NOT_SENT],
   ]);
   assert.equal(texts.NOT_SENT, "Not sent.");
@@ -96,7 +85,7 @@ test("a folder where nothing works is not held", async (t) => {
   world.script(say("Two."));
   const first = await world.open("first");
   await world.ended(first);
-  const second = await world.open("second", "brief");
+  const second = await world.open("second");
   await world.ended(second);
   assert.deepEqual(world.prompts(), ["first", "second"]);
   assert.deepEqual(world.chat.requests(), []);

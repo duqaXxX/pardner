@@ -197,7 +197,7 @@ export interface DeviceView {
 export type DeviceActError = "busy" | "proof" | "named" | PlatformError;
 export type DeviceAct = { ok: true; value: SignedEntry } | { ok: false; error: DeviceActError };
 
-/** Why `createChannel` made nothing: the device does not read its own log active, a creation is pending, the bot is not an active bot of the person, or the platform's own refusal. */
+/** Why `createChannel` made nothing: the device does not read its own log active, a creation is pending, the name is none or one `readName` refuses, or the platform's own refusal. */
 export type CreateError = "not-ready" | "busy" | PlatformError;
 /** Why `send` queued nothing: the draft is refused (6.4's table, files, a length), the channel is not one the reading holds or is being created (a spare of the space is none), it is faulted, or the store failed. */
 export type SendError = "bad-input" | "not-member" | "fault" | "not-ready";
@@ -241,7 +241,7 @@ export interface NameShown {
 /**
  * `Link`'s effects with `deliver` reduced to a `View` and `persist` to what the store writes, the shown profile of a bot when it changes (design 5), and `names` the names a device shows when one changes (names design 3).
  * Of the app's own outbox (new channel design 3): `write` ends its list as `persist` does, never in one with it, and the driver answers it with
- * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channel-fault` a channel stopped on a relay answer no check explains; `channel-fault-dropped` a stored fault on the person's space or a spare, dropped at the first rest (personal space design 2.6), or on a channel a deletion read took; `creating` the channel being created with its bot and folder (at `start` for a stored one, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
+ * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channel-fault` a channel stopped on a relay answer no check explains; `channel-fault-dropped` a stored fault on the person's space or a spare, dropped at the first rest (personal space design 2.6), or on a channel a deletion read took; `creating` the channel being created (at `start` for a stored one, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
  */
 export type AppEffect =
   | Exclude<Effect, { do: "deliver" | "persist" | "recovery" }>
@@ -253,8 +253,7 @@ export type AppEffect =
   | { do: "channel-refused"; channel: Bytes; code: number }
   | { do: "channel-fault"; channel: Bytes }
   | { do: "channel-fault-dropped"; channel: Bytes }
-  | { do: "creating"; channel: Bytes; bot: Bytes; folder: string }
-  | { do: "creating"; channel: null }
+  | { do: "creating"; channel: Bytes | null }
   | { do: "profile"; bot: Bytes; profile: Profile | null }
   | { do: "names"; names: NameShown[] }
   | ({ do: "arrangement" } & ArrangementShown)
@@ -443,7 +442,8 @@ export class AppLink {
       }
     }
     const pending = this.#boxes.pending;
-    if (pending) this.#notes.push(this.#creating(signedId(this.#platform, pending.signed)));
+    if (pending)
+      this.#notes.push({ do: "creating", channel: signedId(this.#platform, pending.signed) });
     for (const channel of this.#boxes.snapshot().faults)
       this.#notes.push({ do: "channel-fault", channel });
     return this.#view(this.#link.start(now), now);
@@ -490,22 +490,23 @@ export class AppLink {
   }
 
   /**
-   * A new channel (new channel design 3.2): entry 0 made and signed here, kept in the app outbox with the
-   * `/bind` prompt to `bind.bot`, and submitted once that is written. The channel's id is known at once;
-   * its first epoch is the keeper's.
+   * A new channel (new channel design 3.2; bot setup design 3.2): entry 0 made and signed here, kept in the app
+   * outbox with the channel's name (required), and submitted once that is written. The channel's id is known at
+   * once; its first epoch is the keeper's. No bot is named and no prompt is queued: a bot is set up on its first mention.
    */
   createChannel(
-    bind: { bot: Bytes; folder: string; name?: string },
+    { name }: { name: string },
     now: number,
   ): { channel: Bytes; effects: AppEffect[] } | CreateError {
     const { active } = foldLog(this.#platform, this.#link.reading.devices);
     if (this.#failed || !active.has(idKey(this.#self))) return "not-ready";
     if (this.#boxes.pending) return "busy";
-    if (!isBytes(bind.bot) || active.get(idKey(bind.bot))?.kind !== "bot") return "bad-input";
-    if (typeof bind.folder !== "string") return "bad-input";
-    const text = JSON.stringify({ text: `/bind ${bind.folder}` });
-    const bound = queue(this.#platform, [], { kind: 2, to: bind.bot, content: text });
-    if (!bound.ok) return "bad-input";
+    let content: string;
+    try {
+      content = encodeName(KIND_CHANNEL_NAME, name);
+    } catch {
+      return "bad-input";
+    }
     const signed = encodeMemberEntry({
       seq: 0,
       kind: "create",
@@ -516,25 +517,17 @@ export class AppLink {
     const sig = this.#platform.sign(SIGN, signed);
     if (!sig.ok) return sig.error;
     const channel = signedId(this.#platform, signed);
-    if (bind.name !== undefined) {
-      // The name goes in the one write that keeps entry 0 and the bind, so a stop leaves the same channel and its name to send (names design 4.1).
-      let content: string;
-      try {
-        content = encodeName(KIND_CHANNEL_NAME, bind.name);
-      } catch {
-        return "bad-input";
-      }
-      this.#boxes.names.push({
-        kind: KIND_CHANNEL_NAME,
-        channel,
-        name: this.#platform.random(16),
-        content,
-        setup: false,
-      });
-    }
+    // The name goes in the one write that keeps entry 0, so a stop leaves the same channel and its name to send (names design 4.1).
+    this.#boxes.names.push({
+      kind: KIND_CHANNEL_NAME,
+      channel,
+      name: this.#platform.random(16),
+      content,
+      setup: false,
+    });
     this.#boxes.pending = { signed, sig: sig.value };
-    this.#put(channel, bound.value);
-    this.#notes.push(this.#creating(channel));
+    this.#dirty = true;
+    this.#notes.push({ do: "creating", channel });
     return { channel, effects: this.#view([], now) };
   }
 
@@ -1075,18 +1068,6 @@ export class AppLink {
     this.#spaceAsked = true;
     this.#boxes.space = { signed, sig: sig.value };
     this.#dirty = true;
-  }
-
-  // The creation of `channel` as a screen draws it: its bot and folder are the bind prompt's, the first item of its outbox.
-  #creating(channel: Bytes): AppEffect {
-    const bind = this.#boxes.items(channel)[0];
-    let text: unknown; // a stored content is the file's: not always JSON
-    try {
-      text = bind ? (JSON.parse(bind.content) as { text?: unknown })?.text : undefined;
-    } catch {}
-    if (!bind?.to || typeof text !== "string" || !text.startsWith("/bind "))
-      return { do: "creating", channel: null };
-    return { do: "creating", channel, bot: bind.to, folder: text.slice("/bind ".length) };
   }
 
   // The outbox's changes come before the next flush, which runs on every call: the one place its state is read from the reading.

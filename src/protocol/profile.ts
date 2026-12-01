@@ -17,13 +17,37 @@ import { hidden, hiddenInName } from "./name-rule.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, ok, type Result } from "./result.ts";
 
-/** What a bot says of itself: its name, the agent's account where its members may read it, its icon. */
+/** One model of the agent's list (session settings design 3.5): what the agent's `setModel` takes, its name, and the effort levels it takes. */
+export interface ProfileModel {
+  value: string;
+  name: string;
+  /** The levels the model takes, 1 to 16; absent for a model that takes none. */
+  effort?: string[] | undefined;
+  /** The entry that stands for whichever model the agent picks when none is set. */
+  default?: true | undefined;
+}
+
+/** What a bot says of itself: its name, the agent's account where its members may read it, its icon, its model list, its folders. */
 export interface Profile {
   name: string;
   account?: { name: string; plan: string | null } | undefined;
   /** A PNG or a JPEG, square, 16 to 256 pixels a side, 65,536 bytes at most. */
   icon?: Bytes | undefined;
+  /** The agent's models, at most 64, absent while the bot has not connected a session (`[]` reads, and the bot writes none). */
+  models?: ProfileModel[] | undefined;
+  /** The folders a channel may be bound to (session settings design 3.8): relative to the bot's allowed root, at most 500, absent while the bot has not scanned. */
+  folders?: string[] | undefined;
+  /**
+   * The allowed root the folders are relative to (bot setup design 3.6), 1 to 1,024 characters:
+   * the app shows `root/folder`. Only with `folders`; a bot older than this field has none.
+   */
+  root?: string | undefined;
 }
+
+const MAX_MODELS = 64;
+export const MAX_FOLDERS = 500;
+const MAX_FOLDER = 1_024;
+const MAX_LEVELS = 16;
 
 const MAX_ICON = 65_536;
 const MAX_ICON_TEXT = 4 * Math.ceil(MAX_ICON / 3); // its base64, refused before it is decoded
@@ -130,6 +154,63 @@ function iconSide(b: Bytes): number | undefined {
 const record = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** The entry a model of the list reads as, or `undefined`: a field it does not know is ignored. */
+function readModel(v: unknown): ProfileModel | undefined {
+  if (!record(v) || !text(v.value, 1, 128) || !text(v.name, 1, 128)) return undefined;
+  const model: ProfileModel = { value: v.value, name: v.name };
+  // A field set to `undefined` is no field (JSON has none): a bot's own list may hold one.
+  if (v.effort !== undefined) {
+    const levels = v.effort;
+    if (
+      !Array.isArray(levels) ||
+      levels.length < 1 ||
+      levels.length > MAX_LEVELS ||
+      !levels.every((l) => text(l, 1, 32))
+    )
+      return undefined;
+    model.effort = levels as string[];
+  }
+  if (v.default !== undefined) {
+    if (typeof v.default !== "boolean") return undefined;
+    if (v.default) model.default = true;
+  }
+  return model;
+}
+
+/** The entries of `models` that read, the first 64: what a bot writes, so that one bad entry never makes the whole profile unreadable. */
+export function readableModels(models: readonly ProfileModel[]): ProfileModel[] {
+  return models.filter((m) => readModel(m) !== undefined).slice(0, MAX_MODELS);
+}
+
+/**
+ * Whether `v` is a folder of the list: a relative path of 1 to 1,024 code points with no control
+ * character, whose parts are names (no empty part, no `.`, no `..`).
+ */
+export function readableFolder(v: unknown): v is string {
+  if (typeof v !== "string" || v.length > 2 * MAX_FOLDER) return false;
+  let length = 0;
+  for (const point of v) {
+    length += 1;
+    if (hidden(point.codePointAt(0) as number)) return false;
+  }
+  return (
+    length >= 1 &&
+    length <= MAX_FOLDER &&
+    !v.startsWith("/") &&
+    v.split("/").every((part) => part !== "" && part !== "." && part !== "..")
+  );
+}
+
+/** Whether `v` is a root of the folder list: 1 to 1,024 code points of the codec's text rule. */
+export function readableRoot(v: unknown): v is string {
+  return text(v, 1, MAX_FOLDER);
+}
+
+/** The entries of `folders` that read, the first 500: what a bot writes, so that one bad path never makes the whole profile unreadable. */
+export function readableFolders(folders: readonly string[]): string[] {
+  return folders.filter(readableFolder).slice(0, MAX_FOLDERS);
+}
+
 /**
  * The profile of a message's content (design 3.1), or `bad-input`. A field it does not know is
  * ignored, so that a profile written by a later version still names its bot; a known field that
@@ -162,6 +243,24 @@ export function readProfile(content: string): Result<Profile> {
     if (!icon || side === undefined || side < 16 || side > 256) return fail("bad-input");
     profile.icon = icon;
   }
+  if ("models" in json) {
+    const list = json.models;
+    if (!Array.isArray(list) || list.length > MAX_MODELS) return fail("bad-input");
+    const models = list.map(readModel);
+    if (!models.every((m) => m !== undefined)) return fail("bad-input");
+    profile.models = models;
+  }
+  if ("folders" in json) {
+    const list = json.folders;
+    if (!Array.isArray(list) || list.length > MAX_FOLDERS || !list.every(readableFolder))
+      return fail("bad-input");
+    profile.folders = list;
+  }
+  if ("root" in json) {
+    // The root stands for the folders' own: one with none is no pair, and refused.
+    if (!profile.folders || !readableRoot(json.root)) return fail("bad-input");
+    profile.root = json.root;
+  }
   return ok(profile);
 }
 
@@ -171,6 +270,16 @@ export function encodeProfile(p: Profile): string {
     name: p.name,
     ...(p.account && { account: { name: p.account.name, plan: p.account.plan } }),
     ...(p.icon && { icon: toBase64(p.icon) }),
+    ...(p.models && {
+      models: p.models.map((m) => ({
+        value: m.value,
+        name: m.name,
+        ...(m.effort && { effort: m.effort }),
+        ...(m.default && { default: true }),
+      })),
+    }),
+    ...(p.folders && { folders: p.folders }),
+    ...(p.root !== undefined && { root: p.root }),
   });
   if (!readProfile(content).ok) throw new RangeError("a profile readProfile refuses");
   return content;
