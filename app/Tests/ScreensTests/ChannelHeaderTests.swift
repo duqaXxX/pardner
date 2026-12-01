@@ -27,21 +27,6 @@ final class ChannelHeaderTests: XCTestCase {
         XCTAssertNil(ChannelHeader.sessionsCount(channel))
     }
 
-    /// The bot's chip is as wide as a short name and stops at the cap for a long one, which it cuts rather than lets run past its border.
-    @MainActor
-    func testTheBotChipHugsAShortNameAndCapsALongOne() throws {
-        func width(_ name: String) throws -> CGFloat {
-            let renderer = ImageRenderer(content: BotChip(name: name, icon: nil))
-            return try XCTUnwrap(renderer.nsImage).size.width
-        }
-        let chrome: CGFloat = 5 + 20 + 6 + 10
-        let short = try width("mini")
-        XCTAssertLessThan(short, chrome + 60, "a short name is not set in an empty frame")
-        let long = try width("Build and release automation bot on the Mac mini in the office")
-        XCTAssertLessThanOrEqual(long, chrome + BotChip.nameMost + 1, "a long name stops at the cap")
-        XCTAssertGreaterThan(long, chrome + BotChip.nameMost - 10, "a long name takes the whole cap")
-    }
-
     /// The 1 point line at the header's foot sits under the chosen tab's 2 point rule, not over its lower point: the two rows above the line
     /// are the brand's and the bottom row is the line's, in both themes.
     @MainActor
@@ -52,7 +37,7 @@ final class ChannelHeaderTests: XCTestCase {
         let channel = try XCTUnwrap(sample.model.channels[sample.channel])
         let size = CGSize(width: 400, height: PardnerMetrics.channelHeaderHeight)
         for dark in [false, true] {
-            let header = ChannelHeader(model: sample.model, icons: [:], channel: channel, channels: nil, tab: .constant(.conversation))
+            let header = ChannelHeader(model: sample.model, channel: channel, channels: nil, tab: .constant(.conversation))
             let hosting = NSHostingView(rootView: header.frame(width: size.width, height: size.height).environment(\.colorScheme, dark ? .dark : .light))
             hosting.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             hosting.frame = NSRect(origin: .zero, size: size)

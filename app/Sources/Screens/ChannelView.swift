@@ -183,26 +183,6 @@ struct BotBadge: View {
     }
 }
 
-/// The channel's bot in the header, as a fact and not a button: its mark and its name, as wide as the name up to `nameMost`, cut after.
-struct BotChip: View {
-    static let nameMost: CGFloat = 180
-
-    let name: String
-    let icon: NSImage?
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Avatar(name: name, isBot: true, icon: icon, size: 20).accessibilityHidden(true)
-            Text(name).font(PardnerFont.ui(size: 13, weight: .medium)).lineLimit(1).truncationMode(.tail)
-                .modifier(MostWidth(most: Self.nameMost))
-        }
-        .padding(.leading, 5).padding(.trailing, 10).frame(height: 30)
-        .background(PardnerColor.surface, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(PardnerColor.line))
-        .accessibilityElement(children: .ignore).accessibilityLabel("Bot \(name)")
-    }
-}
-
 /// Lays its views out in a line, each after the one before with `spacing` between, and starts the next line where a view does not fit the width;
 /// a view wider than the width is proposed the width, so a text wraps in place. The views of a line are centred on it.
 private struct WrapRow: Layout {
