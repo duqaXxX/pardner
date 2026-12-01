@@ -7,10 +7,23 @@ enum Naming {
     /// The first eight hex digits of an id: enough to tell apart the few devices and channels of one person.
     static func short(_ id: Data) -> String { id.prefix(4).map { String(format: "%02x", $0) }.joined() }
 
-    /// A sender as a message shows it.
+    /// A sender as a message shows it: a bot by `botName`.
     static func sender(_ id: Data, in model: ReadingModel) -> String {
-        model.profiles[id]?.name ?? (model.isOwn(id) ? model.personName : nil) ?? model.names.devices[id] ?? short(id)
+        if model.profiles[id] != nil || model.botNames[id] != nil { return botName(id, in: model) }
+        return (model.isOwn(id) ? model.personName : nil) ?? model.names.devices[id] ?? short(id)
     }
+
+    /// A bot's name, wherever the app shows one: the display name the owner gave it, else its profile's name (its handle), else the label its pairing
+    /// string gave (`label`, which the Devices list holds), else the short id. The one function: no other place decides it.
+    static func botName(_ id: Data, in reading: ReadingModel, label: String? = nil) -> String { namedBot(id, in: reading, label: label) ?? short(id) }
+
+    /// `botName` without the short id: nil when nothing but the id names the bot.
+    static func namedBot(_ id: Data, in reading: ReadingModel, label: String? = nil) -> String? {
+        reading.botNames[id] ?? reading.profiles[id]?.name ?? reading.names.devices[id] ?? label
+    }
+
+    /// Whether `botName` came down to the pairing label (`label`), which is a claim of the pairing string and not a name the owner or the bot chose.
+    static func isLabel(_ id: Data, in reading: ReadingModel, label: String?) -> Bool { label != nil && namedBot(id, in: reading) == nil }
 
     /// A channel in the sidebar and the header: its name when one shows, else its short id.
     static func channel(_ id: Data, in model: ReadingModel) -> String { "#" + bareChannel(id, in: model) }

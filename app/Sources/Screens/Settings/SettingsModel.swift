@@ -29,7 +29,7 @@ public final class SettingsModel {
         guard let present else { return }
         if self.pane == nil { epoch += 1 }
         self.pane = pane
-        if pane == .devices { devices.open() }
+        if pane == .devices || pane == .bots { devices.open() }
         present()
     }
 
@@ -41,16 +41,16 @@ public final class SettingsModel {
         if shown == epoch { close() }
     }
 
-    /// Closes the window, and Devices with it (back to its list); Profile's edit goes.
+    /// Closes the window, and the add and remove pages with it (back to the lists); Profile's edit goes.
     public func close() {
         pane = nil
         devices.close()
         profile.clear()
     }
 
-    /// Escape in the window: a Devices page other than its list goes back, anything else closes the window.
+    /// Escape in the window: a page other than the list goes back when the open pane is the one that opened it, anything else closes the window.
     public func escape() {
-        if pane == .devices, devices.page != .list { devices.back() } else { close() }
+        if let pane, devices.page != .list, devices.owner == pane { devices.back() } else { close() }
     }
 
     /// The pairing ended or the Mac is not paired: the window's pane and the Devices model's half-made acts go.

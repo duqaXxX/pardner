@@ -83,9 +83,10 @@ final class DevicesModelTests: XCTestCase {
 
     func testANameThatHoldsQuotesCannotFakePartOfTheAppsSentence() {
         let hostile = "A\u{201D}, position 0, \u{201C}B"
-        let notices: [DevicesNotice] = [.addRefused(.label(hostile)), .removeRefused(.label(hostile)), .entryInvalid(.label(hostile))]
+        let subject = DeviceSubject.label(hostile, .app, id: Self.id(3))
+        let notices: [DevicesNotice] = [.addRefused(subject), .removeRefused(subject), .entryInvalid(subject)]
         for notice in notices {
-            XCTAssertEqual(notice.subject, .label(hostile))
+            XCTAssertEqual(notice.subject, subject)
             XCTAssertNil(notice.subjectWords, "a name is drawn by the view, never as the app's own text: \(notice)")
             XCTAssertFalse(notice.headline.contains(hostile), "\(notice)")
             XCTAssertFalse((notice.detail ?? "").contains(hostile), "\(notice)")
@@ -101,7 +102,7 @@ final class DevicesModelTests: XCTestCase {
         XCTAssertEqual(DevicesNotice.removeRefused(.shortForm(.bot, "2b2b-2b2b-2b2b-2b2b")).subjectWords, "the bot 2b2b-2b2b-2b2b-2b2b")
         XCTAssertEqual(DevicesNotice.entryInvalid(.unknown).subjectWords, "a device")
         // A device that names itself like the app's fallback is still a label, drawn as a name.
-        XCTAssertNil(DevicesNotice.addRefused(.label("Device 2b2b-2b2b-2b2b-2b2b")).subjectWords)
+        XCTAssertNil(DevicesNotice.addRefused(.label("Device 2b2b-2b2b-2b2b-2b2b", .app, id: Self.id(3))).subjectWords)
     }
 
     // MARK: the add flow
@@ -316,19 +317,38 @@ final class DevicesModelTests: XCTestCase {
 
     // MARK: the listed bots
 
+    /// A reading model that carries the given profiles and the display names of `notes`.
+    private func reading(_ profiles: [Data: BotProfile], names: [Data: String] = [:]) -> ReadingModel {
+        var reading = ReadingModel()
+        for (id, profile) in profiles { reading.take(profile: .object(["do": .string("profile"), "bot": .bytes(id), "profile": .object(["name": .string(profile.name), "account": .object(["name": .string(profile.account ?? "")])])])) }
+        reading.setBotNames(names)
+        return reading
+    }
+
     func testTheBotsPaneListsEveryActiveBotFromTheDeviceList() {
         var s = state()
         s.rows += [row(6, kind: .bot, label: "Zed", position: 6), row(7, kind: .bot, label: "Gone", position: 7, active: false),
                    row(8, kind: .bot, label: "Alpha", position: 8)]
         let model = DevicesModel(state: s)
         let read = BotProfile(name: "mini", account: "a@example.com", plan: nil, icon: nil)
-        let bots = model.listedBots(profiles: [Self.id(8): read])
+        let reading = self.reading([Self.id(8): read])
+        let bots = model.listedBots(reading: reading)
         XCTAssertEqual(bots.map(\.id), [Self.id(2), Self.id(8), Self.id(6)],
                        "by the name shown, as Finder sorts: the bot with neither by its short id, mini (its profile), Zed (its label); a removed bot and the apps are not listed")
-        XCTAssertEqual(bots.map(\.name), model.activeBots(names: [Self.id(8): "mini"]).map(\.name), "the pickers name and order the bots as the Bots pane does")
+        XCTAssertEqual(bots.map(\.name), model.activeBots(reading: reading).map(\.name), "the pickers name and order the bots as the Bots pane does")
         XCTAssertEqual(bots.first { $0.id == Self.id(8) }?.profile, read, "a read profile names the bot")
-        XCTAssertEqual(bots.first { $0.id == Self.id(6) }?.label, "Zed")
-        XCTAssertTrue(DevicesModel(state: DevicesState()).listedBots(profiles: [Self.id(8): read]).isEmpty, "a profile alone lists no bot before the device list is read")
+        XCTAssertEqual(bots.first { $0.id == Self.id(6) }?.isLabel, true, "a name that is the pairing string's label is a claim")
+        XCTAssertEqual(bots.first { $0.id == Self.id(8) }?.isLabel, false)
+        XCTAssertTrue(DevicesModel(state: DevicesState()).listedBots(reading: reading).isEmpty, "a profile alone lists no bot before the device list is read")
+    }
+
+    /// Review round 1: the notes come from the pairing store, so they are there before the device list is read.
+    func testBeforeTheLogIsReadABotKeepsItsDescription() {
+        var unread = DevicesState()
+        unread.notes = [Self.id(9): BotNote(description: "In the study")]
+        let reading = self.reading([Self.id(9): BotProfile(name: "mini", account: nil, plan: nil, icon: nil)])
+        XCTAssertEqual(MainWindow.listedBots(devices: DevicesModel(state: unread), reading: reading).map(\.description), ["In the study"])
+        XCTAssertEqual(MainWindow.listedBots(devices: nil, reading: reading).map(\.description), [nil], "the samples have no pairing and no notes")
     }
 
     func testThePaneAndTheHintReadTheSameBots() {
@@ -336,17 +356,17 @@ final class DevicesModelTests: XCTestCase {
         s.rows += [row(8, kind: .bot, label: "Alpha", position: 8)]
         let model = DevicesModel(state: s)
         let read = BotProfile(name: "mini", account: "a@example.com", plan: nil, icon: nil)
-        let profiles = [Self.id(9): read]
-        XCTAssertEqual(MainWindow.listedBots(devices: model, profiles: profiles), model.listedBots(profiles: profiles), "the device list once it is read")
-        XCTAssertEqual(MainWindow.listedBots(devices: model, profiles: profiles).map(\.id), [Self.id(2), Self.id(8)], "a profile alone adds no bot to a read list")
-        XCTAssertEqual(MainWindow.listedBots(devices: nil, profiles: profiles).map(\.id), [Self.id(9)], "the bots whose profile a channel carries, with no pairing")
-        XCTAssertEqual(MainWindow.listedBots(devices: DevicesModel(state: DevicesState()), profiles: profiles).map(\.id), [Self.id(9)], "and before the list is read")
+        let reading = self.reading([Self.id(9): read])
+        XCTAssertEqual(MainWindow.listedBots(devices: model, reading: reading), model.listedBots(reading: reading), "the device list once it is read")
+        XCTAssertEqual(MainWindow.listedBots(devices: model, reading: reading).map(\.id), [Self.id(2), Self.id(8)], "a profile alone adds no bot to a read list")
+        XCTAssertEqual(MainWindow.listedBots(devices: nil, reading: reading).map(\.id), [Self.id(9)], "the bots whose profile a channel carries, with no pairing")
+        XCTAssertEqual(MainWindow.listedBots(devices: DevicesModel(state: DevicesState()), reading: reading).map(\.id), [Self.id(9)], "and before the list is read")
     }
 
     func testTheEmptyWindowSaysTheNextStep() {
         XCTAssertNil(MainWindow.emptyHint(devicesRead: false, hasBot: false, creating: false), "before the device list is read either line could be false")
         XCTAssertEqual(MainWindow.emptyHint(devicesRead: true, hasBot: false, creating: false),
-                       "Add your bot first: in Devices…, Add a device takes the pairing string pardner setup printed on the bot's machine.")
+                       "Add your bot first: in Bots, Add a bot takes the pairing string pardner setup printed on the bot's machine.")
         XCTAssertEqual(MainWindow.emptyHint(devicesRead: true, hasBot: true, creating: false), "Make one with + beside Channels: it binds a folder on your bot's machine.")
         XCTAssertNil(MainWindow.emptyHint(devicesRead: true, hasBot: true, creating: true), "the sidebar's Creating… row says it")
     }

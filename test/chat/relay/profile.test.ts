@@ -552,7 +552,7 @@ test(
         RELAY_ADDRESS: `127.0.0.1:${r.port}`,
         RELAY_KEY: Buffer.from(r.relayKey).toString("hex"),
         RELAY_OWNER: Buffer.from(r.alice.id).toString("hex"),
-        PARDNER_BOT_NAME: "wired",
+        PARDNER_BOT_HANDLE: "wired",
       },
       configDir: r.dir,
       scratchDir: join(r.dir, "uploads"),

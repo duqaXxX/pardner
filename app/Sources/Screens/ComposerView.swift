@@ -671,7 +671,12 @@ struct BotList: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(model.matches().enumerated()), id: \.element.id) { index, choice in
                 Button { model.pick(choice.id) } label: {
-                    Text(verbatim: choice.shown).frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: PardnerMetrics.gap) {
+                        Text(verbatim: choice.shown)
+                        // The handle beside a display name tells two bots with alike names apart.
+                        if let handle = choice.handle { Text(verbatim: handle).foregroundStyle(PardnerColor.muted) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, PardnerMetrics.gap).padding(.vertical, 6)
                         .background(index == model.pickIndex ? PardnerColor.raised : .clear)
                 }

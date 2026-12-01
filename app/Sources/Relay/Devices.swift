@@ -45,12 +45,22 @@ public struct DeviceRow: Sendable, Equatable, Identifiable {
     }
 }
 
-/// The device a notice is about: a name the person gave it, else the kind and short form, else nothing known. Only `.label` came from a
-/// pairing string; the views draw it apart from the app's own words.
+/// The device a notice is about: a name the person gave it, else the kind and short form, else nothing known. A `.label` is the pairing
+/// string's label, or the name a bot shows in its place (the screens decide: `DevicesModel.isClaim`); the views draw it apart from the app's
+/// own words, and in quotes only while it is the pairing string's claim.
 public enum DeviceSubject: Sendable, Equatable {
-    case label(String)
+    /// `id` lets the screens name a bot as they name it everywhere (its display name, else its profile's), which only they know.
+    case label(String, DeviceKind, id: Data)
     case shortForm(DeviceKind, String)
     case unknown
+
+    /// The kind of the device, nil when the notice names none: it shows with the Macs.
+    public var kind: DeviceKind? {
+        switch self {
+        case .label(_, let kind, _), .shortForm(let kind, _): kind
+        case .unknown: nil
+        }
+    }
 }
 
 /// A word to the person about an act that did not end as asked.
@@ -75,6 +85,8 @@ public struct DevicesState: Sendable, Equatable {
     /// Several adds were first read at the same moment, as when this Mac reads the log in one go: their times say nothing of when they were made (design 3.9).
     public var seenTogether = false
     public var notice: DevicesNotice?
+    /// What the owner set for each bot, from the store alone: known at launch, before the log is read (bot display name design 3).
+    public var notes: [Data: BotNote] = [:]
 
     public init() {}
 
@@ -83,6 +95,17 @@ public struct DevicesState: Sendable, Equatable {
     public func removalChoices(clicked: Data) -> [RemovalChoice] {
         rows.filter { $0.active && !$0.isThisMac }.map { RemovalChoice(id: $0.id, row: $0, chosen: $0.id == clicked) }
     }
+}
+
+/// What `setBotNote` answers.
+public enum BotNoteOutcome: Sendable, Equatable {
+    case saved
+    /// The pairing is not paired or the log is not read: nothing is known of the bots.
+    case notReady
+    /// The device is not an active bot of the log.
+    case notABot
+    /// The pairing store could not be written.
+    case notSaved
 }
 
 /// The three values the person gives a new device (design 3.1), as the text to copy.

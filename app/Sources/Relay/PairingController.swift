@@ -190,7 +190,8 @@ public actor PairingController {
     var link: (any RelayLinking)?
     private var eventTask: Task<Void, Never>?
     var connectionID = 0
-    var stored: PairingState?
+    /// Every change publishes the names the store holds (`publishNames`): they show at launch, before the log is read.
+    var stored: PairingState? { didSet { publishNames() } }
     var cancelRequested = false
     private var launching = false
     var isShutDown = false

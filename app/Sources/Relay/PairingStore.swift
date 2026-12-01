@@ -103,6 +103,17 @@ public struct PairingRecovery: Sendable, Equatable {
     public init(made: [Data] = [], reset: PairingReset? = nil) { (self.made, self.reset) = (made, reset) }
 }
 
+/// What the owner set for a bot in the app, kept on this Mac alone (bot display name design 3): a display name and a description, each optional.
+public struct BotNote: Sendable, Equatable {
+    public var name: String?
+    public var description: String?
+
+    public init(name: String? = nil, description: String? = nil) { (self.name, self.description) = (name, description) }
+
+    /// An entry with neither is no entry: it is not written.
+    var isEmpty: Bool { name == nil && description == nil }
+}
+
 public struct PairingState: Sendable, Equatable {
     public var stage: PairingStage
     public var relay: PairingRelay
@@ -123,6 +134,8 @@ public struct PairingState: Sendable, Equatable {
     public var labels: [Data: String] = [:]
     /// Device id to the time (seconds since 1970) this Mac first read its add.
     public var seen: [Data: Double] = [:]
+    /// Bot device id to the display name and description the owner gave it; a state that holds one is a version 5 file.
+    public var bots: [Data: BotNote] = [:]
     public var removal: PairingRemoval?
     /// A recovery's ids and inputs: the stages `keys-made` of a recovery, `recovering` and `recovered` hold it, no other does.
     public var recovery: PairingRecovery?
@@ -135,7 +148,8 @@ public final class PairingStore: @unchecked Sendable {
     /// Version 2 is a file that holds a recovery: an app that reads version 1 only calls it newer and erases nothing (design 4.1).
     /// Version 3 is a file that keeps the name typed at setup or at a join, from `keys-made` of a first device to paired (names design 4.2, 4.3): an app that reads version 2 or 1 calls it newer and erases nothing.
     /// Version 4 is a file that keeps this app's device id or a recovery's earlier one: an app that reads up to version 3 calls it newer and erases nothing.
-    private static let version = 4, nameVersion = 3, recoveryVersion = 2, plainVersion = 1
+    /// Version 5 is a file that keeps the display names and descriptions of bots: an app that reads up to version 4 calls it newer and erases nothing (bot display name design 3).
+    private static let version = 5, botsVersion = 5, deviceVersion = 4, nameVersion = 3, recoveryVersion = 2, plainVersion = 1
     private let folder: URL
     private var lock: Int32 = -1
     private let calls = OSAllocatedUnfairLock()
@@ -192,15 +206,16 @@ public final class PairingStore: @unchecked Sendable {
 
     // MARK: the file
 
-    private static let keys: Set<String> = ["version", "stage", "intent", "relay", "person", "genesis", "proof", "name", "device", "earlier", "pending", "labels", "seen", "removal", "recovery"]
+    private static let keys: Set<String> = ["version", "stage", "intent", "relay", "person", "genesis", "proof", "name", "device", "earlier", "pending", "labels", "seen", "bots", "removal", "recovery"]
 
     /// The JSON of a state, whole; a time that is not finite is refused before the serializer sees it, which raises an Objective-C exception on one.
     static func encode(_ s: PairingState) throws -> Data {
         guard s.seen.values.allSatisfy(\.isFinite) else { throw PairingStateRefused(description: "the pairing holds a time that is not a number") }
         func hex(_ data: Data) -> String { StoreDisk.hex(data) }
         let entry = { (e: SignedEntry) -> [String: Any] in ["signed": hex(e.signed), "sig": hex(e.sig), "id": hex(e.id)] }
+        let bots = s.bots.filter { !$0.value.isEmpty }
         var o: [String: Any] = [
-            "version": s.device != nil || s.earlier != nil ? version : s.name != nil && s.stage != .joining ? nameVersion : s.recovery == nil ? plainVersion : recoveryVersion,
+            "version": !bots.isEmpty ? botsVersion : s.device != nil || s.earlier != nil ? deviceVersion : s.name != nil && s.stage != .joining ? nameVersion : s.recovery == nil ? plainVersion : recoveryVersion,
             "relay": ["host": s.relay.host, "port": Int(s.relay.port), "key": hex(s.relay.key)],
             "labels": Dictionary(uniqueKeysWithValues: s.labels.map { (hex($0.key), $0.value) }),
             "seen": Dictionary(uniqueKeysWithValues: s.seen.map { (hex($0.key), $0.value) }),
@@ -219,6 +234,11 @@ public final class PairingStore: @unchecked Sendable {
         if let name = s.name { o["name"] = name }
         if let device = s.device { o["device"] = hex(device) }
         if let earlier = s.earlier { o["earlier"] = hex(earlier) }
+        if !bots.isEmpty {
+            o["bots"] = Dictionary(uniqueKeysWithValues: bots.map { id, note in
+                (hex(id), [String: String](uniqueKeysWithValues: [("name", note.name), ("description", note.description)].compactMap { key, value in value.map { (key, $0) } }))
+            })
+        }
         if let pending = s.pending { o["pending"] = entry(pending) }
         if let removal = s.removal { o["removal"] = ["devices": removal.devices.map(hex), "length": removal.length, "left": removal.left.map(hex)] }
         if let recovery = s.recovery {
@@ -243,7 +263,7 @@ public final class PairingStore: @unchecked Sendable {
             return n
         }
         func int(_ value: Any?) -> Int? { number(value).flatMap { $0 as? Int } }
-        guard let fileVersion = int(o["version"]), [plainVersion, recoveryVersion, nameVersion, version].contains(fileVersion), fileVersion == plainVersion ? o["recovery"] == nil : true else {
+        guard let fileVersion = int(o["version"]), [plainVersion, recoveryVersion, nameVersion, deviceVersion, botsVersion].contains(fileVersion), fileVersion == plainVersion ? o["recovery"] == nil : true else {
             let newer = int(o["version"]).map { $0 > version } ?? false
             throw PairingFault(description: refuse("another version").description, isNewerVersion: newer)
         }
@@ -297,6 +317,18 @@ public final class PairingStore: @unchecked Sendable {
             guard let device = StoreDisk.hex(id), device.count == 32, let time = number(time)?.doubleValue, time.isFinite, time >= 0 else { throw refuse("a malformed time") }
             s.seen[device] = time
         }
+        if let bots = o["bots"] {
+            guard let list = bots as? [String: Any] else { throw refuse("malformed bots") }
+            for (id, value) in list {
+                guard let device = StoreDisk.hex(id), device.count == 32, let m = value as? [String: Any], Set(m.keys).isSubset(of: ["name", "description"]) else { throw refuse("a malformed bot entry") }
+                func text(_ key: String) throws -> String? {
+                    guard let value = m[key] else { return nil }
+                    guard let text = value as? String, !text.isEmpty else { throw refuse("a malformed bot \(key)") }
+                    return text
+                }
+                s.bots[device] = BotNote(name: try text("name"), description: try text("description"))
+            }
+        }
         if let removal = o["removal"] {
             guard let m = removal as? [String: Any], Set(m.keys) == ["devices", "length", "left"], let list = m["devices"] as? [Any], !list.isEmpty,
                   let leftList = m["left"] as? [Any], let length = int(m["length"]), length > 0 else { throw refuse("a malformed removal") }
@@ -307,7 +339,8 @@ public final class PairingStore: @unchecked Sendable {
         if let recovery = o["recovery"] { s.recovery = try Self.recovery(recovery, bytes, refuse) }
         try shape(s, refuse)
         if s.stage != .joining, s.name != nil, fileVersion < nameVersion { throw refuse("a name that belongs to version 3") }
-        if s.device != nil || s.earlier != nil, fileVersion != version { throw refuse("a device id that belongs to version 4") }
+        if s.device != nil || s.earlier != nil, fileVersion < deviceVersion { throw refuse("a device id that belongs to version 4") }
+        if o["bots"] != nil, fileVersion < botsVersion { throw refuse("bots that belong to version 5") }
         return s
     }
 

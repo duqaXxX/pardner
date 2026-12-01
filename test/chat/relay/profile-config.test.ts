@@ -52,21 +52,27 @@ test("by default the name is the host's up to its first dot, then the instance's
 });
 
 test("a configured name is taken as written, and one a profile refuses stops the start, naming the variable", () => {
-  assert.deepEqual(of({ PARDNER_BOT_NAME: "Studio Mac" }), { name: "Studio Mac" });
-  refused({ PARDNER_BOT_NAME: "a@b" }, /^PARDNER_BOT_NAME: write 1 to 32 characters/);
-  refused({ PARDNER_BOT_NAME: " mini" }, /^PARDNER_BOT_NAME/);
-  refused({ PARDNER_BOT_NAME: "x".repeat(33) }, /^PARDNER_BOT_NAME/);
-  refused({ PARDNER_BOT_NAME: "" }, /^PARDNER_BOT_NAME/);
+  assert.deepEqual(of({ PARDNER_BOT_HANDLE: "Studio Mac" }), { name: "Studio Mac" });
+  refused({ PARDNER_BOT_HANDLE: "a@b" }, /^PARDNER_BOT_HANDLE: write 1 to 32 characters/);
+  refused({ PARDNER_BOT_HANDLE: " mini" }, /^PARDNER_BOT_HANDLE/);
+  refused({ PARDNER_BOT_HANDLE: "x".repeat(33) }, /^PARDNER_BOT_HANDLE/);
+  refused({ PARDNER_BOT_HANDLE: "" }, /^PARDNER_BOT_HANDLE/);
+});
+
+test("the old PARDNER_BOT_NAME is not read: the handle takes its place and the default stays", () => {
+  assert.deepEqual(of({ PARDNER_BOT_NAME: "Studio Mac" }), { name: "mini" });
+  assert.deepEqual(of({ PARDNER_BOT_NAME: "a@b" }), { name: "mini" }, "not checked either");
+  assert.deepEqual(of({ PARDNER_BOT_NAME: "old", PARDNER_BOT_HANDLE: "new" }), { name: "new" });
 });
 
 test("a configured name is stricter than a reader: NFC, no format character, no brand of the agent's", () => {
-  refused({ PARDNER_BOT_NAME: "Café" }, /NFC/);
-  refused({ PARDNER_BOT_NAME: "mi​ni" }, /format character/);
-  refused({ PARDNER_BOT_NAME: "mi‮ni" }, /format character/);
-  refused({ PARDNER_BOT_NAME: "mi\u{fe0f}ni" }, /^PARDNER_BOT_NAME: write 1 to 32 characters/);
-  refused({ PARDNER_BOT_NAME: "my ACME_agent" }, /may not hold "Acme Agent"/);
-  refused({ PARDNER_BOT_NAME: "acme.agent-2" }, /may not hold/);
-  assert.deepEqual(of({ PARDNER_BOT_NAME: "Café" }), { name: "Café" });
+  refused({ PARDNER_BOT_HANDLE: "Café" }, /NFC/);
+  refused({ PARDNER_BOT_HANDLE: "mi​ni" }, /format character/);
+  refused({ PARDNER_BOT_HANDLE: "mi‮ni" }, /format character/);
+  refused({ PARDNER_BOT_HANDLE: "mi\u{fe0f}ni" }, /^PARDNER_BOT_HANDLE: write 1 to 32 characters/);
+  refused({ PARDNER_BOT_HANDLE: "my ACME_agent" }, /may not hold "Acme Agent"/);
+  refused({ PARDNER_BOT_HANDLE: "acme.agent-2" }, /may not hold/);
+  assert.deepEqual(of({ PARDNER_BOT_HANDLE: "Café" }), { name: "Café" });
 });
 
 test("an icon is read from its absolute path, and one a profile refuses stops the start", () => {

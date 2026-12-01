@@ -101,7 +101,7 @@ final class PairingStoreTests: XCTestCase {
         try fault("")
         try fault("[]")
         try fault("{\"version\":1")
-        try fault(good.replacingOccurrences(of: "\"version\":1", with: "\"version\":5"))
+        try fault(good.replacingOccurrences(of: "\"version\":1", with: "\"version\":6"))
         try fault(good.replacingOccurrences(of: "\"stage\":\"paired\"", with: "\"stage\":\"done\""))
         try fault("{\"extra\":1," + good.dropFirst())
         try fault(good.replacingOccurrences(of: "\"port\":8443", with: "\"port\":70000"))
@@ -252,7 +252,7 @@ final class PairingStoreTests: XCTestCase {
         XCTAssertThrowsError(try PairingStore.decode(Data(recovering.replacingOccurrences(of: "\"version\":2", with: "\"version\":1").utf8))) { error in
             XCTAssertEqual((error as? PairingFault)?.isNewerVersion, false, "a recovery in a version 1 file is malformed, not newer")
         }
-        XCTAssertThrowsError(try PairingStore.decode(Data(recovering.replacingOccurrences(of: "\"version\":2", with: "\"version\":5").utf8))) { error in
+        XCTAssertThrowsError(try PairingStore.decode(Data(recovering.replacingOccurrences(of: "\"version\":2", with: "\"version\":6").utf8))) { error in
             XCTAssertEqual((error as? PairingFault)?.isNewerVersion, true)
         }
         let plain = String(decoding: try PairingStore.encode(states()[5]), as: UTF8.self)
@@ -271,7 +271,7 @@ final class PairingStoreTests: XCTestCase {
                 XCTAssertEqual((error as? PairingFault)?.isNewerVersion, false, "a name at paired in version \(old) is malformed, not newer")
             }
         }
-        XCTAssertThrowsError(try PairingStore.decode(Data(text.replacingOccurrences(of: "\"version\":3", with: "\"version\":5").utf8))) { error in
+        XCTAssertThrowsError(try PairingStore.decode(Data(text.replacingOccurrences(of: "\"version\":3", with: "\"version\":6").utf8))) { error in
             XCTAssertEqual((error as? PairingFault)?.isNewerVersion, true)
         }
         let plain = String(decoding: try PairingStore.encode(PairingState(stage: .paired, relay: relay, person: person)), as: UTF8.self)
@@ -315,7 +315,7 @@ final class PairingStoreTests: XCTestCase {
                     XCTAssertEqual((error as? PairingFault)?.isNewerVersion, false, "a device id in version \(old) is malformed, not newer")
                 }
             }
-            XCTAssertThrowsError(try PairingStore.decode(Data(text.replacingOccurrences(of: "\"version\":4", with: "\"version\":5").utf8))) { error in
+            XCTAssertThrowsError(try PairingStore.decode(Data(text.replacingOccurrences(of: "\"version\":4", with: "\"version\":6").utf8))) { error in
                 XCTAssertEqual((error as? PairingFault)?.isNewerVersion, true)
             }
         }
@@ -328,6 +328,59 @@ final class PairingStoreTests: XCTestCase {
         var early = states().first { $0.stage == .enrolling }!
         early.earlier = device
         XCTAssertThrowsError(try PairingStore.decode(try PairingStore.encode(early)), "an earlier device belongs to a recovery or to a paired Mac")
+    }
+
+    private let bot = Data(repeating: 0x2b, count: 32)
+
+    /// A file that holds `bots` is version 5, so an app without the field calls it newer and erases nothing (bot display name design 3, round 2 S-A).
+    func testAFileThatHoldsBotsIsVersionFiveAndEveryVersionIsRead() throws {
+        var paired = PairingState(stage: .paired, relay: relay, person: person)
+        paired.device = Data(repeating: 0x7d, count: 32)
+        paired.bots = [bot: BotNote(name: "Mini", description: "The Mac mini in the study")]
+        let text = String(decoding: try PairingStore.encode(paired), as: UTF8.self)
+        XCTAssertTrue(text.contains("\"version\":5"), "a state with a device id and bots writes 5, not 4")
+        XCTAssertEqual(try PairingStore.decode(Data(text.utf8)), paired)
+        for old in ["1", "2", "3", "4"] {
+            XCTAssertThrowsError(try PairingStore.decode(Data(text.replacingOccurrences(of: "\"version\":5", with: "\"version\":\(old)").utf8))) { error in
+                XCTAssertEqual((error as? PairingFault)?.isNewerVersion, false, "bots in version \(old) are malformed, not newer")
+            }
+        }
+        XCTAssertThrowsError(try PairingStore.decode(Data(text.replacingOccurrences(of: "\"version\":5", with: "\"version\":6").utf8))) { error in
+            XCTAssertEqual((error as? PairingFault)?.isNewerVersion, true)
+        }
+    }
+
+    /// A version 4 file with `device` and no `bots` is read as before: the device-id check is `< 4`, not `== 4`; and no bots means no field and no new version.
+    func testAFileWithoutBotsKeepsItsVersionAndReadsUnderFive() throws {
+        var paired = PairingState(stage: .paired, relay: relay, person: person)
+        paired.device = Data(repeating: 0x7d, count: 32)
+        let text = String(decoding: try PairingStore.encode(paired), as: UTF8.self)
+        XCTAssertTrue(text.contains("\"version\":4"))
+        XCTAssertFalse(text.contains("bots"), "an empty `bots` is not written")
+        XCTAssertEqual(try PairingStore.decode(Data(text.utf8)), paired)
+        XCTAssertEqual(try PairingStore.decode(Data(text.replacingOccurrences(of: "\"version\":4", with: "\"version\":5").utf8)), paired, "a version 5 file may hold a device id")
+        var entryless = paired
+        entryless.bots = [bot: BotNote()]
+        XCTAssertFalse(String(decoding: try PairingStore.encode(entryless), as: UTF8.self).contains("bots"), "an entry with neither name nor description is not written")
+    }
+
+    /// The decoder reads the shape alone: a name the Edit rule would refuse today (a brand word added later) never makes the store unreadable.
+    func testTheDecoderChecksTheShapeOfBotsAlone() throws {
+        var paired = PairingState(stage: .paired, relay: relay, person: person)
+        paired.bots = [bot: BotNote(name: "Claude Code", description: String(repeating: "x", count: 500))]
+        XCTAssertEqual(try PairingStore.decode(try PairingStore.encode(paired)), paired)
+        let object = try JSONSerialization.jsonObject(with: try PairingStore.encode(paired)) as! [String: Any]
+        let id = StoreDisk.hex(bot)
+        func changed(_ bots: Any) throws -> Data {
+            var o = object
+            o["bots"] = bots
+            return try JSONSerialization.data(withJSONObject: o)
+        }
+        let bads: [Any] = [[String(repeating: "2b", count: 31): ["name": "x"]], [id: ["name": ""]], [id: ["name": 7]], [id: ["nick": "x"]], [id: ["description": ""]], [id: "x"], [String(repeating: "zz", count: 32): ["name": "x"]], [Any]()]
+        for bad in bads {
+            XCTAssertThrowsError(try PairingStore.decode(try changed(bad)), "\(bad)") { XCTAssertEqual(($0 as? PairingFault)?.isNewerVersion, false) }
+        }
+        try PairingStore(folder: folder()).write(paired)
     }
 
     func testEnrollingNamesTheGenesisIdAsThePerson() throws {

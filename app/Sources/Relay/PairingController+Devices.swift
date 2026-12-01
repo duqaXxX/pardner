@@ -121,7 +121,7 @@ extension PairingController {
             } catch {
                 return .failed(Problem.reason(error))
             }
-            await submitPending(kind: read.kind, device: read.device)
+            await submitPending(kind: read.kind, device: read.device, addKind: candidate.kind)
             publish()
             return nil
         }
@@ -152,6 +152,7 @@ extension PairingController {
     private func recordDevice(_ snap: DeviceSnapshot) {
         guard var state = stored, snap.devices.contains(where: { $0.id == snap.selfID && $0.active }) else { return }
         state.device = snap.selfID
+        dropRemovedBots(&state, snap)
         guard (try? pairing.write(state)) != nil else { return }
         stored = state
     }
@@ -175,6 +176,7 @@ extension PairingController {
             return // the host failed, not the entry: it stays kept (design 3.6)
         }
         pendingAddDevice = read.kind == .add ? read.device : nil
+        let addKind = read.keys?["kind"]?.stringValue.flatMap(DeviceKind.init(rawValue:)) // an add names the device's own kind: the log may not list it yet
         let named = snap.devices.first { $0.id == read.device }
         // The log already shows the entry's effect: the device is named (an add) or is not active (a remove), and the entry is read back (step 3 and 4).
         let landed = read.kind == .add ? named != nil : named?.active != true
@@ -195,12 +197,12 @@ extension PairingController {
                 guard save(state) else { return }
                 heldAtLength = nil
             case .refused("busy")?, .refused("ended")?, nil: return
-            default: return dropPending(notice: read.kind == .add ? .addRefused(subject(read.device, snap)) : nil)
+            default: return dropPending(notice: read.kind == .add ? .addRefused(subject(read.device, snap, addKind: addKind)) : nil)
             }
         } else if let held = heldAtLength, snap.length <= held {
             return // the relay said `position`: the log it holds is not here yet
         }
-        await submitPending(kind: read.kind, device: read.device) // a rebuilt entry names the same device and does the same
+        await submitPending(kind: read.kind, device: read.device, addKind: addKind) // a rebuilt entry names the same device and does the same
     }
 
     /// `leaving`: a device the log refused to remove, which goes out of the act so that no rest builds it again.
@@ -218,10 +220,10 @@ extension PairingController {
         if let notice { deviceList.notice = notice }
     }
 
-    /// Sends the pending entry as it is kept (design 3.6, steps 2 to 6).
-    private func submitPending(kind: DeviceEntryRead.Kind, device: Data) async {
+    /// Sends the pending entry as it is kept (design 3.6, steps 2 to 6). `addKind`: the kind of the device an add names, for the notice of a refusal.
+    private func submitPending(kind: DeviceEntryRead.Kind, device: Data, addKind: DeviceKind? = nil) async {
         guard let link, let pending = stored?.pending else { return }
-        let named = subject(device, snapshot)
+        let named = subject(device, snapshot, addKind: addKind)
         let outcome: SubmitOutcome
         do { outcome = try await link.submit(kind: 1, signed: pending.signed, sig: pending.sig) } catch RelayError.invalidItem {
             return dropPending(notice: .entryInvalid(named))
@@ -392,6 +394,8 @@ extension PairingController {
 
     /// Writes the pairing whole; a failed write is a fault the screen names, and the state in memory stays the one on disk.
     func save(_ state: PairingState) -> Bool {
+        var state = state
+        if let snapshot { dropRemovedBots(&state, snapshot) }
         do {
             try pairing.write(state)
         } catch {
@@ -402,8 +406,36 @@ extension PairingController {
         return true
     }
 
-    private func subject(_ id: Data, _ snap: DeviceSnapshot?) -> DeviceSubject {
-        if let name = shownDeviceNames[id] ?? stored?.labels[id] { return .label(name) }
+    /// A bot's note goes with the bot: an entry is removed only for a bot the snapshot lists as inactive (a bot the log does not name yet keeps its own).
+    private func dropRemovedBots(_ state: inout PairingState, _ snap: DeviceSnapshot) {
+        for device in snap.devices where !device.active { state.bots[device.id] = nil }
+    }
+
+    /// The owner's notes, which the screens read before the log: from the store alone.
+    func publishNames() {
+        let notes = stored?.bots.filter { !$0.value.isEmpty } ?? [:]
+        guard deviceList.notes != notes else { return }
+        deviceList.notes = notes
+    }
+
+    // MARK: a bot's display name and description (bot display name design 3)
+
+    /// Keeps `name` and `description` for an active bot of the log, a cleared one (nil or empty) gone and an entry with neither removed. It runs on the
+    /// queue and reads `stored` and writes with no wait between, so an add or a removal waiting on the relay cannot write an older copy over it.
+    public func setBotNote(bot: Data, name: String?, description: String?) async -> BotNoteOutcome {
+        await serially {
+            guard stored?.stage == .paired, var state = stored, let snap = snapshot else { return .notReady }
+            guard snap.devices.contains(where: { $0.id == bot && $0.kind == .bot && $0.active }) else { return .notABot }
+            let note = BotNote(name: name.flatMap { $0.isEmpty ? nil : $0 }, description: description.flatMap { $0.isEmpty ? nil : $0 })
+            state.bots[bot] = note.isEmpty ? nil : note
+            return save(state) ? .saved : .notSaved
+        }
+    }
+
+    /// `addKind`: what an add's own entry says the device is; the log does not list a device whose add is refused, so nothing else knows it.
+    private func subject(_ id: Data, _ snap: DeviceSnapshot?, addKind: DeviceKind? = nil) -> DeviceSubject {
+        let kind = snap?.devices.first(where: { $0.id == id })?.kind
+        if let name = stored?.bots[id]?.name ?? shownDeviceNames[id] ?? stored?.labels[id] { return .label(name, kind ?? addKind ?? (stored?.bots[id] == nil ? .app : .bot), id: id) }
         guard let device = snap?.devices.first(where: { $0.id == id }) else { return .unknown }
         return .shortForm(device.kind, device.short)
     }

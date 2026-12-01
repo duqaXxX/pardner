@@ -112,11 +112,11 @@ answer but `accepted`.
 
 ## The bot's profile
 
-`configuredProfile` reads `PARDNER_BOT_NAME` and `PARDNER_BOT_ICON` before the store opens, and a
-value that fails stops the start. A configured name is stricter than what a device takes: NFC, no
+`configuredProfile` reads `PARDNER_BOT_HANDLE` and `PARDNER_BOT_ICON` before the store opens, and a
+value that fails stops the start. A configured handle is stricter than what a device takes: NFC, no
 character of the categories Cc, Cf, Zl or Zp, and none of the agent's `AgentWords.brand`, compared
 without case, spaces, `-`, `_` and `.`; the daemon passes them as `ChatContext.brand`. The default
-name is the host's up to its first dot, then `-<instance>` (`ChatContext.instance`), stripped of
+handle is the host's up to its first dot, then `-<instance>` (`ChatContext.instance`), stripped of
 what a profile refuses and cut to 32 code points, or `bot` when nothing is left or it holds a brand.
 
 `ProfileWriter` (`profile.ts`) takes every `Out` after the outbox and the inbound. It reads the
