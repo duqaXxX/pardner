@@ -96,12 +96,6 @@ func sampleDevices(seenTogether: Bool = true, pending: Bool = false, addName: St
     return state
 }
 
-/// A second bot for the picker.
-func sampleBot(_ byte: UInt8) -> DeviceRow {
-    DeviceRow(id: Data(repeating: byte, count: 32), kind: .bot, label: nil, shortForm: "", adder: .none, position: 3, active: true, isThisMac: false, seenAt: nil,
-              onlyHolderEpochs: 0, addedWhileRemoving: false)
-}
-
 let handoff = PairingHandoff(relayAddress: "relay.example.net:7443", relayKey: "04" + String(repeating: "abcd", count: 32), person: String(repeating: "0123456789abcdef", count: 4))
 let candidate = DeviceCandidate(kind: .app, name: "Laptop", shortForm: "aaaa-bbbb-cccc-dddd", device: .null, proof: Data())
 let hostileCandidate = DeviceCandidate(kind: .app, name: "A\u{201D}, position 0, \u{201C}B and a name that goes on past the edge of the card", shortForm: "aaaa-bbbb-cccc-dddd", device: .null, proof: Data())
@@ -554,44 +548,87 @@ MainActor.assumeIsolated {
             try render(appearance, PairingScreen(model: PairingModel(phase: .fault(.joinUnmade, PairingPhase.joinUnmadeAdvice))), size: page, to: "join-unmade-\(theme).png")
             let channelSample = Samples.model()
             let busy = sampleDevices()
-            // The sheet over a person with two bots: the picker shows. The names are the profiles' names.
-            var twoBots = busy
-            twoBots.rows.insert(sampleBot(0x2c), at: 1)
-            let botNames = [Data(repeating: 0x2b, count: 32): "mini", Data(repeating: 0x2c, count: 32): "studio"]
             let sheetStates: [(String, ChannelsModel)] = [
-                ("channel-sheet", ChannelsModel(devices: DevicesModel(state: twoBots), sheet: .create, folder: "projects/docs")),
                 ("channel-sheet-empty", ChannelsModel(devices: DevicesModel(state: busy), sheet: .create)),
-                ("channel-sheet-not-saved", ChannelsModel(devices: DevicesModel(state: twoBots), sheet: .create, folder: "projects/docs",
-                                                          problem: "Pardner could not save the new channel. Try again.")),
-                ("channel-sheet-busy", ChannelsModel(devices: DevicesModel(state: busy), sheet: .create, folder: "projects/docs", problem: "Another channel is being created.")),
-                ("channel-sheet-bind", ChannelsModel(devices: DevicesModel(state: busy), sheet: .bind(channel: channelSample.channel), folder: "projects/docs")),
+                ("channel-sheet-not-saved", ChannelsModel(devices: DevicesModel(state: busy), sheet: .create, problem: "Pardner could not save the new channel. Try again.")),
+                ("channel-sheet-busy", ChannelsModel(devices: DevicesModel(state: busy), sheet: .create, problem: "Another channel is being created.")),
             ]
-            for (name, model) in sheetStates { try render(appearance, ChannelSheet(model: model, names: botNames), size: nil, to: "\(name)-\(theme).png") }
-            // The channel's panel (channel folder design, 2): a usable folder, an untrusted one, and a channel with no bind field yet.
-            func boundModel(_ state: String?) -> ReadingModel {
+            for (name, model) in sheetStates { try render(appearance, ChannelSheet(model: model), size: nil, to: "\(name)-\(theme).png") }
+            // Channel Settings (bot setup design 3.5): two bots, a folder not trusted, and a channel no bot is set up in; then the setup window (3.4).
+            let (alice, miniBot, studioBot) = (Data(repeating: 0x2a, count: 32), Data(repeating: 0x2b, count: 32), Data(repeating: 0x2c, count: 32))
+            let setupModels: [HostValue] = [
+                .object(["value": .string("default"), "name": .string("Default (recommended)"), "effort": .array([.string("low"), .string("high")])]),
+                .object(["value": .string("opus"), "name": .string("Opus"), "effort": .array([.string("low"), .string("high")])]),
+                .object(["value": .string("haiku"), "name": .string("Haiku")]),
+            ]
+            let setupFolders = ["personal", "personal/articles", "personal/pardner", "personal/pardner/demo", "personal/pardner/pardner-workspace", "personal/sidepad", "work/website"]
+            /// The channel's reading: each bot (id, name) with its folder, the state of it and what its new threads start with (a model, an effort, a mode), if known.
+            func channelModel(_ bots: [(id: Data, name: String, folder: String?, state: String, starts: (String, String, String)?)]) -> ReadingModel {
                 var model = ReadingModel()
-                let (alice, bot) = (Data(repeating: 0x2a, count: 32), Data(repeating: 0x2b, count: 32))
-                func put(_ at: Int, kind: Int, sender: Data, json: [String: Any], to: Data? = nil, re: Data? = nil) {
+                model.setOwnDevices([alice])
+                var position = 0
+                func put(kind: Int, sender: Data, json: [String: Any], to: Data? = nil, re: Int? = nil) {
+                    position += 1
                     model.take(view: .object([
-                        "do": .string("message"), "position": .number(Double(at)), "channel": .bytes(channelSample.channel), "sender": .bytes(sender),
-                        "name": .bytes(Data(repeating: UInt8(at), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)),
-                        "time": .number(1_763_600_000_000.0 + Double(at) * 60_000), "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null,
+                        "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(channelSample.channel), "sender": .bytes(sender),
+                        "name": .bytes(Data(repeating: UInt8(position), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)),
+                        "time": .number(1_763_600_000_000.0 + Double(position) * 60_000), "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null,
                         "blobs": .array([]), "files": .array([]), "again": .bool(false),
-                        "re": re.map { .object(["device": .bytes(alice), "name": .bytes(Data(repeating: UInt8($0[0]), count: 16))]) } ?? .null,
+                        "re": re.map { .object(["device": .bytes(alice), "name": .bytes(Data(repeating: UInt8($0), count: 16))]) } ?? .null,
                         "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
                     ]))
                 }
-                put(1, kind: 2, sender: alice, json: ["text": "/bind /srv/code/demo"], to: bot)
-                var answer: [String: Any] = ["say": "notice", "markdown": "Bound this channel to `/srv/code/demo`."]
-                if let state { answer["bind"] = ["folder": "/srv/code/demo", "state": state] }
-                put(2, kind: 1, sender: bot, json: answer, re: Data([1]))
+                for bot in bots {
+                    model.take(profile: .object(["bot": .bytes(bot.id), "profile": .object([
+                        "name": .string(bot.name), "models": .array(setupModels), "root": .string("/srv/work"), "folders": .array(setupFolders.map { .string($0) })])]))
+                    guard let folder = bot.folder else { continue }
+                    put(kind: 2, sender: alice, json: ["text": "/bind \(folder)", "control": true], to: bot.id)
+                    put(kind: 1, sender: bot.id, json: ["say": "notice", "markdown": "Bound.", "bind": ["folder": folder, "state": bot.state, "applied": true]], re: position)
+                    if let (name, effort, mode) = bot.starts {
+                        put(kind: 2, sender: alice, json: ["text": "/model", "control": true], to: bot.id)
+                        put(kind: 1, sender: bot.id, json: ["say": "notice", "markdown": "New threads start with that.", "defaults": ["model": name, "effort": effort, "mode": mode]], re: position)
+                    }
+                }
+                model.take(names: .object(["do": .string("names"), "names": .array([.object(["kind": .number(14), "target": .bytes(channelSample.channel), "name": .string("demo2")])])]))
                 return model
             }
-            for (name, state) in [("channel-panel", "usable"), ("channel-panel-untrusted", "untrusted"), ("channel-panel-unknown", nil)] as [(String, String?)] {
-                let reading = boundModel(state)
+            let mini = (id: miniBot, name: "mini-dev", folder: Optional("/srv/work/personal/pardner/demo"), state: "usable", starts: Optional(("opus", "high", "normal")))
+            let studio = (id: studioBot, name: "studio", folder: Optional("/srv/code/website"), state: "usable", starts: Optional(("default", "default", "plan")))
+            let untrusted = (id: miniBot, name: "mini-dev", folder: Optional("/srv/work/personal/pardner/demo"), state: "untrusted", starts: Optional<(String, String, String)>.none)
+            let panelStates: [(String, [(id: Data, name: String, folder: String?, state: String, starts: (String, String, String)?)])] = [
+                ("channel-panel", [mini, studio]), ("channel-panel-untrusted", [untrusted]), ("channel-panel-empty", []),
+            ]
+            for (name, bots) in panelStates {
                 let channels = ChannelsModel(devices: DevicesModel(state: busy), sheet: .settings(channel: channelSample.channel))
-                try render(appearance, ChannelPanelView(model: reading, channels: channels, id: channelSample.channel), size: nil, to: "\(name)-\(theme).png")
+                try render(appearance, ChannelPanelView(model: channelModel(bots), channels: channels, id: channelSample.channel), size: nil, to: "\(name)-\(theme).png")
             }
+            var setupDevices = DevicesState()
+            setupDevices.rows = [DeviceRow(id: alice, kind: .app, label: nil, shortForm: "", adder: .none, position: 0, active: true, isThisMac: true, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false),
+                                 DeviceRow(id: miniBot, kind: .bot, label: "mini-dev", shortForm: "", adder: .none, position: 1, active: true, isThisMac: false, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false)]
+            /// The setup window of mini-dev over `reading`, after `prepare` has run on its model.
+            @MainActor func setupWindow(_ reading: ReadingModel, mode: BotSetupModel.Mode, message: String? = nil, prepare: (BotSetupModel) -> Void = { _ in }) throws -> some View {
+                let hub = Composers(conversation: ConversationModel(reading: reading), devices: DevicesModel(state: setupDevices)) { _, _ in .ended }
+                let channels = ChannelsModel(devices: DevicesModel(state: setupDevices))
+                channels.composers = hub
+                channels.present = {}
+                if let message {
+                    let composer = hub.composer(channel: channelSample.channel)
+                    composer.edited("@")
+                    composer.pick(miniBot)
+                    composer.edited(message)
+                }
+                guard channels.openSetup(channel: channelSample.channel, bot: miniBot, mode: mode), let model = channels.setup else { throw SnapshotTimeout(waitedFor: "the setup window to open") }
+                prepare(model)
+                return BotSetupView(model: model)
+            }
+            let first = try setupWindow(channelModel([(miniBot, "mini-dev", nil, "usable", nil)]), mode: .first, message: "fix the build") { $0.pick(folder: "/srv/work/personal/pardner/demo") }
+            let changing = try setupWindow(channelModel([mini]), mode: .change)
+            let noModels = try setupWindow(ReadingModel(), mode: .first)
+            let changingUnknown = try setupWindow(channelModel([(miniBot, "mini-dev", "/srv/work/personal/pardner/demo", "usable", nil)]), mode: .change)
+            try render(appearance, first, size: nil, to: "bot-setup-first-\(theme).png")
+            try render(appearance, changing, size: nil, to: "bot-setup-change-\(theme).png")
+            try render(appearance, noModels, size: nil, to: "bot-setup-models-unknown-\(theme).png")
+            try render(appearance, changingUnknown, size: nil, to: "bot-setup-change-waiting-\(theme).png")
             // The name sheets (names design 4.1 and 4.3), and the window with the names the link shows.
             let nameSheets: [(String, ChannelsModel.NameTarget, String, String?)] = [
                 ("name-sheet-channel", .channel(channelSample.channel), "docs", nil),
@@ -604,14 +641,14 @@ MainActor.assumeIsolated {
                 try render(appearance, NameSheet(model: model), size: nil, to: "\(name)-\(theme).png")
             }
             // The channel's name at its creation, with what the field left out and the warning that another channel has the name.
-            let sameName = ChannelsModel(devices: DevicesModel(state: busy), sheet: .create, folder: "projects/docs")
+            let sameName = ChannelsModel(devices: DevicesModel(state: busy), sheet: .create)
             sameName.nameText = "docs"
-            let leftOut = ChannelsModel(devices: DevicesModel(state: busy), sheet: .create, folder: "projects/docs")
+            let leftOut = ChannelsModel(devices: DevicesModel(state: busy), sheet: .create)
             leftOut.nameText = "docs"
             leftOut.nameText = "docs!"
             leftOut.channelNameEdited()
             for (name, model) in [("channel-sheet-name-duplicate", sameName), ("channel-sheet-name-left-out", leftOut)] {
-                try render(appearance, ChannelSheet(model: model, names: botNames, channelNames: [Data(repeating: 0x33, count: 32): "docs"]), size: nil, to: "\(name)-\(theme).png")
+                try render(appearance, ChannelSheet(model: model, channelNames: [Data(repeating: 0x33, count: 32): "docs"]), size: nil, to: "\(name)-\(theme).png")
             }
             var shown = channelSample.model
             let (me, thisMac) = (Data(repeating: 0x11, count: 32), Data(repeating: 0x12, count: 32))
@@ -623,7 +660,7 @@ MainActor.assumeIsolated {
             try render(appearance, MainWindow(model: shown, devices: DevicesModel(), channels: ChannelsModel(state: ChannelsState(), devices: DevicesModel(state: busy)),
                                               channel: channelSample.channel), size: NSSize(width: 1280, height: 800), to: "window-names-\(theme).png")
             var creating = ChannelsState()
-            creating.creating = PendingChannel(channel: Data(repeating: 0x77, count: 32), bot: Data(repeating: 0x2b, count: 32), folder: "projects/docs")
+            creating.creating = PendingChannel(channel: Data(repeating: 0x77, count: 32))
             var refused = ChannelsState()
             refused.refusal = CreationRefusal(channel: Data(repeating: 0x77, count: 32), code: 7)
             var faulted = ChannelsState()

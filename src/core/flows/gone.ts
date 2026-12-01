@@ -18,8 +18,8 @@ export type RootGone = (ref: ThreadRef) => Promise<void>;
  * thread already held (a delete under way) or one a turn, a rewind or an approval keeps in use,
  * or while the daemon stops; the cleanup forgets those at its next pass.
  *
- * A setup or a same-folder hold waiting on the owner is cancelled first, with its form deleted
- * and its asker answered with nothing, so a Start clicked at the same moment sends nothing.
+ * A same-folder hold waiting on the owner is cancelled first, with its form deleted and its
+ * asker answered with nothing, so a Continue clicked at the same moment sends nothing.
  */
 export function rootGone(deps: FlowDeps, talk: Talk): RootGone {
   const { sessions, holds, state, stopped } = deps;
@@ -49,6 +49,9 @@ export function rootGone(deps: FlowDeps, talk: Talk): RootGone {
         await talk.removeRequest(ref, pending.messageId);
         await pending.ended;
       }
+      // A start under way ends first (its model command interrupted, as a stop does): its message
+      // then sees the thread is gone and posts nothing.
+      await sessions.endStart(channel, thread);
       await sessions.closeHeld(channel, thread);
       state.removeThread(channel, thread);
       logger.info(`forgot ${channel}/${thread}: its first message was deleted`);

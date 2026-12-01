@@ -24,7 +24,7 @@ import type {
   UsageLimit,
 } from "../agent/seam.ts";
 
-export type { AgentAccount, UsageLimit } from "../agent/seam.ts";
+export type { AgentAccount, ModelInfo, UsageLimit } from "../agent/seam.ts";
 
 /**
  * A thread, by the two names its chat gives it. Only the provider that made them can read
@@ -164,6 +164,8 @@ export interface FooterFields {
    * (`/status`); every footer a session draws has it.
    */
   readonly work: { readonly durationMs: number; readonly doneAt: number } | null;
+  /** The thread's values, for a chat that carries them beside the text (session settings design 3.5). */
+  readonly settings?: ThreadSettings;
 }
 
 /**
@@ -468,7 +470,7 @@ export interface ThreadChat {
   notice(text: string): Promise<MessageId | null>;
   /**
    * Puts a request to the owner: a tool's permission, the agent's questions, the same-folder
-   * hold, a session's setup or the confirmation of a shell command. `requestId` is what the owner's answer comes back with
+   * hold or the confirmation of a shell command. `requestId` is what the owner's answer comes back with
    * (`ChatInbound.answer`); `title` is the request in one line. Resolves with the message that
    * shows it; rejects with `ChatError` when it could not be shown. A permission and a question
    * wait on the owner wherever he is, and he is told of each, where the chat can tell him of one
@@ -528,7 +530,7 @@ export interface ThreadChat {
   ): Promise<void>;
   /**
    * Rewrites a message of the daemon's into a notice that says `text`, with nothing left to
-   * press: the record of an answered setup, or the line a crash repair leaves for a request that
+   * press: the line a crash repair leaves for a request that
    * waited with no reply. `text` is written for a notice (`Markup`). Rejects
    * with `ChatError` when the chat refuses.
    */
@@ -536,9 +538,20 @@ export interface ThreadChat {
   /**
    * A line that answers what the owner just did in the thread, for the owner alone where the
    * chat can; with `stays` a message of the thread, which is still there later. `text` is
-   * written for a notice (`Markup`). Never rejects: nobody is left to tell.
+   * written for a notice (`Markup`). `settings`: the thread's values after a word that set them,
+   * for a chat that carries them beside the text; the others ignore it. `answers`: the message of
+   * the owner's that held the word the line answers, for a chat that names it beside the text (the
+   * app hides the line that confirms a word it sent); the others ignore it. Never rejects: nobody
+   * is left to tell.
    */
-  tell(text: string, options?: { readonly stays?: boolean }): Promise<void>;
+  tell(
+    text: string,
+    options?: {
+      readonly stays?: boolean;
+      readonly settings?: ThreadSettings;
+      readonly answers?: MessageId;
+    },
+  ): Promise<void>;
   /**
    * A reference the owner reads, at full size, in Markdown; a long one continues in further
    * messages. With `ownerOnly`, for the owner alone where the chat can. Rejects with
@@ -609,10 +622,22 @@ export interface ThreadChat {
  */
 export type Markup = "notice" | "reference" | "words" | "written";
 
-/** What the controls of a session's setup hold: a model and an effort by value, and bypass. */
-export interface SetupSelection {
+/** The permission mode a thread starts in: `normal` is the one the owner's own settings give. */
+export type SessionMode = "normal" | "plan" | "bypass";
+
+/** What a channel's next thread starts with, as the answer to a word of the channel carries it. */
+export interface ChannelDefaults {
   readonly model: string;
   readonly effort: string;
+  readonly mode: SessionMode;
+}
+
+/**
+ * What a thread runs with, as the app selects by it (session settings design 3.5): the model and
+ * the effort by value (`default` or the agent's own), the mode in force, and the thread's stored
+ * bypass switch, which `mode` hides while plan runs.
+ */
+export interface ThreadSettings extends ChannelDefaults {
   readonly bypass: boolean;
 }
 
@@ -624,20 +649,6 @@ export interface HoldRequest {
   readonly other: ThreadRef;
   /** A link to it for a notice (`ThreadChat.link`), or the words that stand for one. */
   readonly link: string;
-}
-
-/** A session's setup, asked before its first prompt. */
-export interface SetupRequest {
-  readonly type: "setup";
-  readonly requestId: string;
-  /** The models offered, each with the effort levels it takes; empty when the agent lists none. */
-  readonly models: readonly ModelInfo[];
-  /** The effort levels offered when no model is; empty when the agent has none to choose. */
-  readonly efforts: readonly string[];
-  /** Whether running with no permission request is offered. */
-  readonly bypassOffered: boolean;
-  /** What the controls show at first. */
-  readonly selection: SetupSelection;
 }
 
 /** A shell command the owner sent (`!`), run in `folder` once confirmed. */
@@ -684,7 +695,6 @@ export type OwnerRequest =
   | ApprovalRequest
   | QuestionRequest
   | HoldRequest
-  | SetupRequest
   | ShellRequest
   | TerminalRequest;
 
@@ -703,8 +713,6 @@ export type OwnerAnswer =
     }
   /** Whether the held message is sent. */
   | { readonly type: "hold"; readonly send: boolean }
-  /** The controls as the owner left them; the core checks them against what it offered. */
-  | { readonly type: "setup"; readonly selection: SetupSelection }
   /** Whether the shell command runs. */
   | { readonly type: "shell"; readonly run: boolean }
   /** Whether to go on (send here, or move to the terminal); false cancels. */
@@ -891,6 +899,14 @@ export type ListPick =
 export interface ChannelBind {
   folder: string;
   state: "usable" | "untrusted" | "missing" | "unreadable";
+  /**
+   * Whether the bind this answers took effect: true on the answer of a `/bind` that did (the
+   * folder already bound included) while the store still holds its folder, false on a reply that
+   * only carries the stored folder (a refusal, a bind held back while a thread works, a bind
+   * another one replaced meanwhile).
+   * A reader tells a success from a refusal by it; an older bot writes none.
+   */
+  applied: boolean;
 }
 
 /**
@@ -903,10 +919,16 @@ export interface ChannelChat {
    * Resolves with the message posted, which `rewrite` takes; null when the chat cannot say.
    * `answers`: the top-level prompt of the owner's this line answers, for a chat that draws it
    * under that prompt. `bind`: the answer to a `/bind`, for a chat that carries the channel's
-   * folder beside the text; the others ignore it. The line takes its place among the channel's
+   * folder beside the text; `defaults`: the answer to a word that set what the channel's next
+   * thread starts with, for a chat that carries them beside the text; the others ignore both. The line takes its place among the channel's
    * lines at the call, before the first await: the core relies on it to order its replies.
    */
-  notice(text: string, answers?: MessageId, bind?: ChannelBind): Promise<MessageId | null>;
+  notice(
+    text: string,
+    answers?: MessageId,
+    bind?: ChannelBind,
+    defaults?: ChannelDefaults,
+  ): Promise<MessageId | null>;
   /** A reference at full size, in Markdown; a long one continues in further messages. `answers` as for `notice`. */
   say(markdown: string, answers?: MessageId): Promise<void>;
   /**
@@ -1145,6 +1167,28 @@ export interface ChatProvider {
    * that shows its bot's account to the bot's members takes it; one that does not leaves it out.
    */
   agentAccount?(account: AgentAccount | null): void;
+  /**
+   * The models the agent listed when a session connected. A chat that tells its app which models
+   * the bot's agent offers takes them; one that does not leaves it out.
+   */
+  agentModels?(models: readonly ModelInfo[]): void;
+  /**
+   * The folders under the allowed root where a session can start, relative to it and in
+   * case-insensitive alphabetical order (ties by code point), as the daemon's scan found them;
+   * `null` when the scan could not read the root; `root` is the allowed root the paths are relative
+   * to. Told once at the start and again whenever the list changes. A chat that tells its app which
+   * folders the bot offers takes them; one that does not leaves it out, and no scan runs.
+   */
+  agentFolders?(folders: readonly string[] | null, root: string): void;
+  /**
+   * What the chat takes of the list `agentFolders` is told: how many folders at most, and which
+   * paths it can carry at all (the scan counts only those toward the limit). Present with
+   * `agentFolders`; without it no scan runs.
+   */
+  readonly agentFolderRules?: {
+    readonly limit: number;
+    accepts?(folder: string): boolean;
+  };
   /**
    * `/open` typed in a session's thread: offers the files of `folder`, or shares the one
    * `target` names, into the thread. Present with `fileUpload`.

@@ -962,10 +962,10 @@ test("the observer hears a prune that removed something", () => {
   assert.deepEqual(heard, [[{ channel: CHANNEL, thread: OTHER_THREAD }]]);
 });
 
-// #88, #233: whether a thread blocks on the owner (an approval, a question or the setup form open)
-// changes with its requests, and the channel's line reads it; it can change while the root's
-// status stays waiting, as when the setup form is answered and the same-folder hold opens.
-test("a request is announced when it changes whether the thread blocks on the owner", () => {
+// #88: whether a thread asks the owner (an approval, a question or a same-folder hold open) changes
+// with its requests, and the channel's line reads it; it can change while the root's status stays
+// waiting, as when a question is written after the status or the last open request is answered.
+test("a request is announced when it changes whether the thread asks the owner", () => {
   const dir = scratch();
   const store = new StateStore(join(dir, "state.json"), { modules: MODULES });
   store.bind(CHANNEL, join(dir, "project"));
@@ -973,22 +973,24 @@ test("a request is announced when it changes whether the thread blocks on the ow
   const heard: (readonly ThreadRef[])[] = [];
   store.onSessionsChange = (changed) => heard.push(changed);
   const ref = { channel: CHANNEL, thread: THREAD };
-  store.addRequest(CHANNEL, THREAD, "msg-7", "setup");
+  store.addRequest(CHANNEL, THREAD, "msg-7", "hold");
   assert.deepEqual(heard, [[ref]]);
-  // The setup form answered, then a hold (#163): blocking already, the thread now asks the
-  // owner, and the line goes from drawing the form to asking.
-  store.addRequest(CHANNEL, THREAD, "msg-8", "hold");
-  assert.deepEqual(heard, [[ref], [ref]]);
-  store.removeRequest(CHANNEL, THREAD, "msg-7"); // the hold alone blocks and asks still
-  assert.deepEqual(heard, [[ref], [ref]]);
+  // A second request while one asks already: the line has nothing new to draw.
+  store.addRequest(CHANNEL, THREAD, "msg-8", "question");
+  assert.deepEqual(heard, [[ref]]);
+  store.removeRequest(CHANNEL, THREAD, "msg-7"); // the question alone asks still
+  assert.deepEqual(heard, [[ref]]);
   store.removeRequest(CHANNEL, THREAD, "msg-8");
-  assert.deepEqual(heard, [[ref], [ref], [ref]]);
+  assert.deepEqual(heard, [[ref], [ref]]);
   heard.length = 0;
   store.addRequest(CHANNEL, THREAD, "msg-9", "shell"); // the owner set it off
   assert.deepEqual(heard, []);
+  // `setup` is only an older daemon's leftover that the repair withdraws: it asks nothing.
+  store.addRequest(CHANNEL, THREAD, "msg-12", "setup");
+  assert.deepEqual(heard, []);
   heard.length = 0;
   store.addRequest(CHANNEL, THREAD, "msg-10", "question");
-  store.addRequest(CHANNEL, THREAD, "msg-11", "approval"); // blocks already
+  store.addRequest(CHANNEL, THREAD, "msg-11", "approval"); // asks already
   store.removeRequest(CHANNEL, THREAD, "msg-10");
   store.removeRequest(CHANNEL, THREAD, "msg-11");
   assert.deepEqual(heard, [[ref], [ref]]);
@@ -1018,7 +1020,7 @@ test("remove channel forgets the channel and its threads and says which", () => 
 
 test("prune leaves alone the threads it is told to keep", () => {
   // A thread with a live session in the daemon: its session id may not be on disk yet, and
-  // its setup may have been open for more than a day.
+  // its hold may have been open for more than a day.
   const dir = scratch();
   const store = new StateStore(join(dir, "state.json"), { modules: MODULES });
   store.bind(CHANNEL, join(dir, "project"));
@@ -1434,4 +1436,94 @@ test("the terminals the owner allowed round trip, are written only when set, and
   const old = join(dir, "old.json");
   writeThreadFile(old, dir, { directory: dir, session_id: SESSION });
   assert.deepEqual(mustThread(new StateStore(old, { modules: MODULES })).terminalsAllowed, []);
+});
+
+// A channel's defaults (session settings design 3.2): what its next thread starts with.
+const PLAN_DEFAULTS = { model: "big", effort: "full", mode: "plan" } as const;
+
+test("a channel has no defaults until they are set, and none is written for it", () => {
+  const path = join(scratch(), "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, "/work/app");
+  assert.equal(store.channel(CHANNEL)?.defaults, null);
+  assert.ok(!("defaults" in (read(path).channels[CHANNEL] ?? {})));
+});
+
+test("a channel's defaults are kept by the file, as an additive key of the channel", () => {
+  const path = join(scratch(), "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, "/work/app");
+  store.setDefaults(CHANNEL, PLAN_DEFAULTS);
+  assert.deepEqual(read(path).channels[CHANNEL], {
+    directory: "/work/app",
+    defaults: PLAN_DEFAULTS,
+    threads: {},
+  });
+  assert.deepEqual(
+    new StateStore(path, { modules: MODULES }).channel(CHANNEL)?.defaults,
+    PLAN_DEFAULTS,
+  );
+  assert.equal(read(path).version, 3, "no version bump");
+});
+
+test("a bind keeps the channel's defaults (design round 1, finding 5)", () => {
+  const path = join(scratch(), "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, "/work/a");
+  store.setDefaults(CHANNEL, PLAN_DEFAULTS);
+  store.bind(CHANNEL, "/work/b");
+  assert.deepEqual(store.channel(CHANNEL)?.defaults, PLAN_DEFAULTS);
+  assert.deepEqual(
+    new StateStore(path, { modules: MODULES }).channel(CHANNEL)?.defaults,
+    PLAN_DEFAULTS,
+  );
+});
+
+test("the defaults of a channel touch no other channel, and a thread opened later leaves them", () => {
+  const store = new StateStore(join(scratch(), "state.json"), { modules: MODULES });
+  store.bind(CHANNEL, "/work/a");
+  store.bind(OTHER_CHANNEL, "/work/b");
+  store.setDefaults(CHANNEL, PLAN_DEFAULTS);
+  store.openThread(CHANNEL, THREAD);
+  store.setBypass(CHANNEL, THREAD, true);
+  assert.equal(store.channel(OTHER_CHANNEL)?.defaults, null);
+  assert.deepEqual(store.channel(CHANNEL)?.defaults, PLAN_DEFAULTS);
+});
+
+test("setting the defaults of a channel never bound raises", () => {
+  const store = new StateStore(join(scratch(), "state.json"), { modules: MODULES });
+  assert.throws(() => store.setDefaults(CHANNEL, PLAN_DEFAULTS), UnknownChannel);
+});
+
+test("a defaults key that does not read is read as none", () => {
+  for (const defaults of [
+    7,
+    null,
+    [],
+    { model: "big", effort: "full" },
+    { model: "big", effort: "full", mode: "turbo" },
+    { model: 3, effort: "full", mode: "plan" },
+  ]) {
+    const path = join(scratch(), "state.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        version: 3,
+        ...MODULES,
+        channels: { [CHANNEL]: { directory: "/a", defaults } },
+      }),
+    );
+    assert.equal(new StateStore(path, { modules: MODULES }).channel(CHANNEL)?.defaults, null);
+  }
+});
+
+test("setting the defaults announces no change of the session index", () => {
+  const store = new StateStore(join(scratch(), "state.json"), { modules: MODULES });
+  store.bind(CHANNEL, "/work/app");
+  let announced = 0;
+  store.onSessionsChange = () => {
+    announced += 1;
+  };
+  store.setDefaults(CHANNEL, PLAN_DEFAULTS);
+  assert.equal(announced, 0);
 });

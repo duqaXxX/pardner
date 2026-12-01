@@ -7,47 +7,90 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { relayChat } from "../../../src/chat/relay/module.ts";
-import type { ChatInbound } from "../../../src/chat/seam.ts";
+import type { ChatInbound, ModelInfo } from "../../../src/chat/seam.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
 import { decodeMessage, KIND_PROFILE } from "../../../src/protocol/messages.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { botOn, rig, waiting } from "./relay-rig.ts";
+import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
 
 const ACCOUNT = { name: "alice@example.com", plan: "Max" };
+
+/** What a profile's content holds that the tests read beyond its name. */
+interface Body {
+  name: string;
+  models?: { value: string }[];
+  folders?: string[];
+}
 
 /** The profiles the relay holds, in its order, each with its epoch and the content a device opens. */
 async function profiles(r: Awaited<ReturnType<typeof rig>>) {
   const held = await r.held();
   return held.messages
     .filter((m) => m.kind === KIND_PROFILE)
-    .map((m) => ({ epoch: Buffer.from(m.epoch).toString("hex"), body: r.body(m), run: m.run }));
+    .map((m) => ({
+      epoch: Buffer.from(m.epoch).toString("hex"),
+      body: r.body(m) as unknown as Body,
+      run: m.run,
+    }));
 }
 
+const BOB = { name: "bob@example.com", plan: null };
+const INTERVAL = 60_000;
+/** The agent's list as `AgentInfo.models` gives it. */
+const model = (value: string, over: Partial<ModelInfo> = {}): ModelInfo => ({
+  value,
+  isDefault: false,
+  resolvedModel: null,
+  displayName: value.toUpperCase(),
+  description: null,
+  supportsEffort: false,
+  supportedEffortLevels: [],
+  ...over,
+});
+const LIST = [
+  model("default", {
+    isDefault: true,
+    supportsEffort: true,
+    supportedEffortLevels: ["low", "high"],
+  }),
+  model("haiku"),
+];
+const WIRE = [
+  { value: "default", name: "DEFAULT", effort: ["low", "high"], default: true },
+  { value: "haiku", name: "HAIKU" },
+];
+
 test(
-  "a bot writes its profile at its first rest, again once it learns its account, and no more; a restart with the same configuration writes none",
+  "a bot writes its profile at its first rest and its changes within the run, one a minute, a held one when the minute ends; a restart with the same configuration writes none",
   DARWIN,
   async () => {
     const r = await rig({ space: true });
-    let b = botOn(r, { profile: { name: "mini" } });
+    const time = stepClock();
+    let b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
     try {
       b.connection.start();
       await b.rested();
       await b.until(async () => (await profiles(r)).length === 1);
       assert.deepEqual((await profiles(r))[0]?.body, { name: "mini" }, "no account known yet");
       b.profile?.account(ACCOUNT);
+      await waiting();
+      assert.equal((await profiles(r)).length, 1, "the run wrote one a moment ago: held");
+      assert.equal(time.waiting(), 1, "the write waits for the minute's end");
+      time.advance(INTERVAL - 1);
+      await waiting();
+      assert.equal((await profiles(r)).length, 1, "a millisecond short");
+      time.advance(1);
       await b.until(async () => (await profiles(r)).length === 2);
       assert.deepEqual((await profiles(r))[1]?.body, { name: "mini", account: ACCOUNT });
-      b.profile?.account({ name: "bob@example.com", plan: null }); // a third in this run: none
+      b.profile?.account(BOB); // another login within the run: written, a minute after the last
+      b.profile?.account(ACCOUNT); // and back before the minute ends: nothing to write
+      time.advance(INTERVAL);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
       await waiting();
-      assert.equal(
-        (await profiles(r)).length,
-        2,
-        "one per epoch and run, and one more for the account",
-      );
+      assert.equal((await profiles(r)).length, 2, "what it would write is what it wrote");
       await b.stop();
 
-      b = botOn(r, { profile: { name: "mini" } });
+      b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
       b.connection.start();
       await b.rested();
       await waiting();
@@ -57,7 +100,7 @@ test(
       assert.equal((await profiles(r)).length, 2, "the account it showed before");
       await b.stop();
 
-      b = botOn(r, { profile: { name: "studio" } }); // a change of configuration takes a restart
+      b = botOn(r, { profile: { name: "studio" }, profileClock: time.clock }); // a change of configuration takes a restart
       b.connection.start();
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
@@ -76,6 +119,180 @@ test(
     }
   },
 );
+
+test(
+  "the model list rides the profile: written when the first session connects, kept across a restart, rewritten when it changes, never when it does not",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    let b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+    try {
+      b.connection.start();
+      await b.rested();
+      await b.until(async () => (await profiles(r)).length === 1);
+      assert.deepEqual((await profiles(r))[0]?.body, { name: "mini" }, "no session connected yet");
+      b.profile?.models(LIST);
+      time.advance(INTERVAL);
+      await b.until(async () => (await profiles(r)).length === 2);
+      assert.deepEqual((await profiles(r))[1]?.body, { name: "mini", models: WIRE });
+      b.profile?.models(LIST.map((m) => ({ ...m }))); // another session connecting: the same list
+      time.advance(INTERVAL);
+      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await waiting();
+      assert.equal((await profiles(r)).length, 2, "an unchanged list is no write");
+      b.profile?.models([...LIST, model("opus", { supportsEffort: true })]); // supports effort, lists no level
+      time.advance(INTERVAL);
+      await b.until(async () => (await profiles(r)).length === 3);
+      assert.deepEqual((await profiles(r))[2]?.body, {
+        name: "mini",
+        models: [...WIRE, { value: "opus", name: "OPUS" }],
+      });
+      await b.stop();
+
+      // A restart before any session connects: the list of the newest profile stays, the same
+      // configuration writes nothing, a changed one carries it.
+      b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+      b.connection.start();
+      await b.rested();
+      await waiting();
+      assert.equal((await profiles(r)).length, 3, "no list known yet is no difference");
+      await b.stop();
+      b = botOn(r, { profile: { name: "studio" }, profileClock: time.clock });
+      b.connection.start();
+      await b.until(async () => (await profiles(r)).length === 4);
+      assert.deepEqual((await profiles(r))[3]?.body, {
+        name: "studio",
+        models: [...WIRE, { value: "opus", name: "OPUS" }],
+      });
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a list that changes while a write waits for the minute is written once, with what it is then; a change back writes none",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+    try {
+      b.connection.start();
+      await b.until(async () => (await profiles(r)).length === 1);
+      b.profile?.models([model("a")]);
+      b.profile?.models([model("a"), model("b")]);
+      b.profile?.models([model("a"), model("b"), model("c")]);
+      await waiting();
+      assert.equal((await profiles(r)).length, 1);
+      assert.equal(time.waiting(), 1, "one wait, however many changes");
+      time.advance(INTERVAL);
+      await b.until(async () => (await profiles(r)).length === 2);
+      assert.deepEqual(
+        (await profiles(r))[1]?.body.models?.map((m) => m.value),
+        ["a", "b", "c"],
+      );
+      b.profile?.models([model("a")]);
+      b.profile?.models([model("a"), model("b"), model("c")]); // back to what is written
+      time.advance(INTERVAL);
+      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await waiting();
+      assert.equal((await profiles(r)).length, 2, "what it would write is what the run wrote");
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a change made while the last profile is still in the outbox is written once that one lands, a minute after it",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    let release: (() => void) | undefined;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const b = botOn(r, {
+      profile: { name: "mini" },
+      profileClock: time.clock,
+      submit: (real) => async (k, s, g) => {
+        const d = decodeMessage(s);
+        if (d.ok && d.value.header.kind === KIND_PROFILE) await slow;
+        return real(k, s, g);
+      },
+    });
+    try {
+      b.connection.start();
+      await b.until(() => b.queued().some((i) => i.kind === KIND_PROFILE));
+      b.profile?.models([model("a")]);
+      release?.();
+      await b.until(async () => (await profiles(r)).length === 1);
+      time.advance(INTERVAL);
+      await b.until(async () => (await profiles(r)).length === 2);
+      assert.deepEqual((await profiles(r))[1]?.body, {
+        name: "mini",
+        models: [{ value: "a", name: "A" }],
+      });
+    } finally {
+      release?.();
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a stop drops the wait for the minute's end: nothing is written afterwards",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+    try {
+      b.connection.start();
+      await b.until(async () => (await profiles(r)).length === 1);
+      b.profile?.models([model("a")]);
+      await waiting(); // the decision is made at the end of the tick
+      assert.equal(time.waiting(), 1);
+      b.profile?.stop();
+      assert.equal(time.waiting(), 0);
+      time.advance(INTERVAL);
+      await waiting();
+      assert.equal((await profiles(r)).length, 1);
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test("a stop in the tick of a change drops the decision that tick would make", DARWIN, async () => {
+  const r = await rig({ space: true });
+  const time = stepClock();
+  const b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+  try {
+    b.connection.start();
+    await b.until(async () => (await profiles(r)).length === 1);
+    // Past the minute: a decision made after the stop would queue the model list at once.
+    time.advance(INTERVAL);
+    b.profile?.models([model("a")]);
+    b.profile?.stop();
+    await waiting();
+    assert.equal(time.waiting(), 0, "no wait is held after the stop");
+    time.advance(INTERVAL);
+    await waiting();
+    assert.equal((await profiles(r)).length, 1);
+    assert.deepEqual(b.queued(), []);
+  } finally {
+    await b.stop();
+    await r.stop();
+  }
+});
 
 test(
   "a new epoch gets the bot's profile; a relay that refuses a profile is no fault and gets no second one in the run",
@@ -172,7 +389,53 @@ test(
       assert.deepEqual(
         held.map((p) => p.body.name),
         ["mini", "mini-copy"],
-        "no answer to each other: one per run and epoch (condition 3)",
+        "no answer to each other: each compares with its own run's profile (condition 3)",
+      );
+    } finally {
+      await a.stop();
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "two copies of one bot with two configurations and a changing list write one profile for each change and come to rest, whatever the minutes",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const timeA = stepClock();
+    const timeB = stepClock();
+    const a = botOn(r, { profile: { name: "mini" }, profileClock: timeA.clock });
+    const b = botOn(r, { profile: { name: "mini-copy" }, profileClock: timeB.clock });
+    try {
+      a.connection.start();
+      await a.until(async () => (await profiles(r)).length === 1);
+      b.connection.start();
+      await b.until(async () => (await profiles(r)).length === 2);
+      for (let i = 1; i <= 3; i++) {
+        a.profile?.models([model(`a${i}`)]);
+        b.profile?.models([model(`b${i}`)]);
+        timeA.advance(INTERVAL);
+        timeB.advance(INTERVAL);
+        await a.until(async () => (await profiles(r)).length === 2 + 2 * i);
+        await r.send({ kind: 1 }, { text: `a push both read to rest ${i}` });
+      }
+      for (let i = 0; i < 5; i++) {
+        timeA.advance(INTERVAL);
+        timeB.advance(INTERVAL);
+        await r.send({ kind: 1 }, { text: `a quiet push ${i}` });
+        await waiting();
+      }
+      const held = await profiles(r);
+      assert.equal(held.length, 8, "two at the start, then one for each change of each copy");
+      assert.deepEqual(
+        held
+          .slice(-2)
+          .map((p) => `${p.body.name} ${p.body.models?.[0]?.value}`)
+          .sort(),
+        ["mini a3", "mini-copy b3"],
+        "each copy's last profile, in either order",
       );
     } finally {
       await a.stop();
@@ -214,7 +477,8 @@ test(
   DARWIN,
   async () => {
     const r = await rig({ space: true });
-    const b = botOn(r, { profile: { name: "mini" } });
+    const time = stepClock();
+    const b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
     try {
       b.connection.start();
       await b.until(async () => (await profiles(r)).length === 1);
@@ -222,7 +486,8 @@ test(
       // As the real store fails: the edit applied in memory, then the write rejects.
       b.store.change = (edit) =>
         write(edit).then(() => Promise.reject(new Error("the disk is full")));
-      b.profile?.account(ACCOUNT); // the second write of the run
+      b.profile?.account(ACCOUNT); // the second write of the run, a minute after the first
+      time.advance(INTERVAL);
       await b.until(() => b.lines.includes("relay: the store did not write: the disk is full"));
       b.store.change = write;
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
@@ -278,7 +543,7 @@ test(
 );
 
 test(
-  "the relay module wires the writer: a provider built from the entry writes its profile, and its account",
+  "the relay module wires the writer: a provider built from the entry writes its profile, with its account, its models and its folders",
   DARWIN,
   async () => {
     const r = await rig({ space: true });
@@ -295,11 +560,19 @@ test(
     const provider = await relayChat().build(context);
     try {
       await provider.start({} as ChatInbound);
+      provider.agentAccount?.(ACCOUNT); // before the first rest: the first profile holds them
+      provider.agentModels?.(LIST);
+      await waiting();
+      assert.equal((await profiles(r)).length, 0, "the first profile waits for the folder scan");
+      provider.agentFolders?.(["app", "app/api"], "/work");
       await waitFor(async () => (await profiles(r)).length === 1);
-      assert.deepEqual((await profiles(r))[0]?.body, { name: "wired" });
-      provider.agentAccount?.(ACCOUNT);
-      await waitFor(async () => (await profiles(r)).length === 2);
-      assert.deepEqual((await profiles(r))[1]?.body, { name: "wired", account: ACCOUNT });
+      assert.deepEqual((await profiles(r))[0]?.body, {
+        name: "wired",
+        account: ACCOUNT,
+        models: WIRE,
+        folders: ["app", "app/api"],
+        root: "/work",
+      });
     } finally {
       await provider.stop();
       await provider.close();
@@ -315,4 +588,195 @@ async function waitFor(done: () => Promise<boolean>) {
     await new Promise((s) => setTimeout(s, 25))
   )
     assert.ok(Date.now() < end, "waited for what never came");
+}
+
+/** An entry whose value the codec refuses: `profileModels` leaves it out and the list comes out empty. */
+const REFUSED = model("v".repeat(129));
+
+test(
+  "a list whose every entry the codec refuses is no list: a fresh bot writes none, a bot with a carried list keeps it",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    let b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+    try {
+      b.connection.start();
+      await b.until(async () => (await profiles(r)).length === 1);
+      b.profile?.models([REFUSED]);
+      time.advance(INTERVAL);
+      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await waiting();
+      assert.equal((await profiles(r)).length, 1, "no list known is no difference, never `[]`");
+      b.profile?.models(LIST);
+      time.advance(INTERVAL);
+      await b.until(async () => (await profiles(r)).length === 2);
+      b.profile?.models([REFUSED]); // the carried list stays within the run too
+      time.advance(INTERVAL);
+      await r.send({ kind: 1 }, { text: "a second push the bot reads to rest" });
+      await waiting();
+      assert.equal((await profiles(r)).length, 2);
+      await b.stop();
+
+      b = botOn(r, { profile: { name: "studio" }, profileClock: time.clock });
+      b.connection.start();
+      b.profile?.models([REFUSED]);
+      await b.until(async () => (await profiles(r)).length === 3);
+      assert.deepEqual((await profiles(r))[2]?.body, { name: "studio", models: WIRE });
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "an account the codec refuses is left out of the profile and the models still go",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+    try {
+      b.connection.start();
+      await b.until(async () => (await profiles(r)).length === 1);
+      b.profile?.account({ name: "a".repeat(257), plan: null });
+      b.profile?.models(LIST);
+      time.advance(INTERVAL);
+      await b.until(async () => (await profiles(r)).length === 2);
+      assert.deepEqual((await profiles(r))[1]?.body, { name: "mini", models: WIRE });
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a profile the store failed to take is queued again at the next tick, not a minute later",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+    let failed = false;
+    const queue = b.outbox.queue.bind(b.outbox);
+    b.outbox.queue = async (...args) => {
+      if (failed) return queue(...args);
+      failed = true;
+      throw new Error("disk full");
+    };
+    try {
+      b.connection.start();
+      await b.until(() =>
+        b.lines.some((l) => l.includes("the store did not write the bot's profile")),
+      );
+      assert.equal((await profiles(r)).length, 0);
+      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await b.until(async () => (await profiles(r)).length === 1);
+      assert.equal(time.waiting(), 0, "nothing was written, so no minute is counted");
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a store that keeps failing gets one retry at the next tick, then one attempt and one line a minute",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+    let attempts = 0;
+    b.outbox.queue = async () => {
+      attempts += 1;
+      throw new Error("disk full");
+    };
+    const failures = () =>
+      b.lines.filter((l) => l.includes("the store did not write the bot's profile")).length;
+    try {
+      b.connection.start();
+      await b.until(() => failures() === 1);
+      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await b.until(() => attempts === 2); // the retry at the next tick, not a minute later
+      for (let i = 0; i < 3; i += 1) {
+        await r.send({ kind: 1 }, { text: "another push" });
+        await waiting();
+      }
+      assert.equal(attempts, 2, "the minute holds every later tick");
+      assert.equal(failures(), 1, "the retry's own rejection adds no line");
+      time.advance(INTERVAL);
+      await b.until(() => attempts === 3);
+      assert.equal(failures(), 2, "one line for the attempt of the next minute");
+      for (let i = 0; i < 2; i += 1) {
+        await r.send({ kind: 1 }, { text: "another push" });
+        await waiting();
+      }
+      assert.equal(attempts, 3, "and a new minute begins at that attempt");
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test("after a stop a change holds no timer and writes nothing", DARWIN, async () => {
+  const r = await rig({ space: true });
+  const time = stepClock();
+  const b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+  try {
+    b.connection.start();
+    await b.until(async () => (await profiles(r)).length === 1);
+    b.profile?.stop();
+    b.profile?.models([model("a")]);
+    b.profile?.account(ACCOUNT);
+    assert.equal(time.waiting(), 0, "a held write after the stop would start a wait");
+    time.advance(INTERVAL);
+    b.profile?.models([model("b")]);
+    await waiting();
+    assert.equal((await profiles(r)).length, 1);
+    assert.deepEqual(b.queued(), [], "nothing is queued after the stop either");
+  } finally {
+    await b.stop();
+    await r.stop();
+  }
+});
+
+for (const order of ["account first", "models first"] as const) {
+  test(
+    `a connect more than a minute after the start tells ${order} and writes one profile with both`,
+    DARWIN,
+    async () => {
+      const r = await rig({ space: true });
+      const time = stepClock();
+      const b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
+      try {
+        b.connection.start();
+        await b.until(async () => (await profiles(r)).length === 1);
+        time.advance(INTERVAL); // the minute is over when the session connects
+        // The two calls of one synchronous block, as the connect makes them (session.ts).
+        if (order === "account first") {
+          b.profile?.account(ACCOUNT);
+          b.profile?.models(LIST);
+        } else {
+          b.profile?.models(LIST);
+          b.profile?.account(ACCOUNT);
+        }
+        await b.until(async () => (await profiles(r)).length === 2);
+        for (let i = 0; i < 3; i++) {
+          time.advance(INTERVAL);
+          await r.send({ kind: 1 }, { text: `a quiet push ${i}` });
+          await waiting();
+        }
+        const held = await profiles(r);
+        assert.equal(held.length, 2, "the start's, and one for the connect");
+        assert.deepEqual(held[1]?.body, { name: "mini", account: ACCOUNT, models: WIRE });
+      } finally {
+        await b.stop();
+        await r.stop();
+      }
+    },
+  );
 }

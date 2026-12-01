@@ -1,0 +1,74 @@
+{
+  "structure": "defaults-content",
+  "version": 1,
+  "source": "session settings in the composer design (#72), section 3.3, 2026-11-30; synthetic models. `content` is the JSON of a kind 1 message; `defaults` is what a reader takes from it, null when it skips the field and draws the text alone. The three fields are read together: one that does not read leaves the others unread",
+  "cases": [
+    {
+      "name": "model, effort and plan",
+      "content": {
+        "say": "notice",
+        "markdown": "New threads here start with Opus 5.5 · effort high · plan.",
+        "defaults": { "model": "opus", "effort": "high", "mode": "plan" }
+      },
+      "defaults": { "model": "opus", "effort": "high", "mode": "plan" }
+    },
+    {
+      "name": "bypass",
+      "content": {
+        "say": "notice",
+        "markdown": "New threads here start with the default model · effort default · bypass.",
+        "defaults": { "model": "default", "effort": "default", "mode": "bypass" }
+      },
+      "defaults": { "model": "default", "effort": "default", "mode": "bypass" }
+    },
+    {
+      "name": "normal",
+      "content": {
+        "say": "notice",
+        "markdown": "New threads here start with the default model · effort default · normal.",
+        "defaults": { "model": "default", "effort": "default", "mode": "normal" }
+      },
+      "defaults": { "model": "default", "effort": "default", "mode": "normal" }
+    },
+    {
+      "name": "no defaults",
+      "content": {
+        "say": "notice",
+        "markdown": "`gpt-x` is not one of the models listed here: default, opus."
+      },
+      "defaults": null
+    },
+    {
+      "name": "defaults with no mode",
+      "content": {
+        "say": "notice",
+        "markdown": "x",
+        "defaults": { "model": "opus", "effort": "high" }
+      },
+      "defaults": null
+    },
+    {
+      "name": "defaults with an unknown mode",
+      "content": {
+        "say": "notice",
+        "markdown": "x",
+        "defaults": { "model": "opus", "effort": "high", "mode": "turbo" }
+      },
+      "defaults": null
+    },
+    {
+      "name": "defaults with a model that is not a text",
+      "content": {
+        "say": "notice",
+        "markdown": "x",
+        "defaults": { "model": 3, "effort": "high", "mode": "plan" }
+      },
+      "defaults": null
+    },
+    {
+      "name": "defaults that is not an object",
+      "content": { "say": "notice", "markdown": "x", "defaults": "plan" },
+      "defaults": null
+    }
+  ]
+}

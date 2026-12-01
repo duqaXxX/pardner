@@ -1,6 +1,6 @@
 /**
  * A message the owner wrote: read as a word of the daemon's, a command of the agent's or a
- * prompt, and sent to its thread's session after the setup and the hold when either is due.
+ * prompt, and sent to its thread's session after its start and the hold when either is due.
  *
  * Ordering. Prompts, messages with files and commands enter a thread's queue in the order they
  * were sent although files take a while to read. That holds by construction: from the moment a
@@ -35,9 +35,11 @@ import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
 import { askOwner } from "./ask-owner.ts";
 import type { MessagesFlow, OtherFlows } from "./contract.ts";
+import { defaultsWord } from "./defaults.ts";
 import { forkFlow } from "./fork.ts";
 import type { InFlight, Ticket } from "./in-flight.ts";
 import { nextFlow } from "./next.ts";
+import { startSession } from "./start.ts";
 import { type FlowDeps, logger, type Report, type Talk } from "./talk.ts";
 import { unservedWords, wordFlow } from "./words.ts";
 
@@ -251,7 +253,7 @@ export function messages(
 
   /**
    * Send a prompt, a message with files or a command to its thread's session, in the order the
-   * thread's messages were sent, after the session's setup and the same-folder hold when either
+   * thread's messages were sent, after the session's start and the same-folder hold when either
    * is due.
    */
   async function submitToSession(
@@ -287,7 +289,7 @@ export function messages(
 
   /**
    * The body of a send, run inside the thread's arrival lock, which its caller holds (`arrival`
-   * cannot be taken twice): the setup when due, the restart refusal, the same-folder hold, the
+   * cannot be taken twice): the start when due, the restart refusal, the same-folder hold, the
    * terminal that holds the session, a `!command`'s confirmation, then `submit`. A typed message
    * and a `!command` both pass here, so neither can wake a session the other could not.
    */
@@ -297,14 +299,19 @@ export function messages(
     ticket: Ticket,
     outgoing: Outgoing,
   ): Promise<void> {
-    // The thread's first message went while this prompt waited behind another (#221): it opens
-    // no form and posts nothing (`rootGone` is forgetting the thread).
-    if (sessions.gone(ref.channel, ref.thread)) {
+    // The thread's first message went while this prompt waited behind another, or while its
+    // session started (#221), or the thread is being deleted: nothing is sent and nothing is
+    // posted (`rootGone` or the delete is forgetting the thread).
+    const forgotten = (): boolean => {
+      if (!sessions.gone(ref.channel, ref.thread) && !sessions.held(ref.channel, ref.thread)) {
+        return false;
+      }
       logger.info(
         `dropped a message in ${ref.channel}/${ref.thread}: its thread is being forgotten`,
       );
-      return;
-    }
+      return true;
+    };
+    if (forgotten()) return;
     const message = outgoing.kind === "message" ? outgoing : null;
     const command = message?.command ?? null;
     // A `!command` is only ever typed in a session's thread.
@@ -315,12 +322,22 @@ export function messages(
     // `session`, which a `SessionClosed` retry below can reassign, so a non-submit exit always
     // restores the mark on the object that actually shows it.
     let held: ThreadSession | null = null;
-    let askedSetup = false;
+    let started = false;
     let submitted = false;
     let failed = false;
+    // A stop interrupts the agent's model command, which then fails: the stop's own, not an error
+    // to tell.
+    const startOrStopped = async (from: ThreadSession): Promise<ThreadSession> => {
+      try {
+        return await startSession(deps, ref, from, ticket.signal);
+      } catch (error) {
+        ticket.signal.throwIfAborted();
+        throw error;
+      }
+    };
     // Every checkpoint below throws `StoppedByOwner` once the owner stopped this prompt, and the
-    // one catch at the end tells `Not sent.`, forgets the Start this prompt asked and, in the
-    // finally, puts back the mark a Start, Continue, Send here or Run left. `askOwner` tells it
+    // one catch at the end tells `Not sent.`, forgets the start this prompt made and, in the
+    // finally, puts back the mark a Continue, Send here or Run left. `askOwner` tells it
     // itself when it refuses to open, and answers null: that return is the same exit.
     try {
       // A `!command`'s text is built at the submit below: only a message has content to read.
@@ -344,11 +361,11 @@ export function messages(
         await talk.refuseRestarting(ref);
         return;
       }
-      // A word the session does not list is suggested for before the setup and the hold ask
-      // anything: a typo asks nothing, and they are asked once, for the text sent on Enter. Only
+      // A word the session does not list is suggested for before the start and the hold run
+      // anything: a typo starts nothing, and they run once, for the text sent on Enter. Only
       // where learning the list wakes nothing the hold guards: a session already connected, or
-      // one that never ran, which its setup connects before the hold anyway (an unsent Start's
-      // choices forgotten first, as the setup does). A session that ran and was closed is asked
+      // one that never ran, which its start connects before the hold anyway (an undone start's
+      // choices forgotten first, as the start does). A session that ran and was closed is asked
       // the hold first, and suggested for once it is connected below.
       const early =
         message !== null && inThread && command !== null && (session.connected || session.neverRan);
@@ -379,15 +396,13 @@ export function messages(
       // busy in the same resolved folder. Later messages of this thread queue behind the wait,
       // since it runs inside the arrival lock.
       if (!inThread || session.neverRan) {
-        // A session's first prompt: its setup comes before anything else, the hold's question
-        // included. A reply in a thread whose setup was cancelled, or whose hold was, is a
-        // first prompt too: nothing was ever sent in it.
-        const ready = await others.setup.beforeSending(ref, session, ticket.signal);
-        if (ready === null) return;
-        session = ready;
-        held = ready;
-        askedSetup = true;
+        // A session's first prompt: its start comes before anything else, the hold's question
+        // included. A reply in a thread whose start was undone (a stop, a hold's Cancel) is a
+        // first prompt too: nothing was ever sent in it, and the choice the thread kept applies.
+        session = await startOrStopped(session);
+        started = true;
         ticket.signal.throwIfAborted();
+        if (forgotten()) return;
       }
       // The busy neighbour the owner already chose to send beside (Continue): a second look after
       // the owner's Run asks only about a session that started working since.
@@ -399,8 +414,8 @@ export function messages(
           const other = sessions.workingIn({ besides: session });
           if (other !== null && other !== besideOf) {
             if (!(await others.hold.beforeSending(ref, session, other, ticket.signal))) {
-              // the Start that nothing was sent for
-              if (askedSetup && !talk.stopped) await session.forgetSetup();
+              // the start that nothing was sent for
+              if (started && !talk.stopped) await session.forgetSetup();
               return false;
             }
             besideOf = other;
@@ -501,14 +516,23 @@ export function messages(
           // gets a rebuilt session, whose own refusal throws `SessionGone` (one retry only).
           if (fresh === null) throw new SessionGone(names);
           session = fresh;
+          // The start went with the session that closed: the fresh one is started again, with
+          // the choice the closed one kept, so the first turn runs as chosen.
+          if (started && session.neverRan) {
+            session = await startOrStopped(session);
+            ticket.signal.throwIfAborted();
+          }
         }
       }
     } catch (error) {
       if (error instanceof StoppedByOwner) {
         await dropped(ticket);
-        if (askedSetup && !talk.stopped) await session.forgetSetup();
+        if (started && !talk.stopped) await session.forgetSetup();
         return;
       }
+      // The failure of a thread being forgotten (its start cut by the forget, a session closed
+      // under it) is the forget's own: nothing is told in a thread that goes.
+      if (forgotten()) return;
       failed = true;
       throw error;
     } finally {
@@ -524,11 +548,13 @@ export function messages(
   /**
    * Where a word's failure is told, asked when it is written: into the thread while a session holds
    * it (a word typed there, or one that opened the session before it failed), else a channel line,
-   * which names the prompt when the word is a top-level one.
+   * which names the prompt when the word is a top-level one. A line in the thread names the word's
+   * message (`answers`), as the word's own lines do: the app draws a refusal and hides none.
    */
   function wordReport(ref: ThreadRef, message: InboundMessage): Report {
     return async (told) => {
-      if (sessions.holds(ref.channel, ref.thread)) await talk.tell(ref, told);
+      if (sessions.holds(ref.channel, ref.thread))
+        await talk.tell(ref, told, { answers: message.id });
       else await talk.inChannel(ref.channel, told, answering(message));
     };
   }
@@ -551,7 +577,7 @@ export function messages(
    * order, as a prompt is, so a message sent after it waits for the confirmation, and through the
    * same guards (`deliver`): the same-folder hold and the terminal are asked before the
    * confirmation. Refused where the instance turned it off, for an agent that cannot be told of
-   * it, outside a session's thread and in a session that has not started (its setup comes first).
+   * it, outside a session's thread and in a session that has not started (its start comes first).
    */
   async function shell(
     ref: ThreadRef,
@@ -605,7 +631,7 @@ export function messages(
         : null;
     // (sync) What reaches the agent outdates its last guess at the next prompt. A word the core
     // answers itself does not; one the session does not list yet is cleared at the submit.
-    if (read.session !== null && reachesAgent(command, read.session)) {
+    if (read.session !== null && reachesAgent(command, read.session, message.bare)) {
       sessions.suggestions.clear(ref);
     }
     ticketOf.set(message, ticket);
@@ -628,10 +654,21 @@ export function messages(
     else void turn.done.wait().then(() => message.handled?.(session()));
   }
 
+  /**
+   * `/model` or `/effort` with a value, which a thread's session takes through its own setters
+   * (`defaults.thread`). An agent that cannot change its effort live gets its own `/effort`.
+   */
+  function threadSetting(command: Command | null, bare: string) {
+    if (command?.kind !== "passthrough") return null;
+    const setting = defaultsWord(command, agent, bare);
+    if (setting === null || setting.argument === "") return null;
+    return setting.kind === "model" || agent.capabilities.liveEffort ? setting : null;
+  }
+
   /** Whether a message of the owner's, read as `command`, is sent to the agent as it stands. */
-  function reachesAgent(command: Command | null, session: ThreadSession): boolean {
+  function reachesAgent(command: Command | null, session: ThreadSession, bare: string): boolean {
     if (command === null || command.kind === "shell") return true;
-    if (command.kind !== "passthrough") return false;
+    if (command.kind !== "passthrough" || threadSetting(command, bare) !== null) return false;
     const word = firstWord(command);
     return session.commands.some((c) => c.name === word || c.aliases.includes(word));
   }
@@ -719,6 +756,31 @@ export function messages(
             ticket,
             answers,
           }),
+        wordReport(ref, message),
+      );
+      return;
+    }
+    // The agent's `/model` and `/effort` at the top of a channel set its default instead of
+    // opening a thread whose session would run them.
+    if (command?.kind === "passthrough" && topLevel) {
+      const setting = defaultsWord(command, agent, message.bare);
+      if (setting !== null) {
+        await talk.replyOnFailure(
+          ref,
+          () => others.defaults.set(channel, setting, answers),
+          wordReport(ref, message),
+        );
+        return;
+      }
+    }
+    // In a thread with a session the same two words go to the session's own setters, which
+    // check the value and answer with the thread's settings. An agent that cannot change its
+    // effort live passes its own `/effort` through as typed.
+    const inThread = session === null ? null : threadSetting(command, message.bare);
+    if (inThread !== null && session !== null) {
+      await talk.replyOnFailure(
+        ref,
+        () => others.defaults.thread(ref, session, inThread, message.id),
         wordReport(ref, message),
       );
       return;

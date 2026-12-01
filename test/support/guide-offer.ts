@@ -3,10 +3,10 @@ import type { GuideOffer } from "../../src/core/guide.ts";
 
 export const EVERYTHING_OFFERED: GuideOffer = {
   folderTrust: true,
-  models: true,
-  efforts: true,
   bypass: true,
   plan: true,
+  modelWord: "model",
+  effortWord: "effort",
   commands: true,
   questions: true,
   backgroundTasks: true,

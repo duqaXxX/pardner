@@ -47,6 +47,7 @@
  * covers the worktrees it registers. A path in the record that passes through a symlink trusts
  * nothing. Not verified: the daemon on Windows, where no CI job runs the tests either.
  */
+import { createHash } from "node:crypto";
 import { type BigIntStats, constants, type Stats } from "node:fs";
 import { lstat, open, readFile, readlink, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -506,6 +507,15 @@ async function readTrusted(recordPath: string): Promise<ReadonlySet<string>> {
 }
 
 const LONE_SURROGATE = /\p{Surrogate}/u;
+
+/**
+ * A digest of the sorted paths the record trusts: two calls differ exactly when the set
+ * does, whatever else the record holds (the agent rewrites it for its own reasons).
+ */
+export async function trustedFingerprint(home: string, configDir?: string): Promise<string> {
+  const paths = [...(await trustedPaths(home, configDir))].toSorted();
+  return createHash("sha256").update(JSON.stringify(paths)).digest("hex");
+}
 
 const RECORDED_BATCH = 64;
 

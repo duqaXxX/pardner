@@ -1,7 +1,7 @@
 /**
  * A stop acts on every prompt handed over before it that has not reached the agent (#200): a
- * prompt still reading its files, waiting behind another prompt, connecting its session or asking
- * its setup is dropped with `Not sent.`, and the stop says nothing more.
+ * prompt still reading its files, waiting behind another prompt, connecting or starting its
+ * session is dropped with `Not sent.`, and the stop says nothing more.
  */
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -214,20 +214,6 @@ function stopWhen<T extends object>(
   };
 }
 
-test("a stop right after the Start leaves no waiting mark", LIMIT, async (t) => {
-  const world = await MessagesWorld.make(t);
-  const sending = world.says("hello");
-  const { ref } = await world.asked("setup");
-  const session = world.sessions.get(ref.channel, ref.thread);
-  assert.ok(session !== null);
-  stopWhen(world, ref, session, "holdEnd");
-  await world.start(ref);
-  await sending;
-  await world.settle();
-  assert.equal(notSent(world.shown(ref)), 1);
-  assert.equal(waiting(world, ref), false);
-});
-
 test(
   "a stop right after a Continue on the same-folder hold leaves no waiting mark",
   LIMIT,
@@ -253,7 +239,7 @@ test(
 );
 
 test(
-  "a stop that lands before the hold opens, after a Start, leaves no waiting mark",
+  "a stop that lands before the hold opens, after the start, leaves no waiting mark",
   LIMIT,
   async (t) => {
     const agent = new PlainAgent();
@@ -262,11 +248,9 @@ test(
     agent.next(hold());
     await world.says("a long job", neighbour.thread);
     await world.settle();
-    const sending = world.says("hello");
-    const { ref } = await world.asked("setup");
+    const ref = world.chat.openThread(world.channel, "hello");
     stopWhen(world, ref, world.sessions, "workingIn");
-    await world.start(ref);
-    await sending;
+    await world.send({ ref, id: ref.thread, topLevel: true, text: "hello" });
     await world.settle();
     assert.equal(notSent(world.shown(ref)), 1);
     assert.equal(waiting(world, ref), false);

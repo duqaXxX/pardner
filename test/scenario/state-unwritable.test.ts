@@ -56,11 +56,11 @@ test(
     assert.ok(failed.length >= 1);
     assert.ok(failed.every((line) => line.endsWith("EACCES")));
     assert.ok(!lines.join("\n").includes("SECRET-SECOND-PROMPT"));
-    // The owner is told nothing failed: the thread holds the two prompts, the setup's note and
-    // the two replies, and no line of the daemon's own about a prompt that was not sent.
+    // The owner is told nothing failed: the thread holds the two prompts and the two replies, and
+    // no line of the daemon's own about a prompt that was not sent.
     assert.deepEqual(
       world.kinds(thread).map(([kind]) => kind),
-      ["message", "notice", "reply", "message", "reply"],
+      ["message", "reply", "message", "reply"],
     );
   },
 );
@@ -73,7 +73,7 @@ test(
     await world.start();
     world.script(say("Working"), hold());
     const thread = await world.open("SECRET-FIRST-PROMPT");
-    await world.until(() => world.shown(thread).length === 3, "the reply under way");
+    await world.until(() => world.shown(thread).length === 2, "the reply under way");
     const lines = logLines(t);
 
     assert.equal(await unwritable(world.config, () => world.stop("SIGINT")), 0);

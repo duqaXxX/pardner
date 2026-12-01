@@ -103,7 +103,7 @@ struct ChannelView: View {
             if let t {
                 if t.isWord {
                     // A word or a refused prompt: a message with the bot's lines under it, no session.
-                    Answered(model: model, icons: icons, thread: t, prompt: m, place: FilePlace(channel: channel.id, thread: t.key), folder: channel.bound?.bind.folder)
+                    Answered(model: model, icons: icons, thread: t, prompt: m, place: FilePlace(channel: channel.id, thread: t.key), folder: t.bot.flatMap { channel.bound[$0]?.bind.folder })
                         .padding(.top, PardnerMetrics.cardGap).padding(.leading, MessageRow.inset)
                 } else if t.showsSummary(openedBy: m.kind) {
                     // No sign yet keeps the summary, which opens the thread: a first turn with no text can be reached.
@@ -168,7 +168,6 @@ struct ChannelActions: View {
         let on = Menus.channelEntries(channels, channel.id)
         Button("Rename…") { channels.openRename(.channel(channel.id), current: model.names.channels[channel.id]) }.disabled(!on.rename)
         Button("Channel Settings…") { channels.openSettings(channel: channel.id) }
-        Button("Bind to a folder…") { channels.openBind(channel: channel.id, bot: ChannelsModel.bot(of: channel)) }.disabled(!on.bind)
         if let deletions {
             Divider()
             Button("Delete Channel…") { deletions.request(channel) }.disabled(!channels.ready)

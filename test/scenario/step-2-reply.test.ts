@@ -21,7 +21,7 @@ test("the reply is text, one tool line and a footer, and each text is handed ove
   await world.ended(thread);
 
   // One message holds the whole reply; the footer is its last line, and the reply is ended.
-  const reply = world.chat.messages(world.channel, thread)[2];
+  const reply = world.chat.messages(world.channel, thread)[1];
   assert.deepEqual([reply?.kind, reply?.author, reply?.unfinished], ["reply", "daemon", false]);
   assert.equal(
     reply?.text,
@@ -43,14 +43,14 @@ test("the reply grows while the turn runs and ends when it does", async (t) => {
   await world.start();
   world.script(say("Working on it."), hold(), say("Finished."));
   const thread = await world.open("take your time");
-  await world.until(() => world.shown(thread).length === 3, "the first part of the reply");
+  await world.until(() => world.shown(thread).length === 2, "the first part of the reply");
 
-  const growing = world.chat.messages(world.channel, thread)[2];
+  const growing = world.chat.messages(world.channel, thread)[1];
   assert.deepEqual([growing?.text, growing?.unfinished], ["Working on it.", true]);
 
   world.plain.running[0]?.release();
   await world.ended(thread);
-  assert.deepEqual(world.shown(thread).slice(2), [
+  assert.deepEqual(world.shown(thread).slice(1), [
     `Working on it.\n\nFinished.\nworked · full · ${world.folder}`,
   ]);
   // The paragraph break between two messages travels in the second text.
@@ -64,7 +64,7 @@ test("a failed request of the agent is a reply that says so, with its footer", a
   world.script(fail("The request failed."));
   const thread = await world.open("go");
   await world.ended(thread);
-  assert.deepEqual(world.shown(thread).slice(2), [
+  assert.deepEqual(world.shown(thread).slice(1), [
     `The request failed.\nworked · full · ${world.folder}`,
   ]);
   await world.finish();

@@ -200,6 +200,11 @@ public struct MessageThread: Sendable, Equatable {
     public internal(set) var sessionTitle: String?
     /// The session's line, from the newest work's end of its bot that has one.
     public internal(set) var session: String?
+    /// What the session runs with, from the newest `settings` of the bot's lines and footers; a line or footer with none leaves it.
+    public internal(set) var settings: ThreadSettings?
+    // The words the app itself sent in this thread that change a value, by their message: a line of the bot that names one (`answers`) and confirms it is
+    // read and not drawn.
+    var sentWords: [MessageRef: String] = [:]
     /// The newest `usage` (by `usage.at`) among this thread's own works' ends that carries a window, and the newest that carries a cost; `ReadingModel.windows` is the bot's across channels.
     public internal(set) var windowUsage: SessionUsage?
     public internal(set) var costUsage: SessionUsage?
@@ -304,10 +309,30 @@ public struct Channel: Sendable, Equatable {
     // The control prompts of the owner's own devices (`ControlPrompt`), by their reference: the prompt is never drawn; for `/stop` (true) the
     // bot's start, parts, answer and text to it are not drawn either. Whatever else names one with `re` (a request, its lines) is read as usual.
     var controls: [MessageRef: Bool] = [:]
+    // The bot each top-level control `/bind` went to (bot setup design 3.4): only its answer is read for `bound`, and it is not drawn when it confirms.
+    var bindControls: [MessageRef: Data] = [:]
+    // The control `/bind` prompts whose answer confirmed and was not drawn: the later pieces of that text are not drawn either.
+    var bindConfirmed: Set<MessageRef> = []
+    // The bot each top-level word that changes the channel's defaults went to: only its answer is read for `defaults`.
+    var defaultsControls: [MessageRef: Data] = [:]
+    // The references of those words that are the bare `/model` ask (`ControlPrompt.asksDefaults`).
+    var defaultsAsks: Set<MessageRef> = []
+    /// The names of those words that the bot they went to has answered, a confirmation or a refusal: a word whose name is not here is still to be answered.
+    public internal(set) var defaultsAnswered: Set<Data> = []
+
+    /// The names of the words of the person's devices to `bot` that ask or set the channel's defaults and that it has not answered yet.
+    /// The bare `/model` ask is one of them unless `asks` is false.
+    public func defaultsUnanswered(by bot: Data, asks: Bool = true) -> Set<Data> {
+        Set(defaultsControls.filter { $0.value == bot && !defaultsAnswered.contains($0.key.name) && (asks || !defaultsAsks.contains($0.key)) }.map(\.key.name))
+    }
     /// The clicks on a call's path, by their prompt's reference. A click is no row on any device: its bot's start, cut and answer go to the window that asked.
     public internal(set) var opens: [MessageRef: OpenRequest] = [:]
-    /// The newest bind answer of the channel: the bot's line to a `/bind` prompt that carries the field (channel folder design, 2).
-    public internal(set) var bound: BindAnswer?
+    /// The newest bind answer of each bot of the channel: its line to a `/bind` prompt, visible or a control, that carries the field (channel folder design, 2;
+    /// bot setup design 3.3).
+    public internal(set) var bound: [Data: BindAnswer] = [:]
+    /// What new threads start with, by bot: each bot's newest `defaults` in its answer to a word of the owner's (session settings design 3.3). A bot that
+    /// has answered none has no entry.
+    public internal(set) var defaults: [Data: SessionChoice] = [:]
 
     /// The sessions, by their last reply, newest first (first-screens decision 8); the key breaks a tie.
     public var sessions: [MessageThread] {
@@ -337,7 +362,37 @@ public struct Channel: Sendable, Equatable {
         messages.append(m)
         if m.control, case .prompt(let text) = m.body, trusts(controlFrom: m) {
             controls[m.ref] = ControlPrompt.hidesAnswer(text)
+            if ControlPrompt.isBind(text), m.thread == nil, let to = m.to { bindControls[m.ref] = to }
+            if ControlPrompt.changesSettings(text) {
+                if m.thread == nil, let to = m.to {
+                    defaultsControls[m.ref] = to
+                    if text == ControlPrompt.asksDefaults { defaultsAsks.insert(m.ref) }
+                } else if let key = m.thread { threads[key]?.sentWords[m.ref] = text }
+            }
             return
+        }
+        // The bot's confirmation of such a word is read and not drawn; its refusal (no `defaults`) is drawn as any notice of the bot. Any line of
+        // the bot to the word answers it (a "not read", a cut: it writes no text after them) but its start, which names every prompt it acts on.
+        if let re = m.re, m.thread == nil, defaultsControls[re] == m.sender, m.body != .start {
+            defaultsAnswered.insert(re.name)
+            if case .text = m.body, let confirmed = m.defaults {
+                defaults[m.sender] = confirmed
+                return
+            }
+        }
+        // The answer of the bot to a control `/bind` is always read into `bound` (its folder is the stored one even on a refusal), and not drawn
+        // only when it confirms (design 3.4): `applied` true on a usable folder. Any other (a refusal, `applied` false, an unusable folder, an
+        // older bot's with no `applied`) and a word refused with no bind field are drawn as any refused word.
+        if let re = m.re, bindControls[re] == m.sender, case .text(let markdown, _) = m.body {
+            if let bind = m.bind {
+                bound[m.sender] = BindAnswer(bot: m.sender, bind: bind, text: markdown)
+                if bind.applied == true, bind.state == .usable {
+                    bindConfirmed.insert(re)
+                    return
+                }
+            } else if bindConfirmed.contains(re) {
+                return // a later piece of the same text (one over 64 KiB is cut; the field is on the first): it goes with its first
+            }
         }
         if let re = m.re, controls[re] == true, hidden(answerTo: m) { return }
         // A click counts as one only from the person's own devices, as a control prompt does; any other prompt with the field is a prompt.
@@ -360,9 +415,11 @@ public struct Channel: Sendable, Equatable {
             threads[key]?.take(line: m)
             // A prompt answered with a bind field (whatever its text, the bot parses it) is the panel's, not the conversation's: it and the line under it are not drawn.
             if let bind = m.bind, case .text(let markdown, _) = m.body {
-                bound = BindAnswer(bot: m.sender, bind: bind, text: markdown)
+                bound[m.sender] = BindAnswer(bot: m.sender, bind: bind, text: markdown)
                 timeline.removeAll { $0 == threads[key]?.root?.position }
             }
+            // A word typed by hand to a bot (`@mini /model opus`) is answered the same way: the settings follow it (decision D4).
+            if let confirmed = m.defaults { defaults[m.sender] = confirmed }
             return
         }
         // The bot takes back a text of its own that stands in the channel's list: it leaves the timeline (its message stays read).
@@ -429,6 +486,12 @@ extension MessageThread {
         if fromBot, case .next(let guess)? = m.sessionText {
             // A guess made before a prompt already in the thread is stale: the newest item before it, the bot's own lines aside, is not the person's.
             hint = lastItemIsPrompt() ? nil : guess
+            return
+        }
+        if fromBot, case .text = m.body, let read = m.settings { settings = read }
+        // The bot's line to a word the app sent is read above and not drawn when it confirms the word; a refusal, a line that reports another value, and
+        // a line with no `answers` (an older bot) are drawn.
+        if fromBot, case .text(_, "tell"?) = m.body, let named = m.answers, let word = sentWords[named], let read = m.settings, SessionWord.confirms(word, by: read) {
             return
         }
         // The first sign decides what the opening prompt was (a prompt's start is no sign).
@@ -655,10 +718,21 @@ public struct BotProfile: Sendable, Equatable {
     public let account: String?
     public let plan: String?
     public let icon: Data?
+    /// The agent's models, empty until the bot has connected a session (session settings design 3.5).
+    public let models: [ProfileModel]
+    /// The folders a channel may be bound to, relative to the bot's allowed root, in the bot's order; nil while the bot has told no list.
+    public let folders: [String]?
+    /// The allowed root the folders are relative to (bot setup design 3.6): present only with `folders`; nil from a bot older than the field.
+    public let root: String?
 
-    /// A profile as the link tells it; `account` and `plan` are the agent's login, shown beside the name.
-    public init(name: String, account: String?, plan: String?, icon: Data?) {
-        (self.name, self.account, self.plan, self.icon) = (name, account, plan, icon)
+    /// A profile as the link tells it; `account` and `plan` are the agent's login, shown beside the name. A `root` with no `folders` is dropped:
+    /// the two are one pair.
+    public init(
+        name: String, account: String?, plan: String?, icon: Data?, models: [ProfileModel] = [], folders: [String]? = nil, root: String? = nil
+    ) {
+        (self.name, self.account, self.plan, self.icon, self.models, self.folders, self.root) = (
+            name, account, plan, icon, models, folders, folders == nil ? nil : root
+        )
     }
 }
 
@@ -802,6 +876,9 @@ public struct ReadingModel: Sendable, Equatable {
     /// One `names` effect of the link.
     public mutating func take(names effect: HostValue) { names.take(effect) }
 
+    /// The names of the person's channels, which a new or changed name is checked against: the names log keeps a deleted channel's name.
+    public var channelNames: [Data: String] { names.channels.filter { !erasedChannels.contains($0.key) } }
+
     /// One `arrangement` effect of the link.
     public mutating func take(arrangement effect: HostValue) { arrangement.take(effect) }
 
@@ -828,6 +905,12 @@ public struct ReadingModel: Sendable, Equatable {
         Set(channels.values.flatMap { $0.threads.values.compactMap { $0.costUsage == nil ? nil : $0.bot } })
     }
 
+    /// A list without a repeated entry: each stays at its first place, so no two rows of a list share an identity.
+    private static func unique(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        return values.filter { seen.insert($0).inserted }
+    }
+
     /// One `profile` effect of the link: the profile shown for a bot, or none.
     public mutating func take(profile: HostValue) {
         guard let bot = profile["bot"]?.bytesValue else { return }
@@ -838,6 +921,7 @@ public struct ReadingModel: Sendable, Equatable {
         }
         profiles[bot] = BotProfile(
             name: name, account: p?["account"]?["name"]?.stringValue, plan: p?["account"]?["plan"]?.stringValue,
-            icon: p?["icon"]?.bytesValue)
+            icon: p?["icon"]?.bytesValue, models: p?["models"]?.arrayValue?.compactMap(ProfileModel.init) ?? [],
+            folders: p?["folders"]?.arrayValue.map { Self.unique($0.compactMap(\.stringValue)) }, root: p?["root"]?.stringValue)
     }
 }

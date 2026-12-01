@@ -3,10 +3,11 @@
  * release for its delete, and the drain of a stop. How its waits are made is the header of
  * `session.ts`.
  */
-import type { ListedSession, Repository, SavedMessage } from "../../agent/seam.ts";
+import type { ListedSession, ModelInfo, Repository, SavedMessage } from "../../agent/seam.ts";
 import type { ThreadChat, ThreadRef } from "../../chat/seam.ts";
 import { errorName } from "../../values.ts";
 import { bindableFolders } from "../folders.ts";
+import type { Choice } from "../setup.ts";
 import { Suggestions } from "../suggestions.ts";
 import * as texts from "../texts.ts";
 import { DRAIN_POLL_SECONDS } from "./constants.ts";
@@ -32,10 +33,16 @@ export class SessionManager {
   private readonly names: texts.Names;
   private readonly sessions = new Map<string, ThreadSession>();
   readonly suggestions = new Suggestions();
+  /** The newest model list any session of this run connected with; empty until one did (`/model` at the top of a channel checks against it). */
+  models: readonly ModelInfo[] = [];
   // The goal of a thread whose session object closed and left: the agent keeps a goal across a
   // close and the resume that follows, and says nothing of it until its next check, so the
   // object built next is handed it.
   private readonly goals = new Map<string, string>();
+  // The start choice of a thread whose session object closed before its first prompt was queued,
+  // handed to the object built next as the goal is: a hold's Cancel or a stop keeps the choice,
+  // and so must the idle close that follows.
+  private readonly startChoices = new Map<string, Choice>();
   /** What `/rewind` remembers of a thread whose session object was dropped, until it is rebuilt. */
   private readonly rewinds = new Map<string, Kept>();
   /** The threads being deleted (`release`): no session is handed out or built in one. */
@@ -55,6 +62,14 @@ export class SessionManager {
   constructor(deps: SessionDeps) {
     this.deps = deps;
     this.names = texts.namesOf(deps.agent, deps.chat);
+  }
+
+  /**
+   * The models the agent listed with no thread (`ModelWatch`), kept as a session's list is. A
+   * session's own list is the newer and is never replaced by this one.
+   */
+  modelsRead(models: readonly ModelInfo[]): void {
+    if (this.models.length === 0) this.models = models;
   }
 
   /**
@@ -144,6 +159,7 @@ export class SessionManager {
     let session = this.sessions.get(key) ?? null;
     let predecessor: Event | null = null;
     let goal = this.goals.get(key) ?? null;
+    let startChoice = this.startChoices.get(key) ?? null;
     let saved: SavedMessage | null = null;
     let rewinds = this.rewinds.get(key)?.memory ?? null;
     let moved = false;
@@ -155,6 +171,7 @@ export class SessionManager {
       this.sessions.delete(key);
       predecessor = session.doneClosing;
       goal = session.goal;
+      startChoice = session.startChoice;
       saved = session.saved;
       session.rewinds.settle();
       rewinds = session.rewinds;
@@ -166,9 +183,13 @@ export class SessionManager {
         predecessor,
         stopped: () => this.closed,
         suggestions: this.suggestions,
+        modelsSeen: (models) => {
+          this.models = models;
+        },
       });
       built.draining = this.draining;
       built.goal = goal;
+      built.startChoice = startChoice;
       built.saved = saved;
       if (rewinds !== null) built.rewinds = rewinds;
       else {
@@ -180,6 +201,7 @@ export class SessionManager {
       this.rewinds.delete(key);
       built.movedMidTurn = moved;
       this.goals.delete(key);
+      this.startChoices.delete(key);
       built.startsBlocked = this.startsBlocked;
       built.onClosed = () => this.evictIfCurrent(key, built);
       this.sessions.set(key, built);
@@ -200,6 +222,7 @@ export class SessionManager {
     if (this.sessions.get(key) !== session) return;
     this.sessions.delete(key);
     if (session.goal !== null) this.goals.set(key, session.goal);
+    if (session.startChoice !== null) this.startChoices.set(key, session.startChoice);
     // Replies are let go of, their messages kept: a closed session holds no reply's text.
     session.rewinds.settle();
     // Nothing to keep, nothing kept: a thread that never rewound leaves no entry behind.
@@ -220,6 +243,13 @@ export class SessionManager {
     for (const [key, kept] of this.rewinds) {
       if (this.deps.state.thread(kept.ref.channel, kept.ref.thread) === null) {
         this.rewinds.delete(key);
+      }
+    }
+    // The kept start choice goes the same way; its key is the thread's (`keyOf`).
+    for (const key of this.startChoices.keys()) {
+      const cut = key.indexOf("\n");
+      if (this.deps.state.thread(key.slice(0, cut), key.slice(cut + 1)) === null) {
+        this.startChoices.delete(key);
       }
     }
     return [...this.sessions.values()]
@@ -310,7 +340,7 @@ export class SessionManager {
 
   /**
    * `hold` for a thread whose first message is gone: a session whose only use is the owner's
-   * question (a setup or a same-folder hold, about to be cancelled) does not refuse it. A turn,
+   * question (a same-folder hold, about to be cancelled) does not refuse it. A turn,
    * a rewind or an approval still do.
    */
   holdGone(channelId: string, threadId: string): boolean {
@@ -368,7 +398,24 @@ export class SessionManager {
       await session.doneClosing.wait();
     }
     // The thread is being deleted: nothing of it is remembered after the session let go of it.
-    if (deletion?.forget ?? true) this.rewinds.delete(keyOf(channelId, threadId));
+    if (deletion?.forget ?? true) {
+      this.rewinds.delete(keyOf(channelId, threadId));
+      this.startChoices.delete(keyOf(channelId, threadId));
+    }
+  }
+
+  /**
+   * Ends the start of the thread's session under way, if any: its model command is interrupted
+   * as a stop does, or never sent when the start is still connecting (the start then fails,
+   * silently for a thread being forgotten), and the call returns once it has settled. A forget that closed the session meanwhile would leave the
+   * command running on a thread already gone, and one that only waited would hang on a command
+   * that never answers.
+   */
+  async endStart(channelId: string, threadId: string): Promise<void> {
+    const session = this.sessions.get(keyOf(channelId, threadId));
+    if (session === undefined) return;
+    await session.interruptStart();
+    await session.startSettled();
   }
 
   /** How many threads' rewind memory is kept for a session object to come, for a test. */

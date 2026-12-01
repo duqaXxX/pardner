@@ -176,3 +176,64 @@ test("a cancelled command ends the hiding and keeps its late lines out", LIMIT, 
   await pause();
   assert.deepEqual(await goalsOfNextTurn(session, query), []);
 });
+
+test(
+  "the hidden /model's own lines move the session's last saved message past them, so no turn after it is taken for a terminal's",
+  LIMIT,
+  async (t) => {
+    const folder = await folderOf(t);
+    const path = join(folder, "68da9311-0000-4000-8000-000000000001.jsonl");
+    const transcript = new Transcript(async () => path, { project: folder });
+    const { session, query } = await started(t, transcript, { transcript: path });
+    // The entry Claude Code 2.1.332 writes for a `/model` command (the keys of a recorded line but `promptId`, `rowSource` and `turnAttributionKey`, which nothing here reads; values synthetic).
+    const commandLine: JsonObject = {
+      parentUuid: "6c1d2e3f-0000-4000-8000-0000000000b0",
+      isSidechain: false,
+      type: "user",
+      message: {
+        role: "user",
+        content:
+          "<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>sonnet</command-args>",
+      },
+      uuid: "6c1d2e3f-0000-4000-8000-0000000000c1",
+      timestamp: "2026-12-01T10:00:00.000Z",
+      userType: "external",
+      entrypoint: "sdk-ts",
+      cwd: "/srv/alice/app",
+      sessionId: "68da9311-0000-4000-8000-000000000001",
+      version: "2.1.332",
+      gitBranch: "main",
+    };
+    // A turn that saved its prompt first, as in a thread: the transcript's first read only finds where the file ends.
+    await session.send(PROMPT);
+    const prompt = {
+      ...commandLine,
+      uuid: "6c1d2e3f-0000-4000-8000-0000000000c0",
+      message: { role: "user", content: "Say ok" },
+    };
+    // The recorded turn under the command's session, whose file the marks measure.
+    const session_id = (MODEL_COMMAND[0] as JsonObject).session_id as string;
+    const turn: JsonObject[] = TOOLS.map((record) =>
+      "session_id" in record ? { ...record, session_id } : record,
+    );
+    query.answer([turn[0] as JsonObject, written([prompt]), ...turn.slice(1)]);
+    await goalsUntilTurnEnd(session);
+    const setting = session.setModel("haiku");
+    await pause();
+    query.answer([
+      ...MODEL_COMMAND.slice(0, -2),
+      written([commandLine]),
+      ...MODEL_COMMAND.slice(-2),
+    ]);
+    await setting;
+    await pause();
+    await session.send(PROMPT);
+    query.answer(TOOLS);
+    const saved: string[] = [];
+    for await (const event of session.events) {
+      if (event.type === "message_saved") saved.push(event.message.id);
+      if (event.type === "turn_ended") break;
+    }
+    assert.deepEqual(saved, [commandLine.uuid]);
+  },
+);

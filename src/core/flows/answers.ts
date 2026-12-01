@@ -1,20 +1,19 @@
 /**
  * The owner's answer to a request, and what follows it: a tool's permission or the agent's
- * questions (`Approvals`), the same-folder hold and a session's setup (`Holds`). The provider
+ * questions (`Approvals`), the same-folder hold and the confirmations (`Holds`). The provider
  * has checked that it was the owner; here the answer is checked against the request it names.
  */
 import type { MessageId, OwnerAnswer, ThreadRef } from "../../chat/seam.ts";
 import { APPROVE, DENY } from "../requests.ts";
 import * as texts from "../texts.ts";
 import type { AnswersFlow } from "./contract.ts";
-import { chosen } from "./setup.ts";
 import { type FlowDeps, logger, type Talk } from "./talk.ts";
 
 export function answersFlow(deps: FlowDeps, talk: Talk): AnswersFlow {
   const { approvals, holds } = deps;
 
   // the paths that answer `texts.HOLD_GONE` are told apart by these facts alone.
-  // Ids and flags only: the answer's content and the setup's choice never reach the log.
+  // Ids and flags only: the answer's content never reaches the log.
   function logRefused(
     path: string,
     ref: ThreadRef,
@@ -178,43 +177,6 @@ export function answersFlow(deps: FlowDeps, talk: Talk): AnswersFlow {
           await talk.tell(ref, texts.HOLD_GONE);
           return false;
         }
-        return true;
-      }
-
-      case "setup": {
-        const pending = holds.get(requestId);
-        if (pending === null) {
-          logRefused("setup start, not held", ref, message, { held: false });
-          await talk.tell(ref, texts.HOLD_GONE);
-          return false;
-        }
-        if (pending.context === null) {
-          logRefused("setup start, wrong kind", ref, message, {
-            held: true,
-            decided: pending.decided,
-            kind_matches: false,
-          });
-          await talk.tell(ref, texts.HOLD_GONE);
-          return false;
-        }
-        // The controls' own state rides on the answer: nothing about the choice is stored
-        // here, and the model list is the one the request was built from.
-        const choice = chosen(deps, pending.context, given.selection);
-        if (holds.resolve(requestId, ref.channel, ref.thread, choice) === null) {
-          const sameThread = pending.channelId === ref.channel && pending.threadId === ref.thread;
-          logRefused("setup start, not resolved", ref, message, {
-            held: true,
-            decided: pending.decided,
-            same_thread: sameThread,
-          });
-          // A second Start while the first is applied: what ends the apply (the
-          // summary, `texts.NOT_SENT` or the error) says what happened.
-          if (!(pending.decided && sameThread)) await talk.tell(ref, texts.HOLD_GONE);
-          return false;
-        }
-        logger.info(
-          `accepted a setup start in ${ref.channel}/${ref.thread} on message ${message ?? "none"}`,
-        );
         return true;
       }
     }

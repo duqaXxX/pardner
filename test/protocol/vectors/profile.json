@@ -356,6 +356,18 @@
    "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"},\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC\"}"
   },
   {
+   "name": "a profile whose icon is null: only a person's profile takes null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"icon\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a profile whose icon is a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"icon\":7}",
+   "fails": "bad-input"
+  },
+  {
    "name": "a PNG of 16 pixels",
    "op": "profile-read",
    "text": "{\"name\":\"mini\",\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAElFTkSuQmCC\"}",
@@ -656,6 +668,522 @@
    "fails": "bad-input"
   },
   {
+   "name": "a model list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}]}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}]}"
+  },
+  {
+   "name": "a model list after an account and an icon",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"},\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}]}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"},\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}]}"
+  },
+  {
+   "name": "an empty model list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[]}",
+   "output": "{\"name\":\"mini\",\"models\":[]}"
+  },
+  {
+   "name": "a model entry's fields in another order, written back in the canonical one",
+   "op": "profile-read",
+   "text": "{\"models\":[{\"default\":true,\"effort\":[\"low\"],\"name\":\"Opus\",\"value\":\"opus\"}],\"name\":\"mini\"}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"effort\":[\"low\"],\"default\":true}]}"
+  },
+  {
+   "name": "a field of a model entry it does not know is ignored",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"price\":3}]}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\"}]}"
+  },
+  {
+   "name": "64 models",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"m0\",\"name\":\"Model 0\"},{\"value\":\"m1\",\"name\":\"Model 1\"},{\"value\":\"m2\",\"name\":\"Model 2\"},{\"value\":\"m3\",\"name\":\"Model 3\"},{\"value\":\"m4\",\"name\":\"Model 4\"},{\"value\":\"m5\",\"name\":\"Model 5\"},{\"value\":\"m6\",\"name\":\"Model 6\"},{\"value\":\"m7\",\"name\":\"Model 7\"},{\"value\":\"m8\",\"name\":\"Model 8\"},{\"value\":\"m9\",\"name\":\"Model 9\"},{\"value\":\"m10\",\"name\":\"Model 10\"},{\"value\":\"m11\",\"name\":\"Model 11\"},{\"value\":\"m12\",\"name\":\"Model 12\"},{\"value\":\"m13\",\"name\":\"Model 13\"},{\"value\":\"m14\",\"name\":\"Model 14\"},{\"value\":\"m15\",\"name\":\"Model 15\"},{\"value\":\"m16\",\"name\":\"Model 16\"},{\"value\":\"m17\",\"name\":\"Model 17\"},{\"value\":\"m18\",\"name\":\"Model 18\"},{\"value\":\"m19\",\"name\":\"Model 19\"},{\"value\":\"m20\",\"name\":\"Model 20\"},{\"value\":\"m21\",\"name\":\"Model 21\"},{\"value\":\"m22\",\"name\":\"Model 22\"},{\"value\":\"m23\",\"name\":\"Model 23\"},{\"value\":\"m24\",\"name\":\"Model 24\"},{\"value\":\"m25\",\"name\":\"Model 25\"},{\"value\":\"m26\",\"name\":\"Model 26\"},{\"value\":\"m27\",\"name\":\"Model 27\"},{\"value\":\"m28\",\"name\":\"Model 28\"},{\"value\":\"m29\",\"name\":\"Model 29\"},{\"value\":\"m30\",\"name\":\"Model 30\"},{\"value\":\"m31\",\"name\":\"Model 31\"},{\"value\":\"m32\",\"name\":\"Model 32\"},{\"value\":\"m33\",\"name\":\"Model 33\"},{\"value\":\"m34\",\"name\":\"Model 34\"},{\"value\":\"m35\",\"name\":\"Model 35\"},{\"value\":\"m36\",\"name\":\"Model 36\"},{\"value\":\"m37\",\"name\":\"Model 37\"},{\"value\":\"m38\",\"name\":\"Model 38\"},{\"value\":\"m39\",\"name\":\"Model 39\"},{\"value\":\"m40\",\"name\":\"Model 40\"},{\"value\":\"m41\",\"name\":\"Model 41\"},{\"value\":\"m42\",\"name\":\"Model 42\"},{\"value\":\"m43\",\"name\":\"Model 43\"},{\"value\":\"m44\",\"name\":\"Model 44\"},{\"value\":\"m45\",\"name\":\"Model 45\"},{\"value\":\"m46\",\"name\":\"Model 46\"},{\"value\":\"m47\",\"name\":\"Model 47\"},{\"value\":\"m48\",\"name\":\"Model 48\"},{\"value\":\"m49\",\"name\":\"Model 49\"},{\"value\":\"m50\",\"name\":\"Model 50\"},{\"value\":\"m51\",\"name\":\"Model 51\"},{\"value\":\"m52\",\"name\":\"Model 52\"},{\"value\":\"m53\",\"name\":\"Model 53\"},{\"value\":\"m54\",\"name\":\"Model 54\"},{\"value\":\"m55\",\"name\":\"Model 55\"},{\"value\":\"m56\",\"name\":\"Model 56\"},{\"value\":\"m57\",\"name\":\"Model 57\"},{\"value\":\"m58\",\"name\":\"Model 58\"},{\"value\":\"m59\",\"name\":\"Model 59\"},{\"value\":\"m60\",\"name\":\"Model 60\"},{\"value\":\"m61\",\"name\":\"Model 61\"},{\"value\":\"m62\",\"name\":\"Model 62\"},{\"value\":\"m63\",\"name\":\"Model 63\"}]}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"m0\",\"name\":\"Model 0\"},{\"value\":\"m1\",\"name\":\"Model 1\"},{\"value\":\"m2\",\"name\":\"Model 2\"},{\"value\":\"m3\",\"name\":\"Model 3\"},{\"value\":\"m4\",\"name\":\"Model 4\"},{\"value\":\"m5\",\"name\":\"Model 5\"},{\"value\":\"m6\",\"name\":\"Model 6\"},{\"value\":\"m7\",\"name\":\"Model 7\"},{\"value\":\"m8\",\"name\":\"Model 8\"},{\"value\":\"m9\",\"name\":\"Model 9\"},{\"value\":\"m10\",\"name\":\"Model 10\"},{\"value\":\"m11\",\"name\":\"Model 11\"},{\"value\":\"m12\",\"name\":\"Model 12\"},{\"value\":\"m13\",\"name\":\"Model 13\"},{\"value\":\"m14\",\"name\":\"Model 14\"},{\"value\":\"m15\",\"name\":\"Model 15\"},{\"value\":\"m16\",\"name\":\"Model 16\"},{\"value\":\"m17\",\"name\":\"Model 17\"},{\"value\":\"m18\",\"name\":\"Model 18\"},{\"value\":\"m19\",\"name\":\"Model 19\"},{\"value\":\"m20\",\"name\":\"Model 20\"},{\"value\":\"m21\",\"name\":\"Model 21\"},{\"value\":\"m22\",\"name\":\"Model 22\"},{\"value\":\"m23\",\"name\":\"Model 23\"},{\"value\":\"m24\",\"name\":\"Model 24\"},{\"value\":\"m25\",\"name\":\"Model 25\"},{\"value\":\"m26\",\"name\":\"Model 26\"},{\"value\":\"m27\",\"name\":\"Model 27\"},{\"value\":\"m28\",\"name\":\"Model 28\"},{\"value\":\"m29\",\"name\":\"Model 29\"},{\"value\":\"m30\",\"name\":\"Model 30\"},{\"value\":\"m31\",\"name\":\"Model 31\"},{\"value\":\"m32\",\"name\":\"Model 32\"},{\"value\":\"m33\",\"name\":\"Model 33\"},{\"value\":\"m34\",\"name\":\"Model 34\"},{\"value\":\"m35\",\"name\":\"Model 35\"},{\"value\":\"m36\",\"name\":\"Model 36\"},{\"value\":\"m37\",\"name\":\"Model 37\"},{\"value\":\"m38\",\"name\":\"Model 38\"},{\"value\":\"m39\",\"name\":\"Model 39\"},{\"value\":\"m40\",\"name\":\"Model 40\"},{\"value\":\"m41\",\"name\":\"Model 41\"},{\"value\":\"m42\",\"name\":\"Model 42\"},{\"value\":\"m43\",\"name\":\"Model 43\"},{\"value\":\"m44\",\"name\":\"Model 44\"},{\"value\":\"m45\",\"name\":\"Model 45\"},{\"value\":\"m46\",\"name\":\"Model 46\"},{\"value\":\"m47\",\"name\":\"Model 47\"},{\"value\":\"m48\",\"name\":\"Model 48\"},{\"value\":\"m49\",\"name\":\"Model 49\"},{\"value\":\"m50\",\"name\":\"Model 50\"},{\"value\":\"m51\",\"name\":\"Model 51\"},{\"value\":\"m52\",\"name\":\"Model 52\"},{\"value\":\"m53\",\"name\":\"Model 53\"},{\"value\":\"m54\",\"name\":\"Model 54\"},{\"value\":\"m55\",\"name\":\"Model 55\"},{\"value\":\"m56\",\"name\":\"Model 56\"},{\"value\":\"m57\",\"name\":\"Model 57\"},{\"value\":\"m58\",\"name\":\"Model 58\"},{\"value\":\"m59\",\"name\":\"Model 59\"},{\"value\":\"m60\",\"name\":\"Model 60\"},{\"value\":\"m61\",\"name\":\"Model 61\"},{\"value\":\"m62\",\"name\":\"Model 62\"},{\"value\":\"m63\",\"name\":\"Model 63\"}]}"
+  },
+  {
+   "name": "65 models",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"m0\",\"name\":\"Model 0\"},{\"value\":\"m1\",\"name\":\"Model 1\"},{\"value\":\"m2\",\"name\":\"Model 2\"},{\"value\":\"m3\",\"name\":\"Model 3\"},{\"value\":\"m4\",\"name\":\"Model 4\"},{\"value\":\"m5\",\"name\":\"Model 5\"},{\"value\":\"m6\",\"name\":\"Model 6\"},{\"value\":\"m7\",\"name\":\"Model 7\"},{\"value\":\"m8\",\"name\":\"Model 8\"},{\"value\":\"m9\",\"name\":\"Model 9\"},{\"value\":\"m10\",\"name\":\"Model 10\"},{\"value\":\"m11\",\"name\":\"Model 11\"},{\"value\":\"m12\",\"name\":\"Model 12\"},{\"value\":\"m13\",\"name\":\"Model 13\"},{\"value\":\"m14\",\"name\":\"Model 14\"},{\"value\":\"m15\",\"name\":\"Model 15\"},{\"value\":\"m16\",\"name\":\"Model 16\"},{\"value\":\"m17\",\"name\":\"Model 17\"},{\"value\":\"m18\",\"name\":\"Model 18\"},{\"value\":\"m19\",\"name\":\"Model 19\"},{\"value\":\"m20\",\"name\":\"Model 20\"},{\"value\":\"m21\",\"name\":\"Model 21\"},{\"value\":\"m22\",\"name\":\"Model 22\"},{\"value\":\"m23\",\"name\":\"Model 23\"},{\"value\":\"m24\",\"name\":\"Model 24\"},{\"value\":\"m25\",\"name\":\"Model 25\"},{\"value\":\"m26\",\"name\":\"Model 26\"},{\"value\":\"m27\",\"name\":\"Model 27\"},{\"value\":\"m28\",\"name\":\"Model 28\"},{\"value\":\"m29\",\"name\":\"Model 29\"},{\"value\":\"m30\",\"name\":\"Model 30\"},{\"value\":\"m31\",\"name\":\"Model 31\"},{\"value\":\"m32\",\"name\":\"Model 32\"},{\"value\":\"m33\",\"name\":\"Model 33\"},{\"value\":\"m34\",\"name\":\"Model 34\"},{\"value\":\"m35\",\"name\":\"Model 35\"},{\"value\":\"m36\",\"name\":\"Model 36\"},{\"value\":\"m37\",\"name\":\"Model 37\"},{\"value\":\"m38\",\"name\":\"Model 38\"},{\"value\":\"m39\",\"name\":\"Model 39\"},{\"value\":\"m40\",\"name\":\"Model 40\"},{\"value\":\"m41\",\"name\":\"Model 41\"},{\"value\":\"m42\",\"name\":\"Model 42\"},{\"value\":\"m43\",\"name\":\"Model 43\"},{\"value\":\"m44\",\"name\":\"Model 44\"},{\"value\":\"m45\",\"name\":\"Model 45\"},{\"value\":\"m46\",\"name\":\"Model 46\"},{\"value\":\"m47\",\"name\":\"Model 47\"},{\"value\":\"m48\",\"name\":\"Model 48\"},{\"value\":\"m49\",\"name\":\"Model 49\"},{\"value\":\"m50\",\"name\":\"Model 50\"},{\"value\":\"m51\",\"name\":\"Model 51\"},{\"value\":\"m52\",\"name\":\"Model 52\"},{\"value\":\"m53\",\"name\":\"Model 53\"},{\"value\":\"m54\",\"name\":\"Model 54\"},{\"value\":\"m55\",\"name\":\"Model 55\"},{\"value\":\"m56\",\"name\":\"Model 56\"},{\"value\":\"m57\",\"name\":\"Model 57\"},{\"value\":\"m58\",\"name\":\"Model 58\"},{\"value\":\"m59\",\"name\":\"Model 59\"},{\"value\":\"m60\",\"name\":\"Model 60\"},{\"value\":\"m61\",\"name\":\"Model 61\"},{\"value\":\"m62\",\"name\":\"Model 62\"},{\"value\":\"m63\",\"name\":\"Model 63\"},{\"value\":\"m64\",\"name\":\"Model 64\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "models that is not an array",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":\"opus\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "models that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "models that is an object",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":{\"value\":\"opus\",\"name\":\"Opus\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a model that is a string",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[\"opus\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a model with no value",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"name\":\"Opus\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a model with no name",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a model with an empty value",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"\",\"name\":\"Opus\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a model with an empty name",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a value of 128 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\",\"name\":\"Opus\"}]}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\",\"name\":\"Opus\"}]}"
+  },
+  {
+   "name": "a value of 129 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\",\"name\":\"Opus\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a name of 128 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"}]}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"}]}"
+  },
+  {
+   "name": "a name of 129 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a model name with U+202E",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Op‮us\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a model value with U+0000",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"op\\u0000us\",\"name\":\"Opus\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a model value that is a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":5,\"name\":\"Opus\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a model value with brackets, as an agent names a long-context model",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus[1m]\",\"name\":\"Opus (1M context)\"}]}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus[1m]\",\"name\":\"Opus (1M context)\"}]}"
+  },
+  {
+   "name": "16 effort levels",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"effort\":[\"l0\",\"l1\",\"l2\",\"l3\",\"l4\",\"l5\",\"l6\",\"l7\",\"l8\",\"l9\",\"l10\",\"l11\",\"l12\",\"l13\",\"l14\",\"l15\"]}]}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"effort\":[\"l0\",\"l1\",\"l2\",\"l3\",\"l4\",\"l5\",\"l6\",\"l7\",\"l8\",\"l9\",\"l10\",\"l11\",\"l12\",\"l13\",\"l14\",\"l15\"]}]}"
+  },
+  {
+   "name": "17 effort levels",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"effort\":[\"l0\",\"l1\",\"l2\",\"l3\",\"l4\",\"l5\",\"l6\",\"l7\",\"l8\",\"l9\",\"l10\",\"l11\",\"l12\",\"l13\",\"l14\",\"l15\",\"l16\"]}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an empty effort list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"effort\":[]}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an effort level of 33 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"effort\":[\"lllllllllllllllllllllllllllllllll\"]}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an empty effort level",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"effort\":[\"\"]}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an effort level that is a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"effort\":[3]}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "effort that is a string",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"effort\":\"low\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "effort that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"effort\":null}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "default that is false is no default: it is not written back",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"default\":false}]}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\"}]}"
+  },
+  {
+   "name": "default that is a string",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"default\":\"yes\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"app\",\"app/api\",\"notes/2026\"]}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"app\",\"app/api\",\"notes/2026\"]}"
+  },
+  {
+   "name": "a folder list after the account, the icon and the models",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"},\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}],\"folders\":[\"app\",\"app/api\",\"notes/2026\"]}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"},\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}],\"folders\":[\"app\",\"app/api\",\"notes/2026\"]}"
+  },
+  {
+   "name": "folders written before the models are written back after them",
+   "op": "profile-read",
+   "text": "{\"folders\":[\"a\"],\"models\":[{\"value\":\"opus\",\"name\":\"Opus\"}],\"name\":\"mini\"}",
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\"}],\"folders\":[\"a\"]}"
+  },
+  {
+   "name": "an empty folder list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[]}",
+   "output": "{\"name\":\"mini\",\"folders\":[]}"
+  },
+  {
+   "name": "500 folders",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"p/f000\",\"p/f001\",\"p/f002\",\"p/f003\",\"p/f004\",\"p/f005\",\"p/f006\",\"p/f007\",\"p/f008\",\"p/f009\",\"p/f010\",\"p/f011\",\"p/f012\",\"p/f013\",\"p/f014\",\"p/f015\",\"p/f016\",\"p/f017\",\"p/f018\",\"p/f019\",\"p/f020\",\"p/f021\",\"p/f022\",\"p/f023\",\"p/f024\",\"p/f025\",\"p/f026\",\"p/f027\",\"p/f028\",\"p/f029\",\"p/f030\",\"p/f031\",\"p/f032\",\"p/f033\",\"p/f034\",\"p/f035\",\"p/f036\",\"p/f037\",\"p/f038\",\"p/f039\",\"p/f040\",\"p/f041\",\"p/f042\",\"p/f043\",\"p/f044\",\"p/f045\",\"p/f046\",\"p/f047\",\"p/f048\",\"p/f049\",\"p/f050\",\"p/f051\",\"p/f052\",\"p/f053\",\"p/f054\",\"p/f055\",\"p/f056\",\"p/f057\",\"p/f058\",\"p/f059\",\"p/f060\",\"p/f061\",\"p/f062\",\"p/f063\",\"p/f064\",\"p/f065\",\"p/f066\",\"p/f067\",\"p/f068\",\"p/f069\",\"p/f070\",\"p/f071\",\"p/f072\",\"p/f073\",\"p/f074\",\"p/f075\",\"p/f076\",\"p/f077\",\"p/f078\",\"p/f079\",\"p/f080\",\"p/f081\",\"p/f082\",\"p/f083\",\"p/f084\",\"p/f085\",\"p/f086\",\"p/f087\",\"p/f088\",\"p/f089\",\"p/f090\",\"p/f091\",\"p/f092\",\"p/f093\",\"p/f094\",\"p/f095\",\"p/f096\",\"p/f097\",\"p/f098\",\"p/f099\",\"p/f100\",\"p/f101\",\"p/f102\",\"p/f103\",\"p/f104\",\"p/f105\",\"p/f106\",\"p/f107\",\"p/f108\",\"p/f109\",\"p/f110\",\"p/f111\",\"p/f112\",\"p/f113\",\"p/f114\",\"p/f115\",\"p/f116\",\"p/f117\",\"p/f118\",\"p/f119\",\"p/f120\",\"p/f121\",\"p/f122\",\"p/f123\",\"p/f124\",\"p/f125\",\"p/f126\",\"p/f127\",\"p/f128\",\"p/f129\",\"p/f130\",\"p/f131\",\"p/f132\",\"p/f133\",\"p/f134\",\"p/f135\",\"p/f136\",\"p/f137\",\"p/f138\",\"p/f139\",\"p/f140\",\"p/f141\",\"p/f142\",\"p/f143\",\"p/f144\",\"p/f145\",\"p/f146\",\"p/f147\",\"p/f148\",\"p/f149\",\"p/f150\",\"p/f151\",\"p/f152\",\"p/f153\",\"p/f154\",\"p/f155\",\"p/f156\",\"p/f157\",\"p/f158\",\"p/f159\",\"p/f160\",\"p/f161\",\"p/f162\",\"p/f163\",\"p/f164\",\"p/f165\",\"p/f166\",\"p/f167\",\"p/f168\",\"p/f169\",\"p/f170\",\"p/f171\",\"p/f172\",\"p/f173\",\"p/f174\",\"p/f175\",\"p/f176\",\"p/f177\",\"p/f178\",\"p/f179\",\"p/f180\",\"p/f181\",\"p/f182\",\"p/f183\",\"p/f184\",\"p/f185\",\"p/f186\",\"p/f187\",\"p/f188\",\"p/f189\",\"p/f190\",\"p/f191\",\"p/f192\",\"p/f193\",\"p/f194\",\"p/f195\",\"p/f196\",\"p/f197\",\"p/f198\",\"p/f199\",\"p/f200\",\"p/f201\",\"p/f202\",\"p/f203\",\"p/f204\",\"p/f205\",\"p/f206\",\"p/f207\",\"p/f208\",\"p/f209\",\"p/f210\",\"p/f211\",\"p/f212\",\"p/f213\",\"p/f214\",\"p/f215\",\"p/f216\",\"p/f217\",\"p/f218\",\"p/f219\",\"p/f220\",\"p/f221\",\"p/f222\",\"p/f223\",\"p/f224\",\"p/f225\",\"p/f226\",\"p/f227\",\"p/f228\",\"p/f229\",\"p/f230\",\"p/f231\",\"p/f232\",\"p/f233\",\"p/f234\",\"p/f235\",\"p/f236\",\"p/f237\",\"p/f238\",\"p/f239\",\"p/f240\",\"p/f241\",\"p/f242\",\"p/f243\",\"p/f244\",\"p/f245\",\"p/f246\",\"p/f247\",\"p/f248\",\"p/f249\",\"p/f250\",\"p/f251\",\"p/f252\",\"p/f253\",\"p/f254\",\"p/f255\",\"p/f256\",\"p/f257\",\"p/f258\",\"p/f259\",\"p/f260\",\"p/f261\",\"p/f262\",\"p/f263\",\"p/f264\",\"p/f265\",\"p/f266\",\"p/f267\",\"p/f268\",\"p/f269\",\"p/f270\",\"p/f271\",\"p/f272\",\"p/f273\",\"p/f274\",\"p/f275\",\"p/f276\",\"p/f277\",\"p/f278\",\"p/f279\",\"p/f280\",\"p/f281\",\"p/f282\",\"p/f283\",\"p/f284\",\"p/f285\",\"p/f286\",\"p/f287\",\"p/f288\",\"p/f289\",\"p/f290\",\"p/f291\",\"p/f292\",\"p/f293\",\"p/f294\",\"p/f295\",\"p/f296\",\"p/f297\",\"p/f298\",\"p/f299\",\"p/f300\",\"p/f301\",\"p/f302\",\"p/f303\",\"p/f304\",\"p/f305\",\"p/f306\",\"p/f307\",\"p/f308\",\"p/f309\",\"p/f310\",\"p/f311\",\"p/f312\",\"p/f313\",\"p/f314\",\"p/f315\",\"p/f316\",\"p/f317\",\"p/f318\",\"p/f319\",\"p/f320\",\"p/f321\",\"p/f322\",\"p/f323\",\"p/f324\",\"p/f325\",\"p/f326\",\"p/f327\",\"p/f328\",\"p/f329\",\"p/f330\",\"p/f331\",\"p/f332\",\"p/f333\",\"p/f334\",\"p/f335\",\"p/f336\",\"p/f337\",\"p/f338\",\"p/f339\",\"p/f340\",\"p/f341\",\"p/f342\",\"p/f343\",\"p/f344\",\"p/f345\",\"p/f346\",\"p/f347\",\"p/f348\",\"p/f349\",\"p/f350\",\"p/f351\",\"p/f352\",\"p/f353\",\"p/f354\",\"p/f355\",\"p/f356\",\"p/f357\",\"p/f358\",\"p/f359\",\"p/f360\",\"p/f361\",\"p/f362\",\"p/f363\",\"p/f364\",\"p/f365\",\"p/f366\",\"p/f367\",\"p/f368\",\"p/f369\",\"p/f370\",\"p/f371\",\"p/f372\",\"p/f373\",\"p/f374\",\"p/f375\",\"p/f376\",\"p/f377\",\"p/f378\",\"p/f379\",\"p/f380\",\"p/f381\",\"p/f382\",\"p/f383\",\"p/f384\",\"p/f385\",\"p/f386\",\"p/f387\",\"p/f388\",\"p/f389\",\"p/f390\",\"p/f391\",\"p/f392\",\"p/f393\",\"p/f394\",\"p/f395\",\"p/f396\",\"p/f397\",\"p/f398\",\"p/f399\",\"p/f400\",\"p/f401\",\"p/f402\",\"p/f403\",\"p/f404\",\"p/f405\",\"p/f406\",\"p/f407\",\"p/f408\",\"p/f409\",\"p/f410\",\"p/f411\",\"p/f412\",\"p/f413\",\"p/f414\",\"p/f415\",\"p/f416\",\"p/f417\",\"p/f418\",\"p/f419\",\"p/f420\",\"p/f421\",\"p/f422\",\"p/f423\",\"p/f424\",\"p/f425\",\"p/f426\",\"p/f427\",\"p/f428\",\"p/f429\",\"p/f430\",\"p/f431\",\"p/f432\",\"p/f433\",\"p/f434\",\"p/f435\",\"p/f436\",\"p/f437\",\"p/f438\",\"p/f439\",\"p/f440\",\"p/f441\",\"p/f442\",\"p/f443\",\"p/f444\",\"p/f445\",\"p/f446\",\"p/f447\",\"p/f448\",\"p/f449\",\"p/f450\",\"p/f451\",\"p/f452\",\"p/f453\",\"p/f454\",\"p/f455\",\"p/f456\",\"p/f457\",\"p/f458\",\"p/f459\",\"p/f460\",\"p/f461\",\"p/f462\",\"p/f463\",\"p/f464\",\"p/f465\",\"p/f466\",\"p/f467\",\"p/f468\",\"p/f469\",\"p/f470\",\"p/f471\",\"p/f472\",\"p/f473\",\"p/f474\",\"p/f475\",\"p/f476\",\"p/f477\",\"p/f478\",\"p/f479\",\"p/f480\",\"p/f481\",\"p/f482\",\"p/f483\",\"p/f484\",\"p/f485\",\"p/f486\",\"p/f487\",\"p/f488\",\"p/f489\",\"p/f490\",\"p/f491\",\"p/f492\",\"p/f493\",\"p/f494\",\"p/f495\",\"p/f496\",\"p/f497\",\"p/f498\",\"p/f499\"]}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"p/f000\",\"p/f001\",\"p/f002\",\"p/f003\",\"p/f004\",\"p/f005\",\"p/f006\",\"p/f007\",\"p/f008\",\"p/f009\",\"p/f010\",\"p/f011\",\"p/f012\",\"p/f013\",\"p/f014\",\"p/f015\",\"p/f016\",\"p/f017\",\"p/f018\",\"p/f019\",\"p/f020\",\"p/f021\",\"p/f022\",\"p/f023\",\"p/f024\",\"p/f025\",\"p/f026\",\"p/f027\",\"p/f028\",\"p/f029\",\"p/f030\",\"p/f031\",\"p/f032\",\"p/f033\",\"p/f034\",\"p/f035\",\"p/f036\",\"p/f037\",\"p/f038\",\"p/f039\",\"p/f040\",\"p/f041\",\"p/f042\",\"p/f043\",\"p/f044\",\"p/f045\",\"p/f046\",\"p/f047\",\"p/f048\",\"p/f049\",\"p/f050\",\"p/f051\",\"p/f052\",\"p/f053\",\"p/f054\",\"p/f055\",\"p/f056\",\"p/f057\",\"p/f058\",\"p/f059\",\"p/f060\",\"p/f061\",\"p/f062\",\"p/f063\",\"p/f064\",\"p/f065\",\"p/f066\",\"p/f067\",\"p/f068\",\"p/f069\",\"p/f070\",\"p/f071\",\"p/f072\",\"p/f073\",\"p/f074\",\"p/f075\",\"p/f076\",\"p/f077\",\"p/f078\",\"p/f079\",\"p/f080\",\"p/f081\",\"p/f082\",\"p/f083\",\"p/f084\",\"p/f085\",\"p/f086\",\"p/f087\",\"p/f088\",\"p/f089\",\"p/f090\",\"p/f091\",\"p/f092\",\"p/f093\",\"p/f094\",\"p/f095\",\"p/f096\",\"p/f097\",\"p/f098\",\"p/f099\",\"p/f100\",\"p/f101\",\"p/f102\",\"p/f103\",\"p/f104\",\"p/f105\",\"p/f106\",\"p/f107\",\"p/f108\",\"p/f109\",\"p/f110\",\"p/f111\",\"p/f112\",\"p/f113\",\"p/f114\",\"p/f115\",\"p/f116\",\"p/f117\",\"p/f118\",\"p/f119\",\"p/f120\",\"p/f121\",\"p/f122\",\"p/f123\",\"p/f124\",\"p/f125\",\"p/f126\",\"p/f127\",\"p/f128\",\"p/f129\",\"p/f130\",\"p/f131\",\"p/f132\",\"p/f133\",\"p/f134\",\"p/f135\",\"p/f136\",\"p/f137\",\"p/f138\",\"p/f139\",\"p/f140\",\"p/f141\",\"p/f142\",\"p/f143\",\"p/f144\",\"p/f145\",\"p/f146\",\"p/f147\",\"p/f148\",\"p/f149\",\"p/f150\",\"p/f151\",\"p/f152\",\"p/f153\",\"p/f154\",\"p/f155\",\"p/f156\",\"p/f157\",\"p/f158\",\"p/f159\",\"p/f160\",\"p/f161\",\"p/f162\",\"p/f163\",\"p/f164\",\"p/f165\",\"p/f166\",\"p/f167\",\"p/f168\",\"p/f169\",\"p/f170\",\"p/f171\",\"p/f172\",\"p/f173\",\"p/f174\",\"p/f175\",\"p/f176\",\"p/f177\",\"p/f178\",\"p/f179\",\"p/f180\",\"p/f181\",\"p/f182\",\"p/f183\",\"p/f184\",\"p/f185\",\"p/f186\",\"p/f187\",\"p/f188\",\"p/f189\",\"p/f190\",\"p/f191\",\"p/f192\",\"p/f193\",\"p/f194\",\"p/f195\",\"p/f196\",\"p/f197\",\"p/f198\",\"p/f199\",\"p/f200\",\"p/f201\",\"p/f202\",\"p/f203\",\"p/f204\",\"p/f205\",\"p/f206\",\"p/f207\",\"p/f208\",\"p/f209\",\"p/f210\",\"p/f211\",\"p/f212\",\"p/f213\",\"p/f214\",\"p/f215\",\"p/f216\",\"p/f217\",\"p/f218\",\"p/f219\",\"p/f220\",\"p/f221\",\"p/f222\",\"p/f223\",\"p/f224\",\"p/f225\",\"p/f226\",\"p/f227\",\"p/f228\",\"p/f229\",\"p/f230\",\"p/f231\",\"p/f232\",\"p/f233\",\"p/f234\",\"p/f235\",\"p/f236\",\"p/f237\",\"p/f238\",\"p/f239\",\"p/f240\",\"p/f241\",\"p/f242\",\"p/f243\",\"p/f244\",\"p/f245\",\"p/f246\",\"p/f247\",\"p/f248\",\"p/f249\",\"p/f250\",\"p/f251\",\"p/f252\",\"p/f253\",\"p/f254\",\"p/f255\",\"p/f256\",\"p/f257\",\"p/f258\",\"p/f259\",\"p/f260\",\"p/f261\",\"p/f262\",\"p/f263\",\"p/f264\",\"p/f265\",\"p/f266\",\"p/f267\",\"p/f268\",\"p/f269\",\"p/f270\",\"p/f271\",\"p/f272\",\"p/f273\",\"p/f274\",\"p/f275\",\"p/f276\",\"p/f277\",\"p/f278\",\"p/f279\",\"p/f280\",\"p/f281\",\"p/f282\",\"p/f283\",\"p/f284\",\"p/f285\",\"p/f286\",\"p/f287\",\"p/f288\",\"p/f289\",\"p/f290\",\"p/f291\",\"p/f292\",\"p/f293\",\"p/f294\",\"p/f295\",\"p/f296\",\"p/f297\",\"p/f298\",\"p/f299\",\"p/f300\",\"p/f301\",\"p/f302\",\"p/f303\",\"p/f304\",\"p/f305\",\"p/f306\",\"p/f307\",\"p/f308\",\"p/f309\",\"p/f310\",\"p/f311\",\"p/f312\",\"p/f313\",\"p/f314\",\"p/f315\",\"p/f316\",\"p/f317\",\"p/f318\",\"p/f319\",\"p/f320\",\"p/f321\",\"p/f322\",\"p/f323\",\"p/f324\",\"p/f325\",\"p/f326\",\"p/f327\",\"p/f328\",\"p/f329\",\"p/f330\",\"p/f331\",\"p/f332\",\"p/f333\",\"p/f334\",\"p/f335\",\"p/f336\",\"p/f337\",\"p/f338\",\"p/f339\",\"p/f340\",\"p/f341\",\"p/f342\",\"p/f343\",\"p/f344\",\"p/f345\",\"p/f346\",\"p/f347\",\"p/f348\",\"p/f349\",\"p/f350\",\"p/f351\",\"p/f352\",\"p/f353\",\"p/f354\",\"p/f355\",\"p/f356\",\"p/f357\",\"p/f358\",\"p/f359\",\"p/f360\",\"p/f361\",\"p/f362\",\"p/f363\",\"p/f364\",\"p/f365\",\"p/f366\",\"p/f367\",\"p/f368\",\"p/f369\",\"p/f370\",\"p/f371\",\"p/f372\",\"p/f373\",\"p/f374\",\"p/f375\",\"p/f376\",\"p/f377\",\"p/f378\",\"p/f379\",\"p/f380\",\"p/f381\",\"p/f382\",\"p/f383\",\"p/f384\",\"p/f385\",\"p/f386\",\"p/f387\",\"p/f388\",\"p/f389\",\"p/f390\",\"p/f391\",\"p/f392\",\"p/f393\",\"p/f394\",\"p/f395\",\"p/f396\",\"p/f397\",\"p/f398\",\"p/f399\",\"p/f400\",\"p/f401\",\"p/f402\",\"p/f403\",\"p/f404\",\"p/f405\",\"p/f406\",\"p/f407\",\"p/f408\",\"p/f409\",\"p/f410\",\"p/f411\",\"p/f412\",\"p/f413\",\"p/f414\",\"p/f415\",\"p/f416\",\"p/f417\",\"p/f418\",\"p/f419\",\"p/f420\",\"p/f421\",\"p/f422\",\"p/f423\",\"p/f424\",\"p/f425\",\"p/f426\",\"p/f427\",\"p/f428\",\"p/f429\",\"p/f430\",\"p/f431\",\"p/f432\",\"p/f433\",\"p/f434\",\"p/f435\",\"p/f436\",\"p/f437\",\"p/f438\",\"p/f439\",\"p/f440\",\"p/f441\",\"p/f442\",\"p/f443\",\"p/f444\",\"p/f445\",\"p/f446\",\"p/f447\",\"p/f448\",\"p/f449\",\"p/f450\",\"p/f451\",\"p/f452\",\"p/f453\",\"p/f454\",\"p/f455\",\"p/f456\",\"p/f457\",\"p/f458\",\"p/f459\",\"p/f460\",\"p/f461\",\"p/f462\",\"p/f463\",\"p/f464\",\"p/f465\",\"p/f466\",\"p/f467\",\"p/f468\",\"p/f469\",\"p/f470\",\"p/f471\",\"p/f472\",\"p/f473\",\"p/f474\",\"p/f475\",\"p/f476\",\"p/f477\",\"p/f478\",\"p/f479\",\"p/f480\",\"p/f481\",\"p/f482\",\"p/f483\",\"p/f484\",\"p/f485\",\"p/f486\",\"p/f487\",\"p/f488\",\"p/f489\",\"p/f490\",\"p/f491\",\"p/f492\",\"p/f493\",\"p/f494\",\"p/f495\",\"p/f496\",\"p/f497\",\"p/f498\",\"p/f499\"]}"
+  },
+  {
+   "name": "501 folders",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"p/f000\",\"p/f001\",\"p/f002\",\"p/f003\",\"p/f004\",\"p/f005\",\"p/f006\",\"p/f007\",\"p/f008\",\"p/f009\",\"p/f010\",\"p/f011\",\"p/f012\",\"p/f013\",\"p/f014\",\"p/f015\",\"p/f016\",\"p/f017\",\"p/f018\",\"p/f019\",\"p/f020\",\"p/f021\",\"p/f022\",\"p/f023\",\"p/f024\",\"p/f025\",\"p/f026\",\"p/f027\",\"p/f028\",\"p/f029\",\"p/f030\",\"p/f031\",\"p/f032\",\"p/f033\",\"p/f034\",\"p/f035\",\"p/f036\",\"p/f037\",\"p/f038\",\"p/f039\",\"p/f040\",\"p/f041\",\"p/f042\",\"p/f043\",\"p/f044\",\"p/f045\",\"p/f046\",\"p/f047\",\"p/f048\",\"p/f049\",\"p/f050\",\"p/f051\",\"p/f052\",\"p/f053\",\"p/f054\",\"p/f055\",\"p/f056\",\"p/f057\",\"p/f058\",\"p/f059\",\"p/f060\",\"p/f061\",\"p/f062\",\"p/f063\",\"p/f064\",\"p/f065\",\"p/f066\",\"p/f067\",\"p/f068\",\"p/f069\",\"p/f070\",\"p/f071\",\"p/f072\",\"p/f073\",\"p/f074\",\"p/f075\",\"p/f076\",\"p/f077\",\"p/f078\",\"p/f079\",\"p/f080\",\"p/f081\",\"p/f082\",\"p/f083\",\"p/f084\",\"p/f085\",\"p/f086\",\"p/f087\",\"p/f088\",\"p/f089\",\"p/f090\",\"p/f091\",\"p/f092\",\"p/f093\",\"p/f094\",\"p/f095\",\"p/f096\",\"p/f097\",\"p/f098\",\"p/f099\",\"p/f100\",\"p/f101\",\"p/f102\",\"p/f103\",\"p/f104\",\"p/f105\",\"p/f106\",\"p/f107\",\"p/f108\",\"p/f109\",\"p/f110\",\"p/f111\",\"p/f112\",\"p/f113\",\"p/f114\",\"p/f115\",\"p/f116\",\"p/f117\",\"p/f118\",\"p/f119\",\"p/f120\",\"p/f121\",\"p/f122\",\"p/f123\",\"p/f124\",\"p/f125\",\"p/f126\",\"p/f127\",\"p/f128\",\"p/f129\",\"p/f130\",\"p/f131\",\"p/f132\",\"p/f133\",\"p/f134\",\"p/f135\",\"p/f136\",\"p/f137\",\"p/f138\",\"p/f139\",\"p/f140\",\"p/f141\",\"p/f142\",\"p/f143\",\"p/f144\",\"p/f145\",\"p/f146\",\"p/f147\",\"p/f148\",\"p/f149\",\"p/f150\",\"p/f151\",\"p/f152\",\"p/f153\",\"p/f154\",\"p/f155\",\"p/f156\",\"p/f157\",\"p/f158\",\"p/f159\",\"p/f160\",\"p/f161\",\"p/f162\",\"p/f163\",\"p/f164\",\"p/f165\",\"p/f166\",\"p/f167\",\"p/f168\",\"p/f169\",\"p/f170\",\"p/f171\",\"p/f172\",\"p/f173\",\"p/f174\",\"p/f175\",\"p/f176\",\"p/f177\",\"p/f178\",\"p/f179\",\"p/f180\",\"p/f181\",\"p/f182\",\"p/f183\",\"p/f184\",\"p/f185\",\"p/f186\",\"p/f187\",\"p/f188\",\"p/f189\",\"p/f190\",\"p/f191\",\"p/f192\",\"p/f193\",\"p/f194\",\"p/f195\",\"p/f196\",\"p/f197\",\"p/f198\",\"p/f199\",\"p/f200\",\"p/f201\",\"p/f202\",\"p/f203\",\"p/f204\",\"p/f205\",\"p/f206\",\"p/f207\",\"p/f208\",\"p/f209\",\"p/f210\",\"p/f211\",\"p/f212\",\"p/f213\",\"p/f214\",\"p/f215\",\"p/f216\",\"p/f217\",\"p/f218\",\"p/f219\",\"p/f220\",\"p/f221\",\"p/f222\",\"p/f223\",\"p/f224\",\"p/f225\",\"p/f226\",\"p/f227\",\"p/f228\",\"p/f229\",\"p/f230\",\"p/f231\",\"p/f232\",\"p/f233\",\"p/f234\",\"p/f235\",\"p/f236\",\"p/f237\",\"p/f238\",\"p/f239\",\"p/f240\",\"p/f241\",\"p/f242\",\"p/f243\",\"p/f244\",\"p/f245\",\"p/f246\",\"p/f247\",\"p/f248\",\"p/f249\",\"p/f250\",\"p/f251\",\"p/f252\",\"p/f253\",\"p/f254\",\"p/f255\",\"p/f256\",\"p/f257\",\"p/f258\",\"p/f259\",\"p/f260\",\"p/f261\",\"p/f262\",\"p/f263\",\"p/f264\",\"p/f265\",\"p/f266\",\"p/f267\",\"p/f268\",\"p/f269\",\"p/f270\",\"p/f271\",\"p/f272\",\"p/f273\",\"p/f274\",\"p/f275\",\"p/f276\",\"p/f277\",\"p/f278\",\"p/f279\",\"p/f280\",\"p/f281\",\"p/f282\",\"p/f283\",\"p/f284\",\"p/f285\",\"p/f286\",\"p/f287\",\"p/f288\",\"p/f289\",\"p/f290\",\"p/f291\",\"p/f292\",\"p/f293\",\"p/f294\",\"p/f295\",\"p/f296\",\"p/f297\",\"p/f298\",\"p/f299\",\"p/f300\",\"p/f301\",\"p/f302\",\"p/f303\",\"p/f304\",\"p/f305\",\"p/f306\",\"p/f307\",\"p/f308\",\"p/f309\",\"p/f310\",\"p/f311\",\"p/f312\",\"p/f313\",\"p/f314\",\"p/f315\",\"p/f316\",\"p/f317\",\"p/f318\",\"p/f319\",\"p/f320\",\"p/f321\",\"p/f322\",\"p/f323\",\"p/f324\",\"p/f325\",\"p/f326\",\"p/f327\",\"p/f328\",\"p/f329\",\"p/f330\",\"p/f331\",\"p/f332\",\"p/f333\",\"p/f334\",\"p/f335\",\"p/f336\",\"p/f337\",\"p/f338\",\"p/f339\",\"p/f340\",\"p/f341\",\"p/f342\",\"p/f343\",\"p/f344\",\"p/f345\",\"p/f346\",\"p/f347\",\"p/f348\",\"p/f349\",\"p/f350\",\"p/f351\",\"p/f352\",\"p/f353\",\"p/f354\",\"p/f355\",\"p/f356\",\"p/f357\",\"p/f358\",\"p/f359\",\"p/f360\",\"p/f361\",\"p/f362\",\"p/f363\",\"p/f364\",\"p/f365\",\"p/f366\",\"p/f367\",\"p/f368\",\"p/f369\",\"p/f370\",\"p/f371\",\"p/f372\",\"p/f373\",\"p/f374\",\"p/f375\",\"p/f376\",\"p/f377\",\"p/f378\",\"p/f379\",\"p/f380\",\"p/f381\",\"p/f382\",\"p/f383\",\"p/f384\",\"p/f385\",\"p/f386\",\"p/f387\",\"p/f388\",\"p/f389\",\"p/f390\",\"p/f391\",\"p/f392\",\"p/f393\",\"p/f394\",\"p/f395\",\"p/f396\",\"p/f397\",\"p/f398\",\"p/f399\",\"p/f400\",\"p/f401\",\"p/f402\",\"p/f403\",\"p/f404\",\"p/f405\",\"p/f406\",\"p/f407\",\"p/f408\",\"p/f409\",\"p/f410\",\"p/f411\",\"p/f412\",\"p/f413\",\"p/f414\",\"p/f415\",\"p/f416\",\"p/f417\",\"p/f418\",\"p/f419\",\"p/f420\",\"p/f421\",\"p/f422\",\"p/f423\",\"p/f424\",\"p/f425\",\"p/f426\",\"p/f427\",\"p/f428\",\"p/f429\",\"p/f430\",\"p/f431\",\"p/f432\",\"p/f433\",\"p/f434\",\"p/f435\",\"p/f436\",\"p/f437\",\"p/f438\",\"p/f439\",\"p/f440\",\"p/f441\",\"p/f442\",\"p/f443\",\"p/f444\",\"p/f445\",\"p/f446\",\"p/f447\",\"p/f448\",\"p/f449\",\"p/f450\",\"p/f451\",\"p/f452\",\"p/f453\",\"p/f454\",\"p/f455\",\"p/f456\",\"p/f457\",\"p/f458\",\"p/f459\",\"p/f460\",\"p/f461\",\"p/f462\",\"p/f463\",\"p/f464\",\"p/f465\",\"p/f466\",\"p/f467\",\"p/f468\",\"p/f469\",\"p/f470\",\"p/f471\",\"p/f472\",\"p/f473\",\"p/f474\",\"p/f475\",\"p/f476\",\"p/f477\",\"p/f478\",\"p/f479\",\"p/f480\",\"p/f481\",\"p/f482\",\"p/f483\",\"p/f484\",\"p/f485\",\"p/f486\",\"p/f487\",\"p/f488\",\"p/f489\",\"p/f490\",\"p/f491\",\"p/f492\",\"p/f493\",\"p/f494\",\"p/f495\",\"p/f496\",\"p/f497\",\"p/f498\",\"p/f499\",\"p/f500\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder of 1,024 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"]}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"]}"
+  },
+  {
+   "name": "a folder of 1,025 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder of 1,024 code points outside the BMP (2,048 units)",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"]}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"]}"
+  },
+  {
+   "name": "a folder with a space, a dot, an accent and a hash",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"my app/v1.2\",\"café #2\"]}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"my app/v1.2\",\"café #2\"]}"
+  },
+  {
+   "name": "a folder with a backslash and a quote, escaped as JSON does",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\\\\b\\\"c\"]}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\\\\b\\\"c\"]}"
+  },
+  {
+   "name": "a folder with U+200B: the control rule holds no invisible code point",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a​b\"]}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a​b\"]}"
+  },
+  {
+   "name": "an empty folder",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with U+0000",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\\u0000b\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with a line feed",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\\nb\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with U+007F",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"ab\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with U+0085",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"ab\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with U+2028",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a b\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with a lone surrogate",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\\ud800b\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an absolute folder",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"/work/a\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with an empty part",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a//b\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with a trailing slash",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a/\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder that is a dot",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\".\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with a dot part",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a/./b\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder that is two dots",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"..\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with a part of two dots",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a/../b\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a part of three dots is a name",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a/...\",\"..a\"]}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a/...\",\"..a\"]}"
+  },
+  {
+   "name": "a folder that is a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[5]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[null]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder that is an object",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[{\"path\":\"a\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "folders that is a string",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":\"a\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "folders that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "folders that is an object",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":{\"a\":1}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "one bad folder refuses the whole profile",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\",\"b\\u0000\",\"c\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder list with its root",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"app\",\"app/api\",\"notes/2026\"],\"root\":\"/work/projects\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"app\",\"app/api\",\"notes/2026\"],\"root\":\"/work/projects\"}"
+  },
+  {
+   "name": "a root after the account, the icon, the models and the folders",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"},\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}],\"folders\":[\"app\",\"app/api\",\"notes/2026\"],\"root\":\"/work\"}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"},\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}],\"folders\":[\"app\",\"app/api\",\"notes/2026\"],\"root\":\"/work\"}"
+  },
+  {
+   "name": "a root written before the folders is written back after them",
+   "op": "profile-read",
+   "text": "{\"root\":\"/work\",\"folders\":[\"a\"],\"name\":\"mini\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work\"}"
+  },
+  {
+   "name": "a root beside an empty folder list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[],\"root\":\"/work\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[],\"root\":\"/work\"}"
+  },
+  {
+   "name": "a root that is the filesystem's own",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/\"}"
+  },
+  {
+   "name": "a root with a space, an accent and a hash",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/srv/my work/café #2\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/srv/my work/café #2\"}"
+  },
+  {
+   "name": "a root of 1,024 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\"}"
+  },
+  {
+   "name": "a root of 1,025 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root of 1,024 code points outside the BMP (2,048 units)",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}"
+  },
+  {
+   "name": "an empty root",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with no folder list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"root\":\"/work\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root that is a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":5}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root that is an array",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":[\"/work\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with U+0000",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/wo\\u0000rk\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with a line feed",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/wo\\nrk\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with U+202E",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/wo‮rk\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with a lone surrogate",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/wo\\ud800rk\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a bad folder still refuses the profile beside a root",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"/abs\"],\"root\":\"/work\"}",
+   "fails": "bad-input"
+  },
+  {
    "name": "an empty icon",
    "op": "profile-read",
    "text": "{\"name\":\"mini\",\"icon\":\"\"}",
@@ -723,6 +1251,1101 @@
     }
    },
    "output": "{\"name\":\"mini\",\"account\":{\"name\":\"a\",\"plan\":null}}"
+  },
+  {
+   "name": "a model list",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "models": [
+     {
+      "value": "default",
+      "name": "Default (recommended)",
+      "effort": [
+       "low",
+       "medium",
+       "high"
+      ],
+      "default": true
+     },
+     {
+      "value": "haiku",
+      "name": "Haiku"
+     },
+     {
+      "value": "opus",
+      "name": "Opus 5.5",
+      "effort": [
+       "low",
+       "high"
+      ]
+     }
+    ]
+   },
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}]}"
+  },
+  {
+   "name": "a model list after the account and the icon",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "account": {
+     "name": "owner@example.com",
+     "plan": "Claude Max"
+    },
+    "icon": "89504e470d0a1a0a0000000d4948445200000040000000400806000000aa6971de0000000049454e44ae426082",
+    "models": [
+     {
+      "value": "default",
+      "name": "Default (recommended)",
+      "effort": [
+       "low",
+       "medium",
+       "high"
+      ],
+      "default": true
+     },
+     {
+      "value": "haiku",
+      "name": "Haiku"
+     },
+     {
+      "value": "opus",
+      "name": "Opus 5.5",
+      "effort": [
+       "low",
+       "high"
+      ]
+     }
+    ]
+   },
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"},\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}]}"
+  },
+  {
+   "name": "an empty model list",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "models": []
+   },
+   "output": "{\"name\":\"mini\",\"models\":[]}"
+  },
+  {
+   "name": "a folder list",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "app",
+     "app/api",
+     "notes/2026"
+    ]
+   },
+   "output": "{\"name\":\"mini\",\"folders\":[\"app\",\"app/api\",\"notes/2026\"]}"
+  },
+  {
+   "name": "a folder list after the models",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "account": {
+     "name": "owner@example.com",
+     "plan": "Claude Max"
+    },
+    "icon": "89504e470d0a1a0a0000000d4948445200000040000000400806000000aa6971de0000000049454e44ae426082",
+    "models": [
+     {
+      "value": "default",
+      "name": "Default (recommended)",
+      "effort": [
+       "low",
+       "medium",
+       "high"
+      ],
+      "default": true
+     },
+     {
+      "value": "haiku",
+      "name": "Haiku"
+     },
+     {
+      "value": "opus",
+      "name": "Opus 5.5",
+      "effort": [
+       "low",
+       "high"
+      ]
+     }
+    ],
+    "folders": [
+     "app",
+     "app/api",
+     "notes/2026"
+    ]
+   },
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"},\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}],\"folders\":[\"app\",\"app/api\",\"notes/2026\"]}"
+  },
+  {
+   "name": "an empty folder list",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": []
+   },
+   "output": "{\"name\":\"mini\",\"folders\":[]}"
+  },
+  {
+   "name": "a folder list with its root",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "app",
+     "app/api",
+     "notes/2026"
+    ],
+    "root": "/work/projects"
+   },
+   "output": "{\"name\":\"mini\",\"folders\":[\"app\",\"app/api\",\"notes/2026\"],\"root\":\"/work/projects\"}"
+  },
+  {
+   "name": "a root after the folders",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "account": {
+     "name": "owner@example.com",
+     "plan": "Claude Max"
+    },
+    "icon": "89504e470d0a1a0a0000000d4948445200000040000000400806000000aa6971de0000000049454e44ae426082",
+    "models": [
+     {
+      "value": "default",
+      "name": "Default (recommended)",
+      "effort": [
+       "low",
+       "medium",
+       "high"
+      ],
+      "default": true
+     },
+     {
+      "value": "haiku",
+      "name": "Haiku"
+     },
+     {
+      "value": "opus",
+      "name": "Opus 5.5",
+      "effort": [
+       "low",
+       "high"
+      ]
+     }
+    ],
+    "folders": [
+     "app",
+     "app/api",
+     "notes/2026"
+    ],
+    "root": "/work"
+   },
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"},\"icon\":\"iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC\",\"models\":[{\"value\":\"default\",\"name\":\"Default (recommended)\",\"effort\":[\"low\",\"medium\",\"high\"],\"default\":true},{\"value\":\"haiku\",\"name\":\"Haiku\"},{\"value\":\"opus\",\"name\":\"Opus 5.5\",\"effort\":[\"low\",\"high\"]}],\"folders\":[\"app\",\"app/api\",\"notes/2026\"],\"root\":\"/work\"}"
+  },
+  {
+   "name": "a root beside an empty folder list",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [],
+    "root": "/work"
+   },
+   "output": "{\"name\":\"mini\",\"folders\":[],\"root\":\"/work\"}"
+  },
+  {
+   "name": "a root with no folder list throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "root": "/work"
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "an empty root throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "a"
+    ],
+    "root": ""
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a root of 1,025 code points throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "a"
+    ],
+    "root": "/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a root with a control character throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "a"
+    ],
+    "root": "/a\u0001"
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "501 folders throw",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "p/f000",
+     "p/f001",
+     "p/f002",
+     "p/f003",
+     "p/f004",
+     "p/f005",
+     "p/f006",
+     "p/f007",
+     "p/f008",
+     "p/f009",
+     "p/f010",
+     "p/f011",
+     "p/f012",
+     "p/f013",
+     "p/f014",
+     "p/f015",
+     "p/f016",
+     "p/f017",
+     "p/f018",
+     "p/f019",
+     "p/f020",
+     "p/f021",
+     "p/f022",
+     "p/f023",
+     "p/f024",
+     "p/f025",
+     "p/f026",
+     "p/f027",
+     "p/f028",
+     "p/f029",
+     "p/f030",
+     "p/f031",
+     "p/f032",
+     "p/f033",
+     "p/f034",
+     "p/f035",
+     "p/f036",
+     "p/f037",
+     "p/f038",
+     "p/f039",
+     "p/f040",
+     "p/f041",
+     "p/f042",
+     "p/f043",
+     "p/f044",
+     "p/f045",
+     "p/f046",
+     "p/f047",
+     "p/f048",
+     "p/f049",
+     "p/f050",
+     "p/f051",
+     "p/f052",
+     "p/f053",
+     "p/f054",
+     "p/f055",
+     "p/f056",
+     "p/f057",
+     "p/f058",
+     "p/f059",
+     "p/f060",
+     "p/f061",
+     "p/f062",
+     "p/f063",
+     "p/f064",
+     "p/f065",
+     "p/f066",
+     "p/f067",
+     "p/f068",
+     "p/f069",
+     "p/f070",
+     "p/f071",
+     "p/f072",
+     "p/f073",
+     "p/f074",
+     "p/f075",
+     "p/f076",
+     "p/f077",
+     "p/f078",
+     "p/f079",
+     "p/f080",
+     "p/f081",
+     "p/f082",
+     "p/f083",
+     "p/f084",
+     "p/f085",
+     "p/f086",
+     "p/f087",
+     "p/f088",
+     "p/f089",
+     "p/f090",
+     "p/f091",
+     "p/f092",
+     "p/f093",
+     "p/f094",
+     "p/f095",
+     "p/f096",
+     "p/f097",
+     "p/f098",
+     "p/f099",
+     "p/f100",
+     "p/f101",
+     "p/f102",
+     "p/f103",
+     "p/f104",
+     "p/f105",
+     "p/f106",
+     "p/f107",
+     "p/f108",
+     "p/f109",
+     "p/f110",
+     "p/f111",
+     "p/f112",
+     "p/f113",
+     "p/f114",
+     "p/f115",
+     "p/f116",
+     "p/f117",
+     "p/f118",
+     "p/f119",
+     "p/f120",
+     "p/f121",
+     "p/f122",
+     "p/f123",
+     "p/f124",
+     "p/f125",
+     "p/f126",
+     "p/f127",
+     "p/f128",
+     "p/f129",
+     "p/f130",
+     "p/f131",
+     "p/f132",
+     "p/f133",
+     "p/f134",
+     "p/f135",
+     "p/f136",
+     "p/f137",
+     "p/f138",
+     "p/f139",
+     "p/f140",
+     "p/f141",
+     "p/f142",
+     "p/f143",
+     "p/f144",
+     "p/f145",
+     "p/f146",
+     "p/f147",
+     "p/f148",
+     "p/f149",
+     "p/f150",
+     "p/f151",
+     "p/f152",
+     "p/f153",
+     "p/f154",
+     "p/f155",
+     "p/f156",
+     "p/f157",
+     "p/f158",
+     "p/f159",
+     "p/f160",
+     "p/f161",
+     "p/f162",
+     "p/f163",
+     "p/f164",
+     "p/f165",
+     "p/f166",
+     "p/f167",
+     "p/f168",
+     "p/f169",
+     "p/f170",
+     "p/f171",
+     "p/f172",
+     "p/f173",
+     "p/f174",
+     "p/f175",
+     "p/f176",
+     "p/f177",
+     "p/f178",
+     "p/f179",
+     "p/f180",
+     "p/f181",
+     "p/f182",
+     "p/f183",
+     "p/f184",
+     "p/f185",
+     "p/f186",
+     "p/f187",
+     "p/f188",
+     "p/f189",
+     "p/f190",
+     "p/f191",
+     "p/f192",
+     "p/f193",
+     "p/f194",
+     "p/f195",
+     "p/f196",
+     "p/f197",
+     "p/f198",
+     "p/f199",
+     "p/f200",
+     "p/f201",
+     "p/f202",
+     "p/f203",
+     "p/f204",
+     "p/f205",
+     "p/f206",
+     "p/f207",
+     "p/f208",
+     "p/f209",
+     "p/f210",
+     "p/f211",
+     "p/f212",
+     "p/f213",
+     "p/f214",
+     "p/f215",
+     "p/f216",
+     "p/f217",
+     "p/f218",
+     "p/f219",
+     "p/f220",
+     "p/f221",
+     "p/f222",
+     "p/f223",
+     "p/f224",
+     "p/f225",
+     "p/f226",
+     "p/f227",
+     "p/f228",
+     "p/f229",
+     "p/f230",
+     "p/f231",
+     "p/f232",
+     "p/f233",
+     "p/f234",
+     "p/f235",
+     "p/f236",
+     "p/f237",
+     "p/f238",
+     "p/f239",
+     "p/f240",
+     "p/f241",
+     "p/f242",
+     "p/f243",
+     "p/f244",
+     "p/f245",
+     "p/f246",
+     "p/f247",
+     "p/f248",
+     "p/f249",
+     "p/f250",
+     "p/f251",
+     "p/f252",
+     "p/f253",
+     "p/f254",
+     "p/f255",
+     "p/f256",
+     "p/f257",
+     "p/f258",
+     "p/f259",
+     "p/f260",
+     "p/f261",
+     "p/f262",
+     "p/f263",
+     "p/f264",
+     "p/f265",
+     "p/f266",
+     "p/f267",
+     "p/f268",
+     "p/f269",
+     "p/f270",
+     "p/f271",
+     "p/f272",
+     "p/f273",
+     "p/f274",
+     "p/f275",
+     "p/f276",
+     "p/f277",
+     "p/f278",
+     "p/f279",
+     "p/f280",
+     "p/f281",
+     "p/f282",
+     "p/f283",
+     "p/f284",
+     "p/f285",
+     "p/f286",
+     "p/f287",
+     "p/f288",
+     "p/f289",
+     "p/f290",
+     "p/f291",
+     "p/f292",
+     "p/f293",
+     "p/f294",
+     "p/f295",
+     "p/f296",
+     "p/f297",
+     "p/f298",
+     "p/f299",
+     "p/f300",
+     "p/f301",
+     "p/f302",
+     "p/f303",
+     "p/f304",
+     "p/f305",
+     "p/f306",
+     "p/f307",
+     "p/f308",
+     "p/f309",
+     "p/f310",
+     "p/f311",
+     "p/f312",
+     "p/f313",
+     "p/f314",
+     "p/f315",
+     "p/f316",
+     "p/f317",
+     "p/f318",
+     "p/f319",
+     "p/f320",
+     "p/f321",
+     "p/f322",
+     "p/f323",
+     "p/f324",
+     "p/f325",
+     "p/f326",
+     "p/f327",
+     "p/f328",
+     "p/f329",
+     "p/f330",
+     "p/f331",
+     "p/f332",
+     "p/f333",
+     "p/f334",
+     "p/f335",
+     "p/f336",
+     "p/f337",
+     "p/f338",
+     "p/f339",
+     "p/f340",
+     "p/f341",
+     "p/f342",
+     "p/f343",
+     "p/f344",
+     "p/f345",
+     "p/f346",
+     "p/f347",
+     "p/f348",
+     "p/f349",
+     "p/f350",
+     "p/f351",
+     "p/f352",
+     "p/f353",
+     "p/f354",
+     "p/f355",
+     "p/f356",
+     "p/f357",
+     "p/f358",
+     "p/f359",
+     "p/f360",
+     "p/f361",
+     "p/f362",
+     "p/f363",
+     "p/f364",
+     "p/f365",
+     "p/f366",
+     "p/f367",
+     "p/f368",
+     "p/f369",
+     "p/f370",
+     "p/f371",
+     "p/f372",
+     "p/f373",
+     "p/f374",
+     "p/f375",
+     "p/f376",
+     "p/f377",
+     "p/f378",
+     "p/f379",
+     "p/f380",
+     "p/f381",
+     "p/f382",
+     "p/f383",
+     "p/f384",
+     "p/f385",
+     "p/f386",
+     "p/f387",
+     "p/f388",
+     "p/f389",
+     "p/f390",
+     "p/f391",
+     "p/f392",
+     "p/f393",
+     "p/f394",
+     "p/f395",
+     "p/f396",
+     "p/f397",
+     "p/f398",
+     "p/f399",
+     "p/f400",
+     "p/f401",
+     "p/f402",
+     "p/f403",
+     "p/f404",
+     "p/f405",
+     "p/f406",
+     "p/f407",
+     "p/f408",
+     "p/f409",
+     "p/f410",
+     "p/f411",
+     "p/f412",
+     "p/f413",
+     "p/f414",
+     "p/f415",
+     "p/f416",
+     "p/f417",
+     "p/f418",
+     "p/f419",
+     "p/f420",
+     "p/f421",
+     "p/f422",
+     "p/f423",
+     "p/f424",
+     "p/f425",
+     "p/f426",
+     "p/f427",
+     "p/f428",
+     "p/f429",
+     "p/f430",
+     "p/f431",
+     "p/f432",
+     "p/f433",
+     "p/f434",
+     "p/f435",
+     "p/f436",
+     "p/f437",
+     "p/f438",
+     "p/f439",
+     "p/f440",
+     "p/f441",
+     "p/f442",
+     "p/f443",
+     "p/f444",
+     "p/f445",
+     "p/f446",
+     "p/f447",
+     "p/f448",
+     "p/f449",
+     "p/f450",
+     "p/f451",
+     "p/f452",
+     "p/f453",
+     "p/f454",
+     "p/f455",
+     "p/f456",
+     "p/f457",
+     "p/f458",
+     "p/f459",
+     "p/f460",
+     "p/f461",
+     "p/f462",
+     "p/f463",
+     "p/f464",
+     "p/f465",
+     "p/f466",
+     "p/f467",
+     "p/f468",
+     "p/f469",
+     "p/f470",
+     "p/f471",
+     "p/f472",
+     "p/f473",
+     "p/f474",
+     "p/f475",
+     "p/f476",
+     "p/f477",
+     "p/f478",
+     "p/f479",
+     "p/f480",
+     "p/f481",
+     "p/f482",
+     "p/f483",
+     "p/f484",
+     "p/f485",
+     "p/f486",
+     "p/f487",
+     "p/f488",
+     "p/f489",
+     "p/f490",
+     "p/f491",
+     "p/f492",
+     "p/f493",
+     "p/f494",
+     "p/f495",
+     "p/f496",
+     "p/f497",
+     "p/f498",
+     "p/f499",
+     "p/f500"
+    ]
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "an absolute folder throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "/work"
+    ]
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a folder with a control character throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "a\u0001"
+    ]
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "65 models throw",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "models": [
+     {
+      "value": "m0",
+      "name": "Model 0"
+     },
+     {
+      "value": "m1",
+      "name": "Model 1"
+     },
+     {
+      "value": "m2",
+      "name": "Model 2"
+     },
+     {
+      "value": "m3",
+      "name": "Model 3"
+     },
+     {
+      "value": "m4",
+      "name": "Model 4"
+     },
+     {
+      "value": "m5",
+      "name": "Model 5"
+     },
+     {
+      "value": "m6",
+      "name": "Model 6"
+     },
+     {
+      "value": "m7",
+      "name": "Model 7"
+     },
+     {
+      "value": "m8",
+      "name": "Model 8"
+     },
+     {
+      "value": "m9",
+      "name": "Model 9"
+     },
+     {
+      "value": "m10",
+      "name": "Model 10"
+     },
+     {
+      "value": "m11",
+      "name": "Model 11"
+     },
+     {
+      "value": "m12",
+      "name": "Model 12"
+     },
+     {
+      "value": "m13",
+      "name": "Model 13"
+     },
+     {
+      "value": "m14",
+      "name": "Model 14"
+     },
+     {
+      "value": "m15",
+      "name": "Model 15"
+     },
+     {
+      "value": "m16",
+      "name": "Model 16"
+     },
+     {
+      "value": "m17",
+      "name": "Model 17"
+     },
+     {
+      "value": "m18",
+      "name": "Model 18"
+     },
+     {
+      "value": "m19",
+      "name": "Model 19"
+     },
+     {
+      "value": "m20",
+      "name": "Model 20"
+     },
+     {
+      "value": "m21",
+      "name": "Model 21"
+     },
+     {
+      "value": "m22",
+      "name": "Model 22"
+     },
+     {
+      "value": "m23",
+      "name": "Model 23"
+     },
+     {
+      "value": "m24",
+      "name": "Model 24"
+     },
+     {
+      "value": "m25",
+      "name": "Model 25"
+     },
+     {
+      "value": "m26",
+      "name": "Model 26"
+     },
+     {
+      "value": "m27",
+      "name": "Model 27"
+     },
+     {
+      "value": "m28",
+      "name": "Model 28"
+     },
+     {
+      "value": "m29",
+      "name": "Model 29"
+     },
+     {
+      "value": "m30",
+      "name": "Model 30"
+     },
+     {
+      "value": "m31",
+      "name": "Model 31"
+     },
+     {
+      "value": "m32",
+      "name": "Model 32"
+     },
+     {
+      "value": "m33",
+      "name": "Model 33"
+     },
+     {
+      "value": "m34",
+      "name": "Model 34"
+     },
+     {
+      "value": "m35",
+      "name": "Model 35"
+     },
+     {
+      "value": "m36",
+      "name": "Model 36"
+     },
+     {
+      "value": "m37",
+      "name": "Model 37"
+     },
+     {
+      "value": "m38",
+      "name": "Model 38"
+     },
+     {
+      "value": "m39",
+      "name": "Model 39"
+     },
+     {
+      "value": "m40",
+      "name": "Model 40"
+     },
+     {
+      "value": "m41",
+      "name": "Model 41"
+     },
+     {
+      "value": "m42",
+      "name": "Model 42"
+     },
+     {
+      "value": "m43",
+      "name": "Model 43"
+     },
+     {
+      "value": "m44",
+      "name": "Model 44"
+     },
+     {
+      "value": "m45",
+      "name": "Model 45"
+     },
+     {
+      "value": "m46",
+      "name": "Model 46"
+     },
+     {
+      "value": "m47",
+      "name": "Model 47"
+     },
+     {
+      "value": "m48",
+      "name": "Model 48"
+     },
+     {
+      "value": "m49",
+      "name": "Model 49"
+     },
+     {
+      "value": "m50",
+      "name": "Model 50"
+     },
+     {
+      "value": "m51",
+      "name": "Model 51"
+     },
+     {
+      "value": "m52",
+      "name": "Model 52"
+     },
+     {
+      "value": "m53",
+      "name": "Model 53"
+     },
+     {
+      "value": "m54",
+      "name": "Model 54"
+     },
+     {
+      "value": "m55",
+      "name": "Model 55"
+     },
+     {
+      "value": "m56",
+      "name": "Model 56"
+     },
+     {
+      "value": "m57",
+      "name": "Model 57"
+     },
+     {
+      "value": "m58",
+      "name": "Model 58"
+     },
+     {
+      "value": "m59",
+      "name": "Model 59"
+     },
+     {
+      "value": "m60",
+      "name": "Model 60"
+     },
+     {
+      "value": "m61",
+      "name": "Model 61"
+     },
+     {
+      "value": "m62",
+      "name": "Model 62"
+     },
+     {
+      "value": "m63",
+      "name": "Model 63"
+     },
+     {
+      "value": "m64",
+      "name": "Model 64"
+     }
+    ]
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a model with no name throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "models": [
+     {
+      "value": "opus"
+     }
+    ]
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a model with an empty effort list throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "models": [
+     {
+      "value": "opus",
+      "name": "Opus",
+      "effort": []
+     }
+    ]
+   },
+   "fails": "throws",
+   "error": "RangeError"
   },
   {
    "name": "a name with @ throws",

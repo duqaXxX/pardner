@@ -138,15 +138,7 @@ test(
     await erase(w, 9, [{ device: w.r.alice.first.id, name: fromHex(second) }]);
     await w.b.until(() => w.b.outs.some((o) => o.do === "deletion"));
     const third = await w.prompt("third", w.thread);
-    // The thread's first turn never ended, so its new session starts as a first one does: it asks for its setup.
-    const isSetup = (q: { body: { request?: unknown } }) =>
-      (q.body.request as { type?: string } | undefined)?.type === "setup";
-    await w.until((read) => read.requests.some(isSetup));
-    const setup = (await w.read()).requests.find(isSetup) as {
-      name: string;
-      body: { request: { selection: unknown } };
-    };
-    await w.answer(setup.name, { type: "setup", selection: setup.body.request.selection });
+    // The thread's first turn never ended, so its new session starts as a first one does, and asks nothing.
     await w.until((read) => read.answers.some((a) => a.re === third));
     assert.ok(
       h.clients.some((c) => c.queries.includes("third")),

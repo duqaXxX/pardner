@@ -28,16 +28,7 @@ test("what a clip heard is a prompt, never a word of the daemon: speech does not
   const agent = new RecordingBypass();
   const world = await MessagesWorld.make(t, { agent });
   const ref = world.chat.openThread(world.channel);
-  const sending = world.send({
-    ref,
-    id: ref.thread,
-    topLevel: true,
-    text: "/bypass on",
-    literal: true,
-  });
-  const open = await world.asked("setup");
-  await world.start(open.ref);
-  await sending;
+  await world.send({ ref, id: ref.thread, topLevel: true, text: "/bypass on", literal: true });
   assert.deepEqual(await world.prompts(), ["/bypass on"]);
   assert.deepEqual(agent.modes, [], "no mode was changed");
   // The control: the same words typed as text in a session's thread are the daemon's.

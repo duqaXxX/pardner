@@ -14,6 +14,7 @@ import type { Clock } from "../../clock.ts";
 import { shellQuote } from "../../text.ts";
 import type {
   AgentBackend,
+  AgentModels,
   AgentSession,
   AgentWords,
   DaemonActions,
@@ -36,15 +37,22 @@ import { chromeEnabled } from "./chrome.ts";
 import { GOAL_CLEAR } from "./goals.ts";
 import { type RunOutput, sessionHolders } from "./holders.ts";
 import { byLastActivity, directorySessions, projectsDir } from "./listing.ts";
+import { ModelProbe } from "./model-probe.ts";
+import { recordPath } from "./record.ts";
 import { type RewindStart, rewindPoints, rewindStart } from "./rewind.ts";
 import { ClaudeSession, type QueryFunction, THREAD_SETTINGS_SOURCES } from "./session.ts";
 import { shellMode } from "./shell.ts";
 import { TOOLS } from "./tools.ts";
 import { touched } from "./touched.ts";
 import { Transcript } from "./transcript.ts";
-import { trustedRepository, untrustedRepository, workspaceTrusted } from "./trust.ts";
+import {
+  trustedFingerprint,
+  trustedRepository,
+  untrustedRepository,
+  workspaceTrusted,
+} from "./trust.ts";
 import { type GetSessionMessages, lastTurn, turnsAfter } from "./turns.ts";
-import { type BareStart, UsageProbe } from "./usage-probe.ts";
+import { type BareOptions, type BareStart, UsageProbe } from "./usage-probe.ts";
 
 export const NAME = "Claude Code";
 
@@ -118,6 +126,8 @@ export const WORDS: AgentWords = Object.freeze({
   trust: trustWith(""),
   notOffered: NOT_OFFERED,
   goalClear: GOAL_CLEAR,
+  model: "model",
+  effort: "effort",
 });
 
 /**
@@ -188,6 +198,7 @@ export class ClaudeBackend implements AgentBackend {
   readonly #configDir: string | undefined;
   readonly #projects: string;
   readonly #probe: UsageProbe;
+  readonly #modelProbe: ModelProbe;
   readonly #runOutput: RunOutput | undefined;
   readonly #getSessionMessages: GetSessionMessages | undefined;
   readonly #resolveSettings: ResolveSettings | undefined;
@@ -205,8 +216,11 @@ export class ClaudeBackend implements AgentBackend {
     this.#runOutput = options.runOutput;
     this.#getSessionMessages = options.getSessionMessages;
     this.#resolveSettings = options.resolveSettings;
-    const bare = options.bareStart ?? ((folder, requests) => this.startBare(folder, requests));
+    const bare =
+      options.bareStart ??
+      ((folder, requests, bareOptions) => this.startBare(folder, requests, bareOptions));
     this.#probe = new UsageProbe(this.#home, bare, { clock: options.clock });
+    this.#modelProbe = new ModelProbe(this.#home, bare, { clock: options.clock });
   }
 
   /**
@@ -284,16 +298,22 @@ export class ClaudeBackend implements AgentBackend {
   }
 
   /**
-   * Starts a session for the daemon's own use, the usage probe's: the folder and no setting
-   * source, without the permission to bypass and without the Chrome flag, which only a thread's
-   * session is given. Fails as `start` does.
+   * Starts a session for the daemon's own use, a probe's: the folder and no setting source unless
+   * `options` names some, without the permission to bypass and without the Chrome flag, which
+   * only a thread's session is given. Fails as `start` does.
    */
-  async startBare(folder: string, requests: RequestHandler): Promise<AgentSession> {
+  async startBare(
+    folder: string,
+    requests: RequestHandler,
+    options: BareOptions = {},
+  ): Promise<AgentSession> {
     const session = new ClaudeSession(
       {
         folder,
         resume: null,
-        settingsSources: [],
+        settingsSources: options.settingsSources ?? [],
+        ...(options.disableHooks === true && { disableHooks: true }),
+        ...(options.strictMcp === true && { strictMcp: true }),
         model: null,
         effort: null,
         chrome: false,
@@ -324,6 +344,14 @@ export class ClaudeBackend implements AgentBackend {
     return workspaceTrusted(folder, this.#home, this.#configDir);
   }
 
+  trustRecord(): string {
+    return recordPath(this.#home, this.#configDir);
+  }
+
+  trustFingerprint(): Promise<string> {
+    return trustedFingerprint(this.#home, this.#configDir);
+  }
+
   trustedRepository(folder: string): Promise<Repository | null> {
     return trustedRepository(folder, this.#home, this.#configDir);
   }
@@ -335,6 +363,11 @@ export class ClaudeBackend implements AgentBackend {
   /** The limits `/usage` reports now, read by a session of the back end's own. */
   usageLimits(): Promise<UsageLimits> {
     return this.#probe.read();
+  }
+
+  /** The models and the account the login lists now, read by a session of the back end's own. */
+  models(): Promise<AgentModels> {
+    return this.#modelProbe.read();
   }
 
   /**
@@ -418,8 +451,8 @@ export class ClaudeBackend implements AgentBackend {
     return touched(this.#projects, TOOLS.files, folder, session, path);
   }
 
-  /** Stops the usage probe: its session is closed and no read starts another. */
-  close(): Promise<void> {
-    return this.#probe.stop();
+  /** Stops the probes: their sessions are closed and no read starts another. */
+  async close(): Promise<void> {
+    await Promise.all([this.#probe.stop(), this.#modelProbe.stop()]);
   }
 }

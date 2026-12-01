@@ -1,7 +1,7 @@
 {
   "structure": "control-content",
   "version": 1,
-  "source": "the app's Stop and session menu (#73 step A), 2026-11-23. `content` is the JSON of a kind 2 prompt; `control` is what a reader takes from it (true only for a JSON boolean true beside one of the five words the app's controls send); `appBuilt` marks the bodies the app writes, which the app's tests rebuild and compare field by field. The bot reads `text` and `thread` alone, so each case reaches its core as the same prompt with or without the flag",
+  "source": "the app's Stop and session menu (#73 step A), 2026-11-23, and its session settings (#72, #114), 2026-12-01. `content` is the JSON of a kind 2 prompt; `control` is what a reader takes from it (true only for a JSON boolean true beside one of the words the app's controls send: `/stop`, `/bypass on|off`, `/plan on|off`, and `/model` or `/effort` with one value, and `/model` alone at the top of a channel, which asks the bot for the channel's defaults); `appBuilt` marks the bodies the app writes, which the app's tests rebuild and compare field by field. The bot reads `text` and `thread` alone, so each case reaches its core as the same prompt with or without the flag",
   "cases": [
     {
       "name": "control /stop",
@@ -97,6 +97,74 @@
       "content": {
         "control": true,
         "text": "/stop now",
+        "thread": "0a0b0c0d"
+      },
+      "control": false,
+      "appBuilt": false
+    },
+    {
+      "name": "control /model with a value",
+      "content": {
+        "control": true,
+        "text": "/model opus",
+        "thread": "0a0b0c0d"
+      },
+      "control": true,
+      "appBuilt": true
+    },
+    {
+      "name": "control /effort with a value",
+      "content": {
+        "control": true,
+        "text": "/effort high",
+        "thread": "0a0b0c0d"
+      },
+      "control": true,
+      "appBuilt": true
+    },
+    {
+      "name": "control /model default",
+      "content": {
+        "control": true,
+        "text": "/model default",
+        "thread": "0a0b0c0d"
+      },
+      "control": true,
+      "appBuilt": true
+    },
+    {
+      "name": "control /model at the top of a channel",
+      "content": {
+        "control": true,
+        "text": "/model opus"
+      },
+      "control": true,
+      "appBuilt": true
+    },
+    {
+      "name": "control /model with no value at the top of a channel",
+      "content": {
+        "control": true,
+        "text": "/model"
+      },
+      "control": true,
+      "appBuilt": true
+    },
+    {
+      "name": "control /model with no value",
+      "content": {
+        "control": true,
+        "text": "/model",
+        "thread": "0a0b0c0d"
+      },
+      "control": false,
+      "appBuilt": false
+    },
+    {
+      "name": "control /effort with two values",
+      "content": {
+        "control": true,
+        "text": "/effort high max",
         "thread": "0a0b0c0d"
       },
       "control": false,

@@ -14,7 +14,7 @@ test("C11: the relay chat is the registry's one chat, recorded in state.json as 
 });
 
 test(
-  "C2: the owner binds a folder, answers the setup and gets the agent's reply as parts and one answer naming the prompt",
+  "C2: the owner binds a folder and gets the agent's reply as parts and one answer naming the prompt",
   DARWIN,
   async () => {
     const r = await rig();
@@ -29,7 +29,6 @@ test(
         `the bind to be said: ${d.err()}`,
       );
       const prompt = await device.says("hello");
-      await device.answersSetup(prompt.thread);
       await until(
         async () =>
           (await device.bodies(5)).some((m) => hex(m.re?.name ?? new Uint8Array()) === prompt.name),
@@ -81,10 +80,8 @@ test(
         `both binds to be said: ${d.err()}`,
       );
       const first = await one.says("slow");
-      await one.answersSetup(first.thread);
       await until(() => d.count("held") === 1, `the first turn held: ${d.err()}`);
       const quick = await two.says("fast");
-      await two.answersSetup(quick.thread);
       await until(
         async () =>
           (await one.bodies(5)).some((m) => hex(m.re?.name ?? new Uint8Array()) === quick.name),
@@ -100,7 +97,7 @@ test(
   },
 );
 
-/** Two prompts in one thread while the setup waits: the second is queued behind the first. */
+/** Two prompts in one thread: the second is queued behind the first. */
 async function queued(second: string, script: string[]) {
   const r = await rig();
   const w = world(r);
@@ -110,13 +107,7 @@ async function queued(second: string, script: string[]) {
     await device.says(`/bind ${w.folder("work")}`);
     await until(async () => (await device.bodies(1)).length > 0, `the bind: ${d.err()}`);
     const a = await device.says("first");
-    await until(
-      async () => (await device.bodies(9)).some((m) => r.body(m).thread === a.thread),
-      "the setup request",
-    );
     const b = await device.says(second, a.thread);
-    await pause(1_500);
-    await device.answersSetup(a.thread);
     await until(
       async () =>
         (await device.opened(5)).filter((x) =>
@@ -143,7 +134,7 @@ async function queued(second: string, script: string[]) {
   }
 }
 
-test("two prompts queued behind a setup: each answer holds its own reply", DARWIN, async () => {
+test("two prompts in one thread: each answer holds its own reply", DARWIN, async () => {
   const t = await queued("second", ["ONE", "TWO"]);
   try {
     assert.ok(t.answers.find((x) => x.re === t.a.name)?.md.includes("ONE"));

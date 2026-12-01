@@ -49,6 +49,11 @@ final class ComposerModelTests: XCTestCase {
         let b = put(&m, 2, alice, ["text": "two"], at: 2, to: gone)
         let c = put(&m, 2, Self.id(8), ["text": "three"], at: 3, to: bobsBot)
         let d = put(&m, 1, Self.id(8), ["markdown": "hello"], at: 4)
+        // The bots the person mentions are set up in the channel: each answered a `/bind` with a folder it can work in (bot setup design 3.3).
+        for (index, bot) in [mini, studio].enumerated() {
+            let prompt = put(&m, 2, alice, ["text": "/bind /srv/code/demo"], at: 90 + index * 2, to: bot)
+            _ = put(&m, 1, bot, ["say": "notice", "markdown": "Bound.", "bind": ["folder": "/srv/code/demo", "state": "usable", "applied": true]], at: 91 + index * 2, re: prompt)
+        }
         return (m, a.hex, b.hex, c.hex, d.hex)
     }
 

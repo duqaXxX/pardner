@@ -10,7 +10,7 @@ import type { InboundMessage } from "../../../src/chat/seam.ts";
 import { setLevel, setWriter } from "../../../src/log.ts";
 import type { LoggedEntry } from "../../../src/protocol/device-log.ts";
 import { epochOf, fill, Party } from "../../protocol/sequence.ts";
-import { E1, inc, rig, SEL, wait } from "./inbound-rig.ts";
+import { E1, inc, rig, wait } from "./inbound-rig.ts";
 
 test("a prompt of the owner reaches the core once, after its start is read back", async () => {
   const r = rig();
@@ -107,7 +107,7 @@ test("a prompt whose file the relay does not give is said not read, and never re
 test("the owner's answer to a request reaches the core once, when it has the request's type; a reply of another type is answered and not handed on", async () => {
   const r = rig();
   const ref = { channel: "c", thread: "t" };
-  const ask = (name: number, type: "setup" | "hold") => {
+  const ask = (name: number, type: "shell" | "hold") => {
     const asked = r.bot.say({
       kind: 9,
       re: { device: r.app.id, name: fill(60, 16) },
@@ -118,7 +118,7 @@ test("the owner's answer to a request reaches the core once, when it has the req
     r.inbound.expect(asked.name, { requestId: `id${name}`, ref, type });
     return asked;
   };
-  const one = ask(1, "setup");
+  const one = ask(1, "shell");
   const two = ask(2, "hold");
   const say = (to: typeof one, answer: object) => {
     r.app.say({
@@ -129,14 +129,14 @@ test("the owner's answer to a request reaches the core once, when it has the req
     });
     r.app.flush(r.seq, E1, inc);
   };
-  say(one, { type: "setup", selection: SEL });
+  say(one, { type: "shell", run: true });
   say(two, { type: "permission", allow: true });
   await r.feed();
   await r.echo();
   await r.echo();
   assert.deepEqual(
     r.answers.map(([id, a]) => [id, a.type]),
-    [["id1", "setup"]],
+    [["id1", "shell"]],
   );
   assert.equal(r.messages.length, 0, "no prompt");
   const kinds = r.seq.items.map((m) => m.header.kind);
@@ -176,7 +176,7 @@ test("a reconnection under the same incarnation keeps a start in flight and a wa
   r.inbound.expect(asked.name, {
     requestId: "id1",
     ref: { channel: "c", thread: "t" },
-    type: "setup",
+    type: "hold",
   });
   await r.feed();
   r.reconnect();
@@ -184,7 +184,7 @@ test("a reconnection under the same incarnation keeps a start in flight and a wa
     kind: 10,
     to: r.bot.id,
     re: { device: r.bot.id, name: asked.name },
-    content: JSON.stringify({ answer: { type: "setup", selection: SEL } }),
+    content: JSON.stringify({ answer: { type: "hold", send: true } }),
   });
   r.app.flush(r.seq, E1, inc);
   await r.feed();
@@ -204,7 +204,7 @@ test("a new incarnation forgets a start in flight", async () => {
   assert.equal(r.messages.length, 0, "a start of the earlier incarnation is no start of this one");
 });
 
-async function waits(r: ReturnType<typeof rig>, type: "setup" | "permission") {
+async function waits(r: ReturnType<typeof rig>, type: "hold" | "permission") {
   const asked = r.bot.say({
     kind: 9,
     re: { device: r.app.id, name: fill(60, 16) },
@@ -227,12 +227,12 @@ async function waits(r: ReturnType<typeof rig>, type: "setup" | "permission") {
 
 test("a malformed answer is not handed on, the request stays waiting, and the correct retry reaches the core", async () => {
   const r = rig();
-  const reply = await waits(r, "setup");
-  reply({ type: "setup" });
+  const reply = await waits(r, "hold");
+  reply({ type: "hold" });
   await r.feed();
   await r.echo();
   assert.deepEqual([r.answers.length, r.inbound.waiting.size], [0, 1]);
-  reply({ type: "setup", selection: SEL });
+  reply({ type: "hold", send: true });
   await r.feed();
   await r.echo();
   assert.deepEqual([r.answers.length, r.inbound.waiting.size], [1, 0]);
@@ -255,14 +255,14 @@ test("every field of an answer is checked by type: a string for allow is no appr
 
 test("an answer the core throws on keeps the request waiting", async () => {
   const r = rig();
-  const reply = await waits(r, "setup");
+  const reply = await waits(r, "hold");
   r.throwing.on = true;
-  reply({ type: "setup", selection: SEL });
+  reply({ type: "hold", send: true });
   await r.feed();
   await r.echo();
   assert.deepEqual([r.answers.length, r.inbound.waiting.size], [1, 1]);
   r.throwing.on = false;
-  reply({ type: "setup", selection: SEL });
+  reply({ type: "hold", send: true });
   await r.feed();
   await r.echo();
   assert.deepEqual([r.answers.length, r.inbound.waiting.size], [2, 0]);
@@ -305,29 +305,29 @@ const said = (r: ReturnType<typeof rig>) =>
 
 test("a reply is answered with the reason when it was not handed on", async () => {
   const stopped = rig();
-  const stop = await waits(stopped, "setup");
+  const stop = await waits(stopped, "hold");
   stopped.inbound.start(undefined);
-  stop({ type: "setup", selection: SEL });
+  stop({ type: "hold", send: true });
   await stopped.feed();
   await stopped.echo();
   assert.deepEqual(said(stopped), ["The bot could not take this answer."]);
   const threw = rig();
-  const reply = await waits(threw, "setup");
+  const reply = await waits(threw, "hold");
   threw.throwing.on = true;
-  reply({ type: "setup", selection: SEL });
+  reply({ type: "hold", send: true });
   await threw.feed();
   await threw.echo();
   assert.deepEqual(said(threw), ["The bot could not take this answer."]);
   const bad = rig();
-  const malformed = await waits(bad, "setup");
-  malformed({ type: "setup" });
+  const malformed = await waits(bad, "hold");
+  malformed({ type: "hold" });
   await bad.feed();
   await bad.echo();
   assert.deepEqual(said(bad), ["The bot could not read this answer."]);
   const gone = rig();
-  const late = await waits(gone, "setup");
+  const late = await waits(gone, "hold");
   gone.inbound.waiting.clear(); // a restart: no request waits
-  late({ type: "setup", selection: SEL });
+  late({ type: "hold", send: true });
   await gone.feed();
   await gone.echo();
   assert.deepEqual(said(gone), ["The bot is no longer waiting for this answer."]);
@@ -468,7 +468,7 @@ test("the bot's own edit of a line (a body with a task) ends no request and keep
     r.inbound.expect(asked.name, {
       requestId: `id${name}`,
       ref: { channel: "c", thread: "t" },
-      type: "setup",
+      type: "hold",
     });
     r.bot.say({
       kind: 11,

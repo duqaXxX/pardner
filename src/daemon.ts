@@ -67,6 +67,7 @@ import { ConfigError, loadConfig, privateConfigDir } from "./core/config.ts";
 import { buildFlows } from "./core/flows/flows.ts";
 import { rewriteRestartNotice } from "./core/flows/notices.ts";
 import { repair } from "./core/flows/repair.ts";
+import { FolderWatch } from "./core/folder-watch.ts";
 import { UsageCache } from "./core/footer.ts";
 import { Holds } from "./core/hold.ts";
 import {
@@ -82,8 +83,10 @@ import {
   type InstanceLock,
   singleInstance,
 } from "./core/lock.ts";
+import { ModelWatch } from "./core/model-watch.ts";
 import type { ChatContext, CorePort } from "./core/port.ts";
 import { Approvals } from "./core/requests.ts";
+import { trustedBy } from "./core/sessions/directory.ts";
 import { SessionManager } from "./core/sessions/manager.ts";
 import { StateError, type StateModules, StateStore } from "./core/state.ts";
 import { namesOf } from "./core/texts.ts";
@@ -477,7 +480,39 @@ export async function run(options: RunOptions = {}): Promise<number> {
         }),
       isStopping,
     );
-    core = { sessions, state, approvals, holds, agent: backend, updates, cleanup: cleanups };
+    core = { sessions, state, approvals, agent: backend, updates, cleanup: cleanups };
+    // The folders a new channel may be bound to, for a chat that tells its app (design 3.8).
+    const rules = chat.agentFolderRules;
+    const watched = backend.capabilities.folderTrust;
+    const fingerprint = watched ? backend.trustFingerprint?.bind(backend) : undefined;
+    const folders =
+      chat.agentFolders && rules
+        ? new FolderWatch({
+            root: config.allowedRoot,
+            record: watched ? (backend.trustRecord?.() ?? null) : null,
+            ...(fingerprint ? { fingerprint } : {}),
+            trusted: trustedBy(backend),
+            ...rules,
+            report: (list) => chat.agentFolders?.(list, config.allowedRoot),
+            clock: steady,
+          })
+        : null;
+    // The agent's models and account, read once with no thread, so that a bot that restarted tells
+    // its app its models before a session connects (bot setup design 3.1).
+    const read = backend.capabilities.models ? backend.models?.bind(backend) : undefined;
+    const models =
+      read && chat.agentModels
+        ? new ModelWatch({
+            read,
+            known: () => sessions.models.length > 0,
+            report: (listed) => {
+              sessions.modelsRead(listed.models);
+              chat.agentAccount?.(listed.account);
+              chat.agentModels?.(listed.models);
+            },
+            clock: steady,
+          })
+        : null;
 
     const cleaning = new AbortController();
     let cleaned: Promise<void> | null = null;
@@ -527,6 +562,9 @@ export async function run(options: RunOptions = {}): Promise<number> {
       // (sync) Taken before the owner can be heard: a restart asked from now on records a notice
       // of its own, which this start does not rewrite.
       const restartNotice = state.restartNotice;
+      // Before the connection: the bot's first profile of the run waits for this scan.
+      folders?.start();
+      models?.start();
       await chat.start(inbound);
       // The message a restart asked from the chat left, now that the daemon is back.
       await rewriteRestartNotice(chat, state, restartNotice, updates.installed, wall.time());
@@ -568,6 +606,9 @@ export async function run(options: RunOptions = {}): Promise<number> {
         },
         progress,
       );
+      await step("stop the folder watch", async () => folders?.stop(), progress);
+      // Before the chat stops, so that no report reaches it after.
+      await step("stop the model watch", async () => models?.stop(), progress);
       // The connection, and the clips' waits, whose timers would keep the process alive.
       await step(
         "stop the chat",

@@ -401,8 +401,9 @@ test("a request of a turn that had a reply is still withdrawn, the reply carryin
 });
 
 test("with no reply only a question or an approval becomes the stopped line", async () => {
-  // The setup form, the same-folder hold and the shell confirmation are requests too, but the
-  // owner's message was never sent for them: a line saying the answer stopped would be false.
+  // The same-folder hold, the shell confirmation and the setup form an older daemon left are
+  // requests too, but the owner's message was never sent for them: a line saying the answer
+  // stopped would be false.
   for (const [kind, rewritten] of [
     ["question", true],
     ["approval", true],

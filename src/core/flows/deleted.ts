@@ -51,6 +51,9 @@ export function deleted(deps: FlowDeps): Deleted {
         held.map(async (r) => {
           try {
             await holds.cancel(r.channel, r.thread, { gone: true })?.ended;
+            // A start under way ends first, as for a deleted first message: its message then sees
+            // the thread is held and posts nothing.
+            await sessions.endStart(r.channel, r.thread);
             await sessions.closeHeld(r.channel, r.thread, { forget: !kept.has(at(r)) });
             closed.add(at(r));
             if (forgotten.has(at(r))) state.removeThread(r.channel, r.thread);

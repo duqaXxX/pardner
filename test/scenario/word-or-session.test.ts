@@ -6,9 +6,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as texts from "../../src/core/texts.ts";
-import { fill } from "../../src/core/texts.ts";
+import { fill, named } from "../../src/core/texts.ts";
 import { say } from "../support/plain-agent.ts";
-import { World } from "./world.ts";
+import { NAMES, World } from "./world.ts";
 
 /** What a test records of `handled`, and the lines of the channel that answered a prompt. */
 function watch(world: World) {
@@ -27,7 +27,7 @@ test("a word with a channel line: the line names the prompt, and the answer says
   const sent = await world.owner.says(world.channel, "/bypass on", { handled: seen.handled });
   await world.settle();
   assert.deepEqual(seen.verdicts, [false]);
-  assert.deepEqual(seen.answers(), [["notice", texts.BYPASS_TOP_LEVEL, sent.id]]);
+  assert.deepEqual(seen.answers(), [["notice", named(texts.BYPASS_UNAVAILABLE, NAMES), sent.id]]);
   await world.finish();
 });
 
@@ -103,13 +103,7 @@ test("a prompt that runs a turn is handled as a session, and its lines name noth
   await world.start();
   world.script(say("Working"));
   const seen = watch(world);
-  const opening = world.owner.says(world.channel, "first", { handled: seen.handled });
-  const setup = await world.request("setup", undefined, new Set());
-  await world.owner.answers(setup.requestId, {
-    type: "setup",
-    selection: { model: "default", effort: "full", bypass: false },
-  });
-  await opening;
+  await world.owner.says(world.channel, "first", { handled: seen.handled });
   await world.until(() => seen.verdicts.length === 1, "the turn ended");
   assert.deepEqual(seen.verdicts, [true]);
   assert.deepEqual(seen.answers(), []);

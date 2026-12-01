@@ -219,7 +219,7 @@ test("a word the core answers itself leaves the suggestion standing", async (t) 
 });
 
 test("Send's prompt takes its place before a message typed while the offer is rewritten", async (t) => {
-  // Open until the thread exists: its setup form is rewritten through the same gate.
+  // Open while the thread is made, since its own messages are rewritten through the same gate; closed before the offer.
   const rewrite = new AsyncEvent();
   rewrite.set();
   const { world, agent, ref } = await threadOf(t, { gates: { rewrite } });

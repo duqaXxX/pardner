@@ -137,6 +137,14 @@ struct PardnerApp: App {
             LiveFormWindow(conversation: delegate.pairing.conversation, channels: delegate.pairing.channels)
         }
         .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved()
+        // Each form opens centred on the screen at its own size: a tall one (bot setup) opened where a short one stood ran off the bottom.
+        // A size over the visible area is cut to it, and the position (the top left, y growing down) never leaves it, so the title bar stays reachable.
+        .defaultWindowPlacement { content, context in
+            let screen = context.defaultDisplay.visibleRect
+            let fit = content.sizeThatFits(.unspecified)
+            let size = CGSize(width: min(fit.width, screen.width), height: min(fit.height, screen.height))
+            return WindowPlacement(CGPoint(x: max(screen.minX, screen.midX - size.width / 2), y: max(screen.minY, screen.midY - size.height / 2)), size: size)
+        }
         // A reply read whole (turn work C1, 3.4): one window per reply, closed by the window's controls.
         WindowGroup("Reply", id: WindowID.reply, for: ReplyContent.self) { $content in
             ReplyWindow(content: content)

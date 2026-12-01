@@ -11,21 +11,25 @@
 import { getLogger } from "../../log.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
+import { MAX_FOLDERS, readableFolder } from "../../protocol/profile.ts";
 import { errorName } from "../../values.ts";
 import {
   type AgentAccount,
   type ChannelBind,
   type ChannelChat,
+  type ChannelDefaults,
   type ChatCapabilities,
   ChatError,
   type ChatInbound,
   type ChatProvider,
   type MessageId,
+  type ModelInfo,
   type OwnerRequest,
   type Reply,
   type TaskUpdate,
   type ThreadChat,
   type ThreadRef,
+  type ThreadSettings,
 } from "../seam.ts";
 import { type Clock, realClock } from "./connection.ts";
 import { footerContent, type Owner, ownerAlone } from "./footer.ts";
@@ -108,6 +112,10 @@ export interface Link {
   close(): void;
   /** The agent's account, for the bot's profile (bot-profile design 4.3). */
   account?(account: AgentAccount | null): void;
+  /** The agent's models, for the bot's profile (session settings design 3.5). */
+  models?(models: readonly ModelInfo[]): void;
+  /** The folders the daemon's scan found, `null` when it could not read the root (session settings design 3.8). */
+  folders?(folders: readonly string[] | null, root: string): void;
 }
 
 export class RelayProvider implements ChatProvider {
@@ -164,26 +172,32 @@ export class RelayProvider implements ChatProvider {
     say: "notice" | "say" | "tell",
     markdown: string,
     thread?: string,
-    answers?: MessageId,
+    re?: MessageId,
     bind?: ChannelBind,
+    defaults?: ChannelDefaults,
+    settings?: ThreadSettings,
+    answers?: MessageId,
   ) {
     // A line that answers a top-level prompt names it (`re`), which is how the app draws it under that prompt.
-    const re = answers ? referenceOf(answers) : undefined;
+    const reference = re ? referenceOf(re) : undefined;
     // A long text is several texts, each at most 64 KiB (3.8).
     const pieces = splitParts(markdown);
     const parts = pieces.length ? pieces : [markdown];
     const first = this.#random(16);
     for (const [index, piece] of parts.entries()) {
-      // The folder rides the first piece only: a reader takes it from the answer's start.
+      // The folder, the defaults, the thread's settings and the word a line answers ride the first piece only: a reader takes them from the answer's start.
       const content = JSON.stringify({
         ...(thread ? { thread } : {}),
         say,
         markdown: piece,
         ...(bind && index === 0 ? { bind } : {}),
+        ...(defaults && index === 0 ? { defaults } : {}),
+        ...(settings && index === 0 ? { settings } : {}),
+        ...(answers && index === 0 ? { answers } : {}),
       });
       const queued = await this.#outbox.queue(fromHex(channel), {
         kind: 1,
-        re,
+        re: reference,
         content,
         ...(index === 0 ? { name: first } : {}),
       });
@@ -510,10 +524,22 @@ export class RelayProvider implements ChatProvider {
   }
 
   thread(ref: ThreadRef): ThreadChat {
-    const text = (say: "say" | "tell") => async (markdown: string) => {
-      await this.#flushed(ref);
-      await this.#text(ref.channel, say, markdown, ref.thread);
-    };
+    const text =
+      (say: "say" | "tell") =>
+      async (markdown: string, settings?: ThreadSettings, answers?: MessageId) => {
+        await this.#flushed(ref);
+        await this.#text(
+          ref.channel,
+          say,
+          markdown,
+          ref.thread,
+          undefined,
+          undefined,
+          undefined,
+          settings,
+          answers,
+        );
+      };
     return {
       showRunning() {},
       openReply: (_onOpen, prompt) => this.#reply(ref, prompt),
@@ -526,8 +552,8 @@ export class RelayProvider implements ChatProvider {
         await this.#flushed(ref);
         return this.#text(ref.channel, "notice", markdown, ref.thread);
       },
-      say: text("say"),
-      tell: text("tell"),
+      say: (markdown) => text("say")(markdown),
+      tell: (markdown, options) => text("tell")(markdown, options?.settings, options?.answers),
       ask: (requestId, request, title) => this.#ask(ref, requestId, request, title),
       withdraw: (request) => this.#edit(ref, request, { withdrawn: true }),
       keepAnswers: async (request) => {
@@ -580,9 +606,9 @@ export class RelayProvider implements ChatProvider {
       await this.#text(channel, say, markdown, undefined, answers);
     };
     return {
-      notice: async (markdown, answers, bind) => {
+      notice: async (markdown, answers, bind, defaults) => {
         // Placed in the outbox before the first await, as `bind.ts` relies on.
-        await this.#text(channel, "notice", markdown, undefined, answers, bind);
+        await this.#text(channel, "notice", markdown, undefined, answers, bind, defaults);
         return null;
       },
       say: text("say"),
@@ -603,6 +629,18 @@ export class RelayProvider implements ChatProvider {
   /** The agent's account, handed to the bot's profile. */
   agentAccount(account: AgentAccount | null): void {
     this.#link?.account?.(account);
+  }
+  /** The agent's model list, handed to the bot's profile. */
+  agentModels(models: readonly ModelInfo[]): void {
+    this.#link?.models?.(models);
+  }
+
+  /** The profile's list: at most the codec's 500, and only the paths it reads. */
+  readonly agentFolderRules = { limit: MAX_FOLDERS, accepts: readableFolder };
+
+  /** The folders a session can start in, handed to the bot's profile. */
+  agentFolders(folders: readonly string[] | null, root: string): void {
+    this.#link?.folders?.(folders, root);
   }
 
   /** Nothing reaches the core from here on, and no reply waits on a read-back that cannot come. */

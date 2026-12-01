@@ -104,26 +104,6 @@ export function owner(r: Rig, send: Rig["send"] = r.send) {
     async opened(kind: number) {
       return (await bodies(kind)).map((m) => ({ header: m, body: r.body(m) }));
     },
-    /** Answers the setup request the bot made in `thread`, with the plain agent's effort. */
-    async answersSetup(thread: string) {
-      let request: Held | undefined;
-      await until(async () => {
-        request = (await bodies(9)).find((m) => r.body(m).thread === thread);
-        return request !== undefined;
-      }, "a setup request");
-      const found = request as Held;
-      await send(
-        {
-          kind: 10,
-          to: r.botId,
-          re: { device: r.botId, name: found.name },
-          incarnation: await r.incarnation(),
-        },
-        {
-          answer: { type: "setup", selection: { model: "default", effort: "full", bypass: false } },
-        },
-      );
-    },
   };
   return self;
 }

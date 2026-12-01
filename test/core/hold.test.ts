@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Holds } from "../../src/core/hold.ts";
-import { DEFAULT_CHOICE } from "../../src/core/setup.ts";
 import { CHANNEL, OTHER_CHANNEL, OTHER_THREAD, THREAD } from "../support/ids.ts";
 
 test("ids are unguessable and unique", () => {
@@ -31,28 +30,11 @@ test("a cancelled hold leaves at once, an answered one stays until discarded", a
   assert.equal(holds.get(cancelledId), null);
 
   const [answeredId, answered] = holds.open(CHANNEL, OTHER_THREAD);
-  holds.resolve(answeredId, CHANNEL, OTHER_THREAD, DEFAULT_CHOICE);
-  assert.equal(await answered.answer, DEFAULT_CHOICE);
+  holds.resolve(answeredId, CHANNEL, OTHER_THREAD, true);
+  assert.equal(await answered.answer, true);
   assert.equal(holds.get(answeredId), answered);
   holds.discard(answeredId);
   assert.equal(holds.get(answeredId), null);
-});
-
-test("the context given to open comes back with the pending", () => {
-  const models = [
-    {
-      value: "m",
-      isDefault: false,
-      resolvedModel: null,
-      displayName: "M",
-      description: null,
-      supportsEffort: false,
-      supportedEffortLevels: [],
-    },
-  ];
-  const [, pending] = new Holds().open(CHANNEL, THREAD, models);
-  assert.equal(pending.context, models);
-  assert.equal(new Holds().open(CHANNEL, THREAD)[1].context, null);
 });
 
 test("cancel releases the hold open in this thread and nothing else", async () => {
@@ -71,7 +53,7 @@ test("cancel releases the hold open in this thread and nothing else", async () =
 test("cancel flags a hold already answered but still being applied, once", () => {
   const holds = new Holds();
   const [holdId, pending] = holds.open(CHANNEL, THREAD);
-  holds.resolve(holdId, CHANNEL, THREAD, DEFAULT_CHOICE);
+  holds.resolve(holdId, CHANNEL, THREAD, true);
   assert.equal(holds.cancel(CHANNEL, THREAD), pending);
   assert.equal(pending.cancelled, true);
   assert.equal(holds.get(holdId), pending);
@@ -98,33 +80,8 @@ test("a hold decided before its message is known says so", () => {
 test("an answer that arrives before the post returned is kept for the asker", async () => {
   const holds = new Holds();
   const [holdId, pending] = holds.open(CHANNEL, THREAD);
-  holds.resolve(holdId, CHANNEL, THREAD, DEFAULT_CHOICE);
+  holds.resolve(holdId, CHANNEL, THREAD, true);
   assert.equal(holds.posted(holdId, "msg-1"), false);
-  assert.equal(await pending.answer, DEFAULT_CHOICE);
+  assert.equal(await pending.answer, true);
   assert.equal(holds.get(holdId), pending);
-});
-
-test("a control with no id of its own finds the open hold its message shows", () => {
-  const holds = new Holds();
-  const [holdId] = holds.open(CHANNEL, THREAD);
-  holds.posted(holdId, "msg-1");
-  assert.equal(holds.atMessage(CHANNEL, THREAD, "msg-1"), holdId);
-  assert.equal(holds.atMessage(CHANNEL, THREAD, "msg-4"), null);
-  assert.equal(holds.atMessage(OTHER_CHANNEL, THREAD, "msg-1"), null);
-  assert.equal(holds.atMessage(CHANNEL, OTHER_THREAD, "msg-1"), null);
-  holds.resolve(holdId, CHANNEL, THREAD, DEFAULT_CHOICE);
-  assert.equal(holds.atMessage(CHANNEL, THREAD, "msg-1"), null);
-});
-
-test("a message whose hold was decided is told apart from one whose hold is gone", () => {
-  const holds = new Holds();
-  const [holdId] = holds.open(CHANNEL, THREAD);
-  holds.posted(holdId, "msg-1");
-  assert.equal(holds.decidedAt(CHANNEL, THREAD, "msg-1"), false);
-  holds.resolve(holdId, CHANNEL, THREAD, DEFAULT_CHOICE);
-  assert.equal(holds.decidedAt(CHANNEL, THREAD, "msg-1"), true);
-  assert.equal(holds.decidedAt(CHANNEL, OTHER_THREAD, "msg-1"), false);
-  assert.equal(holds.decidedAt(CHANNEL, THREAD, "msg-4"), false);
-  holds.discard(holdId);
-  assert.equal(holds.decidedAt(CHANNEL, THREAD, "msg-1"), false);
 });

@@ -137,26 +137,17 @@ test(
   },
 );
 
-test("the setup's ask, answer and rewrite come in that order", DARWIN, async () => {
+test("a request's ask, answer and rewrite come in that order", DARWIN, async () => {
   const r = await rig();
   const b = botOn(r);
   try {
     b.connection.start();
     await b.rested();
     const chat = provider(r, b).thread({ channel: hex(r.channel), thread: threadOf(r) });
-    const setup: OwnerRequest = {
-      type: "setup",
-      requestId: "s-1",
-      models: [],
-      efforts: [],
-      bypassOffered: false,
-      selection: { model: "default", effort: "default", bypass: false },
-    };
-    const id = await asked(chat, setup, "s-1");
-    const selection = { model: "default", effort: "default", bypass: false };
-    await reply(r, b, id, { type: "setup", selection });
+    const id = await asked(chat);
+    await reply(r, b, id, answer);
     await b.until(() => b.answers.length === 1);
-    await chat.rewrite(id, "Set: default");
+    await chat.rewrite(id, "Sent");
     await b.until(async () => (await bodyOf(r, 11)).length === 1);
     const kinds = (await r.held()).messages.map((m) => m.kind).filter((k) => k !== 3);
     assert.deepEqual(kinds, [9, 10, 5, 11]);

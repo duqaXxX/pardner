@@ -14,7 +14,6 @@ import type {
   ChatProvider,
   MessageId,
   OwnerAnswer,
-  ThreadChat,
   ThreadRef,
 } from "../../../src/chat/seam.ts";
 import { type Asking, asking } from "../../../src/core/flows/asking.ts";
@@ -26,7 +25,7 @@ import { SessionManager } from "../../../src/core/sessions/manager.ts";
 import type { ThreadSession } from "../../../src/core/sessions/session.ts";
 import { StateStore } from "../../../src/core/state.ts";
 import { namesOf } from "../../../src/core/texts.ts";
-import { AsyncEvent, FakeClock } from "../../support/fake-clock.ts";
+import { FakeClock } from "../../support/fake-clock.ts";
 import {
   type MemoryChat,
   memoryChat,
@@ -46,34 +45,9 @@ export interface Reached {
   readonly message: MessageId | null;
 }
 
-/** The provider with the `rewrite` of every thread held until the test lets it go. */
-function rewriteGated(inner: ChatProvider, gate: AsyncEvent): ChatProvider {
-  return new Proxy(inner, {
-    get(target, property) {
-      const member = Reflect.get(target, property, target);
-      if (property !== "thread") return typeof member === "function" ? member.bind(target) : member;
-      return (ref: ThreadRef): ThreadChat =>
-        new Proxy(target.thread(ref), {
-          get(thread, name) {
-            const value = Reflect.get(thread, name, thread);
-            if (name === "rewrite") {
-              return async (...args: Parameters<ThreadChat["rewrite"]>) => {
-                await gate.wait();
-                return thread.rewrite(...args);
-              };
-            }
-            return typeof value === "function" ? value.bind(thread) : value;
-          },
-        });
-    },
-  });
-}
-
 export interface WorldOptions {
   /** The agent: the plain one by default. */
   readonly agent?: AgentBackend;
-  /** Hold every setup's summary (`rewrite`) until `gate.set()`. */
-  readonly gated?: boolean;
   /**
    * An earlier world, to play a restart of the daemon: its folder, chat and channel stay, and
    * `state.json` is read again from the disk. The folder is then the earlier world's to remove.
@@ -97,8 +71,6 @@ export class AskingWorld {
   readonly inbound: ChatInbound;
   /** The stop of the daemon. */
   readonly stopping = new AbortController();
-  /** Lets a gated `rewrite` go. */
-  readonly gate = new AsyncEvent();
   readonly clock = new FakeClock();
   readonly provider: ChatProvider;
 
@@ -107,7 +79,6 @@ export class AskingWorld {
     chat: MemoryChat,
     provider: ChatProvider,
     agent: AgentBackend,
-    gated: boolean,
     earlier: AskingWorld | undefined,
   ) {
     this.folder = folder;
@@ -123,7 +94,7 @@ export class AskingWorld {
     } else this.channel = earlier.channel;
     const names = namesOf(agent, provider);
     this.approvals = new Approvals();
-    this.provider = gated ? rewriteGated(provider, this.gate) : provider;
+    this.provider = provider;
     this.sessions = new SessionManager({
       chat: this.provider,
       agent,
@@ -178,12 +149,10 @@ export class AskingWorld {
       chat,
       provider,
       options.agent ?? new PlainAgent(),
-      options.gated ?? false,
       earlier,
     );
     await provider.start(world.inbound);
     t.after(async () => {
-      world.gate.set();
       await world.sessions.closeAll();
       await provider.stop();
       // A restart shares the folder with the world it replays: that one removes it.

@@ -21,14 +21,7 @@ import {
 import type { Draft, Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out } from "../../protocol/reading.ts";
-import type {
-  ChatInbound,
-  InboundMessage,
-  OpenedFile,
-  OwnerAnswer,
-  SetupSelection,
-  ThreadRef,
-} from "../seam.ts";
+import type { ChatInbound, InboundMessage, OpenedFile, OwnerAnswer, ThreadRef } from "../seam.ts";
 import { attach } from "./attachments.ts";
 import { referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
@@ -101,7 +94,6 @@ const TYPES: Record<OwnerAnswer["type"], true> = {
   permission: true,
   question: true,
   hold: true,
-  setup: true,
   shell: true,
   terminal: true,
 };
@@ -122,20 +114,6 @@ function answerOf(value: unknown, request: Waiting): OwnerAnswer | undefined {
   if (type === "hold") return typeof a.send === "boolean" ? { type, send: a.send } : undefined;
   if (type === "shell") return typeof a.run === "boolean" ? { type, run: a.run } : undefined;
   if (type === "terminal") return typeof a.go === "boolean" ? { type, go: a.go } : undefined;
-  if (type === "setup") {
-    const s = record(a.selection);
-    const ok =
-      s &&
-      typeof s.model === "string" &&
-      typeof s.effort === "string" &&
-      typeof s.bypass === "boolean";
-    return ok
-      ? {
-          type,
-          selection: { model: s.model, effort: s.effort, bypass: s.bypass } as SetupSelection,
-        }
-      : undefined;
-  }
   const answers = a.answers === null ? null : record(a.answers);
   const each =
     answers &&

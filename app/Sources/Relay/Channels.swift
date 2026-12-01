@@ -96,10 +96,8 @@ public struct OutboxFile: Sendable, Equatable {
 /// The channel being created: shown at once, until a message of it is read.
 public struct PendingChannel: Sendable, Equatable {
     public let channel: Data
-    public let bot: Data
-    public let folder: String
 
-    public init(channel: Data, bot: Data, folder: String) { (self.channel, self.bot, self.folder) = (channel, bot, folder) }
+    public init(channel: Data) { self.channel = channel }
 }
 
 /// A new channel the relay refused: its code stands until the next creation.

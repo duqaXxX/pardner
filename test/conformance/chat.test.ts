@@ -85,6 +85,7 @@ async function memoryRig(
     scheduledRunLine?: true;
     nextPromptHint?: true;
     lineImages?: true;
+    folders?: true;
   } = {},
 ): Promise<ChatRig> {
   const chat = memoryChat({ suggestions: true, threadIds, lists: true, folds: true, ...without });
@@ -141,3 +142,5 @@ chatConformance("the memory chat with a run line and a next prompt hint", () =>
 );
 // The relay's images of a call, shown with its line.
 chatConformance("the memory chat with line images", () => memoryRig("own", { lineImages: true }));
+// The relay's folder list: a chat that takes the daemon's scan declares its rules with it.
+chatConformance("the memory chat with a folder list", () => memoryRig("own", { folders: true }));

@@ -19,6 +19,7 @@ import { join, relative } from "node:path";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import {
   logger,
+  trustedFingerprint,
   trustedRepository,
   untrustedRepository,
   workspaceTrusted,
@@ -989,4 +990,36 @@ test("two records are cached apart: a read of one does not stand for the other",
   assert.ok(await workspaceTrusted(repo, home));
   assert.ok(!(await workspaceTrusted(repo, home, config)));
   assert.ok(await workspaceTrusted(repo, home));
+});
+
+test("the fingerprint of the trusted set moves with the set and with nothing else the record holds", async () => {
+  const one = join(tmp, "one");
+  const two = join(tmp, "two");
+  mkdirSync(one);
+  mkdirSync(two);
+  const record = join(home, ".claude.json");
+  const none = await trustedFingerprint(home); // no record yet: an empty set
+  trust(home, [one]);
+  const first = await trustedFingerprint(home);
+  assert.notEqual(first, none);
+  // The agent rewrites the record for its own reasons: other keys, another project's counters,
+  // the same trusted set in another order.
+  const projects = { [realpathSync(one)]: { hasTrustDialogAccepted: true, lastCost: 1 } };
+  writeFileSync(record, JSON.stringify({ numStartups: 7, projects }));
+  assert.equal(await trustedFingerprint(home), first);
+  // A project recorded and not trusted, or refused, is not in the set.
+  writeFileSync(
+    record,
+    JSON.stringify({
+      projects: { ...projects, [realpathSync(two)]: { hasTrustDialogAccepted: false } },
+    }),
+  );
+  assert.equal(await trustedFingerprint(home), first);
+  trust(home, [one, two]);
+  const both = await trustedFingerprint(home);
+  assert.notEqual(both, first);
+  trust(home, [two, one]);
+  assert.equal(await trustedFingerprint(home), both, "the order of the record is nothing");
+  writeFileSync(record, "{ not json");
+  assert.equal(await trustedFingerprint(home), none, "an unreadable record trusts nothing");
 });

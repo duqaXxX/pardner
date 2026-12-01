@@ -1,17 +1,31 @@
 /**
- * The bot's profile (bot-profile design 3.2 and 4): its name, its icon and the agent's account,
- * written into its person's space alone (personal space design 4.2), in the space's current epoch,
- * when what it would write differs from its newest profile there. Nothing is stored: what to write follows from the
- * sequence, the configuration and the run, so a restart or a store gone back writes one again at
- * worst.
+ * The bot's profile (bot-profile design 3.2 and 4): its name, its icon, the agent's account, its
+ * model list and its folders, written into its person's space alone (personal space design 4.2), in the space's
+ * current epoch, when what it would write differs from its newest profile there and from the
+ * newest of its own run, and none of the run was written there in the last minute; a write the
+ * minute holds back is made when it ends (session settings design 3.9). Nothing is stored: what to
+ * write follows from the sequence, the configuration and the run, so a restart or a store gone
+ * back writes one again at worst.
  */
+
+import type { ModelInfo } from "../../agent/seam.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { activeDevices, idKey } from "../../protocol/device-log.ts";
 import { KIND_PROFILE, openMessage } from "../../protocol/messages.ts";
 import type { Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
-import { encodeProfile, type Profile, Profiles, readProfile } from "../../protocol/profile.ts";
+import {
+  encodeProfile,
+  type Profile,
+  type ProfileModel,
+  Profiles,
+  readableFolders,
+  readableModels,
+  readableRoot,
+  readProfile,
+} from "../../protocol/profile.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
+import { type Clock, realClock } from "./connection.ts";
 import { toHex } from "./hex.ts";
 import type { Outbox } from "./outbox.ts";
 import type { Store } from "./store.ts";
@@ -24,8 +38,51 @@ export interface ProfileOptions {
   outbox: Outbox;
   store: Store;
   /** The name and the icon of the configuration (4.1), already checked by `encodeProfile`. */
-  configured: Omit<Profile, "account">;
+  configured: Omit<Profile, "account" | "models" | "folders" | "root">;
+  /** The daemon scans the folders: the run's first decision waits for `folders()`, at most `PROFILE_SCAN_WAIT_MS` (design 3.8). */
+  scansFolders?: boolean;
+  /** The time the one-minute interval of a run's writes is counted on. */
+  clock?: Clock;
   log: (line: string) => void;
+}
+
+/** The most often a run writes a profile into one epoch (session settings design 3.9). */
+export const PROFILE_INTERVAL_MS = 60_000;
+
+/**
+ * The longest the run's first decision waits for the folder scan. A scan of 2,220 folders took
+ * 7 s on the Mac mini (measured 2026-12-01): a minute means the scan hangs, and it is the interval
+ * of the profile's writes, so the bot's name and models are held back one interval at most.
+ */
+export const PROFILE_SCAN_WAIT_MS = 60_000;
+
+/** The most bytes of the folder list in a profile, as JSON: far under the 1 MiB of a frame (design 3.8). */
+const FOLDERS_BYTES = 262_144;
+
+/** The profile's entries for the folder list: those the codec reads, cut at its 500 or at 256 KB, at the end of the sorted list. */
+export function profileFolders(folders: readonly string[]): string[] {
+  const kept: string[] = [];
+  let bytes = 2; // the brackets
+  for (const folder of readableFolders(folders)) {
+    bytes += Buffer.byteLength(JSON.stringify(folder)) + 1; // the comma
+    if (bytes > FOLDERS_BYTES) break;
+    kept.push(folder);
+  }
+  return kept;
+}
+
+/** The profile's entries for the agent's list: what the codec reads of it, in the agent's order. */
+export function profileModels(models: readonly ModelInfo[]): ProfileModel[] {
+  return readableModels(
+    models.map((m) => ({
+      value: m.value,
+      name: m.displayName,
+      ...(m.supportsEffort && m.supportedEffortLevels.length > 0
+        ? { effort: [...m.supportedEffortLevels] }
+        : {}),
+      ...(m.isDefault ? { default: true as const } : {}),
+    })),
+  );
 }
 
 /** A profile of the bot's own read in the sequence. */
@@ -43,9 +100,19 @@ export class ProfileWriter {
   #senders = new Map<string, Bytes>(); // the bots whose profile was read
   #own = new Map<string, Own[]>(); // by channel
   #account: Profile["account"] | null | undefined; // undefined: not known yet in this run (4.3)
-  #blind = new Set<string>(); // names of the profiles written before the account was known
+  #models: ProfileModel[] | undefined; // undefined: no session connected yet in this run (design 3.5)
+  #folders: string[] | undefined; // undefined: no scan has read the root yet in this run (design 3.8)
+  #root: string | undefined; // the root of the scan that gave `#folders`; the pair is replaced whole (bot setup design 3.6)
+  #scanned = false; // the first scan told, its list or its failure, or the wait for it ended
+  #scanWait: AbortController | undefined; // the wait for the first scan, once started
+  #wrote = new Map<string, number>(); // by channel and epoch: when this run last wrote there, on the clock
+  #scheduled = false; // a decision is waiting for the end of the tick (account() and models())
+  #held: AbortController | undefined; // the wait for the end of the interval, while a write is held back
   #queuing = new Set<string>();
+  // The store's last rejection: when, and whether the retry at the next tick it earns was made.
+  #rejected: { at: number; retried: boolean } | undefined;
   #unqueued = false; // the outbox refused a profile's draft: none in this run
+  #stopped = false; // stop() was called: no wait is held, nothing is decided
   #looked = false; // the line of 4.2, said at the run's first rest
   #twice = false; // the line of 3.2, said once
 
@@ -56,7 +123,42 @@ export class ProfileWriter {
   /** The account the agent reported, `null` when it does not say: known from now on in this run. */
   account(account: { name: string; plan: string | null } | null): void {
     this.#account = account && { name: account.name, plan: account.plan };
-    this.#decideAll();
+    this.#decideSoon();
+  }
+
+  /**
+   * The models the agent listed when a session connected: known from now on in this run. A list
+   * the codec leaves empty is not known: the carried one stays, and the bot never writes `[]`.
+   */
+  models(models: readonly ModelInfo[]): void {
+    const listed = profileModels(models);
+    if (listed.length === 0) return;
+    this.#models = listed;
+    this.#decideSoon();
+  }
+
+  /**
+   * The folders the scan found, `null` when it could not read the root: the list is then unknown, as
+   * before the scan, and the carried one stays. The first call, whichever it is, lets the run's
+   * first decision go (design 3.8). `root` is the root the list was scanned under: both are replaced
+   * or neither, so a list carried over a failed scan keeps the root it was listed under. A root the
+   * codec refuses is left out and the list goes alone, as an older bot's does.
+   */
+  folders(folders: readonly string[] | null, root: string): void {
+    this.#scanned = true;
+    this.#scanWait?.abort();
+    if (folders !== null) {
+      this.#folders = profileFolders(folders);
+      this.#root = readableRoot(root) ? root : undefined;
+    }
+    this.#decideSoon();
+  }
+
+  /** Nothing more is written: the wait for the interval's end is dropped, and none is held again. */
+  stop(): void {
+    this.#stopped = true;
+    this.#held?.abort();
+    this.#scanWait?.abort();
   }
 
   /** Told of each `Out` of the connection, after the outbox. */
@@ -96,27 +198,71 @@ export class ProfileWriter {
     }
   }
 
+  /**
+   * One decision at the end of the tick for every change made in it: the connect tells the account
+   * and the models back to back, and a decision made between them would queue the account alone and
+   * hold the models a minute.
+   */
+  #decideSoon(): void {
+    if (this.#scheduled) return;
+    this.#scheduled = true;
+    queueMicrotask(() => {
+      this.#scheduled = false;
+      this.#decideAll();
+    });
+  }
+
   #decideAll(): void {
-    if (!this.#o.reading.sendable) return;
+    if (this.#stopped || !this.#o.reading.sendable) return;
+    if (this.#o.scansFolders && !this.#scanned) {
+      this.#awaitScan();
+      return;
+    }
     const space = this.#o.reading.space();
     if (space) void this.#decide(space);
   }
 
-  /** What the bot would write into the space, with the account (3.5, 4.3). */
+  /** Lets the first decision go without the scan once `PROFILE_SCAN_WAIT_MS` has passed (design 3.8). */
+  #awaitScan(): void {
+    if (this.#scanWait) return;
+    const wait = new AbortController();
+    this.#scanWait = wait;
+    void (this.#o.clock ?? realClock).wait(PROFILE_SCAN_WAIT_MS, wait.signal).then((passed) => {
+      if (!passed) return;
+      this.#scanned = true;
+      this.#decideAll();
+    });
+  }
+
+  /** What the bot would write into the space, with the account, the models and the folders (3.5, 3.8, 4.3). */
   #wanted(): Profile {
-    const account =
-      this.#account === undefined ? this.#profiles.of(this.#o.self)?.account : this.#account;
-    const p = { ...this.#o.configured, ...(account ? { account } : {}) };
-    try {
-      encodeProfile(p);
-      return p;
-    } catch {
-      return this.#o.configured; // an account the codec refuses is left out, the name still goes
+    const newest = this.#profiles.of(this.#o.self);
+    const account = this.#account === undefined ? newest?.account : this.#account;
+    const models = this.#models === undefined ? newest?.models : this.#models;
+    const scanned = this.#folders !== undefined;
+    const folders = scanned ? this.#folders : newest?.folders;
+    const root = scanned ? this.#root : newest?.root;
+    // A carried list of models is never empty in what is written: `[]` is no list (design 3.5).
+    // An empty list of folders is one: the root holds none (design 3.8).
+    const named = {
+      ...this.#o.configured,
+      ...(models?.length ? { models } : {}),
+      ...(folders ? { folders, ...(root === undefined ? {} : { root }) } : {}),
+    };
+    const full = account ? { ...named, account } : named;
+    // An account the codec refuses is left out, the name and the models still go.
+    for (const p of [full, named]) {
+      try {
+        encodeProfile(p);
+        return p;
+      } catch {}
     }
+    return this.#o.configured;
   }
 
   async #decide(channel: Bytes): Promise<void> {
     const { reading, outbox, run, platform } = this.#o;
+    const clock = this.#o.clock ?? realClock;
     const key = toHex(channel);
     const view = reading.channel(channel);
     const epoch = view?.epochs.at(-1);
@@ -130,29 +276,71 @@ export class ProfileWriter {
       (a, o) => (!a || o.position > a.position ? o : a),
       undefined,
     );
-    // An account not known yet is no difference (condition 2).
+    // An account, a model list or a folder list not known yet is no difference (condition 2).
     const known = this.#account !== undefined;
-    const same = (p: Profile) =>
-      encodeProfile(known ? p : { ...p, account: undefined }) ===
-      encodeProfile(known ? want : { ...want, account: undefined });
+    const listed = this.#models !== undefined;
+    const scanned = this.#folders !== undefined;
+    const comparable = (p: Profile) =>
+      encodeProfile({
+        ...p,
+        ...(known ? {} : { account: undefined }),
+        ...(listed ? {} : { models: undefined }),
+        ...(scanned ? {} : { folders: undefined, root: undefined }),
+      });
+    const same = (p: Profile) => comparable(p) === comparable(want);
     if (newest && same(newest.profile)) return;
-    // Condition 3: one per epoch and run, and one more once the run learns its account.
+    // Condition 3 (design 3.9): what the run's own newest profile in this epoch says, never another
+    // copy's, so that two copies cannot answer each other; and one write a minute.
     const ofRun = mine.filter((o) => o.run === idKey(run.id));
-    const again = ofRun.length === 1 && known && this.#blind.has(ofRun[0]?.name ?? "");
-    if (ofRun.length > 0 && !again) return;
+    const last = ofRun.reduce<Own | undefined>(
+      (a, o) => (!a || o.position > a.position ? o : a),
+      undefined,
+    );
+    if (last && same(last.profile)) return;
+    const slot = `${key}/${idKey(epoch.id)}`;
+    const wrote = this.#wrote.get(slot);
+    if (wrote !== undefined && clock.now() - wrote < PROFILE_INTERVAL_MS) {
+      this.#hold(wrote + PROFILE_INTERVAL_MS - clock.now());
+      return;
+    }
+    // A store that keeps rejecting is asked again once at the next tick, then once a minute.
+    const rejected = this.#rejected;
+    if (rejected?.retried && clock.now() - rejected.at < PROFILE_INTERVAL_MS) {
+      this.#hold(rejected.at + PROFILE_INTERVAL_MS - clock.now());
+      return;
+    }
     const name = platform.random(16);
-    if (!known) this.#blind.add(toHex(name));
     this.#queuing.add(key);
     try {
       const draft = { kind: KIND_PROFILE, name, content: encodeProfile(want) };
-      if (!(await outbox.queue(channel, draft))) this.#unqueued = true;
+      if (await outbox.queue(channel, draft)) this.#wrote.set(slot, clock.now());
+      else this.#unqueued = true;
+      this.#rejected = undefined;
     } catch (error) {
       // A rejection means the store applied nothing (a failed write held in memory resolves true):
-      // `#unqueued` stays unset, so the next tick queues the profile again. Never a rejection nobody handles.
-      this.#o.log(`relay: the store did not write the bot's profile: ${(error as Error).message}`);
+      // `#unqueued` and the minute's count stay as they were, so the next tick queues the profile
+      // again, once; after that the rejection's own minute holds it, and the line is told once
+      // for it. Never a rejection nobody handles.
+      this.#rejected = { at: clock.now(), retried: rejected !== undefined };
+      if (rejected === undefined || rejected.retried) {
+        this.#o.log(
+          `relay: the store did not write the bot's profile: ${(error as Error).message}`,
+        );
+      }
     } finally {
       this.#queuing.delete(key);
     }
+  }
+
+  /** Decides again when the interval ends, with what the bot would write then. */
+  #hold(ms: number): void {
+    if (this.#stopped || this.#held) return;
+    const held = new AbortController();
+    this.#held = held;
+    void (this.#o.clock ?? realClock).wait(ms, held.signal).then((passed) => {
+      this.#held = undefined;
+      if (passed) this.#decideAll();
+    });
   }
 
   /** At rest: a second process with this bot's key (3.2); at the run's first, another bot of the same name (4.2). */

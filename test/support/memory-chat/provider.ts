@@ -16,6 +16,7 @@ import {
   type AgentAccount,
   type ChannelBind,
   type ChannelChat,
+  type ChannelDefaults,
   type ChatCapabilities,
   ChatError,
   type ChatInbound,
@@ -25,6 +26,7 @@ import {
   type LoopCard,
   type Markup,
   type MessageId,
+  type ModelInfo,
   type OpenMessageChange,
   type OwnerList,
   type OwnerRequest,
@@ -91,6 +93,12 @@ export interface Recorded {
    * `page` answers at that moment, the way a page read when it is drawn.
    */
   readonly index?: { readonly page?: () => unknown };
+  /**
+   * The provider takes the folders the daemon's scan finds (`ChatProvider.agentFolders`) and
+   * records each as the call `agentFolders`. Off by default: the daemon scans only for a chat that
+   * takes them.
+   */
+  readonly folders?: boolean | { readonly limit: number };
 }
 
 /** The footer as one line of words. */
@@ -739,10 +747,17 @@ class MemoryChannel implements ChannelChat {
     }
   }
 
-  async notice(text: string, answers?: MessageId, bind?: ChannelBind): Promise<MessageId | null> {
+  async notice(
+    text: string,
+    answers?: MessageId,
+    bind?: ChannelBind,
+    defaults?: ChannelDefaults,
+  ): Promise<MessageId | null> {
     this.#answered("notice", text, answers);
-    // The folder a `/bind` answer carries, recorded as `calls("bind")`; the text is drawn as ever.
+    // The folder a `/bind` answer carries, recorded as `calls("bind")`, and the defaults a word of
+    // the channel's answered, as `calls("defaults")`; the text is drawn as ever.
     if (bind !== undefined) this.#room.record(null, "bind", [text, bind]);
+    if (defaults !== undefined) this.#room.record(null, "defaults", [text, defaults]);
     return this.#room.write(this.#channel, null, DAEMON, text, "notice").id;
   }
 
@@ -791,6 +806,10 @@ export class MemoryProvider implements ChatProvider {
   readonly suggestCommands?: (ref: ThreadRef, suggestion: CommandSuggestion) => Promise<void>;
   /** Present with `Recorded.index`. */
   readonly index?: SessionIndex;
+  /** Present with `Recorded.folders`. */
+  readonly agentFolders?: (folders: readonly string[] | null, root: string) => void;
+  /** Present with `Recorded.folders`: its `limit`, 1,000 for `true`, and every path accepted. */
+  readonly agentFolderRules?: { readonly limit: number };
   /** Present with `rootStatus`: the call is recorded. */
   readonly statusMark?: (status: SessionStatus) => string;
   readonly #room: Room;
@@ -847,6 +866,10 @@ export class MemoryProvider implements ChatProvider {
         if (room.lookupFails()) return "no answer";
         return room.knowsThread(ref) ? "there" : "gone";
       };
+    }
+    if (recorded.folders !== undefined && recorded.folders !== false) {
+      this.agentFolders = (folders, root) => room.record(null, "agentFolders", [folders, root]);
+      this.agentFolderRules = { limit: recorded.folders === true ? 1_000 : recorded.folders.limit };
     }
     if (recorded.index !== undefined) {
       const page = recorded.index.page;
@@ -927,6 +950,12 @@ export class MemoryProvider implements ChatProvider {
 
   agentAccount(account: AgentAccount | null): void {
     this.#room.accounts.push(account);
+    this.#room.told.push("account");
+  }
+
+  agentModels(models: readonly ModelInfo[]): void {
+    this.#room.modelLists.push(models);
+    this.#room.told.push("models");
   }
 
   async start(inbound: ChatInbound): Promise<void> {

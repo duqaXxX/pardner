@@ -153,7 +153,7 @@ public final class RequestCardModel {
     /// direction-changing characters are written as `[U+XXXX]` (`CodeMarks`).
     public var subject: String? {
         guard case .permission(let p)? = owner else { return nil }
-        let folder = composer.flatMap { $0.reading.channels[$0.channel]?.bound?.bind.folder }
+        let folder = composer.flatMap { c in thread?.bot.flatMap { c.reading.channels[c.channel]?.bound[$0]?.bind.folder } }
         if let marked = markedSubject, marked.folder == folder { return marked.text }
         let text = Self.subject(ofInput: p.input, folder: folder).map(CodeMarks.shown)
         markedSubject = (folder, text)

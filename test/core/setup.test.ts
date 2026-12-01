@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ModelInfo } from "../../src/agent/seam.ts";
-import {
-  choiceOf,
-  DEFAULT,
-  DEFAULT_CHOICE,
-  effortLevels,
-  summaryOf,
-} from "../../src/core/setup.ts";
+import { choiceOf, DEFAULT, DEFAULT_CHOICE, effortLevels } from "../../src/core/setup.ts";
 import { PLAIN_MODELS } from "../support/plain-agent.ts";
 
 // The plain agent's list: the default entry first, a model with both efforts, one with none.
@@ -38,35 +32,20 @@ test("an untouched selection reads as all defaults", () => {
 
 test("each part of a selection is kept when the models list it", () => {
   const selection = { model: "big", effort: "full", bypass: true };
-  assert.deepEqual(choiceOf(MODELS, selection), selection);
+  const { model, effort } = selection;
+  assert.deepEqual(choiceOf(MODELS, selection), { model, effort, mode: "bypass" });
 });
 
 test("an effort the model does not support reads as default", () => {
   const choice = choiceOf(MODELS, { model: "small", effort: "full", bypass: false });
-  assert.deepEqual(choice, { model: "small", effort: DEFAULT, bypass: false });
+  assert.deepEqual(choice, { model: "small", effort: DEFAULT, mode: "normal" });
 });
 
 test("a model the agent did not list reads as default, with its effort", () => {
   const choice = choiceOf(MODELS, { model: "gpt-x", effort: "full", bypass: true });
   // The default model is listed by the recording, so its levels apply once the model is reset.
-  assert.deepEqual(choice, { model: DEFAULT, effort: "full", bypass: true });
+  assert.deepEqual(choice, { model: DEFAULT, effort: "full", mode: "bypass" });
   assert.deepEqual(choiceOf([], { model: "gpt-x", effort: "full", bypass: false }), DEFAULT_CHOICE);
-});
-
-test("the summary names the model by its display name", () => {
-  assert.deepEqual(summaryOf(MODELS, { model: "big", effort: "full", bypass: true }), {
-    model: "Big 2",
-    effort: "full",
-    bypass: true,
-  });
-});
-
-test("the summary keeps the value of a model the agent did not list", () => {
-  assert.deepEqual(summaryOf(MODELS, { model: "gpt-x", effort: DEFAULT, bypass: false }), {
-    model: "gpt-x",
-    effort: null,
-    bypass: false,
-  });
 });
 
 test("the default choice is the entry the list marks, whatever its value", () => {
@@ -81,6 +60,5 @@ test("the default choice is the entry the list marks, whatever its value", () =>
   });
   const list = [entry("big", false, []), entry("standard", true, ["low", "full"])];
   assert.deepEqual(effortLevels(list, DEFAULT), ["low", "full"]);
-  assert.equal(summaryOf(list, { ...DEFAULT_CHOICE }).model, "Name of standard");
   assert.deepEqual(choiceOf(list, untouched), DEFAULT_CHOICE);
 });

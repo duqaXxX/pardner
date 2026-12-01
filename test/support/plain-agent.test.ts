@@ -111,6 +111,21 @@ test("the plain agent declares what the plan's table lists", () => {
   assert.ok(!/claude|anthropic/i.test(`${agent.name} ${JSON.stringify(agent.words)}`));
 });
 
+test("a plain agent that lists models reads them with no session, and one that lists none has no read", async () => {
+  const listed = new PlainAgent({
+    models: [],
+    account: { name: "alice", plan: "Pro" },
+  });
+  assert.equal(listed.capabilities.models, true);
+  assert.deepEqual(await listed.models?.(), {
+    models: [],
+    account: { name: "alice", plan: "Pro" },
+  });
+  const none = new PlainAgent();
+  assert.equal(none.capabilities.models, false);
+  assert.equal(none.models, undefined);
+});
+
 test("the plain agent imports the seam and nothing else of the daemon", () => {
   const source = readFileSync(new URL("./plain-agent.ts", import.meta.url), "utf8");
   const imports = [...source.matchAll(/from "([^"]+)"/g)].map((match) => match[1]);

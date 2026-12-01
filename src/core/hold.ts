@@ -4,25 +4,22 @@
  * resolved folder, the daemon asks
  * `Another session is working in this folder: <link>. Send anyway?`, with two buttons,
  * `Send anyway` and `Don't send`, which the code calls Continue and Cancel.
- * The session setup (`setup.ts`) is another: model, effort and bypass, then Start. The third is
- * the confirmation of a shell command the owner sent (`!`): Run or Cancel.
+ * Another is the confirmation of a shell command the owner sent (`!`): Run or Cancel.
  *
  * Kept in memory only, like `Approvals`: a hold never outlives the process (`/stop`, a top-level
  * `/stop` of its channel, and a drain all cancel one exactly as Cancel does), so nothing here
  * needs to survive a restart. A thread has at most one open at a time, whichever kind.
  */
 import { randomBytes } from "node:crypto";
-import type { ModelInfo } from "../agent/seam.ts";
-import type { Choice } from "./setup.ts";
 
 /**
  * What the owner chose: `true` for Continue on the same-folder hold or Run on a shell command's
- * confirmation, the `Choice` of a setup.
+ * confirmation.
  */
-export type HoldAnswer = true | Choice;
+export type HoldAnswer = true;
 
 /** Which question holds the message: an answer is checked to be of its request's kind. */
-export type HoldKind = "hold" | "setup" | "shell" | "terminal";
+export type HoldKind = "hold" | "shell" | "terminal";
 
 /** One question waiting for the owner. */
 export interface Pending {
@@ -34,15 +31,7 @@ export interface Pending {
   decided: boolean;
   messageId: string | null;
   readonly kind: HoldKind;
-  /**
-   * What the asker needs back with a click that carries only the id: the setup's model list,
-   * empty for an agent that lists none; null for the other kinds.
-   */
-  readonly context: readonly ModelInfo[] | null;
-  /**
-   * Set by `Holds.cancel` while an answer is being applied (the setup's Start settling): the
-   * asker sends nothing once it is done.
-   */
+  /** Set by `Holds.cancel`, answered or not: the asker sends nothing. */
   cancelled: boolean;
   /**
    * Set by `Holds.cancel` when the thread's first message is gone: the asker posts and rewrites
@@ -70,8 +59,7 @@ export class Holds {
   open(
     channelId: string,
     threadId: string,
-    context: readonly ModelInfo[] | null = null,
-    kind: HoldKind = context === null ? "hold" : "setup",
+    kind: HoldKind = "hold",
   ): [holdId: string, pending: Pending] {
     const holdId = randomBytes(16).toString("base64url");
     let settle: (answer: HoldAnswer | null) => void = () => {};
@@ -88,7 +76,6 @@ export class Holds {
       decided: false,
       messageId: null,
       kind,
-      context,
       cancelled: false,
       gone: false,
       ended,
@@ -104,7 +91,7 @@ export class Holds {
   /**
    * Resolve once with `value` (null cancels), and only from the channel and thread the request
    * was posted in. A value keeps the entry until the asker `discard`s it, so a stop that arrives
-   * while the answer is applied still finds it (`cancel`).
+   * before then still finds it (`cancel`).
    */
   resolve(
     holdId: string,
@@ -140,8 +127,8 @@ export class Holds {
 
   /**
    * Cancel the hold open in this thread, if any: the same outcome as the owner clicking Cancel
-   * (`/stop`, a top-level `/stop` of its channel, a drain). One already answered but still being
-   * applied is flagged `cancelled` instead: its asker sends nothing. With `gone` the pending is
+   * (`/stop`, a top-level `/stop` of its channel, a drain). One already answered but not yet
+   * discarded is flagged `cancelled` instead: its asker sends nothing. With `gone` the pending is
    * also marked `gone` (the thread's first message was deleted).
    */
   cancel(
@@ -168,41 +155,6 @@ export class Holds {
       }
     }
     return null;
-  }
-
-  /**
-   * The id of the open hold shown by this message, for a control that carries no id of its own
-   * (a select): null when it is decided, gone, or shown elsewhere.
-   */
-  atMessage(channelId: string, threadId: string, messageId: string): string | null {
-    for (const [holdId, { pending }] of this.entries) {
-      if (
-        pending.channelId === channelId &&
-        pending.threadId === threadId &&
-        pending.messageId === messageId &&
-        !pending.decided
-      ) {
-        return holdId;
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Whether this message shows a hold that was decided and whose answer is still being applied:
-   * false once its asker discarded it, as for a hold never held (a restart).
-   */
-  decidedAt(channelId: string, threadId: string, messageId: string): boolean {
-    for (const { pending } of this.entries.values()) {
-      if (
-        pending.channelId === channelId &&
-        pending.threadId === threadId &&
-        pending.messageId === messageId
-      ) {
-        return pending.decided;
-      }
-    }
-    return false;
   }
 
   discard(holdId: string): void {

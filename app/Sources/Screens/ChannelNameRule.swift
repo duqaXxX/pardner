@@ -33,9 +33,4 @@ enum ChannelNameRule {
         }
         return (out, dropped ? notAllowed : nil)
     }
-
-    /// The name a folder suggests: its last component, as the rule makes it.
-    static func suggestion(forFolder folder: String) -> String {
-        normalise(folder.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "/").last.map(String.init) ?? "").text
-    }
 }

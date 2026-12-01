@@ -37,7 +37,6 @@ test("the owner approves a permission, the tool runs and the request's message i
     messages.map((m) => [m.kind, m.text, m.pressable, m.unfinished]),
     [
       ["message", "remove x", false, false],
-      ["notice", "Model: default · Effort: full · Bypass: off", false, false],
       ["reply", "Removing.\n[pending] Shell: rm x", false, true],
       ["request", "Shell: rm x", true, false],
     ],
@@ -52,7 +51,6 @@ test("the owner approves a permission, the tool runs and the request's message i
   assert.deepEqual(world.chat.requests(), []);
   assert.deepEqual(world.shown(thread), [
     "remove x",
-    "Model: default · Effort: full · Bypass: off",
     `Removing.\n[complete] Shell: rm x\nGone.\nworked · full · ${world.folder}`,
   ]);
   assert.deepEqual(
@@ -84,7 +82,7 @@ test("the owner denies a permission, the call ends denied and the agent is told"
 
   assert.deepEqual(world.chat.requests(), []);
   assert.equal(
-    world.shown(thread)[4],
+    world.shown(thread)[3],
     `[error] Shell: rm y\nKept.\nworked · full · ${world.folder}`,
   );
   // The agent was told, in the daemon's own words.

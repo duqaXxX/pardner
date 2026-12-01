@@ -19,11 +19,11 @@ test("a stop with a turn running ends the reply where it stood and says what was
   await world.start();
   world.script(say("Working"), hold());
   const thread = await world.open("first");
-  await world.until(() => world.shown(thread).length === 3, "the reply under way");
+  await world.until(() => world.shown(thread).length === 2, "the reply under way");
   await world.owner.says(world.channel, "queued one", { thread });
   await world.owner.says(world.channel, "queued two", { thread });
   await world.settle();
-  assert.equal(world.shown(thread).at(2), "Working");
+  assert.equal(world.shown(thread).at(1), "Working");
 
   assert.equal(await world.stop("SIGINT"), 0);
 
@@ -33,7 +33,6 @@ test("a stop with a turn running ends the reply where it stood and says what was
   const footer = `worked · full · ${realpathSync(world.folder)}`;
   const left = [
     "first",
-    "Model: default · Effort: full · Bypass: off",
     [
       "Working",
       "",
@@ -49,7 +48,7 @@ test("a stop with a turn running ends the reply where it stood and says what was
     "2 messages were not sent because pardner stopped: send them again.",
   );
   assert.deepEqual(world.shown(thread), left);
-  assert.equal(world.chat.messages(world.channel, thread)[2]?.unfinished, false);
+  assert.equal(world.chat.messages(world.channel, thread)[1]?.unfinished, false);
   assert.deepEqual(world.prompts(), ["first"]);
 
   // The same chat and the same store, a new daemon: the thread is as the stop left it, and the
@@ -78,7 +77,6 @@ test("a request that was waiting is gone after the stop and after the start", as
   await world.stop("SIGINT");
   const left = [
     "remove x",
-    "Model: default · Effort: full · Bypass: off",
     `Removing.\n[complete] Shell: rm x\n${STOPPED_REPLY}\nworked · full · ${realpathSync(world.folder)}`,
   ];
   assert.deepEqual(world.chat.requests(), []);
@@ -97,12 +95,12 @@ test("a new message in the thread after a restart resumes the session", async (t
   await world.start();
   world.script(say("Working"), hold());
   const thread = await world.open("first");
-  await world.until(() => world.shown(thread).length === 3, "the reply under way");
+  await world.until(() => world.shown(thread).length === 2, "the reply under way");
   const id = world.plain.sessions.at(-1)?.id as string;
   await world.stop("SIGINT");
   await world.start();
 
-  // No setup is asked again for a thread that has a session; the new agent resumes it, at the
+  // A thread that has a session is not started again; the new agent resumes it, at the
   // effort the owner chose for it.
   world.script(say("Back again."));
   await world.owner.says(world.channel, "carry on", { thread });

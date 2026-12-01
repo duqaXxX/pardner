@@ -99,10 +99,10 @@ test("a mistyped word gets the full list", async (t) => {
 // What the plain agent and the memory chat can serve, written out.
 const PLAIN_OFFER: GuideOffer = {
   folderTrust: false,
-  models: false,
-  efforts: true,
   bypass: false,
   plan: false,
+  modelWord: null,
+  effortWord: null,
   commands: true,
   questions: true,
   backgroundTasks: false,
@@ -171,10 +171,22 @@ test("/guide offers what the agent and the chat declare", async (t) => {
 
 // --- /plan
 
-test("/plan belongs to a session", async (t) => {
+test("/plan belongs to a session: at the top of a channel it sets the default, in a thread with no session it says so", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithPlan() });
   await world.says("/plan");
-  assert.equal(world.inChannel().at(-1), texts.PLAN_TOP_LEVEL);
+  assert.equal(
+    world.inChannel().at(-1),
+    "New threads here start with the default model · effort default · plan.",
+  );
+  assert.equal(world.state.channel(world.channel)?.defaults?.mode, "plan");
+  const outside = world.chat.openThread(world.channel);
+  await world.says("/plan off", outside.thread);
+  assert.equal(world.inChannel().at(-1), texts.PLAN_NO_SESSION);
+  assert.ok(
+    !texts.PLAN_NO_SESSION.includes("inside"),
+    "never sends the owner back into the thread",
+  );
+  assert.equal(world.state.channel(world.channel)?.defaults?.mode, "plan", "unchanged");
 });
 
 test("/plan with a request says the word takes none, in the channel and in a thread", async (t) => {
@@ -341,10 +353,22 @@ test("/resume offers the folder's sessions in the channel and is refused inside 
 
 // --- /bypass
 
-test("/bypass belongs to a session", async (t) => {
+test("/bypass belongs to a session: at the top of a channel it sets the default, in a thread with no session it says so", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithBypass() });
   await world.says("/bypass on");
-  assert.equal(world.inChannel().at(-1), texts.BYPASS_TOP_LEVEL);
+  assert.equal(
+    world.inChannel().at(-1),
+    "New threads here start with the default model · effort default · bypass.",
+  );
+  assert.equal(world.state.channel(world.channel)?.defaults?.mode, "bypass");
+  const outside = world.chat.openThread(world.channel);
+  await world.says("/bypass off", outside.thread);
+  assert.equal(world.inChannel().at(-1), texts.BYPASS_NO_SESSION);
+  assert.ok(
+    !texts.BYPASS_NO_SESSION.includes("inside"),
+    "never sends the owner back into the thread",
+  );
+  assert.equal(world.state.channel(world.channel)?.defaults?.mode, "bypass", "unchanged");
 });
 
 test("/bypass switches a started session and keeps the choice", async (t) => {

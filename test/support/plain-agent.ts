@@ -32,6 +32,7 @@ import type {
   AgentContext,
   AgentEntry,
   AgentInfo,
+  AgentModels,
   AgentSession,
   AgentWords,
   CallImage,
@@ -116,6 +117,8 @@ export const PLAIN_WORDS: AgentWords = Object.freeze({
     count: null,
   }),
   goalClear: null,
+  model: null,
+  effort: null,
 });
 
 /** The one permission mode of the plain agent. */
@@ -1205,7 +1208,11 @@ export class PlainAgent implements AgentBackend {
   readonly foreign = new Map<string, ForeignTurns>();
   /** Every `turnsAfter` asked, as `session after-id`. */
   readonly foreignAsked: string[] = [];
+  /** With `models`: the read with no session. */
+  models?: () => Promise<AgentModels>;
   folderTrusted?: (folder: string) => Promise<boolean>;
+  trustRecord?: () => string;
+  trustFingerprint?: () => Promise<string>;
   trustedRepository?: (folder: string) => Promise<Repository | null>;
   untrustedRepository?: (folder: string) => Promise<Repository | null>;
   sessionHolders?: (session: string) => Promise<readonly SessionHolder[] | null>;
@@ -1215,7 +1222,8 @@ export class PlainAgent implements AgentBackend {
   prompts?: (folder: string, session: string) => Promise<readonly RewindPoint[]>;
   /** What each live session answers to `loaded`, with `loadedContext`. */
   readonly loaded: LoadedContext | null;
-  readonly models: readonly ModelInfo[];
+  /** What each session lists as its models; `AgentBackend.models` is the read with no session. */
+  readonly listed: readonly ModelInfo[];
   readonly #namedAtStart: boolean;
   readonly #rewind: PlainAgentOptions["rewind"];
   readonly #account: AgentAccount | null;
@@ -1231,7 +1239,7 @@ export class PlainAgent implements AgentBackend {
     this.turns = options.turns ?? [];
     this.capabilities = PLAIN_CAPABILITIES;
     this.loaded = options.loaded ?? null;
-    this.models = options.models ?? [];
+    this.listed = options.models ?? [];
     this.#namedAtStart = options.namedAtStart === true;
     this.#account = options.account ?? null;
     this.#rewind = options.rewind;
@@ -1251,6 +1259,7 @@ export class PlainAgent implements AgentBackend {
     }
     if (options.models !== undefined) {
       this.capabilities = Object.freeze({ ...this.capabilities, models: true });
+      this.models = async () => ({ models: this.listed, account: this.#account });
     }
     if (this.loaded !== null) {
       this.capabilities = Object.freeze({ ...this.capabilities, loadedContext: true });
@@ -1259,6 +1268,8 @@ export class PlainAgent implements AgentBackend {
       const { repository, trusted } = options.trust;
       this.capabilities = Object.freeze({ ...this.capabilities, folderTrust: true });
       this.folderTrusted = async () => true;
+      this.trustRecord = () => "plain-agent-trust-record.json";
+      this.trustFingerprint = async () => "plain";
       this.trustedRepository = async (folder) => (trusted(folder) ? repository(folder) : null);
       this.untrustedRepository = async (folder) => (trusted(folder) ? null : repository(folder));
     }
@@ -1341,7 +1352,7 @@ export class PlainAgent implements AgentBackend {
       requests,
       store: this.store,
       takeTurn: () => this.turns.shift() ?? [say("ok")],
-      models: this.models,
+      models: this.listed,
       namedAtStart: this.#namedAtStart,
       rewinds: this.#rewind !== undefined,
       firstUncuttable: this.#rewind?.firstUncuttable === true,

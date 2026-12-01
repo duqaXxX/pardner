@@ -100,9 +100,9 @@ final class DevicesRelayTests: XCTestCase {
         XCTAssertNotEqual(secondList.rows.first { $0.isThisMac }?.id, firstList.rows.first { $0.isThisMac }?.id)
         XCTAssertTrue(secondKeys.has("device.sign"), "the second device holds its own keys")
 
-        // The channel calls reach the link through the joined script, and its refusals come back: this device is no bot, and no channel is known.
-        let notABot = try await first.createChannel(bot: added2.id, folder: "/work")
-        XCTAssertEqual(notABot, .refused("bad-input"))
+        // The channel calls reach the link through the joined script, and its refusals come back: a name the rule refuses, and no channel is known.
+        let badName = try await first.createChannel(name: "Not Allowed")
+        XCTAssertEqual(badName, .refused("bad-input"))
         let unknown = try await first.send(channel: Data(repeating: 9, count: 32), draft: OutboxDraft(kind: 2, content: "{\"text\":\"hi\"}"))
         XCTAssertEqual(unknown, .refused("not-member"))
 
@@ -128,17 +128,18 @@ final class DevicesRelayTests: XCTestCase {
         await until(60, "the bot is not in the list") { let list = await first.deviceList; return list.rows.contains { $0.kind == .bot && $0.active } && !list.pendingEntry }
         let botRows = await first.deviceList.rows
         let botID = try XCTUnwrap(botRows.first { $0.kind == .bot }?.id)
-        let created = try await first.createChannel(bot: botID, folder: "/work")
+        let created = try await first.createChannel(name: "docs")
         guard case .created(let channel) = created else { return XCTFail("not created: \(created)") }
-        // Answered after its write: the creation and its bind prompt are on the disk now, with the pairing they belong to.
+        // Answered after its write: the creation and its name are on the disk now, with the pairing they belong to.
         let file = firstBase.appendingPathComponent("link/outbox.json")
         let stored = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         XCTAssertEqual(stored["version"] as? Int, 1)
         XCTAssertNotNil(stored["pending"] as? [String: Any], "the creation is stored before it is submitted")
         let items = (stored["channels"] as? [[String: Any]])?.first { $0["channel"] as? String == channel.base64EncodedString() }?["items"] as? [[String: Any]]
-        XCTAssertEqual(items?.count, 1, "and its bind prompt")
+        XCTAssertTrue(items?.isEmpty ?? true, "no bind prompt and no first message")
+        XCTAssertEqual((stored["names"] as? [[String: Any]])?.count, 1, "the name is kept with entry 0")
         await until(60, "the creation is not told") { await first.channels.creating?.channel == channel }
-        // Read back, the creation is dropped and the bind goes once the first epoch is open.
+        // Read back, the creation is dropped and the name goes once the first epoch is open.
         await until(90, "the channel is not created at the relay") { let state = await first.channels; return state.creating == nil && state.outboxes.isEmpty }
 
         // A file of more than one 512 KiB chunk (#215): each chunk goes once the socket took the last, the put is answered, and the

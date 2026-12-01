@@ -5,6 +5,7 @@ import type { Clock } from "../../../src/chat/relay/connection.ts";
 import { RelayProvider, splitParts } from "../../../src/chat/relay/provider.ts";
 import type {
   ChannelBind,
+  ChannelDefaults,
   InboundMessage,
   TaskUpdate,
   ThreadChat,
@@ -341,7 +342,11 @@ test(
         await channel.notice(content.markdown, undefined, content.bind);
       // Two pieces: the folder rides the first.
       const long = "a".repeat(65_537);
-      await channel.notice(long, undefined, { folder: "/srv/code/demo", state: "usable" });
+      await channel.notice(long, undefined, {
+        folder: "/srv/code/demo",
+        state: "usable",
+        applied: true,
+      });
       await channel.notice("A line of no bind.");
       await b.until(async () => (await kind(r, 1)).length === written.length + 3);
       const lines = (await kind(r, 1)).map((m) => r.body(m as never));
@@ -352,12 +357,67 @@ test(
       assert.deepEqual(lines[written.length], {
         say: "notice",
         markdown: "a".repeat(65_536),
-        bind: { folder: "/srv/code/demo", state: "usable" },
+        bind: { folder: "/srv/code/demo", state: "usable", applied: true },
       });
       assert.deepEqual(lines[written.length + 1], { say: "notice", markdown: "a" });
       assert.deepEqual(lines[written.length + 2], {
         say: "notice",
         markdown: "A line of no bind.",
+      });
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+const defaultsVectors = JSON.parse(
+  readFileSync(
+    new URL("../../protocol/content-vectors/defaults-content.json", import.meta.url),
+    "utf8",
+  ),
+) as {
+  cases: Array<{
+    name: string;
+    content: { markdown: string; defaults?: ChannelDefaults };
+    defaults: ChannelDefaults | null;
+  }>;
+};
+
+test(
+  "a channel line writes the defaults of an answer to a channel word in its first piece only, as the shared vectors read (session settings 3.3)",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const b = botOn(r);
+    try {
+      b.connection.start();
+      await b.rested();
+      const { message } = await prompted(r, b, "/plan on");
+      const channel = provider(r, b).channel(message.ref.channel);
+      const written = defaultsVectors.cases.filter((c) => c.defaults !== null);
+      for (const { content } of written)
+        await channel.notice(content.markdown, undefined, undefined, content.defaults);
+      // Two pieces: the defaults ride the first.
+      const long = "a".repeat(65_537);
+      const defaults = { model: "opus", effort: "high", mode: "plan" } as const;
+      await channel.notice(long, undefined, undefined, defaults);
+      await channel.notice("A line of no defaults.");
+      await b.until(async () => (await kind(r, 1)).length === written.length + 3);
+      const lines = (await kind(r, 1)).map((m) => r.body(m as never));
+      assert.deepEqual(
+        lines.slice(0, written.length),
+        written.map((c) => c.content),
+      );
+      assert.deepEqual(lines[written.length], {
+        say: "notice",
+        markdown: "a".repeat(65_536),
+        defaults,
+      });
+      assert.deepEqual(lines[written.length + 1], { say: "notice", markdown: "a" });
+      assert.deepEqual(lines[written.length + 2], {
+        say: "notice",
+        markdown: "A line of no defaults.",
       });
     } finally {
       await b.stop();
@@ -376,7 +436,7 @@ test("a channel notice is placed in the outbox at the call, first piece with its
     },
   };
   const relay = new RelayProvider(new Uint8Array(32), outbox as never, {} as never, platform);
-  const bind = { folder: "/srv/code/demo", state: "usable" } as const;
+  const bind = { folder: "/srv/code/demo", state: "usable", applied: true } as const;
   const done = relay.channel("ab".repeat(32)).notice("a".repeat(65_537), undefined, bind);
   // Nothing awaited yet: the core orders its replies by this.
   assert.equal(placed.length, 1);

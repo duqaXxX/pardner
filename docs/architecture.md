@@ -74,8 +74,8 @@ What crosses the chat seam, in both directions:
 | a reply | core to provider | `ReplySink`: `text`, `task`, `finish`, `closeOut`, `waitLanded`, `settle`. A session holds it as a `Reply`, which adds `rest`, `last`, `overtaken` and `showFooter`. A tool's line crosses as a `TaskUpdate`, which carries `path` when the tool names a file (`ToolVocabulary.files`), and the footer as `FooterFields`, which the provider formats |
 | a thread | core to provider | `ThreadChat`, one per thread from `ChatProvider.thread`: `openReply`, the root's status (`showStatus`, `clearStatus`, `settleStatus`), the activity line under the last message (`showActivity`, which takes an `Activity` and leaves its words to the provider, `activityRefused`, `written`), the list of what still runs (`showRunning`), the loop card of scheduled runs (`showLoop`, `endLoop`), the daemon's own lines (`notice`, `tell`, `say`, `rewrite`, `acknowledge`, `link`), a request put to the owner (`ask`, `withdraw`, `keepAnswers`), a list with a control per row (`offer`, with `threadLists`) and a shared file (`share`, with `fileUpload`; `unshare`, which deletes it, is optional under `fileUpload`), a reply a stop left open (`endReply`) and `close` |
 | a channel | core to provider | `ChannelChat`, from `ChatProvider.channel`: `notice` (which resolves with the id of the message posted, null when the chat cannot say; it also takes `bind`, the folder a `/bind` answer reports and its state, which only the relay chat writes) and `say`, each taking the top-level prompt of the owner's it answers when there is one, `open` (with `threadOpen`: a message that starts a thread, which `/fork` posts), `tell`, `rewrite`, and the lists a word posts (`offer`, `withdraw`) |
-| the provider | core to provider | `ChatProvider`: `name`, `capabilities`, `escape` and `channelName` (what a core text relies on to write a name and a channel for the chat's markup, beside `ThreadChat.link`), `openedAt`, `channelState`, `threadState`, `cleanupControl` (the chat's control that runs the cleanup at once, which a refused resume names), `index`, `openFile` (the typed `/open` with a picker of its own; a chat with `fileUpload` and none has the core share the file through `ThreadChat.share`), `tagThread`, `titleThread` and `statusMark` where declared, `agentAccount` (the account a session's agent reported when it connected, for a chat that shows its bot's account) where present, and `start`, `stop` and `close` |
-| a request | core to provider | typed by what it asks, never by how it is drawn: `OwnerRequest` is a `PermissionRequest`, a `QuestionRequest`, a `HoldRequest` or a `SetupRequest`; a list is an `OwnerList`, of folders, of sessions or the update of pardner |
+| the provider | core to provider | `ChatProvider`: `name`, `capabilities`, `escape` and `channelName` (what a core text relies on to write a name and a channel for the chat's markup, beside `ThreadChat.link`), `openedAt`, `channelState`, `threadState`, `cleanupControl` (the chat's control that runs the cleanup at once, which a refused resume names), `index`, `openFile` (the typed `/open` with a picker of its own; a chat with `fileUpload` and none has the core share the file through `ThreadChat.share`), `tagThread`, `titleThread` and `statusMark` where declared, `agentAccount` (the account a session's agent reported when it connected, for a chat that shows its bot's account), `agentModels` (the models it listed, for a chat that tells its app) and `agentFolders` (the folders under the allowed root, kept current by the daemon's watch, for a chat that tells its app) with `agentFolderRules` (how many it takes and which paths; the daemon scans only for a chat that has both) where present, and `start`, `stop` and `close` |
+| a request | core to provider | typed by what it asks, never by how it is drawn: `OwnerRequest` is a `PermissionRequest`, a `QuestionRequest`, a `HoldRequest`, a `ShellRequest` or a `TerminalRequest`; a list is an `OwnerList`, of folders, of sessions or the update of pardner |
 | an owner's act | provider to core | `ChatInbound`: `message` (an `InboundMessage`), `answer` (an `OwnerAnswer` to the request `requestId` names), `picked` (a `ListPick` from an `OwnerList`), `openFile` (an `OpenedFile`, or a refusal, for the owner's click on a call's line: the core always provides it, and answers `texts.OPEN_UNAVAILABLE` when the chat has no `fileUpload` or `fileLimit`), `unbound` (the owner wrote in a channel bound to no folder: the core tells how to bind), `rootGone` and `stop` (the owner used the chat's control that stops a thread's session, answered as `/stop` is; true when something was stopped). The provider calls them for the owner alone, and hands over the messages and stops of one channel in the order the owner sent them (a typed `/stop` is a message); a stop acts on every message handed over before it that has not reached the agent (`InFlight`, `src/core/flows/in-flight.ts`) |
 | a failure | provider to core | `ChatError`, whose name is the provider's code for the failed call |
 
@@ -98,7 +98,7 @@ else of it.
 | `RelayProvider`, `Inbound`, `Outbox` | the relay chat as the seam sees it: the connection, the reading of the owner's messages (they call `ChatInbound`), the writing of a reply as parts, the turn's lines, a file and an answer, and the epochs and history seals the outbox takes from the keeper ([relay-provider.md](relay-provider.md)) |
 | `keeper` (`src/protocol/keeper.ts`) | what one device owes after reading its person's logs: the epochs it starts and the history seals it gives; the bot's outbox and the app's link run it at each rest |
 | `commands` | the `/word` parser and the daemon's own words |
-| `Approvals`, `Holds`, `setup` | the questions the daemon puts to the owner and keeps while it waits: tool permission, a same-folder hold, a session's setup, a shell command's confirmation |
+| `Approvals`, `Holds` | the questions the daemon puts to the owner and keeps while it waits: tool permission, a same-folder hold, a shell command's confirmation |
 | `StateStore` | `state.json`: the channels, their threads and what crash repair needs |
 
 One message's way from the chat to the agent and back, with Claude Code:
@@ -117,8 +117,9 @@ One message's way from the chat to the agent and back, with Claude Code:
    not be read) says its refusal, not `Not sent.`. A top-level message
    opens a session (`SessionManager.open`); a reply in a thread gets that thread's session
    (`SessionManager.get`), rebuilt when a restart or an idle close dropped it. Before the prompt is
-   sent, it can wait for the owner: a first prompt for the session's setup, and a prompt that would
-   wake an idle session for the same-folder hold, when another session is working in that folder.
+   sent, it can wait for the owner: a prompt that would wake an idle session for the same-folder hold,
+   when another session is working in that folder (a first prompt starts the session with its
+   settings first and asks nothing).
 4. `ThreadSession.submit` queues the prompt. The session's worker sends each to its `AgentSession`
    (`ClaudeSession.send`) at once for an agent that declares `promptDuringTurn`, and one at a time,
    after the previous turn ended, for one that does not. One reader task follows `AgentSession.events`.
@@ -239,9 +240,9 @@ the same capabilities. A part appears when the pair declares what it describes: 
 
 | Agent capability | What the core does without it |
 |---|---|
-| `effortLevels` | the levels `StartOptions.effort` and `AgentSession.setEffort` take; a stored level outside them is dropped, with a line in the log, and the setup offers them as its Effort control when `models` is not declared |
-| `liveEffort` | the setup starts a fresh agent session to change the effort, since no prompt has been sent |
-| `permissionModes` | the modes by role (`default`, `auto`, `bypass`); with `bypass` null the setup offers no Bypass checkbox and `/bypass` answers that the agent has no such mode (`texts.BYPASS_UNAVAILABLE`) |
+| `effortLevels` | the levels `StartOptions.effort` and `AgentSession.setEffort` take; a stored level outside them is dropped, with a line in the log, and a thread's start reads a level from them when `models` is not declared |
+| `liveEffort` | a thread's start starts a fresh agent session to change the effort, since no prompt has been sent |
+| `permissionModes` | the modes by role (`default`, `auto`, `bypass`); with `bypass` null a start reads the mode `bypass` as `normal` and `/bypass` answers that the agent has no such mode (`texts.BYPASS_UNAVAILABLE`) |
 | `subagents` | an event that runs under a call of its own, or a task that is a subagent's, is ignored, with a warning in the log |
 | `backgroundTasks` | a task that outlives its turn, and the turn the agent starts to report it, are ignored; the session tracks and waits for none |
 | `foldedNotifications` | a task that ends inside a turn counts as reported by that turn; the reply is closed out, with the footer, when the turn ends, and a report turn the agent opens afterwards gets a reply of its own. With it, such a task is owed a report turn until `notification_folded` names it (see "A report turn after the turn a task ended in") |
@@ -254,7 +255,7 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `fileRestore` | `AgentSession.restoreFiles` is absent and `/rewind` offers no Restore code; with neither this nor `conversationRewind` `/rewind` is not offered |
 | `conversationRewind` | `StartOptions.rewindTo` is never passed and `/rewind` offers no Restore conversation |
 | `goals` | a `goal_changed` event is ignored, with a warning in the log: a reply shows no goal line, `/stop` never says a goal is still set, and a channel's `/stop` drops no goal (`AgentSession.clearGoal` is never called) |
-| `models` | `AgentInfo.models` is ignored: the setup has no Model select and `AgentSession.setModel` is never called |
+| `models` | `AgentInfo.models` is ignored: a start reads every model as `default` and `AgentSession.setModel` is never called |
 | `commands` | `AgentInfo.commands` is ignored: a `/name` that is no word of the daemon is sent as typed, and `/help` lists no command of the agent |
 | `promptDuringTurn` | every prompt is sent at once: the agent takes it into the running turn or runs it next (the contract is on the seam) |
 | `sessionListing` | `/resume` answers that the agent keeps no list of its sessions (`texts.RESUME_UNLISTED`), and the cleanup never reads the agent's session list. A chat's session index, when it has one, does not check it: it calls `AgentBackend.listSessions` through the port (`HomeAgent`) for the titles of the threads it lists |
@@ -277,7 +278,7 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `threadTitles` | `ChatProvider.titleThread` is absent and the core reads no title for the root, whatever the agent declares |
 | `threadDelete` | `ChatProvider.deleteThread` is absent, `/delete-thread` answers that the chat cannot delete a thread (`texts.DELETE_THREAD_UNAVAILABLE`), and `/help` and `/guide` leave it out |
 | `channelClean` | `ChatProvider.cleanChannel` is absent, `/clean-channel` answers `texts.CLEAN_UNAVAILABLE` and is left out of `/help` and `/guide` |
-| `commandSuggestions` | `ChatProvider.suggestCommands` is absent: a `/word` that is no command goes to the agent as typed, and `/` alone is a prompt. With it, and with the agent's `commands` capability, `deliver` stops, inside a session's thread only, a word the session does not list (name or alias) right after `ensureConnected`: before the setup and the same-folder hold when the session is connected or never ran, after the hold when it ran and was closed (so a Cancel starts no process). It ranks the candidates (`commands.commandPool`, `commands.rankCandidates`) and hands them over; nothing reaches the agent. What the owner sends from the suggestion comes back through `ChatInbound.message` as an ordinary message |
+| `commandSuggestions` | `ChatProvider.suggestCommands` is absent: a `/word` that is no command goes to the agent as typed, and `/` alone is a prompt. With it, and with the agent's `commands` capability, `deliver` stops, inside a session's thread only, a word the session does not list (name or alias) right after `ensureConnected`: before the start and the same-folder hold when the session is connected or never ran, after the hold when it ran and was closed (so a Cancel starts no process). It ranks the candidates (`commands.commandPool`, `commands.rankCandidates`) and hands them over; nothing reaches the agent. What the owner sends from the suggestion comes back through `ChatInbound.message` as an ordinary message |
 | `scheduledRunLine` | `ThreadChat.scheduledRun` is absent and a `scheduled_run_started` event draws nothing; a chat with a `loopCard` gets no call either, since the card shows the run |
 | `nextPromptHint` | `ThreadChat.suggestNext` is absent: the guess is held for `/next` alone |
 | `lineImages` | `ReplySink.image` is absent and a call's images (`call_ended.images`) reach no chat; the renderer hands them over once after the call's line has its end, for a call of the turn's own and not a subagent's |
@@ -290,9 +291,9 @@ cannot show a line to the owner alone posts what `ThreadChat.tell` and `ThreadCh
 as messages of the thread, which show the same text.
 
 The core reaches a provider only through `src/core/port.ts`. `CorePort` has the members
-`sessions`, `state`, `approvals`, `holds` and `agent`, each a set of `Pick` types over the class that
+`sessions`, `state`, `approvals` and `agent`, each a set of `Pick` types over the class that
 answers, declared in a file of `src/core/port/` for the flow of the provider that uses it, so the
-classes themselves are the implementation. What a provider reads of a live session or a pending request is a plain value: `SessionManager.live` (whether the thread has a session), `Approvals.questions` (the questions of a request, read from the thread it was posted in) and `Holds.atMessage` (the id of the open setup a message shows). No `ThreadSession` and no `Pending` reaches a provider. The same file exports `ChatContext`, `ChatEntry` and the
+classes themselves are the implementation. What a provider reads of a live session or a pending request is a plain value: `SessionManager.live` (whether the thread has a session), `Approvals.questions` (the questions of a request, read from the thread it was posted in). No `ThreadSession` and no `Pending` reaches a provider. The same file exports `ChatContext`, `ChatEntry` and the
 values of the core that a provider's own code works with.
 
 Two tests hold the boundary. `test/imports.test.ts` allows a chat provider to import the chat seam,
@@ -353,15 +354,17 @@ module that breaks it fails only in use.
 | `interrupt` | The running turn ends with `turn_ended` whose `ending` is `interrupted`, and the session stays usable. With no turn running it resolves and ends nothing. The core has no timer for a turn that never ends after it | `interrupt ends the turn as interrupted, and the session goes on` |
 | `stopTask` | The task's line closes only when the agent then sends `task_ended`, or `task_updated` with `terminal` and a status. Until then the reply that holds the line stays open | Not checked |
 | `setEffort(null)`, `setModel(null)` | Null is the agent's default. The core calls `setEffort` only with `liveEffort` and `setModel` only with `models`, and never `setModel(null)` | `setEffort takes a declared level or null, and refuses another`, `setModel takes a listed model or null` |
-| The default model | The entry of `AgentInfo.models` with `ModelInfo.isDefault` stands for the model the agent picks when none is chosen. The setup draws it as the default choice (`setup.DEFAULT`) and sends nothing to `setModel` for it; the names of the core skip it (`models.modelName`, `models.settingName`) | `the default entry is the one the list marks, whatever its value` |
+| The default model | The entry of `AgentInfo.models` with `ModelInfo.isDefault` stands for the model the agent picks when none is chosen. A start reads it as the default choice (`setup.DEFAULT`) and sends nothing to `setModel` for it; the names of the core skip it (`models.modelName`, `models.settingName`) | `the default entry is the one the list marks, whatever its value` |
 | `setPermissionMode` | A mode the agent refuses rejects. The core then changes nothing of its own: the bypass it stores is written only after the call resolves | `a permission mode the back end names is taken, another is refused` |
-| `session_started` | Emitted only once a start that resumes that id would succeed: the core stores the id when the event arrives, and the setup's Start may resume it before any prompt | `an id that session_started names can be resumed at once` |
+| `session_started` | Emitted only once a start that resumes that id would succeed: the core stores the id when the event arrives, and a thread's start may resume it before any prompt | `an id that session_started names can be resumed at once` |
 | A request | `RequestHandler.permission` and `RequestHandler.question` each resolve once. The agent passes a signal and aborts it when it no longer waits: the core takes the request back from the owner and resolves it as refused. A request names a call (`callId`) only once that call's `call_started` is on `events` and while its `call_ended` is not; a back end that cannot say so passes `callId` null, and the core shows the request at once and marks no line | `a request the agent gives up aborts the signal it passed, and the turn goes on to its end`, `a request names a call only once the reader has that call's start` |
 | A start that fails | `ResumeRefused`, the one error class of the seam, when the session a start names cannot be resumed: the turn fails and the thread keeps its entry, so the next start tries again. Any other rejection is shown to the owner by its name and the next message tries again. Neither leaves a process running | `a resume the agent refuses rejects with ResumeRefused and leaves no process` |
 
 Members that serve a capability are optional on the type and present exactly when the module
 declares it (a conformance check asserts that): `listSessions` and `datedSessions` with
-`sessionListing`; `folderTrusted`, `trustedRepository` and
+`sessionListing`; `folderTrusted`, `trustRecord` (the file the record of trust lives in, which the daemon's folder watch
+reads the directory of) and `trustFingerprint` (a fingerprint of the trusted set, so that a rewrite of the
+record that changes no trust starts no scan), `trustedRepository` and
 `untrustedRepository` with `folderTrust`; `AgentSession.setEffort` with `liveEffort`;
 `AgentSession.stopTask` with `subagents` or `backgroundTasks`; `AgentBackend.usageLimits`,
 `AgentBackend.tagSession`, `AgentBackend.sessionTitle` and `AgentSession.loaded` with theirs. The
@@ -469,7 +472,7 @@ text, since it can quote a message; the daemon logs the states of the connection
   `N messages were not sent because you stopped it: send them again.`, the one a worker has taken
   while the process starts included.
 - Approvals and questions stay open: the chat's connection closes only after the drain. A
-  same-folder hold or a setup still open is cancelled, as `/stop` would.
+  same-folder hold still open is cancelled, as `/stop` would.
 - A thread left with only background tasks says that a restart waits in its activity line
   (`ThreadSession.threadActivity`, an `Activity` of kind `restart-wait`, brought up to date by `ThreadSession.showRestartWait` at every poll
   of the drain), naming them by their counts (`1 shell`, `2 agents`), since the daemon cannot tell whether a task (a
@@ -541,7 +544,7 @@ session `SessionManager.closeAll` has closed, and `daemon.main` arms the timer a
 A shutdown with many replies to end takes longer than the limit (each costs two acquires of the
 shared update limiter, 1.5 seconds a token past a burst of 5: 20 sessions took 53 seconds on
 the fake clock) and is not cut. A start of the agent that a word of the daemon made (`/status`, the
-setup of a thread) and that does not answer completes no step: `ThreadSession.close` waits for it
+start of a thread) and that does not answer completes no step: `ThreadSession.close` waits for it
 and does not abandon it, so the process ends 30 seconds after the last step. What that end leaves
 is ended by the next start's repair, the replies still open and the status of the threads; the
 note of the prompts that were not sent lives in memory only and is not written. A stop that a
@@ -626,10 +629,11 @@ Each thread also carries three fields for crash repair, ids only, never message 
   last while its end has not landed, and removed once nothing of it is left for a repair to close.
   The sink reports each change through the callback `ThreadChat.openReply` was given, and the
   session writes it (`StateStore.replaceOpenReply`).
-- `requests`: the id of every approval, question, setup, same-folder hold and shell confirmation
+- `requests`: the id of every approval, question, same-folder hold and shell confirmation
   message still carrying buttons (added on post, removed on delete or answer), and `request_kinds`,
-  one word for each id: `approval`, `question`, `setup`, `hold` or `shell` (a word, never the
-  content). The repair reads the word
+  one word for each id: `approval`, `question`, `hold` or `shell` (a word, never the
+  content; `setup`, the form an older daemon asked, is still read and withdrawn like an entry with no
+  kind). The repair reads the word
   to tell a request that stands for a turn from one that waits before the owner's message is sent.
   An entry written before the kinds existed has none and is read as a request to delete.
 - `status`: the root's status while it is ⏳ or ✋ (cleared once ✅ or ❌ is requested). The session
@@ -1211,7 +1215,7 @@ closed when the start returns (`ThreadSession.connect`).
   says once, with the channel and thread ids, that the agent reported no permission mode.
   `ThreadSession.bypass` is the one answer to "does this run in bypass": the
   owner's choice when there is one, else `ThreadSession.nativeMode`. The footer's `⚡ bypass`,
-  `/status`, the channel list and the setup's checkbox all read it.
+  `/status` and the channel list both read it.
 - The daemon never chooses the mode a thread runs in with bypass off: it is the one the owner's
   Claude Code settings give (`permissions.defaultMode`). `ThreadSession.mode` holds the mode the
   session runs in: what the start left, then each `mode_changed` event, which the back end makes of
@@ -1245,7 +1249,7 @@ closed when the start returns (`ThreadSession.connect`).
   `/stop` has nothing left to deny. The open reply ends with an error line, every waiting message
   is told, and the next message starts a new process, once the lost process's reader has ended.
   A failure of the chat while a reply is written never stops the session or the running turn.
-### Messages, the same-folder hold and the setup
+### Messages, the same-folder hold and the thread start
 
 - Messages are sent to the agent at once when it declares `promptDuringTurn` (it takes them into the running turn or runs them next), else queued and run one at a time; each turn gets its own reply in the thread. A `!command` waits until no turn runs and nothing is sent (`ThreadSession.untilIdle`). `/stop`
   interrupts the running turn, denies its pending approvals and stops the thread's background tasks
@@ -1290,36 +1294,30 @@ closed when the start returns (`ThreadSession.connect`).
   with how it ended. After the run the worker connects again and checks `settled` and the drain
   once more, in the same step as the send. A `/stop` during the run ends it and stops the rest as
   any `/stop` does: the reply shows the run as stopped and the agent is sent nothing.
-- Session setup: a session's first prompt is held before the same-folder hold and before anything is
-  sent: a top-level message that opens a session (a prompt, files, or a `/name` passthrough), and a
-  reply in a thread where nothing was ever sent (`ThreadSession.neverRan`: no turn queued and no
-  stored session id), as after a cancelled setup or a same-folder hold's `Don't send`.
-  `setup.setupFlow` starts the agent session, then puts a `SetupRequest` to the owner through
-  `ThreadChat.ask`: the models the agent lists, each with the effort levels it takes, the effort
-  levels to offer when it lists none, whether a bypass mode is offered, and what the controls show
-  at first. The provider draws it as controls in one message in the thread. A model choice lists the CLI's own
-  models (the models of `AgentSession.info`, kept as `ThreadSession.models` and stored with the
-  pending setup, so a click reads its choice against the list the message was built from), each
-  with the model's `displayName` and the CLI's own `description`; it is left out when the agent
-  lists no model. An effort choice offers `Effort: default` (which passes nothing) and
-  `Effort: <level>` for the chosen model's `supportedEffortLevels`, or for the agent's own
-  `effortLevels` when it lists no model (left out when the agent has none either). A bypass choice
-  is shown only when the request offers a bypass mode, and is ticked when the folder's own Claude
-  Code settings start the process in bypassPermissions, so unticking is an explicit off, with
-  `/bypass off`'s semantics. Changing the model redraws the message with the new model's levels,
-  drawn from what the request said. Start carries the setup id and the provider reads every control into the
-  selection of an `OwnerAnswer`; the core reads that against the
-  models, efforts and bypass the request offered (`setup.chosen`), and `ThreadSession.applySetup` applies it, and Start is authoritative:
-  effort and bypass are written from the choice whatever `state.json` held (a restart can have left
-  either; `/bypass` in the thread is refused before Start, `ThreadSession.beforeStart` and
-  `texts.BYPASS_BEFORE_START`, and one typed while Start is applied waits for it,
-  `ThreadSession.switchBypass`), so what runs is what the summary says. An effort the live session
-  does not run at is stored and set on the live session with `AgentSession.setEffort`: the Claude
-  back end declares the capability `liveEffort`, and no session is reconnected for it (measured:
-  "Effort set on a live session"). A back end without that capability would get a fresh session,
-  which loses nothing since no prompt has been sent. A non-default model is `AgentSession.setModel`
-  on the live session (not stored: it survives a resume and leaves the owner's default alone,
-  measured: "Model survives resume"). The Claude back end types `/model <model>` into the idle
+- Thread start: a session's first prompt is held before the same-folder hold and before anything is
+  sent, and asks the owner nothing. It runs for a top-level message that opens a session (a prompt,
+  files, or a `/name` passthrough), and for a reply in a thread where nothing was ever sent
+  (`ThreadSession.neverRan`: no turn queued and no stored session id), as after a stop or a
+  same-folder hold's `Don't send`. `start.startSession` connects the agent session, then applies
+  what the thread starts with: the choice the session kept (`ThreadSession.startChoice`), else the
+  channel's `defaults` in `state.json`, else `default` and `normal`. `start.startChoice`
+  reads it against the live model list (`setup.choiceOf`: a model or level the agent does not list
+  reads as `default`; an agent that lists no model takes a level from its own `effortLevels`) and
+  against the modes the agent has (a `plan` or `bypass` it has no word for reads as `normal`).
+  `ThreadSession.start` applies it, and the start is authoritative: effort and bypass are
+  written from the choice whatever `state.json` held (a restart can have left either; `/bypass` in
+  the thread is refused before the start, `ThreadSession.beforeStart` and
+  `texts.BYPASS_BEFORE_START`, and one typed while the start is applied waits for it,
+  `ThreadSession.switchBypass`). The mode `normal` applies and stores nothing, so the owner's own
+  Claude Code settings decide, a folder that starts in bypass included; `bypass` is stored and
+  applied as `/bypass on` does; `plan` goes through `applyMode` before the first turn and is not
+  stored (measured: "Plan set before the first prompt"). An effort the live session does not run at is
+  stored and set on the live session with `AgentSession.setEffort`: the Claude back end declares
+  the capability `liveEffort`, and no session is reconnected for it (measured: "Effort set on a
+  live session"). A back end without that capability would get a fresh session, which loses
+  nothing since no prompt has been sent. A non-default model is `AgentSession.setModel` on the live
+  session (not stored: it survives a resume and leaves the owner's default alone, measured: "Model
+  survives resume"). The Claude back end types `/model <model>` into the idle
   session, under a uuid of its own, and reads that turn itself: the thread shows nothing of it,
   though the command stays in the session, so the model sees it and its transcript holds it. Every
   record from the push to the `command_lifecycle` `completed` that names the uuid (the replayed
@@ -1333,26 +1331,19 @@ closed when the start returns (`ThreadSession.connect`).
   since the caller is resolved at the `result` and the next turn may already be writing. The in-line mark, on the two paths that take it, can cover next-turn lines already written, and those are dropped. A line
   flushed after that read, or a `stat` that keeps failing past the command's end, is read with a
   later record. The `idle` the session says after it is read as any state: the activity line
-  does not change. An `interrupt()` while the command runs (`/stop`, which `ThreadSession.stop` forwards while a Start is applied) makes
-  `setModel` reject and closes the session, so `ThreadSession.applySetup` undoes the setup and the
-  owner gets `Not sent.`; the first prompt of a setup that went through runs on the chosen model.
-  It does not call the SDK's `setModel`, which leaves an override that a later `/model` to the
-  model the settings name does not undo (`docs/limits.md`). Bypass goes through
-  `ThreadSession.setBypass` when the
-  choice differs from what the live session effectively runs (`ThreadSession.clientBypass`: the
-  choice, or the folder's own bypass). The message then becomes one summary line, written inside the
-  same wait (a cancel that already deleted the message skips the edit), and stays; the held message
-  goes on unchanged. The wait shares `askOwner` and `hold.Holds` with the same-folder hold.
-  The entry stays in `Holds` while the answer is applied, so `/stop`, a top-level `/stop` and a
-  drain cancel it then too (`Pending.cancelled`): nothing is sent, the message is deleted, the owner
-  gets `Not sent.` and `/stop` does not say nothing is running. An answer that arrives before
-  `chat.postMessage` has returned is applied the same way. A failed apply removes the message and
-  the error reaches the owner. Whatever an unsent Start applied (stored effort, bypass, the agent
-  session with its effort and model) is undone by `ThreadSession.forgetSetup`, called when a setup
-  is cancelled or fails, when the same-folder hold cancels after Start, and before each new setup,
-  so the setup asked again shows the defaults. A setup shows ✋ and pauses the idle timer; crash
-  repair deletes a setup message left standing (the stopped line is for a question or an approval
-  only).
+  does not change. An `interrupt()` while the command runs (`/stop`, which `ThreadSession.stop` forwards while a
+  start is applied) makes `setModel` reject and closes the session, so `ThreadSession.start`
+  undoes the start and the owner gets `Not sent.`; the first prompt of a start that went through
+  runs on the chosen model. It does not call the SDK's `setModel`, which leaves an override that a
+  later `/model` to the model the settings name does not undo (`docs/limits.md`). Bypass goes
+  through `ThreadSession.setBypass` when the choice differs from what the live session effectively
+  runs (`ThreadSession.clientBypass`: the choice, or the folder's own bypass). The choice stays on
+  the session until its first prompt is queued: whatever an unsent start applied (stored effort,
+  bypass, the agent session with its effort and model) is undone by `ThreadSession.forgetSetup`,
+  called when the start fails, when a stop comes before the prompt is sent, when the same-folder
+  hold cancels after the start, and before each new start, but `startChoice` is not, so the thread's
+  next message applies the same choice again. A restart before the first turn keeps no choice: the
+  next message starts from the channel's defaults.
 ### Status and the activity line
 
 - Each `ThreadSession` asks its `ThreadChat` for one of four statuses (`working`, `waiting`, `done`,
@@ -2133,6 +2124,7 @@ git's behaviour, its measurements are in the header of `src/core/files/listing.t
 | Usage before first turn | `get_context_usage()` of the Python SDK answers before a session's first turn and during a turn. Not measured again on the TypeScript SDK (`getContextUsage()`) | not recorded | 2026-09-25 | claude-agent-sdk 0.2.158, bundled CLI 2.1.280 |
 | Version on init | Claude Code's version comes with a turn's `init` message and not with the connect (observed through the Python SDK). Not measured again on the TypeScript SDK | not recorded | 2026-09-26 | claude-agent-sdk 0.2.158, bundled CLI 2.1.280 |
 | Permission mode status | A `status` system message carries `permissionMode` after each `set_permission_mode` | not recorded | 2026-10-08 | claude-agent-sdk 0.2.164 |
+| Plan set before the first prompt | `setPermissionMode("plan")` on a connected session before its first prompt made the first turn run in plan: `system:init` reported `permissionMode: "plan"` and the turn wrote only its plan file and asked `ExitPlanMode`, where the same scene in the default mode went straight to a write | a scratch script, Haiku, the owner's login | 2026-11-30 | @anthropic-ai/claude-agent-sdk 0.3.332, Claude Code 2.1.332 |
 | Model survives resume | `set_model()` on a live client survives a resume and leaves the owner's default alone | not recorded | 2026-09-30 | Claude Code 2.1.285 |
 | Prompt sent before a notification | A prompt sent with no turn running, a moment before a background command's notification, gets its turn first: `init`, the notification, the prompt's replay, then its words and a result of its own. The turn that reports the command follows with a result of origin `task-notification` and no replay before its words. The same holds in every turn of the fixtures `prompt-replay-*`, `compact` and `auto-compact*`: a prompt of plain text is replayed before its turn's first words, and no replay precedes a report turn | Haiku, the prompt sent 19.5 s and 19.9 s after the call of a 20 s command, one run each | 2026-10-09 | claude-agent-sdk 0.2.164, bundled CLI 2.1.292 |
 | Report inside a queued turn | When a message was already sent and waits for its turn, that turn comes first and Claude Code reports the task inside it, with no turn of its own | not recorded | 2026-09-24 | Claude Code 2.1.280 |

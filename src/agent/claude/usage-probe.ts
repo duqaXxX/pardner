@@ -14,18 +14,31 @@ import type {
   RequestHandler,
   UsageLimits,
 } from "../seam.ts";
+import type { SettingsSource } from "./advisor.ts";
 import { parseUsage, USAGE_TIMEOUT } from "./usage.ts";
 
-const REFUSAL = "The usage probe asks for nothing.";
+const REFUSAL = "A probe of the daemon asks for nothing.";
 
-// `/usage` runs inside Claude Code and asks nothing; should it ever, the answer is no.
-const NO_ANSWERS: RequestHandler = {
+// A probe's session asks nothing; should it ever, the answer is no.
+export const NO_ANSWERS: RequestHandler = {
   permission: async (): Promise<PermissionAnswer> => ({ allow: false, message: REFUSAL }),
   question: async (): Promise<QuestionAnswer> => ({ answered: false, message: REFUSAL }),
 };
 
-/** How the probe starts its session: `ClaudeBackend.startBare`, which takes no option of a thread's. */
-export type BareStart = (folder: string, requests: RequestHandler) => Promise<AgentSession>;
+/** What a probe's session reads of the owner's settings: none, unless it says (`ClaudeSession`). */
+export interface BareOptions {
+  readonly settingsSources?: readonly SettingsSource[];
+  readonly disableHooks?: boolean;
+  /** No MCP server of the owner's configuration or of a plugin starts (`strictMcpConfig`). */
+  readonly strictMcp?: boolean;
+}
+
+/** How a probe starts its session: `ClaudeBackend.startBare`, which takes no option of a thread's. */
+export type BareStart = (
+  folder: string,
+  requests: RequestHandler,
+  options?: BareOptions,
+) => Promise<AgentSession>;
 
 export interface UsageProbeOptions {
   readonly clock?: Clock;

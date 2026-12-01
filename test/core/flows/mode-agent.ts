@@ -1,5 +1,5 @@
 /**
- * A plain agent with what a session's setup applies, and a record of what the core did to each of
+ * A plain agent with what a thread's start applies, and a record of what the core did to each of
  * its processes: the permission modes it set, the models, the efforts and the interrupts.
  *
  * It lists the plain models, has a mode that skips permission requests (and, with `auto`, one the
@@ -10,6 +10,7 @@
  * `setModel`, `setEffort` and `setPermissionMode` in the same way, and `modelFails` makes `setModel` reject.
  */
 import type {
+  AgentWords,
   Capabilities,
   ModelInfo,
   RequestHandler,
@@ -21,6 +22,7 @@ import { PLAIN_MODELS, PlainAgent } from "../../support/plain-agent.ts";
 export const DEFAULT_MODE = "standard";
 export const BYPASS_MODE = "unrestricted";
 export const AUTO_MODE = "automatic";
+export const PLAN_MODE = "planning";
 
 /** What the core did to one process. */
 export interface Recorded {
@@ -41,6 +43,10 @@ export interface ModeAgentOptions {
   readonly live?: boolean;
   /** The agent has an automatic mode, which a folder's settings may start it in. */
   readonly auto?: boolean;
+  /** The agent has a plan mode (`PLAN_MODE`). */
+  readonly plan?: boolean;
+  /** Words the agent names beyond the plain ones (its `/model` and `/effort`). */
+  readonly words?: Partial<AgentWords>;
 }
 
 /** What a test holds the core on: each waits until set. */
@@ -62,6 +68,18 @@ export class ModeAgent extends PlainAgent {
   modelFails: Error | null = null;
   /** The mode a process answers to a mode asked for, where it differs; `undefined` names none. */
   readonly answers = new Map<string, string | undefined>();
+  /**
+   * What `contextUsage` answers: `model` (the default) the model in force by its full id, as the
+   * real agent does (`getContextUsage().model` is always a string, `sdk.d.ts` 0.3.332), the
+   * default entry's while none was set; `unknown` names no model (the plain agent's way) and
+   * `fails` rejects. A test asks for the last two where it is about them.
+   */
+  usage: "model" | "unknown" | "fails" = "model";
+  /**
+   * The list's value of the model the agent runs, kept across processes as a resumed session
+   * keeps a model set on it (measured 2026-09-30); null while it runs its default.
+   */
+  inForce: string | null = null;
 
   constructor(options: ModeAgentOptions = {}) {
     super(
@@ -76,10 +94,13 @@ export class ModeAgent extends PlainAgent {
         default: DEFAULT_MODE,
         auto: options.auto === true ? AUTO_MODE : null,
         bypass: BYPASS_MODE,
-        plan: null,
+        plan: options.plan === true ? PLAN_MODE : null,
       },
     };
     (this as { capabilities: Capabilities }).capabilities = Object.freeze(capabilities);
+    if (options.words !== undefined) {
+      (this as { words: AgentWords }).words = Object.freeze({ ...this.words, ...options.words });
+    }
   }
 
   /** Opens every gate: what a block that failed leaves shut must not keep the teardown waiting. */
@@ -101,6 +122,7 @@ export class ModeAgent extends PlainAgent {
       record.models.push(model);
       await this.gates.setModel?.wait();
       if (this.modelFails !== null) throw this.modelFails;
+      this.inForce = model;
     };
     if (this.capabilities.liveEffort) {
       session.setEffort = async (level) => {
@@ -108,6 +130,15 @@ export class ModeAgent extends PlainAgent {
         await this.gates.setEffort?.wait();
       };
     }
+    session.contextUsage = async () => {
+      if (this.usage === "fails") throw new Error("the context usage does not answer");
+      if (this.usage === "unknown") return { model: null, percentage: null };
+      // The default entry runs while none was set, and its id may be a listed model's too.
+      const entry = this.listed.find((m) =>
+        this.inForce === null ? m.isDefault : m.value === this.inForce,
+      );
+      return { model: entry?.resolvedModel ?? "plain-default-0", percentage: 1 };
+    };
     const interrupt = session.interrupt.bind(session);
     session.interrupt = async () => {
       record.interrupts += 1;

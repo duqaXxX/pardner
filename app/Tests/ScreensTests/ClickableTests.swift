@@ -57,6 +57,21 @@ final class ClickableTests: XCTestCase {
         XCTAssertGreaterThan(seen, 8, "the controls are found")
     }
 
+    /// The windows of the bot setup (bot setup design 4, point 4): each button of theirs takes the hand from `.clickable` or from the app's button style,
+    /// which keeps the arrow while it is disabled.
+    func testEveryButtonOfTheSetupAndChannelWindowsTakesTheHand() throws {
+        var seen = 0
+        for (name, lines) in try screens() where ["BotSetupView.swift", "ChannelPanel.swift", "ChannelSheet.swift"].contains(name) {
+            for (n, line) in lines.enumerated() {
+                guard let range = line.range(of: #"(?<![A-Za-z0-9_.])Button\("#, options: .regularExpression), !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") else { continue }
+                seen += 1
+                let text = Self.statement(lines, from: n, at: range.lowerBound)
+                XCTAssertTrue(text.contains(".buttonStyle(.clickable)") || text.contains(".buttonStyle(PardnerButton("), "\(name):\(n + 1): a button with no hand")
+            }
+        }
+        XCTAssertGreaterThanOrEqual(seen, 3, "Create, Change…, a folder row and Set up and send are found")
+    }
+
     func testTheStatementReachesTheModifiersAfterTheBrackets() {
         let lines = ["Menu {", "    Button(\"A\") {}", "} label: { Text(\"x\") }", "    .menuStyle(.button)", "    .clickable()", "next()"]
         let text = Self.statement(lines, from: 0, at: lines[0].startIndex)

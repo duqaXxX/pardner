@@ -16,6 +16,12 @@ public struct MessageRef: Hashable, Sendable {
     /// The hex of the sender, then of the name: how a body names the thread its opening prompt opened.
     public var hex: String { device.hexString + name.hexString }
 
+    /// The message `id` names, as `hex` writes it: the sender's 64 lowercase hex digits and then the name's, at least one byte; nil for any other text.
+    init?(id: String) {
+        guard let bytes = Data(hex: id), bytes.count > 32, bytes.hexString == id else { return nil }
+        self.init(device: Data(bytes.prefix(32)), name: Data(bytes.dropFirst(32)))
+    }
+
     /// The name of the bot's answer to this prompt: the first 16 bytes of `sha256(L("blind-relay/1 answer-name") ‖ sender ‖ name)`, as `answerName` of
     /// `src/protocol/messages.ts` (deletion design 3.2). The app computes it here, in a view's body, where the joined script's host is asynchronous.
     public var answerName: Data {
@@ -117,21 +123,45 @@ public struct LineFields: Sendable, Equatable {
     }
 }
 
-/// The prompts the app's own controls send in a thread (Stop and the session menu), marked by `"control": true` in their encrypted content, a
+/// The prompts the app's own controls send (Stop, the session settings and Channel Settings), marked by `"control": true` in their encrypted content, a
 /// field the bot does not read. The reading draws none of them.
 public enum ControlPrompt {
-    /// The words the controls send, and the only text a control prompt may have.
+    /// The words the controls send without a value.
     public static let words: Set<String> = ["/stop", "/bypass on", "/bypass off", "/plan on", "/plan off"]
 
-    /// Whether a prompt's content fields mark a control: the flag is a JSON boolean (`1` is not one) and the text is one of `words`.
+    /// The word that binds a channel to a folder for one bot, sent by the setup window: `/bind` and the path, which is everything after the
+    /// first space, blanks inside it included (bot setup design 3.4).
+    static let bindPrefix = "/bind "
+
+    /// Whether `text` is `/bind` with a path that is not all blanks.
+    static func isBind(_ text: String) -> Bool {
+        text.hasPrefix(bindPrefix) && !text.dropFirst(bindPrefix.count).allSatisfy(\.isWhitespace)
+    }
+
+    /// Whether `text` is a control word: one of `words`, `/bind` with a path, or `/model` or `/effort` with one value.
+    static func isWord(_ text: String) -> Bool {
+        if words.contains(text) || isBind(text) { return true }
+        let parts = text.split(separator: " ", omittingEmptySubsequences: false)
+        return parts.count == 2 && ["/model", "/effort"].contains(parts[0]) && !parts[1].isEmpty
+    }
+
+    /// The word that asks the bot what a channel's new threads start with: `/model` alone, at the top of a channel (Channel Settings sends it when it has
+    /// no answer to show). In a thread a bare `/model` is the agent's own and is no control.
+    public static let asksDefaults = "/model"
+
+    /// Whether a prompt's content fields mark a control: the flag is a JSON boolean (`1` is not one) and the text is a control word.
     public static func holds(_ fields: [String: Any]?) -> Bool {
         guard let flag = fields?["control"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue,
               let text = fields?["text"] as? String else { return false }
-        return words.contains(text)
+        return isWord(text) || (text == asksDefaults && fields?["thread"] == nil)
     }
 
-    /// Whether the bot's answer to this word is hidden: `/stop`'s effect is seen elsewhere, a mode word's refusal is not.
+    /// Whether the bot's answer to this word is hidden whatever it says: `/stop`'s effect is seen elsewhere. A word that changes a value has its
+    /// confirmation read and not drawn (`changesSettings`), and its refusal drawn.
     static func hidesAnswer(_ text: String) -> Bool { text == "/stop" }
+
+    /// Whether the word changes the model, the effort or the mode of a thread or of a channel's new threads: `/stop` and `/bind` do not.
+    public static func changesSettings(_ text: String) -> Bool { text != "/stop" && !isBind(text) }
 }
 
 /// A file of an opened body, without the key that opens its blob.
@@ -175,6 +205,8 @@ public enum Body: Sendable, Equatable {
     case lineEdit(LineFields)
     /// Kinds 8, 12, 13: the bot's state, a build, a profile: nothing in the conversation.
     case state, build, profile
+    /// Kinds 14 to 17: a channel's, a person's or a device's name, and the sidebar's arrangement: read elsewhere, never a row of the timeline.
+    case naming
     /// A body that did not open, or that does not read as its kind's.
     case unreadable
 }
@@ -184,15 +216,19 @@ public struct Bind: Sendable, Equatable {
     public enum State: String, Sendable, Equatable { case usable, untrusted, missing, unreadable }
     public let folder: String
     public let state: State
+    /// Whether the bind took effect (true), or the reply only carries the stored folder (false); nil from a bot older than the field.
+    public let applied: Bool?
 
     /// A bind of `folder` in `state`.
-    public init(folder: String, state: State) { (self.folder, self.state) = (folder, state) }
+    public init(folder: String, state: State, applied: Bool? = nil) { (self.folder, self.state, self.applied) = (folder, state, applied) }
 
     /// The `bind` of a kind 1 content; nil unless it is an object with a folder and one of the four states: the text is then drawn alone.
     init?(_ value: Any?) {
         guard let o = value as? [String: Any], let folder = o["folder"] as? String, let name = o["state"] as? String,
               let state = State(rawValue: name) else { return nil }
-        self.init(folder: folder, state: state)
+        // Only a JSON boolean is `applied`: any other value is skipped alone, and the bind reads as an older bot's.
+        let flag = (o["applied"] as? NSNumber).flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() ? $0.boolValue : nil }
+        self.init(folder: folder, state: state, applied: flag)
     }
 }
 
@@ -219,6 +255,13 @@ public struct Message: Sendable, Equatable {
     /// A kind 2 whose content says `"control": true` with one of the words the app's controls send (`ControlPrompt`). Whether it is the owner's
     /// is the reading's to decide (`Channel.fold`): the prompt is never drawn.
     public let control: Bool
+    /// A kind 1 with a `defaults` field: what the bot's answer to a channel's `/model`, `/effort`, `/bypass` or `/plan` says new threads start with.
+    public let defaults: SessionChoice?
+    /// A kind 1 with a `settings` field: what the bot's line to a thread's word, or its footer, says the session runs with.
+    public let settings: ThreadSettings?
+    /// A kind 1 with an `answers` field: the owner's message that held the word this line of the bot's answers (a confirmation, a refusal or a line
+    /// that says nothing took effect); nil from a bot that writes none, or when the field does not read as a message's id.
+    public let answers: MessageRef?
     /// A kind 2 whose content says `"open": true`: a click on a call's path, which the bot answers with the file (file-content design, 3.3). It is never drawn.
     public let open: Bool
     /// A kind 5 that names the time the file it carries was last changed, on the bot's clock.
@@ -262,6 +305,9 @@ public struct Message: Sendable, Equatable {
         thread = fields?["thread"] as? String
         bind = kind == 1 ? Bind(fields?["bind"]) : nil
         sessionText = kind == 1 ? fields.flatMap { SessionText($0) } : nil
+        defaults = kind == 1 ? SessionChoice(fields?["defaults"]) : nil
+        settings = kind == 1 ? ThreadSettings(fields?["settings"]) : nil
+        answers = kind == 1 ? (fields?["answers"] as? String).flatMap(MessageRef.init(id:)) : nil
         control = kind == 2 && ControlPrompt.holds(fields)
         open = kind == 2 && Self.flag(fields?["open"])
         modified = kind == 5 ? (fields?["modified"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } : nil
@@ -305,6 +351,7 @@ public struct Message: Sendable, Equatable {
             return .edit(withdrawn: o["withdrawn"] as? Bool ?? false, answered: o["answered"] as? Bool ?? false, markdown: markdown)
         case 12: return .build
         case 13: return .profile
+        case 14...17: return .naming
         default: return .unreadable
         }
     }

@@ -26,7 +26,7 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
     /// The channels and messages the controller asked for, and what each is answered.
     var createOutcome = CreateOutcome.created(channel: Data(repeating: 0xC1, count: 32))
     var sendOutcome = SendOutcome.queued(name: Data(repeating: 0xA1, count: 16))
-    var creations: [(bot: Data, folder: String)] = []
+    var creations: [String] = []
     var sends: [(channel: Data, draft: OutboxDraft)] = []
     private let putBack: Bool
     var stopGate: Latch?
@@ -56,8 +56,8 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
         onSubmit?()
         return submitOutcomes.isEmpty ? submitOutcome : submitOutcomes.removeFirst()
     }
-    func createChannel(bot: Data, folder: String, name: String?) async throws -> CreateOutcome {
-        creations.append((bot, folder))
+    func createChannel(name: String) async throws -> CreateOutcome {
+        creations.append(name)
         return createOutcome
     }
     var named: [(kind: Int, target: Data?, text: String, setup: Bool)] = []
@@ -751,9 +751,9 @@ final class PairingControllerTests: XCTestCase {
         .outbox(.object(["do": .string("outbox"), "channel": .bytes(channel), "items": .array(items)]))
     }
 
-    private func creatingEffect(_ channel: Data?, bot: Data = Data(repeating: 0xB0, count: 32), folder: String = "/work") -> RelayEvent {
+    private func creatingEffect(_ channel: Data?) -> RelayEvent {
         guard let channel else { return .creating(.object(["do": .string("creating"), "channel": .null])) }
-        return .creating(.object(["do": .string("creating"), "channel": .bytes(channel), "bot": .bytes(bot), "folder": .string(folder)]))
+        return .creating(.object(["do": .string("creating"), "channel": .bytes(channel)]))
     }
 
     private func outboxItem(_ n: UInt8, _ state: String, to: Data? = nil) -> HostValue {
@@ -777,11 +777,9 @@ final class PairingControllerTests: XCTestCase {
         let rig = try rig(keys: true, state: stored(.paired))
         await rig.controller.launch()
         let bot = Data(repeating: 0xB0, count: 32)
-        let created = try await rig.controller.createChannel(bot: bot, folder: "/work")
+        let created = try await rig.controller.createChannel(name: "docs")
         XCTAssertEqual(created, .created(channel: channelID(0xC1)))
-        XCTAssertEqual(rig.harness.link.creations.count, 1)
-        XCTAssertEqual(rig.harness.link.creations.first?.bot, bot)
-        XCTAssertEqual(rig.harness.link.creations.first?.folder, "/work")
+        XCTAssertEqual(rig.harness.link.creations, ["docs"], "the name alone reaches the link")
         let draft = OutboxDraft(kind: 2, to: bot, content: "{\"text\":\"hi\"}")
         let sent = try await rig.controller.send(channel: channelID(0xC1), draft: draft)
         XCTAssertEqual(sent, .queued(name: Data(repeating: 0xA1, count: 16)))
@@ -804,7 +802,7 @@ final class PairingControllerTests: XCTestCase {
         let rig = try rig(keys: true, state: stored(.paired))
         await rig.controller.launch()
         rig.harness.link.createOutcome = .refused("busy")
-        let created = try await rig.controller.createChannel(bot: Data(repeating: 0xB0, count: 32), folder: "/work")
+        let created = try await rig.controller.createChannel(name: "docs")
         XCTAssertEqual(created, .refused("busy"))
         let creating = await rig.controller.channels.creating
         XCTAssertNil(creating)
@@ -813,7 +811,7 @@ final class PairingControllerTests: XCTestCase {
     func testCreateChannelAndSendWithNoConnectionAreEnded() async throws {
         let rig = try rig()
         await rig.controller.launch()
-        let created = try await rig.controller.createChannel(bot: Data(repeating: 0xB0, count: 32), folder: "/work")
+        let created = try await rig.controller.createChannel(name: "docs")
         let sent = try await rig.controller.send(channel: channelID(1), draft: OutboxDraft(kind: 2, content: "x"))
         XCTAssertEqual(created, .ended)
         XCTAssertEqual(sent, .ended)
@@ -867,10 +865,9 @@ final class PairingControllerTests: XCTestCase {
     func testTheCreatingEffectIsTheChannelBeingCreatedAndNullEndsIt() async throws {
         let rig = try rig(keys: true, state: stored(.paired))
         await rig.controller.launch()
-        let bot = Data(repeating: 0xB0, count: 32)
-        rig.harness.link.emit(creatingEffect(channelID(0xC1), bot: bot, folder: "/work"))
+        rig.harness.link.emit(creatingEffect(channelID(0xC1)))
         let state = await channelState(rig.controller, "no creation") { $0.creating != nil }
-        XCTAssertEqual(state.creating, PendingChannel(channel: channelID(0xC1), bot: bot, folder: "/work"))
+        XCTAssertEqual(state.creating, PendingChannel(channel: channelID(0xC1)))
         rig.harness.link.emit(creatingEffect(nil))
         _ = await channelState(rig.controller, "the creation stays") { $0.creating == nil }
     }
@@ -884,10 +881,10 @@ final class PairingControllerTests: XCTestCase {
         let state = await channelState(rig.controller, "no refusal") { $0.refusal != nil }
         XCTAssertEqual(state.refusal, CreationRefusal(channel: channelID(0xC1), code: 1))
         XCTAssertNil(state.creating)
-        rig.harness.link.emit(creatingEffect(channelID(0xC2), folder: "/other"))
+        rig.harness.link.emit(creatingEffect(channelID(0xC2)))
         let next = await channelState(rig.controller, "no new creation") { $0.creating != nil }
         XCTAssertNil(next.refusal, "the refusal stands until the next creation")
-        XCTAssertEqual(next.creating?.folder, "/other")
+        XCTAssertEqual(next.creating?.channel, channelID(0xC2))
     }
 
     func testAChannelFaultMarksTheChannel() async throws {

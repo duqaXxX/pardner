@@ -41,13 +41,13 @@ final class MenuRulesTests: XCTestCase {
         XCTAssertEqual(shown, 2)
     }
 
-    func testAChannelMenuOffersRenameAndBindExceptForAFaultedChannel() {
+    func testAChannelMenuOffersRenameExceptForAFaultedChannel() {
         var state = ChannelsState()
         state.faulted = [Self.id(9)]
         let channels = ChannelsModel(state: state, devices: devices())
-        XCTAssertEqual(Menus.channelEntries(channels, Self.id(8)), Menus.ChannelEntries(rename: true, bind: true))
-        XCTAssertEqual(Menus.channelEntries(channels, Self.id(9)), Menus.ChannelEntries(rename: false, bind: false))
+        XCTAssertEqual(Menus.channelEntries(channels, Self.id(8)), Menus.ChannelEntries(rename: true))
+        XCTAssertEqual(Menus.channelEntries(channels, Self.id(9)), Menus.ChannelEntries(rename: false))
         let unread = ChannelsModel(devices: devices(read: false))
-        XCTAssertEqual(Menus.channelEntries(unread, Self.id(8)), Menus.ChannelEntries(rename: false, bind: false))
+        XCTAssertEqual(Menus.channelEntries(unread, Self.id(8)), Menus.ChannelEntries(rename: false))
     }
 }

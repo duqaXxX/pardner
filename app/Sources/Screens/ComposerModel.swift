@@ -70,7 +70,7 @@ public final class ComposerModel {
         let re: MessageRef?
         /// Whether the field takes the text back when the call fails: a prompt or a text typed in the field, not a command or a reply.
         let restores: Bool
-        /// Made from an outbox item that no call of this composer queued (a restart, or the /bind of a sheet).
+        /// Made from an outbox item that no call of this composer queued (a restart, or a word of the setup window).
         let fromOutbox: Bool
         /// The outbox item's name, once it is known.
         var name: Data?
@@ -110,6 +110,8 @@ public final class ComposerModel {
     private var refusedPending: [OutboxItemRow] = []
     /// The names of rows the owner closed: the controller and the registry still hand their items over, and they stay gone.
     private var dismissed: Set<Data> = []
+    /// The names of words to a bot that the change window stopped waiting for, because the change window was opened after they were sent (`endDefaultsWaits`).
+    private var endedWaits: Set<Data> = []
     private let conversation: ConversationModel
     private let devices: DevicesModel
     private let send: ComposerSender
@@ -378,10 +380,96 @@ public final class ComposerModel {
             notice = "This message is too long to send."
             return nil
         }
-        let files = attachments.map { DraftFile(bytes: $0.data, type: $0.type, name: $0.name) }
-        let task = queue(OutboxDraft(kind: bot == nil ? 1 : 2, to: bot, content: content, files: files), text: text, restores: true)
+        // A bot not set up in this channel is sent nothing: the setup window opens, and the text and the label stay for it (bot setup design 3.3). While
+        // its window is open a later mention gets the notice, set up or not: the held message goes first.
+        if thread == nil, let label, settingUp?(channel, label) == true || needsSetup(label) {
+            if let line = setup?(channel, label) { notice = line }
+            return nil
+        }
+        let task = queue(text: text, to: bot, attachments: attachments)
         (text, label, notice, pickerClosed, attachments) = ("", nil, nil, false, [])
         return task
+    }
+
+    /// Queues `text` as a prompt to `bot`, or a text when it is nil, with the files the field held.
+    private func queue(text: String, to bot: Data?, attachments: [Attachment]) -> Task<Void, Never> {
+        let files = attachments.map { DraftFile(bytes: $0.data, type: $0.type, name: $0.name) }
+        return queue(OutboxDraft(kind: bot == nil ? 1 : 2, to: bot, content: Self.body(prompt: bot != nil, text: text, thread: thread), files: files), text: text, restores: true)
+    }
+
+    /// Whether `bot` answered a `/bind` in this channel with a folder it can work in (bot setup design 3.3).
+    func isSetUp(_ bot: Data) -> Bool { reading.channels[channel]?.bound[bot]?.bind.state == .usable }
+
+    /// Whether a prompt to `bot` waits for the setup window: a bot of this release (its profile carries `root`) not set up here. An older bot is sent
+    /// to as before (design 1, "A bot older than this release").
+    func needsSetup(_ bot: Data) -> Bool { reading.profiles[bot]?.root != nil && !isSetUp(bot) }
+
+    /// Opens the setup window of a bot in this channel (set by `Composers`); the notice to show when it did not open or is already showing.
+    @ObservationIgnored var setup: ((Data, Data) -> String?)?
+
+    /// Whether the first-setup window of a bot in this channel is open (set by `Composers`).
+    @ObservationIgnored var settingUp: ((Data, Data) -> Bool)?
+
+    /// A message taken out of the field while the setup window works (design 3.4 step 1).
+    struct Held: Equatable {
+        let text: String
+        let label: Data
+        let attachments: [Attachment]
+    }
+
+    /// Takes the message out of the field when it is labelled for `bot` and `submit` would send it (a removed bot or a body past the frame keep it in
+    /// the field with the notice); nil otherwise.
+    func hold(for bot: Data) -> Held? {
+        guard label == bot, canSend else { return nil }
+        if !choices().contains(where: { $0.id == bot }) {
+            notice = "This bot was removed from your devices."
+            return nil
+        }
+        if Self.body(prompt: true, text: text, thread: nil).utf8.count > Self.sizeLimit {
+            notice = "This message is too long to send."
+            return nil
+        }
+        let held = Held(text: text, label: bot, attachments: attachments)
+        (text, label, notice, pickerClosed, attachments) = ("", nil, nil, false, [])
+        return held
+    }
+
+    /// Gives a held message back: as it was into an empty field, else in front of the new draft with a blank line between and the files joined;
+    /// the held label wins.
+    func putBack(_ held: Held) {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            text = held.text
+        } else if !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            text = held.text + "\n\n" + text
+        }
+        (label, textRestored, pickerClosed, attachments) = (held.label, true, false, held.attachments + attachments)
+    }
+
+    /// Queues a held message as the prompt it was; a bot that is not set up gets nothing and the message goes back to the field, as a failed call
+    /// gives the text back.
+    @discardableResult
+    func sendHeld(_ held: Held) -> Task<Void, Never>? {
+        guard isSetUp(held.label) else {
+            putBack(held)
+            return nil
+        }
+        return queue(text: held.text, to: held.label, attachments: held.attachments)
+    }
+
+    /// Why a word was not queued, as the composer's rows say it.
+    struct NotQueued: Error, Equatable { let line: String }
+
+    /// Queues `word` at the top of the channel to `bot` as a control prompt and gives its outbox item's name, which its answer names with `re`, or why
+    /// it was not queued. The setup window sends `/bind` and the settings words so.
+    func sendControl(_ word: String, to bot: Data) async -> Result<Data, NotQueued> {
+        let draft = OutboxDraft(kind: 2, to: bot, content: Self.body(prompt: true, text: word, thread: nil, control: true))
+        do {
+            let outcome = try await send(channel, draft)
+            if case .queued(let name) = outcome { return .success(name) }
+            return .failure(NotQueued(line: Self.line(of: outcome)))
+        } catch {
+            return .failure(NotQueued(line: Problem.sentence("Pardner could not send the message", error, next: "Try again.")))
+        }
     }
 
     /// Sends `text` as a prompt in the thread to the session's bot (a word of the daemon's: `/stop`, `/bypass on`), leaving the field as it is.
@@ -408,6 +496,100 @@ public final class ComposerModel {
                 self?.fail(id, Problem.sentence("Pardner could not send the message", error, next: "Try again."))
             }
         }
+    }
+
+    // MARK: session settings
+
+    /// What the thread's bot last said the session runs with (its lines and footers); nil until it did.
+    private var threadSettings: ThreadSettings? { thread.flatMap { reading.channels[channel]?.threads[$0]?.settings } }
+
+    /// The model list of the session's bot.
+    public var settingsOptions: SessionOptions { SessionOptions(models: promptBot.flatMap { reading.profiles[$0]?.models } ?? []) }
+
+    /// What the thread's session runs with.
+    public var settingsShown: SessionChoice? { threadSettings?.choice }
+
+    /// Why the settings cannot be opened, or nil when they can; an empty reason is a composer that is not ready. A thread's mode words need no report from the
+    /// bot, as the thread menu's did not (`valuesOff` holds what they do).
+    public var settingsOff: String? { canCommand ? nil : "" }
+
+    /// Why Model and Effort are off while the settings are open: a thread's words need the settings its bot reported, which come with its first reply.
+    public var valuesOff: String? {
+        thread != nil && threadSettings == nil ? "Available once the bot has reported this thread's settings, with its first reply" : nil
+    }
+
+    /// A choice in a thread's settings sends its word to the session's bot, which answers with the new values; the task ends when the word's call has
+    /// answered. The model's.
+    @discardableResult
+    public func choose(model value: String) -> Task<Void, Never>? {
+        guard let now = settingsShown, value != now.model, settingsOff == nil, valuesOff == nil else { return nil }
+        return command(SessionWord.model(value))
+    }
+
+    /// The effort's, as `choose(model:)` does.
+    @discardableResult
+    public func choose(effort value: String) -> Task<Void, Never>? {
+        guard let now = settingsShown, value != now.effort, settingsOff == nil, valuesOff == nil else { return nil }
+        return command(SessionWord.effort(value))
+    }
+
+    /// The mode's, as `choose(model:)` does; a thread that has reported nothing gets the word that reaches the mode whatever it runs.
+    @discardableResult
+    public func choose(mode value: SessionMode) -> Task<Void, Never>? {
+        guard settingsOff == nil else { return nil }
+        guard let reported = threadSettings else { return command(SessionWord.mode(to: value)) }
+        return SessionWord.mode(to: value, from: reported.choice.mode, bypassStored: reported.bypass).flatMap { command($0) }
+    }
+
+    /// Why the setup window cannot send a word to `bot`, or nil when it can; an empty reason is a composer that is not ready. A bot whose profile lists no
+    /// models may be older than the answer to a defaults word: it would take `/model <value>` at the top of the channel as a prompt and open a thread. One
+    /// word is on its way at a time: the next is judged against what the bot answers to this one.
+    public func defaultsOff(to bot: Data) -> String? {
+        defaultsUnreachable(to: bot) ?? (awaitsDefaults(of: bot) ? "Waiting for the bot's answer" : nil)
+    }
+
+    /// Why a word cannot reach `bot` at all, whatever it waits for: `defaultsOff` without the wait. Channel Settings and the change window ask again when this turns nil.
+    func defaultsUnreachable(to bot: Data) -> String? {
+        guard thread == nil, availability == .ready else { return "" }
+        guard choices().contains(where: { $0.id == bot }) else { return "The bot is not active" }
+        guard reading.profiles[bot]?.models.isEmpty == false else { return "The bot has not reported its models (an older bot never does)" }
+        return nil
+    }
+
+    /// Whether a word of the person's to `bot` that asks or sets the channel's defaults has no answer yet, read from the reading (a word read back stays a wait
+    /// until the bot answers it, a confirmation or a refusal) and from this composer's own words: a call still out, or a word the relay holds that the reading
+    /// does not have yet. A word whose send failed is no wait, nor one `endDefaultsWaits` ended.
+    private func awaitsDefaults(of bot: Data) -> Bool {
+        let read = conversation.reading.channels[channel]
+        if read?.defaultsUnanswered(by: bot).subtracting(endedWaits).isEmpty == false { return true }
+        let held = heldNames
+        return entries.contains { entry in
+            guard entry.kind == 2, entry.to == bot, entry.re == nil, Self.isDefaultsWord(entry.content) else { return false }
+            switch entry.phase {
+            case .calling: return true
+            case .bound(let name, _): return !held.contains(name) && !endedWaits.contains(name)
+            case .failed, .refused: return false
+            }
+        }
+    }
+
+    /// Ends the wait for every word to `bot` sent before now that it has not answered: a bot that is offline never does, and the change window being opened again is
+    /// the person asking afresh. A word whose call is still out ends by itself, and a word sent from now on waits as any other. The bare `/model` ask is
+    /// not ended: the window opened again must not pile another on an offline bot.
+    public func endDefaultsWaits(of bot: Data) {
+        endedWaits.formUnion(conversation.reading.channels[channel]?.defaultsUnanswered(by: bot, asks: false) ?? [])
+        for entry in entries {
+            if case .bound(let name, _) = entry.phase, entry.kind == 2, entry.to == bot, entry.re == nil, Self.isDefaultsWord(entry.content, asks: false) { endedWaits.insert(name) }
+        }
+    }
+
+    /// Sends `word` at the top of the channel to `bot` as a control prompt, the owner's way of setting what new threads start with (the setup window).
+    /// Nothing is sent where `defaultsOff` gives a reason: from a thread's composer, one that is not ready, to a bot that is not one of the person's active
+    /// devices, or while an earlier word to that bot is unanswered.
+    @discardableResult
+    public func setDefault(_ word: String, to bot: Data) -> Task<Void, Never>? {
+        guard defaultsOff(to: bot) == nil else { return nil }
+        return queue(OutboxDraft(kind: 2, to: bot, content: Self.body(prompt: true, text: word, thread: nil, control: true)), text: word, restores: false)
     }
 
     // MARK: replies to requests
@@ -498,19 +680,27 @@ public final class ComposerModel {
                 entry.phase = .bound(name: name, seen: false)
             }
             replace(entry)
-        case .notSaved: failed(entry, "Pardner could not save the message. Try again.")
-        case .ended: failed(entry, "Pardner is not connected. Try again in a moment.")
+        case .notSaved, .ended: failed(entry, Self.line(of: outcome))
+        case .refused: failed(entry, Self.line(of: outcome))
+        }
+        flushRefused()
+    }
+
+    /// The line a call that queued nothing gives.
+    private static func line(of outcome: SendOutcome) -> String {
+        switch outcome {
+        case .queued: ""
+        case .notSaved: "Pardner could not save the message. Try again."
+        case .ended: "Pardner is not connected. Try again in a moment."
         case .refused(let reason):
-            let line = switch reason {
+            switch reason {
             case "fault": "Pardner stopped sending in this channel."
             case "not-member": "This Mac is not a member of this channel."
             case "not-ready": "Pardner could not save the message. Try again."
             case "bad-input": "This message cannot be sent."
             default: "The message could not be sent (\(reason))."
             }
-            failed(entry, line)
         }
-        flushRefused()
     }
 
     private func fail(_ id: Int, _ line: String) {
@@ -567,6 +757,14 @@ public final class ComposerModel {
         ControlPrompt.holds((try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any])
     }
 
+    /// Whether a prompt's content is a control word at the top of a channel that asks or sets its defaults: no thread, any control word but `/stop`.
+    /// The bare `/model` ask is one of them unless `asks` is false.
+    private static func isDefaultsWord(_ content: String, asks: Bool = true) -> Bool {
+        let fields = (try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any]
+        guard ControlPrompt.holds(fields), fields?["thread"] == nil, let text = fields?["text"] as? String else { return false }
+        return ControlPrompt.changesSettings(text) && (asks || text != ControlPrompt.asksDefaults)
+    }
+
     private static func shownText(_ content: String) -> String {
         let fields = (try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any]
         return (fields?["text"] as? String) ?? (fields?["markdown"] as? String) ?? ""
@@ -586,7 +784,7 @@ public final class ComposerModel {
     }
 
     /// A channel's outbox as the link tells it now, with the items it dropped as refused. An item no row holds by name is drawn from its content
-    /// (a restart, or a bind made in a sheet); a call's own row takes it over when the call answers. A bound item that the list stops naming
+    /// (a restart, or a word of the setup window); a call's own row takes it over when the call answers. A bound item that the list stops naming
     /// was read back (the outbox drops an item only then, or as refused, which is told): it is hidden, never `Not delivered.`
     func take(items all: [OutboxItemRow]) {
         let mine = all.filter(isMine)
@@ -672,6 +870,8 @@ public final class Composers {
     private var outboxes: [Data: [OutboxItemRow]] = [:]
     /// The refused items the controller told, kept for the app's life: a composer made later still draws them.
     private var refused: [Data: [OutboxItemRow]] = [:]
+    /// The channel acts, which open the setup window for a composer (set by `ChannelsModel.composers`).
+    @ObservationIgnored weak var channels: ChannelsModel?
 
     public init(conversation: ConversationModel, devices: DevicesModel, send: @escaping ComposerSender) {
         (self.conversation, self.devices, self.send) = (conversation, devices, send)
@@ -683,6 +883,8 @@ public final class Composers {
         if let existing = made[place] { return existing }
         let model = ComposerModel(channel: channel, thread: thread, conversation: conversation, devices: devices, send: send)
         model.take(items: items(of: channel))
+        model.setup = { [weak self] channel, bot in self?.channels?.setupAsked(channel: channel, bot: bot) }
+        model.settingUp = { [weak self] channel, bot in self?.channels?.isSettingUp(channel: channel, bot: bot) ?? false }
         made[place] = model
         return model
     }

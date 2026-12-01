@@ -491,6 +491,7 @@ extension ComposerView {
             ComposerTool(symbol: "mic", label: "Record an audio message", off: "Audio messages are not available yet")
             CommandsButton(word: commandsWord)
             Spacer(minLength: PardnerMetrics.gap)
+            if model.thread != nil { SessionSettingsButton(model: model) }
             if hint {
                 Text("Return to send").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1).fixedSize()
                     .padding(.horizontal, 6)

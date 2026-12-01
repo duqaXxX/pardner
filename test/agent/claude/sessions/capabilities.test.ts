@@ -83,7 +83,7 @@ test("models off: the setup lists no model and setModel is never called", async 
   await session.ensureConnected();
   assert.deepEqual(session.models, []);
   // A choice that names a model anyway (a stale form) reaches no `setModel`.
-  await session.applySetup({ model: "haiku", effort: DEFAULT, bypass: false });
+  await session.start(async () => ({ model: "haiku", effort: DEFAULT, mode: "normal" }));
   assert.deepEqual(h.clients[0]?.modelsSet, []);
 });
 
@@ -92,7 +92,7 @@ test("models on: the setup lists the agent's models and a chosen one is set", as
   const session = h.session();
   await session.ensureConnected();
   assert.ok(session.models.some((model) => model.value === "haiku"));
-  await session.applySetup({ model: "haiku", effort: DEFAULT, bypass: false });
+  await session.start(async () => ({ model: "haiku", effort: DEFAULT, mode: "normal" }));
   assert.deepEqual(h.clients[0]?.modelsSet, ["haiku"]);
 });
 

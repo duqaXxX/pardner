@@ -67,7 +67,7 @@ may find a seam that needs a change: open an issue before writing one.
    the owner, somebody else and the owner's user id in another workspace (`ownerElsewhere`) as people who write and click, whether the chat can show a line to
    the owner alone, and a way to read what the chat shows. A check that needs a capability the module does not declare
    is skipped by name. A session is named by `session_started` only once a start that resumes its
-   id would succeed (the core stores the id at once, and the setup's Start resumes it before any
+   id would succeed (the core stores the id at once, and the thread's start resumes it before any
    prompt); the suite checks that for a harness whose world refuses a resume of an id the agent
    has no record of (`AgentHarness.refusesUnrecordedResume`). `node --test
    test/conformance/agent.test.ts` runs one file.

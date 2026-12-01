@@ -54,7 +54,7 @@ test("the check at start and the click: install while a turn goes on, then the s
   // A turn is running when the owner updates.
   world.script(say("Working"), hold());
   const thread = await world.open("first");
-  await world.until(() => world.shown(thread).length === 3, "the reply under way");
+  await world.until(() => world.shown(thread).length === 2, "the reply under way");
 
   await world.owner.says(world.channel, "/pardner update");
   await world.settle();

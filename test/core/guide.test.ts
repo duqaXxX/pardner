@@ -16,7 +16,6 @@ const FULL_GUIDE = [
   "**Get started**",
   "1. `/bind` lists the folders Plain trusts, with a Bind button each; `/bind <folder>` binds one by its path relative to your allowed root: `/bind my-project`. Plain must trust that folder first: open `plain` there once in the terminal and accept. `/bind` works only as a top-level message in the channel.",
   "2. Write a message in the channel: it opens a session, and its reply appears in a thread of its own, growing as Plain works, with a line for each tool it uses. Reply inside that thread to continue the same session.",
-  "3. Before that first message is sent, the thread asks for the **Model**, the **Effort** (`Default` leaves Plain's own choice) and **Bypass permissions**; **Start** sends your message with those choices, and `/stop` cancels it instead.",
   "",
   "**Commands**",
   "Plain's commands start with `/`, as in the terminal: `/echo hello`, `/count one two`. They run inside a session's thread, where `/help` lists every command that session offers, and `/help <text>` filters the list; typed in the channel, `/help` lists pardner's own words instead. `/restart` is refused inside a thread (one thread is one session): start a fresh session with a new top-level message instead.",
@@ -44,6 +43,9 @@ const FULL_GUIDE = [
   "",
   "**Plan mode**",
   "`/plan`, sent inside a session's thread, makes Plain plan before it acts: it proposes a plan and asks you to approve it. `/plan off` leaves plan mode, and so does `/bypass on` or `/bypass off`. It belongs to the running session: a restart of pardner or an idle close puts the session back in its normal mode.",
+  "",
+  "**What new threads start with**",
+  "Typed in the channel, outside a thread, `/model <name>`, `/effort <level>`, `/bypass on|off` and `/plan on|off` set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.",
   "",
   "**Tags**",
   "`/tag <name>`, sent inside a session's thread, marks it: Memory chat shows `[name]` at the start of the thread's first message, and where Plain can tag a session it gets the same tag. The name is 1 to 40 letters, digits, `.`, `_` or `-`; a new `/tag` replaces the old one. `/untag` takes the tag away. A thread whose session has not started yet is marked in Memory chat alone.",
@@ -91,7 +93,6 @@ function line(startsWith: string): string {
 }
 
 const STEP_ONE = line("1. `/bind`");
-const STEP_THREE = line("3. Before that first message");
 const COMMANDS = ["**Commands**", line("Plain's commands start")];
 const APPROVALS = line("When Plain asks permission");
 const SESSIONS = line("`/status` typed in the channel");
@@ -101,15 +102,14 @@ const REWIND = ["**Going back**", line("`/rewind`, sent inside")];
 const NEXT = ["**Next prompt**", line("`/next`, sent inside")];
 const BYPASS = ["**Bypass**", line("`/bypass on`")];
 const PLAN = ["**Plan mode**", line("`/plan`, sent inside")];
+const DEFAULTS_HEAD = "Typed in the channel, outside a thread, ";
+const DEFAULTS_TAIL =
+  " set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.";
+const DEFAULTS_ALL = `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`;
 const TAGS = ["**Tags**", line("`/tag <name>`, sent inside")];
 const PINS = ["**Pins**", line("`/pin`, sent inside")];
 const DELETE = ["**Deleting a thread**", line("`/delete-thread`, sent inside")];
 const SHELL = ["**Shell commands**", line("`!command`, sent inside")];
-
-const EFFORT = "the **Effort** (`Default` leaves Plain's own choice)";
-const STEP_THREE_HEAD = "3. Before that first message is sent, the thread asks for ";
-const STEP_THREE_TAIL =
-  "; **Start** sends your message with those choices, and `/stop` cancels it instead.";
 
 test("with everything offered the guide is the one the owner reads today", () => {
   assert.equal(guideText(MEMORY_NAMES, EVERYTHING), FULL_GUIDE);
@@ -138,32 +138,41 @@ test("without folderTrust the first step names no trust", () => {
   ]);
 });
 
-test("without models the third step leaves the Model out", () => {
-  const { removed, added } = difference(linesOf({ models: false }));
-  assert.deepEqual(removed, [STEP_THREE]);
-  assert.deepEqual(added, [
-    `${STEP_THREE_HEAD}${EFFORT} and **Bypass permissions**${STEP_THREE_TAIL}`,
-  ]);
-});
-
-test("without efforts the third step leaves the Effort out", () => {
-  const { removed, added } = difference(linesOf({ efforts: false }));
-  assert.deepEqual(removed, [STEP_THREE]);
-  assert.deepEqual(added, [
-    `${STEP_THREE_HEAD}the **Model** and **Bypass permissions**${STEP_THREE_TAIL}`,
-  ]);
-});
-
-test("without bypass the third step and the Bypass section leave it out", () => {
+test("without bypass the Bypass section leaves out, and the defaults name the other words", () => {
   const { removed, added } = difference(linesOf({ bypass: false }));
-  assert.deepEqual(removed, [STEP_THREE, ...BYPASS]);
-  assert.deepEqual(added, [`${STEP_THREE_HEAD}the **Model** and ${EFFORT}${STEP_THREE_TAIL}`]);
+  assert.deepEqual(removed, [...BYPASS, DEFAULTS_ALL]);
+  assert.deepEqual(added, [
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+  ]);
 });
 
 test("without plan the Plan mode section is gone", () => {
   const { removed, added } = difference(linesOf({ plan: false }));
-  assert.deepEqual(removed, PLAN);
-  assert.deepEqual(added, []);
+  assert.deepEqual(removed, [...PLAN, DEFAULTS_ALL]);
+  assert.deepEqual(added, [
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\` and \`/bypass on|off\`${DEFAULTS_TAIL}`,
+  ]);
+});
+
+test("without a word for the model or the effort the section names the others", () => {
+  const model = difference(linesOf({ modelWord: null }));
+  assert.deepEqual(model.removed, [DEFAULTS_ALL]);
+  assert.deepEqual(model.added, [
+    `${DEFAULTS_HEAD}\`/effort <level>\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+  ]);
+  const effort = difference(linesOf({ effortWord: null }));
+  assert.deepEqual(effort.added, [
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+  ]);
+});
+
+test("with nothing to set the section is gone", () => {
+  const { removed, added } = difference(
+    linesOf({ modelWord: null, effortWord: null, bypass: false, plan: false }),
+  );
+  assert.ok(removed.includes(DEFAULTS_ALL));
+  assert.ok(removed.includes("**What new threads start with**"));
+  assert.ok(!added.some((added) => added.includes("start with")));
 });
 
 test("without commands the Commands section is gone", () => {
@@ -289,30 +298,10 @@ test("without threadDelete the Deleting a thread section is gone", () => {
   assert.deepEqual(added, []);
 });
 
-// Step 3's list: each of the seven combinations of the three items, and none.
-
-const STEP_THREE_LISTS: readonly [Pick<GuideOffer, "models" | "efforts" | "bypass">, string][] = [
-  [
-    { models: true, efforts: true, bypass: true },
-    `the **Model**, ${EFFORT} and **Bypass permissions**`,
-  ],
-  [{ models: true, efforts: true, bypass: false }, `the **Model** and ${EFFORT}`],
-  [{ models: true, efforts: false, bypass: true }, "the **Model** and **Bypass permissions**"],
-  [{ models: false, efforts: true, bypass: true }, `${EFFORT} and **Bypass permissions**`],
-  [{ models: true, efforts: false, bypass: false }, "the **Model**"],
-  [{ models: false, efforts: true, bypass: false }, EFFORT],
-  [{ models: false, efforts: false, bypass: true }, "**Bypass permissions**"],
-];
-
-test("step 3 lists the items on offer, joined as English joins a list", () => {
-  for (const [offer, list] of STEP_THREE_LISTS) {
-    const step = linesOf(offer).filter((candidate) => candidate.startsWith("3. "));
-    assert.deepEqual(step, [`${STEP_THREE_HEAD}${list}${STEP_THREE_TAIL}`], JSON.stringify(offer));
-  }
-});
-
-test("step 3 is left out when none of its items is offered", () => {
-  const lines = linesOf({ models: false, efforts: false, bypass: false });
+// The thread asks nothing before its first message: the guide names no setup step, so a channel's
+// defaults, typed in the channel, are the one place the starting values are set.
+test("the guide has two steps to start and names no setup card", () => {
+  const lines = linesOf({});
   assert.deepEqual(
     lines.filter((candidate) => /^\d\. /.test(candidate)).map((candidate) => candidate.slice(0, 2)),
     ["1.", "2."],

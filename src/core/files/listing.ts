@@ -101,11 +101,14 @@ export function scoped(strip: string): string[] {
   return strip ? ["--", strip] : [];
 }
 
+/** How far below a session's folder its repositories are looked for. */
+const REPOSITORY_DEPTH = 2;
+
 /** The folders under `folder`, as `/bind` lists them, that hold a `.git` entry. */
 async function repositoryFolders(folder: string): Promise<string[]> {
   let below: string[];
   try {
-    below = await foldersWithin(folder);
+    below = await foldersWithin(folder, REPOSITORY_DEPTH);
   } catch (error) {
     // A system error has a code.
     if (typeof (error as { code?: unknown } | null)?.code === "string") return [];
@@ -127,7 +130,7 @@ async function repositoryFolders(folder: string): Promise<string[]> {
 /**
  * The repositories the daemon's git may run in for a session started in `folder`: the one holding
  * the folder when `lookup` finds it usable, else the usable ones found at most two levels below
- * it (the depth `/bind` lists folders to), none of them inside another.
+ * it (`REPOSITORY_DEPTH`), none of them inside another.
  */
 export async function repositoriesOf(
   folder: string,

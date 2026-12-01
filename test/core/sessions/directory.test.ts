@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { AgentBackend, Repository } from "../../../src/agent/seam.ts";
-import { trustedBy, verdictBy } from "../../../src/core/sessions/directory.ts";
+import { parseCommand } from "../../../src/core/commands.ts";
+import { resolveDirectory, trustedBy, verdictBy } from "../../../src/core/sessions/directory.ts";
 
 /** Only what `trustedBy` reads of a back end. */
 function agent(folderTrust: boolean, folderTrusted?: (folder: string) => Promise<boolean>) {
@@ -61,4 +65,31 @@ test("a trust lookup that throws reads as no verdict", async () => {
 test("an agent with no record of trust never gives a verdict", async () => {
   const none = { capabilities: { folderTrust: false } } as unknown as AgentBackend;
   assert.equal(await verdictBy(none)("/work"), null);
+});
+
+// The New channel window (app/Sources/Screens/ChannelsModel.swift, `bindForm`) sends a listed folder whose
+// name starts or ends with a space as `./<name>` or `<name>/`, since `/bind` strips the spaces around its
+// argument: these are the forms it relies on, and the plain form that shows why it needs them.
+test("/bind takes a folder with a space at an end in the `./` and `/` forms the app sends", (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "bind-spaces-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const name of [" lead", "trail ", " both ", "\u3000wide"]) mkdirSync(join(root, name));
+  mkdirSync(join(root, "~", "x"), { recursive: true });
+  /** The folder `/bind <argument>` names under `root`, or the reason it names none. */
+  const bound = (argument: string): string => {
+    const command = parseCommand(`/bind ${argument}`);
+    assert.equal(command?.kind, "bind");
+    const path = command?.kind === "bind" ? command.path : "";
+    const answer = resolveDirectory(path, root);
+    return "directory" in answer ? answer.directory : answer.refused;
+  };
+  assert.equal(bound("./ lead"), join(root, " lead"));
+  assert.equal(bound("trail /"), join(root, "trail "));
+  assert.equal(bound("./ both /"), join(root, " both "));
+  assert.equal(bound("./\u3000wide"), join(root, "\u3000wide"));
+  assert.equal(bound("./~/x"), join(root, "~", "x"));
+  assert.equal(bound("./~"), join(root, "~"));
+  // The plain forms read as other folders: the reason for the forms above.
+  assert.equal(bound("trail "), "missing");
+  assert.equal(bound(" lead"), "missing");
 });
