@@ -228,14 +228,87 @@ export function threadOf(content: string): Reference | undefined {
   }
 }
 
+/** The keys a row is asked by, made once: the row's own, its thread's, its `re`'s, and its `re`'s name, which an answer's name is looked up by. */
+interface RowKeys {
+  at: string;
+  thread: string | undefined;
+  re: string | undefined;
+  reName: string | undefined;
+}
+
+const keysOfRow = new WeakMap<Held, RowKeys>();
+
+/** A row's keys, from the first time it is asked: a row is asked of every deletion of its channel, by `note`, `covers` and the sweep. */
+function rowKeys(h: Held): RowKeys {
+  let keys = keysOfRow.get(h);
+  if (!keys) {
+    keys = {
+      at: refKey({ device: h.sender, name: h.name }),
+      thread: h.thread && refKey(h.thread),
+      re: h.re && refKey(h.re),
+      reName: h.re && idKey(h.re.name),
+    };
+    keysOfRow.set(h, keys);
+  }
+  return keys;
+}
+
+/** A row of the index: the message, its keys, and whether the relay's word (a tombstone's header) or a signed message gave it. */
+interface Entry {
+  h: Held;
+  at: string;
+  tomb: boolean;
+}
+
+/**
+ * Who names whom among the rows of a channel (deletion design 3.2), kept as rows are noted: by the `re`, by the name an
+ * `re` carries (an answer's name, its prompt's), and by the thread. A closure built over it walks from its targets and
+ * reads only what names a covered message, where asking every row until nothing grows costs rows times deletions.
+ * A row that names nothing is not kept: only its own key could cover it, and that key is the closure's already.
+ */
+export class ClosureIndex {
+  byRe = new Map<string, Entry[]>();
+  byReName = new Map<string, Entry[]>();
+  byThread = new Map<string, Entry[]>();
+
+  /** An index of rows read signed. */
+  static of(rows: readonly Held[]): ClosureIndex {
+    const index = new ClosureIndex();
+    for (const h of rows) index.add(h);
+    return index;
+  }
+
+  /** A row read signed (`tomb` false) or a tombstone's header (`tomb` true, no thread). */
+  add(h: Held, tomb = false): void {
+    if (!h.re && !h.thread) return;
+    const keys = rowKeys(h);
+    const entry = { h, at: keys.at, tomb };
+    const put = (index: Map<string, Entry[]>, key: string) => {
+      const list = index.get(key);
+      if (list) list.push(entry);
+      else index.set(key, [entry]);
+    };
+    if (keys.re !== undefined) put(this.byRe, keys.re);
+    if (keys.reName !== undefined) put(this.byReName, keys.reName);
+    if (keys.thread !== undefined) put(this.byThread, keys.thread);
+  }
+}
+
+/** What a closure reads of the index: `tombs` the headers the relay wrote (the device's own closure reads none), `threads` the thread a body names (the relay cannot read one). */
+export interface ClosureView {
+  tombs?: boolean;
+  threads?: boolean;
+}
+
 /**
  * What a deletion covers (design 3.2): its targets, every message whose `re` names a covered one,
  * and so on, and every message whose `re` names a covered message's answer, which is named after
  * its prompt (`answerName`) so that parts placed before the answer, or after the deletion, are
  * covered too. The closure keeps only what `mine` allows (3.4): a reply of another person to a
- * covered message stays. Built over the messages held when a deletion is placed, and asked of each
- * message that arrives later; a message found covered joins the closure, so that a later one that
- * names it is covered too. The instance forgets with the process that holds it.
+ * covered message stays. Built over the messages held when a deletion is placed (the rows, or the
+ * index a channel keeps of them), and asked of each message that arrives later; a message found
+ * covered joins the closure, so that a later one that names it is covered too. The instance forgets
+ * with the process that holds it.
  */
 export class Covered {
   #keys = new Map<string, Reference>();
@@ -245,20 +318,34 @@ export class Covered {
 
   constructor(
     platform: Platform,
-    held: readonly Held[],
+    held: readonly Held[] | ClosureIndex,
     targets: readonly Reference[],
     mine: (sender: Bytes) => boolean,
+    view: ClosureView = {},
   ) {
     this.#platform = platform;
     this.#mine = mine;
-    for (const t of targets) this.feed(t);
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const h of held) {
-        const known = this.#keys.size;
-        this.covers(h);
-        grew ||= this.#keys.size > known;
-      }
+    const index = Array.isArray(held) ? ClosureIndex.of(held) : (held as ClosureIndex); // the package's rules forbid `instanceof`
+    // Each message that joins is asked for what names it, once: the walk costs the rows that name a covered message.
+    const walk: { key: string; answer: string }[] = [];
+    const join = (m: Reference, key: string) => {
+      const answer = this.#put(m, key);
+      if (answer !== undefined) walk.push({ key, answer });
+    };
+    for (const t of targets) join(t, refKey(t));
+    const { tombs = true, threads = true } = view;
+    for (let i = 0; i < walk.length; i++) {
+      const { key, answer } = walk[i] as (typeof walk)[number];
+      const cover = (list: Entry[] | undefined, named: boolean) => {
+        for (const e of list ?? []) {
+          if ((e.tomb && !tombs) || this.#keys.has(e.at)) continue;
+          if (named && !this.#mine(e.h.sender)) continue;
+          join({ device: e.h.sender, name: e.h.name }, e.at);
+        }
+      };
+      if (threads) cover(index.byThread.get(key), false);
+      cover(index.byRe.get(key), true);
+      cover(index.byReName.get(answer), true);
     }
   }
 
@@ -272,22 +359,31 @@ export class Covered {
     return [...this.#keys.values()];
   }
 
-  /** Whether the message is covered: a target or a copy of one under its name, a member of a covered thread, or one of `mine` that answers a covered message; a covered one joins the closure. */
+  /** Whether the message is covered: a target or a copy of one under its name, a member of a covered thread, or one of `mine` that answers a covered message; a covered one joins the closure. A row is not changed after its first ask: its keys are kept from then. */
   covers(h: Held): boolean {
-    const at = { device: h.sender, name: h.name };
-    if (this.#keys.has(refKey(at))) return true;
+    const keys = rowKeys(h);
+    if (this.#keys.has(keys.at)) return true;
     const covered =
-      (h.thread !== undefined && this.#keys.has(refKey(h.thread))) ||
-      (h.re !== undefined &&
+      (keys.thread !== undefined && this.#keys.has(keys.thread)) ||
+      (keys.re !== undefined &&
         this.#mine(h.sender) &&
-        (this.#keys.has(refKey(h.re)) || this.#answers.has(idKey(h.re.name))));
-    if (covered) this.feed(at);
+        (this.#keys.has(keys.re) || this.#answers.has(keys.reName as string)));
+    if (covered) this.#put({ device: h.sender, name: h.name }, keys.at);
     return covered;
   }
 
   /** A message covered by something outside the sequence (a thread, a dropped outbox entry) joins the closure, so that what names it is covered too (design 3.2). */
   feed(m: Reference): void {
-    this.#keys.set(refKey(m), m);
-    this.#answers.add(idKey(answerName(this.#platform, m)));
+    this.#put(m, refKey(m));
+  }
+
+  /** Holds `m` under `key`; the answer name's key when `m` is new (it is hashed once, with the first copy), `undefined` when the closure held it already. */
+  #put(m: Reference, key: string): string | undefined {
+    const known = this.#keys.has(key);
+    this.#keys.set(key, m);
+    if (known) return undefined;
+    const answer = idKey(answerName(this.#platform, m));
+    this.#answers.add(answer);
+    return answer;
   }
 }

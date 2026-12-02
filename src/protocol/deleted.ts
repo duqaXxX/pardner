@@ -6,7 +6,7 @@
  */
 
 import { bytesEqual } from "./bytes.ts";
-import { Covered, type Deletion, type Held } from "./deletion.ts";
+import { ClosureIndex, Covered, type Deletion, type Held } from "./deletion.ts";
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
 import type { Reference } from "./messages.ts";
@@ -23,10 +23,8 @@ interface Channel {
   whole: boolean;
   /** A deletion of the channel made here and not read back: what is read of it is hidden, nothing more (design 3.8, D7). */
   hidden: boolean;
-  /** The messages read signed with a `re` or a thread: what the closures that decide what a device hides, drops, refuses and sweeps grow over. */
-  rows: Held[];
-  /** The headers of tombstones, which the relay wrote and no one signed: only the judge's closure and the relay's grow over them. */
-  tombs: Held[];
+  /** Who names whom among the messages read signed with a `re` or a thread, and the headers of tombstones, which the relay wrote and no one signed: what the closures grow over. The closure that decides what a device hides, drops, refuses and sweeps reads the messages alone; the judge's and the relay's read the tombstones too. */
+  index: ClosureIndex;
   /** `closure` is what this device covers; `judge` what a tombstone is judged by, over every row, built when the first tombstone is judged; `relay` what the relay erased, from the targets and `re` alone (no thread, no fed name), built when `owed` first finds a row to ask it of. They grow as rows are noted. `held` is a deletion made here and not read back. */
   deletions: {
     name: Bytes;
@@ -45,8 +43,17 @@ interface Channel {
   owed: Map<string, Reference>;
 }
 
-/** The row as the relay reads it: the thread is the device's alone. */
-const plain = ({ sender, name, re }: Held): Held => ({ sender, name, re });
+const plains = new WeakMap<Held, Held>();
+
+/** The row as the relay reads it: the thread is the device's alone. Made once for a row, so its keys are too. */
+function plain(h: Held): Held {
+  let row = plains.get(h);
+  if (!row) {
+    row = { sender: h.sender, name: h.name, re: h.re };
+    plains.set(h, row);
+  }
+  return row;
+}
 
 export class Deleted {
   #platform: Platform;
@@ -90,8 +97,7 @@ export class Deleted {
     const c: Channel = {
       whole: false,
       hidden: false,
-      rows: [],
-      tombs: [],
+      index: new ClosureIndex(),
       deletions: [],
       own: [],
       examined: 0,
@@ -117,7 +123,7 @@ export class Deleted {
     if (!h.re && !thread) return;
     const c = this.#channel(channel);
     const row = thread ? { ...h, thread } : h;
-    c.rows.push(row);
+    c.index.add(row);
     for (const d of c.deletions) {
       d.closure.covers(row);
       d.judge?.covers(row);
@@ -130,7 +136,7 @@ export class Deleted {
   noteTombstone(channel: Bytes, h: Held): void {
     if (!h.re) return;
     const c = this.#channel(channel);
-    c.tombs.push(h);
+    c.index.add(h, true);
     for (const d of c.deletions) {
       d.judge?.covers(h);
       d.relay?.covers(plain(h));
@@ -160,7 +166,13 @@ export class Deleted {
       return;
     }
     if (d.scope === "channel") {
-      Object.assign(c, { whole: true, rows: [], tombs: [], deletions: [], own: [], examined: 0 });
+      Object.assign(c, {
+        whole: true,
+        index: new ClosureIndex(),
+        deletions: [],
+        own: [],
+        examined: 0,
+      });
       c.owed.clear();
       // Every name fed in it is covered by the channel now, and nothing asks for one again.
       for (let i = this.#fed.length; i-- > 0; )
@@ -174,7 +186,7 @@ export class Deleted {
       targets: d.targets,
       base: [...d.targets, ...fed],
       mine,
-      closure: new Covered(this.#platform, c.rows, [...d.targets, ...fed], mine),
+      closure: new Covered(this.#platform, c.index, [...d.targets, ...fed], mine, { tombs: false }),
     });
     c.examined = 0; // a closure that grew may cover what was asked before
     c.owed.clear();
@@ -206,7 +218,7 @@ export class Deleted {
   }
 
   #judge(c: Channel, d: Channel["deletions"][number]): Covered {
-    d.judge ??= new Covered(this.#platform, [...c.rows, ...c.tombs], d.base, d.mine);
+    d.judge ??= new Covered(this.#platform, c.index, d.base, d.mine);
     return d.judge;
   }
 
@@ -217,9 +229,11 @@ export class Deleted {
   refuses(channel: Bytes, thread?: Reference, re?: Reference): boolean {
     const c = this.#channels.get(idKey(channel));
     if (!c) return false;
-    const covered = (m: Reference | undefined) =>
-      m !== undefined &&
-      c.deletions.some((d) => d.closure.covers({ sender: m.device, name: m.name }));
+    const covered = (m: Reference | undefined) => {
+      if (m === undefined) return false;
+      const row = { sender: m.device, name: m.name };
+      return c.deletions.some((d) => d.closure.covers(row));
+    };
     return c.whole || c.hidden || covered(thread) || covered(re);
   }
 
@@ -268,12 +282,7 @@ export class Deleted {
     const c = this.#channels.get(idKey(channel));
     if (!c || c.whole) return [];
     const relay = (d: Channel["deletions"][number]) =>
-      (d.relay ??= new Covered(
-        this.#platform,
-        [...c.rows, ...c.tombs].map(plain),
-        d.targets,
-        d.mine,
-      ));
+      (d.relay ??= new Covered(this.#platform, c.index, d.targets, d.mine, { threads: false }));
     for (; c.examined < c.own.length; c.examined++) {
       const row = c.own[c.examined] as Held;
       const ref = { device: row.sender, name: row.name };
