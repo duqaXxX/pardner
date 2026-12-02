@@ -34,7 +34,9 @@
       "tool_use_meta[].server_display_name:string": "2.1.323",
       "tool_use_meta[].tool_name:string": "2.1.323",
       "wire_tool_inputs.*.path:string": "2.1.323",
-      "api_error_type:string": "2.1.327"
+      "api_error_type:string": "2.1.327",
+      "api_error:string": "2.1.334",
+      "local_command_run.form:string": "2.1.334"
     },
     "rate_limit_event": {
       "rate_limit_info.unifiedWindows.five_hour.status:string": "2.1.310",
@@ -93,7 +95,8 @@
       "api_error_type:string": "2.1.327",
       "origin.handbackToolUseId:string": "2.1.327",
       "begun_message_ids:array": "2.1.330",
-      "written_at:string": "2.1.333"
+      "written_at:string": "2.1.333",
+      "api_error:string": "2.1.334"
     },
     "stream_event/message_delta": {
       "event.context_management:null": "2.1.304",
@@ -157,7 +160,10 @@
       "local_command_run.args:string": "2.1.333",
       "local_command_run.command:string": "2.1.333",
       "local_command_run:object": "2.1.333",
-      "tool_result_meta[].screened_by_plugin:boolean": "2.1.333"
+      "tool_result_meta[].screened_by_plugin:boolean": "2.1.333",
+      "tool_result_meta[].file_refusal.reason:string": "2.1.334",
+      "tool_result_meta[].file_refusal:object": "2.1.334",
+      "tool_use_result.backgroundOutputPath:string": "2.1.334"
     },
     "stream_event/message_start": {
       "event.message.input_transformations[].path:string": "2.1.318",
@@ -170,10 +176,12 @@
       "summary_is_report:boolean": "2.1.327",
       "description:string": "2.1.332",
       "owned_by_subagent:boolean": "2.1.332",
-      "written_at:string": "2.1.333"
+      "written_at:string": "2.1.333",
+      "duration_ms:number": "2.1.334"
     },
     "command_lifecycle": {
-      "written_at:string": "2.1.333"
+      "written_at:string": "2.1.333",
+      "idle:boolean": "2.1.334"
     },
     "prompt_suggestion": {
       "written_at:string": "2.1.333"
