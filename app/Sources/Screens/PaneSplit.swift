@@ -79,11 +79,41 @@ final class ColumnSplitView: NSSplitView {
     /// Told which divider a mouse-down landed on: the person has taken it over, so its first-launch width is never set again.
     var tookOver: ((Int) -> Void)?
 
+    /// Where divider `index` takes a click, and shows the resize cursor: the divider and `hitSlop` points either side of it. Nil while the pane after it is hidden (a closed panel).
+    private func hitRect(ofDividerAt index: Int) -> NSRect? {
+        guard !arrangedSubviews[index + 1].isHidden else { return nil }
+        return NSRect(x: arrangedSubviews[index].frame.maxX, y: 0, width: dividerThickness, height: bounds.height).insetBy(dx: -Self.hitSlop, dy: 0)
+    }
+
+    /// The resize cursor over a divider as soon as the pointer is on it (#173), from tracking areas with the `cursorUpdate` option, the API `NSView.h` gives for
+    /// what cursor rects did (soft deprecated: the system sets those in its own pass over the window, which a SwiftUI-hosted split does not wait for).
+    private var cursorAreas: [NSTrackingArea] = []
+
+    /// Puts one area on each divider that takes a click, in the same rectangle. Called when the system asks for the areas again and when a divider moved
+    /// (`ColumnsController.splitViewDidResizeSubviews`), since a divider that moves leaves the split's own frame as it was.
+    func placeCursorAreas() {
+        let rects = (0..<max(arrangedSubviews.count - 1, 0)).compactMap(hitRect(ofDividerAt:))
+        guard rects != cursorAreas.map(\.rect) else { return }
+        cursorAreas.forEach(removeTrackingArea)
+        // `activeAlways` is not supported with `cursorUpdate`; the key window, as in the app's other cursor areas (`MessageText.swift`).
+        cursorAreas = rects.map { NSTrackingArea(rect: $0, options: [.cursorUpdate, .activeInKeyWindow], owner: self, userInfo: nil) }
+        cursorAreas.forEach(addTrackingArea)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        placeCursorAreas()
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if cursorAreas.contains(where: { $0.rect.contains(point) }) { NSCursor.resizeLeftRight.set() } else { super.cursorUpdate(with: event) }
+    }
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        for index in 0..<(arrangedSubviews.count - 1) where !arrangedSubviews[index + 1].isHidden {
-            let divider = NSRect(x: arrangedSubviews[index].frame.maxX, y: 0, width: dividerThickness, height: bounds.height)
-            guard divider.insetBy(dx: -Self.hitSlop, dy: 0).contains(point) else { continue }
+        for index in 0..<(arrangedSubviews.count - 1) {
+            guard hitRect(ofDividerAt: index)?.contains(point) == true else { continue }
             tookOver?(index)
             if event.clickCount == 2 {
                 resetDivider(index)
@@ -151,6 +181,7 @@ final class ColumnsController: NSSplitViewController {
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
         boundPanel()
+        (splitView as? ColumnSplitView)?.placeCursorAreas()
     }
 
     override func viewDidLayout() {

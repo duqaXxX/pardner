@@ -2,6 +2,7 @@
 // bodies of test/chat/relay/app-answers.json (which the bot's inbound path takes in app-answers.test.ts), one reply per card, Return and
 // Escape, what a refusal does to a card, Stop and the mode menu. Over fixed states and a stand-in sender; no controller runs.
 import Conversation
+import DesignSystem
 import Foundation
 import ProtocolHost
 @testable import Relay
@@ -389,6 +390,218 @@ final class RequestCardTests: XCTestCase {
         XCTAssertLessThanOrEqual(prependedText.count, RequestCardModel.limit)
     }
 
+    // MARK: a stack of combining marks (#178)
+
+    /// The limit of marks one Character draws on a card: the Stream-Safe Text Format's 30 (UAX #15, UAX15-D3, Unicode 18.0.0), counted here by the Character (UAX #29).
+    private static let stack = 30
+    private func marks(_ count: Int, _ mark: String = "\u{0301}") -> String { String(repeating: mark, count: count) }
+    /// `text` as the card writes it when every scalar after the `Self.stack`th of its one Character is a marker.
+    private func written(_ base: String, _ extending: String) -> String {
+        let scalars = Array(extending.unicodeScalars)
+        return base + String(String.UnicodeScalarView(scalars.prefix(Self.stack))) + scalars.dropFirst(Self.stack).map { String(format: "[U+%04X]", $0.value) }.joined()
+    }
+
+    /// On a card the first 30 scalars that extend a Character are drawn and each one after the 30th is written `[U+XXXX]`; the count is of the scalars as sent, whatever
+    /// their combining class, and it starts again with the next Character.
+    func testACardWritesTheMarksOfACharacterAfterThe30th() {
+        for text in ["b" + marks(Self.stack), "caf\u{65}\u{301}", "ch\u{1EC7}", "e\u{0323}\u{0302}", "x\u{0301}\u{0323}\u{0345}\u{0653}\u{05B0}\u{064B}", ""] {
+            XCTAssertEqual(CodeMarks.shownOnCard(text), text, "unchanged: \(text.unicodeScalars.count) scalars")
+        }
+        XCTAssertEqual(CodeMarks.shownOnCard("b" + marks(Self.stack + 1)), "b" + marks(Self.stack) + "[U+0301]", "the 31st is the first written")
+        XCTAssertEqual(CodeMarks.shownOnCard("b" + marks(Self.stack + 3)), "b" + marks(Self.stack) + String(repeating: "[U+0301]", count: 3))
+        // A run is of any marks together, not of one: 30 of one kind and one of another.
+        XCTAssertEqual(CodeMarks.shownOnCard("b" + marks(Self.stack) + "\u{0323}"), "b" + marks(Self.stack) + "[U+0323]")
+        // The marks come back to 30 with the next Character, and each one is counted by itself.
+        let twice = "b" + marks(Self.stack) + "c" + marks(Self.stack)
+        XCTAssertEqual(CodeMarks.shownOnCard(twice), twice)
+        // A combining grapheme joiner is hidden and written, and it extends the Character: it is the 30th scalar here, and the 30 marks after it are all past the limit.
+        // Written, it would end the run if a marker were a new start: the `]` would carry the next 30, and a Character could be drawn whole in pieces of 30.
+        let split = "b" + marks(Self.stack - 1) + "\u{034F}" + marks(Self.stack)
+        XCTAssertEqual(CodeMarks.shownOnCard(split), "b" + marks(Self.stack - 1) + "[U+034F]" + String(repeating: "[U+0301]", count: Self.stack))
+        // A spacing mark (a Devanagari vowel sign, class 0) counts as any other: 30 are drawn on the letter and the rest are written.
+        let spacing = "\u{0915}" + String(repeating: "\u{093E}", count: 40)
+        XCTAssertEqual(CodeMarks.shownOnCard(spacing), written("\u{0915}", String(repeating: "\u{093E}", count: 40)))
+        // As sent: decomposed and composed are not made one, so the same letter written with 31 marks is marked whichever way its base was written.
+        XCTAssertEqual(CodeMarks.shownOnCard("\u{00E9}" + marks(Self.stack + 1, "\u{0323}")), "\u{00E9}" + marks(Self.stack, "\u{0323}") + "[U+0323]")
+        // The hidden characters are marked as before, in the same pass.
+        XCTAssertEqual(CodeMarks.shownOnCard("a\u{200B}b" + marks(Self.stack + 1)), "a[U+200B]b" + marks(Self.stack) + "[U+0301]")
+        // The code block's rule, which the decision does not cover, is unchanged.
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 1)), "b" + marks(Self.stack + 1))
+    }
+
+    /// What the maintainer decided on 2026-12-02: every scalar that extends the same Character counts, whatever its combining class (the reviewers' two inputs, a mark of class 0
+    /// after every 30 marks of class 230, and the enclosing circle), and the count restarts only with a new Character.
+    func testEveryScalarOfOneCharacterCountsWhateverItsClass() {
+        for closing in ["\u{20DD}", "\u{0489}", "\u{0941}", "\u{0E31}", "\u{0E34}", "\u{0E4C}", "\u{FF9E}"] {
+            let extending = String(repeating: marks(Self.stack) + closing, count: 100)
+            let text = "b" + extending
+            XCTAssertEqual(text.count, 1, "one Character: U+\(String(closing.unicodeScalars.first!.value, radix: 16))")
+            XCTAssertEqual(CodeMarks.shownOnCard(text), written("b", extending), "the marks of class 0 count: U+\(String(closing.unicodeScalars.first!.value, radix: 16))")
+        }
+        // A Thai letter with 500 vowel signs of class 0 is marked after the 30th.
+        let thai = "\u{0E01}", signs = String(repeating: "\u{0E31}", count: 500)
+        XCTAssertEqual(CodeMarks.shownOnCard(thai + signs), written(thai, signs))
+        // The count restarts with each new Character, a class-0 mark or not.
+        let separate = ("b" + marks(Self.stack) + "\u{20DD}") + ("c" + marks(Self.stack))
+        XCTAssertEqual(CodeMarks.shownOnCard(separate), "b" + marks(Self.stack) + "[U+20DD]" + "c" + marks(Self.stack))
+    }
+
+    /// The input of the critical review, a stack that folds a 600,000-scalar command into 16 Characters and so was never cut: it is cut, with no marker split, and no
+    /// Character of what is drawn holds more than 31 scalars when each one starts with a base. A Character that starts with a mark draws one more
+    /// (`testACharacterThatStartsWithAMarkDrawsAtMost31Marks`, accepted case 28).
+    func testAStackBrokenByAClassZeroMarkEvery30IsCut() throws {
+        let unit = marks(Self.stack) + "\u{0941}"
+        let (card, _, _) = makeCard(bash(["command": "b" + String(repeating: unit, count: 20_000) + " && echo hidden"]))
+        XCTAssertTrue(card.commandFolds)
+        let shown = try XCTUnwrap(card.shownCommand)
+        XCTAssertLessThanOrEqual(shown.count, RequestCardModel.limit)
+        XCTAssertGreaterThan(shown.count, RequestCardModel.limit - 8)
+        XCTAssertTrue(shown.hasSuffix("]"), "the cut falls between two markers")
+        XCTAssertEqual(shown.components(separatedBy: "[U+0301]").count - 1 + shown.components(separatedBy: "[U+0941]").count - 1, (shown.count - 1) / 8, "every marker is whole")
+        XCTAssertTrue(shown.hasPrefix("b" + marks(Self.stack) + "[U+0941]"), "the 31st scalar is the first class-0 mark")
+        XCTAssertLessThanOrEqual(shown.unicodeScalars.count, 1 + Self.stack + 8 * RequestCardModel.limit)
+        var longest = 0
+        for character in shown { longest = max(longest, character.unicodeScalars.count) }
+        XCTAssertLessThanOrEqual(longest, Self.stack + 1, "no Character of the drawn text holds more than a base and 30 marks")
+    }
+
+    /// A Character that starts with a mark (after a hidden control, after a line end, at the start of the text) has no base to carry: the 30 it may draw after its first
+    /// scalar are 31 marks, and the `]` of the marker before it takes them as its own, so a drawn Character holds 32 scalars. Accepted: it is a bound, not a tower.
+    func testACharacterThatStartsWithAMarkDrawsAtMost31Marks() {
+        let shown = CodeMarks.shownOnCard("x\u{200B}" + marks(1_000))
+        XCTAssertEqual(shown, "x[U+200B]" + marks(Self.stack + 1) + String(repeating: "[U+0301]", count: 1_000 - Self.stack - 1), "31 marks are drawn, the rest are written")
+        XCTAssertEqual(shown.last, "]")
+        var longest = 0
+        for character in shown { longest = max(longest, character.unicodeScalars.count) }
+        XCTAssertEqual(longest, Self.stack + 2, "the `]` of the marker and the 31 marks that follow it")
+        // The same at the start of the text and after a line end: 31 marks on a Character of marks alone.
+        for text in [marks(1_000), "a\n" + marks(1_000)] {
+            var longest = 0
+            for character in CodeMarks.shownOnCard(text) { longest = max(longest, character.unicodeScalars.count) }
+            XCTAssertEqual(longest, Self.stack + 1, "a Character that starts with a mark: 31 scalars, the first one included")
+        }
+    }
+
+    /// Ordinary text is not marked: accents decomposed, Vietnamese letters with two marks, Devanagari and Thai with their vowel signs, emoji sequences, flags and
+    /// Hangul written as jamo, none of which comes near 30 scalars to a Character.
+    func testLegitTextIsNotMarkedByTheCount() {
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"
+        let hindi = "\u{0928}\u{092E}\u{0938}\u{094D}\u{0924}\u{0947} \u{0939}\u{093F}\u{0928}\u{094D}\u{0926}\u{0940}"
+        let thai = "\u{0E17}\u{0E35}\u{0E48} \u{0E40}\u{0E02}\u{0E32}\u{0E43}\u{0E2B}\u{0E49}\u{0E31}"
+        let hangul = "\u{1112}\u{1161}\u{11AB} \u{1100}\u{1173}\u{11AF}"
+        for text in ["cafe\u{301}", "vie\u{0323}\u{0302}t", "\u{1EA0}\u{0302}", hindi, thai, hangul, "\u{1F1EE}\u{1F1F9}", "\u{1F44D}\u{1F3FD}", "1\u{20E3}"] {
+            XCTAssertEqual(CodeMarks.shownOnCard(text), text)
+        }
+        // A sequence with a joiner or a selector is as the hidden rule writes it on a code block: the count adds nothing.
+        for text in [family, "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}", "1\u{FE0F}\u{20E3}"] {
+            XCTAssertEqual(CodeMarks.shownOnCard(text), CodeMarks.shown(text))
+        }
+    }
+
+    /// One Character with thousands of combining marks is drawn as 30 of them and a marker for each other: it folds, and the cut at the limit does not split a marker.
+    func testAStackOfThousandsOfMarksFoldsAndIsCut() throws {
+        let stacked = "b" + marks(3_000)
+        XCTAssertEqual(stacked.count, 1, "one Character, which the cut used to count as one")
+        let (card, _, _) = makeCard(bash(["command": stacked]))
+        XCTAssertTrue(card.commandFolds)
+        let shown = try XCTUnwrap(card.shownCommand)
+        XCTAssertLessThanOrEqual(shown.count, RequestCardModel.limit)
+        XCTAssertGreaterThan(shown.count, RequestCardModel.limit - 8, "cut at the limit, before the marker it would split")
+        XCTAssertTrue(shown.hasPrefix("b" + marks(Self.stack) + "[U+0301]"))
+        XCTAssertTrue(shown.hasSuffix("]"), "the cut falls between two markers")
+        XCTAssertEqual(shown.components(separatedBy: "[U+0301]").count - 1, (shown.count - 1) / 8, "every marker is whole")
+        card.showAll = true
+        XCTAssertEqual(try XCTUnwrap(card.shownCommand).count, 1 + 8 * (3_000 - Self.stack), "Show full command gives the whole marked text")
+        // The other fields of a command's input, a file's content and a plan are cut the same way.
+        let (rest, _, _) = makeCard(bash(["command": "ls", "stdin": stacked]))
+        XCTAssertTrue(try XCTUnwrap(rest.otherInput).cut)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(rest.otherInput).text.count, RequestCardModel.limit)
+        var edit = permission
+        edit["input"] = ["file_path": "a.md", "content": stacked]
+        let content = try XCTUnwrap(makeCard(edit).0.shownText)
+        XCTAssertTrue(content.cut)
+        XCTAssertLessThanOrEqual(content.text.count, RequestCardModel.limit)
+        // A command of ordinary accents is drawn as it is.
+        let (accents, _, _) = makeCard(bash(["command": "echo cafe\u{301} ch\u{1EC7}"]))
+        XCTAssertEqual(accents.shownCommand, "echo cafe\u{301} ch\u{1EC7}")
+        XCTAssertFalse(accents.commandFolds)
+        // The subject, the line an ended approval keeps, is written the same way.
+        XCTAssertTrue(try XCTUnwrap(makeCard(bash(["command": "b" + marks(Self.stack + 1)])).0.subject).hasSuffix("[U+0301]"))
+    }
+
+    /// The words of a card are prose, which marks only the direction controls, and a stack of more than 30 scalars on one Character as the code does: a description, a
+    /// title, a question or an option of a bot is as able to carry one as a command is.
+    func testTheWordsOfACardWriteAStackAfterThe30th() {
+        XCTAssertEqual(CodeMarks.shownInCardProse("b" + marks(Self.stack + 2)), "b" + marks(Self.stack) + "[U+0301][U+0301]")
+        XCTAssertEqual(CodeMarks.shownInCardProse("a" + String(repeating: marks(Self.stack) + "\u{20DD}", count: 3)), written("a", String(repeating: marks(Self.stack) + "\u{20DD}", count: 3)))
+        XCTAssertEqual(CodeMarks.shownInCardProse("a\u{202E}b"), "a[U+202E]b", "the direction controls are written as in any prose")
+        for words in ["Keep it \u{2764}\u{FE0F}", "\u{1F468}\u{200D}\u{1F469}", "\u{645}\u{6CC}\u{200C}\u{62E}", "cafe\u{301} ch\u{1EC7}", "a\u{200E}b", "soft\u{AD}hyphen"] {
+            XCTAssertEqual(CodeMarks.shownInCardProse(words), words)
+        }
+        XCTAssertEqual(CodeMarks.shownInProse("b" + marks(Self.stack + 2)), "b" + marks(Self.stack + 2), "the prose of a thread's rows has no stack limit")
+    }
+
+    /// Every text the card draws as words goes through `shownInCardProse`, and the card draws no other prose: a view is not drawn by any suite here, so the call is read.
+    func testTheCardViewDrawsItsWordsThroughTheStackLimit() throws {
+        var app = URL(fileURLWithPath: #filePath)
+        for _ in 0..<3 { app.deleteLastPathComponent() }
+        let lines = try String(contentsOf: app.appendingPathComponent("Sources/Screens/RequestCardView.swift"), encoding: .utf8).components(separatedBy: "\n")
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+        XCTAssertFalse(lines.contains { $0.contains("shownInProse") }, "a word of the card that bypasses the stack limit")
+        XCTAssertGreaterThanOrEqual(lines.filter { $0.contains("shownInCardProse") }.count, 6, "the card's words are found")
+        XCTAssertTrue(lines.contains { $0.contains("card.shownShell") }, "the `!command` card draws the command the model marked once")
+        XCTAssertFalse(lines.contains { $0.contains("shownOnCard(command") || $0.contains("shownOnCard(folder") }, "and does not mark it again on each draw")
+    }
+
+    /// The line an ended card keeps is bounded before it is marked: a command of 600,000 marks is not marked whole to be drawn on one truncated line. The cut keeps both
+    /// ends (the first and the last `limit / 2` scalars around `…`), as the view truncates in the middle: the end of a command is what the owner must see.
+    func testTheSubjectOfAnEndedCardIsBoundedBeforeItIsMarked() throws {
+        let half = RequestCardModel.limit / 2
+        let (huge, _, _) = makeCard(bash(["command": "b" + marks(600_000)]))
+        let subject = try XCTUnwrap(huge.subject)
+        XCTAssertLessThanOrEqual(subject.unicodeScalars.count, 8 * RequestCardModel.limit + 1, "marked from at most \(RequestCardModel.limit) scalars")
+        XCTAssertTrue(subject.hasPrefix("b" + marks(Self.stack) + "[U+0301]"))
+        // By scalar: the tail's first mark joins the `…` in one Character, which `components(separatedBy:)` would not find.
+        XCTAssertEqual(subject.unicodeScalars.filter { $0 == "\u{2026}" }.count, 1, "a cut subject says so, once")
+        // The end of a long command is kept: a heredoc of 10 KB followed by a command that is the point of it.
+        let heredoc = "cat <<EOF\n" + String(repeating: "line of the document\n", count: 500) + "EOF\n && tail-command"
+        XCTAssertGreaterThan(heredoc.unicodeScalars.count, 10_000)
+        let kept = try XCTUnwrap(makeCard(bash(["command": heredoc])).0.subject)
+        XCTAssertTrue(kept.hasPrefix("cat <<EOF\n"))
+        XCTAssertTrue(kept.hasSuffix("&& tail-command"), "the end of the command stays")
+        XCTAssertEqual(kept, String(heredoc.unicodeScalars.prefix(half)) + "\u{2026}" + String(heredoc.unicodeScalars.suffix(half)))
+        // The limit itself is not cut; one past it is, and loses one scalar of the middle.
+        let exactly = String(repeating: "x", count: RequestCardModel.limit)
+        XCTAssertEqual(makeCard(bash(["command": exactly])).0.subject, exactly, "the limit itself is not cut")
+        let past = String(repeating: "a", count: half) + "m" + String(repeating: "z", count: half)
+        XCTAssertEqual(makeCard(bash(["command": past])).0.subject, String(repeating: "a", count: half) + "\u{2026}" + String(repeating: "z", count: half), "one past it is")
+        // Emoji at the edges: each is one Character, so the cut keeps whole ones.
+        let emoji = String(repeating: "\u{1F600}", count: RequestCardModel.limit + 1)
+        XCTAssertEqual(makeCard(bash(["command": emoji])).0.subject, String(repeating: "\u{1F600}", count: half) + "\u{2026}" + String(repeating: "\u{1F600}", count: half))
+        // A Character that straddles an edge is not split: a flag at the head's edge and a family at the tail's.
+        let flag = "\u{1F1EE}\u{1F1F9}", family = "\u{1F468}\u{200D}\u{1F469}"
+        let edge = String(repeating: "a", count: half - 1) + flag + String(repeating: "m", count: 100) + family + String(repeating: "z", count: half - 1)
+        XCTAssertGreaterThan(edge.unicodeScalars.count, RequestCardModel.limit)
+        XCTAssertEqual(makeCard(bash(["command": edge])).0.subject, String(repeating: "a", count: half - 1) + "\u{2026}" + String(repeating: "z", count: half - 1), "a flag and a family cut by the edge are left out whole")
+    }
+
+    /// The `!command` card's command and folder are written once, as the command of an approval is, and drawn whole: the owner approves all of what runs.
+    func testAShellCommandIsMarkedOnceAndDrawnWhole() throws {
+        let (card, _, _) = makeCard(["type": "shell", "command": "ls\u{202E}gp b" + marks(Self.stack + 1), "folder": "a\u{200B}b" + marks(Self.stack + 1)])
+        let shown = try XCTUnwrap(card.shownShell)
+        XCTAssertEqual(shown.command, "ls[U+202E]gp b" + marks(Self.stack) + "[U+0301]")
+        XCTAssertEqual(shown.folder, "a[U+200B]b" + marks(Self.stack) + "[U+0301]")
+        let long = String(repeating: "y", count: RequestCardModel.limit * 2)
+        XCTAssertEqual(try XCTUnwrap(makeCard(["type": "shell", "command": long, "folder": "f"]).0.shownShell).command, long, "what runs is drawn whole")
+        XCTAssertNil(makeCard(permission).0.shownShell)
+    }
+
+    /// A marker is `[U+` and the number in capitals with at least four digits, whatever the code point.
+    func testAMarkerIsWrittenWithFourDigitsOrMore() {
+        XCTAssertEqual(CodeMarks.shown("\u{0007}\u{00AD}\u{FEFF}\u{E0001}\u{E007F}\u{E0100}"), "[U+0007][U+00AD][U+FEFF][U+E0001][U+E007F][U+E0100]")
+        XCTAssertEqual(CodeMarks.shownOnCard("a\u{0007}"), "a[U+0007]")
+    }
+
     /// A hidden character inside the first `limit` characters of an input longer than the limit is marked, for both the plain input and the rest of a
     /// command's input.
     func testAHiddenCharacterInALongInputIsMarked() throws {
@@ -514,6 +727,86 @@ final class RequestCardTests: XCTestCase {
         let (terminal, _, _) = makeCard(["type": "terminal", "state": "open", "running": NSNull(), "command": "claude --resume 7f3a9c"])
         XCTAssertNil(terminal.verdict)
         XCTAssertNil(terminal.subject)
+    }
+
+    /// The card in a window, with the focus state the thread panel gives it.
+    private struct FocusedCard: View {
+        let card: RequestCardModel
+        @FocusState var focus: MessageRef?
+        var body: some View { RequestCardView(card: card, focus: $focus) }
+    }
+
+    /// `card` in a window, laid out. The caller closes the window.
+    private func hosted(_ card: RequestCardModel) -> (host: NSView, window: NSWindow) {
+        _ = NSApplication.shared
+        _ = PardnerFonts.register()
+        let host = NSHostingView(rootView: FocusedCard(card: card).frame(width: 400))
+        host.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        host.layoutSubtreeIfNeeded()
+        return (host, window)
+    }
+
+    /// The views under `view` that take the keyboard and are the card's own, the one the focus ring is drawn round: not a selectable text, which a command's text is.
+    private func keyViews(in view: NSView) -> [NSView] {
+        (view.acceptsFirstResponder && !(view is NSTextView) ? [view] : []) + view.subviews.flatMap(keyViews)
+    }
+
+    /// Runs the main loop until `done`, for at most 5 seconds: a hosted view draws a change of the model on a later turn.
+    private func wait(_ message: String, until done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let end = Date().addingTimeInterval(5)
+        while !done() {
+            if Date() >= end { return XCTFail("gave up after 5 s: \(message)", file: file, line: line) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+    }
+
+    /// An approval, and the setup card the issue names, with the reply that answers each.
+    private func answerable() throws -> [(name: String, request: [String: Any], answer: [String: Any])] {
+        let bash: [String: Any] = ["type": "permission", "toolName": "Bash", "input": ["command": "mkdir ring-test"], "title": NSNull(), "description": NSNull(), "plan": NSNull()]
+        let setup = try fixture("setup untouched")
+        return [("an approval", bash, ["type": "permission", "allow": true]), ("the setup card", setup.request, setup.answer)]
+    }
+
+    /// The reply of the owner read back, and the bot's turn that follows it: the card ends as answered.
+    private func answered(_ s: (thread: String, root: MessageRef, request: MessageRef), with answer: [String: Any]) {
+        let r = deliver(10, alice, ["answer": answer], at: 4, to: mini, re: s.request)
+        deliver(5, mini, ["thread": "", "markdown": ""], at: 5, re: r)
+    }
+
+    /// A card that is answered keeps no focus ring (#170): the card takes the keyboard while it asks, and no longer once its answer is read back.
+    func testAnEndedCardTakesNoKeyboardFocusAndSoShowsNoRing() throws {
+        for (name, request, answer) in try answerable() {
+            let (card, _, s) = makeCard(request)
+            let asking = hosted(card)
+            defer { asking.window.close() }
+            XCTAssertFalse(keyViews(in: asking.host).isEmpty, "\(name) that asks takes the keyboard: the harness sees the card's own view")
+            answered(s, with: answer)
+            XCTAssertEqual(card.phase, .ended(.answered), name)
+            let ended = hosted(card)
+            defer { ended.window.close() }
+            XCTAssertTrue(keyViews(in: ended.host).isEmpty, "\(name) that ended takes no keyboard focus")
+        }
+    }
+
+    /// The path of the issue: a card that has the focus is answered, and the ring is gone with the phase: nothing of the card holds the keyboard, and it takes none.
+    func testACardThatHadTheFocusAndIsAnsweredHoldsItNoLonger() throws {
+        for (name, request, answer) in try answerable() {
+            let (card, _, s) = makeCard(request)
+            let (host, window) = hosted(card)
+            defer { window.close() }
+            let own = try XCTUnwrap(keyViews(in: host).first, "\(name) takes the keyboard while it asks")
+            XCTAssertTrue(window.makeFirstResponder(own), name)
+            XCTAssertTrue(window.firstResponder === own, "\(name) has the focus")
+            answered(s, with: answer)
+            XCTAssertEqual(card.phase, .ended(.answered), name)
+            wait("\(name) still takes the keyboard after its answer", until: { keyViews(in: host).isEmpty })
+            func inside(_ responder: NSResponder?) -> Bool { (responder as? NSView).map { $0 === host || $0.isDescendant(of: host) } ?? false }
+            XCTAssertFalse(inside(window.firstResponder), "\(name): the window's focus is no longer inside the card (\(String(describing: window.firstResponder)))")
+        }
     }
 
     func testAPermissionsFileIsWrittenFromTheChannelsFolder() {

@@ -100,6 +100,115 @@ final class MessageMenuTests: XCTestCase {
         XCTAssertEqual(textViews(in: view).count, 1)
     }
 
+    // MARK: the empty part of a row (#214)
+
+    /// SwiftUI hit-tests a `contextMenu` over what its view draws, and the harness cannot right-click it (the hosting view builds no `NSMenu` for an event, and its `hitTest`
+    /// answers the hosting view anywhere), so the row's reach is read as its width: a row that takes the width it is offered, with its whole rectangle as its content
+    /// shape (`rowMenu`, which the source check below holds every message row to), is where a right click opens the menu.
+    private final class Measure { var size = CGSize.zero }
+
+    private func size<V: View>(of row: V, offered width: CGFloat = 600) -> CGSize {
+        let measure = Measure()
+        let (host, window) = host(VStack(alignment: .leading, spacing: 0) { row.onGeometryChange(for: CGSize.self, of: \.size) { measure.size = $0 }; Spacer() }.frame(width: width, alignment: .leading), width: width)
+        defer { withExtendedLifetime(window) {} }
+        host.layoutSubtreeIfNeeded()
+        // The size is reported on a later turn of the run loop: wait for it, with a bound.
+        let end = Date().addingTimeInterval(5)
+        while measure.size.width == 0, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        return measure.size
+    }
+
+    /// A short answer in a channel with a bot: its row is as wide as its words, so the room to the right of them is the empty part.
+    private func shortAnswer() throws -> (fixture: ScrollFixture, message: Message, answer: AnswerGroup, thread: MessageThread) {
+        var s = ScrollFixture()
+        let prompt = s.put(2, s.alice, ["text": "Reply with only the word one"], to: s.bot)
+        s.put(3, s.bot, [:], re: prompt)
+        s.put(5, s.bot, ["thread": prompt.hex, "markdown": "one"], re: prompt)
+        let channel = try XCTUnwrap(s.model.channels[s.channel])
+        let thread = try XCTUnwrap(channel.threads[prompt.hex])
+        let answer = try XCTUnwrap(ThreadRows.build(thread, isSystem: { _ in false }, isOpen: { _ in true }).lazy.compactMap { row -> AnswerGroup? in
+            if case .segment(let answer) = row.content { answer } else { nil }
+        }.first)
+        return (s, try XCTUnwrap(channel.messages.first { $0.sender == s.alice }), answer, thread)
+    }
+
+    /// A short prompt, a short answer in the thread panel, in the conversation and a piece of the reply that has the exchange's menu only fill the width they are
+    /// offered, so that a right click to the right of their words is on the row.
+    func testAShortRowFillsTheWidthItIsOffered() throws {
+        let (s, person, answer, thread) = try shortAnswer()
+        let rows: [(String, AnyView)] = [
+            ("a person's prompt", AnyView(MessageRow(model: s.model, icons: [:], message: person))),
+            ("a person's prompt in the thread panel", AnyView(MessageRow(model: s.model, icons: [:], message: person, mark: .thread))),
+            ("an answer in the thread panel", AnyView(AnswerRow(model: s.model, icons: [:], answer: answer, whole: thread.text(of: answer)))),
+            ("an answer in the conversation", AnyView(Answered(model: s.model, icons: [:], thread: thread, prompt: person))),
+            ("a piece of a reply", AnyView(Text("A short line").exchangeMenu(of: person.ref, in: thread, model: s.model))),
+        ]
+        for (name, row) in rows {
+            // A row that draws only its words is a fraction of the 600 points; one that fills them is within a few points of it, whatever the OS rounds to.
+            XCTAssertGreaterThan(size(of: row).width, 580, name)
+        }
+    }
+
+    /// The text of a file under `Sources/` as lines.
+    private func source(_ path: String) throws -> [String] {
+        var app = URL(fileURLWithPath: #filePath)
+        for _ in 0..<3 { app.deleteLastPathComponent() }
+        return try String(contentsOf: app.appendingPathComponent("Sources/\(path)"), encoding: .utf8).components(separatedBy: "\n")
+    }
+
+    /// The code lines of `lines`, with their numbers: a comment names what it likes.
+    private func code(_ lines: [String]) -> [(n: Int, line: String)] {
+        lines.enumerated().filter { !$0.element.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.map { ($0.offset + 1, $0.element) }
+    }
+
+    /// Every context menu of a message row goes through `rowMenu`, which gives the row its whole rectangle: a raw `.contextMenu` on a row is what left the empty part of a
+    /// short one without a menu. The raw ones left in `Screens/` are the sidebar's and the window's own, and `rowMenu` itself.
+    func testNoMessageRowAttachesAContextMenuOfItsOwn() throws {
+        let screens = try FileManager.default.contentsOfDirectory(atPath: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/Screens").path).filter { $0.hasSuffix(".swift") }.sorted()
+        XCTAssertGreaterThan(screens.count, 20, "the folder is found")
+        var raw: Set<String> = [], seen = 0
+        for name in screens {
+            for (_, line) in code(try source("Screens/\(name)")) {
+                if line.contains(".rowMenu") { seen += 1 }
+                if line.contains(".contextMenu") { raw.insert(name) }
+            }
+        }
+        XCTAssertEqual(raw, ["DeleteMenu.swift", "MainWindow.swift", "SidebarSections.swift"], "a message row's menu is `.rowMenu`; any other raw menu is named here, with the reason it is no message row")
+        XCTAssertGreaterThanOrEqual(seen, 6, "the rows' menus are found")
+    }
+
+    /// The width test cannot tell a row with the whole rectangle as its content shape from one without it, so the helper's two parts are read.
+    func testRowMenuGivesTheRowItsWidthAndItsWholeRectangle() throws {
+        let lines = code(try source("Screens/DeleteMenu.swift"))
+        let at = try XCTUnwrap(lines.firstIndex { $0.line.contains("func rowMenu") })
+        let body = lines[at + 1].line
+        XCTAssertTrue(body.contains("frame(maxWidth: .infinity"), "the row takes the width it is offered")
+        XCTAssertTrue(body.contains(".contentShape(Rectangle())"), "and its whole rectangle takes the click")
+        XCTAssertTrue(body.contains(".contextMenu"), "and the menu")
+    }
+
+    /// The hover band of a message block (the overhang, the margin, the gap before the answer) opens the prompt's menu, so what highlights as the message answers
+    /// as it (#214, 9).
+    func testTheBandOfAMessageBlockOpensThePromptsMenu() throws {
+        let channel = code(try source("Screens/ChannelView.swift"))
+        let band = try XCTUnwrap(channel.first { $0.line.contains(".modifier(MessageBand(") })
+        XCTAssertTrue(band.line.contains("menu:"), "ChannelView.swift:\(band.n): the block hands its band the prompt's menu")
+        let at = try XCTUnwrap(channel.firstIndex { $0.line.contains("struct MessageBand") })
+        let taken = try XCTUnwrap(channel[at...].firstIndex { $0.line.contains(".padding(EdgeInsets(top: -") })
+        XCTAssertTrue(channel[at..<taken].contains { $0.line.contains(".rowMenu") }, "the band's menu is on its padded shape, before the padding is taken back")
+    }
+
+    /// A headed fold's menu is on the head and the fold together, and a request card's is outside the indent that hangs it on the text's column (#214, 12): the
+    /// order of modifiers is what decides what a right click reaches.
+    func testThePanelsHeadedFoldAndRequestCardHaveTheMenuOverTheirWholeRow() throws {
+        let panel = code(try source("Screens/ThreadPanel.swift"))
+        let fold = try XCTUnwrap(panel.firstIndex { $0.line.contains("case .fold(let f) where row.showsHead") })
+        XCTAssertTrue(panel[fold..<min(fold + 5, panel.count)].contains { $0.line.contains(".exchangeMenu(of: f.lines[0].prompt") }, "the headed fold: the menu is on its `HeadedLine`")
+        let card = try XCTUnwrap(panel.firstIndex { $0.line.contains(".exchangeMenu(of: m.re") })
+        XCTAssertTrue(panel[card - 1].line.contains(".padding(.leading, indent)"), "the request card: the menu comes after the indent")
+    }
+
     // MARK: the menu
 
     private func message(copy: (() -> Void)?) throws -> (MessageTextView, NSWindow) {

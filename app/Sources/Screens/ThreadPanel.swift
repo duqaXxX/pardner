@@ -84,6 +84,7 @@ struct ThreadPanel: View {
                                 HeadedLine(model: model, icons: icons, line: f.lines[0], duration: row.duration) {
                                     foldRow(f, indent: 0)
                                 }
+                                .exchangeMenu(of: f.lines[0].prompt, in: thread, model: model)
                             case .fold(let f): foldRow(f)
                             case .body(let l, let i): LineBodyRow(line: l, index: i, stack: ThreadRow.stack, place: place).exchangeMenu(of: l.prompt, in: thread, model: model)
                             }
@@ -144,8 +145,8 @@ struct ThreadPanel: View {
                     RequestRow(title: title, status: thread.requests[m.ref] ?? .open)
                 }
             }
-            .exchangeMenu(of: m.re, in: thread, model: model)
             .padding(.leading, indent)
+            .exchangeMenu(of: m.re, in: thread, model: model)
         } else {
             MessageRow(model: model, icons: icons, message: m, queued: queued.contains(m.ref), mark: .thread, place: place, joins: row.joins, duration: row.duration, compactNotices: true)
         }
@@ -203,7 +204,7 @@ struct AnswerRow: View {
                 }
             }
         }
-        .contextMenu {
+        .rowMenu {
             Button("Copy as Markdown") { Clipboard.copy(whole) }
             if let deleteEntry {
                 Divider()
