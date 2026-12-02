@@ -150,7 +150,8 @@ final class ComposerMarkdownTests: XCTestCase {
     /// Foundation's own reader is the oracle: what it returns for what the writer wrote is the field's text with the field's marks, character by character. The
     /// texts are built from a piece of each class the reader tells apart (a letter, ASCII punctuation, Unicode punctuation, a symbol it counts as a letter, an
     /// emoji, a blank of each kind, U+2028 which is no blank to it), each run bold, italic, struck through, code or none: all of two runs, a seeded sample of
-    /// three. The text always comes back with no delimiter left in it. A letter keeps its marks; a blank, and punctuation next to a letter, may take its
+    /// three and of four (the four-run space is 121 million texts: too many to run, and a seeded sample finds the shapes that need four runs, as a mark
+    /// kept open across a blank that a later run's punctuation then leaves behind, #191). The text always comes back with no delimiter left in it. A letter keeps its marks; a blank, and punctuation next to a letter, may take its
     /// neighbours' (a delimiter around it would not read as one). A text that starts or ends with a blank (the reader drops it) or that the reader does not
     /// return as it is with no mark is no case of the writer's.
     func testTheMarksTheWriterEmitsAreTheMarksTheReaderReturns() {
@@ -189,8 +190,23 @@ final class ComposerMarkdownTests: XCTestCase {
             return Int((seed >> 33) % UInt64(count))
         }
         for _ in 0..<40_000 { check((0..<3).map { _ in (pieces[next(pieces.count)], marks[next(marks.count)]) }) }
-        XCTAssertGreaterThan(checked, 30000, "the guards left the oracle too few texts to judge")
+        for _ in 0..<40_000 { check((0..<4).map { _ in (pieces[next(pieces.count)], marks[next(marks.count)]) }) }
+        XCTAssertGreaterThan(checked, 55000, "the guards left the oracle too few texts to judge")
         XCTAssertEqual(failures.count, 0, "\(failures.count) of \(checked):\n" + failures.prefix(25).joined(separator: "\n"))
+    }
+
+    func testAMarkClosesBeforeABlankWhenTheRunAfterItLosesItsPunctuation() {
+        // `~~7 ~~.x` reads back as typed, tildes included: the closer sits after a blank. The punctuation moves off the mark (a letter follows it), so the
+        // blank is the last thing the mark would hold, and it closes before it, for every mark that flanks.
+        for (delimiter, mark) in [("~~", strike), ("**", strong), ("*", emphasis)] {
+            let text = field([(nil, [("7", mark), (" ", [:]), (".", mark), ("x", [:])])])
+            let markdown = ComposerMarkdown.markdown(from: text)
+            XCTAssertEqual(markdown, "\(delimiter)7\(delimiter) .x")
+            XCTAssertEqual(ComposerMarkdown.attributed(from: markdown).string, "7 .x")
+        }
+        // The blank inside one marked run, or at the end of a run that carries one mark more, has the same closer.
+        XCTAssertEqual(ComposerMarkdown.markdown(from: field([(nil, [("7 .", strike), ("x", [:])])])), "~~7~~ .x")
+        XCTAssertEqual(ComposerMarkdown.markdown(from: field([(nil, [("7 ", strike.merging(emphasis) { $1 }), (".", strike), ("x", [:])])])), "~~*7*~~ .x")
     }
 
     func testACodeSpanKeepsASpaceAtBothEnds() {
