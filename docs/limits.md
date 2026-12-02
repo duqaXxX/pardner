@@ -137,8 +137,7 @@ P25). The terminal's lines are those of a session run side by side with the daem
 
 The rows on commands were measured on 2026-10-09 with Claude Code 2.1.292 and again on
 2026-10-10 with 2.1.294, and sent
-again by the release probe on every new SDK (see [CONTRIBUTING.md](../CONTRIBUTING.md)); the
-pinned SDK bundles Claude Code 2.1.319. Claude
+again by the release probe on every new SDK (see [CONTRIBUTING.md](../CONTRIBUTING.md)). Claude
 Code's commands reference lists 119 built-in commands; a session started through the SDK is
 offered 50 of them. Twenty-two of the others were each sent as pardner sends a command:
 the nineteen of the table, `/status`, `/help` and `/chrome`. Each got the answer quoted above,
@@ -151,7 +150,7 @@ Code 2.1.296) on 2026-10-12, with the same answer, and the commands the table li
 (Claude Code 2.1.316) on 2026-11-01; the seventeen it lists now through 0.3.318 (Claude Code
 2.1.318) on 2026-11-04, 0.3.319 (Claude Code 2.1.319) on 2026-11-07, 0.3.321 (Claude Code
 2.1.321) on 2026-11-10, 0.3.322 (Claude Code 2.1.322) on 2026-11-11, 0.3.323 (Claude Code
-2.1.323) on 2026-11-13, 0.3.327 (Claude Code 2.1.327) on 2026-11-18, 0.3.330 (Claude Code 2.1.330) on 2026-11-22, 0.3.332 (Claude Code 2.1.332) on 2026-11-28 and 0.3.333 (Claude Code 2.1.333) on 2026-12-01.
+2.1.323) on 2026-11-13, 0.3.327 (Claude Code 2.1.327) on 2026-11-18, 0.3.330 (Claude Code 2.1.330) on 2026-11-22, 0.3.332 (Claude Code 2.1.332) on 2026-11-28, 0.3.333 (Claude Code 2.1.333) on 2026-12-01 and 0.3.334 (Claude Code 2.1.334) on 2026-12-02.
 Computer use was absent from the session's servers although it was switched on for the folder,
 on the Python SDK 0.2.164 (Claude Code 2.1.292, 2026-10-09) and again on the TypeScript SDK
 0.3.296 (Claude Code 2.1.296, 2026-10-12), 0.3.300 (Claude Code 2.1.300, 2026-10-14), 0.3.301
@@ -161,7 +160,7 @@ on the Python SDK 0.2.164 (Claude Code 2.1.292, 2026-10-09) and again on the Typ
 (Claude Code 2.1.312, 2026-10-27), 0.3.316 (Claude Code 2.1.316, 2026-11-01), 0.3.318
 (Claude Code 2.1.318, 2026-11-04), 0.3.319 (Claude Code 2.1.319, 2026-11-07), 0.3.321
 (Claude Code 2.1.321, 2026-11-10), 0.3.322 (Claude Code 2.1.322, 2026-11-11), 0.3.323
-(Claude Code 2.1.323, 2026-11-13), 0.3.327 (Claude Code 2.1.327, 2026-11-18), 0.3.330 (Claude Code 2.1.330, 2026-11-22), 0.3.332 (Claude Code 2.1.332, 2026-11-28) and 0.3.333 (Claude Code 2.1.333, 2026-12-01). The
+(Claude Code 2.1.323, 2026-11-13), 0.3.327 (Claude Code 2.1.327, 2026-11-18), 0.3.330 (Claude Code 2.1.330, 2026-11-22), 0.3.332 (Claude Code 2.1.332, 2026-11-28), 0.3.333 (Claude Code 2.1.333, 2026-12-01) and 0.3.334 (Claude Code 2.1.334, 2026-12-02). The
 same session started with `--chrome` listed
 Claude in Chrome as connected, which is a different server.
 
