@@ -244,36 +244,60 @@ enum ComposerMarkdown {
             while common < min(a.count, b.count), a[common] == b[common] { common += 1 }
             return Array(a[..<common])
         }
-        for (index, run) in runs.enumerated() {
-            // The marks of the next run that has text: a run of blanks has no delimiter of its own, and one that closed after a blank would read as none.
-            let next = runs[(index + 1)...].first { $0.code || !$0.string.allSatisfy(blank) }?.marks ?? []
+        /// The next run that has text: a run of blanks has no delimiter of its own.
+        func nextText(after index: Int) -> Int? { runs[(index + 1)...].firstIndex { $0.code || !$0.string.allSatisfy(blank) } }
+        /// The bounds of the part of run `index` that goes inside its marks, `open` being what is open before it. A delimiter next to punctuation reads as one
+        /// only when a blank or punctuation is on its other side: where a letter is, the punctuation at that end of the run stays outside the mark, and a run
+        /// of nothing else loses it. The blank that punctuation leaves at the end stays outside as well, where a delimiter would not read as one.
+        func bounds(_ index: Int, open: [Mark]) -> (start: Int, end: Int) {
+            let run = runs[index]
             let chars = Array(run.string)
             var (start, end) = (0, chars.count)
             while start < end, blank(chars[start]) { start += 1 }
             while end > start, blank(chars[end - 1]) { end -= 1 }
             if !run.code, start < end {
-                // A delimiter next to punctuation reads as one only when a blank or punctuation is on its other side. Where a letter is, the punctuation at the
-                // end of the run stays outside the mark, and a run of nothing else loses it.
+                let next = nextText(after: index).map { runs[$0].marks } ?? []
                 let before = start > 0 ? chars[start - 1].unicodeScalars.last : index > 0 ? Self.edge(runs[index - 1], last: true) : nil
                 let after = end < chars.count ? chars[end].unicodeScalars.first : index + 1 < runs.count ? Self.edge(runs[index + 1], last: false) : nil
                 let opens = run.marks[shared(open, run.marks).count...].contains(where: \.flanks)
                 let closes = run.marks[shared(run.marks, next).count...].contains(where: \.flanks)
-                if opens, Self.punctuation(chars[start].unicodeScalars.first!), Self.letter(before) { start += 1 }
-                if closes, start < end, Self.punctuation(chars[end - 1].unicodeScalars.last!), Self.letter(after) { end -= 1 }
+                if opens, Self.punctuation(chars[start].unicodeScalars.first!), Self.letter(before) {
+                    start += 1
+                    while start < end, blank(chars[start]) { start += 1 }
+                }
+                if closes, start < end, Self.punctuation(chars[end - 1].unicodeScalars.last!), Self.letter(after) {
+                    end -= 1
+                    while end > start, blank(chars[end - 1]) { end -= 1 }
+                }
             }
+            return (start, end)
+        }
+        /// The marks that stay open after run `index`, which has `open` open: those the next run with text carries. A run whose text all goes outside its marks
+        /// (a blank, punctuation next to a letter) carries none, so the marks it would keep open for the run after it close before it, not after its blank
+        /// where they would not read as a closer.
+        func kept(after index: Int, open: [Mark]) -> [Mark] {
+            guard let next = nextText(after: index) else { return [] }
+            let stay = shared(open, runs[next].marks)
+            if runs[next].code { return stay }
+            let (start, end) = bounds(next, open: stay)
+            return start < end ? stay : kept(after: next, open: stay)
+        }
+        for (index, run) in runs.enumerated() {
+            let chars = Array(run.string)
+            let (start, end) = bounds(index, open: open)
             let (lead, core, trail) = (String(chars[..<start]), String(chars[start..<end]), String(chars[end...]))
             if run.code {
                 move(to: run.marks)
                 out += run.string
             } else if core.isEmpty {
-                move(to: shared(open, next))
+                move(to: kept(after: index, open: open))
                 out += run.string
             } else {
                 if !lead.isEmpty { move(to: shared(open, run.marks)) }
                 out += lead
                 move(to: run.marks)
                 out += core
-                if !trail.isEmpty { move(to: shared(run.marks, next)) }
+                if !trail.isEmpty { move(to: kept(after: index, open: run.marks)) }
                 out += trail
             }
         }

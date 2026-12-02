@@ -214,11 +214,14 @@ class MemoryReply implements Reply, Placed {
     this.#room.record(this.#ref, "showFooter", [footer]);
     // An end that did not land has no message the footer is known to sit under.
     if (!this.#landed) return false;
+    const first = this.#footer === null; // the relay writes a footer once
     if (!this.#room.edits) {
       // Nothing to rewrite: the footer is a message below the reply, once.
       this.#footer ??= footerLine(footer);
       try {
         this.#room.write(this.#ref.channel, this.#ref.thread, DAEMON, this.#footer, "notice");
+        // The footer is the reply's own newest row, written after the message.
+        if (this.#room.relayRows && first) this.#room.stamp(this, this.#ref);
         return true;
       } catch (error) {
         if (!(error instanceof ChatError)) throw error;
@@ -228,11 +231,13 @@ class MemoryReply implements Reply, Placed {
     }
     this.#footer ??= footerLine(footer);
     this.#write();
+    if (this.#room.relayRows && first && !this.#lost) this.#room.stamp(this, this.#ref);
     return !this.#lost;
   }
 
   // A reply is one message that never moves, so it ends where it is whatever sits below it.
   get last(): boolean {
+    if (this.#room.relayRows) return this.#room.rank(this).last;
     if (this.#message === null) return false;
     const { others, marks } = this.#room.around(this.#message);
     const at = this.#message.position;
@@ -240,6 +245,7 @@ class MemoryReply implements Reply, Placed {
   }
 
   get overtaken(): boolean {
+    if (this.#room.relayRows) return this.#room.rank(this).overtaken;
     if (this.#message === null) return false;
     const at = this.#message.position;
     return this.#room.around(this.#message).others.some((other) => other > at);
@@ -248,6 +254,7 @@ class MemoryReply implements Reply, Placed {
   async text(markdown: string): Promise<void> {
     this.#room.record(this.#ref, "text", [markdown]);
     await this.#room.passes("text");
+    if (this.#room.relayRows && markdown !== "") this.#room.stamp(this, this.#ref);
     const last = this.#segments.at(-1);
     if (last?.kind === "text") last.text += markdown;
     else this.#segments.push({ kind: "text", text: markdown });
@@ -259,7 +266,10 @@ class MemoryReply implements Reply, Placed {
     this.#room.record(this.#ref, "task", [update]);
     const held = this.#segments.find((s) => s.kind === "task" && s.update.id === update.id);
     if (held?.kind === "task") held.update = update;
-    else this.#segments.push({ kind: "task", update });
+    else {
+      this.#segments.push({ kind: "task", update });
+      if (this.#room.relayRows) this.#room.stamp(this, this.#ref);
+    }
     this.#write();
     await this.#room.lag();
   }

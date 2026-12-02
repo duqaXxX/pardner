@@ -113,6 +113,35 @@ test("sections 3: a kind 17 entry is kept when its content reads and it has no c
   assert.deepEqual(kept(entry(reads, { setup: true })), [], "never a setup name");
 });
 
+test("person profile 2.3: a kind 15 entry is kept when its content is a profile, setup name or not, and the old name-only content is dropped", () => {
+  const entry = (content: string, over = {}) => ({
+    kind: 15,
+    name: fill(5, 16),
+    content,
+    setup: false,
+    ...over,
+  });
+  const kept = (e: unknown) =>
+    new Boxes({ pending: null, channels: [], faults: [], names: [e] } as AppOutbox).names;
+  const profile = JSON.stringify({ base: null, name: "Ada", icon: null });
+  assert.deepEqual(
+    kept(entry(profile)).map((n) => [n.kind, n.setup]),
+    [[15, false]],
+  );
+  assert.deepEqual(
+    kept(entry(profile, { setup: true })).map((n) => [n.kind, n.setup]),
+    [[15, true]],
+    "a setup name is a profile over no base",
+  );
+  assert.deepEqual(kept(entry(JSON.stringify({ name: "Ada" }))), [], "a name-only content");
+  assert.deepEqual(kept(entry(JSON.stringify({ base: null, name: "Ada" }))), [], "no icon");
+  assert.deepEqual(
+    kept(entry(profile, { channel: fill(9) })),
+    [],
+    "a kind 15 has no channel field",
+  );
+});
+
 test("deletion 3.1: an item of a deletion is kept with its built bytes, which decode as a deletion of its name, and dropped otherwise", () => {
   const sender = keyed();
   const name = fill(1, 16);

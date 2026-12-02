@@ -19,6 +19,7 @@ import { formatUntil } from "../../../src/core/footer.ts";
 import type { LoggedMember } from "../../../src/protocol/member-log.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
+import { inertOrder } from "./inert-order.ts";
 
 const self = new Uint8Array(32).fill(7);
 const person = new Uint8Array(32).fill(1);
@@ -219,6 +220,7 @@ function setup(
     outbox,
     inbound,
     platform,
+    inertOrder(self),
     undefined,
     undefined,
     undefined,

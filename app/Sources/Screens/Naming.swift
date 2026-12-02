@@ -25,14 +25,22 @@ enum Naming {
 
     /// A bot's mark image, wherever the app draws one: the avatar the owner set, else the icon its profile carries (PD 6.8: 65,536 bytes, a PNG or a JPEG of at most
     /// 256 pixels a side, read from its own header), nil for the initial. An avatar that does not decode gives way to the icon. The one function: no other place decides it.
-    /// `avatar: false` leaves the avatar out: the icon the bot shows when the owner removes it (the Edit form).
+    /// `avatar: false` leaves the avatar out: the icon the bot shows when the owner removes it (the Edit form). An app of the person's own shows the person's picture
+    /// (person profile design 8.3); a bot's id is never one of those.
     static func botIcon(_ id: Data, in reading: ReadingModel, avatar: Bool = true) -> NSImage? {
-        (avatar ? reading.botAvatars[id].flatMap(NSImage.init(data:)) : nil) ?? reading.profiles[id]?.icon.flatMap(NSImage.init(data:))
+        if reading.isOwn(id) { return personIcon(reading) }
+        return (avatar ? reading.botAvatars[id].flatMap(NSImage.init(data:)) : nil) ?? reading.profiles[id]?.icon.flatMap(NSImage.init(data:))
     }
 
-    /// `botIcon` of every bot the reading knows an image for, decoded once for a drawing, not once for a row.
+    /// The person's picture, decoded: nil for the initial.
+    static func personIcon(_ reading: ReadingModel) -> NSImage? { reading.personIcon.flatMap(NSImage.init(data:)) }
+
+    /// `botIcon` of every bot the reading knows an image for, and of the person's own apps, decoded once for a drawing, not once for a row.
     static func botIcons(_ reading: ReadingModel) -> [Data: NSImage] {
-        Dictionary(uniqueKeysWithValues: Set(reading.botAvatars.keys).union(reading.profiles.keys).compactMap { id in botIcon(id, in: reading).map { (id, $0) } })
+        let own = personIcon(reading)
+        var icons = Dictionary(uniqueKeysWithValues: Set(reading.botAvatars.keys).union(reading.profiles.keys).compactMap { id in botIcon(id, in: reading).map { (id, $0) } })
+        if let own { for id in reading.ownApps { icons[id] = own } }
+        return icons
     }
 
     /// Whether `botName` came down to the pairing label (`label`), which is a claim of the pairing string and not a name the owner or the bot chose.

@@ -74,14 +74,78 @@ final class OutboxCallTests: XCTestCase {
         await connection.stop()
     }
 
-    func testASetNameCallReachesTheLinkWithItsKindTargetTextAndSetupFlag() async throws {
-        let (connection, _, _) = try await connection(link: "setName: function (kind, target, text, now, options) { protocol.sawName = [kind, target, text, options.setup].join('|'); return { name: new Uint8Array(16), effects: [] }; }")
+    func testASetNameCallReachesTheLinkWithItsKindTargetAndText() async throws {
+        let (connection, _, _) = try await connection(link: "setName: function (kind, target, text, now) { protocol.sawName = [kind, target, text, arguments.length].join('|'); return { name: new Uint8Array(16), effects: [] }; }")
         connection.start()
-        let outcome = try await connection.setName(kind: 15, target: nil, text: "Ada", setup: true)
+        let outcome = try await connection.setName(kind: 16, target: nil, text: "Ada")
         XCTAssertEqual(outcome, .queued(name: Data(count: 16)))
         let seen = try await XCTUnwrap(hostUsed).perform { state in state.context!.evaluateScript("protocol.sawName")!.toString() ?? "" }
-        XCTAssertEqual(seen, "15||Ada|true")
+        XCTAssertEqual(seen, "16||Ada|4", "no options argument: kind 15 is `setProfile`'s")
         await connection.stop()
+    }
+
+    /// The patch holds the edited fields alone (person profile design 3): a name alone has no `icon` key, a removal is `icon: null`, a picture is a `Uint8Array`.
+    func testASetProfileCallCarriesTheEditedFieldsAlone() async throws {
+        let (connection, _, _) = try await connection(link: """
+            setProfile: function (patch, now) { protocol.sawPatches = (protocol.sawPatches || []).concat([Object.keys(patch).map(function (k) { \
+            var v = patch[k]; return k + '=' + (v === null ? 'null' : v instanceof Uint8Array ? 'bytes:' + Array.prototype.join.call(v, '.') : v); }).join(',')]); \
+            return { answer: 'queued', name: new Uint8Array(16), effects: [] }; }
+            """)
+        connection.start()
+        let outcomes = [
+            try await connection.setProfile(ProfilePatch(name: "Ada")),
+            try await connection.setProfile(ProfilePatch(picture: .set(Data([1, 2, 3])))),
+            try await connection.setProfile(ProfilePatch(picture: .remove)),
+            try await connection.setProfile(ProfilePatch(name: "Ada", picture: .set(Data([9])))),
+        ]
+        XCTAssertEqual(outcomes, Array(repeating: .queued(name: Data(count: 16)), count: 4))
+        let seen = try await XCTUnwrap(hostUsed).perform { state in state.context!.evaluateScript("JSON.stringify(protocol.sawPatches)")!.toString() ?? "" }
+        let calls = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(seen.utf8)) as? [String])
+        XCTAssertEqual(calls.count, 4)
+        XCTAssertEqual(calls[0], "name=Ada")
+        XCTAssertEqual(calls[1], "icon=bytes:1.2.3")
+        XCTAssertEqual(calls[2], "icon=null")
+        XCTAssertEqual(Set(calls[3].split(separator: ",").map(String.init)), ["name=Ada", "icon=bytes:9"])
+        await connection.stop()
+    }
+
+    func testEachRefusalOfASetProfileIsItsOutcome() async throws {
+        let (connection, _, _) = try await connection(link: "setProfile: function () { var n = protocol.n = (protocol.n || 0) + 1; return ['not-ready', 'bad-input'][n - 1]; }")
+        connection.start()
+        for reason in ["not-ready", "bad-input"] {
+            let outcome = try await connection.setProfile(ProfilePatch(name: "Ada"))
+            XCTAssertEqual(outcome, .refused(reason))
+        }
+        await connection.stop()
+    }
+
+    /// The `profile-write` effect the call's answer carries is the connection's own event, and a driver that does not know an effect faults (the test above of `nope`).
+    func testTheProfileWriteEffectBecomesTheEvent() async throws {
+        let shown = "{ do: 'profile-write', current: true, behind: false, base: true, pending: { name: 'Ada', icon: new Uint8Array([1, 2]) }, notApplied: false }"
+        let (connection, _, _) = try await connection(link: "setProfile: function () { return { answer: 'queued', name: new Uint8Array(16), effects: [\(shown)] }; }")
+        let events = connection.events
+        let got = Task { () -> HostValue? in
+            for await event in events { if case .profileWrite(let fx) = event { return fx } }
+            return nil
+        }
+        connection.start()
+        _ = try await connection.setProfile(ProfilePatch(name: "Ada"))
+        let bound = Task { try? await Task.sleep(for: .seconds(10)); got.cancel() }
+        let seen = await got.value
+        bound.cancel()
+        let fx = try XCTUnwrap(seen)
+        XCTAssertEqual(fx["current"], .bool(true))
+        XCTAssertEqual(fx["pending"]?["name"]?.stringValue, "Ada")
+        XCTAssertEqual(fx["pending"]?["icon"]?.bytesValue, Data([1, 2]))
+        await connection.stop()
+    }
+
+    func testASetProfileAfterTheConnectionEndedIsEnded() async throws {
+        let (connection, _, _) = try await connection(link: "setProfile: function () { return 'not-ready'; }")
+        connection.start()
+        await connection.stop()
+        let outcome = try await connection.setProfile(ProfilePatch(name: "Ada"))
+        XCTAssertEqual(outcome, .ended)
     }
 
     func testADeletionCallReachesTheLinkWithItsChannelAndTargets() async throws {

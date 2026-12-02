@@ -979,6 +979,57 @@ extension ConversationTests {
         XCTAssertEqual(model.names.persons[person], "Ada", "the others stay")
     }
 
+    /// Kind 15's `icon` rides on the names' effect (person profile design 4.1): the picture's bytes, `null` for none; a bare name entry takes none.
+    func testThePersonsPictureIsKeptWithItsNameAndDroppedWhenNoneShows() {
+        var model = ReadingModel()
+        let (person, device) = (Data(repeating: 2, count: 32), Data(repeating: 3, count: 32))
+        func effect(_ kind: Double, _ target: Data, _ name: HostValue, icon: HostValue? = nil) -> HostValue {
+            var fields: [String: HostValue] = ["kind": .number(kind), "target": .bytes(target), "name": name]
+            fields["icon"] = icon
+            return .object(fields)
+        }
+        func told(_ entries: [HostValue]) -> HostValue { .object(["do": .string("names"), "names": .array(entries)]) }
+        XCTAssertNil(model.personIcon)
+        model.take(names: told([effect(15, person, .string("Ada"), icon: .bytes(Data([1, 2, 3]))), effect(16, device, .string("Mac one"))]))
+        XCTAssertEqual(model.personIcon, Data([1, 2, 3]))
+        XCTAssertEqual(model.personName, "Ada")
+        model.take(names: told([effect(15, person, .string("Ada"), icon: .null)]))
+        XCTAssertNil(model.personIcon, "a profile with no picture shows the initial")
+        XCTAssertEqual(model.personName, "Ada")
+        model.take(names: told([effect(15, person, .string("Ada"), icon: .bytes(Data([4])))]))
+        model.take(names: told([effect(15, person, .null, icon: .null)]))
+        XCTAssertNil(model.personIcon, "a profile the link no longer shows takes its picture with its name")
+        XCTAssertNil(model.personName)
+    }
+
+    private func written(current: Bool = true, behind: Bool = false, base: Bool = true, pending: HostValue = .null, notApplied: Bool = false) -> HostValue {
+        .object(["do": .string("profile-write"), "current": .bool(current), "behind": .bool(behind), "base": .bool(base), "pending": pending, "notApplied": .bool(notApplied)])
+    }
+
+    /// The `profile-write` effect (design 4.1) is kept beside the names, and the profile the pane stands on is `pending ?? live` (design 8.2), a pending picture of `null` included.
+    func testTheProfileWriteStateIsKeptAndThePaneStandsOnThePendingEntryFirst() {
+        var model = ReadingModel()
+        XCTAssertEqual(model.profileShown, ShownProfile(name: nil, icon: nil, current: false, behind: false, base: false, notApplied: false), "before any is told")
+        let person = Data(repeating: 2, count: 32)
+        model.take(names: .object(["do": .string("names"), "names": .array([.object(["kind": .number(15), "target": .bytes(person), "name": .string("Ada"), "icon": .bytes(Data([9]))])])]))
+        model.take(profileWrite: written())
+        XCTAssertEqual(model.profileShown, ShownProfile(name: "Ada", icon: Data([9]), current: true, behind: false, base: true, notApplied: false))
+        model.take(profileWrite: written(pending: .object(["name": .string("Ada L"), "icon": .null]), notApplied: true))
+        XCTAssertEqual(model.profileShown, ShownProfile(name: "Ada L", icon: nil, current: true, behind: false, base: true, notApplied: true), "the entry's own `null` picture is a removal")
+        model.take(profileWrite: written(current: false, behind: true, base: false))
+        XCTAssertEqual(model.profileShown, ShownProfile(name: "Ada", icon: Data([9]), current: false, behind: true, base: false, notApplied: false))
+    }
+
+    /// A Mac's own apps give the picture and a bot never does: `isOwn` is the Devices list's, and `ownApps` reads the same ids (design 8.3).
+    func testTheOwnAppIdsAreReadable() {
+        var model = ReadingModel()
+        let (mac, bot) = (Data(repeating: 5, count: 32), Data(repeating: 6, count: 32))
+        model.setOwnDevices([mac])
+        XCTAssertEqual(model.ownApps, [mac])
+        XCTAssertTrue(model.isOwn(mac))
+        XCTAssertFalse(model.isOwn(bot))
+    }
+
     /// A deleted channel's name stays in the names log; the names the person's channels hold, which a new name is checked against, leave it out.
     func testTheNamesOfThePersonsChannelsLeaveOutADeletedOne() {
         var w = World()

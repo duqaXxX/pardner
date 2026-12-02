@@ -52,7 +52,7 @@ struct ChannelView: View {
                             }
                         }
                     }
-                    if tab == .conversation, let composers { PendingRows(model: composers.composer(channel: channel.id)) }
+                    if tab == .conversation, let composers { PendingRows(model: composers.composer(channel: channel.id), icon: Naming.personIcon(model)) }
                 }
                 // Room under the header before the first message and under the last; the sides line the text up with the header's title.
                 .padding(.top, PardnerMetrics.listEnd).padding(.horizontal, PardnerMetrics.margin).padding(.bottom, PardnerMetrics.listEnd)

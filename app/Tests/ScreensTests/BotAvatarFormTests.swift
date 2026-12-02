@@ -56,7 +56,7 @@ final class BotAvatarFormTests: XCTestCase {
         let png: Data
         init(_ png: Data) { self.png = png }
         func open() { gate.signal() }
-        var make: @Sendable (URL) -> Result<Data, BotAvatarImport.Refusal> { { [self] _ in gate.wait(); return BotAvatarImport.make(from: png) } }
+        var make: @Sendable (URL) -> Result<Data, AvatarImport.Refusal> { { [self] _ in gate.wait(); return AvatarImport.make(from: png) } }
     }
 
     /// The next import waits on the returned `Slow`.
@@ -66,7 +66,7 @@ final class BotAvatarFormTests: XCTestCase {
         return slow
     }
 
-    private func unhurried(_ model: ChannelsModel) { model.makeAvatar = { BotAvatarImport.make(from: $0) } }
+    private func unhurried(_ model: ChannelsModel) { model.makeAvatar = { AvatarImport.make(from: $0) } }
 
     private func pixels(_ image: NSImage?) -> Int { image?.representations.first?.pixelsWide ?? 0 }
 

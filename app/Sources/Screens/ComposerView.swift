@@ -702,11 +702,13 @@ struct BotList: View {
 struct PendingRows: View {
     let model: ComposerModel
     var mark = MessageRow.Mark.conversation
+    /// The person's picture (`Naming.personIcon`), drawn as the mark of a message on its way.
+    var icon: NSImage?
 
     var body: some View {
         ForEach(model.rows()) { row in
             HStack(alignment: .top, spacing: mark.gap) {
-                Avatar(name: "You", isBot: false, icon: nil, size: mark.size)
+                Avatar(name: "You", isBot: false, icon: icon, size: mark.size)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: PardnerMetrics.gap) {
                         Text("You").font(PardnerFont.ui(size: 14, weight: .semibold))
