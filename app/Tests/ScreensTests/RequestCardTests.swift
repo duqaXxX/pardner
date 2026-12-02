@@ -43,7 +43,7 @@ final class RequestCardTests: XCTestCase {
 
     @discardableResult
     private func deliver(_ kind: Int, _ sender: Data, _ json: [String: Any], at: Int, to: Data? = nil, re: MessageRef? = nil) -> MessageRef {
-        conversation.apply(.delivered(view(kind, sender, json, at: at, to: to, re: re)))
+        conversation.apply(.delivered([view(kind, sender, json, at: at, to: to, re: re)]))
         return MessageRef(device: sender, name: Data(repeating: UInt8(at), count: 16))
     }
 

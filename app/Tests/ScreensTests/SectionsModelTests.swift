@@ -53,10 +53,10 @@ final class SectionsModelTests: XCTestCase {
 
     private func hold(_ rig: Rig, _ bytes: UInt8...) {
         for (position, byte) in bytes.enumerated() {
-            rig.conversation.apply(.delivered(.object([
+            rig.conversation.apply(.delivered([.object([
                 "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(Self.id(byte)), "sender": .bytes(Self.id(9)),
                 "name": .bytes(Data([byte])), "time": .number(0), "kind": .number(2),
-            ])))
+            ])]))
         }
     }
 

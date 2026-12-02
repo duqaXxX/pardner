@@ -245,7 +245,7 @@ final class FileOpenerTests: XCTestCase {
         await o.open(content).value
         let first = Task { await o.fetchWanted(content) }
         try await Task.sleep(for: .milliseconds(30))
-        model.apply(.delivered(view(5, mini, ["thread": root.hex, "markdown": ""], at: 6, re: click, files: [file]))) // the history read again: the answer at a new place
+        model.apply(.delivered([view(5, mini, ["thread": root.hex, "markdown": ""], at: 6, re: click, files: [file])])) // the history read again: the answer at a new place
         let second = Task { await o.fetchWanted(content) }
         await first.value
         await second.value

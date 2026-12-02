@@ -26,10 +26,10 @@ final class ConversationModelTests: XCTestCase {
 
     func testDeliveriesAndProfilesReachTheModelAndAResetEmptiesIt() {
         let model = ConversationModel()
-        model.apply(.delivered(text("hello", at: 0)))
-        model.apply(.delivered(.object(["do": .string("rest")])))
+        model.apply(.delivered([text("hello", at: 0)]))
+        model.apply(.delivered([.object(["do": .string("rest")])]))
         model.apply(.profile(.object(["bot": .bytes(bot), "profile": .object(["name": .string("mini")])])))
-        model.apply(.delivered(text("again", at: 1)))
+        model.apply(.delivered([text("again", at: 1)]))
         XCTAssertEqual(model.reading.channels[channel]?.messages.map(\.position), [0, 1], "a rest is not a message")
         XCTAssertEqual(model.reading.profiles[bot]?.name, "mini")
         model.apply(.reset)
@@ -39,11 +39,32 @@ final class ConversationModelTests: XCTestCase {
     func testANewConnectionRebuildsFromEmpty() {
         // The controller yields `reset` before a new connection reads from position 0: the model is rebuilt, never patched.
         let model = ConversationModel()
-        model.apply(.delivered(text("hello", at: 0)))
-        model.apply(.delivered(text("again", at: 1)))
+        model.apply(.delivered([text("hello", at: 0)]))
+        model.apply(.delivered([text("again", at: 1)]))
         model.apply(.reset)
-        model.apply(.delivered(text("hello", at: 0)))
+        model.apply(.delivered([text("hello", at: 0)]))
         XCTAssertEqual(model.reading.channels[channel]?.messages.map(\.position), [0])
+    }
+
+    /// A batch is the same views delivered one by one (an `incarnation` that changed, messages, a `rest`), asked about once: `onReading` is the window's work.
+    func testABatchFoldsAsTheSameViewsOneByOneAndAsksOncePerBatch() {
+        let incarnation = HostValue.object(["do": .string("incarnation"), "changed": .bool(true), "first": .bool(false)])
+        let rest = HostValue.object(["do": .string("rest")])
+        let views = [incarnation, text("new", at: 0), text("newer", at: 1), rest]
+        func seeded() -> ConversationModel {
+            let model = ConversationModel()
+            model.apply(.delivered([text("old", at: 0), text("older", at: 1), text("oldest", at: 2)])) // read under the relay's last incarnation
+            return model
+        }
+        var batchAsked = 0, singleAsked = 0
+        let batched = seeded(), single = seeded()
+        batched.onReading = { batchAsked += 1 }
+        single.onReading = { singleAsked += 1 }
+        batched.apply(.delivered(views))
+        for view in views { single.apply(.delivered([view])) }
+        XCTAssertEqual(batched.reading, single.reading)
+        XCTAssertEqual(batched.reading.channels[channel]?.messages.map(\.position), [0, 1], "the new incarnation emptied what came before it, inside the batch")
+        XCTAssertEqual([batchAsked, singleAsked], [1, 4])
     }
 
     /// A message of `kind` at `place`, named by its place, as `AppLink` delivers it.
@@ -77,12 +98,12 @@ final class ConversationModelTests: XCTestCase {
         model.setOwnDevices([mac])
         model.apply(.reset)
         let ref = { (place: Int, device: Data) in MessageRef(device: device, name: Data(repeating: UInt8(place), count: 16)) }
-        model.apply(.delivered(view(2, from: alice, ["text": "go"], at: 0, to: bot)))
+        model.apply(.delivered([view(2, from: alice, ["text": "go"], at: 0, to: bot)]))
         let root = ref(0, alice)
-        model.apply(.delivered(view(3, from: bot, [:], at: 1, re: root)))
-        model.apply(.delivered(view(9, from: bot, ["thread": root.hex, "title": "Allow?", "request": ["type": "permission"]], at: 2, re: root)))
+        model.apply(.delivered([view(3, from: bot, [:], at: 1, re: root)]))
+        model.apply(.delivered([view(9, from: bot, ["thread": root.hex, "title": "Allow?", "request": ["type": "permission"]], at: 2, re: root)]))
         let request = ref(2, bot)
-        model.apply(.delivered(view(10, from: mac, ["answer": ["type": "permission", "allow": true]], at: 3, to: bot, re: request)))
+        model.apply(.delivered([view(10, from: mac, ["answer": ["type": "permission", "allow": true]], at: 3, to: bot, re: request)]))
         XCTAssertEqual(model.reading.channels[channel]?.threads[root.hex]?.requests[request], .replied)
     }
 }

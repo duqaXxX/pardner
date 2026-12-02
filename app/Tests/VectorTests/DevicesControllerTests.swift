@@ -133,8 +133,8 @@ final class DevicesControllerTests: XCTestCase {
         String(id.prefix(16)).enumerated().reduce("") { $0 + ($1.offset > 0 && $1.offset % 4 == 0 ? "-" : "") + String($1.element) }
     }
 
-    private var rest: RelayEvent { .delivered(.object(["do": .string("rest")])) }
-    private func refused(_ reason: Double) -> RelayEvent { .delivered(.object(["do": .string("refused"), "reason": .number(reason)])) }
+    private var rest: RelayEvent { .delivered([.object(["do": .string("rest")])]) }
+    private func refused(_ reason: Double) -> RelayEvent { .delivered([.object(["do": .string("refused"), "reason": .number(reason)])]) }
 
     /// The log `[genesis, addA1]`.
     private func logTwo(_ devices: [Dev]? = nil) -> RelayEvent {

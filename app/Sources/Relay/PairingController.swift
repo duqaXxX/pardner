@@ -10,8 +10,8 @@ import ProtocolHost
 
 /// What the reading model takes from the controller, in order.
 public enum ReadingEvent: Sendable, Equatable {
-    /// A `deliver` of the link, as `RelayEvent.delivered` carries it.
-    case delivered(HostValue)
+    /// The views of a run of `deliver` effects, as `RelayEvent.delivered` carries them: one change of the model.
+    case delivered([HostValue])
     /// A bot's shown profile, as `RelayEvent.profile` carries it.
     case profile(HostValue)
     /// The names the link shows, as `RelayEvent.names` carries them.
@@ -540,7 +540,7 @@ public actor PairingController {
         // Before any suspension below: a stop or an erase that runs in one of them moves `connectionID` first, so nothing of this
         // connection is yielded after the next `reset`.
         switch event {
-        case .delivered(let view): readingOut.yield(.delivered(view))
+        case .delivered(let views): readingOut.yield(.delivered(views))
         case .profile(let profile): readingOut.yield(.profile(profile))
         case .names(let names):
             readingOut.yield(.names(names))
@@ -574,20 +574,25 @@ public actor PairingController {
             reachable = true
             await becomePaired() // a restart never gets `enrolled`: the first reading effect says entry 0 was placed
             await devicesRead(effect)
-        case .delivered(let view):
-            reachable = true
-            switch (view["do"]?.stringValue, view["reason"]?.numberValue.map(Int.init)) {
-            case ("rest", _):
-                await becomePaired()
-                atRest = true
-                await evaluateRecovery()
-                await settle() // every rest: a pending entry is read back, sent again or rebuilt (design 3.6)
-            case ("refused", 2?) where stored?.stage == .enrolling: askForSecret()
-            case ("refused", 2?) where stored?.stage == .joining: waitForAdd()
-            case ("refused", 1?) where removable: await markRemoved()
-            case ("put-back", _): await linkEnded(.putBack(PairingPhase.putBackAdvice))
-            case ("fault", _): await linkEnded(.linkFaulted(PairingPhase.linkFaultAdvice))
-            default: break
+        case .delivered(let views):
+            for view in views {
+                // A view that ends the connection, or an await that let a stop in, moves `connectionID`: nothing of a stopped connection changes the
+                // pairing state. The model already holds the whole batch; the reset that follows a stop clears it.
+                guard id == connectionID else { break }
+                reachable = true
+                switch (view["do"]?.stringValue, view["reason"]?.numberValue.map(Int.init)) {
+                case ("rest", _):
+                    await becomePaired()
+                    atRest = true
+                    await evaluateRecovery()
+                    await settle() // every rest: a pending entry is read back, sent again or rebuilt (design 3.6)
+                case ("refused", 2?) where stored?.stage == .enrolling: askForSecret()
+                case ("refused", 2?) where stored?.stage == .joining: waitForAdd()
+                case ("refused", 1?) where removable: await markRemoved()
+                case ("put-back", _): await linkEnded(.putBack(PairingPhase.putBackAdvice))
+                case ("fault", _): await linkEnded(.linkFaulted(PairingPhase.linkFaultAdvice))
+                default: break
+                }
             }
         case .storeFailed:
             // Not the relay's fault: Retry builds a new connection, which loads the app outbox again (new channel design 3.1).

@@ -271,7 +271,7 @@ final class FileViewerTests: XCTestCase {
         /// The bot reads the file again: its answer at a new place.
         func answerAgain(at: Int, mini: Data) {
             let file: HostValue = .object(["blob": .bytes(Data(repeating: 7, count: 32)), "size": .number(10), "type": .string("x"), "name": .string("a.zip")])
-            model.apply(.delivered(view(5, mini, ["thread": root.hex, "markdown": ""], at: at, re: click, files: [file])))
+            model.apply(.delivered([view(5, mini, ["thread": root.hex, "markdown": ""], at: at, re: click, files: [file])]))
         }
     }
 
@@ -282,7 +282,7 @@ final class FileViewerTests: XCTestCase {
         let scene = PathScene(model: ConversationModel(reading: m), content: FileWindowContent(channel: channel, thread: root.hex, bot: mini, source: .path("/a.zip")),
                               root: root, click: click, channel: channel)
         for v in [scene.view(2, app, ["text": "go"], at: 1, to: mini), scene.view(3, mini, [:], at: 2, re: root),
-                  scene.view(2, app, ["thread": root.hex, "text": "/open /a.zip", "open": true], at: 3, to: mini)] { scene.model.apply(.delivered(v)) }
+                  scene.view(2, app, ["thread": root.hex, "text": "/open /a.zip", "open": true], at: 3, to: mini)] { scene.model.apply(.delivered([v])) }
         scene.answerAgain(at: 4, mini: mini)
         return scene
     }

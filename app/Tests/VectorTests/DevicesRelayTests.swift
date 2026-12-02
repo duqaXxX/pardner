@@ -150,8 +150,8 @@ final class DevicesRelayTests: XCTestCase {
         let readBack = ReadBackFlag()
         let watch = Task {
             for await event in readings {
-                if case .delivered(let view) = event, view["do"]?.stringValue == "message", view["name"]?.bytesValue == name,
-                   view["blobs"]?.arrayValue?.count == 1 { return readBack.set() }
+                if case .delivered(let views) = event,
+                   views.contains(where: { $0["do"]?.stringValue == "message" && $0["name"]?.bytesValue == name && $0["blobs"]?.arrayValue?.count == 1 }) { return readBack.set() }
             }
         }
         await until(60, "the message with a file of two chunks is not read back") { readBack.value }

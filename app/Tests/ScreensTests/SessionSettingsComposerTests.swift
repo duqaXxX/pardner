@@ -184,10 +184,10 @@ final class SessionSettingsComposerTests: XCTestCase {
     /// The bot's answer to the word the window sent as `name` (what `outcome` queued it as): the prompt read back, then the notice under it.
     private func answered(_ p: Panel, word: String, defaults: [String: String]?, from bot: Data? = nil) {
         let name = MessageRef(device: alice, name: Data(repeating: 0xE1, count: 16))
-        p.conversation.apply(.delivered(view(2, alice, ["text": word, "control": true], at: 0xE1, to: mini)))
+        p.conversation.apply(.delivered([view(2, alice, ["text": word, "control": true], at: 0xE1, to: mini)]))
         var json: [String: Any] = ["say": "notice", "markdown": "New threads here start with x."]
         if let defaults { json["defaults"] = defaults }
-        p.conversation.apply(.delivered(view(1, bot ?? mini, json, at: 0xE2, re: name)))
+        p.conversation.apply(.delivered([view(1, bot ?? mini, json, at: 0xE2, re: name)]))
     }
 
     private var off: String { "Waiting for the bot's answer" }
@@ -327,21 +327,21 @@ final class SessionSettingsComposerTests: XCTestCase {
         let p = panel(defaults: ["model": "default", "effort": "default", "mode": "plan"])
         await p.composers.composer(channel: channel).setDefault("/plan off", to: mini)?.value
         // The relay gives the prompt back; the outbox lets it go (as ChannelsModel.apply hands every state to the composers).
-        p.conversation.apply(.delivered(view(2, alice, ["text": "/plan off", "control": true], at: 0xE1, to: mini)))
+        p.conversation.apply(.delivered([view(2, alice, ["text": "/plan off", "control": true], at: 0xE1, to: mini)]))
         p.composers.composer(channel: channel).take(items: [])
         XCTAssertEqual(p.composers.composer(channel: channel).defaultsOff(to: mini), off, "the bot has not answered yet")
         XCTAssertNil(p.composers.composer(channel: channel).setDefault("/effort high", to: mini), "a second pick would be judged against the stale defaults")
         p.composers.composer(channel: channel).take(items: [])
         XCTAssertEqual(p.composers.composer(channel: channel).defaultsOff(to: mini), off, "a later listing of the outbox changes nothing")
-        p.conversation.apply(.delivered(view(1, mini, ["say": "notice", "markdown": "New threads here start with x.",
+        p.conversation.apply(.delivered([view(1, mini, ["say": "notice", "markdown": "New threads here start with x.",
                                                        "defaults": ["model": "default", "effort": "default", "mode": "normal"]], at: 0xE2,
-                                             re: MessageRef(device: alice, name: Data(repeating: 0xE1, count: 16)))))
+                                             re: MessageRef(device: alice, name: Data(repeating: 0xE1, count: 16)))]))
         XCTAssertNil(p.composers.composer(channel: channel).defaultsOff(to: mini), "the answer ends it")
     }
 
     func testAWordOfAnotherDeviceOfTheOwnerAlsoHoldsTheWaitUntilAnswered() {
         let p = panel(defaults: ["model": "default", "effort": "default", "mode": "normal"])
-        p.conversation.apply(.delivered(view(2, alice, ["text": "/effort high", "control": true], at: 0xE1, to: mini)))
+        p.conversation.apply(.delivered([view(2, alice, ["text": "/effort high", "control": true], at: 0xE1, to: mini)]))
         XCTAssertEqual(p.composers.composer(channel: channel).defaultsOff(to: mini), off, "read from the reading alone, with no entry of this composer")
         XCTAssertNil(p.composers.composer(channel: channel).defaultsOff(to: pico), "the wait is the bot's own")
     }
@@ -353,17 +353,17 @@ final class SessionSettingsComposerTests: XCTestCase {
         XCTAssertNil(p.channels.openDefaults(in: channel, bot: mini), "the defaults are known: nothing to ask")
         XCTAssertNil(p.composers.composer(channel: channel).defaultsOff(to: mini), "a word of an offline bot does not keep the pickers off")
         // The same for a word the relay gave back and the bot never answered.
-        p.conversation.apply(.delivered(view(2, alice, ["text": "/model opus", "control": true], at: 0xE1, to: mini)))
+        p.conversation.apply(.delivered([view(2, alice, ["text": "/model opus", "control": true], at: 0xE1, to: mini)]))
         p.composers.composer(channel: channel).take(items: [])
         XCTAssertNil(p.composers.composer(channel: channel).defaultsOff(to: mini))
         // A word sent after the reopening waits as any other, and its answer ends it.
         outcome = .queued(name: Data(repeating: 0xE5, count: 16))
         await p.composers.composer(channel: channel).setDefault("/effort high", to: mini)?.value
         XCTAssertEqual(p.composers.composer(channel: channel).defaultsOff(to: mini), off)
-        p.conversation.apply(.delivered(view(2, alice, ["text": "/effort high", "control": true], at: 0xE5, to: mini)))
+        p.conversation.apply(.delivered([view(2, alice, ["text": "/effort high", "control": true], at: 0xE5, to: mini)]))
         XCTAssertEqual(p.composers.composer(channel: channel).defaultsOff(to: mini), off, "read back, not answered")
-        p.conversation.apply(.delivered(view(1, mini, ["say": "notice", "markdown": "x"], at: 0xE6,
-                                             re: MessageRef(device: alice, name: Data(repeating: 0xE5, count: 16)))))
+        p.conversation.apply(.delivered([view(1, mini, ["say": "notice", "markdown": "x"], at: 0xE6,
+                                             re: MessageRef(device: alice, name: Data(repeating: 0xE5, count: 16)))]))
         XCTAssertNil(p.composers.composer(channel: channel).defaultsOff(to: mini))
     }
 
@@ -380,7 +380,7 @@ final class SessionSettingsComposerTests: XCTestCase {
         await p.channels.openDefaults(in: channel, bot: mini)?.value
         XCTAssertNil(p.channels.askDefaults(in: channel, bot: mini), "not again while it is unanswered")
         XCTAssertNil(p.channels.openDefaults(in: channel, bot: mini), "a reopen with the ask held by the relay sends none")
-        p.conversation.apply(.delivered(view(2, alice, ["text": "/model", "control": true], at: 0xE1, to: mini)))
+        p.conversation.apply(.delivered([view(2, alice, ["text": "/model", "control": true], at: 0xE1, to: mini)]))
         p.composers.composer(channel: channel).take(items: [])
         XCTAssertNil(p.channels.openDefaults(in: channel, bot: mini), "nor with the ask read back: the bot may be offline, and asks would pile up")
         XCTAssertEqual(p.composers.composer(channel: channel).defaultsOff(to: mini), off, "still waiting for its answer")

@@ -312,7 +312,7 @@ final class PairingControllerRecoveryTests: XCTestCase {
         await rig.controller.launch()
         await type(rig.controller, secret)
         _ = await wait(rig.controller, "never sending", at(.sending))
-        rig.harness.link.emit(.delivered(.object(["do": .string("refused"), "reason": .number(1)])))
+        rig.harness.link.emit(.delivered([.object(["do": .string("refused"), "reason": .number(1)])]))
         _ = await wait(rig.controller, "not removed") { $0 == .removed }
     }
 
@@ -410,7 +410,7 @@ final class PairingControllerRecoveryTests: XCTestCase {
     func testADeadEndStartsARecoveryAfterErasingTheOldKeys() async throws {
         let rig = try makeRig(keys: true, state: PairingState(stage: .paired, relay: relay, person: person))
         await rig.controller.launch()
-        rig.harness.link.emit(.delivered(.object(["do": .string("refused"), "reason": .number(1)])))
+        rig.harness.link.emit(.delivered([.object(["do": .string("refused"), "reason": .number(1)])]))
         _ = await wait(rig.controller, "not removed") { $0 == .removed }
         let task = begin(rig)
         await type(rig.controller, secret)
@@ -438,7 +438,7 @@ final class PairingControllerRecoveryTests: XCTestCase {
         await rig.controller.launch()
         await type(rig.controller, secret)
         _ = await wait(rig.controller, "never sending", at(.sending))
-        rig.harness.link.emit(.delivered(.object(["do": .string("refused"), "reason": .number(1)])))
+        rig.harness.link.emit(.delivered([.object(["do": .string("refused"), "reason": .number(1)])]))
         _ = await wait(rig.controller, "not removed") { $0 == .removed }
         try await assertNoRecoveryKeyHeld(rig)
     }
@@ -449,7 +449,7 @@ final class PairingControllerRecoveryTests: XCTestCase {
             await rig.controller.launch()
             await type(rig.controller, secret)
             _ = await wait(rig.controller, "never sending", at(.sending))
-            rig.harness.link.emit(.delivered(.object(["do": .string(delivered)])))
+            rig.harness.link.emit(.delivered([.object(["do": .string(delivered)])]))
             _ = await wait(rig.controller, "not ended") { if case .putBack = $0 { true } else if case .linkFaulted = $0 { true } else { false } }
             try await assertNoRecoveryKeyHeld(rig)
         }
@@ -541,7 +541,7 @@ final class PairingControllerRecoveryTests: XCTestCase {
     func testASecondStartFromADeadEndIsRefused() async throws {
         let rig = try makeRig(keys: true, state: PairingState(stage: .paired, relay: relay, person: person))
         await rig.controller.launch()
-        rig.harness.link.emit(.delivered(.object(["do": .string("refused"), "reason": .number(1)])))
+        rig.harness.link.emit(.delivered([.object(["do": .string("refused"), "reason": .number(1)])]))
         _ = await wait(rig.controller, "not removed") { $0 == .removed }
         let (controller, relayText, personText, key) = (rig.controller, "relay.example:8443", hex(person), hex(relayKey))
         let first = Task { try await controller.startRecovery(person: personText, address: relayText, relayKey: key) }
@@ -630,7 +630,7 @@ final class PairingControllerRecoveryTests: XCTestCase {
 
     private func rest(_ rig: Rig, _ reading: RecoveryReading) {
         rig.harness.link.reading = reading
-        rig.harness.link.emit(.delivered(.object(["do": .string("rest")])))
+        rig.harness.link.emit(.delivered([.object(["do": .string("rest")])]))
     }
 
     private func opening(_ rig: Rig) async -> RecoveryProgress? {
@@ -821,7 +821,7 @@ final class PairingControllerRecoveryTests: XCTestCase {
         let controller = rig.controller
         let typing = Task { await controller.typeEarlierKey() }
         guard case .recovering(.typeKey(let request)) = await wait(rig.controller, "no entry asked", { if case .recovering(.typeKey) = $0 { true } else { false } }) else { return }
-        rig.harness.link.emit(.delivered(.object(["do": .string("refused"), "reason": .number(1)])))
+        rig.harness.link.emit(.delivered([.object(["do": .string("refused"), "reason": .number(1)])]))
         _ = await wait(rig.controller, "not removed") { $0 == .removed }
         let text = UnsafeMutableBufferPointer<UniChar>.allocate(capacity: RecoveryText.displayCount)
         defer { text.deallocate() }
@@ -1005,7 +1005,7 @@ final class PairingControllerRecoveryTests: XCTestCase {
         state.recovery?.made = [next.id] // written at step 5, before the key was shown; the reset that carried it is placed
         let rig = try makeRig(keys: true, state: state)
         await rig.controller.launch()
-        rig.harness.link.emit(.delivered(.object(["do": .string("refused"), "reason": .number(1)])))
+        rig.harness.link.emit(.delivered([.object(["do": .string("refused"), "reason": .number(1)])]))
         _ = await wait(rig.controller, "not removed") { $0 == .removed }
         let task = begin(rig)
         await type(rig.controller, other)
@@ -1121,7 +1121,7 @@ final class PairingControllerRecoveryTests: XCTestCase {
     func testAfterRemovedWithNoStoredIdNothingIsSaidOfEarlierKeys() async throws {
         let rig = try makeRig(keys: true, state: pairedBefore(device: nil))
         await rig.controller.launch()
-        rig.harness.link.emit(.delivered(.object(["do": .string("refused"), "reason": .number(1)])))
+        rig.harness.link.emit(.delivered([.object(["do": .string("refused"), "reason": .number(1)])]))
         _ = await wait(rig.controller, "not removed") { $0 == .removed }
         let task = begin(rig)
         await type(rig.controller, secret)
