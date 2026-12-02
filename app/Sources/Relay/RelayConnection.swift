@@ -66,7 +66,8 @@ public struct RecoverRequest: Sendable, Equatable {
 /// What the connection tells its owner: each dial, what the link delivers (its `View`, as a value), a bot's shown profile, and the end.
 public enum RelayEvent: Sendable {
     case dialing
-    case delivered(HostValue)
+    /// The views of one run of consecutive `deliver` effects, in the effect list's order (a batch: the model takes it as one change).
+    case delivered([HostValue])
     /// The profile shown for a bot changed: the link's `profile` effect, with `bot` and `profile`, `profile` null when none reads (app data design, 5).
     case profile(HostValue)
     /// The names the link shows changed: its `names` effect, with `names`, each `kind`, `target` and `name` (null when none shows; names design 3).
@@ -787,8 +788,17 @@ public final class RelayConnection: @unchecked Sendable {
     private func perform(_ effects: HostValue) async throws { try await perform(effects.arrayValue ?? []) }
 
     func perform(_ effects: [HostValue]) async throws { // not private: the tests give it the effects a recovery connection ends on
+        // A run of `deliver` effects is one event, flushed before any effect of another kind: the order among the events stays the list's.
+        var views: [HostValue] = []
+        func flush() {
+            guard !views.isEmpty else { return }
+            out.yield(.delivered(views))
+            views = []
+        }
         for fx in effects {
-            switch fx["do"]?.stringValue {
+            let kind = fx["do"]?.stringValue
+            if kind != "deliver" { flush() }
+            switch kind {
             case "dial": dial(fx)
             case "send":
                 if let conn = fx["conn"]?.numberValue, let bytes = fx["bytes"]?.bytesValue { sockets[Int(conn)]?.send(bytes, paced: fx["paced"] == .bool(true)) }
@@ -803,7 +813,7 @@ public final class RelayConnection: @unchecked Sendable {
             case "deliver":
                 guard let view = fx["out"] else { break }
                 if ["put-back", "fault"].contains(view["do"]?.stringValue) { final = true }
-                out.yield(.delivered(view))
+                views.append(view)
             case "profile": out.yield(.profile(fx))
             case "names": out.yield(.names(fx))
             case "profile-write": out.yield(.profileWrite(fx))
@@ -870,6 +880,7 @@ public final class RelayConnection: @unchecked Sendable {
             default: throw HostError.faulted("the link answered an effect this driver does not know")
             }
         }
+        flush()
     }
 
     /// What a get came to: its gathered bytes opened by the package when the relay gave the blob (code 0), else the file is gone, or the link ended.

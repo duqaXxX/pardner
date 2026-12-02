@@ -45,10 +45,13 @@ private final class Log: @unchecked Sendable {
     func at(_ index: Int) -> ContinuousClock.Instant { entries(from: index).first!.at }
 }
 
-private func isDelivered(_ event: RelayEvent, _ kind: String) -> Bool {
-    if case .delivered(let view) = event { return view["do"]?.stringValue == kind }
-    return false
+/// The first view of kind `kind` in a delivered batch, or nil when the event is no batch or holds none.
+private func deliveredView(_ event: RelayEvent, _ kind: String) -> HostValue? {
+    if case .delivered(let views) = event { return views.first { $0["do"]?.stringValue == kind } }
+    return nil
 }
+
+private func isDelivered(_ event: RelayEvent, _ kind: String) -> Bool { deliveredView(event, kind) != nil }
 
 private func isDialing(_ event: RelayEvent) -> Bool {
     if case .dialing = event { return true }
@@ -161,7 +164,7 @@ final class RelayConnectionTests: XCTestCase {
         let rest = await again.wait(from: 0, seconds: 30) { isDelivered($0, "rest") }
         XCTAssertNotNil(rest, "the next run reads under the stored state and reaches rest")
         let incarnation = again.entries(from: 0).first { isDelivered($0.event, "incarnation") }
-        if let incarnation, case .delivered(let view) = incarnation.event {
+        if let incarnation, let view = deliveredView(incarnation.event, "incarnation") {
             XCTAssertEqual(view["first"], .bool(false), "the stored incarnation was given back")
         } else { XCTFail("no incarnation delivered") }
         await second.stop()
@@ -303,8 +306,10 @@ final class RelayConnectionTests: XCTestCase {
         let (app1, app2) = (try env("PARDNER_APP1_ID"), try env("PARDNER_APP2_ID"))
         func message(from sender: String, named name: String) -> (RelayEvent) -> Bool {
             { event in
-                guard case .delivered(let view) = event, view["do"]?.stringValue == "message" else { return false }
-                return self.text(view["sender"]?.bytesValue) == sender && self.text(view["name"]?.bytesValue) == name && view["text"]?.stringValue == "{}"
+                guard case .delivered(let views) = event else { return false }
+                return views.contains { view in
+                    view["do"]?.stringValue == "message" && self.text(view["sender"]?.bytesValue) == sender && self.text(view["name"]?.bytesValue) == name && view["text"]?.stringValue == "{}"
+                }
             }
         }
         let followed = await log.wait(from: rest!, seconds: 30, message(from: app2, named: try env("PARDNER_NAME_FOLLOW")))
@@ -329,14 +334,14 @@ final class RelayConnectionTests: XCTestCase {
         XCTAssertNotNil(redial, "the link dialed the relay again")
         let again = await log.wait(from: mark, seconds: 60) { isDelivered($0, "incarnation") }
         XCTAssertNotNil(again, "a read under the new incarnation")
-        if let again, case .delivered(let view) = log.entries(from: again).first!.event { XCTAssertEqual(view["changed"], .bool(true)) }
+        if let again, let view = deliveredView(log.entries(from: again).first!.event, "incarnation") { XCTAssertEqual(view["changed"], .bool(true)) }
         let restAgain = await log.wait(from: again ?? mark, seconds: 60) { isDelivered($0, "rest") }
         XCTAssertNotNil(restAgain, "read to rest under the new incarnation")
         try await step("restarted") // the second device removes this one
 
         let refused = await log.wait(from: restAgain ?? mark, seconds: 30) { isDelivered($0, "refused") }
         XCTAssertNotNil(refused, "the removed device is refused")
-        if let refused, case .delivered(let view) = log.entries(from: refused).first!.event { XCTAssertEqual(view["reason"], .number(1)) }
+        if let refused, let view = deliveredView(log.entries(from: refused).first!.event, "refused") { XCTAssertEqual(view["reason"], .number(1)) }
         let next = await log.wait(from: (refused ?? mark) + 1, seconds: ask + 10) { isDialing($0) }
         XCTAssertNotNil(next, "the link dials again after a refusal 1")
         if let refused, let next {

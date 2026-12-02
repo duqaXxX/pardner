@@ -53,7 +53,7 @@ public final class ConversationModel {
     @ObservationIgnored private var botNames: [Data: String] = [:]
     @ObservationIgnored private var botAvatars: [Data: Data] = [:]
 
-    /// Asked after each event is folded in: the sections' model settles a channel made from a section once it shows. One slot: one `SectionsModel` per model is assumed.
+    /// Asked after each event (a batch of views is one) is folded in: the sections' model settles a channel made from a section once it shows. One slot: one `SectionsModel` per model is assumed.
     @ObservationIgnored var onReading: (() -> Void)?
 
     /// Asked after a `profile-write` effect is folded in, with the profile the pane stands on: the Profile pane clears the edits it sees saved and ends its Save (design 8.2).
@@ -62,7 +62,7 @@ public final class ConversationModel {
     func apply(_ event: ReadingEvent) {
         defer { onReading?() }
         switch event {
-        case .delivered(let view): reading.take(view: view)
+        case .delivered(let views): reading.take(views: views)
         case .profile(let profile): reading.take(profile: profile)
         case .names(let names): reading.take(names: names)
         case .arrangement(let sections): reading.take(arrangement: sections)

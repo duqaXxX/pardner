@@ -478,7 +478,7 @@ final class ComposerModelTests: XCTestCase {
         await send(c, "hello")
         c.take(items: [item(0xE1, .sent, content)])
         XCTAssertEqual(c.rows().count, 1)
-        model.apply(.delivered(messageView(1, alice, ["markdown": "hello"], at: 20, name: 0xE1)))
+        model.apply(.delivered([messageView(1, alice, ["markdown": "hello"], at: 20, name: 0xE1)]))
         XCTAssertTrue(c.rows().isEmpty, "the delivery arrived first")
         let lost = composer()
         await send(lost, "hello")

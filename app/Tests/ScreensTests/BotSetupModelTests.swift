@@ -91,9 +91,9 @@ final class BotSetupModelTests: XCTestCase {
         position += 3
         let name = Data(repeating: UInt8(0xE0 + index + 1), count: 16)
         let prompt = MessageRef(device: alice, name: name)
-        w.conversation.apply(.delivered(view(2, alice, fields(sent[index].1), at: position, name: name, to: sent[index].1.to)))
-        w.conversation.apply(.delivered(view(3, bot ?? mini, [:], at: position + 1, re: prompt)))
-        w.conversation.apply(.delivered(view(1, bot ?? mini, json, at: position + 2, re: prompt)))
+        w.conversation.apply(.delivered([view(2, alice, fields(sent[index].1), at: position, name: name, to: sent[index].1.to)]))
+        w.conversation.apply(.delivered([view(3, bot ?? mini, [:], at: position + 1, re: prompt)]))
+        w.conversation.apply(.delivered([view(1, bot ?? mini, json, at: position + 2, re: prompt)]))
     }
 
     private func bound(_ folder: String = "/srv/code/work/api", _ state: String = "usable", applied: Bool? = true, text: String = "Bound.") -> [String: Any] {
@@ -219,7 +219,7 @@ final class BotSetupModelTests: XCTestCase {
         XCTAssertEqual(sent.first?.1.kind, 1)
         // A thread's bot is the session's: its composer is not asked about the channel's setup.
         let root = view(2, alice, ["text": "one"], at: 1, to: mini)
-        w.conversation.apply(.delivered(root))
+        w.conversation.apply(.delivered([root]))
         let key = MessageRef(device: alice, name: Data(repeating: 1, count: 16)).hex
         let thread = w.composers.composer(channel: channel, thread: key)
         thread.edited("go on")
@@ -360,8 +360,8 @@ final class BotSetupModelTests: XCTestCase {
         position += 2
         let name = Data(repeating: 0xE1, count: 16)
         let prompt = MessageRef(device: alice, name: name)
-        w.conversation.apply(.delivered(view(2, alice, fields(sent[0].1), at: position, name: name, to: sent[0].1.to)))
-        w.conversation.apply(.delivered(view(7, mini, [:], at: position + 1, re: prompt)))
+        w.conversation.apply(.delivered([view(2, alice, fields(sent[0].1), at: position, name: name, to: sent[0].1.to)]))
+        w.conversation.apply(.delivered([view(7, mini, [:], at: position + 1, re: prompt)]))
         await until("the flow ends") { model.problem != nil }
         flow.cancel()
         XCTAssertEqual(model.problem, "mini did not accept it.")

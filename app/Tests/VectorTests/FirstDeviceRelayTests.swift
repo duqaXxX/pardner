@@ -85,7 +85,7 @@ final class FirstDeviceRelayTests: XCTestCase {
         let events = second.readings
         let rested = await Task {
             for await event in events {
-                if case .delivered(let view) = event, view["do"]?.stringValue == "rest" { return true }
+                if case .delivered(let views) = event, views.contains(where: { $0["do"]?.stringValue == "rest" }) { return true }
             }
             return false
         }.value
