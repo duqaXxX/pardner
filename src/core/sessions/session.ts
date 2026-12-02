@@ -2167,7 +2167,7 @@ export class ThreadSession {
     const held = this.runningKindsOf({ awaitedOnly: true });
     if (held) {
       this.toldWaiting = true;
-      this.restartWaitNotice = await this.post(
+      this.restartWaitNotice = await this.thread.withdrawableNotice(
         texts.fill(texts.RESTART_WAITS_MESSAGE, { counts: held }),
       );
     }
@@ -6137,8 +6137,8 @@ export class ThreadSession {
   }
 
   /** A notice of the daemon's own, small and grey as the footer. */
-  private async post(text: string): Promise<MessageId | null> {
-    return this.thread.notice(text);
+  private async post(text: string): Promise<void> {
+    await this.thread.notice(text);
   }
 
   /** Remove a decided request: the tool's line in the reply records what happened. */

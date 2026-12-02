@@ -620,7 +620,11 @@ class MemoryThread implements ThreadChat {
 
   written(): void {}
 
-  async notice(text: string): Promise<MessageId | null> {
+  async notice(text: string): Promise<void> {
+    await this.#post(text, "notice").catch(() => {});
+  }
+
+  async withdrawableNotice(text: string): Promise<MessageId | null> {
     return this.#post(text, "notice").catch(() => null);
   }
 

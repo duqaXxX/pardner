@@ -112,7 +112,7 @@ test("withdraw and rewrite write an edit naming the request", DARWIN, async () =
 });
 
 test(
-  "a thread's notice resolves with its name, which a withdrawal's edit names",
+  "a thread's withdrawable notice resolves with its name, which a withdrawal's edit names",
   DARWIN,
   async () => {
     const r = await rig();
@@ -121,7 +121,7 @@ test(
       b.connection.start();
       await b.rested();
       const chat = provider(r, b).thread({ channel: hex(r.channel), thread: threadOf(r) });
-      const notice = await chat.notice("pardner stops once these background tasks end");
+      const notice = await chat.withdrawableNotice("pardner stops once these background tasks end");
       assert.notEqual(notice, null);
       assert.equal(await chat.withdraw(notice as string), true);
       await b.until(async () => (await bodyOf(r, 11)).length === 1);
@@ -130,6 +130,8 @@ test(
       assert.equal(hex(text?.name ?? new Uint8Array()), notice);
       assert.equal(hex(edit?.re?.name ?? new Uint8Array()), notice);
       assert.equal(hex(edit?.re?.device ?? new Uint8Array()), hex(r.botId));
+      // The plain notice gives no id: it is not a message the session can take back.
+      assert.equal(await chat.notice("a notice that stays"), undefined);
     } finally {
       await b.stop();
       await r.stop();
