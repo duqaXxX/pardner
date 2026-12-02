@@ -51,7 +51,7 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
     func emit(_ event: RelayEvent) { out.yield(event) }
     func start() {
         started = true
-        if putBack { out.yield(.delivered(.object(["do": .string("put-back")]))) }
+        if putBack { out.yield(.delivered([.object(["do": .string("put-back")])])) }
     }
     func stop() async { await stopGate?.wait(); stopped = true; out.finish() }
     func enrol(_ enrolment: Enrolment) async -> Bool { retyped.append(enrolment); return true }
@@ -234,7 +234,7 @@ final class PairingControllerTests: XCTestCase {
     private func relayText() -> String { "relay.example:8443" }
     private func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
 
-    private func deliveredRefused(_ reason: Double) -> RelayEvent { .delivered(.object(["do": .string("refused"), "reason": .number(reason)])) }
+    private func deliveredRefused(_ reason: Double) -> RelayEvent { .delivered([.object(["do": .string("refused"), "reason": .number(reason)])]) }
 
     // MARK: launch
 
@@ -337,12 +337,64 @@ final class PairingControllerTests: XCTestCase {
     func testServedAfterARestartMovesToPairedOnTheFirstRest() async throws {
         let rig = try rig(keys: true, state: stored(.enrolling))
         await rig.controller.launch()
-        rig.harness.link.emit(.delivered(.object(["do": .string("incarnation")])))
-        rig.harness.link.emit(.delivered(.object(["do": .string("rest")])))
+        rig.harness.link.emit(.delivered([.object(["do": .string("incarnation")])]))
+        rig.harness.link.emit(.delivered([.object(["do": .string("rest")])]))
         _ = await wait(rig.controller, "never paired") { $0 == .paired }
         let state = try XCTUnwrap(try rig.pairing.load())
         XCTAssertEqual(state.stage, .paired)
         XCTAssertNil(state.genesis, "entry 0 is dropped once placed")
+    }
+
+    /// The link's views of one effect list reach the controller as a batch: it reads them in order for its own state and gives the model the batch whole.
+    func testABatchWithAnIncarnationMessagesAndARestLeavesTheSameStateAsTheViewsOneByOne() async throws {
+        let views: [HostValue] = [
+            .object(["do": .string("incarnation"), "changed": .bool(true)]),
+            .object(["do": .string("message"), "position": .number(0)]),
+            .object(["do": .string("message"), "position": .number(1)]),
+            .object(["do": .string("rest")]),
+        ]
+        let batched = try rig(keys: true, state: stored(.enrolling))
+        await batched.controller.launch()
+        batched.harness.link.emit(.delivered(views))
+        _ = await wait(batched.controller, "never paired") { $0 == .paired }
+        let single = try rig(keys: true, state: stored(.enrolling))
+        await single.controller.launch()
+        for view in views { single.harness.link.emit(.delivered([view])) }
+        _ = await wait(single.controller, "never paired") { $0 == .paired }
+        let (a, b) = (try XCTUnwrap(try batched.pairing.load()), try XCTUnwrap(try single.pairing.load()))
+        XCTAssertEqual([a.stage, b.stage], [.paired, .paired])
+        XCTAssertNil(a.genesis, "entry 0 is dropped once the rest in the batch placed it")
+        XCTAssertEqual(a.genesis, b.genesis)
+        let given = await readings(batched.controller, 2)
+        XCTAssertEqual(given, [.reset, .delivered(views)], "the batch goes whole, in its order")
+        let oneByOne = await readings(single.controller, 5)
+        XCTAssertEqual(oneByOne, [.reset] + views.map { .delivered([$0]) })
+        await batched.controller.shutdown()
+        await single.controller.shutdown()
+    }
+
+    /// A final view inside a batch ends the connection where it stands: the views after it are not read for the state, as the next events would not be.
+    func testAPutBackOrAFaultInsideABatchEndsTheConnectionBeforeTheViewsAfterIt() async throws {
+        for ending in ["put-back", "fault"] {
+            let rig = try rig(keys: true, state: stored(.enrolling))
+            await rig.controller.launch()
+            rig.harness.link.emit(.delivered([
+                .object(["do": .string("message"), "position": .number(0)]),
+                .object(["do": .string(ending)]),
+                .object(["do": .string("rest")]),
+            ]))
+            let phase = await wait(rig.controller, "\(ending) not mapped") {
+                switch $0 {
+                case .putBack, .linkFaulted: return true
+                default: return false
+                }
+            }
+            if ending == "put-back" { guard case .putBack = phase else { return XCTFail("\(phase)") } }
+            else { guard case .linkFaulted = phase else { return XCTFail("\(phase)") } }
+            XCTAssertTrue(rig.harness.link.stopped, ending)
+            XCTAssertEqual(try rig.pairing.load()?.stage, .enrolling, "the rest after the \(ending) did not place entry 0")
+            await rig.controller.shutdown()
+        }
     }
 
     func testServedAfterARestartMovesToPairedOnTheFirstDevicesEffect() async throws {
@@ -705,7 +757,7 @@ final class PairingControllerTests: XCTestCase {
         await rig.controller.launch()
         rig.harness.link.emit(.dialing)
         rig.harness.link.emit(.unreached)
-        rig.harness.link.emit(.delivered(.object(["do": .string("incarnation")])))
+        rig.harness.link.emit(.delivered([.object(["do": .string("incarnation")])]))
         rig.harness.link.emit(.dialing)
         try await Task.sleep(for: .milliseconds(200))
         let outcome = await rig.controller.cancel()
@@ -1082,7 +1134,7 @@ final class PairingControllerTests: XCTestCase {
         for stage in [PairingStage.enrolling, .paired] {
             let rig = try rig(keys: true, state: stored(stage))
             await rig.controller.launch()
-            rig.harness.link.emit(.delivered(.object(["do": .string("fault")])))
+            rig.harness.link.emit(.delivered([.object(["do": .string("fault")])]))
             let phase = await wait(rig.controller, "fault not mapped") { if case .linkFaulted = $0 { return true } else { return false } }
             guard case .linkFaulted(let advice) = phase else { return XCTFail("\(phase)") }
             XCTAssertEqual(advice, PairingPhase.linkFaultAdvice)
@@ -1110,7 +1162,7 @@ final class PairingControllerTests: XCTestCase {
             let rig = try rig(keys: true, state: stored(stage))
             await rig.controller.launch()
             rig.harness.putBackStored = true
-            rig.harness.link.emit(.delivered(.object(["do": .string("put-back")])))
+            rig.harness.link.emit(.delivered([.object(["do": .string("put-back")])]))
             let phase = await wait(rig.controller, "put-back not mapped") { if case .putBack = $0 { return true } else { return false } }
             guard case .putBack(let advice) = phase else { return XCTFail("\(phase)") }
             XCTAssertTrue(advice.contains("pardner relay init"), advice)
@@ -1241,13 +1293,13 @@ final class PairingControllerTests: XCTestCase {
         let message = HostValue.object(["do": .string("message"), "position": .number(4)])
         let profile = HostValue.object(["bot": .bytes(Data(repeating: 3, count: 32)), "profile": .null])
         let rest = HostValue.object(["do": .string("rest")])
-        rig.harness.link.emit(.delivered(message))
+        rig.harness.link.emit(.delivered([message]))
         rig.harness.link.emit(.reached)
         rig.harness.link.emit(.profile(profile))
         rig.harness.link.emit(.devices(.object(["person": .bytes(person), "length": .number(1), "last": .bytes(person), "self": .bytes(person), "devices": .array([])])))
-        rig.harness.link.emit(.delivered(rest))
+        rig.harness.link.emit(.delivered([rest]))
         let got = await readings(rig.controller, 4)
-        XCTAssertEqual(got, [.reset, .delivered(message), .profile(profile), .delivered(rest)], "a reach and the devices are not the reading model's")
+        XCTAssertEqual(got, [.reset, .delivered([message]), .profile(profile), .delivered([rest])], "a reach and the devices are not the reading model's")
         await rig.controller.shutdown()
     }
 
@@ -1311,15 +1363,15 @@ final class PairingControllerTests: XCTestCase {
         let rig = try rig(keys: true, state: stored(.paired))
         await rig.controller.launch()
         let first = HostValue.object(["do": .string("message"), "position": .number(0)])
-        rig.harness.link.emit(.delivered(first))
+        rig.harness.link.emit(.delivered([first]))
         rig.harness.link.emit(.faulted("the host faulted"))
         _ = await wait(rig.controller, "no fault") { if case .fault(.failed, _) = $0 { return true } else { return false } }
         let retried = await rig.controller.retry()
         XCTAssertTrue(retried)
         XCTAssertEqual(rig.harness.links.count, 2)
-        rig.harness.link.emit(.delivered(first)) // the new link reads from position 0 again
+        rig.harness.link.emit(.delivered([first])) // the new link reads from position 0 again
         let got = await readings(rig.controller, 4)
-        XCTAssertEqual(got, [.reset, .delivered(first), .reset, .delivered(first)], "rebuilt from empty, never patched over the last connection")
+        XCTAssertEqual(got, [.reset, .delivered([first]), .reset, .delivered([first])], "rebuilt from empty, never patched over the last connection")
         await rig.controller.shutdown()
     }
 
@@ -1329,14 +1381,14 @@ final class PairingControllerTests: XCTestCase {
         let rig = try rig(keys: true, state: stored(.enrolling))
         await rig.controller.launch()
         let message = HostValue.object(["do": .string("message"), "position": .number(0)])
-        rig.harness.link.emit(.delivered(message))
+        rig.harness.link.emit(.delivered([message]))
         rig.harness.link.emit(deliveredRefused(2))
         _ = await wait(rig.controller, "no ask") { $0 == .enrolling(asksSecret: true) }
         let outcome = await rig.controller.cancel()
         XCTAssertEqual(outcome, .erased)
         await rig.controller.shutdown()
         let got = await readings(rig.controller, 99) // the stream ends at the shutdown
-        XCTAssertEqual(got, [.reset, .delivered(message), .delivered(.object(["do": .string("refused"), "reason": .number(2)])), .reset])
+        XCTAssertEqual(got, [.reset, .delivered([message]), .delivered([.object(["do": .string("refused"), "reason": .number(2)])]), .reset])
     }
 
     // MARK: the sheet's contract

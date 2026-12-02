@@ -22,10 +22,10 @@ final class SidebarSectionsTests: XCTestCase {
         let conversation = ConversationModel()
         let model = SectionsModel(conversation: conversation, channels: ChannelsModel(devices: DevicesModel()), defaults: MemoryDefaults()) { _ in .ended }
         for (position, byte) in Set(layout.flatMap(\.1)).sorted().enumerated() {
-            conversation.apply(.delivered(.object([
+            conversation.apply(.delivered([.object([
                 "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(Self.id(byte)), "sender": .bytes(Self.id(9)),
                 "name": .bytes(Data([byte])), "time": .number(0), "kind": .number(2),
-            ])))
+            ])]))
         }
         let sections: [HostValue] = layout.map { .object(["id": .string(Self.hex($0.0)), "name": .string("s\($0.0)"), "channels": .array($0.1.map { .string(Self.hex($0)) })]) }
         conversation.apply(.arrangement(.object(["sections": .array(sections), "current": .bool(current), "behind": .bool(false), "notApplied": .bool(false)])))

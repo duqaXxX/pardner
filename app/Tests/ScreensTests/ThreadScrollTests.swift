@@ -138,7 +138,7 @@ final class ThreadScrollTests: XCTestCase {
         }
 
         let prompt = s.put(2, s.alice, ["text": text, "thread": root.hex], to: s.bot, name: sentName)
-        conversation.apply(.delivered(try XCTUnwrap(s.lastView)))
+        conversation.apply(.delivered([try XCTUnwrap(s.lastView)]))
         XCTAssertTrue(composer.rows().isEmpty, "the reading holds the message: the pending row is gone")
         hosting.rootView = panel(s)
         for (label, wait) in [("0.2 s", 0.2), ("1 s", 0.8)] {
