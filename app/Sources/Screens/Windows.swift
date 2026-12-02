@@ -46,6 +46,35 @@ struct WindowRoot: ViewModifier {
     }
 }
 
+/// Calls `resigned` when the window that holds it stops being key: the Settings window commits a name typed in Profile (person profile design 8.4, trigger 4).
+struct ResignKeyObserver: NSViewRepresentable {
+    let resigned: () -> Void
+
+    func makeNSView(context: Context) -> ResignKeyView { ResignKeyView() }
+    func updateNSView(_ view: ResignKeyView, context: Context) { view.resigned = resigned }
+}
+
+final class ResignKeyView: NSView {
+    var resigned: () -> Void = {}
+    // Read by `deinit` too, which runs off the actor once nothing else holds the view.
+    nonisolated(unsafe) private var observer: NSObjectProtocol?
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        if let newWindow {
+            observer = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: newWindow, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.resigned() }
+            }
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+}
+
 /// The Settings window over the live models.
 public struct LiveSettingsWindow: View {
     let conversation: ConversationModel
@@ -62,6 +91,7 @@ public struct LiveSettingsWindow: View {
             let this = settings.devices.rows.first(where: \.isThisMac)
             channels.openRename(.device, current: this.flatMap { reading.names.devices[$0.id] ?? $0.label })
         }, editBot: { channels.openEditBot($0) })
+        .background(ResignKeyObserver { settings.windowResignedKey() })
         .modifier(WindowRoot(id: WindowID.settings, isOpen: settings.pane != nil, title: "Settings", escape: settings.escape, epoch: { settings.epoch }, close: { settings.close(ifEpoch: $0) }))
     }
 }

@@ -306,6 +306,8 @@ struct Avatar: View {
     var plate: Color? = nil
     /// The colour of a person's initial where the default would not read on `plate`, as on the sidebar.
     var ink: Color? = nil
+    /// An SF Symbol drawn in place of the initial while there is no icon: the person's empty mark (person profile design 8.4), where the placeholder's initial read as a letter.
+    var symbol: String? = nil
 
     /// The shape of a sender's mark by its kind.
     static func shape(isBot: Bool) -> Mark { isBot ? .roundedSquare : .circle }
@@ -320,11 +322,16 @@ struct Avatar: View {
             if let icon {
                 Image(nsImage: icon).resizable().interpolation(.high)
             } else {
-                Text(Naming.initial(name))
-                    .font(PardnerFont.ui(size: Self.initialSize(size), weight: .bold))
-                    .foregroundStyle(isBot ? PardnerColor.agentInk : ink ?? PardnerColor.brandInk)
-                    .frame(width: size, height: size)
-                    .background(isBot ? PardnerColor.agent : plate ?? PardnerColor.brand)
+                Group {
+                    if let symbol {
+                        Image(systemName: symbol).font(.system(size: size * 0.5, weight: .bold))
+                    } else {
+                        Text(Naming.initial(name)).font(PardnerFont.ui(size: Self.initialSize(size), weight: .bold))
+                    }
+                }
+                .foregroundStyle(isBot ? PardnerColor.agentInk : ink ?? PardnerColor.brandInk)
+                .frame(width: size, height: size)
+                .background(isBot ? PardnerColor.agent : plate ?? PardnerColor.brand)
             }
         }
         .frame(width: size, height: size)
@@ -465,21 +472,18 @@ struct Sidebar: View {
     private var userRow: some View {
         HStack(spacing: 4) {
             if channels != nil {
-                // The row is the label of a menu (person profile design 8.1); the modifiers are the `+` menu's, so the row keeps the pointing hand (#133).
-                Menu {
-                    Button("Profile\u{2026}") { openSettings?(.profile) }
-                    Button("Settings\u{2026}") { openSettings?(.general) }
-                } label: {
+                // A click opens Profile (person profile design 8.4); the gear beside it opens General. No plate: the button draws its own label.
+                Button { openSettings?(.profile) } label: {
                     HStack(spacing: PardnerMetrics.gap) {
-                        Avatar(name: model.personName ?? "You", isBot: false, icon: Naming.personIcon(model), size: 28, plate: PardnerColor.sideBrandSoft, ink: PardnerColor.sideBrandText)
+                        Avatar(name: model.personName ?? "", isBot: false, icon: Naming.personIcon(model), size: 28, plate: PardnerColor.sideBrandSoft, ink: PardnerColor.sideBrandText,
+                               symbol: model.personName == nil ? "person.fill" : nil)
                         Text(model.personName ?? "Set your name").font(PardnerFont.ui(size: 14, weight: model.personName == nil ? .regular : .semibold))
                             .foregroundStyle(model.personName == nil ? PardnerColor.sideMuted : PardnerColor.sideText).lineLimit(1)
                         Spacer()
                     }
                     .contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.clickable).menuIndicator(.hidden)
-                .disabled(openSettings == nil).clickable(openSettings != nil)
+                .buttonStyle(.clickable).disabled(openSettings == nil)
                 .accessibilityLabel("Your profile")
             } else {
                 Spacer()

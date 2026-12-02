@@ -24,9 +24,10 @@ public final class SettingsModel {
     /// is nil (the main scene has not appeared) `open` changes nothing, so no pane is held with no window to show it.
     @ObservationIgnored public var present: (() -> Void)?
 
-    /// Shows `pane`, opening the window when it is closed. Every change of pane goes through here.
+    /// Shows `pane`, opening the window when it is closed. Every change of pane goes through here; leaving Profile commits the name (person profile design 8.4, trigger 3).
     public func open(_ pane: Pane) {
         guard let present else { return }
+        if self.pane == .profile, pane != .profile { profile.commitName() }
         if self.pane == nil { epoch += 1 }
         self.pane = pane
         if pane == .devices || pane == .bots { devices.open() }
@@ -42,12 +43,17 @@ public final class SettingsModel {
         if shown == epoch { close() }
     }
 
-    /// Closes the window, and the add and remove pages with it (back to the lists); Profile's edit goes.
+    /// Closes the window, and the add and remove pages with it (back to the lists); a name typed in Profile is committed first (design 8.4, trigger 5), and then its edits go.
+    /// After a reset the edits are gone already, so the window's `onDisappear` commits nothing into the ended pairing.
     public func close() {
+        profile.commitName()
         pane = nil
         devices.close()
         profile.clear()
     }
+
+    /// The Settings window stopped being key: a name typed in Profile is committed (design 8.4, trigger 4).
+    public func windowResignedKey() { profile.commitName() }
 
     /// Escape in the window: a page other than the list goes back when the open pane is the one that opened it, anything else closes the window.
     public func escape() {
