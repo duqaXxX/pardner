@@ -7,6 +7,7 @@ import type { Store } from "../../../src/chat/relay/store.ts";
 import type { ChatProvider } from "../../../src/chat/seam.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
+import { inertOrder } from "./inert-order.ts";
 
 const self = new Uint8Array(32).fill(7);
 
@@ -19,13 +20,14 @@ function provider(): ChatProvider {
     self,
     store,
     outbox,
+    order: inertOrder(self),
     run: new Run(platform),
     fetch: async () => undefined,
     uploads: "uploads",
     images: () => undefined,
     log: () => {},
   });
-  return new RelayProvider(self, outbox, inbound, platform);
+  return new RelayProvider(self, outbox, inbound, platform, inertOrder(self));
 }
 
 test("the relay chat has the members its capabilities declare, and no stub for the others", () => {

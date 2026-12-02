@@ -81,6 +81,7 @@ import { STATE_MODULES } from "../../../support/state-modules.ts";
 import {
   activityKinds,
   closedLines,
+  eachChat,
   expectedTurns,
   footers,
   inside,
@@ -2078,24 +2079,30 @@ test("an idle close ends a reply that still waited for its task", async (t) => {
   assert.deepEqual(posted(h), []);
 });
 
-test("a notification with no turn leaves the end to the command's line and releases the queue", async (t) => {
-  const [first, notice] = splitBackground();
-  const h = memoryHarnessFor(t)({ turns: [first, sdkMessages("tools")] });
-  const session = h.session();
-  await (await session.submit("start it")).done.wait();
-  h.clients[0]?.inject(notice);
-  await h.sleep(0.05);
-  const second = await session.submit("next");
-  await reportTurnNeverCame(h); // the wait for a report turn passes
-  await second.done.wait();
-  // The owner's message came before any report, and the command's line says its end: no end
-  // text opens the reply to that message (#166), and no post of its own.
-  assert.ok(!h.replies().some((text) => text.includes("Background command")));
-  assert.ok(closedLines(h).length > 0, "the command's line closed");
-  assert.equal(replyCount(h), 2);
-  assert.deepEqual(posted(h), []);
-  assert.deepEqual(h.clients[0]?.queries, ["start it", "next"]);
-});
+eachChat(
+  "a notification with no turn writes the end text in the reply to the owner's message and releases the queue",
+  async (t, chat) => {
+    const [first, notice] = splitBackground();
+    const h = memoryHarnessFor(t, {}, chat)({ turns: [first, sdkMessages("tools")] });
+    const session = h.session();
+    await (await session.submit("start it")).done.wait();
+    h.clients[0]?.inject(notice);
+    await h.sleep(0.05);
+    const second = await session.submit("next");
+    await reportTurnNeverCame(h); // the wait for a report turn passes
+    await second.done.wait();
+    // The owner's message came before any report: the line, closed in the first reply, is out of
+    // sight in the reply to that message, which opens with the end text once (#186), and no post
+    // of its own.
+    const [, answer] = h.replies();
+    assert.match(answer ?? "", /^✓ Background command "[^"]*" completed/);
+    assert.equal(h.replies().join("\n").split("Background command").length - 1, 1);
+    assert.ok(closedLines(h).length > 0, "the command's line closed");
+    assert.equal(replyCount(h), 2);
+    assert.deepEqual(posted(h), []);
+    assert.deepEqual(h.clients[0]?.queries, ["start it", "next"]);
+  },
+);
 
 /** A recorded background task's records, as another task of the same turn. */
 function asSecondTask(item: Item): Item {

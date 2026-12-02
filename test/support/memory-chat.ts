@@ -114,6 +114,12 @@ export interface MemoryChatOptions {
    * (`Room.writeDelay`): a chat that writes slowly. 0 when absent.
    */
   readonly writeDelay?: number;
+  /**
+   * A reply is its rows, as on the relay chat (`Room.relayRows`): each new text, line or footer takes
+   * the next position of the room, and `last` holds when no other message of the thread, whoever
+   * wrote it and of whatever kind, sits after the reply's newest row.
+   */
+  readonly relayRows?: boolean;
 }
 
 /** The identity of a memory chat given none. */
@@ -221,5 +227,6 @@ export function memoryChat(options: MemoryChatOptions = {}): MemoryChat {
   chat.noUnshare = options.unshare === false;
   chat.noShare = options.share === false;
   chat.writeDelay = options.writeDelay ?? 0;
+  chat.relayRows = options.relayRows === true;
   return chat;
 }

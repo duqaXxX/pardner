@@ -12,6 +12,7 @@ import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import { setWriter } from "../../../src/log.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
+import { inertOrder } from "./inert-order.ts";
 
 const self = new Uint8Array(32).fill(7);
 const prompt = "ab".repeat(32) + "cd".repeat(16);
@@ -43,7 +44,7 @@ function setup(answers: Array<boolean | Error> = []) {
     mine: new Set<string>(),
     replyOf: () => ({ name: new Uint8Array(16), text: "" }),
   } as unknown as Inbound;
-  const provider = new RelayProvider(self, outbox, inbound, platform);
+  const provider = new RelayProvider(self, outbox, inbound, platform, inertOrder(self));
   const thread = provider.thread(ref);
   const body = (d: Draft | undefined) => JSON.parse(d?.content ?? "null");
   return { provider, thread, queued, body };

@@ -7,6 +7,7 @@ import type { Store } from "../../../src/chat/relay/store.ts";
 import { ChatError, type OwnerRequest } from "../../../src/chat/seam.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
+import { inertOrder } from "./inert-order.ts";
 
 const self = new Uint8Array(32).fill(7);
 const thread = "ab".repeat(32) + "cd".repeat(16);
@@ -32,13 +33,14 @@ function setup(queue: () => Promise<boolean> = async () => true) {
     self,
     store,
     outbox,
+    order: inertOrder(self),
     run: new Run(platform),
     fetch: async () => undefined,
     uploads: "uploads",
     images: () => undefined,
     log: () => {},
   });
-  const provider = new RelayProvider(self, outbox, inbound, platform);
+  const provider = new RelayProvider(self, outbox, inbound, platform, inertOrder(self));
   return { inbound, queued, chat: provider.thread({ channel: "01".repeat(32), thread }) };
 }
 
@@ -82,6 +84,7 @@ test("a thread that is no prompt's id has no prompt to name", async () => {
     { queue: async () => true } as unknown as Outbox,
     inbound,
     platform,
+    inertOrder(self),
   );
   const bad = provider.thread({ channel: "01".repeat(32), thread: "t" });
   await assert.rejects(bad.ask("h", hold, "t"), refused("relay_no_prompt"));

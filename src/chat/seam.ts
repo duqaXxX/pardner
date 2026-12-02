@@ -389,7 +389,10 @@ export interface Reply extends ReplySink {
    * no footer. Takes effect with the next write.
    */
   rest(): void;
-  /** Whether nothing of the owner's and no other reply sits below this reply in the thread. */
+  /**
+   * Whether nothing the thread's reader draws sits below this reply's newest message: at least no message of the
+   * owner's and no other reply; a chat that sees more counts more (the relay counts every message).
+   */
   readonly last: boolean;
   /** Whether another reply has a message below this one: it then ends where it is, by edit. */
   readonly overtaken: boolean;

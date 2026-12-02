@@ -51,6 +51,7 @@ export async function relayWorld(t: TestContext) {
     b.outbox,
     b.inbound,
     platform,
+    b.order,
     undefined,
     undefined,
     b.clock,

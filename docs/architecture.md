@@ -1430,7 +1430,7 @@ closed when the start returns (`ThreadSession.connect`).
   then Claude Code starts a turn of its own to report it. That turn renders into the reply that
   started the task only while that reply is the last thing in the thread
   (`ThreadSession.openingTarget`, keyed by the task id through `ThreadSession.taskReplies`),
-  appended after that reply's own body with one line per task it reports, the tasks that had ended when the agent began the turn (a `session_started` with no prompt queued sets their lines aside; a task that ends after it waits for the next report), as the terminal prints it (`ThreadSession.endedLine`), except for a command that has a line in the reply that started it (the line closes in place and the app writes `✓ Done · 5m 00s` or `× Failed · 5m 00s` on it, so its end line is an entry with no words that still names the reply): a command's notification
+  appended after that reply's own body with one line per task it reports, the tasks that had ended when the agent began the turn (a `session_started` with no prompt queued sets their lines aside; a task that ends after it waits for the next report), as the terminal prints it (`ThreadSession.endedLine`), except for a command that has a line in the reply that started it (the line closes in place and the app writes `✓ Done · 5m 00s` or `× Failed · 5m 00s` on it, so its end line is an entry with no words that still names the reply, and keeps the words in `EndLine.said`: a report that renders into another reply than the one that holds the line gets them back, before the agent's words, because the line is out of sight there; the turn of a message of the owner's that waits while the command ends writes them first in its reply, from `endedAhead`): a command's notification
   `summary`, which already reads `Background command "..." completed (exit code 0)`, or
   `Agent "<description>" finished` built from the task's `task_started` event, since an agent's
   `summary` can be its result or a note for the model, except for an agent that failed, whose summary is the reason and follows the words, and for a completed agent that a task it started still outlives (`ThreadSession.waitsOnOwnWork`, from the `parentTaskId` of each task it starts): it is not done, and the line is the terminal's `Agent "<description>" is waiting on its own background work` (`texts.AGENT_WAITING`, Claude Code 2.1.299 on), written with no mark; plus the duration when the notification's `usage` reports `duration_ms`
@@ -1457,7 +1457,13 @@ closed when the start returns (`ThreadSession.connect`).
   before the turn's result is owed a turn of its own. For an agent that declares
   `foldedNotifications`, `ThreadSession.unfolded` holds every such task whose `task_ended` has
   `foldNamed` from its end, with the reply that shows it, until `notification_folded` clears
-  it. A stopped task is never held there: none gets a notification of its own, and a Monitor past
+  it. For a command whose line says its end the entry also holds that end, the words of
+  `endedLine` in `EndLine.said` (`inReply` puts them back only for a reply other
+  than the line's): `notification_folded` writes them into the reply of the turn that took the
+  notification, and the report turn of one never folded opens with them (`openingTarget`), so
+  they are said once, above the agent's words. An agent that does not declare
+  `foldedNotifications` takes the task as reported by the turn it ended in, and the words go into
+  that turn's reply when it ends. A stopped task is never held there: none gets a notification of its own, and a Monitor past
   its deadline reaches the turn as one of its lines, with no run (recorded 2026-10-20
   on Claude Code 2.1.303: `monitor-expired-in-turn`, `monitor-ended-in-turn`). A task still there
   when the turn ends keeps its reply at rest with no footer (`ThreadSession.stillOwed`) and is
@@ -1506,7 +1512,14 @@ closed when the start returns (`ThreadSession.connect`).
   to that reply the same way (`TurnRenderer.owns`), write nothing and never open a reply. A notification for such a task still makes the
   next queued message wait for the turn Claude Code starts to report it.
 - The report of such a task renders into the task's reply only while that reply is the last thing
-  in the thread (`Reply.last`): no message of the owner's and no other reply's message below it.
+  in the thread (`Reply.last`): no message of the owner's and no other reply's message below it. The
+  relay chat answers it from the thread's real order (`src/chat/relay/order.ts`): it queues each row
+  the app draws at the bottom (a part, a line's text, a notice, a say, a tell, a request card, a file,
+  a footer, a scheduled run's line, an answer the bot writes with text and no part) with a name, and
+  reads every message of the other senders in the thread (a prompt, a text), so a reply is last when
+  its newest row has nothing after it. `overtaken` follows the queue order of the replies' rows; the
+  core reads neither it nor the tracker's other state. Edits, titles, next hints and images are no
+  rows, and the closing answer of a reply is drawn inside its own parts.
   `ThreadSession.openingTarget` takes the first of the ended tasks' replies, then the reply of the
   task the agent named, that is still tracked, not ended and last. With none, the report renders
   into the last reply at rest (`ThreadSession.restingLast`), and only with no such reply does it
@@ -2144,6 +2157,7 @@ git's behaviour, its measurements are in the header of `src/core/files/listing.t
 | Fork listed in the terminal's picker | A session started from the chat and continued in a terminal with `claude --resume <id> --fork-session` gets a session id of its own, and the terminal's picker lists that copy | One session started from the chat | 2026-09-26 | Claude Code 2.1.282 |
 | Two processes on one session | An SDK session kept alive between turns does not see a turn the terminal wrote meanwhile, and a terminal left open does not see a turn written from the SDK; the next message of either hangs off its own last one, a branch, and a later resume continues the newest branch. Opening the session in the terminal and closing it without writing leaves no branch. A background command of the SDK's process that ends after the terminal wrote opens a report turn of its own, a branch too | Eight scripted runs, SDK query with the daemon's options beside the interactive TUI in tmux, Haiku | 2026-10-27 | SDK 0.3.310 (Claude Code 2.1.310), TUI 2.1.311 |
 | Who holds a session | `claude agents --json` lists the SDK's process and the terminal's alike (`kind: interactive`), with `status` `idle` or `busy`, and drops each once it ends; the SDK's process is a child of the process that called `query()` | 38 samples over two rounds of idle, busy and closed, both sides | 2026-10-27 | Claude Code 2.1.310 and 2.1.311 |
+| A process that ends its turn, in that list | A process orphaned by a `kill -9` of the daemon, run with the daemon's session options, ends its turn and is listed `idle` for 0.94 to 1.37 s, then dropped; it exits about 2.2 s after that. A terminal left open stays `idle` as long as it lives, and no field of the entry tells the two apart, so the wait for a turn confirms an all-idle list one poll later before the question about an open terminal | 3 runs, polled at a finer step than 1 s | 2026-12-02 | Claude Code 2.1.334 |
 | A cut turn continued in the terminal | An SDK process closed during a turn (`query.close()`, no interrupt), then `CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1 claude --resume <id>`: the TUI continues the turn by itself and runs the cut command again; without the variable it waits for a prompt. `/resume <id>` typed inside an open TUI answers `No conversations found to resume.` for a session created through the SDK | Two scripted runs and a control | 2026-10-27 | SDK 0.3.310, TUI 2.1.311 |
 | ExitTimeOut cap | launchd caps a LaunchAgent's `ExitTimeOut` at 60: `launchctl print` shows 60 for any larger value, and a job stopped with `launchctl bootout` was killed within 60 seconds | `launchctl print`, and a job stopped with `bootout` | 2026-09-26 | macOS 27.0 |
 | launchctl bootout and disable | `bootout` returns at once and the job stays in `launchctl list` until it has exited; `disable` leaves a loaded job running; `bootstrap` of a disabled job fails with status 5, and `enable` clears it, also on a loaded job | `launchctl` on a scratch job in the `gui/` domain | 2026-11-01 | macOS 27.0.1 |

@@ -27,6 +27,7 @@ import { prepareUploads, sweepEvery } from "./attachments.ts";
 import { Connection, realClock } from "./connection.ts";
 import { AGAIN, fromHex, toHex } from "./hex.ts";
 import { Inbound } from "./inbound.ts";
+import { relayOrder } from "./order.ts";
 import { Outbox } from "./outbox.ts";
 import { botPlatform, loadPairing, pair } from "./pairing.ts";
 import { ProfileWriter } from "./profile.ts";
@@ -341,6 +342,7 @@ export function relayChat(): ChatEntry {
           on: (out) => {
             if (out.do === "put-back" || out.do === "fault") logger.error(RECREATE);
             outbox.take(out);
+            order.take(out);
             inbound.take(out);
             profile.take(out);
           },
@@ -359,11 +361,13 @@ export function relayChat(): ChatEntry {
           put: (id, bytes) => connection.putBlob(id, bytes),
           log,
         });
+        const order = relayOrder(platform, self, connection.reading, outbox);
         const inbound = new Inbound({
           platform,
           self,
           store,
           outbox,
+          order,
           run,
           fetch: (id, size) => connection.getBlob(id, size),
           uploads,
@@ -387,6 +391,7 @@ export function relayChat(): ChatEntry {
           outbox,
           inbound,
           platform,
+          order,
           {
             start: () => {
               connection.start();

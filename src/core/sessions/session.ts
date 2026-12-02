@@ -175,6 +175,11 @@ export interface EndLine {
   /** Empty for an end that is its card alone. */
   readonly text: string;
   readonly card: EndCard | null;
+  /**
+   * What the end says when it has no words because the line of the task, closed in `in`, says it
+   * (a command's `Done`): a report that lands in another reply puts the words back (`inReply`).
+   */
+  readonly said?: { readonly text: string; readonly in: TurnRenderer };
 }
 
 /**
@@ -201,6 +206,16 @@ export async function writeEnds(
     await renderer.feedCard(end.card.id, end.card.title, end.card.body, end.card.agent);
   }
   await flush();
+}
+
+/**
+ * `line` as `renderer`, the reply a report lands in, says it: the words a command's line said in
+ * the reply that holds it are put back when the report lands in another one, where that line is
+ * out of sight (#186).
+ */
+function inReply(line: EndLine, renderer: TurnRenderer | null): EndLine {
+  const { said } = line;
+  return said === undefined || said.in === renderer ? line : { text: said.text, card: line.card };
 }
 
 /** What the list shows of a subagent: when it started, its latest call and how many it made. */
@@ -495,8 +510,12 @@ export class ThreadSession {
   // reported in a turn the agent opens by itself: its reply rests with no footer
   // until that turn renders into it, or `INJECTED_TURN_WAIT` passes (`expectUnfoldedReports`).
   // Empty for an agent that does not declare `foldedNotifications`, which counts such a task as
-  // reported by the turn it ended in.
-  private readonly unfolded = new Map<string, TurnRenderer>();
+  // reported by the turn it ended in. `end` is what the report of a command says of its end when
+  // it lands in another reply than the line's (`EndLine.said`), null for any other task.
+  private readonly unfolded = new Map<
+    string,
+    { readonly reply: TurnRenderer; readonly end: EndLine | null }
+  >();
   /**
    * The replies that rest while the session waits on a task of another reply (`stillOwed`):
    * they own no task, so `taskReplies` does not hold them, and `restingLast` still must find them.
@@ -3487,9 +3506,16 @@ export class ThreadSession {
         // names no turn to come.
         if (this.active === null) this.reportOf = event.taskId;
         return;
-      case "notification_folded":
+      case "notification_folded": {
+        // The turn took the notification: its words report the end, in the reply it renders into.
+        const folded = this.unfolded.get(event.taskId);
         this.unfolded.delete(event.taskId);
+        const writing = this.active?.renderer ?? null;
+        if (folded?.end && writing !== null) {
+          await this.writeEnds(writing, [inReply(folded.end, writing)]);
+        }
         return;
+      }
       case "effort_observed":
         // The Stop hook's input carries the level, absent when the model takes none.
         this.effort = event.level;
@@ -3640,19 +3666,19 @@ export class ThreadSession {
       // The line of a command (or any task that is not an agent) says how it ended (`Done` or
       // `Failed`, with the time), so its end text would say it twice. The end stays in the list,
       // with no words: it names the reply the report goes into and tells a report turn from a
-      // scheduled run. A task with no line to close (a quiet one, one a restart left running) and
+      // scheduled run. A report that lands in another reply than the line's has the words back
+      // (`inReply`): the line is out of sight there. A task with no line to close (a quiet one, one a restart left running) and
       // one that was stopped, which its line does not say, keep the text.
       // A task whose record `TASKS_KEPT` dropped has no kind to tell an agent from a command by:
       // its end text stays.
-      const record = this.tasks.get(event.taskId);
-      const lineSays =
-        lined &&
-        record !== undefined &&
-        record[0] !== "subagent" &&
-        (event.status === "completed" || event.status === "failed");
+      const lineSays = lined && this.lineSaysEnd(event);
       this.ended.push([
         event.taskId,
-        lineSays ? { text: "", card: null } : carded ? { text: "", card: line.card } : line,
+        lineSays && origin !== undefined
+          ? { text: "", card: null, said: { text: line.text, in: origin } }
+          : carded
+            ? { text: "", card: line.card }
+            : line,
       ]);
     }
     if (event.type === "task_ended" && !stopped && !owned) {
@@ -3666,17 +3692,26 @@ export class ThreadSession {
       const lineless = reply?.lineless(event.taskId) === true;
       const lined = !lineless && reply?.inBackground(event.taskId) === true;
       if (reply !== null && (lineless || lined)) {
-        if (
-          writing !== null &&
-          event.foldNamed &&
-          this.deps.agent.capabilities.foldedNotifications
-        ) {
-          this.unfolded.set(event.taskId, reply);
-        }
+        // The line of a command says its end, so the words come only with a report that lands in
+        // another reply than the line's (`inReply`, #186).
+        const says =
+          !lineless && !waiting && this.lineSaysEnd(event)
+            ? { text: "", card: null, said: { text: this.endedLine(event).text, in: reply } }
+            : null;
+        const folds =
+          writing !== null && event.foldNamed && this.deps.agent.capabilities.foldedNotifications;
+        if (folds) this.unfolded.set(event.taskId, { reply, end: says });
         if (lineless || waiting) {
           if (writing !== null) await this.writeEnds(writing, [this.endedLine(event)]);
           else if (this.owed().length > 0)
             this.endedAhead.push([event.taskId, this.endedLine(event)]);
+        } else if (says !== null) {
+          // Taken by the turn that runs, or reported by a turn to come (`notification_folded`,
+          // `openingTarget`): a turn that does not fold the notification reports it here.
+          if (writing !== null && !folds) await this.writeEnds(writing, [inReply(says, writing)]);
+          // No turn runs and a message of the owner's waits: its reply says the end.
+          else if (writing === null && this.owed().length > 0)
+            this.endedAhead.push([event.taskId, says]);
         } else {
           // The agent's words are the row where it ended: a card, with no end text, where the
           // conversation is, whichever reply holds the line that closes.
@@ -4016,6 +4051,16 @@ export class ThreadSession {
     if (promoted.length > 0) this.showRunning();
   }
 
+  /** Whether the line of a command (any task but an agent) that ended says how it ended. */
+  private lineSaysEnd(event: TaskEnded): boolean {
+    const record = this.tasks.get(event.taskId);
+    return (
+      record !== undefined &&
+      record[0] !== "subagent" &&
+      (event.status === "completed" || event.status === "failed")
+    );
+  }
+
   /**
    * The terminal's line for a task's end: a command's own summary, or `Agent "..." finished`
    * from the task's description, plus the duration when the task reports one. An agent that
@@ -4106,7 +4151,7 @@ export class ThreadSession {
     let target: TurnRenderer | null = null;
     for (const taskId of candidates) {
       const reply =
-        this.unfolded.get(taskId) ?? this.taskReplies.get(taskId) ?? this.showing(taskId);
+        this.unfolded.get(taskId)?.reply ?? this.taskReplies.get(taskId) ?? this.showing(taskId);
       if (reply === null || reply.closedOut) continue;
       const shown = this.reply(reply);
       if (shown instanceof LoopReply ? shown.newest : shown.last) {
@@ -4118,8 +4163,16 @@ export class ThreadSession {
     // report goes where the owner is looking, into the last reply when it is at rest.
     target ??= this.restingLast();
     // The tasks that ended inside a turn are reported now, or given up on.
+    // The end a command's line says, of a task that ended inside a turn that did not take its
+    // notification: the words only when the report lands in another reply than the line's.
+    const ended = [...this.unfolded.values()].flatMap(({ end }) =>
+      end ? [inReply(end, target)] : [],
+    );
     this.unfolded.clear();
-    const ends = lines.map(([, line]) => line);
+    const ends = [
+      ...lines.map(([, line]) => inReply(line, target)),
+      ...ended.filter(({ text }) => text !== ""),
+    ];
     // End lines are lines about the work.
     return [ends, target, ends.length > 0];
   }
@@ -4135,7 +4188,7 @@ export class ThreadSession {
     for (const reply of this.resting) if (reply.closedOut) this.resting.delete(reply);
     const tracked = new Set([
       ...this.taskReplies.values(),
-      ...this.unfolded.values(),
+      ...[...this.unfolded.values()].map(({ reply }) => reply),
       ...this.resting,
     ]);
     for (const reply of tracked) {
@@ -4253,7 +4306,7 @@ export class ThreadSession {
       } else if (said && target !== null && ends.length > 0) {
         // Into the reply that started the task, which the sweep below then ends. A reply that
         // is no longer the last thing in the thread gets no line: none is posted for it.
-        await this.writeEnds(target, unsaid);
+        await this.writeEnds(target, ends);
       } else if (said && this.promptOwed({ certain: true })) {
         // A message of the owner's waits below that reply: its own reply says the line.
         this.endedAhead.push(...pending);
@@ -4878,9 +4931,11 @@ export class ThreadSession {
     await writeEnds(renderer, openingEnds, (text) => renderer.feedOpening(text, openingAside));
     const ahead = this.endedAhead;
     this.endedAhead = [];
+    // The lines of commands that ended before this turn were written: they sit in other replies,
+    // so the words their lines said there come back (`inReply`, #186).
     await this.writeEnds(
       renderer,
-      ahead.map(([, line]) => line),
+      ahead.map(([, line]) => inReply(line, renderer)),
     );
     if (this.notice !== null) {
       const notice = this.notice;
@@ -5024,7 +5079,10 @@ export class ThreadSession {
     // leave the report a reply of its own. The expiry (`expireUnreported`) and the sweep end
     // such a wait when no report comes.
     if (!this.reply(renderer).last) return false;
-    for (const other of new Set([...this.taskReplies.values(), ...this.unfolded.values()])) {
+    for (const other of new Set([
+      ...this.taskReplies.values(),
+      ...[...this.unfolded.values()].map(({ reply }) => reply),
+    ])) {
       if (other !== renderer && !other.closedOut && this.owesItself(other)) return true;
     }
     return false;
@@ -5040,7 +5098,7 @@ export class ThreadSession {
     }
     // A task that ended inside a turn without that turn taking its notification: the report
     // turn is due and renders into this reply.
-    for (const reply of this.unfolded.values()) if (reply === renderer) return true;
+    for (const { reply } of this.unfolded.values()) if (reply === renderer) return true;
     const now = this.deps.clock.time();
     for (const [taskId, ended] of this.unreported) {
       if (now - ended < INJECTED_TURN_WAIT && this.taskReplies.get(taskId) === renderer) {
@@ -5461,7 +5519,7 @@ export class ThreadSession {
     if (this.unfolded.size === 0) return;
     // Tracked as a reply a task outlived its turn in: the sweep that closes it out, if no report
     // turn comes, reads this map.
-    for (const [taskId, reply] of this.unfolded) this.taskReplies.set(taskId, reply);
+    for (const [taskId, { reply }] of this.unfolded) this.taskReplies.set(taskId, reply);
     this.notificationWaits = true;
     this.notified();
   }
