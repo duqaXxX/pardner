@@ -95,39 +95,11 @@
    "fails": "bad-input"
   },
   {
-   "name": "a person name",
-   "op": "name-read",
-   "kind": 15,
-   "text": "{\"name\":\"Alice Rowe\"}",
-   "output": "Alice Rowe"
-  },
-  {
    "name": "a device name",
    "op": "name-read",
    "kind": 16,
    "text": "{\"name\":\"MacBook Air\"}",
    "output": "MacBook Air"
-  },
-  {
-   "name": "a person name in another script",
-   "op": "name-read",
-   "kind": 15,
-   "text": "{\"name\":\"日本語\"}",
-   "output": "日本語"
-  },
-  {
-   "name": "a person name of 64 code points, the last outside the BMP",
-   "op": "name-read",
-   "kind": 15,
-   "text": "{\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀\"}",
-   "output": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀"
-  },
-  {
-   "name": "a person name of 65 code points",
-   "op": "name-read",
-   "kind": 15,
-   "text": "{\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
-   "fails": "bad-input"
   },
   {
    "name": "a device name of 64 code points",
@@ -144,24 +116,10 @@
    "fails": "bad-input"
   },
   {
-   "name": "an empty person name",
-   "op": "name-read",
-   "kind": 15,
-   "text": "{\"name\":\"\"}",
-   "fails": "bad-input"
-  },
-  {
    "name": "an empty device name",
    "op": "name-read",
    "kind": 16,
    "text": "{\"name\":\"\"}",
-   "fails": "bad-input"
-  },
-  {
-   "name": "a person name with @",
-   "op": "name-read",
-   "kind": 15,
-   "text": "{\"name\":\"a@b\"}",
    "fails": "bad-input"
   },
   {
@@ -172,24 +130,10 @@
    "output": "a@b"
   },
   {
-   "name": "a person name with a space at the start",
-   "op": "name-read",
-   "kind": 15,
-   "text": "{\"name\":\" Alice\"}",
-   "fails": "bad-input"
-  },
-  {
    "name": "a device name with a space at the end",
    "op": "name-read",
    "kind": 16,
    "text": "{\"name\":\"Mac \"}",
-   "fails": "bad-input"
-  },
-  {
-   "name": "a person name with a tab",
-   "op": "name-read",
-   "kind": 15,
-   "text": "{\"name\":\"Da\\tvide\"}",
    "fails": "bad-input"
   },
   {
@@ -200,31 +144,52 @@
    "fails": "bad-input"
   },
   {
-   "name": "a person name with U+0000",
+   "name": "a device name with a tab",
    "op": "name-read",
-   "kind": 15,
+   "kind": 16,
+   "text": "{\"name\":\"Da\\tvide\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a device name with U+0000",
+   "op": "name-read",
+   "kind": 16,
    "text": "{\"name\":\"Da\\u0000vide\"}",
    "fails": "bad-input"
   },
   {
-   "name": "a person name with a C1 control",
+   "name": "a device name with a C1 control",
    "op": "name-read",
-   "kind": 15,
+   "kind": 16,
    "text": "{\"name\":\"Davide\"}",
    "fails": "bad-input"
   },
   {
-   "name": "a person name with a line separator",
+   "name": "a device name with a line separator",
    "op": "name-read",
-   "kind": 15,
+   "kind": 16,
    "text": "{\"name\":\"Da vide\"}",
    "fails": "bad-input"
   },
   {
-   "name": "a person name with a zero width space",
+   "name": "a device name with a zero width space",
    "op": "name-read",
-   "kind": 15,
+   "kind": 16,
    "text": "{\"name\":\"Da​vide\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a device name with a byte order mark",
+   "op": "name-read",
+   "kind": 16,
+   "text": "{\"name\":\"﻿Mac\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a device name with a lone surrogate",
+   "op": "name-read",
+   "kind": 16,
+   "text": "{\"name\":\"Da\\ud800vide\"}",
    "fails": "bad-input"
   },
   {
@@ -242,44 +207,30 @@
    "fails": "bad-input"
   },
   {
-   "name": "a person name with a byte order mark",
-   "op": "name-read",
-   "kind": 15,
-   "text": "{\"name\":\"﻿Alice\"}",
-   "fails": "bad-input"
-  },
-  {
-   "name": "a person name with a lone surrogate",
-   "op": "name-read",
-   "kind": 15,
-   "text": "{\"name\":\"Da\\ud800vide\"}",
-   "fails": "bad-input"
-  },
-  {
    "name": "content that is not JSON",
    "op": "name-read",
-   "kind": 15,
-   "text": "Alice",
+   "kind": 16,
+   "text": "Mac one",
    "fails": "bad-input"
   },
   {
    "name": "content that is a JSON array",
    "op": "name-read",
-   "kind": 15,
-   "text": "[\"Alice\"]",
+   "kind": 16,
+   "text": "[\"Mac one\"]",
    "fails": "bad-input"
   },
   {
    "name": "content that is JSON null",
    "op": "name-read",
-   "kind": 15,
+   "kind": 16,
    "text": "null",
    "fails": "bad-input"
   },
   {
    "name": "content with no name",
    "op": "name-read",
-   "kind": 15,
+   "kind": 16,
    "text": "{}",
    "fails": "bad-input"
   },
@@ -293,16 +244,31 @@
   {
    "name": "a field that is not known is ignored: it does not read as a name without one",
    "op": "name-read",
-   "kind": 15,
+   "kind": 16,
    "text": "{\"title\":\"x\"}",
    "fails": "bad-input"
   },
   {
    "name": "a field that is not known beside a name",
    "op": "name-read",
+   "kind": 16,
+   "text": "{\"name\":\"Mac one\",\"later\":1}",
+   "output": "Mac one"
+  },
+  {
+   "name": "a name-only content is no kind 15",
+   "op": "name-read",
    "kind": 15,
-   "text": "{\"name\":\"Alice\",\"later\":1}",
-   "output": "Alice"
+   "text": "{\"name\":\"Alice\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a kind 15 has no name content to encode",
+   "op": "name-encode",
+   "kind": 15,
+   "text": "Alice Rowe",
+   "fails": "throws",
+   "error": "RangeError"
   },
   {
    "name": "a text is no name",
@@ -326,13 +292,6 @@
    "output": "{\"name\":\"docs\"}"
   },
   {
-   "name": "encoding a person name",
-   "op": "name-encode",
-   "kind": 15,
-   "text": "Alice Rowe",
-   "output": "{\"name\":\"Alice Rowe\"}"
-  },
-  {
    "name": "encoding a device name with @",
    "op": "name-encode",
    "kind": 16,
@@ -344,14 +303,6 @@
    "op": "name-encode",
    "kind": 14,
    "text": "Docs",
-   "fails": "throws",
-   "error": "RangeError"
-  },
-  {
-   "name": "encoding a person name with @",
-   "op": "name-encode",
-   "kind": 15,
-   "text": "a@b",
    "fails": "throws",
    "error": "RangeError"
   },
@@ -693,35 +644,11 @@
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
-     "content": "{\"name\":\"Alice\"}"
+     "content": "{\"base\":null,\"name\":\"Alice\",\"icon\":null}"
     }
    ],
    "text": "15:2121212121212121212121212121212121212121212121212121212121212121",
    "output": "Alice"
-  },
-  {
-   "name": "a person name: the later place wins, from either device",
-   "op": "name-shown",
-   "values": [
-    {
-     "position": 3,
-     "kind": 15,
-     "channel": "2121212121212121212121212121212121212121212121212121212121212121",
-     "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
-     "name": "01010101010101010101010101010101",
-     "content": "{\"name\":\"Alice\"}"
-    },
-    {
-     "position": 6,
-     "kind": 15,
-     "channel": "2121212121212121212121212121212121212121212121212121212121212121",
-     "sender": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
-     "name": "02020202020202020202020202020202",
-     "content": "{\"name\":\"Alice R\"}"
-    }
-   ],
-   "text": "15:2121212121212121212121212121212121212121212121212121212121212121",
-   "output": "Alice R"
   },
   {
    "name": "a person name in a spare changes no name",
@@ -733,7 +660,7 @@
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
-     "content": "{\"name\":\"Alice\"}"
+     "content": "{\"base\":null,\"name\":\"Alice\",\"icon\":null}"
     },
     {
      "position": 8,
@@ -741,7 +668,7 @@
      "channel": "2222222222222222222222222222222222222222222222222222222222222222",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
-     "content": "{\"name\":\"From a spare\"}"
+     "content": "{\"base\":null,\"name\":\"From a spare\",\"icon\":null}"
     }
    ],
    "text": "15:2121212121212121212121212121212121212121212121212121212121212121",
@@ -757,7 +684,7 @@
      "channel": "2222222222222222222222222222222222222222222222222222222222222222",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
-     "content": "{\"name\":\"From a spare\"}"
+     "content": "{\"base\":null,\"name\":\"From a spare\",\"icon\":null}"
     }
    ],
    "text": "15:2121212121212121212121212121212121212121212121212121212121212121",
@@ -853,7 +780,7 @@
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
-     "content": "{\"name\":\"Alice\"}"
+     "content": "{\"base\":null,\"name\":\"Alice\",\"icon\":null}"
     }
    ],
    "text": "14:2121212121212121212121212121212121212121212121212121212121212121",

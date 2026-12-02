@@ -62,14 +62,21 @@ import type { Bytes, Platform } from "./platform.ts";
 import {
   type Arrangement,
   type ArrangementWalk,
+  checkPersonName,
   encodeArrangement,
   encodeName,
+  encodePersonProfile,
   encodeProfile,
   Names,
+  type PersonProfile,
+  type PersonWalk,
   type Profile,
   Profiles,
   readArrangement,
+  readableIcon,
   readName,
+  readPersonProfile,
+  type WalkStep,
 } from "./profile.ts";
 import type { Identity, Kept, Out } from "./reading.ts";
 import type { RecoverOptions } from "./recover.ts";
@@ -231,12 +238,40 @@ interface ArrangementShown {
   notApplied: boolean;
 }
 
-/** The name a device now shows for a channel (kind 14), the person (15, `target` the person) or a device (16), or `null` when it shows none. */
+/** The name a device now shows for a channel (kind 14), the person (15, `target` the person) or a device (16), or `null` when it shows none. For kind 15 `icon` is the profile's picture, `null` for none (person profile design 4.1). */
 export interface NameShown {
   kind: number;
   target: Bytes;
   name: string | null;
+  icon?: Bytes | null;
 }
+
+/** What `setProfile` answers: `not-ready` while the device is not current (person profile design 3.1), `bad-input` for a field it refuses, no name to start from, or a content that does not encode, `queued` with the entry's message name and the effects of storing it. */
+export type ProfileAnswer =
+  | "not-ready"
+  | "bad-input"
+  | { answer: "queued"; name: Bytes; effects: AppEffect[] };
+
+/** What the `profile-write` effect tells (person profile design 4.1): `current` and `behind` (3.1), whether there is a profile `base` to build over, this device's `pending` entry (a setup one only while no profile stands) and `notApplied` (the line of 3.2). */
+interface ProfileWrite {
+  current: boolean;
+  behind: boolean;
+  base: boolean;
+  pending: { name: string; icon: Bytes | null } | null;
+  notApplied: boolean;
+}
+
+/** What a rewind's `profile-write` carries before any was told: nothing to build over, nothing pending. */
+const NO_PROFILE_WRITE: ProfileWrite = {
+  current: false,
+  behind: false,
+  base: false,
+  pending: null,
+  notApplied: false,
+};
+
+/** The kinds whose messages stand by a base (sidebar sections design 3.2, person profile design 3.2): the walk, the gate, the drop and the verdicts are one mechanism for both. */
+type WalkKind = typeof KIND_ARRANGEMENT | typeof KIND_PERSON_NAME;
 
 /**
  * `Link`'s effects with `deliver` reduced to a `View` and `persist` to what the store writes, the shown profile of a bot when it changes (design 5), and `names` the names a device shows when one changes (names design 3).
@@ -257,6 +292,7 @@ export type AppEffect =
   | { do: "profile"; bot: Bytes; profile: Profile | null }
   | { do: "names"; names: NameShown[] }
   | ({ do: "arrangement" } & ArrangementShown)
+  | ({ do: "profile-write" } & ProfileWrite)
   | { do: "recovery"; outcome: Exclude<RecoveryOutcome, { log: readonly LoggedEntry[] }> }
   | {
       do: "recovery-log";
@@ -295,6 +331,16 @@ export interface AppLinkOptions {
   typedName?: string;
   /** The run the messages are built under, made here when absent (crypto.md 1): a test passes one at its counter limit. */
   run?: Run;
+}
+
+// Whether two pictures are the same bytes, or both none.
+const sameIcon = (a: Bytes | null | undefined, b: Bytes | null | undefined): boolean =>
+  a && b ? bytesEqual(a, b) : !a && !b;
+
+// The base a pending entry's content names, or `null`: none (a setup entry), or a content that does not read.
+function baseOf(kind: WalkKind, content: string): { sender: string; name: string } | null {
+  const read = kind === KIND_ARRANGEMENT ? readArrangement(content) : readPersonProfile(content);
+  return read.ok ? read.value.base : null;
 }
 
 // A pairing's shape, without `instanceof` (design 2.3: realms differ): the host's value is its own to get wrong.
@@ -374,8 +420,9 @@ export class AppLink {
   #nameRefused = false; // the relay refused a name on this connection (names design 2.2): none goes out until the next connection or incarnation
   #nameWritten = new Set<string>(); // the message names queued on this connection (4.3)
   #reached = false; // the reading reached rest on this connection (sections design 3.1): a push keeps it; a drop, a rewind and any reading state but reading and rest clear it
-  #notApplied = false; // an own tree took no part, or an entry was dropped (sections design 3.2): until the next act
-  #ownTrees = new Set<string>(); // the message names of own kind 17 read back in this run that cleared a pending entry, and those judged
+  // An own tree or profile took no part, or an entry was dropped (sections design 3.2, person profile design 3.2): one flag per kind, until the next act on it
+  #notApplied = { [KIND_ARRANGEMENT]: false, [KIND_PERSON_NAME]: false };
+  #ownRead = new Set<string>(); // the message names of own kinds 15 and 17 read back in this run that cleared a pending entry, and those judged
   #judged = new Set<string>();
   #arrangementTold: ArrangementShown = {
     sections: null,
@@ -383,6 +430,7 @@ export class AppLink {
     behind: false,
     notApplied: false,
   }; // as last told to Swift
+  #profileWriteTold: ProfileWrite | null = null; // as last told to Swift; null until the first view after a link is made, which always tells (person profile design 4.1)
   #rechecking = false; // a rewind began and the pass has not reached rest: the tree told stands until then (sections design 4.1)
   #arrangementRefused = false; // the relay refused an arrangement on this connection (sections design 5): none goes out until the next connection or incarnation, and no name is held by it
   #spaceAsked = false; // the space's entry 0 was made in this incarnation: not made again until the relay is another
@@ -558,7 +606,7 @@ export class AppLink {
       return "bad-input"; // two items of one name would be built and read back as one
     if (botOnly(draft.kind)) return "bad-input"; // the table says who sends a kind
     if (draft.kind === KIND_ARRANGEMENT) return "bad-input"; // `arrange` is its one writer (sections design 2)
-    // A name goes only into its own class, with a content the reading would accept and no file (names design 2.1).
+    // A name goes only into its own class, with a content the reading would accept and no file (names design 2.1). Kind 15 is a profile, which `readName` refuses: `setProfile` is its one writer (person profile design 2.2).
     if (draft.kind >= KIND_CHANNEL_NAME && draft.kind <= KIND_DEVICE_NAME) {
       const space = this.#link.reading.channel(channel)?.space === true;
       if (
@@ -767,9 +815,11 @@ export class AppLink {
     const tail = out.at(-1)?.do === "persist" ? out.splice(-1) : [];
     const retried = this.#retry(); // a key that came opens what waited before the walk is judged and before anything is sent
     const walk = this.#walk();
+    const people = this.#personWalk();
     // Judged at rest alone, as the model's `walked` is: a prefix of a pass could drop what the whole pass keeps.
     if (this.#link.reading.state === "rest") {
-      this.#judge(walk.steps);
+      this.#judge(KIND_ARRANGEMENT, walk.steps);
+      this.#judge(KIND_PERSON_NAME, people.steps);
       this.#sweep();
     }
     if (!tail.length) out.push(...this.#flush(now), ...this.#keep(now)); // a held `persist` forbids any other call of the link
@@ -779,7 +829,10 @@ export class AppLink {
       ...retried,
       ...this.#told(),
       ...this.#namesTold(),
-      ...(tail.length ? [] : this.#arrangementEffect(walk)), // the call that answers a `persist` follows at once: a rewind has reset the reading before the link is told
+      // the call that answers a `persist` follows at once: a rewind has reset the reading before the link is told
+      ...(tail.length
+        ? []
+        : [...this.#arrangementEffect(walk), ...this.#profileWriteEffect(people)]),
       ...this.#listing(),
       ...this.#outboxTold(),
       ...(tail.length ? tail : this.#own()),
@@ -908,8 +961,11 @@ export class AppLink {
   // A message opened now for the first time; delivered again only when it reads (`again`).
   #open(message: Message, position: number, key: Bytes, again: boolean): AppEffect[] {
     const body = openMessage(this.#platform, key, message);
-    // Sections design 3.1: a kind 17 body that does not open under a held key takes no part; it is not waited for.
-    if (!body.ok && message.header.kind === KIND_ARRANGEMENT)
+    // Sections design 3.1, person profile design 3.1: a kind 15 or 17 body that does not open under a held key takes no part; it is not waited for.
+    if (
+      !body.ok &&
+      (message.header.kind === KIND_ARRANGEMENT || message.header.kind === KIND_PERSON_NAME)
+    )
       this.#names.take(position, message.header, undefined);
     if (again && !body.ok) return [];
     // A message that waited for its key may have been covered by a deletion read since (design 3.6 point 1).
@@ -1249,7 +1305,8 @@ export class AppLink {
     // Cleared only by a message of this device under the pending message name, never by the name's value (names design 4.4).
     const names = this.#boxes.names;
     if (!bytesEqual(h.sender, this.#self) || !names.some((n) => bytesEqual(n.name, h.name))) return;
-    if (h.kind === KIND_ARRANGEMENT) this.#ownTrees.add(idKey(h.name));
+    if (h.kind === KIND_ARRANGEMENT || h.kind === KIND_PERSON_NAME)
+      this.#ownRead.add(idKey(h.name));
     this.#boxes.names = names.filter((n) => !bytesEqual(n.name, h.name));
     this.#dirty = true;
   }
@@ -1273,17 +1330,17 @@ export class AppLink {
   /**
    * A name the person sets (names design 4.1 to 4.3): kept pending under its own message name in the store, written at rest into
    * its channel (the space for a person's and a device's name). `target` is the channel for a kind 14. A newer name of the same target replaces it.
+   * Kind 15 is the person's profile and is refused here: a rename is `setProfile`'s, and the setup name is pushed at rest from the typed name (names design 4.2).
    */
   setName(
     kind: number,
     target: Bytes | undefined,
     text: string,
     now: number,
-    options: { setup?: boolean } = {},
   ): { name: Bytes; effects: AppEffect[] } | SendError {
     if (this.#failed) return "not-ready";
     const named = kind === KIND_CHANNEL_NAME;
-    if (!named && kind !== KIND_PERSON_NAME && kind !== KIND_DEVICE_NAME) return "bad-input";
+    if (!named && kind !== KIND_DEVICE_NAME) return "bad-input";
     const view = target && this.#link.reading.channel(target);
     if (named && (!view || view.space || !target)) return "not-member";
     let content: string;
@@ -1307,7 +1364,7 @@ export class AppLink {
       channel: named ? target : undefined,
       name: this.#platform.random(16),
       content,
-      setup: kind === KIND_PERSON_NAME && options.setup === true,
+      setup: false,
     };
     this.#boxes.names = [...this.#boxes.names.filter((n) => !same(n)), made];
     this.#dirty = true;
@@ -1320,13 +1377,19 @@ export class AppLink {
     return space ? this.#names.arrangement(space) : { steps: [] };
   }
 
-  // Sections design 3.1's condition 2 failing: a first copy of a kind 17 of the space waits for its key, earlier or later than what is read.
-  #behind(steps: ArrangementWalk["steps"] = this.#walk().steps): boolean {
+  // Person profile design 3.2: the same walk over the kind 15 messages of the space.
+  #personWalk(): PersonWalk {
+    const space = this.#link.reading.space();
+    return space ? this.#names.profile(space) : { steps: [] };
+  }
+
+  // Sections design 3.1's condition 2 failing: a first copy of a kind 15 or 17 of the space waits for its key, earlier or later than what is read.
+  #behind(steps: WalkStep[]): boolean {
     return steps.some((x) => x.status === "passed");
   }
 
-  /** Sections design 3.1: the reading reached rest on this connection (`#reached`), and no first copy of a kind 17 waits for its key. */
-  #current(steps?: ArrangementWalk["steps"]): boolean {
+  /** Sections design 3.1, person profile design 3.1: the reading reached rest on this connection (`#reached`), and no first copy of the walk's kind waits for its key. */
+  #current(steps: WalkStep[]): boolean {
     const state = this.#link.state;
     return this.#reached && (state === "reading" || state === "rest") && !this.#behind(steps);
   }
@@ -1335,13 +1398,21 @@ export class AppLink {
   #shownArrangement(walk: ArrangementWalk = this.#walk()): Arrangement | undefined {
     const own = this.#boxes.names.filter((n) => n.kind === KIND_ARRANGEMENT).at(-1);
     const read = readArrangement(own?.content ?? "");
-    return read.ok ? read.value : walk.standing?.arrangement;
+    return read.ok ? read.value : walk.standing?.value;
   }
 
-  // Sections design 3.2: an item of an entry waits while an earlier pending entry of this device has no item ahead of it.
-  #arrangementAhead(item: OutboxItem, items: readonly OutboxItem[]): boolean {
-    if (item.kind !== KIND_ARRANGEMENT) return false;
-    const entries = this.#boxes.names.filter((n) => n.kind === KIND_ARRANGEMENT).map((n) => n.name);
+  // Person profile design 4: this device's latest pending kind 15 entry that is no setup one, else its setup name while no profile stands.
+  #pendingProfile(walk: PersonWalk): PersonProfile | undefined {
+    const mine = this.#boxes.names.filter((n) => n.kind === KIND_PERSON_NAME);
+    const entry = mine.filter((n) => !n.setup).at(-1) ?? (walk.standing ? undefined : mine.at(-1));
+    const read = entry && readPersonProfile(entry.content);
+    return read?.ok ? read.value : undefined;
+  }
+
+  // Sections design 3.2, person profile design 3.2: an item of an entry of kind 15 or 17 waits while an earlier pending entry of its kind has no item ahead of it.
+  #entryAhead(item: OutboxItem, items: readonly OutboxItem[]): boolean {
+    if (item.kind !== KIND_ARRANGEMENT && item.kind !== KIND_PERSON_NAME) return false;
+    const entries = this.#boxes.names.filter((n) => n.kind === item.kind).map((n) => n.name);
     const own = entries.findIndex((e) => bytesEqual(e, item.name));
     if (own < 0) return false; // an item whose entry is gone waits behind nothing
     const at = items.indexOf(item);
@@ -1351,33 +1422,38 @@ export class AppLink {
     });
   }
 
-  // The pending entries built over an own message, in the order they were made: each one's name and the name of the message it is built over, as hex.
-  #ownBases(): { name: string; over: string }[] {
+  // The pending entries of `kind` built over an own message, in the order they were made: each one's name and the name of the message it is built over, as hex.
+  #ownBases(kind: WalkKind): { name: string; over: string }[] {
     const own = toHex(this.#self);
     return this.#boxes.names.flatMap((n) => {
-      const read = n.kind === KIND_ARRANGEMENT ? readArrangement(n.content) : undefined;
+      const read =
+        n.kind !== kind
+          ? undefined
+          : kind === KIND_ARRANGEMENT
+            ? readArrangement(n.content)
+            : readPersonProfile(n.content);
       const base = read?.ok ? read.value.base : null;
       return base?.sender === own ? [{ name: toHex(n.name), over: base.name }] : [];
     });
   }
 
   /**
-   * Sections design 3.2, after a walk at rest (`#readBack` runs before it and cannot judge): an own message read back in this run is judged once, and one that took no
+   * Sections design 3.2, person profile design 3.2, after a walk at rest (`#readBack` runs before it and cannot judge): an own message of `kind` read back in this run is judged once, and one that took no
    * part at its turn raises `notApplied`, unless a first copy placed before it, or it itself, waits for its key (the `behind` line stays). With no first copy of the kind
    * waiting, every pending entry built over an own message that took no part is dropped, read back in this run or not, and raises it too.
    */
-  #judge(steps: ArrangementWalk["steps"]): void {
+  #judge(kind: WalkKind, steps: WalkStep[]): void {
     const waiting = steps.some((x) => x.status === "passed");
-    const bases = this.#ownBases();
+    const bases = this.#ownBases(kind);
     steps.forEach((step, at) => {
       if (!bytesEqual(step.sender, this.#self)) return;
       const key = idKey(step.name);
       if (step.status === "none" && !waiting && bases.length && this.#dropDoomed(step.name, bases))
-        this.#notApplied = true;
-      if (!this.#ownTrees.has(key) || this.#judged.has(key)) return;
+        this.#notApplied[kind] = true;
+      if (!this.#ownRead.has(key) || this.#judged.has(key)) return;
       if (steps.slice(0, at + 1).some((x) => x.status === "passed")) return;
       this.#judged.add(key);
-      if (step.status === "none") this.#notApplied = true;
+      if (step.status === "none") this.#notApplied[kind] = true;
     });
   }
 
@@ -1417,11 +1493,39 @@ export class AppLink {
             : null,
           current,
           behind,
-          notApplied: this.#notApplied,
+          notApplied: this.#notApplied[KIND_ARRANGEMENT],
         };
     if (JSON.stringify(now) === JSON.stringify(this.#arrangementTold)) return [];
     this.#arrangementTold = now;
     return [{ do: "arrangement", ...now }];
+  }
+
+  // Once per call, whether a Save can go and what is pending, when any differs from the last told (person profile design 4.1). While a rewind's pass has not reached rest, `current` alone is told, as for the arrangement.
+  #profileWriteEffect(walk: PersonWalk): AppEffect[] {
+    const current = this.#current(walk.steps);
+    const pending = this.#pendingProfile(walk);
+    const now: ProfileWrite = this.#rechecking
+      ? { ...(this.#profileWriteTold ?? NO_PROFILE_WRITE), current }
+      : {
+          current,
+          behind: this.#behind(walk.steps),
+          base: !!(pending ?? walk.standing),
+          pending: pending ? { name: pending.name, icon: pending.icon } : null,
+          notApplied: this.#notApplied[KIND_PERSON_NAME],
+        };
+    const had = this.#profileWriteTold;
+    const same =
+      had !== null &&
+      now.current === had.current &&
+      now.behind === had.behind &&
+      now.base === had.base &&
+      now.notApplied === had.notApplied &&
+      now.pending?.name === had.pending?.name &&
+      !now.pending === !had.pending &&
+      sameIcon(now.pending?.icon, had.pending?.icon);
+    if (same) return [];
+    this.#profileWriteTold = now;
+    return [{ do: "profile-write", ...now }];
   }
 
   /**
@@ -1430,7 +1534,7 @@ export class AppLink {
    */
   arrange(act: ArrangeAct, now: number): ArrangeAnswer {
     const r = this.#link.reading;
-    if (this.#failed || !this.#current()) return "not-ready";
+    if (this.#failed || !this.#current(this.#walk().steps)) return "not-ready";
     const held = new Set(
       r
         .channels()
@@ -1482,8 +1586,77 @@ export class AppLink {
       { kind: KIND_ARRANGEMENT, name, content, setup: false },
     ];
     this.#dirty = true;
-    this.#notApplied = false; // until the next change (sections design 3.2)
+    this.#notApplied[KIND_ARRANGEMENT] = false; // until the next change (sections design 3.2)
     return { answer: "queued", name, effects: this.#view([], now) };
+  }
+
+  /**
+   * The person's change to their profile (person profile design 3): the fields of `patch` (`name`, `icon`, or both) over the profile this device shows, the
+   * fields it does not know carried, built whole and stored as one pending kind 15 entry under a fresh message name, as `setName` stores a name. An entry not yet
+   * signed is replaced, a setup one included; one signed stays and goes first. Nothing is stored for an answer but `queued`.
+   */
+  setProfile(patch: { name?: string; icon?: Bytes | null }, now: number): ProfileAnswer {
+    const people = this.#personWalk();
+    if (this.#failed || !this.#current(people.steps)) return "not-ready";
+    if (typeof patch !== "object" || patch === null) return "bad-input";
+    const has = (k: "name" | "icon") => Object.hasOwn(patch, k);
+    const over = this.#pendingProfile(people) ?? people.standing?.value;
+    const name = has("name") ? patch.name : over?.name;
+    const icon = has("icon") ? patch.icon : (over?.icon ?? null);
+    // No name to start from: a profile needs one, so `setProfile` itself refuses it, not the pane alone.
+    if (name === undefined || (has("name") && !checkPersonName(this.#platform, name)))
+      return "bad-input";
+    if (icon === undefined || (icon !== null && !(isBytes(icon) && readableIcon(icon))))
+      return "bad-input";
+    const made: PersonProfile = {
+      base: null,
+      name,
+      icon,
+      rest: over?.rest ?? Object.create(null),
+    };
+    const space = this.#link.reading.space();
+    const entries = this.#boxes.names.filter((n) => n.kind === KIND_PERSON_NAME);
+    const signed = (n: PendingName) =>
+      !!space && this.#boxes.items(space).some((i) => bytesEqual(i.name, n.name) && i.built);
+    const unsigned = entries.filter((n) => !signed(n));
+    const kept = entries.filter(signed).at(-1);
+    const standing = people.standing;
+    // The base: what the shown profile is (this device's pending entry, else the standing profile, else a pending setup name), by identity; an unsigned entry it replaces
+    // passes its own base, the earliest one's. A pending setup entry is the shown profile only while no profile stands.
+    const id = (x: { sender: Bytes; name: Bytes }) => ({
+      sender: toHex(x.sender),
+      name: toHex(x.name),
+    });
+    const pends = entries.some((n) => !n.setup) || (!standing && entries.length > 0);
+    made.base = pends
+      ? unsigned[0]
+        ? baseOf(KIND_PERSON_NAME, unsigned[0].content)
+        : kept
+          ? id({ sender: this.#self, name: kept.name })
+          : null
+      : standing
+        ? id(standing)
+        : null;
+    let content: string;
+    try {
+      content = encodePersonProfile(made);
+    } catch {
+      return "bad-input"; // the name or the picture, or a limit
+    }
+    const entry = this.#platform.random(16);
+    const gone = new Set(unsigned.map((n) => idKey(n.name)));
+    if (space)
+      this.#put(
+        space,
+        this.#boxes.items(space).filter((i) => !gone.has(idKey(i.name))),
+      );
+    this.#boxes.names = [
+      ...this.#boxes.names.filter((n) => !gone.has(idKey(n.name))),
+      { kind: KIND_PERSON_NAME, name: entry, content, setup: false },
+    ];
+    this.#dirty = true;
+    this.#notApplied[KIND_PERSON_NAME] = false; // until the next change (person profile design 3.2)
+    return { answer: "queued", name: entry, effects: this.#view([], now) };
   }
 
   /**
@@ -1529,12 +1702,13 @@ export class AppLink {
       this.#typedName !== undefined &&
       !boxes.names.some((n) => n.kind === KIND_PERSON_NAME) &&
       !(space && this.#names.hasPerson(space)) &&
-      readName(KIND_PERSON_NAME, JSON.stringify({ name: this.#typedName })).ok
+      checkPersonName(this.#platform, this.#typedName)
     ) {
       boxes.names.push({
         kind: KIND_PERSON_NAME,
         name: this.#platform.random(16),
-        content: encodeName(KIND_PERSON_NAME, this.#typedName),
+        // Over no base, so it stands only while no profile does (person profile design 3.2).
+        content: encodePersonProfile({ base: null, name: this.#typedName, icon: null, rest: {} }),
         setup: true,
       });
       this.#dirty = true;
@@ -1553,12 +1727,12 @@ export class AppLink {
       });
       if (!queued.ok) continue;
       this.#nameWritten.add(key);
-      if (n.kind === KIND_ARRANGEMENT) {
-        // In the order the entries were made: before an item of a later entry (sections design 3.2).
-        const arranged = boxes.names.filter((x) => x.kind === KIND_ARRANGEMENT);
-        const rank = (name: Bytes) => arranged.findIndex((x) => bytesEqual(x.name, name));
+      if (n.kind === KIND_ARRANGEMENT || n.kind === KIND_PERSON_NAME) {
+        // In the order the entries were made: before an item of a later entry of its kind (sections design 3.2, person profile design 3.2).
+        const entries = boxes.names.filter((x) => x.kind === n.kind);
+        const rank = (name: Bytes) => entries.findIndex((x) => bytesEqual(x.name, name));
         const later = queued.value.findIndex(
-          (i) => i.kind === KIND_ARRANGEMENT && rank(i.name) > rank(n.name),
+          (i) => i.kind === n.kind && rank(i.name) > rank(n.name),
         );
         if (later >= 0) queued.value.splice(later, 0, queued.value.pop() as OutboxItem);
       }
@@ -1697,7 +1871,7 @@ export class AppLink {
         : this.#nameRefused && i.kind >= KIND_CHANNEL_NAME && i.kind <= KIND_DEVICE_NAME;
     const items = this.#boxes.items(channel);
     const item = items.find(
-      (i) => !done?.has(idKey(i.name)) && !held(i) && !this.#arrangementAhead(i, items),
+      (i) => !done?.has(idKey(i.name)) && !held(i) && !this.#entryAhead(i, items),
     );
     if (!item) return;
     // The blobs go before the message, one in flight; an item built before the relay lost a blob puts it again (SD 5.12 point 3).
@@ -1910,22 +2084,32 @@ export class AppLink {
     return fx;
   }
 
-  // Once per call, the names whose shown value changed in it; 15 and 16 are read from the channel `space()` names alone.
+  // Once per call, the names whose shown value changed in it; 15 and 16 are read from the channel `space()` names alone. Kind 15 is told with its picture, and a change of either counts (person profile design 4.1).
   #namesTold(): AppEffect[] {
     const space = this.#link.reading.space();
     const names: NameShown[] = [];
     for (const [k, t] of this.#nameTouched) {
+      const person = space && t.kind === KIND_PERSON_NAME ? this.#names.person(space) : undefined;
       const name =
         t.kind === KIND_CHANNEL_NAME
           ? this.#names.channel(t.target)
           : space &&
-            (t.kind === KIND_PERSON_NAME
-              ? this.#names.person(space)
-              : this.#names.device(space, t.target));
-      if ((this.#nameShown.get(k)?.name ?? undefined) === name) continue;
+            (t.kind === KIND_PERSON_NAME ? person?.name : this.#names.device(space, t.target));
+      const icon = person?.icon ?? null;
+      const had = this.#nameShown.get(k);
+      if (
+        (had?.name ?? undefined) === name &&
+        (t.kind !== KIND_PERSON_NAME || sameIcon(had?.icon, icon))
+      )
+        continue;
       if (name === undefined) this.#nameShown.delete(k);
-      else this.#nameShown.set(k, { ...t, name });
-      names.push({ kind: t.kind, target: t.target, name: name ?? null });
+      else this.#nameShown.set(k, { ...t, name, ...(t.kind === KIND_PERSON_NAME && { icon }) });
+      names.push({
+        kind: t.kind,
+        target: t.target,
+        name: name ?? null,
+        ...(t.kind === KIND_PERSON_NAME && { icon }),
+      });
     }
     this.#nameTouched.clear();
     return names.length ? [{ do: "names", names }] : [];

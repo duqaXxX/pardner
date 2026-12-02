@@ -65,9 +65,14 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
         creations.append(name)
         return createOutcome
     }
-    var named: [(kind: Int, target: Data?, text: String, setup: Bool)] = []
-    func setName(kind: Int, target: Data?, text: String, setup: Bool) async throws -> SendOutcome {
-        named.append((kind, target, text, setup))
+    var named: [(kind: Int, target: Data?, text: String)] = []
+    func setName(kind: Int, target: Data?, text: String) async throws -> SendOutcome {
+        named.append((kind, target, text))
+        return sendOutcome
+    }
+    var profiled: [ProfilePatch] = []
+    func setProfile(_ patch: ProfilePatch) async throws -> SendOutcome {
+        profiled.append(patch)
         return sendOutcome
     }
     var arranged: [SectionAct] = []
@@ -1259,6 +1264,34 @@ final class PairingControllerTests: XCTestCase {
         rig.harness.link.emit(.arrangement(second))
         let got = await readings(rig.controller, 4)
         XCTAssertEqual(got, [.reset, .arrangement(first), .reset, .arrangement(second)], "each connection's arrangement follows its own reset")
+        await rig.controller.shutdown()
+    }
+
+    func testAProfileWriteReachesTheReadingsAfterTheResetOfItsConnection() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let first = HostValue.object(["do": .string("profile-write"), "current": .bool(false), "behind": .bool(false), "base": .bool(false), "pending": .null, "notApplied": .bool(false)])
+        let second = HostValue.object(["do": .string("profile-write"), "current": .bool(true), "behind": .bool(false), "base": .bool(true), "pending": .null, "notApplied": .bool(false)])
+        rig.harness.link.emit(.profileWrite(first))
+        rig.harness.link.emit(.faulted("the host faulted"))
+        _ = await wait(rig.controller, "no fault") { if case .fault(.failed, _) = $0 { return true } else { return false } }
+        let retried = await rig.controller.retry()
+        XCTAssertTrue(retried)
+        rig.harness.link.emit(.profileWrite(second))
+        let got = await readings(rig.controller, 4)
+        XCTAssertEqual(got, [.reset, .profileWrite(first), .reset, .profileWrite(second)], "each connection's profile-write follows its own reset")
+        await rig.controller.shutdown()
+    }
+
+    func testAProfileSaveOnTheControllerGoesToTheLinkAndEndsWithNoConnection() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        let none = try await rig.controller.setProfile(ProfilePatch(name: "Ada"))
+        XCTAssertEqual(none, .ended, "no connection runs before launch")
+        await rig.controller.launch()
+        let patch = ProfilePatch(name: "Ada", picture: .remove)
+        let outcome = try await rig.controller.setProfile(patch)
+        XCTAssertEqual(outcome, rig.harness.link.sendOutcome)
+        XCTAssertEqual(rig.harness.link.profiled, [patch])
         await rig.controller.shutdown()
     }
 

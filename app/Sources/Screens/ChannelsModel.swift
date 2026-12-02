@@ -72,7 +72,7 @@ public final class ChannelsModel {
     /// Which import of this form is the last one asked for (an earlier one that ends later is dropped).
     private var imports = 0
     /// What reads and cuts a chosen file; the tests give one that ends when they say.
-    @ObservationIgnored var makeAvatar: @Sendable (URL) -> Result<Data, BotAvatarImport.Refusal> = { BotAvatarImport.make(from: $0) }
+    @ObservationIgnored var makeAvatar: @Sendable (URL) -> Result<Data, AvatarImport.Refusal> = { AvatarImport.make(from: $0) }
     /// The name the sheet opened with.
     private var nameShown: String?
     /// What the channel-name field left out or cut, until the next good edit.
@@ -374,7 +374,7 @@ public final class ChannelsModel {
             importing = false
             switch result {
             case .success(let png):
-                guard let image = NSImage(data: png) else { return avatarProblem = BotAvatarImport.Refusal.notAnImage.line }
+                guard let image = NSImage(data: png) else { return avatarProblem = AvatarImport.Refusal.notAnImage.line }
                 (avatar, avatarImage) = (.set(png), image)
             case .failure(let refusal): avatarProblem = refusal.line
             }

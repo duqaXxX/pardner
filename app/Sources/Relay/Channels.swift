@@ -26,6 +26,34 @@ public struct OutboxDraft: Sendable, Equatable {
     }
 }
 
+/// The fields of the person's profile a Save changes, and no other (person profile design 3): a field left nil is not sent, so a name changed on another
+/// device meanwhile is not sent back.
+public struct ProfilePatch: Sendable, Equatable {
+    public enum Picture: Sendable, Equatable {
+        /// The image the app made (a PNG or a JPEG of at most 256 pixels and 65,536 bytes).
+        case set(Data)
+        /// `"icon": null`.
+        case remove
+    }
+
+    public var name: String?
+    public var picture: Picture?
+
+    public init(name: String? = nil, picture: Picture? = nil) { (self.name, self.picture) = (name, picture) }
+
+    /// The object `setProfile` reads: only the fields edited.
+    var hostValue: HostValue {
+        var fields: [String: HostValue] = [:]
+        if let name { fields["name"] = .string(name) }
+        switch picture {
+        case .set(let bytes)?: fields["icon"] = .bytes(bytes)
+        case .remove?: fields["icon"] = .null
+        case nil: break
+        }
+        return .object(fields)
+    }
+}
+
 /// A message named by its sender and its name.
 public struct MessageReference: Sendable, Equatable {
     public let device: Data

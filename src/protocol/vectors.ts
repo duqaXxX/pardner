@@ -66,12 +66,15 @@ import type { Bytes, Platform } from "./platform.ts";
 import {
   encodeArrangement,
   encodeName,
+  encodePersonProfile,
   encodeProfile,
   Names,
+  type PersonProfile,
   type Profile,
   Profiles,
   readArrangement,
   readName,
+  readPersonProfile,
   readProfile,
 } from "./profile.ts";
 import {
@@ -925,6 +928,23 @@ function profileCase(c: Case): string {
   }
 }
 
+/** A `Names` holding the messages `c.values` list, in their order (a value with no `content` is a header the device could not open). */
+function namesFrom(c: Case): Names {
+  const names = new Names();
+  for (const m of (c.values ?? []) as NameShownJson[]) {
+    const h = {
+      kind: m.kind,
+      channel: fromHex(m.channel),
+      sender: fromHex(m.sender),
+      name: fromHex(m.name),
+      blobs: Array.from({ length: m.files ?? 0 }, (_, i) => new Uint8Array(32).fill(i)),
+    };
+    if (m.content === undefined) names.see(m.position, h);
+    else names.take(m.position, h, m.content);
+  }
+  return names;
+}
+
 /**
  * A `name.json` case: `name-read` reads `c.text` as the content of a message of kind `c.kind` and
  * gives the name; `name-encode` writes the name `c.text` for that kind; `name-shown` hands
@@ -940,25 +960,14 @@ function nameCase(c: Case): string {
     case "name-encode":
       return encodeName(c.kind ?? 0, c.text ?? "");
     default: {
-      const names = new Names();
-      for (const m of (c.values ?? []) as NameShownJson[]) {
-        const h = {
-          kind: m.kind,
-          channel: fromHex(m.channel),
-          sender: fromHex(m.sender),
-          name: fromHex(m.name),
-          blobs: Array.from({ length: m.files ?? 0 }, (_, i) => new Uint8Array(32).fill(i)),
-        };
-        if (m.content === undefined) names.see(m.position, h);
-        else names.take(m.position, h, m.content);
-      }
+      const names = namesFrom(c);
       const [kind, id, device] = (c.text ?? "").split(":");
       const at = fromHex(id ?? "");
       const name =
         kind === "14"
           ? names.channel(at)
           : kind === "15"
-            ? names.person(at)
+            ? names.person(at)?.name
             : names.device(at, fromHex(device ?? ""));
       return name ?? "none";
     }
@@ -975,20 +984,9 @@ function nameCase(c: Case): string {
 function arrangementCase(c: Case): string {
   if (c.op === "arrangement-encode") return encodeArrangement(c.inputs as never);
   if (c.op === "arrangement-shown") {
-    const names = new Names();
-    for (const m of (c.values ?? []) as NameShownJson[]) {
-      const h = {
-        kind: m.kind,
-        channel: fromHex(m.channel),
-        sender: fromHex(m.sender),
-        name: fromHex(m.name),
-        blobs: Array.from({ length: m.files ?? 0 }, (_, i) => new Uint8Array(32).fill(i)),
-      };
-      if (m.content === undefined) names.see(m.position, h);
-      else names.take(m.position, h, m.content);
-    }
+    const names = namesFrom(c);
     const { steps, standing } = names.arrangement(fromHex(c.text ?? ""));
-    const tree = standing?.arrangement.sections.map((s) => s.name).join(",") || "-";
+    const tree = standing?.value.sections.map((s) => s.name).join(",") || "-";
     return `${steps.map((s) => s.status).join(",")}|${standing ? tree : "none"}`;
   }
   if (c.op === "arrangement-act") {
@@ -1004,6 +1002,27 @@ function arrangementCase(c: Case): string {
   }
   const r = readArrangement(c.text ?? "");
   return r.ok ? encodeArrangement(r.value) : `error:${r.error}`;
+}
+
+/**
+ * A `person.json` case: `person-read` reads `c.text` and writes it back; `person-encode` writes `c.inputs` (its icon in hex, or null);
+ * `person-shown` hands `c.values` (as `name-shown` does) to a `Names` and walks the space `c.text` through `Names.person`: the outcome of each
+ * message in place order, then `|` and the name and icon (hex, `-` for none) of the standing profile, `none` when no profile stands.
+ */
+function personCase(c: Case): string {
+  if (c.op === "person-shown") {
+    const names = namesFrom(c);
+    const space = fromHex(c.text ?? "");
+    const shown = names.person(space);
+    const statuses = names.profile(space).steps.map((s) => s.status);
+    return `${statuses.join(",")}|${shown ? `${shown.name}/${shown.icon ? toHex(shown.icon) : "-"}` : "none"}`;
+  }
+  if (c.op === "person-encode") {
+    const j = c.inputs as unknown as Omit<PersonProfile, "icon"> & { icon: string | null };
+    return encodePersonProfile({ ...j, icon: j.icon === null ? null : fromHex(j.icon) });
+  }
+  const r = readPersonProfile(c.text ?? "");
+  return r.ok ? encodePersonProfile(r.value) : `error:${r.error}`;
 }
 
 function outcome(
@@ -1070,6 +1089,10 @@ function outcome(
     case "arrangement-shown":
     case "arrangement-act":
       return arrangementCase(c);
+    case "person-read":
+    case "person-encode":
+    case "person-shown":
+      return personCase(c);
     case "blob-open": {
       const opened = openBlob(p, given(c.id), key, input);
       return opened.ok ? toHex(opened.value) : `error:${opened.error}`;
@@ -1254,6 +1277,7 @@ const STRUCTURES = [
   "name",
   "arrangement",
   "deletion",
+  "person",
 ];
 
 /**

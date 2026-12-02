@@ -14,13 +14,13 @@ public struct SettingsPanel: View {
     let usage: [Data: SessionUsage]
     let apiBots: Set<Data>
     let icons: [Data: NSImage]
-    /// The person's name as the device read it, for the Profile pane.
-    let personName: String?
+    /// The profile the Profile pane stands on, and whether its Save can go.
+    let profile: ShownProfile
     /// Opens a bot's Edit form (`ChannelsModel.openEditBot`); nil where the window has no pairing.
     let editBot: ((Data) -> Void)?
 
-    public init(model: SettingsModel, bots: [DevicesModel.ListedBot] = [], usage: [Data: SessionUsage] = [:], apiBots: Set<Data> = [], icons: [Data: NSImage] = [:], personName: String? = nil, renameThisMac: (() -> Void)? = nil, editBot: ((Data) -> Void)? = nil) {
-        (self.model, self.bots, self.usage, self.apiBots, self.icons, self.personName, self.renameThisMac, self.editBot) = (model, bots, usage, apiBots, icons, personName, renameThisMac, editBot)
+    public init(model: SettingsModel, bots: [DevicesModel.ListedBot] = [], usage: [Data: SessionUsage] = [:], apiBots: Set<Data> = [], icons: [Data: NSImage] = [:], profile: ShownProfile = ReadingModel().profileShown, renameThisMac: (() -> Void)? = nil, editBot: ((Data) -> Void)? = nil) {
+        (self.model, self.bots, self.usage, self.apiBots, self.icons, self.profile, self.renameThisMac, self.editBot) = (model, bots, usage, apiBots, icons, profile, renameThisMac, editBot)
     }
 
     public var body: some View {
@@ -30,7 +30,7 @@ public struct SettingsPanel: View {
             Group {
                 switch model.pane {
                 case .general?: GeneralPane()
-                case .profile?: ProfilePane(model: model.profile, live: personName, ready: model.devices.ready)
+                case .profile?: ProfilePane(model: model.profile, shown: profile)
                 case .devices?: DevicesPane(model: model.devices, renameThisMac: renameThisMac)
                 case .bots?: BotsPane(model: model.devices, bots: bots, usage: usage, apiBots: apiBots, icons: icons, edit: editBot)
                 case nil: EmptyView()
@@ -121,26 +121,39 @@ struct GeneralPane: View {
     }
 }
 
-/// Profile: the person's name, the same on every device of theirs; the picture comes with issue #96. Save is the pane's action, the default one.
+/// Profile: the person's picture and name, the same on every device of theirs, and their id (person profile design 8.2). Save is the pane's action, the default one.
 struct ProfilePane: View {
     @Bindable var model: ProfileModel
-    let live: String?
-    let ready: Bool
+    let shown: ShownProfile
+
+    /// The system's panel, offering the images the platform decodes; the model reads the file.
+    private func choose() {
+        let asked = model.ticket // the panel is modeless: its answer is for this showing of the window alone
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.begin { response in
+            if response == .OK, let url = panel.url { model.importPicture(from: url, for: asked) }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PaneHeader(title: "Profile", subtitle: "How you appear on every device of yours.") {
-                Button("Save") { model.save(live: live, ready: ready) }
-                    .buttonStyle(PardnerButton(prominent: true)).disabled(!model.canSave(live: live, ready: ready))
-                    .keyboardShortcut(.defaultAction).accessibilityLabel("Save your name")
+                Button("Save") { model.save(shown) }
+                    .buttonStyle(PardnerButton(prominent: true)).disabled(!model.canSave(shown))
+                    .keyboardShortcut(.defaultAction).accessibilityLabel("Save your profile")
             }
-            VStack(alignment: .leading, spacing: PardnerMetrics.gap) {
-                Field(title: "Name", hint: "The name your other devices show for you.", error: nil) {
-                    TextField("", text: Binding(get: { model.text(live: live) }, set: { model.edited = $0 }), prompt: Text("Set your name"))
+            VStack(alignment: .leading, spacing: PardnerMetrics.gap * 1.5) {
+                picture
+                Field(title: "Name", hint: shown.base ? "The name your other devices show for you." : "The name your other devices show for you. Your profile needs one before it can be saved.", error: nil) {
+                    TextField("", text: Binding(get: { model.text(shown) }, set: { model.edited = $0 }), prompt: Text("Set your name"))
                         .accessibilityLabel("Your name")
                 }
-                if !ready {
-                    Text("Reading your devices…").font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                if let person = model.person { identity(person) }
+                if let notice = ProfileModel.notice(shown) {
+                    Text(notice).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 if let problem = model.problem {
                     Text(problem).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.delText).fixedSize(horizontal: false, vertical: true)
@@ -148,6 +161,46 @@ struct ProfilePane: View {
             }
             .padding(.horizontal, PardnerMetrics.gap * 2.5).padding(.top, PardnerMetrics.gap)
             Spacer()
+        }
+    }
+
+    /// The picture at 64 points, Choose a picture… and Remove picture; an image dropped on the row is chosen as the panel's file is.
+    private var picture: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Picture").font(PardnerFont.ui(size: 13, weight: .semibold))
+            HStack(spacing: PardnerMetrics.gap * 1.5) {
+                Avatar(name: model.text(shown).isEmpty ? "You" : model.text(shown), isBot: false, icon: model.image(shown), size: 64).accessibilityLabel("Your picture")
+                Button("Choose a picture\u{2026}") { choose() }
+                    .buttonStyle(PardnerButton(prominent: false)).accessibilityLabel("Choose a picture")
+                if model.hasPicture(shown) {
+                    Button("Remove picture") { model.removePicture(shown) }
+                        .buttonStyle(PardnerButton(prominent: false)).accessibilityLabel("Remove your picture")
+                }
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                guard let url = urls.first else { return false }
+                model.importPicture(from: url)
+                return true
+            }
+            if let problem = model.pictureProblem {
+                Text(problem).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.delText)
+            } else {
+                Text("A square picture, 256 pixels at most. Drop an image here, or choose one.").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+            }
+        }
+    }
+
+    /// The person id in full, to select and to copy.
+    private func identity(_ person: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Your id").font(PardnerFont.ui(size: 13, weight: .semibold))
+            HStack(alignment: .top) {
+                Text(person).font(PardnerFont.mono(size: 11, weight: .regular)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                Button("Copy") { Clipboard.copy(person) }
+                    .buttonStyle(PardnerButton(prominent: false)).accessibilityLabel("Copy your id")
+            }
+            .padding(PardnerMetrics.gap * 1.25).card()
+            Text("Your person id on this relay. A new device is given it, with the relay's address and key, when it is paired.").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
         }
     }
 }

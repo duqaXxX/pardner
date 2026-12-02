@@ -57,6 +57,17 @@ final class ClickableTests: XCTestCase {
         XCTAssertGreaterThan(seen, 8, "the controls are found")
     }
 
+    /// The person's row is a menu (person profile design 8.1): its modifiers are the `+` menu's, so it keeps the pointing hand while it is enabled and the arrow while `openSettings` is nil.
+    func testThePersonsRowMenuKeepsThePointingHand() throws {
+        let (_, lines) = try XCTUnwrap(try screens().first { $0.name == "MainWindow.swift" })
+        let start = try XCTUnwrap(lines.firstIndex { $0.contains(#"Button("Profile\u{2026}")"#) }, "the menu's first item")
+        let menu = try XCTUnwrap((0..<start).reversed().first { lines[$0].contains("Menu {") })
+        let text = Self.statement(lines, from: menu, at: try XCTUnwrap(lines[menu].range(of: "Menu {")).lowerBound)
+        XCTAssertTrue(text.contains(#"Button("Settings\u{2026}")"#), "Profile… and Settings…")
+        XCTAssertTrue(text.contains(".buttonStyle(.clickable)") && text.contains(".clickable(openSettings != nil)") && text.contains(".disabled(openSettings == nil)"))
+        XCTAssertTrue(text.contains(#".accessibilityLabel("Your profile")"#))
+    }
+
     /// The windows of the bot setup (bot setup design 4, point 4): each button of theirs takes the hand from `.clickable` or from the app's button style,
     /// which keeps the arrow while it is disabled.
     func testEveryButtonOfTheSetupAndChannelWindowsTakesTheHand() throws {

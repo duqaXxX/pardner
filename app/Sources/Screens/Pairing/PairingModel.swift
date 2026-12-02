@@ -84,7 +84,10 @@ public final class PairingModel {
         sections = SectionsModel(conversation: conversation, channels: channels) { try await controller.arrange($0) }
         files = FileOpener(conversation: conversation, devices: devices, send: { channel, draft in try await controller.send(channel: channel, draft: draft) }) { await controller.fetchFile(channel: $0, blob: $1) }
         channels.files = files
-        (self.controller, storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers) = (controller, true, devices, SettingsModel(devices: devices, controller: controller), channels, conversation, composers)
+        let settings = SettingsModel(devices: devices, controller: controller)
+        // The Profile pane clears the edits a `profile-write` effect shows saved and ends its Save (person profile design 8.2).
+        conversation.onProfileWrite = { [weak settings] in settings?.profile.written($0) }
+        (self.controller, storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers) = (controller, true, devices, settings, channels, conversation, composers)
     }
 
     /// This Mac's name as System Settings shows it. Read when the join form opens: the lookup can wait on the network, so it is not made at launch.

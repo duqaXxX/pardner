@@ -684,7 +684,7 @@ MainActor.assumeIsolated {
             let chosen = sampleAvatar(red: 0.16, green: 0.45, blue: 0.62)
             let avatarSheets: [(String, AvatarChange, NSImage?, String?)] = [
                 ("bots-edit-avatar", .set(chosen), NSImage(data: chosen), nil),
-                ("bots-edit-avatar-refused", .set(chosen), NSImage(data: chosen), BotAvatarImport.Refusal.notAnImage.line),
+                ("bots-edit-avatar-refused", .set(chosen), NSImage(data: chosen), AvatarImport.Refusal.notAnImage.line),
             ]
             for (name, change, image, problem) in avatarSheets {
                 let model = ChannelsModel(devices: DevicesModel(state: busy), sheet: .editBot(bot: miniBot), avatar: change, avatarImage: image, avatarProblem: problem)
@@ -800,7 +800,7 @@ MainActor.assumeIsolated {
             settings.open(.general)
             try render(appearance, SettingsPanel(model: settings), size: NSSize(width: 760, height: 560), to: "settings-general-\(theme).png")
             settings.open(.profile)
-            try render(appearance, SettingsPanel(model: settings, personName: "Ada Lovelace"), size: NSSize(width: 760, height: 560), to: "settings-profile-\(theme).png")
+            try render(appearance, SettingsPanel(model: settings, profile: ShownProfile(name: "Ada Lovelace", icon: nil, current: true, behind: false, base: true, notApplied: false)), size: NSSize(width: 760, height: 560), to: "settings-profile-\(theme).png")
             settings.present = {}
             settings.open(.bots)
             // The samples' two bots carry a profile; a third, with a label alone, has not been seen in a channel yet.

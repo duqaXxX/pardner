@@ -184,6 +184,13 @@ export function readableIcon(icon: Bytes): boolean {
   return side !== undefined && side >= 16 && side <= 256;
 }
 
+// The picture of an icon field (PD 6.8), or `undefined` when it is no icon; `null` is no icon here, a person's profile takes it before calling.
+function readIcon(text: unknown): Bytes | undefined {
+  const icon =
+    typeof text === "string" && text.length <= MAX_ICON_TEXT ? fromBase64(text) : undefined;
+  return icon && readableIcon(icon) ? icon : undefined;
+}
+
 /** The entries of `models` that read, the first 64: what a bot writes, so that one bad entry never makes the whole profile unreadable. */
 export function readableModels(models: readonly ProfileModel[]): ProfileModel[] {
   return models.filter((m) => readModel(m) !== undefined).slice(0, MAX_MODELS);
@@ -242,11 +249,8 @@ export function readProfile(content: string): Result<Profile> {
     profile.account = { name: a.name, plan: a.plan };
   }
   if ("icon" in json) {
-    const icon =
-      typeof json.icon === "string" && json.icon.length <= MAX_ICON_TEXT
-        ? fromBase64(json.icon)
-        : undefined;
-    if (!icon || !readableIcon(icon)) return fail("bad-input");
+    const icon = readIcon(json.icon);
+    if (!icon) return fail("bad-input");
     profile.icon = icon;
   }
   if ("models" in json) {
@@ -348,10 +352,12 @@ function nameFits(kind: number, name: unknown): name is string {
 }
 
 /**
- * The name a message of `kind` (14, 15 or 16) carries (names design 2.1), or `bad-input`. A field it
- * does not know is ignored; one that does not read is no name, and the device shows the previous one.
+ * The name a message of `kind` (14 or 16) carries (names design 2.1), or `bad-input`; kind 15 carries a
+ * profile (`readPersonProfile`) and is no name here. A field it does not know is ignored; one that does
+ * not read is no name, and the device shows the previous one.
  */
 export function readName(kind: number, content: string): Result<string> {
+  if (kind === KIND_PERSON_NAME) return fail("bad-input");
   let json: unknown;
   try {
     json = JSON.parse(content);
@@ -366,9 +372,10 @@ export function checkPersonName(_platform: Platform, name: string): boolean {
   return nameFits(KIND_PERSON_NAME, name);
 }
 
-/** The content of a name message of `kind`; a name `readName` would refuse throws. */
+/** The content of a name message of `kind` (14 or 16); a name `readName` would refuse throws. */
 export function encodeName(kind: number, name: string): string {
-  if (!nameFits(kind, name)) throw new RangeError("a name readName refuses");
+  if (kind === KIND_PERSON_NAME || !nameFits(kind, name))
+    throw new RangeError("a name readName refuses");
   return JSON.stringify({ name });
 }
 
@@ -443,6 +450,10 @@ const carriedBytes = (c: Record<string, unknown>): number =>
 const hexOf = (v: unknown, pattern: RegExp): v is string =>
   typeof v === "string" && pattern.test(v);
 
+// Whether `b` is a base: null, or the sender and message name of the message it was built over.
+const baseFits = (b: unknown): b is { sender: string; name: string } | null =>
+  b === null || (record(b) && hexOf(b.sender, HEX_CHANNEL) && hexOf(b.name, HEX_ID));
+
 /**
  * The arrangement of a message's content (sidebar sections design 2), or `bad-input`: whole, or not
  * at all (crypto.md 9). A field it does not know is carried, so that a later version's field
@@ -456,8 +467,7 @@ export function readArrangement(content: string): Result<Arrangement> {
     const json: unknown = JSON.parse(content);
     if (nestsPast(json) || !record(json) || !Array.isArray(json.sections)) return fail("bad-input");
     const b = json.base;
-    if (b !== null && !(record(b) && hexOf(b.sender, HEX_CHANNEL) && hexOf(b.name, HEX_ID)))
-      return fail("bad-input");
+    if (!baseFits(b)) return fail("bad-input");
     if (json.sections.length > MAX_SECTIONS) return fail("bad-input");
     const ids = new Set<string>();
     const channels = new Set<string>();
@@ -487,7 +497,7 @@ export function readArrangement(content: string): Result<Arrangement> {
     );
     if (size > MAX_CARRIED) return fail("bad-input");
     return ok({
-      base: b === null ? null : { sender: b.sender as string, name: b.name as string },
+      base: b === null ? null : { sender: b.sender, name: b.name },
       sections,
       carried,
     });
@@ -519,8 +529,60 @@ export function encodeArrangement(a: Arrangement): string {
   return content;
 }
 
-/** Kind 17 takes a body from the copy at `first` alone (sidebar sections design 3.2). */
-const firstCopyOnly = (kind: number): boolean => kind === KIND_ARRANGEMENT;
+const MAX_PERSON = 98_304; // bytes of content; above the sum of the limits, so a readable base with any valid patch over it encodes
+
+/** A person's profile (kind 15, person profile design 2.2): the name and the picture whole, the base it was built over, and the fields of a later version, carried. */
+export interface PersonProfile {
+  base: { sender: string; name: string } | null;
+  name: string;
+  icon: Bytes | null;
+  rest: Record<string, unknown>;
+}
+
+/**
+ * The profile of a message's content (person profile design 2.2), or `bad-input`: `base`, `name`
+ * and `icon` all required, whole or not at all (crypto.md 9). A field it does not know is carried
+ * in `rest`; one inside `base` is read past. Any exception inside is a refusal.
+ */
+export function readPersonProfile(content: string): Result<PersonProfile> {
+  try {
+    if (typeof content !== "string" || utf8Length(content) > MAX_PERSON) return fail("bad-input");
+    const json: unknown = JSON.parse(content);
+    if (
+      nestsPast(json) ||
+      !record(json) ||
+      !baseFits(json.base) ||
+      !nameFits(KIND_PERSON_NAME, json.name)
+    )
+      return fail("bad-input");
+    const icon = json.icon === null ? null : readIcon(json.icon);
+    if (icon === undefined) return fail("bad-input");
+    const rest = carry(json, ["base", "name", "icon"]);
+    if (carriedBytes(rest) > MAX_CARRIED) return fail("bad-input");
+    const b = json.base;
+    return ok({ base: b && { sender: b.sender, name: b.name }, name: json.name, icon, rest });
+  } catch {
+    return fail("bad-input");
+  }
+}
+
+/** The content of a person's profile, `rest` written beside the known fields (`JSON.stringify` writes integer-like keys first, whatever their order); one `readPersonProfile` would refuse throws. */
+export function encodePersonProfile(p: PersonProfile): string {
+  if (Object.keys(p.rest).some((k) => k === "base" || k === "name" || k === "icon"))
+    throw new RangeError("a rest field named as a known one");
+  const content = JSON.stringify({
+    base: p.base && { sender: p.base.sender, name: p.base.name },
+    name: p.name,
+    icon: p.icon && toBase64(p.icon),
+    ...p.rest,
+  });
+  if (!readPersonProfile(content).ok) throw new RangeError("a profile readPersonProfile refuses");
+  return content;
+}
+
+/** Kinds 15 and 17 take a body from the copy at `first` alone (sidebar sections design 3.2, person profile design 3.2). */
+const firstCopyOnly = (kind: number): boolean =>
+  kind === KIND_ARRANGEMENT || kind === KIND_PERSON_NAME;
 
 /** A name message's header as `Names` takes it: where it is, what it names, and who sent it. */
 type NameHeader = Pick<MessageHeader, "kind" | "channel" | "sender" | "name">;
@@ -533,25 +595,29 @@ interface Copy {
   name: Bytes;
   /** The place of the first copy seen, from its header, whether or not the body opened. */
   first: number;
-  /** The place of the first copy opened (kind 17: the first copy only, opened or not under a held key), and its name when it reads and carries no file. */
+  /** The place of the first copy opened (kinds 15 and 17: the first copy only, opened or not under a held key), and its name when it reads and carries no file. */
   opened?: number;
   shown?: string | undefined;
   /** The arrangement of a kind 17 copy that opened, reads and carries no file. */
   arrangement?: Arrangement | undefined;
+  /** The profile of a kind 15 copy that opened, reads and carries no file. */
+  profile?: PersonProfile | undefined;
 }
 
-/** One kind 17 message of the walk (sidebar sections design 3.2): `passed` while its body has not opened, `none` when it takes no part, `stands` when it became the standing tree. */
-export interface ArrangementStep {
+/** One message of a walk (sidebar sections design 3.2, person profile design 3.2): `passed` while its body has not opened, `none` when it takes no part, `stands` when it became the standing one. */
+export interface WalkStep {
   sender: Bytes;
   name: Bytes;
   status: "passed" | "none" | "stands";
 }
 
-/** The walk over the kind 17 messages of a space: each message's outcome in place order, and the tree that stands. */
-export interface ArrangementWalk {
-  steps: ArrangementStep[];
-  standing?: { sender: Bytes; name: Bytes; arrangement: Arrangement };
+/** The walk over the kind 15 or 17 messages of a space: each message's outcome in place order, and the value that stands. */
+export interface Walk<T> {
+  steps: WalkStep[];
+  standing?: { sender: Bytes; name: Bytes; value: T };
 }
+export type ArrangementWalk = Walk<Arrangement>;
+export type PersonWalk = Walk<PersonProfile>;
 
 /**
  * Which name a device shows (names design 3, the model's `channelNameOf`, `personNameOf` and
@@ -559,7 +625,7 @@ export interface ArrangementWalk {
  * (SD 5.6), opened or not, and the content of those it opened, in any order, each with its place in
  * the relay's sequence. Copies of one name count once, at the place of the first copy, which the
  * header gives; the latest place wins whatever arrived last; a body that does not read or carries
- * files is no name. Kinds 15 and 16 count in the space the caller names alone. Kind 17 takes a body from the first copy alone and is read by `arrangement`, not by the name getters. A caller builds a new
+ * files is no name. Kinds 15 and 16 count in the space the caller names alone. Kinds 15 and 17 take a body from the first copy alone and are read by `profile` and `arrangement`, not by the name getters. A caller builds a new
  * one when the reading starts again from the start, as it does its `Profiles`.
  */
 export class Names {
@@ -572,7 +638,7 @@ export class Names {
     const key = copyKey(h);
     const had = this.#copies.get(key);
     if (!had || position < had.first) {
-      // A body taken from a later copy no longer counts, for kind 17, where only the first copy's does.
+      // A body taken from a later copy no longer counts, for kinds 15 and 17, where only the first copy's does.
       this.#copies.set(key, {
         ...(firstCopyOnly(h.kind) ? undefined : had),
         kind: h.kind,
@@ -584,7 +650,7 @@ export class Names {
     }
   }
 
-  /** A message once opened. The same place is the same message, taken again: it replaces what was taken. `content` is undefined for a kind 17 body that did not open under a key the device holds: it takes no part (design 3.1). */
+  /** A message once opened. The same place is the same message, taken again: it replaces what was taken. `content` is undefined for a kind 15 or 17 body that did not open under a key the device holds: it takes no part (design 3.1). */
   take(
     position: number,
     h: NameHeader & Pick<MessageHeader, "blobs">,
@@ -606,35 +672,57 @@ export class Names {
       copy.arrangement = read?.ok ? read.value : undefined;
       return;
     }
+    if (h.kind === KIND_PERSON_NAME) {
+      const read =
+        h.blobs.length === 0 && content !== undefined ? readPersonProfile(content) : undefined;
+      copy.profile = read?.ok ? read.value : undefined;
+      return;
+    }
     const read =
       h.blobs.length === 0 && content !== undefined ? readName(h.kind, content) : undefined;
     copy.shown = read?.ok ? read.value : undefined;
   }
 
   /**
-   * Which arrangement stands in `space` (sidebar sections design 3.2, the model's `arrangementWalk`): the kind 17
-   * messages of the space in the place of their first copies, each in its turn. A message whose first copy has not
-   * opened is passed over; one that does not read takes no part; one built over the standing tree, or over none
-   * while none stands, becomes the standing tree; any other takes no part. Run again whenever a body opens.
+   * Which arrangement stands in `space` (sidebar sections design 3.2, the model's `arrangementWalk`): see `#walk`.
    */
   arrangement(space: Bytes): ArrangementWalk {
-    const steps: ArrangementStep[] = [];
-    let standing: ArrangementWalk["standing"];
+    return this.#walk(KIND_ARRANGEMENT, space, (c) => c.arrangement);
+  }
+
+  /** Which profile stands in `space` (person profile design 3.2, the model's `personWalk`): the walk of `arrangement`, over kind 15. */
+  profile(space: Bytes): PersonWalk {
+    return this.#walk(KIND_PERSON_NAME, space, (c) => c.profile);
+  }
+
+  /**
+   * The walk (the model's `walkOf`): the messages of `kind` in `space` in the place of their first copies, each in its turn. A
+   * message whose first copy has not opened is passed over; one that does not read takes no part; one built over the standing
+   * value, or over none while none stands, becomes it; any other takes no part. Run again whenever a body opens.
+   */
+  #walk<T extends { base: { sender: string; name: string } | null }>(
+    kind: number,
+    space: Bytes,
+    bodyOf: (c: Copy) => T | undefined,
+  ): Walk<T> {
+    const steps: WalkStep[] = [];
+    let standing: Walk<T>["standing"];
     const copies = [...this.#copies.values()]
-      .filter((c) => c.kind === KIND_ARRANGEMENT && bytesEqual(c.channel, space))
+      .filter((c) => c.kind === kind && bytesEqual(c.channel, space))
       .sort((a, b) => a.first - b.first);
     for (const c of copies) {
-      const step: ArrangementStep = { sender: c.sender, name: c.name, status: "none" };
+      const step: WalkStep = { sender: c.sender, name: c.name, status: "none" };
       steps.push(step);
+      const value = bodyOf(c);
       if (c.opened === undefined) step.status = "passed";
-      else if (c.arrangement) {
-        const { base } = c.arrangement;
+      else if (value) {
+        const { base } = value;
         const over = base
           ? standing && base.sender === toHex(standing.sender) && base.name === toHex(standing.name)
           : !standing;
         if (over) {
           step.status = "stands";
-          standing = { sender: c.sender, name: c.name, arrangement: c.arrangement };
+          standing = { sender: c.sender, name: c.name, value };
         }
       }
     }
@@ -654,9 +742,9 @@ export class Names {
     return this.#latest((c) => c.kind === KIND_CHANNEL_NAME && bytesEqual(c.channel, channel));
   }
 
-  /** The person's name, from `space` alone. */
-  person(space: Bytes): string | undefined {
-    return this.#latest((c) => c.kind === KIND_PERSON_NAME && bytesEqual(c.channel, space));
+  /** The person's profile, the one that stands in `space`, or `undefined`. */
+  person(space: Bytes): PersonProfile | undefined {
+    return this.profile(space).standing?.value;
   }
 
   /** The name of `device`, from `space` alone and sent by that device itself. */

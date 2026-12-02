@@ -93,7 +93,7 @@ const stateOf = (names: Names) => {
   const w = names.arrangement(SPACE);
   return {
     steps: w.steps.map((s) => s.status),
-    standing: w.standing?.arrangement.sections[0]?.name,
+    standing: w.standing?.value.sections[0]?.name,
   };
 };
 
@@ -148,18 +148,13 @@ test("a kind 17 body that did not open under a held key takes no part, and a lat
   assert.deepEqual(stateOf(names), { steps: ["none", "stands"], standing: "Second" });
 });
 
-test("kinds 14, 15 and 16 keep the earliest opened copy rule", () => {
-  for (const kind of [14, 15, 16]) {
+test("kinds 14 and 16 keep the earliest opened copy rule", () => {
+  for (const kind of [14, 16]) {
     const names = new Names();
     const h = { ...msg(1), kind, channel: kind === 14 ? fill(0x11) : SPACE };
     names.see(1, h);
     names.take(5, h, '{"name":"docs"}');
-    const shown =
-      kind === 14
-        ? names.channel(fill(0x11))
-        : kind === 15
-          ? names.person(SPACE)
-          : names.device(SPACE, ADA);
+    const shown = kind === 14 ? names.channel(fill(0x11)) : names.device(SPACE, ADA);
     assert.equal(shown, "docs", `kind ${kind}`);
   }
 });
