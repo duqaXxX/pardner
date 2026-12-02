@@ -90,7 +90,7 @@ struct ThreadPanel: View {
                         }
                         .padding(.top, row.offset)
                     }
-                    if let composer { PendingRows(model: composer, mark: .thread) }
+                    if let composer { PendingRows(model: composer, mark: .thread, icon: Naming.personIcon(model)) }
                     // The end of the thread, the row the scroll position names while the view follows it; its spacing is the room under the last row.
                     Color.clear.frame(height: 1).id(Self.end)
                 }

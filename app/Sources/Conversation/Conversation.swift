@@ -740,6 +740,8 @@ public struct BotProfile: Sendable, Equatable {
 public struct ShownNames: Sendable, Equatable {
     public private(set) var channels: [Data: String] = [:]
     public private(set) var persons: [Data: String] = [:]
+    /// The picture of the profile the person's name belongs to (kind 15's `icon`), by the person; absent when the profile has none.
+    public private(set) var personIcons: [Data: Data] = [:]
     public private(set) var devices: [Data: String] = [:]
 
     /// One `names` effect: each entry gives the name now shown for its target, or `null` when none shows.
@@ -749,7 +751,9 @@ public struct ShownNames: Sendable, Equatable {
             let name = entry["name"]?.stringValue
             switch Int(kind) {
             case 14: channels[target] = name
-            case 15: persons[target] = name
+            case 15:
+                persons[target] = name
+                personIcons[target] = entry["icon"]?.bytesValue
             case 16: devices[target] = name
             default: break
             }
@@ -795,10 +799,47 @@ public struct ShownArrangement: Sendable, Equatable {
     }
 }
 
+/// What the Profile pane stands on and whether its Save can go (person profile design 4.1, 8.2): the profile shown, this device's pending entry first.
+public struct ShownProfile: Sendable, Equatable {
+    public var name: String?
+    public var icon: Data?
+    /// Every kind 15 of the space is read and applied: a Save is offered only then.
+    public var current: Bool
+    /// The device waits for a copy of a kind 15 that is still to come.
+    public var behind: Bool
+    /// There is a profile to build over: with none, the name is required.
+    public var base: Bool
+    /// The device's own last change took no part when read back (design 3.2).
+    public var notApplied: Bool
+
+    public init(name: String?, icon: Data?, current: Bool, behind: Bool, base: Bool, notApplied: Bool) {
+        (self.name, self.icon, self.current, self.behind, self.base, self.notApplied) = (name, icon, current, behind, base, notApplied)
+    }
+}
+
+/// The `profile-write` effect (person profile design 4.1), as the link tells it.
+struct ShownProfileWrite: Sendable, Equatable {
+    var current = false, behind = false, base = false, notApplied = false
+    /// This device's pending entry; nil with none.
+    var pending: Pending?
+
+    /// An entry's profile: `icon` nil is the removal of the picture.
+    struct Pending: Sendable, Equatable {
+        var name: String
+        var icon: Data?
+    }
+
+    mutating func take(_ effect: HostValue) {
+        (current, behind, base, notApplied) = (effect["current"] == .bool(true), effect["behind"] == .bool(true), effect["base"] == .bool(true), effect["notApplied"] == .bool(true))
+        pending = effect["pending"]?["name"]?.stringValue.map { Pending(name: $0, icon: effect["pending"]?["icon"]?.bytesValue) }
+    }
+}
+
 /// The channels and the bots' profiles, as the link delivered them.
 public struct ReadingModel: Sendable, Equatable {
     public private(set) var names = ShownNames()
     public private(set) var arrangement = ShownArrangement()
+    private var profileWrite = ShownProfileWrite()
     public private(set) var channels: [Data: Channel] = [:]
     public private(set) var profiles: [Data: BotProfile] = [:]
     /// The display names the owner gave bots, by device id: kept on this Mac alone, set from the pairing store (bot display name design 3).
@@ -896,11 +937,27 @@ public struct ReadingModel: Sendable, Equatable {
     /// One `arrangement` effect of the link.
     public mutating func take(arrangement effect: HostValue) { arrangement.take(effect) }
 
+    /// One `profile-write` effect of the link.
+    public mutating func take(profileWrite effect: HostValue) { profileWrite.take(effect) }
+
     /// The person's own name, when one shows (a Mac has one person).
     public var personName: String? { names.persons.values.first }
 
+    /// The person's own picture, when the profile read has one.
+    public var personIcon: Data? { names.personIcons.values.first }
+
+    /// The profile the Profile pane stands on: this device's pending entry, else the profile read (design 8.2).
+    public var profileShown: ShownProfile {
+        let write = profileWrite
+        let (name, icon) = write.pending.map { ($0.name as String?, $0.icon) } ?? (personName, personIcon)
+        return ShownProfile(name: name, icon: icon, current: write.current, behind: write.behind, base: write.base, notApplied: write.notApplied)
+    }
+
     /// Whether `device` is one of the person's own apps, as the Devices list names them.
     public func isOwn(_ device: Data) -> Bool { ownDevices.contains(device) }
+
+    /// The person's own apps, as the Devices list names them: the ids that show the person's picture.
+    public var ownApps: Set<Data> { ownDevices }
 
     /// The newest `usage` of each bot that carries a window, by `usage.at`, across every channel read.
     public var windows: [Data: SessionUsage] {

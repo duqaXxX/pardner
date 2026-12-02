@@ -56,6 +56,9 @@ public final class ConversationModel {
     /// Asked after each event is folded in: the sections' model settles a channel made from a section once it shows. One slot: one `SectionsModel` per model is assumed.
     @ObservationIgnored var onReading: (() -> Void)?
 
+    /// Asked after a `profile-write` effect is folded in, with the profile the pane stands on: the Profile pane clears the edits it sees saved and ends its Save (design 8.2).
+    @ObservationIgnored var onProfileWrite: ((ShownProfile) -> Void)?
+
     func apply(_ event: ReadingEvent) {
         defer { onReading?() }
         switch event {
@@ -63,6 +66,9 @@ public final class ConversationModel {
         case .profile(let profile): reading.take(profile: profile)
         case .names(let names): reading.take(names: names)
         case .arrangement(let sections): reading.take(arrangement: sections)
+        case .profileWrite(let write):
+            reading.take(profileWrite: write)
+            onProfileWrite?(reading.profileShown)
         case .reset:
             reading = ReadingModel()
             reading.setOwnDevices(own)

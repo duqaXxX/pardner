@@ -42,8 +42,10 @@ import {
   type Arrangement,
   encodeArrangement,
   encodeName,
+  encodePersonProfile,
   encodeProfile,
   readArrangement,
+  readPersonProfile,
 } from "../../src/protocol/profile.ts";
 import { platform } from "../relay/support.ts";
 import { epochEntry, fill, type Keyed, keyed, message, signedBy } from "../relay/world.ts";
@@ -2187,6 +2189,26 @@ const namesOf = (fx: AppEffect[]) =>
   fx.flatMap((e) =>
     e.do === "names" ? e.names.map((n) => [n.kind, idKey(n.target), n.name] as const) : [],
   );
+/** A kind 15 content (person profile design 2.2): the profile `name` with `icon`, built over `base` (the sender and message name of another kind 15) or over none. */
+const personContent = (
+  name: string,
+  base: { sender: Bytes; name: Bytes } | null = null,
+  icon: Bytes | null = null,
+) =>
+  encodePersonProfile({
+    base: base && { sender: toHex(base.sender), name: toHex(base.name) },
+    name,
+    icon,
+    rest: {},
+  });
+/** `setProfile`'s entry stored through the rig's store: its message name, and its effects settled. */
+const savedBy = (r: Rig, patch: Parameters<Rig["link"]["setProfile"]>[0], now = 10) => {
+  const set = r.link.setProfile(patch, now);
+  assert.ok(typeof set === "object", `a profile is saved, not ${String(set)}`);
+  return { ...set, effects: r.settle(set.effects, now) };
+};
+const save = (r: Rig, patch: Parameters<Rig["link"]["setProfile"]>[0], now = 10) =>
+  savedBy(r, patch, now).effects;
 
 test("names 3: a channel's, the person's and a device's names are told from their own channels, the latest place winning", () => {
   const s = scene({ space: true });
@@ -2194,9 +2216,9 @@ test("names 3: a channel's, the person's and a device's names are told from thei
   const talk = addChannel(s, fill(9, 16));
   const spare = addChannel(s, spaceNonce(platform, s.alice.id), "bot");
   s.wire.put(4, nameIn(s, talk.id, talk.epoch(), 14, encodeName(14, "docs"), 1));
-  s.wire.put(4, nameIn(s, s.channel, home, 15, encodeName(15, "Alice"), 2));
+  s.wire.put(4, nameIn(s, s.channel, home, 15, personContent("Alice"), 2));
   s.wire.put(4, nameIn(s, s.channel, home, 16, encodeName(16, "Mac one"), 3));
-  s.wire.put(4, nameIn(s, spare.id, spare.epoch(), 15, encodeName(15, "From a spare"), 4));
+  s.wire.put(4, nameIn(s, spare.id, spare.epoch(), 15, personContent("From a spare"), 4));
   s.wire.put(4, nameIn(s, talk.id, talk.epoch(), 14, encodeName(14, "web"), 5));
   s.wire.put(4, nameIn(s, talk.id, talk.epoch(), 14, "not json", 6));
   const r = rig(s);
@@ -2241,9 +2263,9 @@ test("personal space 2.6, review K4: a kind 15 refused with result 1 in the spac
   s.epoch();
   const r = appRig(s);
   r.connect();
-  const sent = post(r, s.channel, { kind: 15, content: encodeName(15, "Alice") });
-  assert.equal(only(sent.effects, "submit").length, 1, "submitted");
-  const fx = r.give(results(sent.effects, 1), 11);
+  const sent = save(r, { name: "Alice" }, 10);
+  assert.equal(only(sent, "submit").length, 1, "submitted");
+  const fx = r.give(results(sent, 1), 11);
   assert.deepEqual(fxOf(fx, "channel-fault"), [], "no fault in the space");
   assert.equal(itemsOf(r.outWrites.at(-1), s.channel).length, 0, "dropped");
 });
@@ -2260,9 +2282,14 @@ test("names 2.1: a name is queued only in its own class and only when its conten
   const bytes = new Uint8Array([1]);
   const file = [{ bytes, type: "text/plain", name: "a" }];
   assert.equal(
-    rc.link.send(conv.channel, { kind: 15, content: encodeName(15, "Alice") }, 10),
+    rc.link.send(conv.channel, { kind: 15, content: personContent("Alice") }, 10),
     "bad-input",
-    "a person name in a conversation channel",
+    "a person's profile in a conversation channel",
+  );
+  assert.equal(
+    rs.link.send(space.channel, { kind: 15, content: personContent("Alice") }, 10),
+    "bad-input",
+    "a person's profile in the space: `setProfile` alone writes it",
   );
   assert.equal(
     rc.link.send(conv.channel, { kind: 16, content: encodeName(16, "Mac") }, 10),
@@ -2427,28 +2454,21 @@ const kindsOf = (fx: AppEffect[]) =>
     assert.ok(m.ok, "a message");
     return m.value.header.kind;
   });
-const rename = (
-  r: Rig,
-  kind: 14 | 15 | 16,
-  target: Bytes | undefined,
-  text: string,
-  now = 10,
-  setup = false,
-) => {
-  const set = r.link.setName(kind, target, text, now, { setup });
+const rename = (r: Rig, kind: 14 | 16, target: Bytes | undefined, text: string, now = 10) => {
+  const set = r.link.setName(kind, target, text, now);
   assert.ok(typeof set === "object", `a name is set, not ${set}`);
   return r.settle(set.effects, now);
 };
 const spaceRig = (over: Partial<AppLinkOptions> = {}) => {
   const s = scene({ space: true });
-  s.epoch();
-  return { s, r: rig(s, over, s.alice.first) };
+  const home = s.epoch();
+  return { s, home, r: rig(s, over, s.alice.first) };
 };
 
 test("names 4.2, 4.4: a person's name is pending in the store, written into the space under its message name, and cleared when it is read back", () => {
   const { s, r } = spaceRig();
   r.connect();
-  const fx = rename(r, 15, undefined, "Alice", 10, true);
+  const fx = save(r, { name: "Alice" }, 10);
   assert.deepEqual(
     storedNames(r).map((n) => n.kind),
     [15],
@@ -2470,7 +2490,7 @@ test("names 4.4: a restart before the send keeps the name and sends it under the
   const { s, r } = spaceRig();
   r.connect();
   r.hold(true);
-  const set = r.link.setName(15, undefined, "Alice", 10);
+  const set = r.link.setProfile({ name: "Alice" }, 10);
   assert.ok(typeof set === "object");
   const w = r.settle(set.effects, 10).at(-1);
   assert.ok(w?.do === "write");
@@ -2485,9 +2505,9 @@ test("names 4.4: a restart before the send keeps the name and sends it under the
 test("names 4.4, R3-1: a name renamed back to an earlier one is cleared by its message name alone: the earlier message of that name clears nothing", () => {
   const { s, r } = spaceRig();
   r.connect();
-  drive(s, r, rename(r, 15, undefined, "Alpha"), 11);
-  drive(s, r, rename(r, 15, undefined, "Beta", 30), 31);
-  rename(r, 15, undefined, "Alpha", 50); // back to the first name, under a new message name
+  drive(s, r, save(r, { name: "Alpha" }), 11);
+  drive(s, r, save(r, { name: "Beta" }, 30), 31);
+  save(r, { name: "Alpha" }, 50); // back to the first name, under a new message name
   const stored = storedNames(r);
   assert.equal(stored.length, 1);
   const t = rig(s, { outbox: r.outWrites.at(-1) as AppOutbox }, s.alice.first); // a restart: every start reads from position 0
@@ -2504,7 +2524,7 @@ test("names 2.2, D-N3 A: a refused name stays pending, no other goes out on that
   const { s, r } = spaceRig();
   r.connect();
   r.hold(true);
-  const a = r.link.setName(15, undefined, "Alice", 10);
+  const a = r.link.setProfile({ name: "Alice" }, 10);
   const b = r.link.setName(16, undefined, "Mac one", 10);
   assert.ok(typeof a === "object" && typeof b === "object");
   r.hold(false);
@@ -2534,9 +2554,13 @@ test("names 2.2, D-N3 A: a refused name stays pending, no other goes out on that
 test("names 4.2: a setup name is dropped once the sequence holds a kind 15 of the person under another message name, and a rename is not", () => {
   const s = scene({ space: true });
   const home = s.epoch();
-  s.wire.put(4, nameIn(s, s.channel, home, 15, encodeName(15, "Set since"), 2));
-  const r = rig(s, {}, s.alice.first);
-  rename(r, 15, undefined, "First setup", 0, true);
+  const first = rig(s, { typedName: "First setup" }, s.alice.first);
+  first.hold(true);
+  first.connect();
+  const outbox = first.outWrites.at(-1) as AppOutbox;
+  assert.equal(outbox.names?.filter((n) => n.kind === 15).length, 1, "the setup name is stored");
+  s.wire.put(4, nameIn(s, s.channel, home, 15, personContent("Set since"), 2));
+  const r = rig(s, { outbox }, s.alice.first);
   const fx = r.connect();
   assert.deepEqual(
     kindsOf(fx).filter((k) => k === 15),
@@ -2545,7 +2569,7 @@ test("names 4.2: a setup name is dropped once the sequence holds a kind 15 of th
   );
   assert.deepEqual(storedNames(r), [], "dropped from the store");
   assert.deepEqual(namesOf(fx).at(-1), [15, idKey(s.alice.id), "Set since"]);
-  rename(r, 15, undefined, "A rename", 20);
+  save(r, { name: "A rename" }, 20);
   assert.equal(storedNames(r).length, 1, "a rename has no such condition");
 });
 
@@ -2553,7 +2577,7 @@ test("names 4.2: the person's and the device's names wait for the space's first 
   const s = scene({ space: true });
   const r = rig(s, {}, s.alice.first);
   r.connect();
-  const fx = rename(r, 15, undefined, "Alice");
+  const fx = save(r, { name: "Alice" });
   assert.deepEqual(kindsOf(fx), []);
   assert.deepEqual(
     itemsOf(r.outWrites.at(-1), s.channel),
@@ -2621,11 +2645,11 @@ test("names 4.1, review T5: a second rename before the first went out replaces i
   const { s, r } = spaceRig();
   r.connect();
   r.hold(true);
-  const a = r.link.setName(15, undefined, "First", 10);
+  const a = r.link.setProfile({ name: "First" }, 10);
   assert.ok(typeof a === "object");
   r.settle(a.effects, 10);
   r.answer(true, 11); // the first is queued, not built, its write held
-  const b = r.link.setName(15, undefined, "Second", 12);
+  const b = r.link.setProfile({ name: "Second" }, 12);
   assert.ok(typeof b === "object");
   r.hold(false);
   const fx = drive(s, r, [...r.settle(b.effects, 12), ...r.answer(true, 13)], 14);
@@ -2654,7 +2678,7 @@ test("names 4.2: the first device writes the name typed at setup as the person's
 test("names 4.2: the setup name yields to a kind 15 of the person already in the sequence", () => {
   const s = scene({ space: true });
   const home = s.epoch();
-  s.wire.put(4, nameIn(s, s.channel, home, 15, encodeName(15, "Set elsewhere"), 2));
+  s.wire.put(4, nameIn(s, s.channel, home, 15, personContent("Set elsewhere"), 2));
   const r = rig(s, { typedName: "Ada", ownName: "Mac one" }, s.alice.first);
   const fx = r.connect();
   assert.deepEqual(
@@ -2826,7 +2850,7 @@ test("sections 3.1: arrange waits for the first rest of the connection; a push k
   assert.equal(ok(), false, "before any read");
   r.connect();
   assert.equal(ok(), true, "at rest");
-  s.wire.put(4, nameIn(s, s.channel, home, 15, encodeName(15, "Alice"), 2));
+  s.wire.put(4, nameIn(s, s.channel, home, 15, personContent("Alice"), 2));
   r.give(s.wire.push(s.wire.items.length - 1), 13);
   assert.equal(ok(), true, "a pushed message moves the reading to reading and back: kept");
   r.drop(20);
@@ -2859,7 +2883,7 @@ test("sections 3.1: no act while the first copy of a kind 17 of the space waits 
   // Placed before the tree that can be read, and unopened: a second tree (built over none, here) is not enough.
   s.wire.put(4, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Old", []]]), 1));
   s.wire.put(4, treeIn(s, home, other, treeOf(null, [[SECTION(2), "New", []]]), 2));
-  s.wire.put(4, nameIn(s, s.channel, late.epoch, 15, encodeName(15, "Hidden"), 3)); // another kind, unopened: it does not count
+  s.wire.put(4, nameIn(s, s.channel, late.epoch, 15, personContent("Hidden"), 3)); // another kind, unopened: it does not count
   r.connect();
   assert.equal(act(), "not-ready", "behind");
   const held = s.epochs[0];
@@ -3126,7 +3150,7 @@ test("sections 5: a refused kind 17 stays pending under its own mark: no fault, 
   const e2 = queuedBy(r, NEW("B"), 13);
   assert.deepEqual(submitted(e2.effects), [], "held on this connection");
   assert.deepEqual(itemsOf(r.outWrites.at(-1), s.channel), [], "and not even written");
-  const named = rename(r, 15, undefined, "Alice", 14);
+  const named = save(r, { name: "Alice" }, 14);
   assert.deepEqual(kindsOf(named), [15], "a name is not held back by it");
   assert.equal(pendingTrees(r).length, 1, "the entry is pending");
   r.drop(15);
@@ -3138,7 +3162,7 @@ test("sections 5: a refused kind 17 stays pending under its own mark: no fault, 
 test("sections 5: a refused name holds back no kind 17", () => {
   const { r } = sectionsRig();
   r.connect();
-  const name = rename(r, 15, undefined, "Alice", 10);
+  const name = save(r, { name: "Alice" }, 10);
   r.give(results(name, 1), 11);
   const e = queuedBy(r, NEW("A"), 12);
   assert.equal(submitted(e.effects).length, 1);
@@ -3190,7 +3214,7 @@ test("sections 4.1: the effect tells the shown tree, current and behind when any
     12,
   );
   assert.deepEqual(names17(theirs), [["Theirs", 0]], "a standing tree from another device");
-  const quiet = pushTree(s, r, nameIn(s, s.channel, home, 15, encodeName(15, "Alice"), 2), 13);
+  const quiet = pushTree(s, r, nameIn(s, s.channel, home, 15, personContent("Alice"), 2), 13);
   assert.deepEqual(arrangementsOf(quiet), [], "a message that changes nothing tells nothing");
   const mine = queuedBy(r, NEW("Mine"), 14);
   assert.deepEqual(
@@ -4383,3 +4407,685 @@ for (const [how, j] of namesI)
       "I and J are both gone",
     );
   });
+
+// Person profile design 3 to 4.1 (PR P): `setProfile`, its gate, the walk of kind 15 with "not applied", the drop of entries that can no longer stand, and the `profile-write` effect.
+const PNG64 = Uint8Array.from(
+  Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAElFTkSuQmCC", "base64"),
+);
+const JPEG64 = Uint8Array.from(
+  Buffer.from(
+    "/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCABAAEABAREA/9oACAEBAAA/ABI0/9k=",
+    "base64",
+  ),
+);
+/** A kind 15 message of `by` in the space, sealed in `epoch`; its message name is `fill(140 + n)`. */
+function personIn(
+  s: Scene,
+  epoch: { id: Bytes; key: Bytes },
+  by: Keyed,
+  content: string,
+  n: number,
+) {
+  return signedBy(
+    by,
+    sealMessage(
+      platform,
+      epoch.key,
+      {
+        channel: s.channel,
+        counter: n,
+        epoch: epoch.id,
+        sender: by.id,
+        run: fill(4, 16),
+        incarnation: s.wire.incarnation,
+        time: 1_700_000_000_000,
+        kind: 15,
+        name: fill(140 + n, 16),
+      },
+      { files: [], content },
+    ),
+  );
+}
+const profileId = (by: Keyed, n: number) => ({ sender: by.id, name: fill(140 + n, 16) });
+const writesOf = (fx: AppEffect[]) => fxOf(fx, "profile-write").map(({ do: _, ...rest }) => rest);
+const lastWrite = (fx: AppEffect[]) => writesOf(fx).at(-1);
+/** The name the last `names` effect of the list tells for the person, with its picture. */
+const personShown = (fx: AppEffect[]) =>
+  fxOf(fx, "names")
+    .flatMap((e) => e.names)
+    .filter((n) => n.kind === 15)
+    .map((n) => [n.name, n.icon] as const)
+    .at(-1);
+const pendingProfiles = (r: Rig) =>
+  storedNames(r)
+    .filter((n) => n.kind === 15)
+    .map((n) => {
+      const read = readPersonProfile(n.content);
+      assert.ok(read.ok, "a stored kind 15 reads");
+      return { entry: n.name, setup: n.setup, ...read.value };
+    });
+const baseIs = (b: { sender: string; name: string } | null, of: { sender: Bytes; name: Bytes }) =>
+  assert.deepEqual(b, { sender: toHex(of.sender), name: toHex(of.name) });
+
+test("person profile 3: setProfile stores one pending kind 15 entry over the profile shown, writes it into the space under its message name, and clears it when read back", () => {
+  const { s, r, home, other } = sectionsRig();
+  assert.equal(r.link.setProfile({ name: "Ada" }, 5), "not-ready", "nothing is read");
+  r.connect();
+  pushTree(s, r, personIn(s, home, other, personContent("Theirs"), 1), 11);
+  const set = savedBy(r, { name: "Mine", icon: PNG64 }, 12);
+  const [mine] = pendingProfiles(r);
+  assert.ok(mine);
+  assert.deepEqual(
+    [mine.entry, mine.setup, mine.icon, Object.keys(mine.rest)],
+    [set.name, false, PNG64, []],
+  );
+  baseIs(mine.base, profileId(other, 1));
+  const sent = drive(s, r, set.effects, 13);
+  const built = only(sent, "submit")
+    .map((f) => decodeMessage(f.signed))
+    .find((m) => m.ok && m.value.header.kind === 15);
+  assert.ok(built?.ok, "submitted");
+  assert.deepEqual(built.value.header.channel, s.channel, "into the space");
+  assert.deepEqual(built.value.header.name, set.name, "under the entry's message name");
+  assert.deepEqual(pendingProfiles(r), [], "read back: no longer pending");
+  assert.deepEqual(personShown(sent), ["Mine", PNG64], "told with its picture");
+});
+
+test("person profile 3: setProfile refuses a field it cannot encode, and a profile with no name to start from; nothing is stored", () => {
+  const { r } = sectionsRig();
+  r.connect();
+  const refused = (patch: unknown) =>
+    assert.equal(r.link.setProfile(patch as never, 10), "bad-input", JSON.stringify(patch));
+  refused({ icon: PNG64 }); // no profile to build over and no name
+  refused({});
+  refused(null);
+  refused("Ada");
+  refused({ name: "" });
+  refused({ name: "a@b" });
+  refused({ name: " Ada" });
+  refused({ name: "a".repeat(65) });
+  refused({ name: 7 });
+  refused({ name: undefined });
+  refused({ name: "Ada", icon: undefined });
+  refused({ name: "Ada", icon: Uint8Array.of(1, 2, 3) });
+  refused({ name: "Ada", icon: "iVBORw0KGgo=" });
+  refused({ name: "Ada", icon: new Uint8Array(65_537) });
+  assert.deepEqual(storedNames(r), [], "nothing was stored");
+  assert.equal(typeof r.link.setProfile({ name: "Ada", icon: null }, 11), "object");
+});
+
+test("person profile 3.1: a Save waits for the first rest of the connection; a push keeps it, a drop, a rewind and a refusal clear it", () => {
+  const { s, r, home, other } = sectionsRig();
+  const ok = () => typeof r.link.setProfile({ name: "Ada" }, 12) === "object";
+  assert.equal(ok(), false, "before any read");
+  r.connect();
+  assert.equal(ok(), true, "at rest");
+  pushTree(s, r, personIn(s, home, other, personContent("Theirs"), 1), 13);
+  assert.equal(ok(), true, "a pushed message moves the reading to reading and back: kept");
+  r.drop(20);
+  assert.equal(ok(), false, "a dropped connection clears it");
+  r.connect(30_000);
+  assert.equal(ok(), true, "at rest again");
+  s.wire.incarnation = fill(8, 16);
+  r.give([s.wire.served()], 40);
+  assert.equal(ok(), false, "a rewind clears it, until the pass reaches rest");
+  r.give(s.wire.read(0), 41);
+  assert.equal(ok(), true);
+  r.give([{ type: "refused", reason: 3 }], 42);
+  assert.equal(ok(), false, "refused");
+});
+
+test("person profile 3.1: no Save while the first copy of a kind 15 of the space waits for its key, whenever it was placed; other kinds and later copies do not wait", () => {
+  const { s, r, late, home, other } = sectionsRig({ late: true });
+  assert.ok(late);
+  const save = () => r.link.setProfile({ name: "Ada" }, 12);
+  // Placed before the profile that can be read, and unopened: a second profile (built over none, here) is not enough.
+  s.wire.put(4, personIn(s, late.epoch, other, personContent("Old"), 1));
+  s.wire.put(4, personIn(s, home, other, personContent("New"), 2));
+  s.wire.put(4, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Hidden", []]]), 3)); // another kind, unopened: it does not count
+  s.wire.put(4, nameIn(s, s.channel, late.epoch, 16, encodeName(16, "Mac"), 4)); // so is this
+  const fx = r.connect();
+  assert.equal(save(), "not-ready", "behind");
+  assert.deepEqual(lastWrite(fx), {
+    current: false,
+    behind: true,
+    base: true,
+    pending: null,
+    notApplied: false,
+  });
+  const held = s.epochs[0];
+  assert.ok(held);
+  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
+  r.drop(13);
+  const again = r.connect(60_000);
+  assert.deepEqual(lastWrite(again), {
+    current: true,
+    behind: false,
+    base: true,
+    pending: null,
+    notApplied: false,
+  });
+  assert.equal(typeof save(), "object", "the key came: current");
+});
+
+test("person profile 3.1: a kind 15 whose body fails under a key the device holds takes no part, does not hold the Save and is not waited for", () => {
+  const { s, r, home, other } = sectionsRig();
+  const wrong = { id: home.id, key: platform.random(32) };
+  s.wire.put(4, personIn(s, wrong, other, personContent("Gone"), 1));
+  s.wire.put(4, personIn(s, home, other, personContent("Theirs"), 2));
+  const fx = r.connect();
+  assert.deepEqual(personShown(fx), ["Theirs", null], "the profile placed after it stands");
+  assert.deepEqual(
+    lastWrite(fx),
+    { current: true, behind: false, base: true, pending: null, notApplied: false },
+    "current: it holds nothing",
+  );
+  assert.equal(typeof r.link.setProfile({ name: "Ada" }, 12), "object");
+});
+
+test("person profile 4.1: the profile-write effect tells current, behind, base, the pending entry and notApplied when any differs, and nothing when none does", () => {
+  const { s, r, home, other } = sectionsRig();
+  const first = r.connect();
+  assert.deepEqual(
+    writesOf(first),
+    [
+      { current: false, behind: false, base: false, pending: null, notApplied: false },
+      { current: true, behind: false, base: false, pending: null, notApplied: false },
+    ],
+    "told at the link's first view, then at the first rest: nothing to build over",
+  );
+  const theirs = pushTree(
+    s,
+    r,
+    personIn(s, home, other, personContent("Theirs", null, JPEG64), 1),
+    12,
+  );
+  assert.deepEqual(lastWrite(theirs), {
+    current: true,
+    behind: false,
+    base: true,
+    pending: null,
+    notApplied: false,
+  });
+  const quiet = pushTree(
+    s,
+    r,
+    treeIn(s, home, other, treeOf(null, [[SECTION(1), "T", []]]), 2),
+    13,
+  );
+  assert.deepEqual(writesOf(quiet), [], "a message that changes nothing tells nothing");
+  const mine = savedBy(r, { name: "Mine" }, 14);
+  assert.deepEqual(
+    lastWrite(mine.effects)?.pending,
+    { name: "Mine", icon: JPEG64 },
+    "the picture carried",
+  );
+  assert.equal(writesOf(mine.effects).length, 1, "one effect for the call");
+  const dropped = r.drop(20);
+  assert.deepEqual(
+    lastWrite(dropped),
+    {
+      current: false,
+      behind: false,
+      base: true,
+      pending: { name: "Mine", icon: JPEG64 },
+      notApplied: false,
+    },
+    "a drop clears current alone",
+  );
+});
+
+test("person profile 4.1: a stored entry is told once after a load, a setup name only while no profile stands, and base counts a pending setup name", () => {
+  const { s, r, home, other } = sectionsRig({}, { typedName: "Ada", ownName: "Mac one" });
+  r.hold(true);
+  r.connect();
+  r.hold(false);
+  const stored = r.outWrites.at(-1) as AppOutbox;
+  assert.equal(stored.names?.filter((n) => n.kind === 15).length, 1, "the setup name is stored");
+  const load = rig(s, { outbox: stored }, s.alice.first);
+  const loaded = load.connect();
+  assert.deepEqual(
+    writesOf(loaded).at(0),
+    {
+      current: false,
+      behind: false,
+      base: true,
+      pending: { name: "Ada", icon: null },
+      notApplied: false,
+    },
+    "told at the load, before any read: base counts the setup name",
+  );
+  // A profile placed by another device stands: the setup name is no longer shown as pending.
+  const placed = pushTree(s, load, personIn(s, home, other, personContent("Elsewhere"), 1), 20);
+  assert.deepEqual(lastWrite(placed)?.pending, null);
+  assert.equal(lastWrite(placed)?.base, true);
+});
+
+test("person profile 4.1: a new link with nothing pending tells profile-write once at its first view, and nothing at the next view with no change", () => {
+  const { r } = sectionsRig();
+  const first = r.settle(r.link.start(0), 0);
+  assert.deepEqual(
+    writesOf(first),
+    [{ current: false, behind: false, base: false, pending: null, notApplied: false }],
+    "told once after the link is made, before any read",
+  );
+  assert.deepEqual(writesOf(r.settle(r.link.tick(1), 1)), [], "the next view changes nothing");
+});
+
+test("person profile 3: the base is the profile the device shows: the standing profile, the entry a Save replaces (its own base), or the signed entry that stays", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  pushTree(s, r, personIn(s, home, other, personContent("Theirs"), 1), 11);
+  r.hold(true);
+  const e1 = r.link.setProfile({ name: "One" }, 12);
+  assert.ok(typeof e1 === "object");
+  r.settle(e1.effects, 12); // stored, not built: its write is held
+  const e2 = r.link.setProfile({ icon: PNG64 }, 13);
+  assert.ok(typeof e2 === "object");
+  r.settle(e2.effects, 13);
+  r.answer(true, 13); // E1's write is answered, E2's follows
+  const [only2] = pendingProfiles(r);
+  assert.equal(pendingProfiles(r).length, 1, "E1 is replaced");
+  assert.deepEqual(
+    [only2?.name, only2?.icon],
+    ["One", PNG64],
+    "E2 carries E1's name and its own picture",
+  );
+  baseIs(only2?.base ?? null, profileId(other, 1)); // E1's own base: the standing profile
+  r.hold(false);
+  r.answer(true, 14);
+  // E2's item is built now: it is signed, so a third Save stays beside it and is built over it.
+  const e3 = savedBy(r, { name: "Three" }, 15);
+  const [a, b] = pendingProfiles(r);
+  assert.deepEqual([a?.entry, b?.entry], [e2.name, e3.name], "both pending, in the order made");
+  baseIs(b?.base ?? null, { sender: s.alice.first.id, name: e2.name });
+  assert.deepEqual([b?.name, b?.icon], ["Three", PNG64]);
+});
+
+test("person profile 3: a Save while the setup name is pending replaces it and keeps its name; a rename read before the Save is its base", () => {
+  const { r } = spaceRig({ typedName: "Ada" });
+  r.hold(true);
+  r.connect();
+  const pic = r.link.setProfile({ icon: PNG64 }, 10);
+  assert.ok(typeof pic === "object", "base is true, so a picture alone goes");
+  r.settle(pic.effects, 10);
+  r.answer(true, 10); // the setup name's write is answered, the Save's follows
+  const [one] = pendingProfiles(r);
+  assert.equal(pendingProfiles(r).length, 1, "the setup entry is replaced");
+  assert.deepEqual([one?.setup, one?.icon, one?.base], [false, PNG64, null]);
+  assert.equal(one?.name, "Ada", "it carries the setup name");
+});
+
+test("person profile 3: a Save over a pending setup name, after a rename was read, is built over the rename and stands", () => {
+  const { s, r, home, other } = sectionsRig({}, { typedName: "Ada" });
+  r.hold(true);
+  r.connect();
+  r.hold(false);
+  const stored = r.outWrites.at(-1) as AppOutbox;
+  // Another app's rename is placed first; this device reads it, then saves a picture.
+  s.wire.put(4, personIn(s, home, other, personContent("Renamed"), 1));
+  const t = rig(s, { outbox: { ...stored, channels: [] }, typedName: "Ada" }, s.alice.first);
+  t.connect();
+  const saved = savedBy(t, { icon: PNG64 }, 20);
+  const [mine] = pendingProfiles(t);
+  assert.deepEqual([mine?.entry, mine?.name, mine?.icon], [saved.name, "Renamed", PNG64]);
+  baseIs(mine?.base ?? null, profileId(other, 1));
+});
+
+test("person profile 3: a rename keeps the picture and a field this version does not know, `__proto__` too", () => {
+  const { s, r, home, other } = sectionsRig();
+  const content = `{"base":null,"name":"Theirs","icon":"${Buffer.from(PNG64).toString("base64")}","later":{"a":[1]},"__proto__":{"x":1}}`;
+  s.wire.put(4, personIn(s, home, other, content, 1));
+  r.connect();
+  savedBy(r, { name: "Renamed" }, 12);
+  const [mine] = pendingProfiles(r);
+  assert.deepEqual([mine?.name, mine?.icon], ["Renamed", PNG64]);
+  assert.deepEqual(Object.keys(mine?.rest ?? {}), ["later", "__proto__"]);
+  assert.equal(Object.getPrototypeOf(mine?.rest), null);
+});
+
+test("person profile 3.2: a Save that took no part, read back in this run, raises notApplied, and the next Save clears it", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const mine = savedBy(r, { name: "Mine" }, 11);
+  const theirs = pushTree(s, r, personIn(s, home, other, personContent("Theirs"), 1), 12); // placed before ours
+  assert.equal(personShown(theirs)?.[0], "Theirs", "the names effect tells the profile read");
+  assert.equal(lastWrite(mine.effects)?.pending?.name, "Mine", "and the pane the pending one");
+  assert.deepEqual(writesOf(theirs), [], "the entry shown is the same: nothing to tell");
+  const placed = drive(s, r, mine.effects, 13);
+  assert.deepEqual(
+    [lastWrite(placed)?.notApplied, lastWrite(placed)?.current, lastWrite(placed)?.pending],
+    [true, true, null],
+    "the line is raised and the pending entry is gone: the standing profile shows",
+  );
+  const next = savedBy(r, { name: "Again" }, 20);
+  assert.equal(lastWrite(next.effects)?.notApplied, false, "cleared at the next Save");
+  baseIs(pendingProfiles(r).at(-1)?.base ?? null, profileId(other, 1)); // built over the standing profile: it stands
+});
+
+test("person profile 3.2: a Save of an earlier run that took no part raises no line, and one that stands with another device's profile over it raises none", () => {
+  const { s, r, home, other } = sectionsRig();
+  s.wire.put(4, personIn(s, home, other, personContent("Theirs"), 1));
+  s.wire.put(4, personIn(s, home, s.alice.first, personContent("Stale"), 2));
+  const fx = r.connect();
+  assert.equal(personShown(fx)?.[0], "Theirs");
+  assert.ok(
+    writesOf(fx).every((e) => !e.notApplied),
+    "only read-backs of this run are judged",
+  );
+  const mine = savedBy(r, { name: "Mine" }, 11);
+  const sent = drive(s, r, mine.effects, 12);
+  const over = personContent("Later", { sender: s.alice.first.id, name: mine.name });
+  const later = pushTree(s, r, personIn(s, home, other, over, 3), 30);
+  assert.equal(personShown(later)?.[0], "Later", "the later profile stands");
+  assert.ok([...sent, ...later].every((e) => e.do !== "profile-write" || !e.notApplied));
+});
+
+test("person profile 3.2: a Save that took no part is not counted, nor the entry over it dropped, while a first copy placed before it waits for its key; both happen once the key arrives", () => {
+  const { s, r, late, home, other } = sectionsRig({ late: true });
+  assert.ok(late);
+  r.connect();
+  const mine = savedBy(r, { name: "Mine" }, 11);
+  const over = savedBy(r, { name: "Over" }, 11); // built over it
+  s.wire.put(4, personIn(s, late.epoch, other, personContent("Hidden"), 1));
+  s.wire.put(4, personIn(s, home, other, personContent("Theirs"), 2));
+  r.give(s.wire.push(s.wire.items.length - 2), 12);
+  const placed = place(s, r, [...mine.effects, ...over.effects], 13); // E1 lands; E2's item is in flight, not placed
+  assert.ok(
+    writesOf(placed).every((e) => !e.notApplied),
+    "not judged",
+  );
+  assert.deepEqual(
+    storedNames(r).map((n) => n.name),
+    [over.name],
+    "nothing is dropped while the verdict can still change",
+  );
+  const held = s.epochs[0];
+  assert.ok(held);
+  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
+  r.drop(20);
+  const after = r.connect(60_000);
+  assert.deepEqual(
+    [lastWrite(after)?.behind, lastWrite(after)?.notApplied],
+    [false, true],
+    "the key arrived: the verdict is given",
+  );
+  assert.deepEqual(storedNames(r), [], "and the entry built over it goes");
+});
+
+test("person profile 3.2: an entry built over an own message that took no part is dropped with its item when the item is not built, the line is raised, and a Save made again stands", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const e1 = savedBy(r, { name: "A" }, 11);
+  const e2 = savedBy(r, { name: "B" }, 12); // built over E1; its item waits behind E1's
+  const theirs = pushTree(s, r, personIn(s, home, other, personContent("Theirs"), 1), 13);
+  const placed = drive(s, r, [...e1.effects, ...e2.effects], 14);
+  assert.deepEqual(storedNames(r), [], "E1 read back, E2 dropped: nothing pending");
+  assert.deepEqual(itemsOf(r.outWrites.at(-1), s.channel), [], "E2's item is gone");
+  assert.deepEqual(
+    [lastWrite(placed)?.notApplied, lastWrite(placed)?.pending, personShown(theirs)?.[0]],
+    [true, null, "Theirs"],
+    "the standing profile shows, with the line",
+  );
+  const redo = savedBy(r, { name: "Redo" }, 30);
+  drive(s, r, redo.effects, 31);
+  const fresh = rig(s, {}, s.alice.first);
+  assert.equal(
+    personShown(fresh.connect())?.[0],
+    "Redo",
+    "a device that reads it all shows the redo",
+  );
+});
+
+test("person profile 3.2: a built item of a dropped entry stays and goes out, and an entry built over it is dropped too; it takes no part where it lands", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const e1 = savedBy(r, { name: "A" }, 11);
+  r.give(results(e1.effects, 0), 12); // the relay holds E1; not read back
+  const e2 = savedBy(r, { name: "B" }, 13); // built over E1 and sent at once
+  assert.equal(only(e2.effects, "submit").length, 1);
+  savedBy(r, { name: "C" }, 13); // built over E2, through it over E1
+  pushTree(s, r, personIn(s, home, other, personContent("Theirs"), 1), 14);
+  const [first] = only(e1.effects, "submit");
+  assert.ok(first);
+  const from = s.wire.items.length;
+  s.wire.put(first.kind, { signed: first.signed, sig: first.sig });
+  const fx = r.give(s.wire.push(from), 15);
+  assert.deepEqual(
+    storedNames(r),
+    [],
+    "E1 read back, E2's entry dropped and E3's with it, through E2",
+  );
+  assert.deepEqual(
+    itemsOf(r.outWrites.at(-1), s.channel).map((i) => i.name),
+    [e2.name],
+    "E2's built item stays, E3's is gone",
+  );
+  assert.equal(lastWrite(fx)?.notApplied, true);
+});
+
+test("person profile 3.2: a restart whose stored entry was built over an own message that took no part drops it and tells it, though that message was not read back in this run", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const e1 = savedBy(r, { name: "A" }, 11);
+  const e2 = savedBy(r, { name: "B" }, 12);
+  const stored = r.outWrites.at(-1) as AppOutbox;
+  assert.equal(stored.names?.length, 2);
+  pushTree(s, r, personIn(s, home, other, personContent("Theirs"), 1), 13);
+  const [first] = only(e1.effects, "submit");
+  assert.ok(first);
+  s.wire.put(first.kind, { signed: first.signed, sig: first.sig });
+  const kept = {
+    ...stored,
+    names: (stored.names ?? []).filter((n) => bytesEqual(n.name, e2.name)),
+  };
+  const t = rig(s, { outbox: { ...kept, channels: [] } }, s.alice.first);
+  const fx = t.connect();
+  assert.deepEqual(storedNames(t), [], "dropped");
+  assert.equal(lastWrite(fx)?.notApplied, true);
+});
+
+test("person profile 3.2: entries go out in the order they were made, across a reconnection", () => {
+  const { s, r } = sectionsRig();
+  r.connect();
+  const e1 = savedBy(r, { name: "A" }, 11); // signed and in flight
+  const e2 = savedBy(r, { name: "B" }, 12); // built over E1
+  const names = (fx: AppEffect[]) =>
+    only(fx, "submit").flatMap((f) => {
+      const m = decodeMessage(f.signed);
+      return m.ok && m.value.header.kind === 15 ? [toHex(m.value.header.name)] : [];
+    });
+  assert.deepEqual(names(e1.effects), [toHex(e1.name)]);
+  assert.deepEqual(names(e2.effects), [], "E2 waits behind E1's answer");
+  r.drop(13);
+  const again = r.connect(2000);
+  assert.deepEqual(names(again), [toHex(e1.name)], "after a drop E1 goes first again");
+  assert.deepEqual(
+    pendingProfiles(r).map((p) => p.entry),
+    [e1.name, e2.name],
+  );
+  const all = drive(s, r, again, 2010);
+  assert.deepEqual(names(all), [toHex(e1.name), toHex(e2.name)], "E2 follows E1, both stand");
+  assert.deepEqual(pendingProfiles(r), []);
+  assert.equal(personShown(all)?.[0], "B");
+});
+
+test("person profile 3.2: a Save refused by the relay stays pending, nothing more goes on that connection, and the next connection sends it again", () => {
+  const { s, r } = sectionsRig();
+  r.connect();
+  const e1 = savedBy(r, { name: "A" }, 11);
+  const refused = r.give(results(e1.effects, 1), 12);
+  assert.deepEqual(fxOf(refused, "channel-fault"), [], "never a fault");
+  assert.equal(pendingProfiles(r).length, 1, "the entry is pending, its item gone");
+  const e2 = savedBy(r, { name: "B" }, 13); // replaces E1: its item was dropped, so it is unsigned
+  assert.deepEqual(only(e2.effects, "submit"), [], "held on this connection");
+  assert.deepEqual(itemsOf(r.outWrites.at(-1), s.channel), [], "and not even written");
+  r.drop(15);
+  const fx = drive(s, r, r.connect(2000), 20);
+  assert.equal(personShown(fx)?.[0], "B", "E2 went out on the next connection and stands");
+  assert.deepEqual(pendingProfiles(r), []);
+});
+
+test("person profile 4.1: after a new incarnation whose sequence holds no profile, the app tells no name and no picture at the next rest, and not before", () => {
+  const { s, r, late, other } = sectionsRig({ late: true });
+  assert.ok(late);
+  s.wire.put(4, personIn(s, late.epoch, other, personContent("Theirs", null, PNG64), 1));
+  const held = s.epochs[0];
+  assert.ok(held);
+  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
+  assert.deepEqual(personShown(r.connect()), ["Theirs", PNG64]);
+  s.wire.seals = []; // the new incarnation lacks the seal: the key is gone
+  s.wire.incarnation = fill(9, 16);
+  const none = r.give([s.wire.served(), ...s.wire.read(0)], 30);
+  assert.deepEqual(
+    fxOf(none, "names").flatMap((e) => e.names.filter((n) => n.kind === 15)),
+    [{ kind: 15, target: s.alice.id, name: null, icon: null }],
+    "no name and no picture, told once, at the rest",
+  );
+  assert.deepEqual(
+    writesOf(none).map((e) => [e.current, e.behind]),
+    [
+      [false, false],
+      [false, true],
+    ],
+    "the pass: current off, and behind at its rest",
+  );
+});
+
+test("person profile 4.1: a picture change is told with the name, and the same profile read again after a rewind tells nothing", () => {
+  const { s, r, home, other } = sectionsRig();
+  s.wire.put(4, personIn(s, home, other, personContent("Ada", null, JPEG64), 1));
+  assert.deepEqual(personShown(r.connect()), ["Ada", JPEG64]);
+  s.wire.incarnation = fill(8, 16);
+  assert.equal(
+    personShown(r.give([s.wire.served(), ...s.wire.read(0)], 20)),
+    undefined,
+    "a rewind that reads the same profile tells nothing",
+  );
+  const over = personContent("Ada", profileId(other, 1), PNG64);
+  assert.deepEqual(
+    personShown(pushTree(s, r, personIn(s, home, other, over, 2), 30)),
+    ["Ada", PNG64],
+    "the picture alone changed",
+  );
+  const same = personContent("Ada", profileId(other, 2), PNG64);
+  assert.equal(
+    personShown(pushTree(s, r, personIn(s, home, other, same, 3), 31)),
+    undefined,
+    "the same name and picture tell nothing",
+  );
+});
+
+test("person profile 3.2: a later copy of a message with another body never shows", () => {
+  const { s, r, home, other } = sectionsRig();
+  s.wire.put(4, personIn(s, home, other, personContent("Early"), 1));
+  const copy = signedBy(
+    other,
+    sealMessage(
+      platform,
+      home.key,
+      {
+        channel: s.channel,
+        counter: 9,
+        epoch: home.id,
+        sender: other.id,
+        run: fill(4, 16),
+        incarnation: s.wire.incarnation,
+        time: 1_700_000_000_000,
+        kind: 15,
+        name: fill(141, 16), // the first message's name
+      },
+      { files: [], content: personContent("Late") },
+    ),
+  );
+  s.wire.put(4, copy);
+  assert.equal(personShown(r.connect())?.[0], "Early");
+});
+
+test("names 4.2, person profile 3.2: a setup name that lands after a rename takes no part, and is stored as a profile over no base", () => {
+  const { s, r, home, other } = sectionsRig({}, { typedName: "Ada" });
+  r.hold(true);
+  r.connect();
+  const [setup] = pendingProfiles(r);
+  assert.deepEqual(
+    [setup?.setup, setup?.name, setup?.base, setup?.icon],
+    [true, "Ada", null, null],
+  );
+  const stored = r.outWrites.at(-1) as AppOutbox;
+  assert.equal(
+    stored.names?.find((n) => n.kind === 15)?.content,
+    `{"base":null,"name":"Ada","icon":null}`,
+  );
+  // Another app's rename is placed first, with the setup name's message after it: it never shows.
+  const t = rig(s, {}, s.alice.first);
+  s.wire.put(4, personIn(s, home, other, personContent("Renamed"), 1));
+  assert.equal(personShown(t.connect())?.[0], "Renamed");
+  const late = signedBy(
+    s.alice.first,
+    sealMessage(
+      platform,
+      home.key,
+      {
+        channel: s.channel,
+        counter: 5,
+        epoch: home.id,
+        sender: s.alice.first.id,
+        run: fill(4, 16),
+        incarnation: s.wire.incarnation,
+        time: 1_700_000_000_000,
+        kind: 15,
+        name: setup?.entry ?? fill(1, 16),
+      },
+      { files: [], content: `{"base":null,"name":"Ada","icon":null}` },
+    ),
+  );
+  const from = s.wire.items.length;
+  s.wire.put(4, late);
+  assert.equal(
+    personShown(t.give(s.wire.push(from), 20)),
+    undefined,
+    "the setup name took no part",
+  );
+});
+
+test("person profile 3: setName refuses kind 15, with or without the old setup option; the profile is setProfile's and the setup name is pushed at rest", () => {
+  const { r } = spaceRig();
+  r.connect();
+  const refuse = (text: string, options?: object) =>
+    (r.link.setName as (...a: unknown[]) => unknown)(15, undefined, text, 10, options);
+  assert.equal(refuse("Ada"), "bad-input", "a rename is setProfile's");
+  assert.equal(refuse("Ada", { setup: true }), "bad-input", "no setup option opens it");
+  assert.equal(refuse("Ada", { setup: false }), "bad-input");
+  assert.deepEqual(storedNames(r), [], "nothing is stored");
+});
+
+test("person profile 2.3: a pending kind 15 stored with its old name-only content is dropped at load, and one that reads is kept", () => {
+  const { s, r } = spaceRig();
+  r.connect();
+  const mine = savedBy(r, { name: "Ada" }, 10);
+  const stored = r.outWrites.at(-1) as AppOutbox;
+  const [kept] = stored.names ?? [];
+  assert.ok(kept);
+  const old = { ...kept, name: fill(70, 16), content: JSON.stringify({ name: "Old" }) };
+  const t = rig(s, { outbox: { ...stored, channels: [], names: [old, kept] } }, s.alice.first);
+  const sent = drive(s, t, t.connect(), 11);
+  const names = only(sent, "submit").flatMap((f) => {
+    const m = decodeMessage(f.signed);
+    return m.ok && m.value.header.kind === 15 ? [toHex(m.value.header.name)] : [];
+  });
+  assert.deepEqual(names, [toHex(mine.name)], "only the entry that reads goes out");
+});
+
+test("person profile 3: a Save that replaces several unsigned entries takes the earliest one's base, and carries the last one's fields", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  pushTree(s, r, personIn(s, home, other, personContent("Theirs"), 1), 10);
+  const e1 = savedBy(r, { name: "A" }, 11);
+  savedBy(r, { name: "B" }, 11);
+  r.give(results(e1.effects, 8), 12); // E1's item is dropped: both entries lack a signed item
+  savedBy(r, { icon: PNG64 }, 13);
+  const [only3] = pendingProfiles(r);
+  assert.equal(pendingProfiles(r).length, 1, "E1 and E2 are replaced");
+  baseIs(only3?.base ?? null, profileId(other, 1));
+  assert.deepEqual([only3?.name, only3?.icon], ["B", PNG64]);
+});

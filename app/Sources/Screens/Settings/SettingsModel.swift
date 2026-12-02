@@ -30,6 +30,7 @@ public final class SettingsModel {
         if self.pane == nil { epoch += 1 }
         self.pane = pane
         if pane == .devices || pane == .bots { devices.open() }
+        if pane == .profile { profile.open() }
         present()
     }
 

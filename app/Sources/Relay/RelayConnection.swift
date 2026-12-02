@@ -71,6 +71,9 @@ public enum RelayEvent: Sendable {
     case profile(HostValue)
     /// The names the link shows changed: its `names` effect, with `names`, each `kind`, `target` and `name` (null when none shows; names design 3).
     case names(HostValue)
+    /// Whether a Save of the profile can go changed: the link's `profile-write` effect, with `current`, `behind`, `base`, `pending` (this device's entry, `name` and
+    /// `icon`, or null) and `notApplied` (person profile design 4.1).
+    case profileWrite(HostValue)
     /// The sections the link shows changed: its `arrangement` effect, with `sections` (null before any is shown; each `id`, `name` and `channels`
     /// in hex), `current`, `behind` and `notApplied` (sidebar sections design 4).
     case arrangement(HostValue)
@@ -214,7 +217,8 @@ enum Event: Sendable {
     case build(DeviceAct, CheckedContinuation<BuildOutcome, Error>)
     case createChannel(name: String, CheckedContinuation<CreateOutcome, Error>)
     case send(channel: Data, draft: OutboxDraft, CheckedContinuation<SendOutcome, Error>)
-    case setName(kind: Int, target: Data?, text: String, setup: Bool, CheckedContinuation<SendOutcome, Error>)
+    case setName(kind: Int, target: Data?, text: String, CheckedContinuation<SendOutcome, Error>)
+    case setProfile(ProfilePatch, CheckedContinuation<SendOutcome, Error>)
     case arrange(SectionAct, CheckedContinuation<SendOutcome, Error>)
     /// `targets` nil is the whole channel.
     case delete(channel: Data, targets: [MessageReference]?, CheckedContinuation<SendOutcome, Error>)
@@ -461,10 +465,18 @@ public final class RelayConnection: @unchecked Sendable {
     }
 
     /// Sets a name the person typed (names design 4.1 to 4.3): kept pending in the app outbox and written at rest. `kind` 14 names the channel
-    /// `target`, 15 the person (`setup` for the name asked at setup), 16 this device. `queued` carries the pending entry's message name.
-    public func setName(kind: Int, target: Data?, text: String, setup: Bool = false) async throws -> SendOutcome {
+    /// `target`, 16 this device; the person's is `setProfile`'s. `queued` carries the pending entry's message name.
+    public func setName(kind: Int, target: Data?, text: String) async throws -> SendOutcome {
         try await withCheckedThrowingContinuation { continuation in
-            if case .terminated = feed.yield(.setName(kind: kind, target: target, text: text, setup: setup, continuation)) { continuation.resume(returning: .ended) }
+            if case .terminated = feed.yield(.setName(kind: kind, target: target, text: text, continuation)) { continuation.resume(returning: .ended) }
+        }
+    }
+
+    /// Sets the person's profile (person profile design 3): the fields of `patch` over the profile this device shows, kept pending in the app outbox and written at rest.
+    /// `queued` carries the entry's message name; `refused` carries `not-ready` (the device is not current) or `bad-input` (the picture, or no name to start from).
+    public func setProfile(_ patch: ProfilePatch) async throws -> SendOutcome {
+        try await withCheckedThrowingContinuation { continuation in
+            if case .terminated = feed.yield(.setProfile(patch, continuation)) { continuation.resume(returning: .ended) }
         }
     }
 
@@ -608,9 +620,16 @@ public final class RelayConnection: @unchecked Sendable {
                 throw error
             }
             continuation.resume(returning: outcome)
-        case .setName(let kind, let target, let text, let setup, let continuation):
+        case .setName(let kind, let target, let text, let continuation):
             let outcome: SendOutcome
-            do { outcome = try await named(kind: kind, target: target, text: text, setup: setup) } catch {
+            do { outcome = try await named(kind: kind, target: target, text: text) } catch {
+                continuation.resume(throwing: error)
+                throw error
+            }
+            continuation.resume(returning: outcome)
+        case .setProfile(let patch, let continuation):
+            let outcome: SendOutcome
+            do { outcome = try await profiled(patch) } catch {
                 continuation.resume(throwing: error)
                 throw error
             }
@@ -719,10 +738,17 @@ public final class RelayConnection: @unchecked Sendable {
         return try await saved(effects) ? .queued(name: name) : .notSaved
     }
 
-    private func named(kind: Int, target: Data?, text: String, setup: Bool) async throws -> SendOutcome {
-        let answer = try await call("setName", [.number(Double(kind)), target.map { .bytes($0) } ?? .null, .string(text)], tail: [.object(["setup": .bool(setup)])])
+    private func named(kind: Int, target: Data?, text: String) async throws -> SendOutcome {
+        let answer = try await call("setName", [.number(Double(kind)), target.map { .bytes($0) } ?? .null, .string(text)])
         guard let (made, effects) = try answered(answer) else { return .refused(answer.stringValue ?? "") }
         guard let name = made["name"]?.bytesValue else { throw HostError.faulted("a name answered with no message name") }
+        return try await saved(effects) ? .queued(name: name) : .notSaved
+    }
+
+    private func profiled(_ patch: ProfilePatch) async throws -> SendOutcome {
+        let answer = try await call("setProfile", [patch.hostValue])
+        guard let (made, effects) = try answered(answer) else { return .refused(answer.stringValue ?? "") }
+        guard let name = made["name"]?.bytesValue else { throw HostError.faulted("a profile answered with no message name") }
         return try await saved(effects) ? .queued(name: name) : .notSaved
     }
 
@@ -780,6 +806,7 @@ public final class RelayConnection: @unchecked Sendable {
                 out.yield(.delivered(view))
             case "profile": out.yield(.profile(fx))
             case "names": out.yield(.names(fx))
+            case "profile-write": out.yield(.profileWrite(fx))
             case "arrangement": out.yield(.arrangement(fx))
             case "devices": out.yield(.devices(fx))
             case "outbox": out.yield(.outbox(fx))
@@ -950,7 +977,8 @@ public final class RelayConnection: @unchecked Sendable {
             case .build(_, let continuation): continuation.resume(returning: .refused("ended"))
             case .createChannel(_, let continuation): continuation.resume(returning: .ended)
             case .send(_, _, let continuation): continuation.resume(returning: .ended)
-            case .setName(_, _, _, _, let continuation): continuation.resume(returning: .ended)
+            case .setName(_, _, _, let continuation): continuation.resume(returning: .ended)
+            case .setProfile(_, let continuation): continuation.resume(returning: .ended)
             case .arrange(_, let continuation): continuation.resume(returning: .ended)
             case .delete(_, _, let continuation): continuation.resume(returning: .ended)
             case .fetch(_, _, let continuation): continuation.resume(returning: .ended)

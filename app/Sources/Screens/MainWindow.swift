@@ -465,16 +465,22 @@ struct Sidebar: View {
     private var userRow: some View {
         HStack(spacing: 4) {
             if channels != nil {
-                Button { openSettings?(.profile) } label: {
+                // The row is the label of a menu (person profile design 8.1); the modifiers are the `+` menu's, so the row keeps the pointing hand (#133).
+                Menu {
+                    Button("Profile\u{2026}") { openSettings?(.profile) }
+                    Button("Settings\u{2026}") { openSettings?(.general) }
+                } label: {
                     HStack(spacing: PardnerMetrics.gap) {
-                        Avatar(name: model.personName ?? "You", isBot: false, icon: nil, size: 28, plate: PardnerColor.sideBrandSoft, ink: PardnerColor.sideBrandText)
+                        Avatar(name: model.personName ?? "You", isBot: false, icon: Naming.personIcon(model), size: 28, plate: PardnerColor.sideBrandSoft, ink: PardnerColor.sideBrandText)
                         Text(model.personName ?? "Set your name").font(PardnerFont.ui(size: 14, weight: model.personName == nil ? .regular : .semibold))
                             .foregroundStyle(model.personName == nil ? PardnerColor.sideMuted : PardnerColor.sideText).lineLimit(1)
                         Spacer()
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.clickable).disabled(openSettings == nil).help("Profile…").accessibilityLabel("Profile…")
+                .menuStyle(.button).buttonStyle(.clickable).menuIndicator(.hidden)
+                .disabled(openSettings == nil).clickable(openSettings != nil)
+                .accessibilityLabel("Your profile")
             } else {
                 Spacer()
             }

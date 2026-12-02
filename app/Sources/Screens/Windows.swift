@@ -57,7 +57,7 @@ public struct LiveSettingsWindow: View {
     public var body: some View {
         let reading = conversation.reading
         let icons = Naming.botIcons(reading)
-        SettingsPanel(model: settings, bots: MainWindow.listedBots(devices: settings.devices, reading: reading), usage: reading.windows, apiBots: reading.apiBots, icons: icons, personName: reading.personName, renameThisMac: {
+        SettingsPanel(model: settings, bots: MainWindow.listedBots(devices: settings.devices, reading: reading), usage: reading.windows, apiBots: reading.apiBots, icons: icons, profile: reading.profileShown, renameThisMac: {
             // Settings stays open under the form window.
             let this = settings.devices.rows.first(where: \.isThisMac)
             channels.openRename(.device, current: this.flatMap { reading.names.devices[$0.id] ?? $0.label })

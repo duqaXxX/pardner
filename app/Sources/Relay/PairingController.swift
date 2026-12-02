@@ -18,6 +18,8 @@ public enum ReadingEvent: Sendable, Equatable {
     case names(HostValue)
     /// The sections the link shows, as `RelayEvent.arrangement` carries them.
     case arrangement(HostValue)
+    /// Whether a Save of the profile can go, as `RelayEvent.profileWrite` carries it.
+    case profileWrite(HostValue)
     /// The model starts again empty: a new connection reads the sequence from its start, or the pairing's keys and stores were erased.
     case reset
 }
@@ -32,7 +34,8 @@ public protocol RelayLinking: AnyObject, Sendable {
     func build(_ act: DeviceAct) async throws -> BuildOutcome
     func createChannel(name: String) async throws -> CreateOutcome
     func send(channel: Data, draft: OutboxDraft) async throws -> SendOutcome
-    func setName(kind: Int, target: Data?, text: String, setup: Bool) async throws -> SendOutcome
+    func setName(kind: Int, target: Data?, text: String) async throws -> SendOutcome
+    func setProfile(_ patch: ProfilePatch) async throws -> SendOutcome
     func arrange(_ act: SectionAct) async throws -> SendOutcome
     func deleteMessages(channel: Data, targets: [MessageReference]) async throws -> SendOutcome
     func deleteChannel(channel: Data) async throws -> SendOutcome
@@ -471,10 +474,19 @@ public actor PairingController {
         return try await link.send(channel: channel, draft: draft)
     }
 
-    /// Sets a name through the running connection (names design 4): a channel's (`kind` 14, `target` the channel), the person's (15) or this device's (16).
-    public func setName(kind: Int, target: Data? = nil, text: String, setup: Bool = false) async throws -> SendOutcome {
+    /// Sets a name through the running connection (names design 4): a channel's (`kind` 14, `target` the channel) or this device's (16).
+    public func setName(kind: Int, target: Data? = nil, text: String) async throws -> SendOutcome {
         guard let link else { return .ended }
-        return try await link.setName(kind: kind, target: target, text: text, setup: setup)
+        return try await link.setName(kind: kind, target: target, text: text)
+    }
+
+    /// Whether `name` may be the person's: the package's own check, the one `setUp` makes (names design 2.1).
+    public func personNameFits(_ name: String) async throws -> Bool { try await hostMade().personNameFits(name) }
+
+    /// Sets the person's profile through the running connection (person profile design 3): the edited fields, in one message.
+    public func setProfile(_ patch: ProfilePatch) async throws -> SendOutcome {
+        guard let link else { return .ended }
+        return try await link.setProfile(patch)
     }
 
     /// Makes an act on the sections through the running connection (sidebar sections design 3).
@@ -534,6 +546,7 @@ public actor PairingController {
             readingOut.yield(.names(names))
             deviceNamesTold(names)
         case .arrangement(let sections): readingOut.yield(.arrangement(sections))
+        case .profileWrite(let write): readingOut.yield(.profileWrite(write))
         default: break
         }
         // The channel state is set before any suspension below too: a stop that runs in one moves `connectionID` first.
@@ -581,7 +594,7 @@ public actor PairingController {
             await stopConnection()
             phase = .fault(.failed, PairingPhase.storeFailedAdvice)
         case .faulted(let message): await hostFaulted(message)
-        case .profile, .names, .arrangement, .outbox, .creating, .channelRefused, .channelFault, .channelFaultDropped: break
+        case .profile, .names, .arrangement, .profileWrite, .outbox, .creating, .channelRefused, .channelFault, .channelFaultDropped: break
         }
     }
 
