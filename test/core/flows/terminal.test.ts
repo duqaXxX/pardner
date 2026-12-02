@@ -172,7 +172,12 @@ test("a terminal's running turn is waited out, then the open terminal is asked a
   await world.clock.advance(TERMINAL_POLL_SECONDS);
   await settledTurn();
   assert.equal(world.open(ref).length, 1);
+  // idle at one look: not yet the end, a live terminal stays idle and a dying one leaves
   agent.holders.set(SESSION, [idle("77")]);
+  await world.clock.advance(TERMINAL_POLL_SECONDS);
+  await settledTurn();
+  assert.equal(world.open(ref).length, 1);
+  assert.ok(!world.shown(ref).includes(texts.TERMINAL_TURN_ENDED));
   await world.clock.advance(TERMINAL_POLL_SECONDS);
   const open = await (async () => {
     for (let round = 0; round < 200; round += 1) {
@@ -184,6 +189,151 @@ test("a terminal's running turn is waited out, then the open terminal is asked a
   })();
   assert.ok(world.shown(ref).includes(texts.TERMINAL_TURN_ENDED));
   assert.equal(await world.answers(open.requestId, { type: "terminal", go: true }), true);
+  assert.equal(await sent, true);
+});
+
+/** One look of the wait at the holders: the poll passes and the flow comes to rest. */
+async function look(
+  world: AskingWorld,
+  agent: PlainAgent,
+  holders: readonly SessionHolder[] | null,
+) {
+  agent.holders.set(SESSION, holders);
+  await world.clock.advance(TERMINAL_POLL_SECONDS);
+  await settledTurn();
+}
+
+/** The open-terminal question on the thread now, if any. */
+function openQuestion(world: AskingWorld, ref: ThreadRef) {
+  return world
+    .open(ref)
+    .find((r) => r.request.type === "terminal" && (r.request as TerminalRequest).state === "open");
+}
+
+/** The open-terminal question, once it is on the thread. */
+async function openAsked(world: AskingWorld, ref: ThreadRef) {
+  for (let round = 0; round < 200; round += 1) {
+    const found = openQuestion(world, ref);
+    if (found !== undefined) return found;
+    await settledTurn();
+  }
+  throw new Error("the open terminal was not asked about");
+}
+
+test("a terminal that is idle for one look and then gone is not asked about", async (t) => {
+  const { world, agent, ref, session } = await makeWorld(t);
+  agent.holders.set(SESSION, [busy("77")]);
+  const sent = world.flows.terminal.beforeSending(ref, session);
+  await world.asked(ref, "terminal");
+  await look(world, agent, [busy("77")]);
+  // the process ended its turn and is still listed for a moment before it exits
+  await look(world, agent, [idle("77")]);
+  assert.equal(world.open(ref).length, 1, "the wait goes on until the next look");
+  await look(world, agent, []);
+  assert.equal(openQuestion(world, ref), undefined);
+  assert.equal(await sent, true);
+  assert.ok(world.shown(ref).includes(texts.TERMINAL_TURN_ENDED));
+  assert.ok(!world.shown(ref).includes(texts.TERMINAL_SENT));
+});
+
+test("a terminal that stays idle for two looks is asked about", async (t) => {
+  const { world, agent, ref, session } = await makeWorld(t);
+  agent.holders.set(SESSION, [busy("77")]);
+  const sent = world.flows.terminal.beforeSending(ref, session);
+  await world.asked(ref, "terminal");
+  await look(world, agent, [idle("77")]);
+  await look(world, agent, [idle("77")]);
+  const open = await openAsked(world, ref);
+  assert.equal(await world.answers(open.requestId, { type: "terminal", go: true }), true);
+  assert.equal(await sent, true);
+});
+
+test("a busy look between two idle ones starts the confirmation again", async (t) => {
+  const { world, agent, ref, session } = await makeWorld(t);
+  agent.holders.set(SESSION, [busy("77")]);
+  const sent = world.flows.terminal.beforeSending(ref, session);
+  await world.asked(ref, "terminal");
+  await look(world, agent, [idle("77")]);
+  await look(world, agent, [busy("77")]);
+  await look(world, agent, [idle("77")]);
+  assert.equal(world.open(ref).length, 1, "one idle look after a busy one is not the end");
+  assert.equal(openQuestion(world, ref), undefined);
+  await look(world, agent, [idle("77")]);
+  const open = await openAsked(world, ref);
+  assert.equal(await world.answers(open.requestId, { type: "terminal", go: true }), true);
+  assert.equal(await sent, true);
+});
+
+/** What `sent` resolved to once the flow comes to rest, or "pending" when it never does. */
+async function resolvedAtRest(sent: Promise<boolean>): Promise<boolean | "pending"> {
+  let result: boolean | "pending" = "pending";
+  void sent.then((value) => {
+    result = value;
+  });
+  for (let round = 0; round < 200 && result === "pending"; round += 1) await settledTurn();
+  return result;
+}
+
+test("no holder at the first look after a busy one ends the wait with no extra look", async (t) => {
+  const { world, agent, ref, session } = await makeWorld(t);
+  agent.holders.set(SESSION, [busy("77")]);
+  const sent = world.flows.terminal.beforeSending(ref, session);
+  await world.asked(ref, "terminal");
+  agent.holders.set(SESSION, []);
+  await world.clock.advance(TERMINAL_POLL_SECONDS);
+  assert.equal(await resolvedAtRest(sent), true, "the wait ended at that look");
+  assert.equal(openQuestion(world, ref), undefined);
+});
+
+test("an idle terminal whose id differs at every look is asked about after the second look", async (t) => {
+  const { world, agent, ref, session } = await makeWorld(t);
+  agent.holders.set(SESSION, [busy("77")]);
+  const sent = world.flows.terminal.beforeSending(ref, session);
+  await world.asked(ref, "terminal");
+  // an agent may give the same process a new id at every list (no start time to tell it by)
+  await look(world, agent, [idle("77@unknown-a")]);
+  assert.equal(await resolvedAtRest(sent), "pending", "one idle look is not the end");
+  await look(world, agent, [idle("77@unknown-b")]);
+  const open = await openAsked(world, ref);
+  assert.equal(await world.answers(open.requestId, { type: "terminal", go: true }), true);
+  assert.equal(await sent, true);
+});
+
+test("a terminal already allowed ends the wait at the first idle look", async (t) => {
+  const { world, agent, ref, session } = await makeWorld(t);
+  session.allowTerminals(["77"]);
+  agent.holders.set(SESSION, [busy("77")]);
+  const sent = world.flows.terminal.beforeSending(ref, session);
+  await world.asked(ref, "terminal");
+  await look(world, agent, [idle("77")]);
+  assert.equal(await resolvedAtRest(sent), true, "no question can follow, so no second look");
+  assert.equal(openQuestion(world, ref), undefined);
+});
+
+test("an idle terminal not yet allowed beside one allowed still waits for a second look", async (t) => {
+  const { world, agent, ref, session } = await makeWorld(t);
+  session.allowTerminals(["77"]);
+  agent.holders.set(SESSION, [busy("77")]);
+  const sent = world.flows.terminal.beforeSending(ref, session);
+  await world.asked(ref, "terminal");
+  await look(world, agent, [idle("77"), idle("88")]);
+  assert.equal(await resolvedAtRest(sent), "pending");
+  await look(world, agent, [idle("77"), idle("88")]);
+  const open = await openAsked(world, ref);
+  assert.equal(await world.answers(open.requestId, { type: "terminal", go: true }), true);
+  assert.equal(await sent, true);
+});
+
+test("a list that cannot be read between an idle look and a gone one is no confirmation", async (t) => {
+  const { world, agent, ref, session } = await makeWorld(t);
+  agent.holders.set(SESSION, [busy("77")]);
+  const sent = world.flows.terminal.beforeSending(ref, session);
+  await world.asked(ref, "terminal");
+  await look(world, agent, [idle("77")]);
+  await look(world, agent, null);
+  assert.equal(world.open(ref).length, 1, "an unreadable list says nothing: the wait goes on");
+  await look(world, agent, []);
+  assert.equal(openQuestion(world, ref), undefined);
   assert.equal(await sent, true);
 });
 
