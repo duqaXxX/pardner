@@ -649,6 +649,60 @@ final class ComposerFieldTests: XCTestCase {
         XCTAssertNil(model.notice)
     }
 
+    /// #235: a field that accepts no edits (the composer while it is disabled) takes neither a file nor a text from a paste that skips menu validation.
+    func testAPasteIntoAFieldThatAcceptsNoEditsAttachesAndTypesNothing() throws {
+        let file = TestTemp.base.appendingPathComponent("pardner-paste-test-\(UUID().uuidString).txt")
+        try Data("hello".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let png = try image(as: .png)
+        let model = model(label: false)
+        let (window, field) = try field("kept", in: model)
+        field.isEditable = false
+        let fills: [(NSPasteboard) -> Void] = [
+            { board in
+                board.writeObjects([file as NSURL])
+                board.setString(file.lastPathComponent, forType: .string)
+            },
+            { board in board.setData(png, forType: .png) },
+            { board in board.setString("typed", forType: .string) },
+        ]
+        for fill in fills {
+            field.pasteboard = board()
+            fill(field.pasteboard)
+            field.setSelectedRange(NSRange(location: 4, length: 0))
+            for paste in [field.paste, field.pasteAsPlainText, field.pasteAsRichText] { paste(nil) }
+            // A read that was started counts as `attaching` until it ends, which Send shows; what it finds lands on a later turn, so the check comes after it.
+            wait("no read of a file is pending", until: { model.canSend })
+            settle(window)
+            XCTAssertEqual(model.attachments.count, 0, "no file or picture is attached to a message the owner cannot edit")
+            XCTAssertEqual(model.text, "kept", "and no text goes in")
+        }
+    }
+
+    /// #235: the same field takes no drop either: no copy badge for a file, no attachment, no text and no notice.
+    func testADropOntoAFieldThatAcceptsNoEditsIsRefused() throws {
+        let file = TestTemp.base.appendingPathComponent("pardner-drop-test-\(UUID().uuidString).txt")
+        try Data("hello".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = model(label: false)
+        let (window, field) = try field("kept", in: model)
+        field.isEditable = false
+        let files = board()
+        files.writeObjects([file as NSURL])
+        let text = board("typed")
+        for (name, board) in [("a file", files), ("a text", text)] {
+            let drop = Drop(board, in: window)
+            XCTAssertEqual(field.draggingEntered(drop), [], "\(name): no badge on entering")
+            XCTAssertEqual(field.draggingUpdated(drop), [], "\(name): none while over it")
+            XCTAssertFalse(field.performDragOperation(drop), "\(name): not accepted")
+            wait("no read of a file is pending", until: { model.canSend })
+            settle(window)
+            XCTAssertEqual(model.attachments.count, 0, "\(name): nothing attached")
+            XCTAssertEqual(model.text, "kept", "\(name): no text goes in")
+            XCTAssertNil(model.notice, "\(name): no notice")
+        }
+    }
+
     /// A 40 x 30 solid image written as `type`.
     private func image(as type: NSBitmapImageRep.FileType) throws -> Data {
         let context = try XCTUnwrap(CGContext(data: nil, width: 40, height: 30, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),

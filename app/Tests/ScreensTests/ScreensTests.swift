@@ -397,6 +397,56 @@ final class ScreensTests: XCTestCase {
         }
     }
 
+    /// #173: the resize cursor over a divider comes from tracking areas of the split (the API `NSView.h` points to; its cursor rects are soft deprecated and
+    /// are set only when the window runs its own pass), one per divider that has a pane after it, as wide as the hit area of a click and following the divider.
+    @MainActor
+    func testEachDividerHasACursorAreaAsWideAsItsHitAreaAndFollowingIt() {
+        withLaunches { name, defaults in
+            let launch = Launch(name: name, defaults: defaults, width: 1400, thread: true)
+            let split = launch.controller.splitView as! ColumnSplitView
+            func areas() -> [NSTrackingArea] { split.trackingAreas.filter { $0.options.contains(.cursorUpdate) }.sorted { $0.rect.minX < $1.rect.minX } }
+            func expected(_ dividers: [Int]) -> [NSRect] {
+                dividers.map { NSRect(x: split.arrangedSubviews[$0].frame.maxX - ColumnSplitView.hitSlop, y: 0, width: split.dividerThickness + 2 * ColumnSplitView.hitSlop, height: split.bounds.height) }
+            }
+            XCTAssertEqual(areas().map(\.rect), expected([0, 1]), "a divider and two points each side of it")
+            XCTAssertTrue(areas().allSatisfy { $0.owner === split && $0.options.contains(.activeInKeyWindow) && !$0.options.contains(.activeAlways) },
+                          "the split owns them, they work in the key window as the app's other cursor areas do, and `activeAlways` is not supported for a cursor update")
+            launch.drag(divider: 0, to: 300)
+            XCTAssertEqual(areas().map(\.rect), expected([0, 1]), "moved with the sidebar's divider")
+            launch.drag(divider: 1, to: 900)
+            XCTAssertEqual(areas().map(\.rect), expected([0, 1]), "and with the panel's")
+            launch.show(thread: false)
+            XCTAssertEqual(areas().map(\.rect), expected([0]), "no area for the divider of a closed panel")
+            launch.show(thread: true)
+            XCTAssertEqual(areas().map(\.rect), expected([0, 1]), "and it comes back with the panel")
+        }
+    }
+
+    /// #173: a cursor update over a divider, or within the slop, is the resize cursor with no click before it; one point past the slop it is not.
+    @MainActor
+    func testTheCursorOverADividerAndItsSlopIsTheResizeCursorWithNoClick() {
+        withLaunches { name, defaults in
+            let launch = Launch(name: name, defaults: defaults, width: 1400, thread: true)
+            let split = launch.controller.splitView as! ColumnSplitView
+            func cursor(divider: Int, at dx: CGFloat) -> NSCursor {
+                let point = split.convert(NSPoint(x: split.arrangedSubviews[divider].frame.maxX + dx, y: 300), to: nil)
+                NSCursor.arrow.set()
+                split.cursorUpdate(with: NSEvent.enterExitEvent(with: .cursorUpdate, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                  windowNumber: launch.window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!)
+                return NSCursor.current
+            }
+            for divider in 0..<2 {
+                // The divider is the point just after the pane (`dx` 0 to 1); the slop is two points either side of it.
+                for dx in [CGFloat(-2), -1, 0, 0.5, 1, 2] {
+                    XCTAssertEqual(cursor(divider: divider, at: dx), .resizeLeftRight, "divider \(divider), \(dx) points from the pane's edge")
+                }
+                for dx in [CGFloat(-3), 3, -40, 40] {
+                    XCTAssertEqual(cursor(divider: divider, at: dx), .arrow, "divider \(divider), \(dx) points from the pane's edge is out of the slop")
+                }
+            }
+        }
+    }
+
     /// The panel has no most width of its own: it grows until the conversation is at its least.
     @MainActor
     func testThePanelGrowsUntilTheConversationIsAtItsLeast() {

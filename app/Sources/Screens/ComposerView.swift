@@ -286,8 +286,10 @@ final class ComposerTextView: NSTextView {
 
     /// Every paste is plain text as typed, from `pasteboard`, except a file or a picture alone, which is attached. A text goes in through AppKit's own read of
     /// the board's string, with its smart spacing and its undo step; a text with a picture in it goes in without the picture, which
-    /// is attached, through the field's own change cycle as one undo step, and with no automatic substitution, as a paste does.
+    /// is attached, through the field's own change cycle as one undo step, and with no automatic substitution, as a paste does. A field that accepts
+    /// no edits (the composer while it is disabled) takes nothing, a file included.
     override func pasteAsPlainText(_ sender: Any?) {
+        guard isEditable else { return }
         let board = pasteboard
         guard !Self.holdsFile(board) else {
             coordinator?.parent.model.attach(Self.sources(of: board))
@@ -316,15 +318,19 @@ final class ComposerTextView: NSTextView {
         if string.contains("\u{FFFC}") { attachPictures(of: board) }
     }
 
+    // A field that accepts no edits takes no drop either: no badge, and nothing attached or typed.
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        Self.holdsFile(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
+        guard isEditable else { return [] }
+        return Self.holdsFile(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        Self.holdsFile(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
+        guard isEditable else { return [] }
+        return Self.holdsFile(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard isEditable else { return false }
         if Self.holdsFile(sender.draggingPasteboard) {
             coordinator?.parent.model.attach(Self.sources(of: sender.draggingPasteboard))
             return true

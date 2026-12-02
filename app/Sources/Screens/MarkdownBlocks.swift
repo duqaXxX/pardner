@@ -10,32 +10,63 @@ enum CodeMarks {
     /// `code` with every code point that draws with no width or acts as a control (Default_Ignorable, U+3164, U+FFA0, general
     /// category Cc but tab, line feed and carriage return, or Cf) written as `[U+XXXX]`: monospace reads as an exact command, so
     /// what is drawn must be what a selection copies (#73, section 7).
-    static func shown(_ code: String) -> String {
-        marked(code) { scalar in
-            let category = scalar.properties.generalCategory
-            let control = category == .control && scalar != "\t" && scalar != "\n" && scalar != "\r"
-            return scalar.properties.isDefaultIgnorableCodePoint || scalar.value == 0x3164 || scalar.value == 0xFFA0
-                || control || category == .format
-        }
+    static func shown(_ code: String) -> String { marked(code, hidden: isHidden) }
+
+    /// The most scalars one Character draws after its first on an approval card: the 30 of UAX #15 (rev. 58, Unicode 18.0.0), UAX15-D3, the Stream-Safe Text Format,
+    /// which calls "any sequences of non-starters longer than 30 characters" unsafe. The Character is Unicode's own (UAX #29, which Swift's `Character` is): every scalar
+    /// after its first counts, whatever its Canonical_Combining_Class, so a Thai vowel sign, an enclosing circle or a Devanagari vowel sign counts as an accent does,
+    /// and a run of 30 marks of one class cannot be restarted by one of another (the maintainer, 2026-12-02).
+    static let stackLimit = 30
+
+    /// `shown` for the text an approval card asks the owner to approve as exact input (a command, an input, a plan, a path, a name; `shownOnCard`): from the 31st
+    /// scalar of one Character on, each is written `[U+XXXX]` too, so that one Character of thousands of marks is neither drawn as a tower of more than 30 nor counted
+    /// as one by the fold and the cut. The count is on the scalars as sent, with no normalization (the owner approves what is sent), and restarts only with the next
+    /// Character. A hidden scalar is written and counts too: the `]` of its marker would otherwise carry 30 more.
+    static func shownOnCard(_ text: String) -> String { marked(text, stack: stackLimit, hidden: isHidden) }
+
+    /// `shownInProse` with the same stack limit, for the words of an approval card (its title, description, questions, options and notes), which a bot writes as it does a
+    /// command: only the card, not the prose of the thread's rows.
+    static func shownInCardProse(_ text: String) -> String { marked(text, stack: stackLimit, hidden: isDirection) }
+
+    private static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
+        let category = scalar.properties.generalCategory
+        let control = category == .control && scalar != "\t" && scalar != "\n" && scalar != "\r"
+        return scalar.properties.isDefaultIgnorableCodePoint || scalar.value == 0x3164 || scalar.value == 0xFFA0
+            || control || category == .format
     }
+
+    private static func isDirection(_ scalar: Unicode.Scalar) -> Bool { (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value) }
 
     /// `text` with only the direction overrides and isolates (U+202A to U+202E, U+2066 to U+2069) written as `[U+XXXX]`: the words of a card
     /// are prose, which needs ZWJ, ZWNJ, variation selectors, a soft hyphen and LRM or RLM as they are, and a direction control is what
     /// reorders a line.
-    static func shownInProse(_ text: String) -> String {
-        marked(text) { (0x202A...0x202E).contains($0.value) || (0x2066...0x2069).contains($0.value) }
-    }
+    static func shownInProse(_ text: String) -> String { marked(text, hidden: isDirection) }
 
-    private static func marked(_ text: String, _ hidden: (Unicode.Scalar) -> Bool) -> String {
+    /// `text` with each scalar `hidden` says so of written as `[U+XXXX]`, and, with a `stack`, each scalar past the `stack`th after the first of its Character.
+    private static func marked(_ text: String, stack: Int? = nil, hidden: (Unicode.Scalar) -> Bool) -> String {
         var out = ""
-        for scalar in text.unicodeScalars {
-            if hidden(scalar) {
-                out += String(format: "[U+%04X]", scalar.value)
-            } else {
-                out.unicodeScalars.append(scalar)
+        guard let stack else {
+            for scalar in text.unicodeScalars { write(scalar, marked: hidden(scalar), to: &out) }
+            return out
+        }
+        for character in text {
+            var position = 0
+            for scalar in character.unicodeScalars {
+                write(scalar, marked: position > stack || hidden(scalar), to: &out)
+                position += 1
             }
         }
         return out
+    }
+
+    /// `scalar` appended to `out`, or its marker `[U+XXXX]` (capitals, four digits at least) when `marked`.
+    private static func write(_ scalar: Unicode.Scalar, marked: Bool, to out: inout String) {
+        guard marked else { return out.unicodeScalars.append(scalar) }
+        let number = String(scalar.value, radix: 16, uppercase: true)
+        out += "[U+"
+        for _ in 0..<max(0, 4 - number.utf8.count) { out += "0" }
+        out += number
+        out += "]"
     }
 }
 

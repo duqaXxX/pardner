@@ -120,7 +120,7 @@ struct ChannelView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(MessageBand(selected: tinted, joins: joins))
+        .modifier(MessageBand(selected: tinted, joins: joins, menu: MessageMenu(model: model, message: m)))
         // The list's spacing is a message's 20; a message that joins the one above stands 4 under it.
         .padding(.top, joins ? PardnerMetrics.groupGap - PardnerMetrics.messageGap : 0)
     }
@@ -129,10 +129,11 @@ struct ChannelView: View {
 /// The band behind a message (#174, section 6): `select` while its thread is open, `hover` under the pointer, across the whole column and
 /// 8 points above and below the message, with no border or radius. It is a background, so the text does not move. A message that joins the
 /// one above stands 4 points from it, so its band reaches 4 above and never covers the text of the block above. The pointer reacts over the
-/// band's whole shape, not only over the content.
+/// band's whole shape, not only over the content, and a right click over it opens the message's menu (`menu`, #214), so that what highlights as the message answers as it.
 struct MessageBand: ViewModifier {
     let selected: Bool
     var joins = false
+    var menu: MessageMenu?
     @State private var hovered = false
 
     static let overhang: CGFloat = 8
@@ -149,6 +150,7 @@ struct MessageBand: ViewModifier {
             .background(Self.ground(selected: selected, hovered: hovered))
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
+            .rowMenu { if let menu { menu } }
             // The padding that makes the band is taken back, so the band adds no space.
             .padding(EdgeInsets(top: -Self.top(joins: joins), leading: -PardnerMetrics.margin, bottom: -Self.overhang, trailing: -PardnerMetrics.margin))
             // No exit event comes when the block is selected, replaced or scrolled away under the pointer.
@@ -383,7 +385,7 @@ struct MessageRow: View {
 
     var body: some View {
         if compactNotices, model.isSystemEvent(message, bots: botDevices) {
-            SystemEvent(text: message.shown, indent: mark.indent, foldKey: message.ref.hex).contextMenu {
+            SystemEvent(text: message.shown, indent: mark.indent, foldKey: message.ref.hex).rowMenu {
                 Button("Copy") { Clipboard.copy(message.shown) }
                 if let deleteEntry {
                     Divider()
@@ -452,13 +454,7 @@ struct MessageRow: View {
                 if queued { Text("Queued").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
             }
         }
-        .contextMenu {
-            Button(Self.copyTitle(of: message.body, isBot: isBot)) { Clipboard.copy(message.shown) }
-            if let deleteEntry {
-                Divider()
-                Button(deleteEntry.title, action: deleteEntry.run)
-            }
-        }
+        .rowMenu { MessageMenu(model: model, message: message) }
     }
 
     /// The row's menu item: the text view's own menu offers `Copy` of the selection, so the row's, which copies the whole source, is `Copy as Markdown` wherever the
@@ -467,6 +463,23 @@ struct MessageRow: View {
         switch body {
         case .unreadable, .file: "Copy"
         default: isBot && !MarkdownView.reads(body) ? "Copy" : "Copy as Markdown"
+        }
+    }
+}
+
+/// A message's menu: its copy, and `Delete…` where the person's devices wrote it. The row's, and the band behind its block.
+struct MessageMenu: View {
+    let model: ReadingModel
+    let message: Message
+    @Environment(\.botDevices) private var botDevices
+    @Environment(\.deletions) private var deletions
+    @Environment(\.personDevices) private var personDevices
+
+    var body: some View {
+        Button(MessageRow.copyTitle(of: message.body, isBot: model.isBot(message.sender, bots: botDevices))) { Clipboard.copy(message.shown) }
+        if let entry = deletions?.menuEntry(for: message, in: model, devices: personDevices) {
+            Divider()
+            Button(entry.title, action: entry.run)
         }
     }
 }
@@ -536,7 +549,7 @@ struct Answered: View {
                     let deleteEntry = deletions?.menuEntry(for: answer, in: thread, of: model, devices: personDevices)
                     MarkdownView(text: answer.shown, copy: { Clipboard.copy(thread.text(of: answer)) }, extra: deleteEntry, foldKey: LongBlock.key(of: answer), wholeSelection: true).designLines()
                         .frame(maxWidth: PardnerMetrics.answerWidth, alignment: .leading)
-                        .contextMenu {
+                        .rowMenu {
                             Button("Copy as Markdown") { Clipboard.copy(thread.text(of: answer)) }
                             if let deleteEntry {
                                 Divider()

@@ -36,6 +36,12 @@ struct DeletionAlerts: ViewModifier {
 }
 
 extension View {
+    /// A message row's menu over its whole row (#214): the row takes the width it is offered and its whole rectangle takes the click, where SwiftUI would hit-test only what
+    /// the row draws, so a right click to the right of a short line opens nothing. A text view in the row keeps its own menu where it is drawn.
+    func rowMenu<Items: View>(@ViewBuilder _ items: () -> Items) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).contextMenu(menuItems: items)
+    }
+
     /// The menu of a piece of the bot's reply to `prompt` that has no menu of its own (a line, a request): `Delete…`, for the exchange (D8).
     func exchangeMenu(of prompt: MessageRef?, in thread: MessageThread, model: ReadingModel) -> some View {
         modifier(ExchangeMenu(prompt: prompt, thread: thread, model: model))
@@ -50,7 +56,7 @@ private struct ExchangeMenu: ViewModifier {
     @Environment(\.personDevices) private var personDevices
 
     func body(content: Content) -> some View {
-        content.contextMenu {
+        content.rowMenu {
             if let entry = deletions?.menuEntry(replyTo: prompt, in: thread, of: model, devices: personDevices) { Button(entry.title, action: entry.run) }
         }
     }
