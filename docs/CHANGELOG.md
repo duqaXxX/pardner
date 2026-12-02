@@ -427,8 +427,21 @@ All notable changes to this project are documented here. The format follows
 - CI restores no cache that the SDK release watch could have written. The workflows set `package-manager-cache: false` on every `actions/setup-node` step and `trap-caching: false` on the CodeQL `init` step, and the watch job installs the release under test with `--ignore-scripts` and runs it in a container that holds a copy of the checkout, never the checkout itself, and no Actions variable. `test/github/workflows.test.ts` checks the text of the workflows.
 - The usage boxes at the foot of the sidebar space their blocks 8 apart and 4 inside one (issue #203): the account and its plan
   are 4 apart, a window's line is 4 above its bar, and a window is 8 below the block above it (all were 2 or 6). No protocol change.
-- `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.333, which bundles Claude Code 2.1.333. The release probe
-  certified it; `written_at` on seventeen record kinds and `local_command_run` and `tool_result_meta[].screened_by_plugin`
+- `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.334, which bundles Claude Code 2.1.334 (issue #277). The
+  release probe certified it on 2026-12-02 against 0.3.333: the SDK surface table holds and no claim is broken.
+  Eight stream shapes the Claude back end does not read are accepted in `probe/accepted-shapes.json`: `api_error`
+  on an assistant record and on a successful result, `local_command_run.form` on an assistant record, `idle` on a
+  `command_lifecycle` record, `duration_ms` on a task notification, and `tool_result_meta[].file_refusal` and
+  `tool_use_result.backgroundOutputPath` on a user record. Claim P17 changed: the model list gains `overflow`,
+  which `sdk.d.ts` does not declare and nothing reads; on 2026-12-02 it marked the nine older models of a list of
+  fourteen, the same fourteen 0.3.333 offers, so the app's list of models does not change. `SDKTaskNotificationMessage` gains `duration_ms`, how long a shell task's command ran,
+  which nothing reads yet. Claim P47 (a `prompt_suggestion` after a second turn) was not proven on either run, as
+  it comes and goes. Of two runs, the second was not offered `/send-to-project` and `/ultrareview` while the
+  first was, as on 0.3.323, so the recorded commands stay as they are. The release watch's test run failed on
+  three tests that do not depend on the SDK: two hold on macOS alone and its runner is Linux, and one waits a
+  fixed count of turns for a transcript read; all three pass on macOS with 0.3.334.
+- `@anthropic-ai/claude-agent-sdk` was pinned to 0.3.333 (Claude Code 2.1.333), since moved to 0.3.334. The
+  release probe certified it; `written_at` on seventeen record kinds and `local_command_run` and `tool_result_meta[].screened_by_plugin`
   on a user record, which the Claude back end does not read, are accepted in `probe/accepted-shapes.json`. The release
   offers the same commands as 0.3.332. `SDKToolProgressMessage` gains `description`, which nothing reads. Claim P47
   (a `prompt_suggestion` after a second turn) was not proven on the probe's first run and held on the certifying one, as
