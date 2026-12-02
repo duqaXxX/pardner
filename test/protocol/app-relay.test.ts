@@ -219,6 +219,8 @@ test("the app connects to a real relay, follows it, submits, survives a restart 
       writeFileSync(join(folder, `${name}.done`), "");
     await Promise.race([exited, delay(300_000)]);
     if (tail.length) console.error(tail.join("\n"));
+    // The relay's own lines of every incarnation: whether it refused the app after the restart is read here (issue #37).
+    console.error(relay.output());
     throw error;
   } finally {
     steps.close();
