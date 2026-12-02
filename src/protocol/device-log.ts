@@ -131,8 +131,15 @@ export function decodeDeviceEntry(bytes: Bytes): Result<DeviceEntry> {
   });
 }
 
-/** A byte string as a map key. */
-export const idKey = (id: Bytes) => Array.from(id, (b) => String.fromCharCode(b)).join("");
+/** The 256 one-character strings a byte becomes: a table and a loop cost about a sixth of an array and a string for each byte (paged history design, B1). */
+const CHARS = Array.from({ length: 256 }, (_, b) => String.fromCharCode(b));
+
+/** A byte string as a map key: one character a byte. */
+export function idKey(id: Bytes): string {
+  let key = "";
+  for (let i = 0; i < id.length; i++) key += CHARS[id[i] as number];
+  return key;
+}
 
 /** Whether any key of `keys` equals another of `keys`, or one in `before` (security design 4: a key is named once). */
 const reused = (keys: readonly Bytes[], before: readonly Bytes[]) =>
