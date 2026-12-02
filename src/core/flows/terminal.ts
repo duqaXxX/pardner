@@ -83,16 +83,29 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
     let holdId: string | null = null;
     // Ends the looking as soon as the wait is over, whichever way: no look outlives it.
     const over = new AbortController();
+    // A look that found the holders all idle: the wait ends only if the next look is not busy. A
+    // holder that ended its turn may be listed idle for a moment before it leaves (the seam's
+    // `sessionHolders`), so one still there a poll later is open. The look is of the list, not of
+    // ids: an agent may give a holder a new id at every list. Terminals already allowed need no
+    // question, so a list of them ends the wait at once.
+    let idleSeen = false;
     const watch = async (): Promise<void> => {
       while (!over.signal.aborted && !deps.stopped.aborted) {
         await clock.sleep(TERMINAL_POLL_SECONDS, over.signal);
         if (holdId === null) continue;
         // A list that could not be read says nothing of the turn: the wait goes on.
         const found = await terminals(session);
-        if (found !== null && !found.some((holder) => holder.busy)) {
+        if (found === null) continue;
+        if (found.some((holder) => holder.busy)) {
+          idleSeen = false;
+          continue;
+        }
+        // An empty list ends it as well: nothing is left to ask about.
+        if (idleSeen || found.every((holder) => session.terminalAllowed(holder.id))) {
           deps.holds.resolve(holdId, ref.channel, ref.thread, true);
           return;
         }
+        idleSeen = true;
       }
     };
     const watching = watch().catch(() => {});
