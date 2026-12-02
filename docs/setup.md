@@ -911,7 +911,9 @@ processes hold it open (`claude agents --json`, run with the instance's `CLAUDE_
 - A terminal running a turn: your message waits, under `⏳ This session is running a turn in a
   terminal. Your message waits here until that turn ends.` with a way to cancel it. When the
   turn ends the notice reads `The terminal's turn ended.`, and the message goes on, after the
-  question below if the terminal is still open.
+  question below if the terminal is still open. While your message waits, a terminal that is idle
+  when the list is read is looked at once more 2 seconds later: a process that ended its turn is
+  listed idle for a moment before it exits, and one gone by then is not asked about.
 - A terminal open and idle: pardner asks once per terminal process (the answer is kept in `state.json`, so a restart of pardner or an idle close does not ask again; the next answer replaces it, a new session id clears it, and it goes with the thread), `⚠️ This session is also open in a
   terminal. If you send this here, that terminal will not see it: before writing there, close it
   and run <command> again.`, with a choice to send here or to cancel. The question becomes `Sent here.`

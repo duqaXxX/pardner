@@ -229,7 +229,11 @@ export interface SessionHolder {
   readonly id: string;
   /** Whether it is the daemon's own: a session this daemon started. */
   readonly own: boolean;
-  /** Whether it is running a turn now. */
+  /**
+   * Whether it is running a turn now. A process that ended its turn may still be listed, idle,
+   * for less than one poll of the core before it leaves: the core confirms an all-idle list one
+   * poll later.
+   */
   readonly busy: boolean;
 }
 
@@ -1305,6 +1309,8 @@ export interface AgentBackend {
   /**
    * The processes that hold the session `session` open now; null when the agent could not tell.
    * Asked before each owner message reaches a session, so it must take well under a second.
+   * A process that ended its turn may still be listed, idle, for less than one poll of the core
+   * before it leaves, so the core confirms an all-idle list one poll later.
    * Present with `sessionHolders`.
    */
   sessionHolders?(session: string): Promise<readonly SessionHolder[] | null>;
