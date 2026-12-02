@@ -11,11 +11,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 import XCTest
 
-/// A PDF of one or more pages made by CoreGraphics' own writer, a black square on each (the whole page when `full`).
-private func pdf(width: CGFloat = 300, height: CGFloat = 400, pages: Int = 1, userPassword: String? = nil, full: Bool = false) -> Data {
+/// A PDF of one or more pages made by CoreGraphics' own writer, a black square on each (the whole page when `full`), and `title` in its information.
+private func pdf(width: CGFloat = 300, height: CGFloat = 400, pages: Int = 1, userPassword: String? = nil, full: Bool = false, title: String? = nil) -> Data {
     let data = NSMutableData()
     var box = CGRect(x: 0, y: 0, width: width, height: height)
     var info: [CFString: Any] = [:]
+    if let title { info[kCGPDFContextTitle] = title }
     if let userPassword { info[kCGPDFContextUserPassword] = userPassword; info[kCGPDFContextOwnerPassword] = "owner" }
     let context = CGContext(consumer: CGDataConsumer(data: data as CFMutableData)!, mediaBox: &box, info as CFDictionary)!
     for _ in 0..<pages {
@@ -47,9 +48,9 @@ private func rawPDF(mediaBox: String, extra: String = "", pages: Int = 1, conten
     return Data(body.utf8)
 }
 
-/// What the writer of `type` makes of two styled lines.
-private func word(_ type: NSAttributedString.DocumentType) throws -> Data {
-    let text = NSMutableAttributedString(string: "Hello preview line one\nSecond line bold\n")
+/// What the writer of `type` makes of two styled lines, and a third line `extra` when given.
+private func word(_ type: NSAttributedString.DocumentType, extra: String = "") throws -> Data {
+    let text = NSMutableAttributedString(string: "Hello preview line one\nSecond line bold\n" + extra)
     text.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 14), range: NSRange(location: 23, length: 16))
     return try text.data(from: NSRange(location: 0, length: text.length), documentAttributes: [.documentType: type])
 }
@@ -522,9 +523,44 @@ final class FilePreviewTests: XCTestCase {
         return paths
     }
 
+    /// Of `paths`, the files that hold a preview's input: a whole sample (a copy of the file read, whatever its compression) or a sample's marker, as UTF-8 or
+    /// as UTF-16 of either order (the text a Word or OpenDocument importer unpacks from a zip is no longer compressed). A file another process wrote in the same
+    /// folder holds neither, so a preview is not blamed for it (`pairing.json.tmp` of the app's own suites, 2026-12-01). A file removed meanwhile is skipped.
+    private func holding(_ paths: Set<String>, samples: [Data], markers: [String]) -> [String] {
+        let needles = samples + markers.flatMap { marker in
+            [Data(marker.utf8), Data(marker.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }), Data(marker.utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] })]
+        }
+        return paths.sorted().filter { path in
+            guard let held = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else { return false }
+            return needles.contains { held.range(of: $0) != nil }
+        }
+    }
+
+    func testTheFilesOfAPreviewAreToldFromAnotherProcessesByTheirContent() throws {
+        let folder = TestTemp.base.appending(path: "pardner-holding-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sample = Data((0..<64).map { UInt8(($0 * 7 + 3) % 251) }), marker = UUID().uuidString
+        func write(_ name: String, _ bytes: Data) -> String {
+            let url = folder.appending(path: name)
+            try? bytes.write(to: url)
+            return url.path
+        }
+        let copy = write("copy", Data("head".utf8) + sample + Data("tail".utf8))
+        let text = write("text", Data("before \(marker) after".utf8))
+        let little = write("wide", Data("x \(marker)".utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }))
+        let bigEndian = write("big", Data("x \(marker)".utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] }))
+        let foreign = write("pairing.json.tmp", Data((0..<256).map { _ in UInt8.random(in: 0...255) } + Array(sample.prefix(63))))
+        XCTAssertEqual(holding([copy, text, little, bigEndian, foreign], samples: [sample], markers: [marker]), [bigEndian, copy, text, little].sorted())
+        XCTAssertEqual(holding([foreign, folder.appending(path: "gone").path], samples: [sample], markers: [marker]), [])
+    }
+
     /// Two places a preview could write: the user's temporary folder, read from the system (where Foundation's own calls look; they ignore `TMPDIR` on
     /// macOS), and `TMPDIR`, which code of its own reads, pointed for the test at a new empty folder of its own. The runner's `TMPDIR` is shared with
-    /// every test of the run, the relay's journals included (seen on CI, 2026-11-30), so it is not the folder read.
+    /// every test of the run, the relay's journals included (seen on CI, 2026-11-30), so it is not the folder read. The user's temporary folder is every process's
+    /// of the Mac: another process's file that appears in it while the previews run is not a preview's (`pairing.json.tmp`, 2026-12-01), so the files counted
+    /// are the new ones that hold a sample's bytes or its marker, a unique string put into each sample's text. Apple's importers may write on their own, and
+    /// what they write of a sample holds one of the two.
     func testNoPreviewWritesUnderTheTemporaryFolder() async throws {
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
         XCTAssertGreaterThan(confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count), 0)
@@ -538,12 +574,16 @@ final class FilePreviewTests: XCTestCase {
         }
         let folders = [String(cString: buffer), own.path]
         let before = filesWithBytes(under: folders)
-        let samples: [(Data, PreviewKind)] = [(pdf(), .pdf), (Data("one\ntwo".utf8), .text), (try word(.officeOpenXML), .docx), (try word(.docFormat), .doc), (try word(.openDocument), .odt)]
+        let markers = (0..<5).map { _ in UUID().uuidString }
+        let samples: [(Data, PreviewKind)] = [
+            (pdf(title: markers[0]), .pdf), (Data("one\ntwo \(markers[1])".utf8), .text), (try word(.officeOpenXML, extra: markers[2]), .docx),
+            (try word(.docFormat, extra: markers[3]), .doc), (try word(.openDocument, extra: markers[4]), .odt),
+        ]
         for (data, kind) in samples {
             let made = await Task.detached { Thumbnail.preview(data, kind: kind, scale: 2) }.value
             XCTAssertNotNil(made, "\(kind)")
         }
-        XCTAssertEqual(filesWithBytes(under: folders).subtracting(before), [], "no file was written")
+        XCTAssertEqual(holding(filesWithBytes(under: folders).subtracting(before), samples: samples.map(\.0), markers: markers), [], "no file of a preview was written")
     }
 
     func testAnImageStillDrawsAsAnImageWhateverTheCardAsksFor() async throws {

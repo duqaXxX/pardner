@@ -53,6 +53,8 @@ final class MessageTextTests: XCTestCase {
     }
 
     /// What `view` writes for its selection: the plain string, and the text read back from the RTF.
+    /// The types are the three `copy:` asks for (design R6, the comment on the override): not the view's `writablePasteboardTypes`, which on macOS 27.2.1
+    /// holds only the legacy RTF and string types. `copy:` itself writes `.general`, so no test drives it (testing rule 8).
     private func copied(_ view: MessageTextView) throws -> (string: String, rtf: String, raw: String) {
         let board = NSPasteboard(name: NSPasteboard.Name("pardner-test-copy-\(UUID().uuidString)"))
         defer { board.releaseGlobally() }
@@ -95,26 +97,6 @@ final class MessageTextTests: XCTestCase {
         XCTAssertTrue(open.string.contains("Show less"))
         open.selectAll(nil)
         XCTAssertEqual(try copied(open).string, code)
-    }
-
-    func testTheCopyActionWritesTheSelectionNotTheStoredText() throws {
-        let (view, window) = try shown(mixed)
-        window.makeFirstResponder(view)
-        view.selectAll(nil)
-        let board = NSPasteboard.general
-        let saved = board.pasteboardItems?.map { item in item.types.reduce(into: [NSPasteboard.PasteboardType: Data]()) { $0[$1] = item.data(forType: $1) } } ?? []
-        defer {
-            board.clearContents()
-            board.writeObjects(saved.map { held in
-                let item = NSPasteboardItem()
-                for (type, data) in held { item.setData(data, forType: type) }
-                return item
-            })
-        }
-        board.clearContents()
-        view.copy(nil)
-        XCTAssertTrue(try XCTUnwrap(board.string(forType: .string)).contains("quoted two\n\nlet x = 1"))
-        XCTAssertFalse(try XCTUnwrap(board.string(forType: .string)).contains("swift"))
     }
 
     func testEachPieceOwnsItsTrailingLineEndAndTheLastHasNone() throws {
