@@ -22,7 +22,7 @@ struct ThreadPanel: View {
     @State private var redraw = 0
     /// The row the scroll view keeps in view; the end of the thread until the owner scrolls away. A lazy stack counts the rows it has not built
     /// with an estimate, so `defaultScrollAnchor` alone leaves the view over rows never built when rows are added to a long thread.
-    @State private var scrolledID: String? = ThreadPanel.end
+    @State private var position = ScrollPosition(id: ThreadPanel.end, anchor: .bottom)
     /// The ids of the lines of the folds the owner opened (`CallFold.isOpen`): a rebuild that changes the run's first line keeps the fold open.
     @State private var opened: Set<String> = []
     /// The devices the device log names bots: a notice of one is a system event even before its profile is read (#177).
@@ -100,16 +100,31 @@ struct ThreadPanel: View {
             }
             // One identity per thread: the anchor is read when the scroll view is made, so a thread opened after another would keep its offset.
             .id(thread.key)
-            .scrollPosition(id: $scrolledID, anchor: .bottom)
-            .onChange(of: thread.key) { scrolledID = Self.end }
+            .scrollPosition($position, anchor: .bottom)
+            .onChange(of: thread.key) { position.scrollTo(id: Self.end, anchor: .bottom) }
             // The newest entry in view, and a short thread starting under its header.
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.top, for: .alignment)
+            // The Working row, a growing composer and the formatting bar stand under the scroll view and take its height; a smaller view keeps its
+            // top offset, so its last rows would go under the bottom edge. A view that was at the end is moved by the height it lost; one the owner
+            // reads up in stays (#172). It is moved to an offset, never scrolled to the end row: that row's place is an estimate in a lazy stack,
+            // and a jump to it over rows of a thousand points leaves the view over rows never built, blank until the owner moves the scroller. The
+            // end is read from the geometry, not from the position's id, which seems to stay on the end row after a scroll by hand on macOS 15 and 26.
+            // After the move the position holds an offset and no row, and the scroll view puts the view back at that offset when the stack's estimate
+            // changes, so a growing answer was no longer followed. Once the view is at the end again the position names the end row once more: that
+            // row is in view and built, so there is no estimate to jump over.
+            .onScrollGeometryChange(for: EndGap.self, of: { EndGap(height: $0.containerSize.height, below: $0.contentSize.height - $0.visibleRect.maxY, top: $0.visibleRect.minY) }) { old, new in
+                if new.height < old.height, old.below <= EndGap.slack {
+                    position.scrollTo(y: new.top + new.below)
+                } else if new.below <= EndGap.slack, position.viewID as? String != Self.end {
+                    position.scrollTo(id: Self.end, anchor: .bottom)
+                }
+            }
             if let composer {
                 if let bot = thread.bot {
                     // A click on a task of the list brings its line into view through the scroll position, which stops following the end.
                     ActivityRow(model: model, icons: icons, bot: bot, state: thread.state, tasks: thread.openLines.filter(\.fields.task), composer: composer) {
-                        scrolledID = ThreadRows.id(of: $0)
+                        position.scrollTo(id: ThreadRows.id(of: $0))
                     }
                 }
                 ComposerView(model: composer, icons: icons)
@@ -154,6 +169,16 @@ struct ThreadPanel: View {
     private var place: FilePlace? { channel.map { FilePlace(channel: $0, thread: thread.key) } }
     /// The folder the channel is bound to for the thread's bot, which a call's path is written from.
     private var folder: String? { channel.flatMap { c in thread.bot.flatMap { model.channels[c]?.bound[$0]?.bind.folder } } }
+}
+
+/// What a scroll view's geometry says of the end of its content: its height, the length of content below its visible area and the offset of
+/// that area's top.
+private struct EndGap: Equatable {
+    var height: CGFloat
+    var below: CGFloat
+    var top: CGFloat
+    /// A view within this many points of the end is at it: the offset is fractional, and an elastic scroll passes the end.
+    static let slack: CGFloat = 2
 }
 
 /// A bot's answer: drawn from its parts while it is written, whole once it lands.

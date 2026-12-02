@@ -12,7 +12,7 @@ import XCTest
 final class ThreadScrollTests: XCTestCase {
     /// A thread of ten questions with long answers, the last one still running; `tag` makes its names differ from another thread's.
     /// With `task`, an agent's line that stays open sits under the first question.
-    private func longThread(_ s: inout ScrollFixture, tag: UInt8 = 0, task: Bool = false) -> MessageRef {
+    private func longThread(_ s: inout ScrollFixture, tag: UInt8 = 0, task: Bool = false, copies: Int = 1) -> MessageRef {
         let root = s.put(2, s.alice, ["text": "start the work \(tag)"], to: s.bot)
         s.put(3, s.bot, [:], re: root)
         for i in 0..<10 {
@@ -21,7 +21,7 @@ final class ThreadScrollTests: XCTestCase {
             if task, i == 0 {
                 s.put(1, s.bot, ["thread": root.hex, "say": "task", "task": ["title": "Agent(look)", "status": "in_progress", "task": true, "agent": "look at the tests"] as [String: Any]], re: prompt)
             }
-            s.put(5, s.bot, ["thread": root.hex, "markdown": ScrollFixture.markdown(i)], re: prompt, name: Data(repeating: UInt8(0xA0 + i), count: 16))
+            s.put(5, s.bot, ["thread": root.hex, "markdown": (0..<copies).map { ScrollFixture.markdown(i + 100 * $0) }.joined()], re: prompt, name: Data(repeating: UInt8(0xA0 + i), count: 16))
         }
         let running = MessageRef(device: s.bot, name: Data(repeating: 0xEE &- tag, count: 16))
         s.put(4, s.bot, ["thread": root.hex, "markdown": ScrollFixture.markdown(99)], re: running)
@@ -62,9 +62,9 @@ final class ThreadScrollTests: XCTestCase {
         XCTAssertLessThanOrEqual(row.frame.maxY, row.visible.maxY, "the newest row ends in view, row \(row.frame), \(note)", file: file, line: line)
     }
 
-    private func wheelUp(_ scroll: NSScrollView, turns: Int) throws {
+    private func wheelUp(_ scroll: NSScrollView, turns: Int, by pixels: Int32 = 400) throws {
         for _ in 0..<turns {
-            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 400, wheel2: 0, wheel3: 0))
+            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: pixels, wheel2: 0, wheel3: 0))
             scroll.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
             ScrollHost.spin(0.1)
         }
@@ -184,6 +184,187 @@ final class ThreadScrollTests: XCTestCase {
         ComposerModel(channel: s.channel, thread: root.hex, conversation: ConversationModel(reading: s.model), devices: devices(s)) { _, _ in .queued(name: Data(repeating: 0xD1, count: 16)) }
     }
 
+    /// A final answer to the thread's opening prompt, posted as an answer of its own beside the one `longThread` leaves running: the thread then
+    /// reads as idle, and a prompt after it starts the work.
+    private func settle(_ s: inout ScrollFixture, _ root: MessageRef) {
+        s.put(5, s.bot, ["thread": root.hex, "markdown": "Done."], re: root, name: Data(repeating: 0xDD, count: 16))
+    }
+
+    /// The owner reads up the thread by hand and comes back to its end: the scroll position is then the owner's, not the initial one.
+    private func readUpAndBack(_ hosting: NSView) throws {
+        let scroll = try XCTUnwrap(ScrollHost.scrollView(in: hosting))
+        try wheelUp(scroll, turns: 10)
+        try wheelUp(scroll, turns: 20, by: -400)
+        ScrollHost.spin(1.0)
+    }
+
+    /// The `Working…` row takes room from the scroll view when a send starts the work: the new prompt is in view above it with no scroll by hand,
+    /// whether or not the owner scrolled by hand before (the position is then the owner's), and the answer that ends the work, which takes the row
+    /// away, leaves the newest reply in view (#172).
+    private func checkThePromptAfterASendIsInViewAboveTheWorkingRow(scrolledByHand: Bool) throws {
+        var s = ScrollFixture()
+        let root = longThread(&s)
+        settle(&s, root)
+        let model = composer(s, root)
+        let hosting = ScrollHost.host(composed(s, root, model))
+        defer { hosting.window?.orderOut(nil) }
+        ScrollHost.spin(1.0)
+        XCTAssertEqual(s.model.channels[s.channel]!.threads[root.hex]!.state, .idle)
+        if scrolledByHand { try readUpAndBack(hosting) }
+        try assertAtEnd(hosting, "before the send", newest: "Done.")
+
+        let prompt = s.put(2, s.alice, ["text": "a new question after launch", "thread": root.hex], to: s.bot)
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(0.5)
+        try assertAtEnd(hosting, "the prompt delivered", newest: "a new question after launch")
+        let tall = try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height
+        s.put(3, s.bot, [:], re: prompt)
+        XCTAssertEqual(s.model.channels[s.channel]!.threads[root.hex]!.state, .running)
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(0.2)
+        XCTAssertLessThan(try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height, tall, "the Working row took room from the scroll view")
+        try assertAtEnd(hosting, "0.2 s after the work starts, the Working row shown", newest: "a new question after launch")
+        ScrollHost.spin(0.8)
+        try assertAtEnd(hosting, "1 s after the work starts", newest: "a new question after launch")
+
+        s.put(5, s.bot, ["thread": root.hex, "markdown": "Done again."], re: prompt, name: Data(repeating: 0xDE, count: 16))
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(0.5)
+        XCTAssertEqual(try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height, tall, "the Working row is gone")
+        try assertAtEnd(hosting, "the answer landed, the Working row gone", newest: "Done again.")
+    }
+
+    func testThePromptAfterASendIsInViewAboveTheWorkingRow() throws {
+        try checkThePromptAfterASendIsInViewAboveTheWorkingRow(scrolledByHand: false)
+    }
+
+    func testThePromptAfterASendIsInViewAboveTheWorkingRowAfterTheOwnerScrolledByHand() throws {
+        try checkThePromptAfterASendIsInViewAboveTheWorkingRow(scrolledByHand: true)
+    }
+
+    /// A prompt of several lines grows the composer, which takes room from the scroll view as the Working row does: a view at the end stays at it.
+    func testAViewAtTheEndStaysThereWhileTheComposerGrows() throws {
+        var s = ScrollFixture()
+        let root = longThread(&s)
+        settle(&s, root)
+        let model = composer(s, root)
+        let hosting = ScrollHost.host(composed(s, root, model))
+        defer { hosting.window?.orderOut(nil) }
+        ScrollHost.spin(1.0)
+        try readUpAndBack(hosting)
+        let tall = try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height
+        model.edited((1...8).map { "line \($0)" }.joined(separator: "\n"))
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(0.5)
+        XCTAssertLessThan(try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height, tall, "the composer took room from the scroll view")
+        try assertAtEnd(hosting, "the composer grown to eight lines", newest: "Done.")
+    }
+
+    /// The formatting bar opens above the composer by a click on `Aa` and takes room from the scroll view at once (#172, found by hand in a thread of two
+    /// answers of 1,500 words): the view at the end of a long thread, whose answers are rows of thousands of points, stays at it with its rows drawn, and
+    /// again when the bar closes. A jump to the end row from there leaves the view over rows never built, the whole panel blank; four copies of the
+    /// fixture's answer make each row about 4,000 points, read up and back so that the stack has built the rows it estimates.
+    func testAViewAtTheEndOfALongThreadStaysThereWhenTheFormattingBarOpens() throws {
+        var s = ScrollFixture()
+        let root = longThread(&s, copies: 4)
+        settle(&s, root)
+        let model = composer(s, root)
+        let hosting = ScrollHost.host(composed(s, root, model))
+        defer { hosting.window?.orderOut(nil) }
+        ScrollHost.spin(1.0)
+        try readUpAndBack(hosting)
+        try assertAtEnd(hosting, "before the bar", newest: "Done.")
+        let tall = try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height
+
+        model.formatting = true
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(0.2)
+        XCTAssertLessThan(try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height, tall, "the bar took room from the scroll view")
+        try assertAtEnd(hosting, "0.2 s after the bar opens", newest: "Done.")
+        ScrollHost.spin(0.8)
+        try assertAtEnd(hosting, "1 s after the bar opens", newest: "Done.")
+
+        model.formatting = false
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(0.5)
+        XCTAssertEqual(try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height, tall, "the bar is gone")
+        try assertAtEnd(hosting, "the bar closed", newest: "Done.")
+    }
+
+    /// The hand test of 2026-12-02: a view at the end of a long thread, the owner sends a prompt (the `Working…` row shows), and the answer then
+    /// arrives in parts that grow it by several screens, and lands. The view follows the answer to its end at each part: it is not left above, with the
+    /// scroller still movable down (#172). The `Working…` row's shrink moves the view by an offset, which must not stop it following growth below.
+    func testTheViewFollowsAnAnswerThatGrowsAfterASend() throws {
+        var s = ScrollFixture()
+        let root = longThread(&s)
+        settle(&s, root)
+        let model = composer(s, root)
+        let hosting = ScrollHost.host(composed(s, root, model))
+        defer { hosting.window?.orderOut(nil) }
+        ScrollHost.spin(1.0)
+        try readUpAndBack(hosting)
+        try assertAtEnd(hosting, "before the send", newest: "Done.")
+        let tall = try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height
+
+        let prompt = s.put(2, s.alice, ["text": "a new question after launch", "thread": root.hex], to: s.bot)
+        s.put(3, s.bot, [:], re: prompt)
+        XCTAssertEqual(s.model.channels[s.channel]!.threads[root.hex]!.state, .running)
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(0.5)
+        XCTAssertLessThan(try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height, tall, "the Working row took room from the scroll view")
+        try assertAtEnd(hosting, "the prompt sent, the Working row shown", newest: "a new question after launch")
+        let before = try XCTUnwrap(ScrollHost.measure(hosting)).documentHeight
+
+        let running = MessageRef(device: s.bot, name: Data(repeating: 0xEF, count: 16))
+        for part in 1...6 {
+            // A part is appended to the answer's text: six parts of about 300 points each, a row of some 2,000 points in all.
+            let text = "Part \(part): " + String(repeating: "More words arrive in the answer, with a [link](https://example.com). ", count: 30) + "\n\n"
+            s.put(4, s.bot, ["thread": root.hex, "markdown": text], re: running)
+            hosting.rootView = composed(s, root, model)
+            ScrollHost.spin(0.3)
+            try assertAtEnd(hosting, "part \(part) of the answer", newest: "Part \(part):")
+        }
+        let grown = try XCTUnwrap(ScrollHost.measure(hosting))
+        XCTAssertGreaterThan(grown.documentHeight, before + 2 * grown.visible.height, "the answer grew the thread by more than two screens: \(before) to \(grown.documentHeight)")
+
+        s.put(5, s.bot, ["thread": root.hex, "markdown": "The answer ends here."], re: prompt, name: Data(repeating: 0xDE, count: 16))
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(0.5)
+        XCTAssertEqual(try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height, tall, "the Working row is gone")
+        try assertAtEnd(hosting, "the answer landed", newest: "The answer ends here.")
+    }
+
+    /// An owner who scrolled up to read stays where they read when a send starts the work and the `Working…` row shows, and when it goes.
+    func testPanelStaysWhereTheOwnerReadsWhenTheWorkingRowShows() throws {
+        var s = ScrollFixture()
+        let root = longThread(&s)
+        settle(&s, root)
+        let model = composer(s, root)
+        let hosting = ScrollHost.host(composed(s, root, model))
+        defer { hosting.window?.orderOut(nil) }
+        ScrollHost.spin(1.0)
+        try wheelUp(try XCTUnwrap(ScrollHost.scrollView(in: hosting)), turns: 10)
+        let reading = try XCTUnwrap(ScrollHost.measure(hosting)).visible.origin.y
+
+        let tall = try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height
+        let prompt = s.put(2, s.alice, ["text": "a new question after launch", "thread": root.hex], to: s.bot)
+        s.put(3, s.bot, [:], re: prompt)
+        XCTAssertEqual(s.model.channels[s.channel]!.threads[root.hex]!.state, .running)
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(1.0)
+        XCTAssertLessThan(try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height, tall, "the Working row took room from the scroll view")
+        let working = try XCTUnwrap(ScrollHost.measure(hosting))
+        XCTAssertEqual(working.visible.origin.y, reading, accuracy: 20, "the view stays where the owner reads, the Working row shown: \(working.visible), document \(working.documentHeight)")
+
+        // The answer that ends the work is posted in reply to the prompt, as the bot does; an answer to the running answer's ref leaves the row.
+        s.put(5, s.bot, ["thread": root.hex, "markdown": "Done again."], re: prompt, name: Data(repeating: 0xEF, count: 16))
+        hosting.rootView = composed(s, root, model)
+        ScrollHost.spin(1.0)
+        XCTAssertEqual(try XCTUnwrap(ScrollHost.scrollView(in: hosting)).frame.height, tall, "the Working row is gone")
+        let done = try XCTUnwrap(ScrollHost.measure(hosting))
+        XCTAssertEqual(done.visible.origin.y, reading, accuracy: 20, "the view stays where the owner reads, the Working row gone: \(done.visible), document \(done.documentHeight)")
+    }
+
     /// An owner who scrolled up to read, in a thread with its composer, stays in place when a reply arrives.
     func testPanelWithItsComposerStaysWhereTheOwnerReadsAfterAReply() throws {
         var s = ScrollFixture()
@@ -255,8 +436,8 @@ final class ThreadScrollTests: XCTestCase {
     }
 
     /// The id a click on a task of the list gives the scroll position (C2 3.3) is the id of that line's row, early in a long thread. The click
-    /// itself is not driven (a popover of an offscreen window takes no event here); the position's reaction to a later change of `scrolledID` was
-    /// measured once with a delayed assignment (the view went from the end to the top of a 10,750-point thread).
+    /// itself is not driven (a popover of an offscreen window takes no event here); the position's reaction to a later jump to an id was
+    /// measured once with a delayed assignment to the earlier id binding (the view went from the end to the top of a 10,750-point thread).
     func testTheIdOfATasksLineNamesItsRowInTheLazyStack() throws {
         var s = ScrollFixture()
         let root = longThread(&s, task: true)
