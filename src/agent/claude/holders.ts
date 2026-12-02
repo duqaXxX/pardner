@@ -6,6 +6,12 @@
  * like a terminal's (measured 2026-10-27, Claude Code 2.1.310 and 2.1.311: 38 of 38 samples
  * right, the SDK's process and the terminal's, idle, busy and gone). What tells the daemon's own
  * from a terminal is the parent process: the SDK starts Claude Code as a child of the daemon.
+ *
+ * A process that ended its turn stays in the list as `idle` before it is dropped: 0.94 to 1.37 s
+ * (3 runs, a process orphaned by a `kill -9` of the daemon, polled at a finer step than 1 s,
+ * measured 2026-12-02, Claude Code 2.1.334), and exits about 2.2 s after that. A terminal left
+ * open stays `idle`, and no field of the entry tells the two apart. This is the source of the
+ * seam's contract that an idle holder may be on its way out (`SessionHolder.busy`).
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
