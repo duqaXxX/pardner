@@ -13,13 +13,14 @@ import type {
 import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
+import { inertOrder } from "./inert-order.ts";
 import { botOn, hex, incarnation, rig } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 type Bot = ReturnType<typeof botOn>;
 
 const provider = (r: Rig, b: Bot) =>
-  new RelayProvider(r.botId, b.outbox, b.inbound, platform, undefined, undefined, b.clock);
+  new RelayProvider(r.botId, b.outbox, b.inbound, platform, b.order, undefined, undefined, b.clock);
 const kind = async (r: Rig, k: number) => (await r.held()).messages.filter((m) => m.kind === k);
 
 /** alice's prompt reaches the core; the message the core was handed and its thread. */
@@ -435,7 +436,13 @@ test("a channel notice is placed in the outbox at the call, first piece with its
       return true;
     },
   };
-  const relay = new RelayProvider(new Uint8Array(32), outbox as never, {} as never, platform);
+  const relay = new RelayProvider(
+    new Uint8Array(32),
+    outbox as never,
+    {} as never,
+    platform,
+    inertOrder(new Uint8Array(32)),
+  );
   const bind = { folder: "/srv/code/demo", state: "usable", applied: true } as const;
   const done = relay.channel("ab".repeat(32)).notice("a".repeat(65_537), undefined, bind);
   // Nothing awaited yet: the core orders its replies by this.
@@ -545,6 +552,7 @@ async function pacing(
       b.outbox,
       b.inbound,
       platform,
+      b.order,
       undefined,
       undefined,
       clock,
@@ -562,7 +570,13 @@ async function pacing(
 }
 
 test("the relay chat declares native streaming", () => {
-  const p = new RelayProvider(new Uint8Array(32), {} as never, {} as never, platform);
+  const p = new RelayProvider(
+    new Uint8Array(32),
+    {} as never,
+    {} as never,
+    platform,
+    inertOrder(new Uint8Array(32)),
+  );
   assert.equal(p.capabilities.nativeStreaming, true);
 });
 

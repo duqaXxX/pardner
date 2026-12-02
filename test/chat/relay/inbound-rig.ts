@@ -23,6 +23,7 @@ import {
 } from "../../protocol/sequence.ts";
 import { IMAGE_LIMITS } from "../../support/image-limits.ts";
 import { tempDirSync } from "../../support/temp.ts";
+import { inertOrder } from "./inert-order.ts";
 
 export const inc = fill(9, 16);
 export const E1 = epochOf(1);
@@ -77,6 +78,7 @@ export function rig() {
     self: bot.id,
     store,
     outbox,
+    order: inertOrder(bot.id),
     run: bot.run,
     fetch: (blob: Bytes, size: number) =>
       new Promise<Bytes | undefined>((answer) => fetching.asked.push({ blob, size, answer })),

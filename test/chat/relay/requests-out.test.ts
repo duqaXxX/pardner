@@ -23,7 +23,7 @@ const HOLD: OwnerRequest = {
 const threadOf = (r: Rig, prompt = fill(100, 16)) => hex(r.alice.first.id) + hex(prompt);
 
 const provider = (r: Rig, b: Bot) =>
-  new RelayProvider(r.botId, b.outbox, b.inbound, platform, undefined, undefined, b.clock);
+  new RelayProvider(r.botId, b.outbox, b.inbound, platform, b.order, undefined, undefined, b.clock);
 const bodyOf = async (r: Rig, kind: number) => {
   const held = await r.held();
   return held.messages.filter((m) => m.kind === kind);

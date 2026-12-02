@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { BlobFiles } from "../../../src/chat/relay/blob-files.ts";
 import { type Clock, Connection } from "../../../src/chat/relay/connection.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
+import { relayOrder } from "../../../src/chat/relay/order.ts";
 import { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
 import { ProfileWriter } from "../../../src/chat/relay/profile.ts";
@@ -297,6 +298,7 @@ export function botOn(
     on: (out) => {
       outs.push(out);
       outbox.take(out);
+      order.take(out);
       inbound.take(out);
       profile?.take(out);
     },
@@ -317,18 +319,20 @@ export function botOn(
     ...(over.blobs ? { blobs: over.blobs } : {}),
     log: (l) => lines.push(l),
   });
+  const self = deviceId(held, pairing.device.signing, pairing.device.receiving);
+  const order = relayOrder(held, self, connection.reading, outbox);
   const inbound = new Inbound({
     platform: held,
-    self: deviceId(held, pairing.device.signing, pairing.device.receiving),
+    self,
     store,
     outbox,
+    order,
     run,
     fetch: over.fetch?.(realFetch) ?? realFetch,
     uploads: join(dir, "uploads"),
     images: () => IMAGE_LIMITS,
     log: (l) => lines.push(l),
   });
-  const self = deviceId(held, pairing.device.signing, pairing.device.receiving);
   const profile =
     over.profile &&
     new ProfileWriter({
@@ -373,6 +377,8 @@ export function botOn(
     /** The clock the connection runs on; a provider built for the bot takes it too (design 2.5). */
     clock: over.clock,
     outbox,
+    /** The thread tails a provider built for the bot answers `last` from (pass it as the provider's last argument). */
+    order,
     profile,
     store,
     inbound,

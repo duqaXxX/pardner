@@ -11,6 +11,7 @@ import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { Reply, TaskUpdate } from "../../../src/chat/seam.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
+import { inertOrder } from "./inert-order.ts";
 
 const self = new Uint8Array(32).fill(7);
 const prompt = "ab".repeat(32) + "cd".repeat(16);
@@ -71,6 +72,7 @@ function setup(options: { prompt?: boolean; refuse?: (d: Draft) => boolean } = {
     outbox,
     inbound,
     { random: platform.random.bind(platform), now: () => now },
+    inertOrder(self),
     undefined,
     clock,
   );

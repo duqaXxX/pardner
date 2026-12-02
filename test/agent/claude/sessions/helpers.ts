@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { TestContext } from "node:test";
+import { type TestContext, test } from "node:test";
 import type { AgentSession, PromptContent } from "../../../../src/agent/seam.ts";
 import type {
   Activity,
@@ -20,6 +20,7 @@ import { logger, ThreadSession } from "../../../../src/core/sessions/session.ts"
 import type { Event, Mutex, Task } from "../../../../src/core/sessions/tasks.ts";
 import type { ActiveTurn, Turn } from "../../../../src/core/sessions/turn.ts";
 import { FIXTURES, type JsonObject } from "../../../support/fixtures.ts";
+import type { MemoryChatOptions } from "../../../support/memory-chat.ts";
 import {
   type Harness,
   type Item,
@@ -42,6 +43,7 @@ export interface Inside {
   agentCalls: Map<string, string>;
   steps: Map<string, unknown>;
   ended: Array<readonly [string, { readonly text: string; readonly card: unknown }]>;
+  opening: Array<readonly [string, { readonly text: string; readonly card: unknown }]> | null;
   unreported: Map<string, number>;
   stopped: Set<string>;
   unlanded: Set<Reply>;
@@ -487,4 +489,26 @@ export function messageTitles(cards: readonly { title?: unknown }[]): string[] {
   return cards
     .map((card) => String(card.title))
     .filter((title) => title.startsWith("Message from "));
+}
+
+/**
+ * `body` as two tests: on the memory chat, whose `Reply.last` says what sits below a reply message,
+ * and on the memory chat that follows the relay's order (`MemoryChatOptions.relayRows`), where a reply
+ * is its rows and everything written in the thread counts. A rule that reads `last` to know what the
+ * owner sees must hold on both (#186). `chat` goes to `memoryHarnessFor` as its third argument.
+ */
+export function eachChat(
+  name: string,
+  body: (t: TestContext, chat: MemoryChatOptions) => Promise<void>,
+): void {
+  test(name, (t) => body(t, {}));
+  test(`${name} [relay rows]`, (t) => body(t, { relayRows: true }));
+}
+
+/** `body` as one test on the memory chat that follows the relay's order, for a case the memory chat's own `last` cannot show. */
+export function onRelayRows(
+  name: string,
+  body: (t: TestContext, chat: MemoryChatOptions) => Promise<void>,
+): void {
+  test(`${name} [relay rows]`, (t) => body(t, { relayRows: true }));
 }

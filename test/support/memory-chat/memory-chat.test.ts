@@ -126,6 +126,42 @@ test("a reply is one message: text and task lines in order, what runs, then the 
   assert.ok(!chat.texts(channel, ref.thread).join().includes("1 shell"));
 });
 
+test("in relay rows a reply is its rows: anything written below its newest row ends it, another reply's rows overtake it", async () => {
+  const { chat, provider, channel } = await built(memoryChat({ relayRows: true }));
+  const ref = chat.openThread(channel);
+  const thread = provider.thread(ref);
+  const reply = thread.openReply(() => {});
+  assert.deepEqual([reply.last, reply.overtaken], [false, false], "no row yet");
+  await reply.text("Words");
+  assert.deepEqual([reply.last, reply.overtaken], [true, false]);
+  // Each kind of message counts: the owner's, another person's, and the daemon's own words.
+  for (const write of [
+    () => chat.as(OWNER).says(channel, "a later message", { thread: ref.thread }),
+    () => chat.write(channel, ref.thread, "bob", "someone else", "message"),
+    () => thread.say("a word of the daemon"),
+    () => thread.notice("a notice"),
+  ]) {
+    await write();
+    assert.equal(reply.last, false);
+    await reply.text(" more");
+    assert.equal(reply.last, true, "a new text is a row below it");
+  }
+  // A line is a row when it is new, not when it changes; a footer is a row once.
+  await reply.task(line("t1", "Read a"));
+  assert.equal(reply.last, true);
+  await thread.say("below");
+  await reply.task(line("t1", "Read a (again)"));
+  assert.equal(reply.last, false, "an edit of a line is no row");
+  await reply.text("newest");
+  const other = thread.openReply(() => {});
+  assert.equal(reply.last, true, "a reply that wrote nothing yet is below nothing");
+  await other.text("Another reply");
+  assert.deepEqual([reply.last, reply.overtaken], [false, true]);
+  assert.deepEqual([other.last, other.overtaken], [true, false]);
+  await reply.text("again");
+  assert.deepEqual([reply.last, reply.overtaken, other.overtaken], [true, false, true]);
+});
+
 test("a chat that cannot rewrite a message draws no list and posts the footer as a message", async () => {
   const { chat, provider, channel } = await built(memoryChat({ edits: false }));
   const ref = chat.openThread(channel);

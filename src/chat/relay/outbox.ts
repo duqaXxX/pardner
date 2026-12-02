@@ -449,6 +449,11 @@ export class Outbox {
     return written;
   }
 
+  /** Whether the message `name` left the outbox without being read back (refused, too large, unwanted or covered by a deletion). */
+  dropped(name: Bytes): boolean {
+    return this.#dropped.has(toHex(name));
+  }
+
   /** Whether every message in `names` was read back: false while one is still held and for one that was dropped. */
   holds(names: Bytes[]): boolean {
     return this.#state(names) === "landed";

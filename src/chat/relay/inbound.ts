@@ -25,6 +25,7 @@ import type { ChatInbound, InboundMessage, OpenedFile, OwnerAnswer, ThreadRef } 
 import { attach } from "./attachments.ts";
 import { referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
+import type { Order } from "./order.ts";
 import { type FileSent, type Outbox, refusedText } from "./outbox.ts";
 import type { Store } from "./store.ts";
 
@@ -51,6 +52,8 @@ export interface InboundOptions {
   self: Bytes;
   store: Store;
   outbox: Outbox;
+  /** The thread tails: told of each answer the bot writes itself that the app draws as a row. */
+  order: Order;
   /** The run of the bot, the outbox's own (R6): a start read back is of this run. */
   run: Run;
   /** `Connection.getBlob`: the blob's bytes, or `undefined` for any end but a dropped connection, which `Link` resumes. */
@@ -646,15 +649,22 @@ export class Inbound {
     if (this.#answered.has(key)) return;
     this.#answered.add(key);
     this.#turns.delete(key);
+    // An answer with text and no part is drawn as a row of the thread (the click's and a request reply's are not): it is named, so the tracker finds it read back.
+    const row =
+      !file && !name && markdown !== "" && !run.answers && parse(run.body.content)?.open !== true
+        ? this.#o.platform.random(16)
+        : undefined;
+    const at = { channel: toHex(channel), thread };
     // The answer and the decision are one write: a crash between them would leave an answered prompt undecided.
     const also = (saved: Store["saved"]) => {
       this.#reader.answered(run.ref);
       saved.decided = new Map(this.#reader.decided);
+      if (row) this.#o.order.queued(at, row);
     };
     const answer = (text: string, extra: object = {}, files?: Draft["files"]): Draft => ({
       kind: 5,
       re: run.ref,
-      name,
+      name: name ?? row,
       content: JSON.stringify({
         thread,
         markdown: text,
@@ -691,6 +701,7 @@ export class Inbound {
     }
     const queued = sent === "queued";
     if (!queued) {
+      if (row) this.#o.order.refused(at, row);
       this.#answered.delete(key); // nothing is claimed of an answer that was not queued
       this.#o.log("relay: a message was not queued");
     }
