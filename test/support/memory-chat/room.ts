@@ -323,6 +323,15 @@ export class Room {
    */
   writeDelay = 0;
   /**
+   * Replies answer `last` and `overtaken` as the relay chat does (`src/chat/relay/order.ts`): by
+   * the position of their newest row (`stamp`), against every message of the thread except
+   * another reply's, whose rows count instead. The live order of a thread, which the honest
+   * `last` of a reply that is one message hides: that message never moves, the relay's rows do.
+   * A message deleted or withdrawn afterwards stays counted, as the tracker keeps it (design case 10).
+   */
+  relayRows = false;
+  readonly #rows = new Map<object, { ref: ThreadRef; at: number }>();
+  /**
    * Seconds of the clock each end of a reply costs, one after the other (`closeOut`), as the
    * limiter of a chat that rations its writes makes a shutdown of many replies take long; 0 for none.
    */
@@ -628,6 +637,30 @@ export class Room {
       marks: same
         .filter((m) => m.kind === "message" && m.author === this.owner)
         .map((m) => m.position),
+    };
+  }
+
+  /** `owner` wrote a row of its own in `ref`'s thread: the next position is its newest (`relayRows`). */
+  stamp(owner: object, ref: ThreadRef): void {
+    this.#sequence += 1;
+    this.#rows.set(owner, { ref, at: this.#sequence });
+  }
+
+  /** What `owner`'s newest row has below it (`relayRows`): a reply that wrote no row is neither last nor overtaken. */
+  rank(owner: object): { last: boolean; overtaken: boolean } {
+    const mine = this.#rows.get(owner);
+    if (mine === undefined) return { last: false, overtaken: false };
+    const here = (ref: ThreadRef) =>
+      ref.channel === mine.ref.channel && ref.thread === mine.ref.thread;
+    const rows = [...this.#rows]
+      .filter(([o, r]) => o !== owner && here(r.ref))
+      .map(([, r]) => r.at);
+    const others = this.#messages
+      .filter((m) => m.kind !== "reply" && here({ channel: m.channel, thread: m.thread ?? "" }))
+      .map((m) => m.position);
+    return {
+      last: [...rows, ...others].every((at) => at < mine.at),
+      overtaken: rows.some((at) => at > mine.at),
     };
   }
 

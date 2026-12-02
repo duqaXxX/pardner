@@ -36,6 +36,7 @@ import { footerContent, type Owner, ownerAlone } from "./footer.ts";
 import { fromHex, referenceOf, toHex } from "./hex.ts";
 import { type Inbound, questionsOf } from "./inbound.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
+import type { Order } from "./order.ts";
 import { NOT_SENT, NOT_TAKEN_BY_RELAY, type Outbox, TOO_LARGE_FOR_RELAY } from "./outbox.ts";
 
 const logger = getLogger("pardner.chat.relay.provider");
@@ -135,6 +136,8 @@ export class RelayProvider implements ChatProvider {
   /** The flush of each reply not yet closed out, by thread. */
   #open = new Map<string, Set<() => Promise<void>>>();
   #owner: Owner | undefined;
+  /** Where each thread ends, which a reply's `last` and `overtaken` read. */
+  #order: Order;
   /** The last title queued per thread, so a session object that gives the same words again writes nothing (D2 3.2). */
   #titles = new Map<string, string>();
 
@@ -143,12 +146,14 @@ export class RelayProvider implements ChatProvider {
     outbox: Outbox,
     inbound: Inbound,
     platform: Pick<Platform, "random" | "now">,
+    order: Order,
     link?: Link,
     steady?: { time(): number },
     clock: Clock = realClock,
     owner?: Owner,
   ) {
     this.#owner = owner;
+    this.#order = order;
     this.#clock = clock;
     this.#link = link;
     this.#steady = steady;
@@ -184,7 +189,10 @@ export class RelayProvider implements ChatProvider {
     const pieces = splitParts(markdown);
     const parts = pieces.length ? pieces : [markdown];
     const first = this.#random(16);
+    // A text in a thread is a row of it; every piece carries a name, which the tracker matches on read-back.
+    const ref = thread ? { channel, thread } : undefined;
     for (const [index, piece] of parts.entries()) {
+      const name = index === 0 ? first : this.#random(16);
       // The folder, the defaults, the thread's settings and the word a line answers ride the first piece only: a reader takes them from the answer's start.
       const content = JSON.stringify({
         ...(thread ? { thread } : {}),
@@ -195,12 +203,9 @@ export class RelayProvider implements ChatProvider {
         ...(settings && index === 0 ? { settings } : {}),
         ...(answers && index === 0 ? { answers } : {}),
       });
-      const queued = await this.#outbox.queue(fromHex(channel), {
-        kind: 1,
-        re: reference,
-        content,
-        ...(index === 0 ? { name: first } : {}),
-      });
+      const draft = { kind: 1, re: reference, content, name };
+      const send = () => this.#outbox.queue(fromHex(channel), draft);
+      const queued = await (ref ? this.#order.row(ref, name, undefined, send) : send());
       if (!queued) throw new ChatError("relay_not_queued", { failure: "failed" });
     }
     return toHex(first);
@@ -215,7 +220,11 @@ export class RelayProvider implements ChatProvider {
     try {
       await this.#flushed(ref);
       const text = JSON.stringify({ thread: ref.thread, ...content });
-      if (await this.#outbox.queue(fromHex(ref.channel), { kind: 1, content: text })) return;
+      const name = this.#random(16);
+      const send = () => this.#outbox.queue(fromHex(ref.channel), { kind: 1, name, content: text });
+      // Only a scheduled run's line is a row: the app draws a guess at the next prompt apart.
+      if (await (content.say === "run" ? this.#order.row(ref, name, undefined, send) : send()))
+        return;
       logger.warning(`could not queue a ${content.say} text in ${ref.thread}`);
     } catch (error) {
       logger.warning(`could not queue a ${content.say} text in ${ref.thread}: ${errorName(error)}`);
@@ -242,8 +251,10 @@ export class RelayProvider implements ChatProvider {
       if (!questions) throw new ChatError("relay_not_queued", { failure: "failed" });
       this.#inbound.expect(name, { requestId, ref, type: request.type, questions });
     } else this.#inbound.expect(name, { requestId, ref, type: request.type });
-    const queued = await this.#outbox
-      .queue(fromHex(ref.channel), { kind: 9, re, name, content })
+    const queued = await this.#order
+      .row(ref, name, undefined, () =>
+        this.#outbox.queue(fromHex(ref.channel), { kind: 9, re, name, content }),
+      )
       .catch(() => false);
     if (!queued) {
       this.#inbound.waiting.delete(refKey({ device: this.#self, name }));
@@ -278,6 +289,9 @@ export class RelayProvider implements ChatProvider {
     const steady = this.#steady;
     const clock = this.#clock;
     const owner = this.#owner;
+    const order = this.#order;
+    // The owner of the rows this reply queues, which `last` and `overtaken` ask the tracker about: a token, so the tracker holds no reply.
+    const token = {};
     const limit = this.fileLimit;
     const threadKey = `${ref.channel}/${ref.thread}`;
     const reference = prompt ? referenceOf(prompt) : undefined;
@@ -291,7 +305,8 @@ export class RelayProvider implements ChatProvider {
       re?: { device: Bytes; name: Bytes },
     ) => {
       const draft = { kind, re, name, content };
-      if (await outbox.queue(fromHex(ref.channel), draft).catch(() => false)) names.push(name);
+      const send = () => outbox.queue(fromHex(ref.channel), draft);
+      if (await order.row(ref, name, token, send).catch(() => false)) names.push(name);
       else lost = true;
     };
     // The lines written for this reply, by the core's id: the line's text name and the update as last written.
@@ -313,7 +328,9 @@ export class RelayProvider implements ChatProvider {
       const draft = first
         ? { kind: 1, re: reference, name, content }
         : { kind: 11, re: { device: me, name }, content };
-      return outbox.queue(fromHex(ref.channel), draft).catch(() => false);
+      const send = () => outbox.queue(fromHex(ref.channel), draft);
+      // A line's text is a row of the thread; its edits are not.
+      return (first ? order.row(ref, name, token, send) : send()).catch(() => false);
     };
     const writing = () => !!reference && !finished && !inbound.closed(reference);
     // A line's edit follows when its status, task, output or preview changed; at the turn's end, when any field did.
@@ -413,8 +430,12 @@ export class RelayProvider implements ChatProvider {
       }
     };
     return {
-      last: true, // a reply is never moved: nothing below it changes where it ends
-      overtaken: false,
+      get last() {
+        return order.last(ref, token);
+      },
+      get overtaken() {
+        return order.overtaken(ref, token);
+      },
       text(markdown, options) {
         const held =
           !closed && !options?.notice && !options?.ending && !options?.aside && !options?.answers;
@@ -490,13 +511,14 @@ export class RelayProvider implements ChatProvider {
           if (lost || !outbox.holds(names)) return false;
           if (footered) return true;
           footered = true;
-          const content = JSON.stringify({
-            thread: ref.thread,
-            ...footerContent(footer, wall(), ownerAlone(owner, fromHex(ref.channel))),
-          });
-          const queued = await outbox
-            .queue(fromHex(ref.channel), { kind: 1, content })
-            .catch(() => undefined);
+          const fields = footerContent(footer, wall(), ownerAlone(owner, fromHex(ref.channel)));
+          const content = JSON.stringify({ thread: ref.thread, ...fields });
+          const name = random(16);
+          const put = () => outbox.queue(fromHex(ref.channel), { kind: 1, name, content });
+          // The app draws a footer as a row only when it has text: one with none is written and not counted.
+          const queued = await (fields.markdown ? order.row(ref, name, token, put) : put()).catch(
+            () => undefined,
+          );
           if (queued === undefined) return false;
           if (!queued) footered = false;
           return queued;
@@ -568,12 +590,20 @@ export class RelayProvider implements ChatProvider {
       // The error's name is the sentence the owner reads in `SHARE_REFUSED`.
       share: async ({ name, title, content }) => {
         await this.#flushed(ref);
-        const sent = await this.#outbox.queueFile(fromHex(ref.channel), {
-          kind: 1,
-          content: JSON.stringify({ thread: ref.thread, say: "file", title }),
-          files: [{ bytes: content, type: "application/octet-stream", name }],
-        });
+        const row = this.#random(16);
+        // Recorded once the row is in the list, where its place is fixed.
+        const sent = await this.#outbox.queueFile(
+          fromHex(ref.channel),
+          {
+            kind: 1,
+            name: row,
+            content: JSON.stringify({ thread: ref.thread, say: "file", title }),
+            files: [{ bytes: content, type: "application/octet-stream", name }],
+          },
+          () => this.#order.queued(ref, row),
+        );
         if (sent === "queued") return null;
+        this.#order.refused(ref, row);
         const reason = {
           "too-large": TOO_LARGE_FOR_RELAY,
           refused: NOT_TAKEN_BY_RELAY,
@@ -583,7 +613,9 @@ export class RelayProvider implements ChatProvider {
       },
       link: async () => null,
       endReply: async () => false,
-      close: async () => {},
+      close: async () => {
+        this.#order.forget(ref);
+      },
     };
   }
 

@@ -7,6 +7,7 @@ import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { ChatError } from "../../../src/chat/seam.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
+import { inertOrder } from "./inert-order.ts";
 
 const self = new Uint8Array(32).fill(7);
 const ref = { channel: "01".repeat(32), thread: "ab".repeat(32) + "cd".repeat(16) };
@@ -20,7 +21,7 @@ function setup(says: "queued" | "too-large" | "refused" | "not-queued", gate?: P
       return says;
     },
   } as unknown as Outbox;
-  const provider = new RelayProvider(self, outbox, {} as Inbound, platform);
+  const provider = new RelayProvider(self, outbox, {} as Inbound, platform, inertOrder(self));
   return { provider, drafts };
 }
 
