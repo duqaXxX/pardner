@@ -4,11 +4,12 @@
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { RelayProcess } from "../support/scripted-device/relay-process.ts";
 import { Defect, Failure, parse, run } from "../support/scripted-device/script.ts";
-import { DARWIN } from "./process-support.ts";
+import { DARWIN, wait } from "./process-support.ts";
 
 const SCRIPTS = new URL("../support/scripted-device/scripts/relay/", import.meta.url);
 
@@ -60,6 +61,38 @@ test(
     assert.deepEqual(kept, [true, false]);
   },
 );
+
+test(
+  "the output of a relay names each incarnation, the one a restart ended included",
+  DARWIN,
+  async () => {
+    const relay = new RelayProcess();
+    try {
+      await relay.open();
+      await relay.act("restart", { op: "relay", line: 0 });
+      const output = relay.output();
+      assert.match(output, /--- relay incarnation 1 of 2 ---\n.*listening on port \d+/s);
+      assert.match(output, /--- relay incarnation 2 of 2 ---\n.*listening on port \d+/s);
+    } finally {
+      await relay.close();
+    }
+  },
+);
+
+test("the output of a relay says within seconds that it dropped a connection", DARWIN, async () => {
+  const relay = new RelayProcess();
+  const held: Socket[] = [];
+  try {
+    const target = await relay.open();
+    // One address may hold 4 connections that have not proven (limits.ts, FIGURES.unproven.fine): the fifth is dropped before TLS.
+    for (let i = 0; i < 5; i++) held.push(connect(target.port, "127.0.0.1"));
+    for (let i = 0; i < 100 && !/connections dropped/.test(relay.output()); i++) await wait(100);
+    assert.match(relay.output(), /limits: 0 proofs refused, 1 connections dropped/);
+  } finally {
+    for (const socket of held) socket.destroy();
+    await relay.close();
+  }
+});
 
 test("an act with no relay process is a defect of the script", async () => {
   await assert.rejects(

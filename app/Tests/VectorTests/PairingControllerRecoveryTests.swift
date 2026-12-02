@@ -455,13 +455,19 @@ final class PairingControllerRecoveryTests: XCTestCase {
         }
     }
 
+    /// Waits on the condition, with a bound: `done` is set before `finishRecovery` awaits the drop of the keys (so a second evaluation finds it moved on).
     private func assertNoRecoveryKeyHeld(_ rig: Rig, line: UInt = #line) async throws {
         let host = try await rig.controller.hostMade()
-        do {
-            _ = try await host.enterRecovery("recovery.entered") // `key-exists` before the person is asked, if still held
-            XCTFail("no refusal", line: line)
-        } catch let refused as RecoveryRefused {
-            XCTAssertNotEqual(refused.reason, "key-exists", "the typed recovery key is still held", line: line)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        while true {
+            do {
+                _ = try await host.enterRecovery("recovery.entered") // `key-exists` before the person is asked, if still held
+                return XCTFail("no refusal", line: line)
+            } catch let refused as RecoveryRefused {
+                if refused.reason != "key-exists" { return }
+                if ContinuousClock.now >= deadline { return XCTFail("the typed recovery key is still held", line: line) }
+            }
+            try await Task.sleep(for: .milliseconds(10))
         }
     }
 

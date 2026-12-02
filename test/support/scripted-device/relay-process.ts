@@ -48,7 +48,8 @@ const seam = { ...nodeSeam, sync: async (fd) => {
 const big = { fine: 1e6, coarse: 1e6, all: 1e6, windowMs: 60_000 };
 const figures = { ...FIGURES, rate: big, recovery: big, ban: { ...FIGURES.ban, after: 1e6 } };
 // Exits as src/relay/main.ts does: a held sync's poll must not keep the stopped process alive.
-process.exit(await run(["serve", "--dir", ${JSON.stringify(dir)}, "--listen", "127.0.0.1:${port}"], { seam, figures, exec: () => {} }));
+// The line that counts refused proofs and dropped connections comes each second, not each minute, so a restart's output says whether the relay refused anyone.
+process.exit(await run(["serve", "--dir", ${JSON.stringify(dir)}, "--listen", "127.0.0.1:${port}"], { seam, figures, exec: () => {}, tallyMs: 1000 }));
 `;
 
 /** Makes `to` hold exactly what `from` holds, writing each file over the live one so the journal keeps its inode (5.2). */
@@ -79,6 +80,8 @@ function overwrite(from: string, to: string, top = true): boolean {
 /** A relay of its own, in a child process, with the acts of design 5.2. */
 export class RelayProcess implements World {
   private serving?: ReturnType<typeof watch>;
+  /** Every `serve` since the start, oldest first: a restart keeps what the incarnation before it wrote. */
+  private readonly incarnations: ReturnType<typeof watch>[] = [];
   private target: Target = { port: 1, relay: new Uint8Array() };
   private durable?: number;
   private live = false;
@@ -147,6 +150,7 @@ export class RelayProcess implements World {
     // No limit of its own: the watchdog ends the child when the test process dies, and a replay may run long.
     const serving = watch(spawnNode(this.entry()), 0);
     this.serving = serving;
+    this.incarnations.push(serving);
     this.live = true;
     void serving.exit.then(() => {
       this.live = false;
@@ -355,6 +359,18 @@ export class RelayProcess implements World {
     const dir = join(this.dir, "blobs");
     const names = existsSync(dir) ? readdirSync(dir) : [];
     return { blobs: names.filter((n) => /^[0-9a-f]{64}$/.test(n)).sort() };
+  }
+
+  /**
+   * What each incarnation of the relay wrote to standard error, oldest first, for a test to print when it fails. The relay's lines
+   * hold counts and error codes, never an address or a message (design 7); `serve` writes nothing to standard output.
+   */
+  output(): string {
+    return this.incarnations
+      .map(
+        (c, i) => `--- relay incarnation ${i + 1} of ${this.incarnations.length} ---\n${c.err()}`,
+      )
+      .join("\n");
   }
 
   /** Ends whatever is running, for a test's `finally`. */
