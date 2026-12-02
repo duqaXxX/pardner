@@ -466,11 +466,16 @@ export interface ThreadChat {
   written(): void;
   /**
    * A line of the daemon's own, small and grey, as a message of its own. `text` is plain: the
-   * provider shows it as written, whatever marks it holds. Resolves with the message's id, to
-   * `withdraw` it later, or null when the chat has none to give. A text sent in several
-   * messages resolves with the first one's id.
+   * provider shows it as written, whatever marks it holds.
    */
-  notice(text: string): Promise<MessageId | null>;
+  notice(text: string): Promise<void>;
+  /**
+   * `notice`, for a line the daemon takes back later: resolves with the message's id, to
+   * `withdraw`, or null when the chat has none to give or could not post it. A text sent in
+   * several messages resolves with the first one's id. Only a line that must go once it no
+   * longer holds uses it (the restart-wait line, `ThreadSession.showRestartWait`).
+   */
+  withdrawableNotice(text: string): Promise<MessageId | null>;
   /**
    * Puts a request to the owner: a tool's permission, the agent's questions, the same-folder
    * hold or the confirmation of a shell command. `requestId` is what the owner's answer comes back with
@@ -481,7 +486,7 @@ export interface ThreadChat {
    */
   ask(requestId: string, request: OwnerRequest, title: string): Promise<MessageId>;
   /**
-   * Removes a request that was decided or is stale, or a notice by the id `notice` resolved with;
+   * Removes a request that was decided or is stale, or a notice by the id `withdrawableNotice` resolved with;
    * one already gone counts as removed. False when the chat did not remove it and it still shows.
    */
   withdraw(request: MessageId): Promise<boolean>;

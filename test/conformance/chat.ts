@@ -880,6 +880,7 @@ export function chatConformance(
           await thread.tell("Nobody is told");
           await thread.tell("Nobody is told", { stays: true });
           await thread.notice("Nobody is told");
+          assert.equal(await thread.withdrawableNotice("Nobody is told"), null);
           await thread.acknowledge?.("no-such-message");
           await thread.link("the thread", "notice");
           await thread.endReply("no-such-message", "stopped");
@@ -892,6 +893,31 @@ export function chatConformance(
         assert.equal(shown.length, 1);
         assert.equal(shown[0]?.ownerOnly, false);
       });
+
+      check(
+        "withdrawableNotice writes a notice and resolves with an id that withdraw removes",
+        async ({ rig, provider, ref }) => {
+          const thread = provider.thread(ref);
+          assert.equal(await thread.notice("A notice that stays"), undefined);
+          await thread.withdrawableNotice("A notice that stays too");
+          const id = await thread.withdrawableNotice("A notice that goes");
+          assert.notEqual(id, null, "this chat can name a message");
+          const shown = rig.read(ref).filter((m) => m.text.includes("A notice that goes"));
+          assert.equal(shown.length, 1);
+          assert.equal(shown[0]?.id, id);
+          assert.equal(shown[0]?.ownerOnly, false);
+          assert.equal(await thread.withdraw(id as string), true);
+          assert.equal(
+            rig.read(ref).some((m) => m.text.includes("A notice that goes")),
+            false,
+          );
+          assert.equal(
+            rig.read(ref).filter((m) => m.text.includes("A notice that stays")).length,
+            2,
+            "the withdrawal took the one message",
+          );
+        },
+      );
 
       check("say writes a reference at full size", async ({ rig, provider, ref }) => {
         const thread = provider.thread(ref);

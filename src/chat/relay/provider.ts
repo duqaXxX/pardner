@@ -562,6 +562,11 @@ export class RelayProvider implements ChatProvider {
           answers,
         );
       };
+    // Resolves with the name of the text, which `withdraw` names in its edit.
+    const notice = async (markdown: string) => {
+      await this.#flushed(ref);
+      return this.#text(ref.channel, "notice", markdown, ref.thread);
+    };
     return {
       showRunning() {},
       openReply: (_onOpen, prompt) => this.#reply(ref, prompt),
@@ -571,9 +576,9 @@ export class RelayProvider implements ChatProvider {
       suggestNext: (next) =>
         this.#aside(ref, { say: "next", next: Array.from(next).slice(0, NEXT_LIMIT).join("") }),
       notice: async (markdown) => {
-        await this.#flushed(ref);
-        return this.#text(ref.channel, "notice", markdown, ref.thread);
+        await notice(markdown);
       },
+      withdrawableNotice: notice,
       say: (markdown) => text("say")(markdown),
       tell: (markdown, options) => text("tell")(markdown, options?.settings, options?.answers),
       ask: (requestId, request, title) => this.#ask(ref, requestId, request, title),
