@@ -36,14 +36,22 @@ public final class ConversationModel {
         reading.setBotNames(names)
     }
 
-    /// A new device list: which devices are the person's own apps, and the display names of the bots (known from the store before the log is read).
+    /// The avatars of the bots, from the pairing store.
+    public func setBotAvatars(_ avatars: [Data: Data]) {
+        botAvatars = avatars
+        reading.setBotAvatars(avatars)
+    }
+
+    /// A new device list: which devices are the person's own apps, and the display names and avatars of the bots (known from the store before the log is read).
     func learn(_ state: DevicesState) {
         setOwnDevices(Set(state.rows.filter { $0.kind == .app && $0.active }.map(\.id)))
         setBotNames(state.notes.compactMapValues(\.name))
+        setBotAvatars(state.avatars)
     }
     // Kept across a reset: the list and the readings come by two streams, so a new connection's list can arrive before its reset.
     @ObservationIgnored private var own: Set<Data> = []
     @ObservationIgnored private var botNames: [Data: String] = [:]
+    @ObservationIgnored private var botAvatars: [Data: Data] = [:]
 
     /// Asked after each event is folded in: the sections' model settles a channel made from a section once it shows. One slot: one `SectionsModel` per model is assumed.
     @ObservationIgnored var onReading: (() -> Void)?
@@ -59,6 +67,7 @@ public final class ConversationModel {
             reading = ReadingModel()
             reading.setOwnDevices(own)
             reading.setBotNames(botNames)
+            reading.setBotAvatars(botAvatars)
         }
     }
 }

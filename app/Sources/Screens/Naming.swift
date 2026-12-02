@@ -1,5 +1,6 @@
 // How the screens name what the protocol carries no name for yet (app window design, decisions W2 and W3):
 // a bot by its profile, else by its short id; a person and a channel by their short id.
+import AppKit
 import Conversation
 import Foundation
 
@@ -20,6 +21,18 @@ enum Naming {
     /// `botName` without the short id: nil when nothing but the id names the bot.
     static func namedBot(_ id: Data, in reading: ReadingModel, label: String? = nil) -> String? {
         reading.botNames[id] ?? reading.profiles[id]?.name ?? reading.names.devices[id] ?? label
+    }
+
+    /// A bot's mark image, wherever the app draws one: the avatar the owner set, else the icon its profile carries (PD 6.8: 65,536 bytes, a PNG or a JPEG of at most
+    /// 256 pixels a side, read from its own header), nil for the initial. An avatar that does not decode gives way to the icon. The one function: no other place decides it.
+    /// `avatar: false` leaves the avatar out: the icon the bot shows when the owner removes it (the Edit form).
+    static func botIcon(_ id: Data, in reading: ReadingModel, avatar: Bool = true) -> NSImage? {
+        (avatar ? reading.botAvatars[id].flatMap(NSImage.init(data:)) : nil) ?? reading.profiles[id]?.icon.flatMap(NSImage.init(data:))
+    }
+
+    /// `botIcon` of every bot the reading knows an image for, decoded once for a drawing, not once for a row.
+    static func botIcons(_ reading: ReadingModel) -> [Data: NSImage] {
+        Dictionary(uniqueKeysWithValues: Set(reading.botAvatars.keys).union(reading.profiles.keys).compactMap { id in botIcon(id, in: reading).map { (id, $0) } })
     }
 
     /// Whether `botName` came down to the pairing label (`label`), which is a claim of the pairing string and not a name the owner or the bot chose.

@@ -337,6 +337,170 @@ final class DevicesControllerTests: XCTestCase {
         XCTAssertEqual(Set(published.notes.keys), [bytes(F.a), stranger], "the screens stop showing a removed bot's note")
     }
 
+    // MARK: a bot's avatar (bot avatar design 2, 4)
+
+    private let png = Data([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]) // the store keeps bytes; decoding is the screens'
+
+    private func avatarFile(_ rig: Rig, _ bot: String) -> URL { rig.folders.pairing.appendingPathComponent("avatars").appendingPathComponent("\(bot).png") }
+
+    /// The avatars show before the log is read, from the store alone, also one of a bot the log does not list.
+    func testTheAvatarsAreInTheStateAtLaunchBeforeTheLogIsRead() async throws {
+        let rig = try rig(state: paired())
+        try rig.pairing.setAvatar(png, bot: bytes(F.a))
+        _ = await started(rig)
+        let state = await rig.controller.deviceList
+        XCTAssertTrue(state.rows.isEmpty, "no log read yet")
+        XCTAssertEqual(state.avatars, [bytes(F.a): png])
+    }
+
+    func testAnAvatarAloneIsKeptPublishedAndRemovedAndWritesNoPairing() async throws {
+        let rig = try rig()
+        let link = await started(rig)
+        link.emit(logTwoBots())
+        _ = await list(rig, "no list") { $0.rows.count == 3 }
+        let before = try Data(contentsOf: rig.folders.pairing.appendingPathComponent("pairing.json"))
+        let saved = await rig.controller.setBotNote(bot: bytes(F.a), name: nil, description: nil, avatar: .set(png))
+        XCTAssertEqual(saved, .saved)
+        XCTAssertEqual(rig.pairing.avatars(), [bytes(F.a): png])
+        var published = await rig.controller.deviceList
+        XCTAssertEqual(published.avatars, [bytes(F.a): png])
+        XCTAssertEqual(try Data(contentsOf: rig.folders.pairing.appendingPathComponent("pairing.json")), before, "the pairing file is not written for an avatar alone")
+        let removed = await rig.controller.setBotNote(bot: bytes(F.a), name: nil, description: nil, avatar: .remove)
+        XCTAssertEqual(removed, .saved)
+        XCTAssertEqual(rig.pairing.avatars(), [:])
+        published = await rig.controller.deviceList
+        XCTAssertTrue(published.avatars.isEmpty)
+    }
+
+    /// The order: the avatar's file first, the note after it.
+    func testANoteAndAnAvatarAreSavedTogetherAndAKeepLeavesTheAvatar() async throws {
+        let rig = try rig()
+        let link = await started(rig)
+        link.emit(logTwoBots())
+        _ = await list(rig, "no list") { $0.rows.count == 3 }
+        let saved = await rig.controller.setBotNote(bot: bytes(F.a), name: "Mini", description: nil, avatar: .set(png))
+        XCTAssertEqual(saved, .saved)
+        XCTAssertEqual(try stored(rig).bots, [bytes(F.a): BotNote(name: "Mini")])
+        let renamed = await rig.controller.setBotNote(bot: bytes(F.a), name: "Den", description: nil)
+        XCTAssertEqual(renamed, .saved)
+        XCTAssertEqual(rig.pairing.avatars(), [bytes(F.a): png], "an Edit that does not touch the avatar keeps it")
+        XCTAssertEqual(try stored(rig).bots, [bytes(F.a): BotNote(name: "Den")])
+    }
+
+    /// A failed avatar write leaves the note unwritten and the pairing unfaulted.
+    func testAFailedAvatarWriteIsNotSavedAndLeavesTheNoteAndThePairingAlone() async throws {
+        let rig = try rig()
+        let link = await started(rig)
+        link.emit(logTwoBots())
+        _ = await list(rig, "no list") { $0.rows.count == 3 }
+        try Data([1]).write(to: rig.folders.pairing.appendingPathComponent("avatars")) // a file where the folder goes
+        let outcome = await rig.controller.setBotNote(bot: bytes(F.a), name: "Mini", description: nil, avatar: .set(png))
+        XCTAssertEqual(outcome, .notSaved)
+        XCTAssertTrue(try stored(rig).bots.isEmpty, "the note is not written")
+        let (phase, state) = (await rig.controller.phase, await rig.controller.deviceList)
+        XCTAssertEqual(phase, .paired, "the avatar is no part of the pairing: no fault")
+        XCTAssertTrue(state.notes.isEmpty && state.avatars.isEmpty)
+    }
+
+    /// An avatar written, then the note's write fails: the pairing faults as the note's rule says and the new avatar stays.
+    func testAFailedNoteWriteAfterAWrittenAvatarKeepsTheAvatar() async throws {
+        let rig = try rig()
+        let link = await started(rig)
+        link.emit(logTwoBots())
+        _ = await list(rig, "no list") { $0.rows.count == 3 }
+        let file = rig.folders.pairing.appendingPathComponent("pairing.json")
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false) // the rename onto it fails
+        let outcome = await rig.controller.setBotNote(bot: bytes(F.a), name: "Mini", description: nil, avatar: .set(png))
+        XCTAssertEqual(outcome, .notSaved)
+        XCTAssertEqual(rig.pairing.avatars(), [bytes(F.a): png])
+        let published = await rig.controller.deviceList
+        XCTAssertEqual(published.avatars, [bytes(F.a): png])
+    }
+
+    /// Only an id the snapshot lists as inactive is cleaned, and its avatar stops showing; a bot the log does not name yet keeps its own.
+    func testTheAvatarsOfBotsTheSnapshotListsInactiveAreCleanedAtTheNextSave() async throws {
+        let stranger = Data(repeating: 9, count: 32)
+        let rig = try rig(state: paired())
+        for id in [bytes(F.a), bytes(F.b), stranger] { try rig.pairing.setAvatar(png, bot: id) }
+        let link = await started(rig)
+        var early = try stored(rig)
+        early.seen[bytes(F.a)] = 1
+        let wrote = await rig.controller.save(early)
+        XCTAssertTrue(wrote)
+        XCTAssertEqual(Set(rig.pairing.avatars().keys), [bytes(F.a), bytes(F.b), stranger], "no snapshot: nothing is removed")
+        link.emit(logTwoBots(b: false))
+        _ = await list(rig, "no list") { $0.rows.count == 3 }
+        let shown = await rig.controller.deviceList
+        XCTAssertEqual(Set(shown.avatars.keys), [bytes(F.a), stranger], "an inactive bot's avatar is not published, once the log lists it")
+        await until("its file is not cleaned") { !FileManager.default.fileExists(atPath: self.avatarFile(rig, self.hex(self.bytes(F.b))).path) } // the store write that follows the log
+        XCTAssertEqual(Set(rig.pairing.avatars().keys), [bytes(F.a), stranger], "its file goes at the store write that follows")
+        var again = try stored(rig)
+        again.seen[bytes(F.a)] = 2
+        let second = await rig.controller.save(again)
+        XCTAssertTrue(second)
+        XCTAssertEqual(Set(rig.pairing.avatars().keys), [bytes(F.a), stranger], "the others stay")
+        let last = await rig.controller.deviceList
+        XCTAssertEqual(Set(last.avatars.keys), [bytes(F.a), stranger])
+    }
+
+    /// Round 1 E3: a removed bot's file that the controller never loaded (written after the start, as one skipped at load) goes too: `setAvatar(nil)` is a
+    /// no-op on a missing file, so the cleanup does not need the in-memory copy.
+    func testTheFileOfAnInactiveBotThatWasNotLoadedIsRemoved() async throws {
+        let rig = try rig(state: paired())
+        let link = await started(rig)
+        try rig.pairing.setAvatar(png, bot: bytes(F.b)) // not in the controller's map
+        let held = await rig.controller.avatars
+        XCTAssertTrue(held.isEmpty)
+        link.emit(logTwoBots(b: false))
+        _ = await list(rig, "no list") { $0.rows.count == 3 }
+        await until("its file is not cleaned") { !FileManager.default.fileExists(atPath: self.avatarFile(rig, self.hex(self.bytes(F.b))).path) }
+        XCTAssertEqual(rig.pairing.avatars(), [:])
+    }
+
+    /// A file that cannot be removed stays held, is not shown while its bot is listed inactive, and is removed at the next write that can.
+    func testAnAvatarThatCannotBeRemovedStaysHiddenAndIsRetriedAtTheNextSave() async throws {
+        let rig = try rig(state: paired())
+        try rig.pairing.setAvatar(png, bot: bytes(F.b))
+        let avatars = rig.folders.pairing.appendingPathComponent("avatars")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: avatars.path) // no entry can be unlinked
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: avatars.path) }
+        let link = await started(rig)
+        link.emit(logTwoBots(b: false))
+        _ = await list(rig, "no list") { $0.rows.count == 3 }
+        var again = try stored(rig)
+        again.seen[bytes(F.a)] = 1
+        let first = await rig.controller.save(again)
+        XCTAssertTrue(first, "a file that stays is no fault of the pairing")
+        XCTAssertEqual(Set(rig.pairing.avatars().keys), [bytes(F.b)], "it could not go")
+        let hidden = await rig.controller.deviceList
+        XCTAssertTrue(hidden.avatars.isEmpty, "an inactive bot's avatar is not shown whether or not its file went")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: avatars.path)
+        again.seen[bytes(F.a)] = 2
+        let second = await rig.controller.save(again)
+        XCTAssertTrue(second)
+        XCTAssertEqual(rig.pairing.avatars(), [:], "retried at the next write")
+    }
+
+    /// Round 1 M1: a reset or a recovery's start drops the avatars on the disk and in memory, with the pairing file kept or not.
+    func testEraseAllDropsTheAvatarsOnTheDiskAndInTheStateWhateverIsKept() async throws {
+        for keeping in [false, true] {
+            let rig = try rig(state: paired())
+            try rig.pairing.setAvatar(png, bot: bytes(F.a))
+            _ = await started(rig)
+            let before = await rig.controller.deviceList
+            XCTAssertEqual(before.avatars, [bytes(F.a): png])
+            try await rig.controller.eraseAll(keepingPairing: keeping)
+            XCTAssertEqual(rig.pairing.avatars(), [:], "keeping the pairing file: \(keeping)")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: rig.folders.pairing.appendingPathComponent("avatars").path))
+            let after = await rig.controller.deviceList
+            XCTAssertTrue(after.avatars.isEmpty)
+            let held = await rig.controller.avatars
+            XCTAssertTrue(held.isEmpty, "nothing of the erased pairing is published within the run")
+            XCTAssertEqual(try rig.pairing.load() != nil, keeping)
+        }
+    }
+
     /// Round 2 M-B: Save runs on the one queue, so an add that waits on the link never writes an older copy over it. The order is forced: the add
     /// is held at the link, then Save is asked. A Save that ran outside the queue would write its note in that gap, and the add would then write
     /// the copy it read before it.

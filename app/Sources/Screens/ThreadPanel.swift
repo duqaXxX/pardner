@@ -112,7 +112,7 @@ struct ThreadPanel: View {
                         scrolledID = ThreadRows.id(of: $0)
                     }
                 }
-                ComposerView(model: composer)
+                ComposerView(model: composer, icons: icons)
             }
         }
         .background(PardnerColor.panel)

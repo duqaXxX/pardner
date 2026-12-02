@@ -411,4 +411,85 @@ final class PairingStoreTests: XCTestCase {
         XCTAssertTrue(all.contains(try store.load()!), "the file decodes to one of the states written")
         XCTAssertFalse(FileManager.default.fileExists(atPath: place.appendingPathComponent("pairing.json.tmp").path))
     }
+
+    // MARK: the avatars (bot avatar design 2)
+
+    private func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
+    private func mode(_ url: URL) throws -> Int { try XCTUnwrap(FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int) }
+
+    func testAnAvatarIsKeptByBotInAFilePerBotAndReadBack() throws {
+        let place = folder()
+        let store = try PairingStore(folder: place)
+        XCTAssertEqual(store.avatars(), [:], "no folder, no avatar")
+        let other = Data(repeating: 0x2c, count: 32)
+        try store.setAvatar(Data([1, 2, 3]), bot: bot)
+        try store.setAvatar(Data([4, 5]), bot: other)
+        XCTAssertEqual(store.avatars(), [bot: Data([1, 2, 3]), other: Data([4, 5])])
+        try store.setAvatar(Data([9]), bot: bot)
+        XCTAssertEqual(store.avatars()[bot], Data([9]), "the second replaces the first")
+        let avatars = place.appendingPathComponent("avatars")
+        XCTAssertEqual(try mode(avatars), 0o700, "its own folder is made 0700")
+        XCTAssertEqual(try mode(avatars.appendingPathComponent("\(hex(bot)).png")), 0o600)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: avatars.path).count, 2, "no temporary file stays")
+    }
+
+    func testAnAvatarIsRemovedWithNilAndRemovingOneThatIsNotThereIsNoFailure() throws {
+        let store = try PairingStore(folder: folder())
+        try store.setAvatar(nil, bot: bot) // no folder at all
+        try store.setAvatar(Data([1]), bot: bot)
+        try store.setAvatar(nil, bot: bot)
+        XCTAssertEqual(store.avatars(), [:])
+        try store.setAvatar(nil, bot: bot)
+    }
+
+    /// Round 1 M6: a file that gives more than 1 MiB is skipped, one of exactly 1 MiB is read whole; a name that is not 64 hex digits and `.png` is skipped.
+    func testTheReadSkipsWhatIsNoAvatarOfOurs() throws {
+        let place = folder()
+        let store = try PairingStore(folder: place)
+        try store.setAvatar(Data([1]), bot: bot)
+        let avatars = place.appendingPathComponent("avatars")
+        let limit = 1 << 20
+        let exact = Data(repeating: 7, count: limit)
+        let big = Data(repeating: 8, count: limit + 1)
+        let (exactBot, bigBot) = (Data(repeating: 0x31, count: 32), Data(repeating: 0x32, count: 32))
+        try exact.write(to: avatars.appendingPathComponent("\(hex(exactBot)).png"))
+        try big.write(to: avatars.appendingPathComponent("\(hex(bigBot)).png"))
+        for name in ["\(hex(bot)).jpg", "\(hex(bot).uppercased()).png", "\(hex(bot).dropLast(2)).png", "notes.png", "\(hex(bot)).png.tmp", ".png"] {
+            try Data([1]).write(to: avatars.appendingPathComponent(name))
+        }
+        XCTAssertEqual(store.avatars(), [bot: Data([1]), exactBot: exact], "1 MiB is read, 1 MiB and a byte is skipped, a stray name is skipped")
+    }
+
+    func testAnAvatarTheStoreCouldNotReadBackIsRefusedAtTheWrite() throws {
+        let store = try PairingStore(folder: folder())
+        XCTAssertThrowsError(try store.setAvatar(Data(repeating: 1, count: (1 << 20) + 1), bot: bot), "avatars() would skip it")
+        XCTAssertThrowsError(try store.setAvatar(Data([1]), bot: Data(repeating: 1, count: 16)), "an id of another length would name no file the read accepts")
+        XCTAssertNoThrow(try store.setAvatar(Data(repeating: 1, count: 1 << 20), bot: bot))
+        XCTAssertEqual(store.avatars()[bot]?.count, 1 << 20)
+    }
+
+    func testEraseAvatarsRemovesTheFolderAndLeavesThePairingFile() throws {
+        let place = folder()
+        let store = try PairingStore(folder: place)
+        try store.write(PairingState(stage: .paired, relay: relay, person: person))
+        try store.eraseAvatars() // none yet
+        try store.setAvatar(Data([1]), bot: bot)
+        try store.eraseAvatars()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: place.appendingPathComponent("avatars").path))
+        XCTAssertEqual(store.avatars(), [:])
+        XCTAssertNotNil(try store.load(), "the pairing file is the pairing's own")
+        try store.setAvatar(Data([2]), bot: bot)
+        XCTAssertEqual(store.avatars(), [bot: Data([2])], "the folder is made again")
+    }
+
+    func testAnAvatarsFolderThatIsNoFolderOfOursRefusesTheWrite() throws {
+        let place = folder()
+        let store = try PairingStore(folder: place)
+        try Data([1]).write(to: place.appendingPathComponent("avatars")) // a file where the folder goes
+        XCTAssertThrowsError(try store.setAvatar(Data([1]), bot: bot))
+        XCTAssertEqual(store.avatars(), [:])
+        try FileManager.default.removeItem(at: place.appendingPathComponent("avatars"))
+        try FileManager.default.createDirectory(at: place.appendingPathComponent("avatars"), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o755])
+        XCTAssertThrowsError(try store.setAvatar(Data([1]), bot: bot), "a folder with other permissions is refused as the store's own is")
+    }
 }

@@ -1,6 +1,7 @@
 // What the main window's channel acts read and do (new channel design 5): the controller's channel state as the sidebar and a channel's
 // header draw it, and the sheet that makes a channel (New channel) or sets a bot up in one (the setup window, bot setup design 3.4). The
 // controller decides; this holds the sheet's fields and what its last act answered.
+import AppKit
 import Conversation
 import Foundation
 import Observation
@@ -21,7 +22,7 @@ public final class ChannelsModel {
         case rename(NameTarget)
         /// The channel's panel (channel folder design, 2).
         case settings(channel: Data)
-        /// A bot's Edit form (bot display name design 4): `nameText` and `descriptionText` hold its fields.
+        /// A bot's Edit form (bot display name design 4): `nameText` and `descriptionText` hold its fields, and the avatar row what the owner chose.
         case editBot(bot: Data)
     }
 
@@ -60,6 +61,18 @@ public final class ChannelsModel {
     public var descriptionText = ""
     /// What the Edit form opened with.
     private var botShown = BotNote()
+    /// The Edit form's avatar row (bot avatar design 4): what Save would do to the bot's avatar, the chosen image as the mark draws it, the line under the row
+    /// when a file was refused, and whether an import is running. Nothing is written before Save.
+    public private(set) var avatar = AvatarChange.keep
+    public private(set) var avatarImage: NSImage?
+    public private(set) var avatarProblem: String?
+    public private(set) var importing = false
+    /// Whether the bot had an avatar when the form opened.
+    private var avatarShown = false
+    /// Which import of this form is the last one asked for (an earlier one that ends later is dropped).
+    private var imports = 0
+    /// What reads and cuts a chosen file; the tests give one that ends when they say.
+    @ObservationIgnored var makeAvatar: @Sendable (URL) -> Result<Data, BotAvatarImport.Refusal> = { BotAvatarImport.make(from: $0) }
     /// The name the sheet opened with.
     private var nameShown: String?
     /// What the channel-name field left out or cut, until the next good edit.
@@ -89,8 +102,10 @@ public final class ChannelsModel {
     public init(controller: PairingController, devices: DevicesModel) { (self.controller, self.devices, deletions) = (controller, devices, DeletionModel(controller: controller)) }
 
     /// A model with a fixed state and no controller: what the screenshot tool and the tests draw.
-    public init(state: ChannelsState = ChannelsState(), devices: DevicesModel = DevicesModel(), sheet: Sheet? = nil, problem: String? = nil) {
+    public init(state: ChannelsState = ChannelsState(), devices: DevicesModel = DevicesModel(), sheet: Sheet? = nil, problem: String? = nil,
+                avatar: AvatarChange = .keep, avatarImage: NSImage? = nil, avatarProblem: String? = nil, working: Bool = false) {
         (controller, self.devices, self.state, self.sheet, self.problem, deletions) = (nil, devices, state, sheet, problem, DeletionModel())
+        (self.avatar, self.avatarImage, self.avatarProblem, self.working) = (avatar, avatarImage, avatarProblem, working)
     }
 
     /// Follows the controller's channel state; its first value is read at once, as the stream yields changes only.
@@ -235,6 +250,8 @@ public final class ChannelsModel {
     private func clearFields() {
         setup?.stop()
         (setup, nameText, descriptionText, nameNote, written, problem, working) = (nil, "", "", nil, "", nil, false)
+        (avatar, avatarImage, avatarProblem, importing, avatarShown) = (.keep, nil, nil, false, false)
+        imports += 1
         createSection = nil
     }
 
@@ -328,7 +345,48 @@ public final class ChannelsModel {
         open(.editBot(bot: bot))
         botShown = devices.state.notes[bot] ?? BotNote()
         (nameText, descriptionText) = (botShown.name ?? "", botShown.description ?? "")
+        avatarShown = devices.state.avatars[bot] != nil
         present?()
+    }
+
+    /// Whether Remove is offered: an avatar is set, or chosen.
+    public var hasAvatar: Bool {
+        switch avatar {
+        case .set: true
+        case .remove: false
+        case .keep: avatarShown
+        }
+    }
+
+    /// The file the owner chose in the open panel becomes the chosen avatar, once ImageIO has cut and scaled it (off the main actor: a very large image takes
+    /// seconds). `asked` is the ticket the form had when Choose… was clicked (the open panel is modeless and may answer after the form is gone): the answer is
+    /// dropped when it is not the form's now, or a later choice or Remove came after it (`imports`). It does nothing while Save runs, which already took the
+    /// avatar. A refusal keeps the last choice and says why under the row. The task it returns is for the tests to await.
+    @discardableResult
+    public func importAvatar(from url: URL, for asked: Int? = nil) -> Task<Void, Never>? {
+        guard !working, case .editBot? = sheet, asked ?? ticket == ticket else { return nil }
+        imports += 1
+        (importing, avatarProblem) = (true, nil)
+        let (asked, mine, make) = (ticket, imports, makeAvatar)
+        return Task {
+            let result = await Task.detached { make(url) }.value
+            guard asked == ticket, mine == imports, case .editBot? = sheet else { return }
+            importing = false
+            switch result {
+            case .success(let png):
+                guard let image = NSImage(data: png) else { return avatarProblem = BotAvatarImport.Refusal.notAnImage.line }
+                (avatar, avatarImage) = (.set(png), image)
+            case .failure(let refusal): avatarProblem = refusal.line
+            }
+        }
+    }
+
+    /// Remove: the chosen image goes, and the avatar the bot had goes at Save. An import still running is dropped. Nothing while Save runs.
+    public func removeAvatar() {
+        guard !working, case .editBot? = sheet else { return }
+        imports += 1
+        (importing, avatarProblem, avatarImage) = (false, nil, nil)
+        avatar = avatarShown ? .remove : .keep
     }
 
     /// The line the name field breaks, nil when it holds a good name or none (a cleared field goes back to the handle).
@@ -347,14 +405,14 @@ public final class ChannelsModel {
     }
 
     /// Save is offered with fields that follow their rules and differ from what the form opened with, and no act in flight.
-    public var canSaveBot: Bool { ready && !working && botRequest().map { $0.note != botShown } ?? false }
+    public var canSaveBot: Bool { ready && !working && !importing && botRequest().map { $0.note != botShown || avatar != .keep } ?? false }
 
     /// Asks the controller to keep the fields; the answer lands in `finishBot`.
     public func saveBot() {
         guard let controller, canSaveBot, let request = botRequest() else { return }
         (working, problem) = (true, nil)
-        let asked = ticket
-        Task { finishBot(await controller.setBotNote(bot: request.bot, name: request.note.name, description: request.note.description), for: asked) }
+        let (asked, change) = (ticket, avatar)
+        Task { finishBot(await controller.setBotNote(bot: request.bot, name: request.note.name, description: request.note.description, avatar: change), for: asked) }
     }
 
     func finishBot(_ outcome: BotNoteOutcome, for asked: Int? = nil) {

@@ -177,6 +177,13 @@ function readModel(v: unknown): ProfileModel | undefined {
   return model;
 }
 
+/** Whether `icon` is one a profile takes: 65,536 bytes at most, a square PNG or JPEG of 16 to 256 pixels a side. */
+export function readableIcon(icon: Bytes): boolean {
+  if (icon.length > MAX_ICON) return false;
+  const side = iconSide(icon);
+  return side !== undefined && side >= 16 && side <= 256;
+}
+
 /** The entries of `models` that read, the first 64: what a bot writes, so that one bad entry never makes the whole profile unreadable. */
 export function readableModels(models: readonly ProfileModel[]): ProfileModel[] {
   return models.filter((m) => readModel(m) !== undefined).slice(0, MAX_MODELS);
@@ -239,8 +246,7 @@ export function readProfile(content: string): Result<Profile> {
       typeof json.icon === "string" && json.icon.length <= MAX_ICON_TEXT
         ? fromBase64(json.icon)
         : undefined;
-    const side = icon && icon.length <= MAX_ICON ? iconSide(icon) : undefined;
-    if (!icon || side === undefined || side < 16 || side > 256) return fail("bad-input");
+    if (!icon || !readableIcon(icon)) return fail("bad-input");
     profile.icon = icon;
   }
   if ("models" in json) {

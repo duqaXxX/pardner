@@ -159,9 +159,8 @@ public struct MainWindow: View {
     }
 
     public var body: some View {
-        // Each bot's icon decoded once per drawing, not once per row; the protocol bounds it (PD 6.8: 65,536 bytes,
-        // a PNG or a JPEG of at most 256 pixels a side, read from its own header).
-        let icons = model.profiles.compactMapValues { $0.icon.flatMap(NSImage.init(data:)) }
+        // Each bot's mark image decoded once per drawing, not once per row (`Naming.botIcons`).
+        let icons = Naming.botIcons(model)
         let bots = Self.listedBots(devices: devices, reading: model)
         let threadOpen = openThread != nil
         panes(icons: icons, bots: bots, threadOpen: threadOpen)

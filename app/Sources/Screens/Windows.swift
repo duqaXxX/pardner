@@ -56,7 +56,7 @@ public struct LiveSettingsWindow: View {
 
     public var body: some View {
         let reading = conversation.reading
-        let icons = reading.profiles.compactMapValues { $0.icon.flatMap(NSImage.init(data:)) }
+        let icons = Naming.botIcons(reading)
         SettingsPanel(model: settings, bots: MainWindow.listedBots(devices: settings.devices, reading: reading), usage: reading.windows, apiBots: reading.apiBots, icons: icons, personName: reading.personName, renameThisMac: {
             // Settings stays open under the form window.
             let this = settings.devices.rows.first(where: \.isThisMac)
@@ -92,8 +92,8 @@ public struct LiveFormWindow: View {
             case .rename?: NameSheet(model: channels, channelNames: reading.channelNames)
             case .settings(let id)?: ChannelPanelView(model: reading, channels: channels, id: id)
             case .create?: ChannelSheet(model: channels, channelNames: reading.channelNames)
-            case .editBot(let bot)?: BotEditSheet(model: channels, handle: reading.profiles[bot]?.name)
-            case .setup(_, let bot, _)?: channels.setup.map { BotSetupView(model: $0, icon: reading.profiles[bot]?.icon.flatMap(NSImage.init(data:))) }
+            case .editBot(let bot)?: BotEditSheet(model: channels, handle: reading.profiles[bot]?.name, current: Naming.botIcon(bot, in: reading), withoutAvatar: Naming.botIcon(bot, in: reading, avatar: false))
+            case .setup(_, let bot, _)?: channels.setup.map { BotSetupView(model: $0, icon: Naming.botIcon(bot, in: reading)) }
             case nil: EmptyView()
             }
         }

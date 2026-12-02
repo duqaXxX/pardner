@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { crc32 } from "node:zlib";
-import { configuredProfile } from "../../../src/chat/relay/module.ts";
+import { configuredIcon, configuredProfile, relaySetup } from "../../../src/chat/relay/module.ts";
 import { ConfigError } from "../../../src/core/port.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
@@ -85,4 +85,54 @@ test("an icon is read from its absolute path, and one a profile refuses stops th
   refused({ PARDNER_BOT_ICON: wide }, /^PARDNER_BOT_ICON: the icon is a square PNG or JPEG/);
   refused({ PARDNER_BOT_ICON: "icon.png" }, /absolute path/);
   refused({ PARDNER_BOT_ICON: join(dir, "missing.png") }, /cannot be read/);
+});
+
+test("setup's icon question accepts a valid icon file whatever this Mac's name holds", async () => {
+  const dir = tempDirSync("pardner-icon-");
+  const good = join(dir, "icon.png");
+  writeFileSync(good, png(64, 64));
+  // A zero-width space: `defaultName` keeps it (it drops only what `refusedInName` names), and a profile refuses it.
+  const host = "mini\u{200b}.local";
+  const question = relaySetup({ name: null }, BRAND, host).questions.find(
+    (q) => q.variable === "PARDNER_BOT_ICON",
+  );
+  assert.ok(question);
+  assert.deepEqual(await question.check(good), {});
+  assert.deepEqual(await question.check(join(dir, "missing.png")), {
+    refusal: "the icon file cannot be read.",
+  });
+});
+
+test("setup's finish builds the pairing name from the host it was given", async () => {
+  const host = "mini\u{200b}.local";
+  const { finish } = relaySetup({ name: null }, BRAND, host);
+  assert.ok(finish);
+  await assert.rejects(
+    finish("/nonexistent", { RELAY_OWNER: "00", RELAY_KEY: "00" }),
+    (e: Error) => e instanceof ConfigError && /cannot travel in the pairing string/.test(e.message),
+  );
+});
+
+test("configuredIcon reads an absolute path and refuses a relative, a missing, a wide, an oversized and a non-image file", () => {
+  const dir = tempDirSync("pardner-icon-");
+  const write = (name: string, bytes: Buffer) => {
+    const path = join(dir, name);
+    writeFileSync(path, bytes);
+    return path;
+  };
+  const rule = /^PARDNER_BOT_ICON: the icon is a square PNG or JPEG/;
+  const refuses = (path: string, says: RegExp) =>
+    assert.throws(
+      () => configuredIcon(path),
+      (e: Error) => e instanceof ConfigError && says.test(e.message),
+    );
+  assert.deepEqual(configuredIcon(write("good.png", png(64, 64))), new Uint8Array(png(64, 64)));
+  refuses(write("wide.png", png(64, 32)), rule);
+  refuses(write("small.png", png(8, 8)), rule);
+  refuses(write("big.png", png(512, 512)), rule);
+  refuses(write("text.png", Buffer.from("not an image")), rule);
+  refuses(write("over.png", Buffer.concat([png(64, 64), Buffer.alloc(65_536)])), rule);
+  refuses("icon.png", /absolute path/);
+  refuses(join(dir, "missing.png"), /cannot be read/);
+  refuses(dir, rule); // a folder is no file
 });

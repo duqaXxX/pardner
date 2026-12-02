@@ -75,10 +75,12 @@ struct DeviceMark: View {
     let row: DeviceRow
     /// The name a bot shows (`DevicesModel.shownName`).
     var name: String?
+    /// The bot's avatar, else its profile's icon (`Naming.botIcon`).
+    var icon: NSImage?
 
     var body: some View {
         if row.kind == .bot {
-            Avatar(name: name ?? DevicesModel.kindName(row.kind), isBot: true, icon: nil, size: 32)
+            Avatar(name: name ?? DevicesModel.kindName(row.kind), isBot: true, icon: icon, size: 32)
         } else {
             Image(systemName: "laptopcomputer").foregroundStyle(PardnerColor.brandText)
                 .frame(width: 32, height: 32).background(PardnerColor.brandSoft, in: Circle())
@@ -94,7 +96,7 @@ struct DeviceInfo: View {
     var body: some View {
         let name = model.shownName(row)
         HStack(alignment: .top, spacing: PardnerMetrics.gap * 1.5) {
-            DeviceMark(row: row, name: name).accessibilityHidden(true)
+            DeviceMark(row: row, name: name, icon: model.shownIcon(row)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: PardnerMetrics.gap) {
                     if let name {

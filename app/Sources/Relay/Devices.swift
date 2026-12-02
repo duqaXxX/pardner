@@ -87,6 +87,8 @@ public struct DevicesState: Sendable, Equatable {
     public var notice: DevicesNotice?
     /// What the owner set for each bot, from the store alone: known at launch, before the log is read (bot display name design 3).
     public var notes: [Data: BotNote] = [:]
+    /// The avatar (PNG bytes) the owner set for each bot, from the store alone as `notes` is; a bot the log lists as inactive has none here (bot avatar design 4).
+    public var avatars: [Data: Data] = [:]
 
     public init() {}
 
@@ -97,6 +99,13 @@ public struct DevicesState: Sendable, Equatable {
     }
 }
 
+/// What a Save does to a bot's avatar: nothing, the PNG bytes to keep, or the removal of the one set.
+public enum AvatarChange: Sendable, Equatable {
+    case keep
+    case set(Data)
+    case remove
+}
+
 /// What `setBotNote` answers.
 public enum BotNoteOutcome: Sendable, Equatable {
     case saved
@@ -104,7 +113,7 @@ public enum BotNoteOutcome: Sendable, Equatable {
     case notReady
     /// The device is not an active bot of the log.
     case notABot
-    /// The pairing store could not be written.
+    /// The pairing store, or the avatar's file, could not be written.
     case notSaved
 }
 
