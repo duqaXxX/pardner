@@ -127,6 +127,7 @@ test("the channels are the bound ones; a channel's state is its folder, the bind
   assert.deepEqual(source.channels(), [w.channel]);
   assert.deepEqual(await stateOf(source, w.channel, true), {
     folder: w.folder,
+    unbound: false,
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
     working: [],
@@ -137,6 +138,32 @@ test("the channels are the bound ones; a channel's state is its folder, the bind
     effort: "high",
     mode: "plan",
   });
+});
+
+test("a channel whose folder was removed is still told: the last folder, its check and the flag", async (t) => {
+  const w = await world(t);
+  const last = join(w.folder, "last");
+  mkdirSync(last);
+  w.state.bind(w.channel, last);
+  const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => null });
+  assert.equal((await stateOf(source, w.channel, true))?.unbound, false);
+  w.state.unbind(w.channel);
+  assert.deepEqual(source.channels(), [w.channel]);
+  assert.deepEqual(await stateOf(source, w.channel, false), {
+    folder: last,
+    unbound: true,
+    state: "usable",
+    defaults: { model: "default", effort: "default", mode: "normal" },
+    working: [],
+  });
+  rmSync(last, { recursive: true });
+  assert.equal(
+    (await stateOf(source, w.channel, true))?.state,
+    "missing",
+    "the last folder is checked as a bound one is",
+  );
+  w.state.bind(w.channel, w.folder);
+  assert.equal((await stateOf(source, w.channel, false))?.unbound, false, "a bind clears it");
 });
 
 test("a channel not bound, or removed while its folder is checked, gives nothing", async (t) => {
@@ -188,7 +215,7 @@ test("a bind that lands during the check is not missed: the check runs again and
     if (asked.length === 1) w.state.bind(w.channel, other);
     return check(folder);
   };
-  let seen: string | undefined;
+  let seen: string | null | undefined;
   await source.channel(w.channel, true, (state) => {
     // Read in the step `take` is called in: nothing awaits between the two.
     seen = w.state.channel(w.channel)?.directory;

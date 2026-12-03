@@ -45,6 +45,7 @@ The steps from the package to a paired daemon are in [docs/setup.md](docs/setup.
 |---|---|
 | `/guide` | Explains how the channel works |
 | `/bind <folder>` | Binds the channel to a project folder |
+| `/unbind` | Removes the channel's folder; its threads keep theirs |
 | `/status` | Lists the channel's sessions; in a thread, shows that session's details |
 | `/stop` | Stops every session of the channel; in a thread, that one |
 | `/memory` | Lists the memory files a thread's session loaded |

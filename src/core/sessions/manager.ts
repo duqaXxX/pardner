@@ -74,12 +74,12 @@ export class SessionManager {
 
   /**
    * A top-level owner message: creates the thread's entry, in the channel's current folder,
-   * and its live session. Null when the channel is unbound; `SessionClosed` once a stop closed
-   * the sessions, before anything is written.
+   * and its live session. Null when the channel is unbound or its folder was removed;
+   * `SessionClosed` once a stop closed the sessions, before anything is written.
    */
   open(channelId: string, threadId: string): ThreadSession | null {
     this.refuseWhenClosed();
-    if (this.deps.state.channel(channelId) === null) return null;
+    if (this.deps.state.channel(channelId)?.directory == null) return null;
     const thread = this.deps.state.openThread(channelId, threadId);
     return this.session(channelId, threadId, thread.directory);
   }
@@ -316,6 +316,18 @@ export class SessionManager {
   }
 
   /**
+   * Remove the channel's folder: a session at work goes on in its thread's folder, so nothing waits
+   * for it (`bind` does). False, and nothing changed, for a channel with no folder.
+   * `SessionClosed` once a stop closed the sessions.
+   */
+  unbind(channelId: string): boolean {
+    this.refuseWhenClosed();
+    if (!this.deps.state.unbind(channelId)) return false;
+    this.deps.chat.botState?.channelChanged(channelId, false); // the state now carries the flag
+    return true;
+  }
+
+  /**
    * Close the thread's live session so the thread can be deleted, and wait for its teardown.
    * False, with nothing closed, when the session is not idle or waits for the owner: the same
    * test the idle close makes, so the close is as silent. True holds the thread until `free`:
@@ -458,8 +470,8 @@ export class SessionManager {
 
   /**
    * `/resume`: opens a thread at `threadId` (the `/resume` message's own ts) in the channel's
-   * folder, already on `sessionId`. Null when the channel is unbound; `SessionClosed` once a
-   * stop closed the sessions.
+   * folder, already on `sessionId`. Null when the channel is unbound or its folder was removed;
+   * `SessionClosed` once a stop closed the sessions.
    */
   async resume(
     channelId: string,
@@ -467,7 +479,7 @@ export class SessionManager {
     sessionId: string,
   ): Promise<ThreadSession | null> {
     this.refuseWhenClosed();
-    if (this.deps.state.channel(channelId) === null) return null;
+    if (this.deps.state.channel(channelId)?.directory == null) return null;
     const thread = this.deps.state.openThread(channelId, threadId, sessionId);
     return this.session(channelId, threadId, thread.directory);
   }

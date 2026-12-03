@@ -14,7 +14,7 @@ const FULL_GUIDE = [
   "This channel runs Plain on your Mac, in one folder, and answers you alone. One Memory chat thread is one Plain session: a top-level message starts a new one, and a reply inside its thread continues it, even days later.",
   "",
   "**Get started**",
-  "1. `/bind` lists the folders Plain trusts, with a Bind button each; `/bind <folder>` binds one by its path relative to your allowed root: `/bind my-project`. Plain must trust that folder first: open `plain` there once in the terminal and accept. `/bind` works only as a top-level message in the channel.",
+  "1. `/bind` lists the folders Plain trusts, with a Bind button each; `/bind <folder>` binds one by its path relative to your allowed root: `/bind my-project`. Plain must trust that folder first: open `plain` there once in the terminal and accept. `/bind` works only as a top-level message in the channel. `/unbind` takes the folder away again; its threads keep theirs.",
   "2. Write a message in the channel: it opens a session, and its reply appears in a thread of its own, growing as Plain works, with a line for each tool it uses. Reply inside that thread to continue the same session.",
   "",
   "**Commands**",
@@ -134,7 +134,7 @@ test("without folderTrust the first step names no trust", () => {
   const { removed, added } = difference(linesOf({ folderTrust: false }));
   assert.deepEqual(removed, [STEP_ONE]);
   assert.deepEqual(added, [
-    "1. `/bind` lists the folders under your allowed root, with a Bind button each; `/bind <folder>` binds one by its path relative to your allowed root: `/bind my-project`. `/bind` works only as a top-level message in the channel.",
+    "1. `/bind` lists the folders under your allowed root, with a Bind button each; `/bind <folder>` binds one by its path relative to your allowed root: `/bind my-project`. `/bind` works only as a top-level message in the channel. `/unbind` takes the folder away again; its threads keep theirs.",
   ]);
 });
 

@@ -387,7 +387,9 @@ public final class ComposerModel {
         }
         // A bot not set up in this channel is sent nothing: the setup window opens, and the text and the label stay for it (bot setup design 3.3). While
         // its window is open a later mention gets the notice, set up or not: the held message goes first.
-        if thread == nil, let label, settingUp?(channel, label) == true || needsSetup(label) {
+        // A text that starts with `/` goes through to a bot whose folder was removed: it answers `/status`, `/bind` and the others itself, and
+        // `UNBOUND` to a word it does not take (issue #118). While its first-setup window is open the notice comes first, as for any bot.
+        if thread == nil, let label, settingUp?(channel, label) == true || (needsSetup(label) && !(text.first == "/" && removedFolder(label))) {
             if let line = setup?(channel, label) { notice = line }
             return nil
         }
@@ -402,8 +404,12 @@ public final class ComposerModel {
         return queue(OutboxDraft(kind: bot == nil ? 1 : 2, to: bot, thread: root, content: Self.body(prompt: bot != nil, text: text), files: files), text: text, restores: true)
     }
 
-    /// Whether `bot`'s state or its answer to a `/bind` in this channel, whichever is placed later, says a folder it can work in (bot setup design 3.3).
-    func isSetUp(_ bot: Data) -> Bool { reading.channels[channel]?.bound[bot]?.bind.state == .usable }
+    /// Whether `bot`'s state or its answer to a `/bind` in this channel, whichever is placed later, says a folder it can work in (bot setup design 3.3): not one
+    /// the bot removed (`/unbind`), whose last folder its state still carries.
+    func isSetUp(_ bot: Data) -> Bool { reading.channels[channel]?.bound[bot].map { $0.bind.state == .usable && !$0.unbound } ?? false }
+
+    /// Whether `bot` removed this channel's folder, by its state or a later answer: a word still reaches it (design of `/unbind`, issue #118).
+    private func removedFolder(_ bot: Data) -> Bool { reading.channels[channel]?.bound[bot]?.unbound == true }
 
     /// Whether a prompt to `bot` waits for the setup window: a bot of this release (its profile carries `root`) not set up here. An older bot is sent
     /// to as before (design 1, "A bot older than this release").

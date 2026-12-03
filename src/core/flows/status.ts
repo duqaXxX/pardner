@@ -50,7 +50,11 @@ interface Shown {
 export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
   const { chat, state, sessions } = deps;
 
-  async function row(channel: string, channelDirectory: string, shown: Shown): Promise<string> {
+  async function row(
+    channel: string,
+    channelDirectory: string | null,
+    shown: Shown,
+  ): Promise<string> {
     const { thread, stored, live, info } = shown;
     const title = info === undefined ? "" : oneLine(info.title, TITLE_LIMIT);
     const label = chat.escape(title, "notice") || texts.STATUS_CHANNEL_SESSION;
@@ -137,7 +141,11 @@ export function channelStatus(deps: FlowDeps, talk: Talk): ChannelStatus {
       await talk.unbound(channel, answers);
       return;
     }
-    const lines = [fill(texts.STATUS_CHANNEL_HEADER, { directory: record.directory })];
+    const lines = [
+      record.directory === null
+        ? texts.STATUS_CHANNEL_NO_FOLDER
+        : fill(texts.STATUS_CHANNEL_HEADER, { directory: record.directory }),
+    ];
     const live = new Map(
       sessions.sessionsOf(channel).map((session) => [session.threadId, session]),
     );

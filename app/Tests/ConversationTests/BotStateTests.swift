@@ -44,7 +44,8 @@ final class BotStateTests: XCTestCase {
     func testEverySharedStateReadVectorReadsAsTheCodecDoes() throws {
         let file = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture)) as? [String: Any])
         let cases = try XCTUnwrap(file["cases"] as? [[String: Any]]).filter { $0["op"] as? String == "state-read" }
-        XCTAssertGreaterThanOrEqual(cases.count, 50)
+        XCTAssertGreaterThanOrEqual(cases.count, 60)
+        XCTAssertTrue(cases.contains { ($0["text"] as? String)?.contains(#""unbound":true"#) == true }, "the vectors carry the flag")
         for c in cases {
             let name = c["name"] as? String ?? "?"
             let view: HostValue = .object([
@@ -62,6 +63,7 @@ final class BotStateTests: XCTestCase {
             let state = try XCTUnwrap(read, "\(name): the codec reads it")
             XCTAssertEqual(state.bind.folder, expected["folder"] as? String, name)
             XCTAssertEqual(state.bind.state.rawValue, expected["state"] as? String, name)
+            XCTAssertEqual(state.unbound, expected["unbound"] as? Bool ?? false, name)
             XCTAssertEqual(state.defaults, SessionChoice(model: defaults["model"] as! String, effort: defaults["effort"] as! String,
                                                          mode: SessionMode(rawValue: defaults["mode"] as! String)!), name)
         }
@@ -150,6 +152,32 @@ final class BotStateTests: XCTestCase {
         XCTAssertEqual(w.c.timeline, [])
         XCTAssertTrue(w.c.threads.isEmpty)
         XCTAssertEqual(w.c.messages.count, 1, "read, so a rebuild holds it, and not drawn")
+    }
+
+    /// The flag is a JSON boolean and nothing else: `1` and `0` bridge to a Bool in Swift, and the codec refuses them (the vectors of `unbound as the number 1`).
+    func testTheUnboundFlagReadsOnlyAsAJsonBoolean() {
+        let w = World()
+        func read(_ flag: Any) -> ChannelState? {
+            Message(view: w.view(kind: 8, from: w.bot, json: state().merging(["unbound": flag]) { $1 }, at: 1))?.channelState
+        }
+        XCTAssertEqual(read(true)?.unbound, true)
+        XCTAssertEqual(read(false)?.unbound, false)
+        XCTAssertEqual(Message(view: w.view(kind: 8, from: w.bot, json: state(), at: 1))?.channelState?.unbound, false, "none is bound")
+        for refused: Any in [1, 0, "true", NSNull(), [String: Any](), [true]] { XCTAssertNil(read(refused), "\(refused)") }
+    }
+
+    func testAStateWithTheFlagKeepsTheLastFolderAndSaysItWasRemovedUntilALaterStateOrAnswerBindsAgain() {
+        var w = world()
+        w.deliver(kind: 8, from: w.bot, json: state(folder: "/srv/code/last").merging(["unbound": true]) { $1 })
+        XCTAssertEqual(w.c.bound[w.bot]?.bind.folder, "/srv/code/last", "the last folder stays where tool paths are shown")
+        XCTAssertEqual(w.c.bound[w.bot]?.unbound, true)
+        XCTAssertEqual(w.c.defaults[w.bot]?.model, "a", "the defaults are the state's as ever")
+        bindAnswer(&w, folder: "/srv/code/last")
+        XCTAssertEqual(w.c.bound[w.bot]?.unbound, false, "a bind answer placed after it binds again")
+        w.deliver(kind: 8, from: w.bot, json: state().merging(["unbound": true]) { $1 })
+        XCTAssertEqual(w.c.bound[w.bot]?.unbound, true)
+        w.deliver(kind: 8, from: w.bot, json: state())
+        XCTAssertEqual(w.c.bound[w.bot]?.unbound, false, "a state with no flag binds again")
     }
 
     func testAStateThatIsNotUsableIsTheSetupToo() {

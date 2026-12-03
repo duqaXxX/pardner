@@ -51,8 +51,9 @@ final class BotSetupModelTests: XCTestCase {
         var composer: ComposerModel { composers.composer(channel: Data(repeating: 0x3F, count: 32)) }
     }
 
+    /// `removed` is the folder mini's state names after its answer, with the flag that says the bot removed it (`/unbind`).
     private func world(models withModels: Bool = true, root: String? = "/srv/code", folders: [String]? = nil, bound: (String, String, Bool?)? = nil,
-                       defaults: [String: String]? = nil) -> World {
+                       defaults: [String: String]? = nil, removed: String? = nil) -> World {
         var m = ReadingModel()
         m.setOwnDevices([alice])
         m.setOwnBots([mini])
@@ -71,6 +72,9 @@ final class BotSetupModelTests: XCTestCase {
             pair("/bind \(folder)", ["say": "notice", "markdown": "Bound.", "bind": bind], at: 10)
         }
         if let defaults { pair("/model opus", ["say": "notice", "markdown": "New threads start with x.", "defaults": defaults], at: 20) }
+        if let removed {
+            m.take(view: view(8, mini, ["folder": removed, "state": "usable", "defaults": ["model": "opus", "effort": "high", "mode": "normal"], "working": [], "unbound": true], at: 30))
+        }
         let conversation = ConversationModel(reading: m)
         let composers = Composers(conversation: conversation, devices: devices()) { [self] channel, draft in
             if let refuse { return refuse }
@@ -161,6 +165,54 @@ final class BotSetupModelTests: XCTestCase {
         XCTAssertEqual(draft.kind, 2)
         XCTAssertEqual(draft.to, mini)
         XCTAssertEqual(draft.content, #"{"text":"fix it"}"#)
+    }
+
+    // MARK: a bot whose folder was removed (issue #118)
+
+    func testABotWhoseFolderWasRemovedIsNotSetUpAndAMessageToItOpensTheWindow() {
+        let w = world(bound: ("/srv/code/work/api", "usable", true), removed: "/srv/code/work/api")
+        XCTAssertFalse(w.composer.isSetUp(mini), "its state still says the last folder is usable")
+        mention(w.composer)
+        XCTAssertNil(w.composer.submit())
+        XCTAssertEqual(w.channels.sheet, .setup(channel: channel, bot: mini, mode: .first))
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(w.channels.setup?.folder, "/srv/code/work/api", "the window opens on the last folder")
+    }
+
+    func testTheWindowOfABotWhoseFolderWasRemovedSaysSoInsteadOfFirstTime() throws {
+        let w = world(bound: ("/srv/code/work/api", "usable", true), removed: "/srv/code/work/api")
+        let m = try opened(w)
+        XCTAssertEqual(m.subtitle, "mini's folder in this channel was removed. Choose the folder it works in and how its new threads start. You can change this later in Channel Settings.")
+    }
+
+    func testATextThatStartsWithASlashGoesToABotWhoseFolderWasRemovedAndOpensNoWindow() async throws {
+        let w = world(bound: ("/srv/code/work/api", "usable", true), removed: "/srv/code/work/api")
+        for word in ["/status", "/bind work/zeta", "/unknown-word"] {
+            sent.removeAll()
+            mention(w.composer, word)
+            await w.composer.submit()?.value
+            XCTAssertNil(w.channels.sheet, word)
+            XCTAssertEqual(try XCTUnwrap(sent.first).1.content, "{\"text\":\"\(word)\"}", word)
+            XCTAssertEqual(sent.first?.1.to, mini, word)
+        }
+    }
+
+    func testAWordToABotThatNeverHadAFolderStillOpensTheWindow() {
+        let w = world()
+        mention(w.composer, "/status")
+        XCTAssertNil(w.composer.submit())
+        XCTAssertEqual(w.channels.sheet, .setup(channel: channel, bot: mini, mode: .first))
+        XCTAssertTrue(sent.isEmpty)
+    }
+
+    func testAWordToABotWhoseFolderWasRemovedWhileItsFirstSetupWindowIsOpenGetsTheNoticeFirst() {
+        let w = world(bound: ("/srv/code/work/api", "usable", true), removed: "/srv/code/work/api")
+        mention(w.composer)
+        w.composer.submit()
+        w.composer.edited("/status")
+        XCTAssertNil(w.composer.submit())
+        XCTAssertEqual(w.composer.notice, "mini is being set up in this channel.")
+        XCTAssertTrue(sent.isEmpty)
     }
 
     func testAnOlderBotsUsableAnswerWithNoAppliedStillCountsAsSetUp() async {
@@ -590,6 +642,22 @@ final class BotSetupModelTests: XCTestCase {
         XCTAssertEqual(sent.count, 1, "no message")
         XCTAssertEqual(w.composer.text, "a draft that stays")
         XCTAssertEqual(BotSetupModel.openThreadsLine, "Threads already open keep what they use.")
+    }
+
+    func testSaveOnABotWhoseFolderWasRemovedBindsTheLastFolderAgain() async throws {
+        let w = world(bound: ("/srv/code/work/api", "usable", true), defaults: ["model": "opus", "effort": "high", "mode": "normal"], removed: "/srv/code/work/api")
+        w.channels.openSetup(channel: channel, bot: mini, mode: .change)
+        let model = try XCTUnwrap(w.channels.setup)
+        XCTAssertEqual(model.folder, "/srv/code/work/api")
+        XCTAssertTrue(model.canSubmit, "the folder is the one it opened with, and the bot has none")
+        let flow = try XCTUnwrap(model.submit())
+        await until("the bind") { sent.count == 1 }
+        XCTAssertEqual(text(0), "/bind /srv/code/work/api")
+        answer(w, 0, bound("/srv/code/work/api"))
+        await flow.value
+        XCTAssertNil(w.channels.sheet)
+        XCTAssertEqual(sent.count, 1, "the values were the bot's own: no word")
+        XCTAssertTrue(w.composer.isSetUp(mini), "its answer is placed after the state that removed the folder")
     }
 
     func testSaveWithANewFolderBindsFirstAndSendsNoValueNobodyChanged() async throws {

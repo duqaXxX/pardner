@@ -324,6 +324,13 @@ export function wordFlow(
           await others.bind.list(channel, answers);
         }
         return;
+      case "unbind":
+        if (session !== null || outside) {
+          await talk.tell(ref, fill(texts.WORD_IN_THREAD, { word: WORD.unbind }));
+        } else {
+          await others.bind.unbind(channel, answers);
+        }
+        return;
       case "bypass": {
         if (session === null) {
           // At the top of the channel the word sets its default; in a thread with no session it

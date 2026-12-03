@@ -87,8 +87,8 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
   ): Promise<void> => {
     let checked = known;
     for (;;) {
-      const folder = state.channel(channel)?.directory;
-      if (folder === undefined) return talk.inChannel(channel, text, answers);
+      const folder = state.channel(channel)?.directory ?? null;
+      if (folder === null) return talk.inChannel(channel, text, answers);
       if (checked?.directory === folder) {
         const bindState = stateOf(checked.unavailable);
         return talk.inChannel(
@@ -195,10 +195,15 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
           type: "folders",
           root: allowedRoot,
           folders,
-          bound: record === null ? null : record.directory,
+          bound: record?.directory ?? null,
         },
         title,
       );
+    },
+
+    async unbind(channel, answers) {
+      const removed = sessions.unbind(channel);
+      await talk.inChannel(channel, removed ? texts.UNBIND_OK : texts.UNBIND_NONE, answers);
     },
 
     async picked(pick) {

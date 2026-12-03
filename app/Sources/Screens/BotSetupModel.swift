@@ -34,6 +34,8 @@ public final class BotSetupModel {
     private var clock: Task<Void, Never>?
     /// The folder the window opened with: Save sends no `/bind` while the field still reads it.
     private let opened: String
+    /// Whether the bot had removed the channel's folder when the window opened: Save then sends `/bind` even for the last folder, which the field reads.
+    private let openedUnbound: Bool
     private let patience: Duration
     private let composer: ComposerModel
     private weak var channels: ChannelsModel?
@@ -44,6 +46,7 @@ public final class BotSetupModel {
     init(channel: Data, bot: Data, mode: Mode, composer: ComposerModel, channels: ChannelsModel?, patience: Duration = .seconds(15)) {
         (self.channel, self.bot, self.mode, self.composer, self.channels, self.patience) = (channel, bot, mode, composer, channels, patience)
         opened = composer.reading.channels[channel]?.bound[bot]?.bind.folder ?? ""
+        openedUnbound = composer.reading.channels[channel]?.bound[bot]?.unbound ?? false
         folder = opened
     }
 
@@ -66,9 +69,11 @@ public final class BotSetupModel {
         return mode == .first ? "Set up \(place)" : place
     }
 
-    /// What the first window explains under its heading; a change needs no explaining.
+    /// What the first window explains under its heading, or that the bot's folder was removed; a change needs no explaining.
     public var subtitle: String? {
-        mode == .first ? "First time \(botName) is mentioned here. Choose the folder it works in and how its new threads start. You can change this later in Channel Settings." : nil
+        guard mode == .first else { return nil }
+        let lead = openedUnbound ? "\(botName)'s folder in this channel was removed." : "First time \(botName) is mentioned here."
+        return "\(lead) Choose the folder it works in and how its new threads start. You can change this later in Channel Settings."
     }
 
     /// The note beside the button: the held message's promise in a first setup while one waits, the fixed line about open threads in a change.
@@ -199,7 +204,8 @@ public final class BotSetupModel {
     }
 
     /// Whether a change asks for a folder `/bind`: the field no longer reads the folder the window opened with (a typed one trimmed, as `/bind` takes it).
-    private var folderChanged: Bool { !trimmedFolder.isEmpty && (holdsListedFolder ? folder : trimmedFolder) != opened }
+    /// A bot with no folder (`/unbind`) is bound again to the one the field reads, the last one included.
+    private var folderChanged: Bool { !trimmedFolder.isEmpty && ((holdsListedFolder ? folder : trimmedFolder) != opened || openedUnbound) }
 
     // MARK: the flow
 

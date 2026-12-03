@@ -54,7 +54,10 @@ after(() => {
 /** The file as a parsed object, and the one thread the helpers below look at. */
 interface StateFile {
   version: number;
-  channels: Record<string, { threads: Record<string, Record<string, unknown>> }>;
+  channels: Record<
+    string,
+    { directory: string; unbound?: boolean; threads: Record<string, Record<string, unknown>> }
+  >;
 }
 
 function read(path: string): StateFile {
@@ -1016,6 +1019,84 @@ test("remove channel forgets the channel and its threads and says which", () => 
 
   store.removeChannel(CHANNEL); // not there any more: nothing written, nothing announced
   assert.deepEqual(heard, [[{ channel: CHANNEL, thread: THREAD }]]);
+});
+
+test("unbind removes the channel's folder, keeps its threads, defaults and last folder, and says whether it did", () => {
+  const dir = scratch();
+  const path = join(dir, "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  const defaults = { model: "m-1", effort: "high", mode: "plan" } as const;
+  store.bind(CHANNEL, join(dir, "project"));
+  store.setDefaults(CHANNEL, defaults);
+  store.openThread(CHANNEL, THREAD, SESSION);
+  const heard: (readonly ThreadRef[])[] = [];
+  store.onSessionsChange = (changed) => heard.push(changed);
+
+  assert.equal(store.unbind(CHANNEL), true);
+  assert.deepEqual(
+    store.channel(CHANNEL),
+    channelRecord(join(dir, "project"), {
+      directory: null,
+      defaults,
+      threads: new Map([[THREAD, threadState(join(dir, "project"), { sessionId: SESSION })]]),
+    }),
+  );
+  assert.deepEqual(store.channels(), [CHANNEL], "the channel still has a record");
+  assert.equal(read(path).channels[CHANNEL]?.directory, join(dir, "project"));
+  assert.equal(read(path).channels[CHANNEL]?.unbound, true);
+  assert.deepEqual(heard, [], "no row of the session index changes");
+
+  assert.equal(store.unbind(CHANNEL), false, "a channel with no folder has none to remove");
+  assert.equal(store.unbind(OTHER_CHANNEL), false, "a channel never bound has none either");
+  assert.equal(store.channel(OTHER_CHANNEL), null, "and gets no record");
+});
+
+test("unbound is read back after a restart, and a bind clears it", () => {
+  const dir = scratch();
+  const path = join(dir, "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, join(dir, "a"));
+  store.unbind(CHANNEL);
+  const reloaded = new StateStore(path, { modules: MODULES });
+  assert.deepEqual(reloaded.channel(CHANNEL), channelRecord(join(dir, "a"), { directory: null }));
+
+  reloaded.bind(CHANNEL, join(dir, "b"));
+  assert.deepEqual(reloaded.channel(CHANNEL), channelRecord(join(dir, "b")));
+  assert.equal("unbound" in (read(path).channels[CHANNEL] ?? {}), false);
+  assert.deepEqual(
+    new StateStore(path, { modules: MODULES }).channel(CHANNEL),
+    channelRecord(join(dir, "b")),
+  );
+});
+
+test("a channel with no folder starts no thread, and keeps the one it has", () => {
+  const dir = scratch();
+  const store = new StateStore(join(dir, "state.json"), { modules: MODULES });
+  store.bind(CHANNEL, join(dir, "project"));
+  store.openThread(CHANNEL, THREAD);
+  store.unbind(CHANNEL);
+  assert.throws(() => store.openThread(CHANNEL, OTHER_THREAD), UnknownChannel);
+  assert.equal(store.openThread(CHANNEL, THREAD).directory, join(dir, "project"), "an open one");
+});
+
+test("an unbound flag that is not true reads as a bound channel", () => {
+  const dir = scratch();
+  const path = join(dir, "state.json");
+  for (const flag of [false, 1, "true", null]) {
+    writeFileSync(
+      path,
+      JSON.stringify({
+        version: 3,
+        ...MODULES,
+        channels: { [CHANNEL]: { directory: join(dir, "a"), unbound: flag, threads: {} } },
+      }),
+    );
+    assert.deepEqual(
+      new StateStore(path, { modules: MODULES }).channel(CHANNEL),
+      channelRecord(join(dir, "a")),
+      String(flag),
+    );
+  }
 });
 
 test("prune leaves alone the threads it is told to keep", () => {

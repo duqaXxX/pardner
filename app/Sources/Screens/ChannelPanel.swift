@@ -17,7 +17,7 @@ enum ChannelPanel {
         let folder: String
         /// The model, the effort and the mode its new threads start with, or `not known yet`.
         let starts: String
-        /// The folder's state in words, only when the bot cannot use it.
+        /// The folder's state in words, only when the bot cannot use it; `No folder` for a bot whose folder was removed.
         let state: String?
         var id: Data { bot }
     }
@@ -27,7 +27,7 @@ enum ChannelPanel {
         let cards = channel.bound.values.map { (answer: BindAnswer) -> BotCard in
             let bot = answer.bot
             return BotCard(bot: bot, name: Naming.sender(bot, in: reading), folder: answer.bind.folder,
-                           starts: starts(channel.defaults[bot], of: reading.profiles[bot]), state: words(answer.bind.state))
+                           starts: starts(channel.defaults[bot], of: reading.profiles[bot]), state: answer.unbound ? "No folder" : words(answer.bind.state))
         }
         return cards.sorted { (x: BotCard, y: BotCard) -> Bool in
             let (a, b) = (x.name.lowercased(), y.name.lowercased())
