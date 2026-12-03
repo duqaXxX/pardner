@@ -190,6 +190,15 @@ test("sdk-release-watch.yml runs its npm commands only in a container", () => {
   assert.deepEqual(npmOutsideContainer(text), []);
 });
 
+test("sdk-release-watch.yml runs the suite under an init that reaps ended test processes", () => {
+  const text = readFileSync(join(DIR, "sdk-release-watch.yml"), "utf8");
+  const suite = commandsOf(text).filter((command) =>
+    /\bdocker\s+run\b.*\bnpm\s+test\b/.test(command),
+  );
+  assert.ok(suite.length > 0, "the suite does not run in a docker run");
+  for (const command of suite) assert.match(command, /\bdocker\s+run\b.*\s--init\b/);
+});
+
 test("sdk-release-watch.yml mounts no workspace in a container", () => {
   const text = readFileSync(join(DIR, "sdk-release-watch.yml"), "utf8");
   assert.ok(commandsOf(text).some((command) => /\bdocker\s+run\b/.test(command)));
