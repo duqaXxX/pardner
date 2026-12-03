@@ -158,6 +158,15 @@ async function until(
   }
 }
 
+/** Resolves once `done` holds, checked every few milliseconds; fails with `what` after `ms`. */
+async function holds(done: () => boolean, what: string, ms = 5_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!done()) {
+    assert.ok(Date.now() < deadline, what);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 async function drain(events: AsyncIterable<SessionEvent>): Promise<SessionEvent[]> {
   const seen: SessionEvent[] = [];
   for await (const event of events) seen.push(event);
@@ -533,6 +542,7 @@ test(
       }
     })();
     await session.send(PROMPT);
+    // Turns that give a wrong early hand-on its chance to happen: an absence has no condition to wait on.
     for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
 
     // The call's record is held behind the transcript read: the owner is not asked about it yet.
@@ -543,9 +553,11 @@ test(
     } finally {
       transcript.open();
     }
-    for (let turn = 0; turn < 200 && handler.asked.length === 0; turn += 1) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    // The read is real file work, so a count of turns runs out first on a loaded runner (#285).
+    await holds(
+      () => handler.asked.length > 0,
+      "the request was never handed on once the record was read",
+    );
     assert.equal(handler.asked.length, 1);
     assert.equal(handler.asked[0]?.callId, FIRST_CALL_ID);
     assert.ok(
