@@ -20,6 +20,9 @@ enum ChannelPanel {
         /// The folder's state in words, only when the bot cannot use it.
         let state: String?
         var id: Data { bot }
+
+        /// `folder` as the card draws it: monospace text, so a hidden code point is its number and a Character holds at most 30 marks after its first scalar (#298).
+        var shownFolder: String { CodeMarks.shown(folder) }
     }
 
     /// The cards of the bots that set a folder in `channel` (a state, or an answer to a `/bind`), by name: `bound` is the list, not the bot of the newest prompt, so two bots are two cards.
@@ -40,7 +43,7 @@ enum ChannelPanel {
         guard let choice else { return "not known yet" }
         let name = profile?.models.first { $0.value == choice.model }?.name
         let model = choice.model == SessionChoice.defaultWord ? "Default" : CodeMarks.shownInProse(name ?? choice.model)
-        return "\(model) \u{B7} Effort \(choice.effort) \u{B7} \(choice.mode.title)"
+        return "\(model) \u{B7} Effort \(CodeMarks.shownInProse(choice.effort)) \u{B7} \(choice.mode.title)"
     }
 
     /// The state in words; nil for a usable folder.
@@ -96,7 +99,7 @@ public struct ChannelPanelView: View {
             Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 10) {
                 GridRow {
                     Text("Folder").foregroundStyle(PardnerColor.muted)
-                    Text(verbatim: card.folder).font(PardnerFont.mono(size: 12.5, weight: .regular)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: card.shownFolder).font(PardnerFont.mono(size: 12.5, weight: .regular)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 GridRow {
                     Text("Starts").foregroundStyle(PardnerColor.muted)

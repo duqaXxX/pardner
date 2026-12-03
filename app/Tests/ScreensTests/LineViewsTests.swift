@@ -175,9 +175,9 @@ final class LineViewsTests: XCTestCase {
         XCTAssertTrue(LineRow.bounded(forty + "\nmore\n").hasSuffix("… +1 lines"))
     }
 
-    private func fields(agent: String? = nil, message: Bool = false, status: String = "complete", calls: Int = 0, output: String? = nil, details: String? = nil) -> LineFields {
+    private func fields(title: String = "Agent(look)", agent: String? = nil, message: Bool = false, status: String = "complete", calls: Int = 0, output: String? = nil, details: String? = nil) -> LineFields {
         var s = Session()
-        s.put(1, s.bot, ["thread": s.prompt.hex, "say": "task", "task": ["title": "Agent(look)", "status": status, "details": details as Any? ?? NSNull(), "output": output as Any? ?? NSNull(), "task": true,
+        s.put(1, s.bot, ["thread": s.prompt.hex, "say": "task", "task": ["title": title, "status": status, "details": details as Any? ?? NSNull(), "output": output as Any? ?? NSNull(), "task": true,
                                                                          "message": message, "calls": calls, "preview": NSNull(), "startedAt": NSNull(),
                                                                          "agent": agent as Any? ?? NSNull()] as [String: Any]], re: s.prompt)
         guard case .line(let line) = s.thread.items[0] else { fatalError("a line") }
@@ -279,6 +279,14 @@ final class LineViewsTests: XCTestCase {
         XCTAssertEqual(LineRow.firstSaid("one line"), "one line")
         XCTAssertNil(LineRow.firstSaid(" \n\n"))
         XCTAssertNil(LineRow.firstSaid(nil))
+    }
+
+    /// #298: the window's title is session text: a message line's own title is prose, the words the app owns stay as they are.
+    func testTheReplyWindowsTitleWritesTheMarksOfACharacterAfterThe30th() {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        XCTAssertEqual(ReplyContent(fields(title: "\(stacked) \u{202E}", message: true, output: "x"))?.title, "\(written) [U+202E]")
+        XCTAssertEqual(ReplyContent(fields(agent: "look", message: true, output: "x"))?.title, "Agent replied")
     }
 
     func testTheReplyWindowHoldsTheWholeOutputAndItsTitle() {

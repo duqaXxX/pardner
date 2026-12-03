@@ -64,6 +64,31 @@ final class FileOpenerTests: XCTestCase {
         return DevicesModel(state: s)
     }
 
+    /// #298: the window's title is a path's last component or a sent file's name, both text of a bot: monospace, so marked as code.
+    func testTheTitleOfAFileWindowWritesTheHiddenCodePointsAndTheMarksAfterThe30th() {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        XCTAssertEqual(FileWindow.title(content), "notes.md")
+        XCTAssertEqual(FileWindow.title(FileWindowContent(channel: channel, thread: "t", bot: mini, source: .path("/work/\(stacked)\u{202E}.md"))), "\(written)[U+202E].md")
+        XCTAssertEqual(FileWindow.title(FileWindowContent(channel: channel, thread: "t", bot: mini, source: .sent(blob: info.blob, name: "a\u{200B}b", size: 1, type: "x", at: readAt))), "a[U+200B]b")
+    }
+
+    /// #298: the header line under the sender's name draws a sent file's name and a path as code, and the card's and the image row's title the same way; what is opened stays raw.
+    func testTheHeaderLineAndTheCardTitleWriteTheHiddenCodePointsAndTheMarksAfterThe30th() {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        let sent = FileWindowContent.Source.sent(blob: info.blob, name: "a\u{200B}\(stacked).md", size: 1, type: "application/octet-stream", at: readAt)
+        XCTAssertEqual(FileWindow.headerLine(sent, channel: "general"),
+                       "\(Naming.time(readAt)) in general \u{00B7} a[U+200B]\(written).md \u{00B7} \(FileKind.words(name: "x.md", type: "application/octet-stream"))")
+        XCTAssertEqual(FileWindow.headerLine(.path("/work/\(stacked)\u{202E}.md"), channel: "general"), "/work/\(written)[U+202E].md")
+        XCTAssertEqual(FileWindow.headerLine(content.source, channel: "general"), "/work/notes.md", "an ordinary path is as it is")
+        XCTAssertEqual(FileRow.shownTitle("a\u{200B}\(stacked).png"), "a[U+200B]\(written).png")
+        XCTAssertEqual(FileRow.shownTitle("notes.md"), "notes.md")
+        let unknown = FileWindowContent.Source.sent(blob: info.blob, name: "x", size: 1, type: "x/\(stacked)\u{202E}", at: readAt)
+        XCTAssertEqual(FileWindow.headerLine(unknown, channel: "general"), "\(Naming.time(readAt)) in general \u{00B7} x \u{00B7} x/\(written)[U+202E]")
+        XCTAssertEqual(FileKind.shownWords(name: "x", type: "x/\(stacked)\u{202E}"), "x/\(written)[U+202E]", "an unknown type sent is drawn by the prose rule")
+    }
+
     private func opener(outcome: SendOutcome = .queued(name: Data(repeating: 0xE1, count: 16)), reading: ReadingModel = ReadingModel()) -> FileOpener {
         FileOpener(conversation: ConversationModel(reading: reading), devices: devices(), send: { [self] channel, draft in
             sent.append((channel, draft))

@@ -562,4 +562,18 @@ final class ThreadColumnTests: XCTestCase {
         XCTAssertEqual(facts.parts[2], .branch(.init(name: "feature/x", added: 12, removed: 3)))
         XCTAssertEqual(SessionFacts("(+1,-2)").parts, [.branch(.init(name: "", added: 1, removed: 2))], "changes with no branch")
     }
+
+    /// #298: the model, the branch and the other parts hold at most 30 marks after the first scalar of a Character; the branch is monospace text and shows a
+    /// hidden code point as its number, the prose parts only a direction override.
+    func testTheFactsWriteTheMarksOfACharacterAfterThe30th() {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        let facts = SessionFacts("⚡ \(stacked) · \(stacked) · effort \(stacked) · \(stacked)/a\u{200B}b (+1,-2) · ctx 7% · \(stacked) tokens · \(stacked)")
+        XCTAssertEqual(facts.parts, [.plain("⚡ \(written)"), .model(written), .plain("effort \(written)"), .branch(.init(name: "\(written)/a[U+200B]b", added: 1, removed: 2)),
+                                     .context(7), .tokens("\(written) tokens"), .plain(written)])
+        XCTAssertEqual(SessionFacts("Op\u{202E}us · main\u{200D}x (+0,-0)").parts, [.model("Op[U+202E]us"), .branch(.init(name: "main[U+200D]x", added: 0, removed: 0))],
+                       "a direction override is written in the model, a joiner in the branch")
+        XCTAssertEqual(facts.text, "⚡ \(written) · \(written) · effort \(written) · \(written)/a[U+200B]b (+1,-2) · ctx 7% · \(written) tokens · \(written)",
+                       "the help tag is the line as the row draws it: the branch is marked as code")
+    }
 }

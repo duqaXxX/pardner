@@ -83,7 +83,34 @@ final class CodeSpansTests: XCTestCase {
     /// #280: a code span holds at most 30 marks after the first scalar of a Character, as an approval card does (#178).
     func testACodeSpanWritesTheMarksOfACharacterAfterThe30th() {
         let stacked = "e" + String(repeating: "\u{0301}", count: 33)
-        let written = "e" + String(repeating: "\u{0301}", count: 30) + String(repeating: "[U+0301]", count: 3)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301][+2 more]"
         XCTAssertEqual(CodeSpans.pieces("`\(stacked)`"), [.code(written)])
+    }
+
+    private func tallest(_ text: AttributedString) -> Int { String(text.characters).map { $0.unicodeScalars.count }.max() ?? 0 }
+
+    /// #298, round 1: a text `MarkdownBlocks` refuses is drawn by `styled`, and its plain pieces and its text over `most` go through `CodeMarks.shownInProse` as a
+    /// paragraph's prose does, the count of marks carried across the plain pieces and the code spans.
+    func testARefusedTextIsDrawnWithItsMarksAfterThe30thWritten() {
+        let tower = "e" + String(repeating: "\u{0301}", count: 100)
+        let wide = "|" + String(repeating: "-|", count: 21)
+        XCTAssertEqual(MarkdownBlocks.parse("\(tower)\n\(wide)"), .refused)
+        let drawn = CodeSpans.styled("\(tower)\n\(wide)")
+        XCTAssertLessThanOrEqual(tallest(drawn), CodeMarks.stackLimit + 1)
+        XCTAssertEqual(String(drawn.characters), CodeMarks.shownInProse("\(tower)\n\(wide)"))
+        let long = tower + String(repeating: "a", count: CodeSpans.most)
+        XCTAssertLessThanOrEqual(tallest(CodeSpans.styled(long)), CodeMarks.stackLimit + 1)
+    }
+
+    func testTheMarksAreCountedAcrossThePlainPiecesAndTheCodeSpansOfARefusedText() {
+        let m = "\u{0301}"
+        let text = "e" + String(repeating: m, count: 30) + String(repeating: "`" + String(repeating: m, count: 31) + "`" + String(repeating: m, count: 31), count: 4)
+        let drawn = CodeSpans.styled(text)
+        XCTAssertGreaterThan(drawn.runs.count, 1)
+        XCTAssertLessThanOrEqual(tallest(drawn), CodeMarks.stackLimit + 1)
+    }
+
+    func testADirectionControlOfARefusedTextIsWritten() {
+        XCTAssertEqual(String(CodeSpans.styled("a\u{202E}b `c\u{200B}`").characters), "a[U+202E]b c[U+200B]")
     }
 }

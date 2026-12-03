@@ -5,21 +5,26 @@
 import DesignSystem
 import Foundation
 
-/// Invisible and control code points of a text, written as their numbers, and the marks of a Character past the 30th.
+/// Invisible and control code points of a text, written as their numbers, and the runs of combining marks of a Character past the 30th, written as one marker and a count.
 enum CodeMarks {
     /// The most scalars one Character draws after its first: the 30 of UAX #15 (rev. 58, Unicode 18.0.0), UAX15-D3, the Stream-Safe Text Format,
     /// which calls "any sequences of non-starters longer than 30 characters" unsafe. The Character is Unicode's own (UAX #29, which Swift's `Character` is): every scalar
     /// after its first counts, whatever its Canonical_Combining_Class, so a Thai vowel sign, an enclosing circle or a Devanagari vowel sign counts as an accent does,
-    /// and a run of 30 marks of one class cannot be restarted by one of another (the maintainer, 2026-12-02), in the places that draw a text through `CodeMarks`: the card, a call's line, a code span or block, a request row, a picker (#280).
+    /// and a run of 30 marks of one class cannot be restarted by one of another (the maintainer, 2026-12-02). Past the 30th every scalar is written `[U+XXXX]`, as before #297,
+    /// except a run of consecutive combining marks (general category Mn, Mc or Me, not hidden by the piece's rule): its first scalar is written `[U+XXXX]` and the others of that run
+    /// once, after it, as `[+N more]` (#297): one Character of 100,000 marks was about 800,000 characters on one line and blocked the main thread for 1.5 s. Any other scalar
+    /// (a base, a Prepend, a joiner, a hidden scalar, a direction control) is written by itself and ends the run, so the marks after it start a new one: what is drawn shows every
+    /// scalar that is not a mark (#73, section 7). A Character of many Prepend scalars is written one marker each: accepted, it is as long as it was before #297. It holds in every place that draws a text a session or a person wrote through `CodeMarks`: the card, a call's line, a code span or block, a request row, a picker (#280); the thread panel
+    /// and its task list, a thread card, the channel panel, the setup window, the reply and file windows and file cards, and the Markdown prose (#298).
     static let stackLimit = 30
 
     /// `code` with every code point that draws with no width or acts as a control (Default_Ignorable, U+3164, U+FFA0, general
     /// category Cc but tab, line feed and carriage return, or Cf) written as `[U+XXXX]`: monospace reads as an exact command, so
-    /// what is drawn must be what a selection copies (#73, section 7). From the 31st scalar of one Character on, each is written `[U+XXXX]` too, so that one
-    /// Character of thousands of marks is neither drawn as a tower of more than 30 nor counted as one by the fold and the cut. The count is on the scalars as sent,
-    /// with no normalization (the owner approves what is sent), and restarts only with the next Character. A hidden scalar is written and counts too: the `]` of its
-    /// marker would otherwise carry 30 more.
-    static func shown(_ code: String) -> String { marked(code, hidden: isHidden) }
+    /// what is drawn must be what a selection copies (#73, section 7). The 31st scalar of one Character after its first is written `[U+XXXX]` too, as is every scalar after it; only
+    /// the combining marks that follow one of them in a run are counted into one `[+N more]` written right after it (N in decimal, nothing when there is none), so that one Character of thousands of marks is neither drawn as a
+    /// tower of more than 30 nor written one by one. The count is on the scalars as sent, with no normalization (the owner approves what is sent), and restarts with the
+    /// next Character. A hidden scalar before the limit is written and counts too: the `]` of its marker would otherwise carry 30 more; one after it is written and ends the run of marks.
+    static func shown(_ code: String) -> String { marked(code, rule: .code) }
 
     private static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
         let category = scalar.properties.generalCategory
@@ -31,27 +36,68 @@ enum CodeMarks {
     private static func isDirection(_ scalar: Unicode.Scalar) -> Bool { (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value) }
 
     /// `text` with only the direction overrides and isolates (U+202A to U+202E, U+2066 to U+2069) written as `[U+XXXX]`: prose needs ZWJ, ZWNJ, variation
-    /// selectors, a soft hyphen and LRM or RLM as they are, and a direction control is what reorders a line. The marks past the 30th of a Character are written as in `shown`.
-    static func shownInProse(_ text: String) -> String { marked(text, hidden: isDirection) }
+    /// selectors, a soft hyphen and LRM or RLM as they are, and a direction control is what reorders a line. The runs of marks past the 30th of a Character are written as in `shown`: one marker and a count.
+    static func shownInProse(_ text: String) -> String { marked(text, rule: .prose) }
 
-    /// `text` with each scalar `hidden` says so of written as `[U+XXXX]`, and each scalar past the `stackLimit`th after the first of its Character. Only a Character of
-    /// more than `stackLimit + 1` scalars holds one, and two ASCII scalars in a row always end a Character (UAX #29: only CR LF joins two ASCII scalars; a Prepend, the
-    /// one scalar that joins what follows it, is not ASCII), so the text is cut there into stretches that no Character crosses. A text with no stretch of more than
-    /// `stackLimit + 1` scalars is written by scalar, and a longer stretch alone is walked by Character: Latin text, which is most of it, never pays for the Characters.
-    private static func marked(_ text: String, hidden: (Unicode.Scalar) -> Bool) -> String {
-        guard hasLongStretch(text) else {
-            var out = ""
-            for scalar in text.unicodeScalars { write(scalar, marked: hidden(scalar), to: &out) }
-            return out
-        }
-        return markedByStretch(text, hidden: hidden)
+    /// How a piece of a text is drawn: monospace (`shown`'s hidden scalars) or prose (`shownInProse`'s).
+    enum Rule {
+        case code, prose
+
+        fileprivate func hides(_ scalar: Unicode.Scalar) -> Bool { self == .code ? CodeMarks.isHidden(scalar) : CodeMarks.isDirection(scalar) }
     }
 
-    /// `marked` for a text with a stretch no Character is known to end inside: each stretch is written by scalar when it is short, by Character when it is long.
-    private static func markedByStretch(_ text: String, hidden: (Unicode.Scalar) -> Bool) -> String {
-        var out = ""
+    /// `pieces` marked as one text: each by its own rule (what a scalar hides is the piece's), the count past `stackLimit` by the Characters of the pieces joined, since a run
+    /// that begins with marks continues the Character the run before it ended with, and a Markdown text or a message with code spans is drawn as one line of those runs.
+    /// A run of marks past the limit that spans pieces is written in the piece that holds its first scalar, as `[U+XXXX][+N more]` with N of the whole run, and the scalars of the run in
+    /// the pieces after it write nothing: each piece's text is whole, and the pieces joined are the single string's. Whether a scalar is a mark of the run is its piece's rule too: a hidden one is not.
+    /// The caller is `CodeSpans.pieces`, whose plain pieces and code spans are the pieces of one message. `MarkdownBlocks`' reader marks run by run through `shown` and `shownInProse`: Foundation's runs end on
+    /// the Characters of the parsed text, so no Character crosses a run and the count cannot be carried wrongly across two of them.
+    static func marked(_ pieces: [(text: String, rule: Rule)]) -> [String] {
+        let excess = pieces.count == 1 ? excessRanges(pieces[0].text) : excessRanges(pieces.map(\.text).joined())
+        // Only a text with an excess pays for the run lookahead: whether each scalar is a mark that collapses, by its piece's rule.
+        let collapses = excess.isEmpty ? [] : pieces.flatMap { piece in piece.text.unicodeScalars.map { isMark($0) && !piece.rule.hides($0) } }
+        var offset = 0, next = 0, runEnd = 0
+        return pieces.map { piece in
+            var out = ""
+            for scalar in piece.text.unicodeScalars {
+                while next < excess.count, excess[next].upperBound <= offset { next += 1 }
+                if offset < runEnd {
+                    // The rest of a run whose first scalar and count are written.
+                } else if next < excess.count, excess[next].contains(offset) {
+                    write(scalar, marked: true, to: &out)
+                    if collapses[offset] {
+                        runEnd = offset + 1
+                        while runEnd < excess[next].upperBound, collapses[runEnd] { runEnd += 1 }
+                        if runEnd - offset > 1 { out += "[+\(runEnd - offset - 1) more]" }
+                    }
+                } else {
+                    write(scalar, marked: piece.rule.hides(scalar), to: &out)
+                }
+                offset += 1
+            }
+            return out
+        }
+    }
+
+    private static func marked(_ text: String, rule: Rule) -> String { marked([(text, rule)])[0] }
+
+    /// Whether `scalar` is a combining mark: general category nonspacing (Mn), spacing (Mc) or enclosing (Me).
+    private static func isMark(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .nonspacingMark, .spacingMark, .enclosingMark: true
+        default: false
+        }
+    }
+
+    /// The positions, in scalars from the start of `text` and in order, of the scalars past the `stackLimit`th after the first of their Character, as ranges. Only a Character of
+    /// more than `stackLimit + 1` scalars holds one, and two ASCII scalars in a row always end a Character (UAX #29: only CR LF joins two ASCII scalars; a Prepend, the
+    /// one scalar that joins what follows it, is not ASCII), so the text is cut there into stretches that no Character crosses. A text with no stretch of more than
+    /// `stackLimit + 1` scalars has none, and a longer stretch alone is walked by Character: Latin text, which is most of it, never pays for the Characters.
+    private static func excessRanges(_ text: String) -> [Range<Int>] {
+        guard hasLongStretch(text) else { return [] }
+        var ranges: [Range<Int>] = []
         let scalars = text.unicodeScalars
-        var start = scalars.startIndex
+        var start = scalars.startIndex, offset = 0
         while start < scalars.endIndex {
             var end = scalars.index(after: start), length = 1
             var previous = scalars[start]
@@ -63,19 +109,17 @@ enum CodeMarks {
                 end = scalars.index(after: end)
             }
             if length > stackLimit + 1 {
+                var position = offset
                 for character in Substring(scalars[start..<end]) {
-                    var position = 0
-                    for scalar in character.unicodeScalars {
-                        write(scalar, marked: position > stackLimit || hidden(scalar), to: &out)
-                        position += 1
-                    }
+                    let count = character.unicodeScalars.count
+                    if count > stackLimit + 1 { ranges.append((position + stackLimit + 1)..<(position + count)) }
+                    position += count
                 }
-            } else {
-                for scalar in scalars[start..<end] { write(scalar, marked: hidden(scalar), to: &out) }
             }
+            offset += length
             start = end
         }
-        return out
+        return ranges
     }
 
     /// Whether a Character always ends between these two scalars: both are ASCII and they are not CR LF.
@@ -394,7 +438,7 @@ enum MarkdownBlocks {
                     piece.font = PardnerFont.mono(size: 12.5, weight: .regular)
                     piece.backgroundColor = PardnerColor.codeInline
                 } else {
-                    piece = AttributedString(text)
+                    piece = AttributedString(CodeMarks.shownInProse(text))
                     let styles = intent.intersection([.emphasized, .stronglyEmphasized, .strikethrough])
                     if !styles.isEmpty { piece.inlinePresentationIntent = styles }
                 }

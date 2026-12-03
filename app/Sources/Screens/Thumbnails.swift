@@ -172,7 +172,7 @@ struct ThumbnailRow: View {
     }
 
     /// A call's one image read from a path that ends in an image extension is named by the path's last part (#169); any other keeps the bot's `image-<n>.<ext>`,
-    /// as does a path whose last part holds a hidden or direction-changing code point (the call's path is drawn with those written as numbers, a title is not).
+    /// as does a path whose last part holds a hidden or direction-changing code point (the call's path is drawn with those written as numbers).
     /// The sequence of the viewer names the image the same way, so that an arrow opens the content a click opens.
     static func titled(_ files: [FileInfo], of line: WorkLine) -> [FileInfo] {
         guard files.count == 1, let path = line.fields.path else { return files }
@@ -308,7 +308,7 @@ struct ImageFileRow: View {
             if let folded {
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).rotationEffect(.degrees(folded ? -90 : 0)).accessibilityHidden(true)
             }
-            Text(verbatim: title).font(PardnerFont.mono(size: 13, weight: .regular))
+            Text(verbatim: FileRow.shownTitle(title)).font(PardnerFont.mono(size: 13, weight: .regular))
             Text(verbatim: ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
         }
         return Group {
