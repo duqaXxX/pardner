@@ -799,11 +799,11 @@ public struct ShownArrangement: Sendable, Equatable {
     }
 }
 
-/// What the Profile pane stands on and whether its Save can go (person profile design 4.1, 8.2): the profile shown, this device's pending entry first.
+/// What the Profile pane stands on and whether a commit can go (person profile design 4.1, 8.2): the profile shown, this device's pending entry first.
 public struct ShownProfile: Sendable, Equatable {
     public var name: String?
     public var icon: Data?
-    /// Every kind 15 of the space is read and applied: a Save is offered only then.
+    /// Every kind 15 of the space is read and applied: a change is committed only then.
     public var current: Bool
     /// The device waits for a copy of a kind 15 that is still to come.
     public var behind: Bool

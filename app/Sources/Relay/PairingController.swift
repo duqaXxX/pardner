@@ -18,7 +18,7 @@ public enum ReadingEvent: Sendable, Equatable {
     case names(HostValue)
     /// The sections the link shows, as `RelayEvent.arrangement` carries them.
     case arrangement(HostValue)
-    /// Whether a Save of the profile can go, as `RelayEvent.profileWrite` carries it.
+    /// Whether a change to the profile can be committed, as `RelayEvent.profileWrite` carries it.
     case profileWrite(HostValue)
     /// The model starts again empty: a new connection reads the sequence from its start, or the pairing's keys and stores were erased.
     case reset

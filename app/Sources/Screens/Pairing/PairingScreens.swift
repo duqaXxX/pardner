@@ -289,22 +289,22 @@ struct Joining: View {
     }
 }
 
-/// A labelled field with its hint, or its error in place of the hint.
+/// A labelled field with its hint, or its error in place of the hint. Its texts take no click, so one on them reaches what is behind the field (Profile's focus-clearing layer).
 struct Field<Control: View>: View {
     let title: String, hint: String, error: String?
     @ViewBuilder let control: Control
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(PardnerFont.ui(size: 13, weight: .semibold))
+            Text(title).font(PardnerFont.ui(size: 13, weight: .semibold)).allowsHitTesting(false)
             control.textFieldStyle(.plain)
                 .padding(.horizontal, PardnerMetrics.gap * 1.25).padding(.vertical, 7)
                 .background(PardnerColor.surface, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
                 .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius).stroke(error == nil ? PardnerColor.line : PardnerColor.delText))
             if let error {
-                Text(error).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.delText)
+                Text(error).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.delText).allowsHitTesting(false)
             } else {
-                Text(hint).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                Text(hint).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).allowsHitTesting(false)
             }
         }
     }

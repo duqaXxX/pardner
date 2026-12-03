@@ -56,7 +56,7 @@ public final class ConversationModel {
     /// Asked after each event (a batch of views is one) is folded in: the sections' model settles a channel made from a section once it shows. One slot: one `SectionsModel` per model is assumed.
     @ObservationIgnored var onReading: (() -> Void)?
 
-    /// Asked after a `profile-write` effect is folded in, with the profile the pane stands on: the Profile pane clears the edits it sees saved and ends its Save (design 8.2).
+    /// Asked after a `profile-write` effect is folded in, with the profile the pane stands on: the Profile pane clears the edits it sees saved and the values in flight (design 8.2, 8.4).
     @ObservationIgnored var onProfileWrite: ((ShownProfile) -> Void)?
 
     func apply(_ event: ReadingEvent) {

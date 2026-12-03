@@ -57,15 +57,49 @@ final class ClickableTests: XCTestCase {
         XCTAssertGreaterThan(seen, 8, "the controls are found")
     }
 
-    /// The person's row is a menu (person profile design 8.1): its modifiers are the `+` menu's, so it keeps the pointing hand while it is enabled and the arrow while `openSettings` is nil.
-    func testThePersonsRowMenuKeepsThePointingHand() throws {
+    /// The person's row is a button again (person profile design 8.4): a click opens Profile, it keeps the pointing hand while it is enabled and the arrow while `openSettings` is nil,
+    /// and it draws no menu and no plate of its own.
+    func testThePersonsRowIsAButtonThatOpensProfileWithThePointingHand() throws {
         let (_, lines) = try XCTUnwrap(try screens().first { $0.name == "MainWindow.swift" })
-        let start = try XCTUnwrap(lines.firstIndex { $0.contains(#"Button("Profile\u{2026}")"#) }, "the menu's first item")
-        let menu = try XCTUnwrap((0..<start).reversed().first { lines[$0].contains("Menu {") })
-        let text = Self.statement(lines, from: menu, at: try XCTUnwrap(lines[menu].range(of: "Menu {")).lowerBound)
-        XCTAssertTrue(text.contains(#"Button("Settings\u{2026}")"#), "Profile… and Settings…")
-        XCTAssertTrue(text.contains(".buttonStyle(.clickable)") && text.contains(".clickable(openSettings != nil)") && text.contains(".disabled(openSettings == nil)"))
+        let start = try XCTUnwrap(lines.firstIndex { $0.contains("Button { openSettings?(.profile) }") }, "the row's button")
+        let text = Self.statement(lines, from: start, at: try XCTUnwrap(lines[start].range(of: "Button {")).lowerBound)
+        XCTAssertTrue(text.contains(".buttonStyle(.clickable)") && text.contains(".disabled(openSettings == nil)"))
         XCTAssertTrue(text.contains(#".accessibilityLabel("Your profile")"#))
+        XCTAssertFalse(text.contains("menuStyle"), "the plate came from the menu's button style")
+        XCTAssertFalse(lines.joined(separator: "\n").contains(#"Button("Profile\u{2026}")"#), "no menu with Profile… and Settings… items")
+    }
+
+    /// A click on an empty area of the Profile pane takes the focus from the name field, so the focus-loss commit runs (person profile design 8.4, trigger 2). The layer is a background on the
+    /// pane's outer chain: in front of the content it would take the clicks of the circle, `Remove picture`, `Copy` and the selectable id. The passive texts take no click, so one on them reaches
+    /// the layer. What a click on each control and on each spot does is checked by hand.
+    func testProfilePaneBackgroundClearsTheNameFocusBehindTheContent() throws {
+        let (_, lines) = try XCTUnwrap(try screens().first { $0.name == "SettingsView.swift" })
+        let pane = try XCTUnwrap(lines.firstIndex { $0.contains("struct ProfilePane") })
+        let end = try XCTUnwrap(lines[pane...].firstIndex { $0.hasPrefix("}") })
+        let code = lines[pane...end].filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+        let body = code.joined(separator: "\n")
+        // The outer chain of `body`: what follows the outer frame, up to the closing brace of `body` (four spaces in).
+        let frame = try XCTUnwrap(code.firstIndex { $0 == "        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)" }, "the outer frame of body")
+        let close = try XCTUnwrap(code[frame...].firstIndex { $0 == "    }" })
+        let chain = code[(frame + 1)..<close]
+        XCTAssertEqual(chain.first, "        .background { Color.clear.contentShape(Rectangle()).onTapGesture { nameFocused = false } }", "the empty area clears the focus, on the outer chain")
+        XCTAssertFalse(chain.contains { $0.contains(".overlay") || $0.contains(".simultaneousGesture") }, "no layer in front of the controls")
+        XCTAssertTrue(body.contains(".focused($nameFocused)") && body.contains("onChange(of: nameFocused) { _, focused in if !focused { model.commitName(shown) } }"), "the clearing reaches the commit")
+        // The passive texts pass the click on; the id keeps its selection and its clicks.
+        for text in [#"Text("Picture")"#, #"Text("Your id")"#, "Text(notice)", "Text(problem)", #"Text("A square picture"#, #"Text("Your person id on this relay"#] {
+            let found = code.filter { $0.contains(text) }
+            XCTAssertFalse(found.isEmpty, "\(text) is found")
+            XCTAssertTrue(found.allSatisfy { $0.contains(".allowsHitTesting(false)") }, "\(text) takes no click")
+        }
+        let id = try XCTUnwrap(code.first { $0.contains("Text(person)") })
+        XCTAssertTrue(id.contains(".textSelection(.enabled)") && !id.contains(".allowsHitTesting"), "the id stays selectable")
+        // The name's label and hint come from `Field`, which every sheet shares.
+        let (_, pairing) = try XCTUnwrap(try screens().first { $0.name == "PairingScreens.swift" })
+        let field = try XCTUnwrap(pairing.firstIndex { $0.contains("struct Field<Control: View>") })
+        let fieldEnd = try XCTUnwrap(pairing[field...].firstIndex { $0.hasPrefix("}") })
+        let texts = pairing[field...fieldEnd].filter { $0.contains("Text(") }
+        XCTAssertEqual(texts.count, 3, "the title, the error and the hint")
+        XCTAssertTrue(texts.allSatisfy { $0.contains(".allowsHitTesting(false)") }, "Field's texts take no click")
     }
 
     /// The windows of the bot setup (bot setup design 4, point 4): each button of theirs takes the hand from `.clickable` or from the app's button style,
