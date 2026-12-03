@@ -893,6 +893,20 @@ final class BotSetupModelTests: XCTestCase {
         return try XCTUnwrap(w.channels.setup)
     }
 
+    /// #298: the root and the `Selected:` line are drawn as monospace text, marked; the folder the person typed and the one sent stay as they are.
+    func testTheRootAndTheSelectedFolderAreDrawnMarkedAndSentAsTheyAre() throws {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        let model = try folderModel(root: "/srv/\(stacked)", folders: ["a\u{200B}b"])
+        XCTAssertEqual(model.root, "/srv/\(stacked)")
+        XCTAssertEqual(model.shownRoot, "/srv/\(written)")
+        XCTAssertNil(model.shownSelected)
+        model.pick(folder: "/srv/\(stacked)/a\u{200B}b")
+        XCTAssertEqual(model.selected, "/srv/\(stacked)/a\u{200B}b", "the folder sent is the raw path")
+        XCTAssertEqual(model.shownSelected, "/srv/\(written)/a[U+200B]b")
+        XCTAssertEqual(model.folder, "/srv/\(stacked)/a\u{200B}b", "the field holds the raw path, so that editing it corrupts nothing")
+    }
+
     func testTheRowsAreFullPathsUnderTheRootInTheBotsOrderAndSayWhichRoot() throws {
         let model = try folderModel()
         XCTAssertEqual(model.root, "/srv/code")

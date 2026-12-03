@@ -134,6 +134,12 @@ extension MessageThread {
     /// The thread's title: the session's own, else the first line of its opening message.
     var title: String { sessionTitle ?? root?.shown.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "" }
 
+    /// `sessionTitle` as the panel draws it: prose, so a direction override is written as its number and a Character holds at most 30 marks after its first scalar (#298).
+    var shownSessionTitle: String? { sessionTitle.map(CodeMarks.shownInProse) }
+
+    /// `title` as a thread card draws it, marked as `shownSessionTitle` is.
+    var shownTitle: String { CodeMarks.shownInProse(title) }
+
     /// The replies after the opening message: a line is no reply, and the segments of one answer are one.
     var replies: Int {
         var answers = Set<MessageRef>()
@@ -182,8 +188,8 @@ extension Naming {
         }
     }
 
-    /// What a task is called in the list: the task an agent was given, else the line's title.
-    static func taskName(_ f: LineFields) -> String { f.agent ?? f.title }
+    /// What a task is called in the list, as the list draws it: the task an agent was given, else the line's title, as prose (`CodeMarks.shownInProse`, #298).
+    static func taskName(_ f: LineFields) -> String { CodeMarks.shownInProse(f.agent ?? f.title) }
 
     /// `Running` and, when the line is timed, the time since it started.
     static func runningWords(since: Date?, now: Date) -> String { since.map { "Running · " + elapsed(now.timeIntervalSince($0)) } ?? "Running" }

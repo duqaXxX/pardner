@@ -100,7 +100,18 @@ final class ChannelPanelTests: XCTestCase {
     func testAModelTheListNoLongerHoldsIsMarkedAsAnyNameIs() {
         let stacked = "retired" + String(repeating: "\u{0301}", count: 32)
         XCTAssertEqual(cards([bind(mini, "/srv/code/demo"), started(mini, stacked, "max", "bypass")]).first?.starts,
-                       "retired" + String(repeating: "\u{0301}", count: 30) + "[U+0301][U+0301] \u{B7} Effort max \u{B7} Bypass", "the fallback goes through the stack limit too")
+                       "retired" + String(repeating: "\u{0301}", count: 30) + "[U+0301][+1 more] \u{B7} Effort max \u{B7} Bypass", "the fallback goes through the stack limit too")
+    }
+
+    /// #298: the folder is monospace text, so the card draws a hidden code point as its number as on the approval card (`shown`), and a stack of marks stops at the 30th; the folder the card holds
+    /// stays as the bot wrote it, and the effort the bot wrote is prose.
+    func testTheFolderAndTheEffortAreMarkedAsTheOtherFieldsAre() {
+        let stacked = String(repeating: "\u{0301}", count: 32)
+        let written = String(repeating: "\u{0301}", count: 30) + "[U+0301][+1 more]"
+        let card = cards([bind(mini, "/srv/e\(stacked)/a\u{200B}b\u{202E}c"), started(mini, "opus", "high" + stacked, "normal")]).first
+        XCTAssertEqual(card?.folder, "/srv/e\(stacked)/a\u{200B}b\u{202E}c", "the folder held is as the bot wrote it")
+        XCTAssertEqual(card?.shownFolder, "/srv/e\(written)/a[U+200B]b[U+202E]c", "the folder drawn: stack limit, a hidden code point and a direction override")
+        XCTAssertEqual(card?.starts, "Opus 5.5 \u{B7} Effort high\(written) \u{B7} Normal", "the effort")
     }
 
     func testEachStateOtherThanUsableHasItsLineAndUsableHasNone() throws {

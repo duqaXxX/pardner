@@ -1,4 +1,5 @@
-// A bot's text with its code spans in the monospace font, everything else exactly as written. Only code spans are read (the owner,
+// A bot's text with its code spans in the monospace font, everything else as written but for the direction controls and the marks past the 30th of a Character, which
+// are written as numbers (`CodeMarks.shownInProse`, #280, #298). Only code spans are read (the owner,
 // 2026-11-23): the rest of Markdown waits for the thread rendering design (#73), and Foundation's parser would also eat backslash
 // escapes and turn `__x__` bold, so a path in an answer would differ from what the bot wrote. A fenced code block is drawn as
 // written, since CommonMark never reads one as spans.
@@ -24,6 +25,25 @@ enum CodeSpans {
     /// line ending becomes a space, one space is dropped at each end when both ends have one and the inside is not only spaces, and an
     /// invisible or control code point is shown as its number (`CodeMarks`).
     static func pieces(_ text: String) -> [Piece] {
+        marked(unmarkedPieces(text))
+    }
+
+    /// `pieces` with each plain piece through `CodeMarks.shownInProse`'s rule and each code span through `shown`'s, the count of marks carried across them, since a plain
+    /// piece that begins with marks continues the Character the code span before it ended with (#298).
+    private static func marked(_ pieces: [Piece]) -> [Piece] {
+        let rules = pieces.map { piece -> (text: String, rule: CodeMarks.Rule) in
+            switch piece {
+            case .plain(let s): (s, .prose)
+            case .code(let s): (s, .code)
+            }
+        }
+        return zip(pieces, CodeMarks.marked(rules)).map { piece, text in
+            if case .code = piece { .code(text) } else { .plain(text) }
+        }
+    }
+
+    /// `pieces` as the text is cut, with no mark written.
+    private static func unmarkedPieces(_ text: String) -> [Piece] {
         var pieces: [Piece] = []
         func add(_ piece: Piece) {
             if case .plain(let s) = piece, case .plain(let before)? = pieces.last {
@@ -168,16 +188,17 @@ enum CodeSpans {
             }
             if !plain.isEmpty { pieces.append(.plain(String(plain))) }
             plain = String.UnicodeScalarView()
-            pieces.append(.code(CodeMarks.shown(String(inside))))
+            pieces.append(.code(String(inside)))
             i = close + length
         }
         if !plain.isEmpty { pieces.append(.plain(String(plain))) }
         return pieces
     }
 
-    /// `text` with its code spans in JetBrains Mono on `ground` (`codeInline`, or `surface` on the selected band), as the design draws them; a text over `most` as written.
+    /// `text` with its code spans in JetBrains Mono on `ground` (`codeInline`, or `surface` on the selected band), as the design draws them, and the rest as prose
+    /// through `CodeMarks.shownInProse`; a text over `most` is not read for spans, and drawn as prose.
     static func styled(_ text: String, ground: Color = PardnerColor.codeInline) -> AttributedString {
-        guard text.count <= most else { return AttributedString(text) }
+        guard text.count <= most else { return AttributedString(CodeMarks.shownInProse(text)) }
         var out = AttributedString()
         for piece in pieces(text) {
             switch piece {
