@@ -39,7 +39,7 @@ enum ChannelPanel {
     private static func starts(_ choice: SessionChoice?, of profile: BotProfile?) -> String {
         guard let choice else { return "not known yet" }
         let name = profile?.models.first { $0.value == choice.model }?.name
-        let model = choice.model == SessionChoice.defaultWord ? "Default" : name.map(CodeMarks.shownInProse) ?? choice.model
+        let model = choice.model == SessionChoice.defaultWord ? "Default" : CodeMarks.shownInProse(name ?? choice.model)
         return "\(model) \u{B7} Effort \(choice.effort) \u{B7} \(choice.mode.title)"
     }
 

@@ -21,7 +21,7 @@ struct RequestCardView: View {
                 if let verdict, case .permission(let p)? = card.owner {
                     permissionResult(p, allowed: verdict)
                 } else {
-                    Text(verbatim: CodeMarks.shownInCardProse(card.endedWords)).font(PardnerFont.ui(size: 12, weight: .medium)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: CodeMarks.shownInProse(card.endedWords)).font(PardnerFont.ui(size: 12, weight: .medium)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
                 }
             case .asking(let notes):
                 content(enabled: true)
@@ -52,10 +52,10 @@ struct RequestCardView: View {
     private func permissionResult(_ p: PermissionRequest, allowed: Bool) -> some View {
         HStack(spacing: PardnerMetrics.gap) {
             Image(systemName: ToolTitle.symbol).font(.system(size: 11)).foregroundStyle(PardnerColor.muted).accessibilityHidden(true)
-            Text(verbatim: CodeMarks.shownOnCard(p.toolName)).font(PardnerFont.ui(size: 13, weight: .semibold))
+            Text(verbatim: CodeMarks.shown(p.toolName)).font(PardnerFont.ui(size: 13, weight: .semibold))
             Text(verbatim: card.subject ?? heading).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
-            Label { Text(verbatim: CodeMarks.shownInCardProse(card.endedWords)).font(PardnerFont.ui(size: 12, weight: .semibold)) } icon: {
+            Label { Text(verbatim: CodeMarks.shownInProse(card.endedWords)).font(PardnerFont.ui(size: 12, weight: .semibold)) } icon: {
                 Image(systemName: allowed ? "checkmark" : "xmark").font(.system(size: 10, weight: .bold))
             }
             .padding(.horizontal, 8).frame(height: 22)
@@ -69,7 +69,7 @@ struct RequestCardView: View {
     }
 
     private var title: String {
-        if case .request(let title, _, _) = card.request.body { CodeMarks.shownInCardProse(title) } else { "" }
+        if case .request(let title, _, _) = card.request.body { CodeMarks.shownInProse(title) } else { "" }
     }
 
     private var heading: String {
@@ -81,14 +81,14 @@ struct RequestCardView: View {
         }
     }
 
-    /// The words of a card: only direction controls are marked, and the scalars past the 30th of a Character (`CodeMarks.shownInCardProse`). A command, an input, a path or a name
-    /// goes through `CodeMarks.shownOnCard` before it is given here: this pass finds nothing more to mark, except that it can mark one scalar where the first pass's own
+    /// The words of a card: only direction controls are marked, and the scalars past the 30th of a Character (`CodeMarks.shownInProse`). A command, an input, a path or a name
+    /// goes through `CodeMarks.shown` before it is given here: this pass finds nothing more to mark, except that it can mark one scalar where the first pass's own
     /// markers re-segment the text (a Character that starts with a mark, accepted case 28), which is harmless.
     private func line(_ text: String, _ color: Color) -> some View {
-        Text(verbatim: CodeMarks.shownInCardProse(text)).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: CodeMarks.shownInProse(text)).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
     }
 
-    /// `text` is drawn as it comes: the card model has marked the hidden and direction-changing characters and the stack of marks of a permission's text already (`CodeMarks.shownOnCard`).
+    /// `text` is drawn as it comes: the card model has marked the hidden and direction-changing characters and the stack of marks of a permission's text already (`CodeMarks.shown`).
     private func mono(_ text: String, lines: Int? = nil) -> some View {
         Text(verbatim: text).font(PardnerFont.mono(size: 12, weight: .regular)).lineLimit(lines).truncationMode(.tail).textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
@@ -103,7 +103,7 @@ struct RequestCardView: View {
         switch card.owner {
         case .setup(let request)?: setupControls(request, enabled: enabled)
         case .permission(let p)? where card.asksCommand:
-            line(CodeMarks.shownOnCard(p.toolName), PardnerColor.muted)
+            line(CodeMarks.shown(p.toolName), PardnerColor.muted)
             if let description = p.description { line(description, PardnerColor.text) }
             mono(card.shownCommand ?? "", lines: card.commandFolds && !card.showAll ? 2 : nil)
             if card.commandFolds {
@@ -116,7 +116,7 @@ struct RequestCardView: View {
                 if rest.cut { Button("Show all") { card.showAll = true }.buttonStyle(.clickable).font(PardnerFont.ui(size: 12, weight: .medium)).foregroundStyle(PardnerColor.agentText) }
             }
         case .permission(let p)?:
-            line(CodeMarks.shownOnCard(p.toolName), PardnerColor.muted)
+            line(CodeMarks.shown(p.toolName), PardnerColor.muted)
             if let description = p.description { line(description, PardnerColor.text) }
             if let shown = card.shownText {
                 mono(shown.text)
@@ -129,7 +129,7 @@ struct RequestCardView: View {
                 mono(shown.command)
                 line("in \(shown.folder)", PardnerColor.muted)
             }
-        case .hold(let link)?: line(CodeMarks.shownOnCard(link), PardnerColor.text)
+        case .hold(let link)?: line(CodeMarks.shown(link), PardnerColor.text)
         case .terminal, nil: EmptyView()
         }
     }
@@ -139,13 +139,13 @@ struct RequestCardView: View {
         if let setup = card.setup {
             if !setup.modelOptions.isEmpty {
                 Picker("Model", selection: Binding(get: { card.setup?.shownModel ?? "" }, set: { card.setup?.choose(model: $0) })) {
-                    ForEach(setup.modelOptions, id: \.value) { Text(verbatim: CodeMarks.shownInCardProse($0.name)).tag($0.value) }
+                    ForEach(setup.modelOptions, id: \.value) { Text(verbatim: CodeMarks.shownInProse($0.name)).tag($0.value) }
                 }
                 .clickable(enabled)
             }
             if !setup.effortOptions.isEmpty {
                 Picker("Effort", selection: Binding(get: { card.setup?.effort ?? "" }, set: { card.setup?.effort = $0 })) {
-                    ForEach(setup.effortOptions, id: \.self) { Text(verbatim: $0 == SetupChoice.default ? "Default" : CodeMarks.shownInCardProse($0)).tag($0) }
+                    ForEach(setup.effortOptions, id: \.self) { Text(verbatim: $0 == SetupChoice.default ? "Default" : CodeMarks.shownInProse($0)).tag($0) }
                 }
                 .clickable(enabled)
             }
@@ -158,7 +158,7 @@ struct RequestCardView: View {
     private func questionView(_ index: Int, _ question: RequestQuestion) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if !question.header.isEmpty { line(question.header, PardnerColor.muted) }
-            Text(verbatim: CodeMarks.shownInCardProse(question.text)).font(PardnerFont.ui(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: CodeMarks.shownInProse(question.text)).font(PardnerFont.ui(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
             ForEach(Array(question.options.enumerated()), id: \.offset) { _, option in
                 let picked = card.questions.indices.contains(index) && card.questions[index].picked.contains(option.label)
                 Button { card.pick(question: index, option.label) } label: {
@@ -166,7 +166,7 @@ struct RequestCardView: View {
                         Image(systemName: question.multiSelect ? (picked ? "checkmark.square.fill" : "square") : (picked ? "largecircle.fill.circle" : "circle"))
                             .foregroundStyle(picked ? PardnerColor.agentText : PardnerColor.muted)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(verbatim: CodeMarks.shownInCardProse(option.label)).font(PardnerFont.ui(size: 13, weight: .regular))
+                            Text(verbatim: CodeMarks.shownInProse(option.label)).font(PardnerFont.ui(size: 13, weight: .regular))
                             if let description = option.description { line(description, PardnerColor.muted) }
                         }
                         Spacer(minLength: 0)

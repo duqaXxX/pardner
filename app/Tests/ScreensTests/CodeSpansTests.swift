@@ -79,4 +79,11 @@ final class CodeSpansTests: XCTestCase {
         XCTAssertEqual(CodeSpans.pieces("`a\r\rb`"), [.plain("`a\r\rb`")])
         XCTAssertEqual(CodeSpans.pieces("```\r`a`\r```\rafter `b`"), [.plain("```\r`a`\r```\rafter "), .code("b")])
     }
+
+    /// #280: a code span holds at most 30 marks after the first scalar of a Character, as an approval card does (#178).
+    func testACodeSpanWritesTheMarksOfACharacterAfterThe30th() {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 33)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + String(repeating: "[U+0301]", count: 3)
+        XCTAssertEqual(CodeSpans.pieces("`\(stacked)`"), [.code(written)])
+    }
 }
