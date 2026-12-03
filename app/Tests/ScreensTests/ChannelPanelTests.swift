@@ -97,6 +97,12 @@ final class ChannelPanelTests: XCTestCase {
                        "a model the list no longer holds shows as its value")
     }
 
+    func testAModelTheListNoLongerHoldsIsMarkedAsAnyNameIs() {
+        let stacked = "retired" + String(repeating: "\u{0301}", count: 32)
+        XCTAssertEqual(cards([bind(mini, "/srv/code/demo"), started(mini, stacked, "max", "bypass")]).first?.starts,
+                       "retired" + String(repeating: "\u{0301}", count: 30) + "[U+0301][U+0301] \u{B7} Effort max \u{B7} Bypass", "the fallback goes through the stack limit too")
+    }
+
     func testEachStateOtherThanUsableHasItsLineAndUsableHasNone() throws {
         let words: [(String, String?)] = [
             ("usable", nil),

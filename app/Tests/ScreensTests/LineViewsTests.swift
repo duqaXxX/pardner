@@ -344,6 +344,15 @@ final class LineViewsTests: XCTestCase {
         XCTAssertEqual(headHeight(line, state: .waiting, width: 380), one, accuracy: 2, "the warning sign adds no line")
     }
 
+    /// #280: a call line's path, command and prose hold at most 30 marks after the first scalar of a Character, as an approval card does (#178).
+    func testACallLineWritesTheMarksOfACharacterAfterThe30th() {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        XCTAssertEqual(LineRow.tooltip(workLine("Run: a", details: "$ \(stacked)").fields, .call, path: nil), "Run: a\n$ \(written)", "the command line")
+        XCTAssertEqual(LineRow.tooltip(workLine("Read").fields, .call, path: "/a/\(stacked)"), "/a/\(written)", "a path")
+        XCTAssertEqual(LineRow.headWords(workLine("Bash", details: "\(stacked) done").fields, .call), "\(written) done", "a call's details are prose")
+    }
+
     func testEveryHeadsTooltipHoldsItsTitleAndItsDetailsInFull() {
         let f = workLine("Bash", details: "ls -la /srv/example/project && cat a.txt").fields
         XCTAssertEqual(LineRow.tooltip(f, .call, path: nil), "Bash\nls -la /srv/example/project && cat a.txt")

@@ -90,9 +90,9 @@ final class SecureEnclaveKeyStoreTests: XCTestCase {
             blob[blob.count / 2] ^= 0xFF
             try blob.write(to: URL(fileURLWithPath: path))
         }
-        XCTAssertThrowsError(try store.sign("s", Data("m".utf8))) { XCTAssertTrue($0 is Fault, "\($0)") }
+        XCTAssertThrowsError(try store.sign("s", Data("m".utf8))) { XCTAssertTrue($0 is Fault, "\($0)"); XCTAssertNoRawError(($0 as? Fault)?.message) }
         let (enc, sealed) = try CryptoKitPlatform.hpkeSeal(receiving, Data(), Data(), Data("x".utf8))
-        XCTAssertThrowsError(try store.open("r", enc, Data(), Data(), sealed)) { XCTAssertTrue($0 is Fault, "\($0)") }
+        XCTAssertThrowsError(try store.open("r", enc, Data(), Data(), sealed)) { XCTAssertTrue($0 is Fault, "\($0)"); XCTAssertNoRawError(($0 as? Fault)?.message) }
     }
 
     func testDeleteThenTheKeyIsGone() throws {
@@ -242,5 +242,82 @@ final class SecureEnclaveKeyStoreTests: XCTestCase {
         XCTAssertThrowsError(try platform.makeKeyPair("device", "receive")) { XCTAssertEqual($0 as? Failure, .keyExists) }
         try platform.deleteKey("device")
         XCTAssertFalse(platform.has("device"))
+    }
+}
+
+/// A message that can reach the screen through `Problem.reason` holds no dump of an error (#77): the markers of an NSError's and of a Swift error's `description`, which a
+/// clean system reason ("error occurred while reading") does not hold.
+private func XCTAssertNoRawError(_ message: String?, file: StaticString = #filePath, line: UInt = #line) {
+    guard let message else { return XCTFail("a Fault", file: file, line: line) }
+    for dump in ["Error Domain=", "UserInfo=", "Error("] {
+        XCTAssertFalse(message.contains(dump), "\(message) holds a raw error", file: file, line: line)
+    }
+}
+
+/// What the store makes of an error that is neither a `Failure` nor a `Fault`: a sentence, whatever the error is. No Secure Enclave is needed.
+final class KeyStoreUnknownErrorTests: XCTestCase {
+    private struct Described: LocalizedError { var errorDescription: String? { "The authentication was cancelled." } }
+    private struct Bare: Error {}
+
+    func testAnErrorWithItsOwnReasonIsWordedByIt() {
+        XCTAssertEqual(SecureEnclaveKeyStore.fault(for: Described()).message, "the Secure Enclave key store failed (the authentication was cancelled)")
+        let reason = NSError(domain: "com.apple.LocalAuthentication", code: -2, userInfo: [NSLocalizedFailureReasonErrorKey: "User cancel."])
+        XCTAssertEqual(SecureEnclaveKeyStore.fault(for: reason).message, "the Secure Enclave key store failed (user cancel)")
+    }
+
+    func testAnErrorWithNoReasonIsWordedByItsDomainAndCode() {
+        let plain = NSError(domain: "com.apple.CryptoKit", code: 3)
+        XCTAssertEqual(SecureEnclaveKeyStore.fault(for: plain).message, "the Secure Enclave key store failed (com.apple.CryptoKit code 3)")
+        XCTAssertEqual(SecureEnclaveKeyStore.fault(for: CryptoKitError.incorrectKeySize).message.hasPrefix("the Secure Enclave key store failed ("), true)
+        XCTAssertNoRawError(SecureEnclaveKeyStore.fault(for: CryptoKitError.incorrectKeySize).message)
+        XCTAssertNoRawError(SecureEnclaveKeyStore.fault(for: Bare()).message)
+        XCTAssertNoRawError(SecureEnclaveKeyStore.fault(for: plain).message)
+    }
+
+    func testTheCheckRejectsADumpAndNotAReasonThatSaysError() {
+        XCTAssertNoRawError("the Secure Enclave key store failed (an error occurred while reading)")
+        XCTExpectFailure("a dump of an NSError") { XCTAssertNoRawError("failed (Error Domain=com.apple.CryptoKit Code=3 \"(null)\" UserInfo={a=b})") }
+        XCTExpectFailure("a dump of a Swift error") { XCTAssertNoRawError("failed (CryptoKitError.incorrectKeySize, Error(x))") }
+    }
+
+    /// The fault of a bridged CFError, which `access()` words by the same reason logic (the CFError's `localizedDescription` prints as a dump on some systems).
+    func testACoreFoundationErrorIsWordedByItsReasonOrItsDomainAndCode() {
+        let plain = CFErrorCreate(nil, "com.apple.CryptoKit" as CFString, 3, nil) as Error
+        XCTAssertEqual(SecureEnclaveKeyStore.fault(for: plain).message, "the Secure Enclave key store failed (com.apple.CryptoKit code 3)")
+        let reason = CFErrorCreate(nil, "com.apple.Security" as CFString, -25293, [kCFErrorLocalizedFailureReasonKey as String: "Authorization/Authentication failed."] as CFDictionary) as Error
+        XCTAssertEqual(SecureEnclaveKeyStore.fault(for: reason).message, "the Secure Enclave key store failed (authorization/Authentication failed)")
+    }
+
+    /// A `CryptoKitError.underlyingCoreCryptoError` bridges to an NSError of code 0 and no user info, whatever its status: the status is worded, not the bridge's code.
+    func testAnUnderlyingCryptoStatusIsWordedByItsStatus() {
+        XCTAssertEqual(SecureEnclaveKeyStore.fault(for: CryptoKitError.underlyingCoreCryptoError(error: -25293)).message, "the Secure Enclave key store failed (CryptoKit status -25293)")
+        XCTAssertEqual(SecureEnclaveKeyStore.fault(for: CryptoKitError.underlyingCoreCryptoError(error: 0)).message, "the Secure Enclave key store failed (CryptoKit status 0)")
+    }
+
+    func testAnEmptyReasonFallsBackToTheDomainAndCode() {
+        let empty = NSError(domain: "com.apple.CryptoKit", code: 4, userInfo: [NSLocalizedFailureReasonErrorKey: " . "])
+        XCTAssertEqual(SecureEnclaveKeyStore.fault(for: empty).message, "the Secure Enclave key store failed (com.apple.CryptoKit code 4)")
+    }
+}
+
+/// The rule that words a system error's reason in a sentence, shared by `Problem` and the key store.
+final class ErrorWordsTests: XCTestCase {
+    func testAClauseHasNoCapitalNoFullStopAndNoPaddingExceptForAnAcronymOrPardner() {
+        XCTAssertEqual(ErrorWords.clause("  No space left on device.\n"), "no space left on device")
+        XCTAssertEqual(ErrorWords.clause("SSL error"), "SSL error")
+        XCTAssertEqual(ErrorWords.clause("Pardner cannot open it"), "Pardner cannot open it")
+        XCTAssertEqual(ErrorWords.clause("A"), "a")
+        XCTAssertEqual(ErrorWords.clause(""), "")
+        XCTAssertEqual(ErrorWords.clause("..."), "..")
+    }
+
+    func testASystemReasonIsTheFailureReasonThenTheDescriptionKeyAndNeverTheDump() {
+        XCTAssertEqual(ErrorWords.systemReason(NSError(domain: "d", code: 1, userInfo: [NSLocalizedFailureReasonErrorKey: "Gone.", NSLocalizedDescriptionKey: "Other"])), "gone")
+        XCTAssertEqual(ErrorWords.systemReason(NSError(domain: "d", code: 1, userInfo: [NSLocalizedDescriptionKey: "Other thing."])), "other thing")
+        XCTAssertNil(ErrorWords.systemReason(NSError(domain: "d", code: 1)))
+        let blank = NSError(domain: "d", code: 1, userInfo: [NSLocalizedFailureReasonErrorKey: " ", NSLocalizedDescriptionKey: "Disk full."])
+        XCTAssertEqual(ErrorWords.systemReason(blank), "disk full", "a blank failure reason does not hide the description")
+        XCTAssertNil(ErrorWords.systemReason(NSError(domain: "d", code: 1, userInfo: [NSLocalizedFailureReasonErrorKey: " ", NSLocalizedDescriptionKey: "."])))
+        XCTAssertNil(ErrorWords.systemReason(NSError(domain: "d", code: 1, userInfo: [NSLocalizedFailureReasonErrorKey: "  "])))
     }
 }
