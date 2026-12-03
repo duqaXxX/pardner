@@ -168,7 +168,7 @@ export function messages(
   /** What the old-folder notice says of this thread, or null when its folder is the channel's. */
   function oldFolderText(channel: string, session: ThreadSession): string | null {
     const record = state.channel(channel);
-    if (record === null || session.directory === record.directory) return null;
+    if (record?.directory == null || session.directory === record.directory) return null;
     return fill(named(texts.OLD_THREAD_FOLDER, names), {
       old: chat.escape(session.directory, "notice"),
       new: chat.escape(record.directory, "notice"),

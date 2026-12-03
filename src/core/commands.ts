@@ -24,6 +24,10 @@ export interface Bind {
   readonly path: string;
 }
 
+export interface Unbind {
+  readonly kind: "unbind";
+}
+
 export interface Bypass {
   readonly kind: "bypass";
   readonly on: boolean;
@@ -155,6 +159,7 @@ export type Word =
   | Help
   | Guide
   | Bind
+  | Unbind
   | Bypass
   | Plan
   | Status
@@ -190,6 +195,7 @@ export const WORD = {
   help: "help",
   guide: "guide",
   bind: "bind",
+  unbind: "unbind",
   bypass: "bypass",
   plan: "plan",
   status: "status",
@@ -267,6 +273,8 @@ export function parseCommand(text: string, bare: string = text): Command | null 
       break;
     case "bind":
       return { kind: "bind", path: named }; // alone, it lists the folders a session can start in
+    case "unbind":
+      return rest === "" ? { kind: "unbind" } : invalid(word);
     case "bypass":
       switch (named.toLowerCase()) {
         case "on":
@@ -554,11 +562,12 @@ function distance(a: string, b: string): number {
   return row[right.length] as number;
 }
 
-// The daemon's words a session's thread refuses (`/bind`, `/resume`, and `/pardner update` or
+// The daemon's words a session's thread refuses (`/bind`, `/unbind`, `/resume`, and `/pardner update` or
 // `restart`, which are what `/pardner` is offered for): a suggestion made in a thread leaves
 // them out.
 const REFUSED_IN_THREAD: ReadonlySet<string> = new Set([
   WORD.bind,
+  WORD.unbind,
   WORD.resume,
   WORD.pardner,
   WORD["clean-channel"],

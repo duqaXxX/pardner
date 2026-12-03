@@ -135,6 +135,10 @@ export function resuming(deps: FlowDeps, talk: Talk): Resuming {
       return false;
     }
     const record = state.channel(channel);
+    if (record !== null && record.directory === null) {
+      await talk.unbound(channel, answers);
+      return false;
+    }
     if (record === null || record.directory !== directory) {
       await talk.inChannel(channel, texts.RESUME_GONE, answers);
       return false;
@@ -161,7 +165,7 @@ export function resuming(deps: FlowDeps, talk: Talk): Resuming {
     async word(ref, target, answers) {
       const { channel } = ref;
       const record = state.channel(channel);
-      if (record === null) {
+      if (record === null || record.directory === null) {
         await talk.unbound(channel, answers);
         return;
       }
@@ -222,7 +226,7 @@ export function resuming(deps: FlowDeps, talk: Talk): Resuming {
     async picked(pick) {
       const { channel } = pick;
       const record = state.channel(channel);
-      if (record === null) {
+      if (record === null || record.directory === null) {
         await talk.unbound(channel);
         return;
       }

@@ -1,7 +1,7 @@
 /**
- * The bot's usage and each bound channel's state (paged-history design 4.8): the usage, kind 18,
- * written into its person's space, and for each channel it is bound in a kind 8, written into the
- * channel, on the rule of the profile (`profile.ts`): when what it would write differs from the
+ * The bot's usage and each channel's state (paged-history design 4.8): the usage, kind 18,
+ * written into its person's space, and for each channel it is bound in (or whose folder it removed)
+ * a kind 8, written into the channel, on the rule of the profile (`profile.ts`): when what it would write differs from the
  * newest item of the kind there and from the newest of its own run, and none of the run was written
  * there in the last minute; a write the minute holds back is made when it ends, with the state of
  * that moment; a store that rejects is asked again once at the next tick, then once a minute.
@@ -378,6 +378,7 @@ function stateContent(state: BotChannelState): string | undefined {
     state: state.state,
     defaults: { model: word("model", model), effort: word("effort", effort), mode },
     working: state.working.map(rootOf),
+    ...(state.unbound && { unbound: true }),
   });
 }
 

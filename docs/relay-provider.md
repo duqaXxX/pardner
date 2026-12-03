@@ -189,13 +189,13 @@ is the bot's usage, into the person's space: `at`, the `session` and `week` limi
 shows them (`percent` and `resetsAt`), and a `cost` only for an account with no plan: the latest
 estimate a turn's end carried, the number the footer carries, so such an account gets a usage with
 a cost and no limit, its `at` being when the cost was noted. Kind 8 is a
-channel's state, into each channel the bot is bound in: the bound `folder`, the bind check's word
+channel's state, into each channel the bot is bound in, and into one whose folder it removed with `/unbind`: the bound `folder` (the last one, for a channel with none), the bind check's word
 (`usable`, `untrusted`, `missing` or `unreadable`), the channel's `defaults` (model, effort, mode) and
 `working`, the roots (sender and name) of the threads where the agent works with no prompt of the
-owner open, a background task or a turn it started itself, at most 64. The core gives the writers a
+owner open, a background task or a turn it started itself, at most 64. A channel whose folder was removed carries `unbound: true`, written only then and after `working`, with the last folder and its check; a JSON boolean is the only value a reader takes (`1` and `0` refuse the item), and a reader that does not know the field shows the bot as bound. The core gives the writers a
 source through the optional `ChatProvider.botState` (`BotStateSource`: `usage`, `channels`, and
 `channel`, which hands a channel's state over in the step that read its stored folder) and tells
-them when a bind, a defaults word, a usage read or a thread's work may have changed something.
+them when a bind, an `/unbind`, a defaults word, a usage read or a thread's work may have changed something.
 
 A writer decides at each rest and at each such word. It writes when what it would write differs from
 the newest item of its kind in the place (the space, or the channel) and from the newest of this

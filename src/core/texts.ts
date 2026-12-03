@@ -91,13 +91,13 @@ export function namesOf(
 }
 
 export const UNBOUND = naming(
-  "This channel is not bound to a folder yet. Send `/bind` to choose one of the folders " +
+  "This channel is not bound to a folder. Send `/bind` to choose one of the folders " +
     "{agent} trusts, or `/bind <folder>` with the folder's path relative to `{root}`, for " +
     "example `/bind my-project`. `/guide` explains how pardner works.",
 );
 // The same notice for an agent that keeps no record of trust: every folder under the root is offered.
 export const UNBOUND_ANY =
-  "This channel is not bound to a folder yet. Send `/bind` to choose one of the folders " +
+  "This channel is not bound to a folder. Send `/bind` to choose one of the folders " +
   "under `{root}`, or `/bind <folder>` with the folder's path relative to `{root}`, for " +
   "example `/bind my-project`. `/guide` explains how pardner works.";
 export const AUTH_FAILED = naming(
@@ -443,6 +443,10 @@ export const BIND_NO_LIST_TRUST = naming(
     "with `{cli}` and accept the trust dialog first.",
 );
 export const BIND_ALREADY = "This channel is already bound to `{directory}`.";
+export const UNBIND_OK =
+  "The channel's folder is removed. Threads keep working in their own folders; a new thread " +
+  "waits for `/bind`.";
+export const UNBIND_NONE = "This channel has no folder.";
 export const BIND_BUSY =
   "Sessions are running in this channel: binding another folder now would cut their work. " +
   "Let them finish or send `/stop`, then bind again.";
@@ -817,6 +821,8 @@ export const STATUS_CHANNEL_SINCE = " · {ago}";
 export const STATUS_CHANNEL_SESSION = "Session"; // the link's label for a session with no title yet
 export const STATUS_CHANNEL_BYPASS = " · ⚡ bypass";
 export const STATUS_CHANNEL_PLAN = " · ⏸ plan";
+// The channel line of a channel whose folder `/unbind` removed.
+export const STATUS_CHANNEL_NO_FOLDER = "Directory: no folder";
 export const STATUS_CHANNEL_FOLDER = " · folder `{directory}`";
 export const STATUS_CHANNEL_LINK_FALLBACK = "thread `{thread_ts}`";
 export const HELP_OWN = "**pardner**";
@@ -851,6 +857,8 @@ export const HELP_WORDS: readonly Named[] = [
   "`/next` offer the prompt {agent} suggests after a turn; inside a thread, refused in the channel",
   "`/bind [folder]` the folders {agent} trusts, or bind this channel to one, its path " +
     "relative to the allowed root; in the channel, refused inside a thread",
+  "`/unbind` remove this channel's folder: its threads keep working in their own folders and " +
+    "a new thread waits for `/bind`; in the channel, refused inside a thread",
   "`/bypass on|off` run every tool without asking, until `/bypass off`; it survives a " +
     "restart; in a thread it is that session's, in the channel it is what new threads start with",
   "`/plan [off]` plan before acting: {agent} proposes a plan and asks you to approve it; " +
@@ -969,12 +977,14 @@ export const GUIDE_BIND_TRUSTED = naming(
   "1. `/bind` lists the folders {agent} trusts, with a Bind button each; `/bind <folder>` " +
     "binds one by its path relative to your allowed root: `/bind my-project`. {agent} must trust " +
     "that folder first: open `{cli}` there once in the terminal and accept. `/bind` works only as a " +
-    "top-level message in the channel.",
+    "top-level message in the channel. `/unbind` takes the folder away again; its threads keep " +
+    "theirs.",
 );
 export const GUIDE_BIND_ANY =
   "1. `/bind` lists the folders under your allowed root, with a Bind button each; " +
   "`/bind <folder>` binds one by its path relative to your allowed root: `/bind my-project`. " +
-  "`/bind` works only as a top-level message in the channel.";
+  "`/bind` works only as a top-level message in the channel. `/unbind` takes the folder away " +
+  "again; its threads keep theirs.";
 export const GUIDE_FIRST_MESSAGE = naming(
   "2. Write a message in the channel: it opens a session, and its reply appears in a thread of its " +
     "own, growing as {author} works, with a line for each tool it uses. Reply inside that thread to " +

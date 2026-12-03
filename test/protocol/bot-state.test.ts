@@ -244,6 +244,26 @@ test("a folder reads by the folder list's rule: an emoji's variation selector an
     assert.equal(readState(state({ folder: `/a${hidden}b` })).ok, false, JSON.stringify(hidden));
 });
 
+test("a state of a channel whose folder was removed carries unbound true; only a JSON boolean reads", () => {
+  const read = readState(state({ unbound: true }));
+  assert.ok(read.ok);
+  assert.equal(read.value.unbound, true);
+  assert.equal(encodeState(read.value), state({ unbound: true }));
+  assert.equal(
+    encodeState({ ...STATE, unbound: true }).endsWith(',"unbound":true}'),
+    true,
+    "written last",
+  );
+  for (const none of [{}, { unbound: false }]) {
+    const bound = readState(state(none));
+    assert.ok(bound.ok);
+    assert.equal("unbound" in bound.value, false, JSON.stringify(none));
+  }
+  assert.equal(encodeState({ ...STATE, unbound: false }), state(), "false is not written");
+  for (const flag of [1, 0, "true", null, {}, [true]])
+    assert.equal(readState(state({ unbound: flag })).ok, false, JSON.stringify(flag));
+});
+
 test("readState gives the roots of working sorted and once, as encodeState writes them", () => {
   const a = { sender: sender(1), name: name(1) };
   const b = { sender: sender(2), name: name(1) };

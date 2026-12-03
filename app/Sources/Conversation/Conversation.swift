@@ -284,11 +284,15 @@ public struct MessageThread: Sendable, Equatable {
     }
 }
 
-/// What a bot answered to a `/bind`: its name, the field and the text it wrote; a state it wrote of the channel (kind 8) has no text.
+/// What a bot answered to a `/bind`: its name, the field and the text it wrote; a state it wrote of the channel (kind 8) has no text, and says whether the
+/// bot removed the folder (`/unbind`): `bind.folder` is then the last one, and the bot is not set up here.
 public struct BindAnswer: Sendable, Equatable {
     public let bot: Data
     public let bind: Bind
     public let text: String
+    public let unbound: Bool
+
+    init(bot: Data, bind: Bind, text: String, unbound: Bool = false) { (self.bot, self.bind, self.text, self.unbound) = (bot, bind, text, unbound) }
 }
 
 public struct Channel: Sendable, Equatable {
@@ -348,7 +352,7 @@ public struct Channel: Sendable, Equatable {
         // order, so the later place wins against an answer, each word on its own, and an answer sets its word alone.
         if m.kind == 8 {
             if let state = m.channelState, ownBots.contains(m.sender) {
-                bound[m.sender] = BindAnswer(bot: m.sender, bind: state.bind, text: "")
+                bound[m.sender] = BindAnswer(bot: m.sender, bind: state.bind, text: "", unbound: state.unbound)
                 defaults[m.sender] = state.defaults
             }
             return

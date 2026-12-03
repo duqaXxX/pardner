@@ -32,6 +32,7 @@ const SENDER = "ab".repeat(32);
 const NAME = "cd".repeat(16);
 const STATE: BotChannelState = {
   folder: "/work/docs",
+  unbound: false,
   state: "usable",
   defaults: { model: "default", effort: "default", mode: "normal" },
   working: [],
@@ -287,6 +288,46 @@ test(
         1,
         "no later decision asked for a check",
       );
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a channel whose folder was removed is written again, with the last folder and unbound true, and a bind writes it without the flag",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const { o, source } = fakeSource();
+    const b = botOn(r, { botState: true, stateClock: time.clock });
+    try {
+      const talk = hex(r.talk.channel);
+      o.channels.set(talk, STATE);
+      b.botState?.source(source);
+      b.connection.start();
+      await b.until(async () => (await states(r)).length === 1);
+      assert.equal("unbound" in (stateBody((await states(r))[0]) as object), false);
+
+      o.channels.set(talk, { ...STATE, unbound: true });
+      b.botState?.channelChanged(talk, false);
+      time.advance(INTERVAL);
+      await b.until(async () => (await states(r)).length === 2);
+      assert.deepEqual((await states(r))[1]?.body, {
+        folder: "/work/docs",
+        state: "usable",
+        defaults: STATE.defaults,
+        working: [],
+        unbound: true,
+      });
+
+      o.channels.set(talk, STATE);
+      b.botState?.channelChanged(talk, true);
+      time.advance(INTERVAL);
+      await b.until(async () => (await states(r)).length === 3);
+      assert.equal("unbound" in (stateBody((await states(r))[2]) as object), false);
     } finally {
       await b.stop();
       await r.stop();

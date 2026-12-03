@@ -21,7 +21,7 @@ export function lists(deps: FlowDeps, talk: Talk): Lists {
   const resume = resuming(deps, talk);
   return {
     resume: { word: resume.word },
-    bind: { to: bind.to, list: bind.list },
+    bind: { to: bind.to, list: bind.list, unbind: bind.unbind },
     picks: {
       // A failure after the provider's checks reaches the owner in the channel, where the list
       // was posted. The thread of the guard is the list's own: it names a message of the channel.

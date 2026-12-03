@@ -140,6 +140,30 @@ final class ChannelPanelTests: XCTestCase {
         XCTAssertEqual(cards([refused]).count, 1, "a refusal that carries a stored folder is a card")
     }
 
+    /// `read` with the kind 8 `mini` wrote at `position`: the last folder, usable, and the flag when `unbound`.
+    private func stated(_ read: ReadingModel, at position: Int, unbound: Bool) -> ReadingModel {
+        var m = read
+        m.setOwnBots([mini])
+        var content: [String: Any] = ["folder": "/srv/code/demo", "state": "usable", "defaults": ["model": "opus", "effort": "high", "mode": "normal"], "working": []]
+        if unbound { content["unbound"] = true }
+        m.take(view: .object([
+            "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(channelId), "sender": .bytes(mini),
+            "name": .bytes(Data(repeating: UInt8(position), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_763_700_000_000.0),
+            "kind": .number(8), "to": .null, "blobs": .array([]), "files": .array([]), "re": .null,
+            "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: content), as: UTF8.self)), "again": .bool(false),
+        ]))
+        return m
+    }
+
+    /// A bot whose folder was removed keeps its card, with its last folder, and `No folder` in place of the bind check's word; a later state or answer binds it again.
+    func testABotWhoseFolderWasRemovedKeepsItsCardWithNoFolderInPlaceOfTheStateWord() throws {
+        let removed = stated(reading([bind(mini, "/srv/code/demo")]), at: 100, unbound: true)
+        let list = ChannelPanel.cards(of: try XCTUnwrap(removed.channels[channelId]), in: removed)
+        XCTAssertEqual(list, [ChannelPanel.BotCard(bot: mini, name: "mini", folder: "/srv/code/demo", starts: "Opus 5.5 \u{B7} Effort high \u{B7} Normal", state: "No folder")])
+        let bound = stated(reading([bind(mini, "/srv/code/demo")]), at: 100, unbound: false)
+        XCTAssertNil(ChannelPanel.cards(of: try XCTUnwrap(bound.channels[channelId]), in: bound).first?.state)
+    }
+
     func testABotThatNeverAnsweredABindIsNoCardAndNeitherIsThePromptsBot() {
         let plain = Step(bot: mini, text: "hello", answer: ["say": "notice", "markdown": "Hi."])
         XCTAssertEqual(cards([plain]), [], "the prompt's bot is no card: the list comes from `bound`")

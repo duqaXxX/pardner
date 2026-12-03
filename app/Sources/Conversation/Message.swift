@@ -242,6 +242,8 @@ public struct ChannelState: Sendable, Equatable {
     /// The folder and its state; `applied` is no part of a state.
     public let bind: Bind
     public let defaults: SessionChoice
+    /// The bot removed the channel's folder (`/unbind`): `bind.folder` is the last one it had, and the bot is not set up here until a `/bind`.
+    public let unbound: Bool
 
     /// The most roots a state names (`MAX_WORKING`).
     private static let mostWorking = 64
@@ -252,7 +254,15 @@ public struct ChannelState: Sendable, Equatable {
               let defaults = SessionChoice(o["defaults"]), CodePoints.fits(defaults.model, 1...128, refusing: CodePoints.hiddenInName),
               CodePoints.fits(defaults.effort, 1...32, refusing: CodePoints.hiddenInName),
               let working = o["working"] as? [Any], working.count <= Self.mostWorking, working.allSatisfy(Self.isRoot) else { return nil }
-        (bind, self.defaults) = (Bind(folder: folder, state: state), defaults)
+        // An optional JSON boolean, as the codec reads it: any other value (`1` and `0` bridge to a Bool, `null` arrives as `NSNull` and is refused like any
+        // other value that is not a boolean, as the codec's vector for `"unbound": null` does) leaves the whole item unread,
+        // where `applied` of an answer is skipped alone.
+        var unbound = false
+        if let raw = o["unbound"] {
+            guard let flag = raw as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else { return nil }
+            unbound = flag.boolValue
+        }
+        (bind, self.defaults, self.unbound) = (Bind(folder: folder, state: state), defaults, unbound)
     }
 
     /// A thread's root: its sender's 64 lowercase hex digits and its name's 32.

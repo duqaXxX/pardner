@@ -915,10 +915,12 @@ export interface BotUsage {
   readonly cost?: number | undefined;
 }
 
-/** One bound channel as the bot tells its app. */
+/** One channel with a record (bound, or with its folder removed) as the bot tells its app. */
 export interface BotChannelState {
-  /** The folder as stored. */
+  /** The folder as stored; the last one when `unbound`. */
   readonly folder: string;
+  /** The channel's folder was removed (`/unbind`): no new thread starts until a `/bind`. */
+  readonly unbound: boolean;
   /** What the bind check said of `folder`. */
   readonly state: ChannelBind["state"];
   /** What the channel's next thread starts with. */
@@ -931,7 +933,7 @@ export interface BotChannelState {
 export interface BotStateSource {
   /** The usage the daemon holds; null while it holds none. */
   usage(): BotUsage | null;
-  /** The channels bound now. */
+  /** The channels with a record now, one whose folder was removed too. */
   channels(): readonly string[];
   /**
    * Reads one channel's state and hands it to `take`, in the same synchronous step as the stored
@@ -939,7 +941,7 @@ export interface BotStateSource {
    * run again, so `take` never sees a folder the store no longer holds, and a chat that queues
    * inside `take` places nothing older after a bind's answer. With `check`, the folder is checked
    * again; without, the last word for the same folder stands. `take` is not called for a channel
-   * not bound, nor when the check could not be made or has no word, nor when a later check of the
+   * with no record, nor when the check could not be made or has no word, nor when a later check of the
    * channel started after it.
    */
   channel(channel: string, check: boolean, take: (state: BotChannelState) => void): Promise<void>;

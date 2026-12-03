@@ -105,6 +105,10 @@ const parseCases: [string, Command | null][] = [
   ["/DELETE-THREAD ", { kind: "delete-thread" }],
   // Anything after the word is a mistake: the help shows how it is written, nothing is deleted.
   ["/delete-thread now", invalidOf("delete-thread")],
+  ["/unbind", { kind: "unbind" }],
+  ["/UNBIND ", { kind: "unbind" }],
+  // Anything after the word is a mistake: nothing is removed.
+  ["/unbind now", invalidOf("unbind")],
   ["/clean-channel", { kind: "clean-channel" }],
   ["/CLEAN-CHANNEL ", { kind: "clean-channel" }],
   ["/clean-channel now", invalidOf("clean-channel")],
@@ -242,6 +246,7 @@ test("the guide and the help explain every word of the daemon", () => {
     "help",
     "guide",
     "bind",
+    "unbind",
     "bypass",
     "plan",
     "status",
@@ -472,10 +477,10 @@ const OFFERED = [
 test("the pool holds the daemon's words first, then the session's commands by name", () => {
   const pool = poolOf(OFFERED);
   const daemon = pool.filter((c) => c.group === "daemon").map((c) => c.name);
-  // What a thread takes: `/bind`, `/resume`, `/pardner` and `/clean-channel` are refused there, and `!` is no
+  // What a thread takes: `/bind`, `/unbind`, `/resume`, `/pardner` and `/clean-channel` are refused there, and `!` is no
   // name a mistyped word could mean.
   const taken = Object.values(WORD).filter(
-    (w) => !["bind", "resume", "pardner", "clean-channel", WORD.shell].includes(w),
+    (w) => !["bind", "unbind", "resume", "pardner", "clean-channel", WORD.shell].includes(w),
   );
   assert.deepEqual(daemon.toSorted(), taken.toSorted());
   assert.deepEqual(

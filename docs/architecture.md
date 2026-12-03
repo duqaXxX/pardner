@@ -531,7 +531,7 @@ does not cancel it with the loop. From `ChatProvider.stop` it does nothing the o
 flows end silently (`Talk.stopped`), the provider's listeners refuse, and nothing posts, sets a status, opens a form, submits a
 prompt or deletes a request. From the
 first line of `SessionManager.closeAll` the manager hands out no session (`get` answers null),
-and `open`, `resume` and `bind` throw `SessionClosed` before they read or write `state.json`;
+and `open`, `resume`, `bind` and `unbind` throw `SessionClosed` before they read or write `state.json`;
 `release` answers false. A session started then would never be closed, and with the real back end
 its Claude Code process would keep Node alive after the lock was released. Once `daemon.run` has
 returned, `daemon.main` ends the process with the code `run` gave. Node would otherwise stay alive
@@ -603,14 +603,14 @@ fields of the `Config`, and each holds only non-enumerable properties, so a log 
 
 ## State and the single-instance lock
 
-`StateStore` (in `state`) keeps, for each bound channel, its directory and, for each of its threads,
+`StateStore` (in `state`) keeps, for each channel, its directory and, for each of its threads,
 the folder it was opened in, its Claude Code session id, its bypass choice (on, off, or never
 chosen), the effort level set with `/effort` and `ended`, the status of its root once it is done or
 in error (cleared when the root turns working or waiting again; read only by the session index), the cut of a rewind no prompt has followed yet (`pending_cut`: the prompt's id and the agent's token), the terminals the owner chose **Send here** for (`terminals_allowed`: ids of the agent's processes, which hold the start time besides the pid so that a reused pid is another terminal; written only when some are set, replaced at each answer, cleared when the thread's session id changes, and gone with the thread), the text of its root as the owner wrote it, kept when the root is replaced by the session's title (`root_prompt`), and for a thread `/fork` opened the session its own is a copy of and when the copy was made (`fork_of`, `session_id` and `at`, written only when set; a copy made with no prompt adds `ran` and `named`, each written only while false: no turn has started in it, and its first message has not named it), in
 `state.json` in the instance's configuration folder (version 3, which names the agent
 and the chat that wrote the file). `bypass` is `true` for on and `false` for not on; an
 explicit off also writes `bypass_off: true`, and a thread with `bypass` false and no `bypass_off`
-has never chosen. A reader that does not know `bypass_off` takes an off as not on. The file also holds, beside `channels`, `update_notice`: the version of an update the owner was last told of (`StateStore.updateNotice`, `StateStore.setUpdateNotice`). It is written only once one was told, and a reader that does not know it ignores it, which is why the file stays at version 3. A second such key, `restart_notice` (`StateStore.restartNotice`, `StateStore.setRestartNotice`, `StateStore.clearRestartNotice`), holds `channel`, `message` and `version` of the message a restart asked from a channel leaves to rewrite (`version` is null for a plain restart, else the version an update asked for). It is written before the stop is asked and removed by the next start whatever the outcome; one that is not whole reads as absent. Every change is
+has never chosen. A reader that does not know `bypass_off` takes an off as not on. `/unbind` removes a channel's folder: the record keeps the last folder in `directory` and gains `unbound: true`, which `bind` clears; a thread keeps its own folder, and `openThread` refuses a new thread for a channel with no folder (`ChannelRecord.directory` is `null` in memory, `last` the folder it had). An older daemon ignores the flag, reads the channel as bound to its last folder, and drops the flag at its first write. The file also holds, beside `channels`, `update_notice`: the version of an update the owner was last told of (`StateStore.updateNotice`, `StateStore.setUpdateNotice`). It is written only once one was told, and a reader that does not know it ignores it, which is why the file stays at version 3. A second such key, `restart_notice` (`StateStore.restartNotice`, `StateStore.setRestartNotice`, `StateStore.clearRestartNotice`), holds `channel`, `message` and `version` of the message a restart asked from a channel leaves to rewrite (`version` is null for a plain restart, else the version an update asked for). It is written before the stop is asked and removed by the next start whatever the outcome; one that is not whole reads as absent. Every change is
 written to a temporary file beside it, synced, and renamed over it, so a crash leaves either the old
 file or the new one; the directory is synced after the rename. A file that cannot be read, or has an
 unknown version, stops the daemon with a `StateError` instead of being replaced, and so does a

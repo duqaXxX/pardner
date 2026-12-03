@@ -56,9 +56,9 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
         if (record === null) return;
         const kept = checked.get(channel);
         const known =
-          fresh?.folder === record.directory
+          fresh?.folder === record.last
             ? fresh
-            : !check && kept?.folder === record.directory
+            : !check && kept?.folder === record.last
               ? kept
               : undefined;
         if (known) {
@@ -66,7 +66,8 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
           checked.set(channel, known);
           if (known.word === null) return;
           take({
-            folder: record.directory,
+            folder: record.last,
+            unbound: record.directory === null,
             state: known.word,
             defaults: record.defaults ?? DEFAULT_CHOICE,
             working: sessions
@@ -80,8 +81,8 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
         started.set(channel, mine);
         try {
           fresh = {
-            folder: record.directory,
-            word: stateOf(await sessions.unavailable(record.directory)),
+            folder: record.last,
+            word: stateOf(await sessions.unavailable(record.last)),
           };
           if (started.get(channel) !== mine) return;
         } catch (error) {

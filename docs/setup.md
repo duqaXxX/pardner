@@ -594,7 +594,7 @@ What a restart waits for, and what each way of stopping does, is under
    under `ALLOWED_ROOT`: for one that does not, the answer starts with the path you typed and
    says why (`does not exist`, `is a file, not a folder`, `is outside`). For one that does, the
    answer starts `Bound this channel to`. A message sent before any `/bind` starts nothing and is
-   answered `This channel is not bound to a folder yet`.
+   answered `This channel is not bound to a folder`.
 
 The relay chat is in development and no app reads its messages yet, so the first message cannot be
 sent from a device today. Go through the checklist in Part 5 next.
@@ -1024,6 +1024,7 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/guide` | Explains in a few lines how pardner works | Same |
 | `/bind` | Lists the folders you can bind | Refused |
 | `/bind <folder>` | Binds the channel to a folder under `ALLOWED_ROOT` | Refused |
+| `/unbind` | Removes the channel's folder; threads keep theirs, a new thread waits for `/bind` | Refused |
 | `/bypass on` / `off` | Sets the mode new threads of the channel start in (bypass, or back to normal) | Switches that session's bypass |
 | `/plan` / `/plan off` | Sets the mode new threads of the channel start in (plan, or back to normal) | Switches that session to plan mode and back |
 | `/model <name>`, `/effort <level>` | Set the model and the effort level new threads of the channel start with; `default` leaves the choice to the agent. The answer names the three values, and the word with no value answers the current ones; a model or level the newest model list does not hold is refused; a new model that does not take the stored level resets it to `default` | Claude Code's own commands, sent as typed |
@@ -1091,6 +1092,13 @@ those features yet ([limits.md](limits.md)).
   three levels the list shows (`/bind clients/acme/api/src`). A new channel does nothing else until
   bound. The answer names the folder each existing thread keeps working in, when it differs from
   the new one. Refused inside a thread.
+- `/unbind`: removes the channel's folder and nothing else. Its threads, their sessions and their
+  folders stay and a turn at work goes on; a new message in the channel starts no session and
+  gets the notice that the channel is not bound, until `/bind`. The answer is `The channel's folder
+  is removed. Threads keep working in their own folders; a new thread waits for \`/bind\`.`, or
+  `This channel has no folder.` for a channel with none. `/status` then says `Directory: no
+  folder`. Refused inside a thread. The folder is kept in `state.json` beside `unbound: true`, so a
+  pardner of an earlier release that reads the file takes the channel as bound to it.
 - `/bypass on` / `off`: switches that session to `bypassPermissions` and back, kept in
   `state.json` per thread: an idle close and a restart of pardner keep it, `/resume` starts a
   session with it off. At the top level it sets what new threads of the channel start with.

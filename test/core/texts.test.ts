@@ -34,7 +34,7 @@ test("fill leaves a value that holds braces alone", () => {
 test("the notice of an unbound channel and the /bind help line keep their words for an agent with trust", () => {
   assert.equal(
     texts.fill(texts.named(texts.UNBOUND, MEMORY_NAMES), { root: "/work" }),
-    "This channel is not bound to a folder yet. Send `/bind` to choose one of the folders " +
+    "This channel is not bound to a folder. Send `/bind` to choose one of the folders " +
       "Plain trusts, or `/bind <folder>` with the folder's path relative to `/work`, for " +
       "example `/bind my-project`. `/guide` explains how pardner works.",
   );

@@ -1,5 +1,5 @@
 /**
- * The daemon's only written file: per channel, its bound directory; per thread within it, the folder it was opened in, its session id, bypass switch and
+ * The daemon's only written file: per channel, its bound directory (kept, with `unbound`, after `/unbind`); per thread within it, the folder it was opened in, its session id, bypass switch and
  * effort level; at its top, the version of the update the owner was last told of and the message
  * a restart asked from the chat leaves to rewrite. A file names the agent and the chat it was
  * written for (version 3), since a session id and a thread's name mean nothing to others.
@@ -146,7 +146,10 @@ export interface PendingCut {
 }
 
 export interface ChannelRecord {
-  readonly directory: string;
+  /** The channel's folder; null after `/unbind`, when no new session starts until `/bind`. */
+  readonly directory: string | null;
+  /** The folder the channel has, or had when `/unbind` removed it: written to disk and told in the kind 8. */
+  readonly last: string;
   /** What the channel's next thread starts with (`/model`, `/effort`, `/bypass`, `/plan` at its top); null when none was set. */
   readonly defaults: Choice | null;
   readonly threads: ReadonlyMap<string, ThreadState>;
@@ -177,12 +180,12 @@ export function threadState(
   };
 }
 
-/** A `ChannelRecord` with no threads unless given. */
+/** A `ChannelRecord` bound to `directory`, with no threads unless given; `fields` may give `directory: null` for one unbound. */
 export function channelRecord(
   directory: string,
-  fields: Partial<Omit<ChannelRecord, "directory">> = {},
+  fields: Partial<ChannelRecord> = {},
 ): ChannelRecord {
-  return { directory, defaults: null, threads: new Map(), ...fields };
+  return { directory, last: directory, defaults: null, threads: new Map(), ...fields };
 }
 
 /** state.json exists but cannot be read; the daemon refuses to guess. */
@@ -369,8 +372,10 @@ function parseChannels(raw: Raw): Map<string, ChannelRecord> {
     )) {
       threads.set(threadId, parseThread(asRaw(rawThread, `thread ${threadId}`)));
     }
+    const last = requiredString(entry, "directory");
     channels.set(channelId, {
-      directory: requiredString(entry, "directory"),
+      directory: entry.unbound === true ? null : last,
+      last,
       defaults: parseDefaults(entry.defaults),
       threads,
     });
@@ -512,7 +517,7 @@ export class StateStore {
     return this.channelsById.get(channelId) ?? null;
   }
 
-  /** The id of every bound channel, in the order they were bound. */
+  /** The id of every channel with a record, in the order they were bound; one whose folder was removed too. */
   channels(): string[] {
     return [...this.channelsById.keys()];
   }
@@ -540,11 +545,24 @@ export class StateStore {
     const current = this.channelsById.get(channelId);
     this.channelsById.set(channelId, {
       directory,
+      last: directory,
       defaults: current?.defaults ?? null,
       threads: current?.threads ?? new Map(),
     });
     this.save();
     if (current === undefined) this.announce(); // a new channel in the session index; a rebind changes no row
+  }
+
+  /**
+   * Remove the channel's folder: its threads keep theirs, and no thread opens until a bind. False,
+   * and nothing written, for a channel with no folder or never bound.
+   */
+  unbind(channelId: string): boolean {
+    const channel = this.channelsById.get(channelId);
+    if (channel === undefined || channel.directory === null) return false;
+    this.channelsById.set(channelId, { ...channel, directory: null });
+    this.save();
+    return true;
   }
 
   /**
@@ -573,13 +591,15 @@ export class StateStore {
 
   /**
    * Create a thread's entry with the channel's current folder, or return the existing one
-   * unchanged. Throws `UnknownChannel` for a channel that has never been bound.
+   * unchanged. Throws `UnknownChannel` for a channel with no folder, never bound or unbound,
+   * unless the thread exists.
    */
   openThread(channelId: string, threadId: string, sessionId: string | null = null): ThreadState {
     const channel = this.channelsById.get(channelId);
     if (channel === undefined) throw new UnknownChannel(channelId);
     const existing = channel.threads.get(threadId);
     if (existing !== undefined) return existing;
+    if (channel.directory === null) throw new UnknownChannel(channelId);
     const created = threadState(channel.directory, { sessionId });
     this.replaceThreads(channelId, new Map([...channel.threads, [threadId, created]]));
     return created;
@@ -996,7 +1016,8 @@ export class StateStore {
         [...channels].map(([channelId, c]) => [
           channelId,
           {
-            directory: c.directory,
+            directory: c.last,
+            ...(c.directory === null && { unbound: true }),
             ...(c.defaults !== null && {
               defaults: {
                 model: c.defaults.model,

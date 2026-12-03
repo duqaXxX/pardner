@@ -49,6 +49,8 @@ export interface ChannelState {
   state: BindState;
   defaults: StateDefaults;
   working: WorkingRoot[];
+  /** The bot removed the channel's folder (`/unbind`): `folder` is the last one. Written only when true; a reader that does not know the field shows the channel as bound. */
+  unbound?: boolean;
 }
 
 /** The most roots a state names; a bot with more at work names the first of the sorted list. */
@@ -153,9 +155,17 @@ export function readState(content: string): Result<ChannelState> {
   const list = json.working;
   if (!defaults || !word || !Array.isArray(list) || list.length > MAX_WORKING)
     return fail("bad-input");
+  // An optional JSON boolean: `1` and `0` are no boolean here, whatever a platform's reader makes of them (crypto.md 9).
+  if (json.unbound !== undefined && typeof json.unbound !== "boolean") return fail("bad-input");
   const roots = list.map(readRoot);
   if (!roots.every((r) => r !== undefined)) return fail("bad-input");
-  return ok({ folder: json.folder, state: word, defaults, working: readableWorking(roots) });
+  return ok({
+    folder: json.folder,
+    state: word,
+    defaults,
+    working: readableWorking(roots),
+    ...(json.unbound === true && { unbound: true }),
+  });
 }
 
 /** The content of a channel's state, its roots sorted so that the same set is one string; one `readState` would refuse throws. */
@@ -166,6 +176,7 @@ export function encodeState(s: ChannelState): string {
     state,
     defaults: { model: d.model, effort: d.effort, mode: d.mode },
     working: readableWorking(s.working).map((r) => ({ sender: r.sender, name: r.name })),
+    ...(s.unbound === true && { unbound: true }),
   });
   if (!readState(content).ok) throw new RangeError("a state readState refuses");
   return content;

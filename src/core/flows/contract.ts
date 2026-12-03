@@ -148,6 +148,8 @@ export interface BindFlow {
    * offer one gets a line naming what the word needs. `answers` as for `to`.
    */
   list(channel: string, answers?: MessageId): Promise<void>;
+  /** `/unbind` typed in a channel: removes its folder, or says it has none. `answers` as for `to`. */
+  unbind(channel: string, answers?: MessageId): Promise<void>;
 }
 
 /** `/pardner`, the update from the chat, and the line told once per version. */
