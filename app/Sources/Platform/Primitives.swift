@@ -19,6 +19,23 @@ public struct Fault: Error {
     public init(message: String) { self.message = message }
 }
 
+/// How the reason of a system error reads in a sentence a person sees: the one rule of `Problem.reason` and of the faults of the key store, which reach a screen through it.
+public enum ErrorWords {
+    /// `text` as a clause: trimmed, with no full stop and no capital ("No space left" reads as "no space left"), except an acronym ("SSL error") and "Pardner".
+    public static func clause(_ text: String) -> String {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasSuffix(".") { text.removeLast() }
+        let second = text.dropFirst().first
+        return second?.isUppercase == true || text.hasPrefix("Pardner") ? text : text.prefix(1).lowercased() + text.dropFirst()
+    }
+
+    /// The sentence `error` carries of its own, as a clause (its failure reason, else its localized description: the first that is not blank), or `nil` when it carries none; its `description`, which prints as a dump, is never used.
+    public static func systemReason(_ error: Error) -> String? {
+        let ns = error as NSError
+        return [ns.localizedFailureReason, ns.userInfo[NSLocalizedDescriptionKey] as? String].lazy.compactMap { $0.map(clause) }.first { !$0.isEmpty }
+    }
+}
+
 /// The person's side of the recovery secret. Both closures run on the host thread, which waits for
 /// them, so the screen must answer from another thread and on every way it goes away (dismissed,
 /// closed, the app quitting): a screen gone without an answer is a decline, never a wait.

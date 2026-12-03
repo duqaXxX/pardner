@@ -14,6 +14,7 @@ import type { CallImage, Question } from "../../../src/agent/seam.ts";
 import {
   type Activity,
   type AgentAccount,
+  type BotStateSink,
   type ChannelBind,
   type ChannelChat,
   type ChannelDefaults,
@@ -99,6 +100,8 @@ export interface Recorded {
    * takes them.
    */
   readonly folders?: boolean | { readonly limit: number };
+  /** The provider takes the bot's state (`ChatProvider.botState`) and records each call of the sink in `Room.botStates`. */
+  readonly botState?: boolean;
 }
 
 /** The footer as one line of words. */
@@ -822,6 +825,8 @@ export class MemoryProvider implements ChatProvider {
   readonly index?: SessionIndex;
   /** Present with `Recorded.folders`. */
   readonly agentFolders?: (folders: readonly string[] | null, root: string) => void;
+  /** Present with `Recorded.botState`. */
+  readonly botState?: BotStateSink;
   /** Present with `Recorded.folders`: its `limit`, 1,000 for `true`, and every path accepted. */
   readonly agentFolderRules?: { readonly limit: number };
   /** Present with `rootStatus`: the call is recorded. */
@@ -884,6 +889,13 @@ export class MemoryProvider implements ChatProvider {
     if (recorded.folders !== undefined && recorded.folders !== false) {
       this.agentFolders = (folders, root) => room.record(null, "agentFolders", [folders, root]);
       this.agentFolderRules = { limit: recorded.folders === true ? 1_000 : recorded.folders.limit };
+    }
+    if (recorded.botState === true) {
+      this.botState = {
+        source: (source) => room.botStates.push({ of: "source", source }),
+        usageChanged: () => room.botStates.push({ of: "usage" }),
+        channelChanged: (channel, check) => room.botStates.push({ of: "channel", channel, check }),
+      };
     }
     if (recorded.index !== undefined) {
       const page = recorded.index.page;

@@ -396,10 +396,16 @@ test("6.4: the answer's name is the first 16 bytes of the hash of its label, the
 });
 
 /** A message header as the closure reads it: sender, name and what it answers. */
-const msg = (sender: number, name: number, re?: [number, number | Bytes]) => ({
+const msg = (
+  sender: number,
+  name: number,
+  re?: [number, number | Bytes],
+  thread?: [number, number],
+) => ({
   sender: fill(sender),
   name: fill(name, 16),
   re: re && { device: fill(re[0]), name: typeof re[1] === "number" ? fill(re[1], 16) : re[1] },
+  thread: thread && { device: fill(thread[0]), name: fill(thread[1], 16) },
 });
 const all = () => true;
 
@@ -476,6 +482,76 @@ test("3.2: the closure keeps only what the authority rule allows", () => {
   assert.equal(c.covers(msg(1, 8, [1, 1])), true);
 });
 
+test("12.2: a member of a covered thread is covered with no `re`, and what names it after, whoever of the person's sends it", () => {
+  const root = msg(1, 1);
+  const member = msg(2, 2, undefined, [1, 1]);
+  const reply = msg(1, 3, [2, 2]);
+  const elsewhere = msg(1, 4, undefined, [1, 9]);
+  const held = [root, member, reply, elsewhere];
+  const c = new Covered(platform, held, [{ device: fill(1), name: fill(1, 16) }], all);
+  assert.deepEqual(
+    held.map((h) => c.covers(h)),
+    [true, true, true, false],
+  );
+  const late = new Covered(platform, [root], [{ device: fill(1), name: fill(1, 16) }], all);
+  assert.equal(late.covers(msg(2, 5, undefined, [1, 1])), true, "a member that arrives later");
+  assert.equal(late.covers(msg(1, 6, [2, 5])), true, "and what names it");
+});
+
+test("12.4: another person's message in a covered thread is not covered, held or arriving, and what names it stays", () => {
+  const mine = (sender: Bytes) => sender[0] === 1;
+  const theirs = msg(9, 2, undefined, [1, 1]);
+  const mineIn = msg(1, 3, undefined, [1, 1]);
+  const held = [msg(1, 1), theirs, mineIn, msg(1, 4, [9, 2])];
+  const c = new Covered(platform, held, [{ device: fill(1), name: fill(1, 16) }], mine);
+  assert.deepEqual(
+    held.map((h) => c.covers(h)),
+    [true, false, true, false],
+  );
+  assert.equal(c.covers(msg(9, 5, undefined, [1, 1])), false, "also when it arrives later");
+});
+
+test("12.3: a tombstone keeps the thread beside re, each optional, in that order", () => {
+  const ref = (n: number) => ({ device: fill(n), name: fill(n + 1, 16) });
+  const base = { sender: fill(3), name: fill(4, 16) };
+  const both = tomb({ header: { ...base, re: ref(5), thread: ref(7) } });
+  assert.deepEqual(
+    [...encodeTombstone(both)],
+    [
+      ...fill(1),
+      4,
+      ...fill(2),
+      1,
+      ...fill(3),
+      ...fill(4, 16),
+      1,
+      ...fill(5),
+      ...fill(6, 16),
+      1,
+      ...fill(7),
+      ...fill(8, 16),
+    ],
+  );
+  assert.deepEqual(decodeTombstone(encodeTombstone(both)), { ok: true, value: both });
+  const threadOnly = tomb({ header: { ...base, re: undefined, thread: ref(7) } });
+  const bytes = encodeTombstone(threadOnly);
+  assert.equal(bytes.length, 32 + 1 + 32 + 1 + 32 + 16 + 1 + 1 + 48);
+  assert.deepEqual(decodeTombstone(bytes), { ok: true, value: threadOnly });
+  const none = encodeTombstone(tomb({ header: { ...base, re: undefined, thread: undefined } }));
+  assert.equal(none.length, bytes.length - 48, "no re and no thread: two flags");
+  assert.equal(decodeTombstone(Uint8Array.of(...bytes, 0)).ok, false, "a byte left over");
+  assert.equal(decodeTombstone(bytes.slice(0, -1)).ok, false, "a thread cut short");
+  const flag = Uint8Array.from(bytes);
+  flag[bytes.length - 49] = 2;
+  assert.equal(decodeTombstone(flag).ok, false, "a thread flag of 2");
+  const old = Uint8Array.from(encodeTombstone(tomb({ header: { ...base, re: ref(5) } })));
+  assert.equal(
+    decodeTombstone(old.slice(0, -1)).ok,
+    false,
+    "the old shape, with no thread flag, is not read",
+  );
+});
+
 test("3.4: ownDevices tells a device a person's log ever named, removed ones too", () => {
   const { alice, second } = world();
   alice.remove(second.id);
@@ -489,7 +565,12 @@ const tomb = (over: Partial<Tombstone> = {}): Tombstone => ({
   id: fill(1),
   kind: 4,
   channel: fill(2),
-  header: { sender: fill(3), name: fill(4, 16), re: { device: fill(5), name: fill(6, 16) } },
+  header: {
+    sender: fill(3),
+    name: fill(4, 16),
+    re: { device: fill(5), name: fill(6, 16) },
+    thread: undefined,
+  },
   ...over,
 });
 
@@ -498,12 +579,14 @@ test("3.5: a tombstone is the id, the item-kind, the channel, and a message's se
   const bytes = encodeTombstone(t);
   assert.deepEqual(
     [...bytes],
-    [...fill(1), 4, ...fill(2), 1, ...fill(3), ...fill(4, 16), 1, ...fill(5), ...fill(6, 16)],
+    [...fill(1), 4, ...fill(2), 1, ...fill(3), ...fill(4, 16), 1, ...fill(5), ...fill(6, 16), 0],
   );
   assert.deepEqual(decodeTombstone(bytes), { ok: true, value: t });
-  const noRe = tomb({ header: { sender: fill(3), name: fill(4, 16), re: undefined } });
-  assert.deepEqual([...encodeTombstone(noRe)].slice(-1), [0]);
+  const noRe = tomb({
+    header: { sender: fill(3), name: fill(4, 16), re: undefined, thread: undefined },
+  });
   assert.deepEqual(decodeTombstone(encodeTombstone(noRe)), { ok: true, value: noRe });
+  assert.deepEqual([...encodeTombstone(noRe)].slice(-2), [0, 0], "no re and no thread");
 });
 
 test("3.5: an erased epoch entry keeps its id, kind and channel and no header", () => {

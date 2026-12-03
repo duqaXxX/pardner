@@ -138,8 +138,7 @@ final class BindControlTests: XCTestCase {
         var w = World()
         w.conversation.setOwnDevices([w.alice])
         let bind = control(&w)
-        let model = w.deliver(kind: 2, from: w.alice, json: ["text": "/model opus", "control": true], to: w.bot)
-        XCTAssertEqual(w.c.defaultsUnanswered(by: w.bot), [model.name], "/bind is never counted: the flow waits for its answer by `re`")
+        w.deliver(kind: 2, from: w.alice, json: ["text": "/model opus", "control": true], to: w.bot)
         answer(&w, to: bind)
         XCTAssertEqual(w.c.defaultsAnswered, [], "and its answer answers no word of the defaults")
         XCTAssertNil(w.c.defaults[w.bot])
@@ -158,17 +157,17 @@ final class BindControlTests: XCTestCase {
 
     func testTheWordTestAcceptsBindWithItsPathBlanksIncluded() {
         for path in ["/srv/code/demo", "/srv/my work/café #2", "./ lead", "trail /", "~/work", " padded "] {
-            XCTAssertTrue(ControlPrompt.holds(["control": true, "text": "/bind \(path)"]), path)
+            XCTAssertTrue(ControlPrompt.holds(["control": true, "text": "/bind \(path)"], inThread: false), path)
         }
         XCTAssertTrue(ControlPrompt.isBind("/bind a b  c"), "the path is everything after the first space")
     }
 
     func testTheWordTestRefusesABindWithNoPathOrAnotherSpelling() {
         for text in ["/bind", "/bind ", "/bind    ", "/bind\t", "/binds /x", "bind /x", " /bind /x", "/BIND /x"] {
-            XCTAssertFalse(ControlPrompt.holds(["control": true, "text": text]), text)
+            XCTAssertFalse(ControlPrompt.holds(["control": true, "text": text], inThread: false), text)
         }
-        XCTAssertFalse(ControlPrompt.holds(["text": "/bind /x"]), "a typed word has no flag")
-        XCTAssertFalse(ControlPrompt.holds(["control": 1, "text": "/bind /x"]), "the flag is a JSON boolean")
+        XCTAssertFalse(ControlPrompt.holds(["text": "/bind /x"], inThread: false), "a typed word has no flag")
+        XCTAssertFalse(ControlPrompt.holds(["control": 1, "text": "/bind /x"], inThread: false), "the flag is a JSON boolean")
     }
 
     func testBindChangesNoSetting() {

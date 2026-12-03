@@ -921,3 +921,47 @@ test("a prompt handed on is no longer pending: forgetIf has nothing to ask about
   });
   assert.deepEqual(asked, []);
 });
+
+/** The root of a thread the prompts below are in (paged-history design 4.7). */
+const root = { device: fill(40, 32), name: fill(41, 16) };
+/** The `thread` of each message of `kind` that names `prompt` by `re`, in the sequence's order; `null` for a header with none. */
+const threadsOf = (seq: Sequence, kind: number, prompt: OutboxItem) =>
+  seq.items
+    .filter(
+      (m) =>
+        m.header.kind === kind &&
+        m.header.re !== undefined &&
+        hex(m.header.re.name) === hex(prompt.name),
+    )
+    .map((m) =>
+      m.header.thread ? [hex(m.header.thread.device), hex(m.header.thread.name)] : null,
+    );
+
+test("paged history 4.7: the bot's start and answer of a prompt in a thread carry its thread, and a top-level prompt's carry none", () => {
+  const { app, bot, seq } = world();
+  const inside = app.say({ kind: 2, to: bot.id, thread: root, content: "in" });
+  const top = app.say({ kind: 2, to: bot.id, content: "top" });
+  settle(seq, app, bot);
+  assert.deepEqual(bot.ran, ["in", "top"]);
+  const rootHex = [hex(root.device), hex(root.name)];
+  assert.deepEqual([threadsOf(seq, 3, inside), threadsOf(seq, 5, inside)], [[rootHex], [rootHex]]);
+  assert.deepEqual([threadsOf(seq, 3, top), threadsOf(seq, 5, top)], [[null], [null]]);
+});
+
+test("paged history 4.7: a cut and a not-read notice take the thread of the prompt they name, from its clear header", () => {
+  const cut = world();
+  const cutPrompt = cut.app.say({ kind: 2, to: cut.bot.id, thread: root, content: "p" });
+  cut.bot.crashAfterStart = true;
+  settle(cut.seq, cut.app, cut.bot);
+  cut.bot.crashAfterStart = false;
+  settle(cut.seq, cut.app, cut.bot);
+  const rootHex = [hex(root.device), hex(root.name)];
+  assert.deepEqual(threadsOf(cut.seq, 6, cutPrompt), [rootHex], "the cut");
+  const unread = world();
+  const unreadPrompt = unread.app.say({ kind: 2, to: unread.bot.id, thread: root, content: "p" });
+  unread.app.flush(unread.seq, E1, inc);
+  unread.bot.place = { ...unread.bot.place, key: undefined }; // the body cannot be opened: the header can be read
+  unread.bot.read(unread.seq);
+  unread.bot.flush(unread.seq, E1, inc);
+  assert.deepEqual(threadsOf(unread.seq, 7, unreadPrompt), [rootHex], "the not-read notice");
+});

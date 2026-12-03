@@ -331,7 +331,7 @@ final class ImageFileRowTests: XCTestCase {
                 "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "again": .bool(false),
                 "files": .array(files.map { .object(["blob": .bytes($0.blob), "size": .number(Double($0.size)), "type": .string($0.type), "name": .string($0.name)]) }),
                 "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-                "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: body), as: UTF8.self)),
+                "thread": headerThread(body), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: body), as: UTF8.self)),
             ]))
         }
         let image = info(0x12, "image-1.png", type: "image/png")

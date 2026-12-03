@@ -90,12 +90,12 @@ public final class RequestCardModel {
     /// Whether the whole input is shown, past `limit` characters.
     public var showAll = false
     /// The marked texts, each once on first read: `owner` is fixed, and marking a megabyte takes a noticeable time. `showAll` only moves the cut.
-    @ObservationIgnored private lazy var markedCommand = command.map(CodeMarks.shownOnCard)
-    @ObservationIgnored private lazy var markedText = permissionText.map(CodeMarks.shownOnCard)
-    @ObservationIgnored private lazy var markedOtherInput = otherInputText.map(CodeMarks.shownOnCard)
+    @ObservationIgnored private lazy var markedCommand = command.map(CodeMarks.shown)
+    @ObservationIgnored private lazy var markedText = permissionText.map(CodeMarks.shown)
+    @ObservationIgnored private lazy var markedOtherInput = otherInputText.map(CodeMarks.shown)
     @ObservationIgnored private lazy var markedShell: (command: String, folder: String)? = {
         guard case .shell(let command, let folder)? = owner else { return nil }
-        return (CodeMarks.shownOnCard(command), CodeMarks.shownOnCard(folder))
+        return (CodeMarks.shown(command), CodeMarks.shown(folder))
     }()
     /// The marked `subject` and the bound folder it was written from: the folder can change under a card, the input cannot.
     @ObservationIgnored private var markedSubject: (folder: String?, text: String?)?
@@ -156,16 +156,16 @@ public final class RequestCardModel {
     /// What a permission asked to run or touch, in one line: its input's command, else its file; nil for any other card. Longer than `limit` scalars, which the row's
     /// one line cannot show, it keeps the first and the last half of them around `…`, as the row truncates in the middle (the end of a command is what the owner must see).
     /// The cut is made before the marking, so no marker is split, and then the hidden and direction-changing characters, and the scalars past the 30th of a Character,
-    /// are written as `[U+XXXX]` (`CodeMarks.shownOnCard`).
+    /// are written as `[U+XXXX]` (`CodeMarks.shown`).
     public var subject: String? {
         guard case .permission(let p)? = owner else { return nil }
         let folder = composer.flatMap { c in thread?.bot.flatMap { c.reading.channels[c.channel]?.bound[$0]?.bind.folder } }
         if let marked = markedSubject, marked.folder == folder { return marked.text }
         let text = Self.subject(ofInput: p.input, folder: folder).map { subject in
             let scalars = subject.unicodeScalars
-            guard scalars.count > Self.limit else { return CodeMarks.shownOnCard(subject) }
+            guard scalars.count > Self.limit else { return CodeMarks.shown(subject) }
             let (head, tail) = Self.ends(of: subject, keeping: Self.limit / 2)
-            return CodeMarks.shownOnCard(head) + "\u{2026}" + CodeMarks.shownOnCard(tail)
+            return CodeMarks.shown(head) + "\u{2026}" + CodeMarks.shown(tail)
         }
         markedSubject = (folder, text)
         return text
@@ -256,7 +256,7 @@ public final class RequestCardModel {
     public var shownShell: (command: String, folder: String)? { markedShell }
 
     /// The command as drawn: hidden and direction-changing characters, and the scalars past the 30th of a Character, are written as `[U+XXXX]`
-    /// (`CodeMarks.shownOnCard`), the owner approves what is drawn; a folded one is then cut at `limit` before the view limits its lines, so that a heredoc of hundreds
+    /// (`CodeMarks.shown`), the owner approves what is drawn; a folded one is then cut at `limit` before the view limits its lines, so that a heredoc of hundreds
     /// of kilobytes is not laid out whole; whole once `showAll`. The cut bounds the hidden scalars, each of which is marked as characters of its own, and so the
     /// marks past the 30th of a Character: the 30 drawn are one Character with their base, which the cut counts as one and does not split.
     public var shownCommand: String? {

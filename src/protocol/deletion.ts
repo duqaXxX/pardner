@@ -59,14 +59,16 @@ export const decodeDeletion = (bytes: Bytes): Result<Deletion> =>
 
 /**
  * What is left of an erased item (design 3.5): its id, which the running hash keeps, its kind and
- * channel, and for a message its sender, name and `re`. Only an epoch entry (3) or a message (4)
+ * channel, and for a message its sender, name, `re` and thread. Only an epoch entry (3) or a message (4)
  * is erased: a member log stays, and a deletion is never erased.
  */
 export interface Tombstone {
   id: Bytes;
   kind: number;
   channel: Bytes;
-  header?: { sender: Bytes; name: Bytes; re?: Reference | undefined } | undefined;
+  header?:
+    | { sender: Bytes; name: Bytes; re?: Reference | undefined; thread?: Reference | undefined }
+    | undefined;
 }
 
 const ERASED = [3, 4];
@@ -83,7 +85,8 @@ export function writeTombstone(w: Writer, t: Tombstone): Writer {
       x
         .b32(h.sender)
         .b16(h.name)
-        .opt(h.re, (y, re) => writeTarget(y, re)),
+        .opt(h.re, (y, re) => writeTarget(y, re))
+        .opt(h.thread, (y, thread) => writeTarget(y, thread)),
     );
 }
 
@@ -91,7 +94,12 @@ export function writeTombstone(w: Writer, t: Tombstone): Writer {
 export function readTombstone(r: Reader): Tombstone {
   const [id, kind, channel] = [r.b32(), r.u8(), r.b32()];
   if (!ERASED.includes(kind)) refuse();
-  const header = r.opt((x) => ({ sender: x.b32(), name: x.b16(), re: x.opt(readTarget) }));
+  const header = r.opt((x) => ({
+    sender: x.b32(),
+    name: x.b16(),
+    re: x.opt(readTarget),
+    thread: x.opt(readTarget),
+  }));
   if ((kind === 4) !== (header !== undefined)) refuse();
   return { id, kind, channel, header };
 }
@@ -203,29 +211,12 @@ export function buildDeletion(
   return ok({ signed, sig: sig.value, id: signedId(platform, signed) });
 }
 
-/**
- * What the closure reads of a message: its header's sender, name and `re`, which a tombstone keeps too,
- * and, on a device alone, the thread root its body names (the relay cannot read a body, design 3.3).
- */
+/** What the closure reads of a message: its header's sender, name, `re` and the thread root it names, all of which a tombstone keeps too. */
 export interface Held {
   sender: Bytes;
   name: Bytes;
   re?: Reference | undefined;
   thread?: Reference | undefined;
-}
-
-const ID = /^[0-9a-f]{64}(?:[0-9a-f]{2})+$/;
-
-/** The thread root a message body names: `thread` is the root's id, the sender's 64 hex digits and then the name's (the relay chat's content); `undefined` for a body that names none or is no JSON. */
-export function threadOf(content: string): Reference | undefined {
-  try {
-    const id = (JSON.parse(content) as { thread?: unknown } | null)?.thread;
-    if (typeof id !== "string" || !ID.test(id)) return undefined;
-    const bytes = Uint8Array.from(id.match(/../g) ?? [], (b) => Number.parseInt(b, 16));
-    return { device: bytes.slice(0, 32), name: bytes.slice(32) };
-  } catch {
-    return undefined;
-  }
 }
 
 /** The keys a row is asked by, made once: the row's own, its thread's, its `re`'s, and its `re`'s name, which an answer's name is looked up by. */
@@ -278,7 +269,7 @@ export class ClosureIndex {
     return index;
   }
 
-  /** A row read signed (`tomb` false) or a tombstone's header (`tomb` true, no thread). */
+  /** A row read signed (`tomb` false) or a tombstone's header (`tomb` true). */
   add(h: Held, tomb = false): void {
     if (!h.re && !h.thread) return;
     const keys = rowKeys(h);
@@ -294,21 +285,20 @@ export class ClosureIndex {
   }
 }
 
-/** What a closure reads of the index: `tombs` the headers the relay wrote (the device's own closure reads none), `threads` the thread a body names (the relay cannot read one). */
+/** What a closure reads of the index: `tombs` the headers the relay wrote (the device's own closure reads none). */
 export interface ClosureView {
   tombs?: boolean;
-  threads?: boolean;
 }
 
 /**
- * What a deletion covers (design 3.2): its targets, every message whose `re` names a covered one,
- * and so on, and every message whose `re` names a covered message's answer, which is named after
- * its prompt (`answerName`) so that parts placed before the answer, or after the deletion, are
- * covered too. The closure keeps only what `mine` allows (3.4): a reply of another person to a
- * covered message stays. Built over the messages held when a deletion is placed (the rows, or the
- * index a channel keeps of them), and asked of each message that arrives later; a message found
- * covered joins the closure, so that a later one that names it is covered too. The instance forgets
- * with the process that holds it.
+ * What a deletion covers (design 3.2): its targets, every message whose `re` or thread names a
+ * covered one, and so on, and every message whose `re` names a covered message's answer, which is
+ * named after its prompt (`answerName`) so that parts placed before the answer, or after the
+ * deletion, are covered too. The closure keeps only what `mine` allows (3.4): a reply of another
+ * person to a covered message, or her message in a covered thread, stays. Built over the messages
+ * held when a deletion is placed (the rows, or the index a channel keeps of them), and asked of each
+ * message that arrives later; a message found covered joins the closure, so that a later one that
+ * names it is covered too. The instance forgets with the process that holds it.
  */
 export class Covered {
   #keys = new Map<string, Reference>();
@@ -333,19 +323,18 @@ export class Covered {
       if (answer !== undefined) walk.push({ key, answer });
     };
     for (const t of targets) join(t, refKey(t));
-    const { tombs = true, threads = true } = view;
+    const { tombs = true } = view;
     for (let i = 0; i < walk.length; i++) {
       const { key, answer } = walk[i] as (typeof walk)[number];
-      const cover = (list: Entry[] | undefined, named: boolean) => {
+      const cover = (list: Entry[] | undefined) => {
         for (const e of list ?? []) {
-          if ((e.tomb && !tombs) || this.#keys.has(e.at)) continue;
-          if (named && !this.#mine(e.h.sender)) continue;
+          if ((e.tomb && !tombs) || this.#keys.has(e.at) || !this.#mine(e.h.sender)) continue;
           join({ device: e.h.sender, name: e.h.name }, e.at);
         }
       };
-      if (threads) cover(index.byThread.get(key), false);
-      cover(index.byRe.get(key), true);
-      cover(index.byReName.get(answer), true);
+      cover(index.byThread.get(key));
+      cover(index.byRe.get(key));
+      cover(index.byReName.get(answer));
     }
   }
 
@@ -359,20 +348,20 @@ export class Covered {
     return [...this.#keys.values()];
   }
 
-  /** Whether the message is covered: a target or a copy of one under its name, a member of a covered thread, or one of `mine` that answers a covered message; a covered one joins the closure. A row is not changed after its first ask: its keys are kept from then. */
+  /** Whether the message is covered: a target or a copy of one under its name, a message of `mine` in a covered thread or answering a covered message; a covered one joins the closure. A row is not changed after its first ask: its keys are kept from then. */
   covers(h: Held): boolean {
     const keys = rowKeys(h);
     if (this.#keys.has(keys.at)) return true;
     const covered =
-      (keys.thread !== undefined && this.#keys.has(keys.thread)) ||
-      (keys.re !== undefined &&
-        this.#mine(h.sender) &&
-        (this.#keys.has(keys.re) || this.#answers.has(keys.reName as string)));
+      this.#mine(h.sender) &&
+      ((keys.thread !== undefined && this.#keys.has(keys.thread)) ||
+        (keys.re !== undefined &&
+          (this.#keys.has(keys.re) || this.#answers.has(keys.reName as string))));
     if (covered) this.#put({ device: h.sender, name: h.name }, keys.at);
     return covered;
   }
 
-  /** A message covered by something outside the sequence (a thread, a dropped outbox entry) joins the closure, so that what names it is covered too (design 3.2). */
+  /** A target, or a name fed from a dropped outbox entry (covered by something outside the sequence), joins the closure, so that what names it is covered too (design 3.2). */
   feed(m: Reference): void {
     this.#put(m, refKey(m));
   }

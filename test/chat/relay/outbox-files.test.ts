@@ -273,7 +273,7 @@ test(
   async () => {
     const r = await rig();
     const first = botOn(r, { put: pretend });
-    const row = JSON.stringify({ thread: "t", say: "file", markdown: "" });
+    const row = JSON.stringify({ say: "file", markdown: "" });
     assert.equal(await first.outbox.queueFile(r.channel, draft(row, "a.txt")), "queued");
     await first.stop();
     const b = botOn(r, { put: () => async () => 8 });
@@ -282,7 +282,6 @@ test(
       await b.until(() => b.queued().length === 0);
       const [message] = (await r.held()).messages;
       assert.deepEqual(r.body(message as { signed: Uint8Array }), {
-        thread: "t",
         say: "tell",
         markdown: texts.SHARE_REFUSED.replace("{path}", "a.txt").replace(
           "{error}",

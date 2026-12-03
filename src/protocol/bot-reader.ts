@@ -24,6 +24,8 @@ export interface Prompt {
   ref: Reference;
   /** The request of the bot's own that this message answers: a reply (kind 10), where a prompt has none. */
   answers?: Reference | undefined;
+  /** The thread the message's header names, which what the bot writes about it takes (paged-history design 4.7). */
+  thread?: Reference | undefined;
   body: MessageBody;
   /** The files of `body`, opened, in its order: the bot held them when it started, and does not fetch them again (5.12, point 7). */
   files: Bytes[];
@@ -43,10 +45,11 @@ export interface Place {
   length: number;
 }
 
-/** A message the bot writes, for the caller to queue with its content: a start (3), a cut (6) or a not-read notice (7), naming the prompt. */
+/** A message the bot writes, for the caller to queue with its content: a start (3), a cut (6) or a not-read notice (7), naming the prompt, in the thread the prompt is in (none for a root's). */
 export interface Notice {
   kind: 3 | 6 | 7;
   re: Reference;
+  thread?: Reference | undefined;
   name: Bytes;
 }
 
@@ -75,7 +78,7 @@ export class BotReader {
   #incarnation: Bytes;
   #run: Run;
   #pending = new Map<string, Prompt>(); // prompts whose start the bot has written
-  #late = new Map<string, Reference>(); // prompts of another incarnation, which it does not run
+  #late = new Map<string, { re: Reference; thread: Reference | undefined }>(); // prompts of another incarnation, which it does not run
   #requests = new Set<string>(); // the requests (kind 9) it wrote and has read in this pass: what a reply may name
   #said = new Set<string>(); // the cuts said in this run
 
@@ -105,7 +108,7 @@ export class BotReader {
 
   /** What a bot reads of its own in the sequence: there, and not in its store, is what it acted on. */
   #own(m: Message): Step {
-    const { kind, re, run } = m.header;
+    const { kind, re, run, thread } = m.header;
     if (!re) return NONE;
     const key = refKey(re);
     if (kind === 9) this.#requests.add(refKey({ device: this.#self, name: m.header.name }));
@@ -121,12 +124,12 @@ export class BotReader {
     // said cut; the model does not, and neither does this: it goes to the maintainer. Nothing runs either way.
     // A prompt it said it does not run, whose start of an earlier run comes later: that run was cut.
     if (state === "cut" || (state === "unread" && !bytesEqual(run, this.#run.id)))
-      return this.#cut(re);
+      return this.#cut(re, thread);
     if (state) return NONE; // the first start in the sequence decided
     const prompt = this.#pending.get(key);
     if (!prompt || !bytesEqual(run, this.#run.id)) {
       this.decided.set(key, "cut"); // a start of an earlier run: it was cut, or its answer comes next
-      return this.#cut(re);
+      return this.#cut(re, thread);
     }
     this.decided.set(key, "started");
     this.#pending.delete(key); // handed on: `decided` holds the key now
@@ -151,10 +154,10 @@ export class BotReader {
     if (h.kind === 10 && !(h.re && this.#requests.has(refKey(h.re)))) return NONE; // answers no request of this bot's, read earlier
     const re = { device: h.sender, name: h.name };
     const key = refKey(re);
-    if (this.decided.get(key) === "cut") return this.#cut(re); // its store holds the cut, whose start a relay that went back may lack
+    if (this.decided.get(key) === "cut") return this.#cut(re, h.thread); // its store holds the cut, whose start a relay that went back may lack
     if (this.decided.has(key) || this.#pending.has(key) || this.#late.has(key)) return NONE;
     if (h.kind === 2 && !bytesEqual(h.incarnation, this.#incarnation)) {
-      this.#late.set(key, re); // taken before the relay last started: perhaps run under it
+      this.#late.set(key, { re, thread: h.thread }); // taken before the relay last started: perhaps run under it
       return NONE;
     }
     // Readable: a recipient that holds the key, and every file named is held and opens (5.12, point 7).
@@ -174,30 +177,33 @@ export class BotReader {
     }
     if (!body) {
       this.decided.set(key, "unread"); // never acted on later, when a key arrives
-      return { notices: [{ kind: 7, re, name: unreadName(this.#platform, re) }] };
+      return {
+        notices: [{ kind: 7, re, thread: h.thread, name: unreadName(this.#platform, re) }],
+      };
     }
     this.#pending.set(key, {
       channel: h.channel,
       ref: re,
       answers: h.kind === 10 ? h.re : undefined,
+      thread: h.thread,
       body,
       files,
     });
-    return { notices: [{ kind: 3, re, name: this.#platform.random(16) }] }; // it acts when it reads this back
+    return { notices: [{ kind: 3, re, thread: h.thread, name: this.#platform.random(16) }] }; // it acts when it reads this back
   }
 
-  /** The bot's own close ended the run of `re` before its answer (a deletion's): it is said cut, as a restart's would, and never answered. */
-  cutNow(re: Reference): Notice[] {
+  /** The bot's own close ended the run of `re` (in `thread`, if it is in one) before its answer (a deletion's): it is said cut, as a restart's would, and never answered. */
+  cutNow(re: Reference, thread?: Reference): Notice[] {
     this.decided.set(refKey(re), "cut");
-    return this.#cut(re).notices;
+    return this.#cut(re, thread).notices;
   }
 
   /** The bot says a run was cut, in a message named after the prompt, once in a run. */
-  #cut(re: Reference): Step {
+  #cut(re: Reference, thread: Reference | undefined): Step {
     const key = refKey(re);
     if (this.#said.has(key)) return NONE;
     this.#said.add(key);
-    return { notices: [{ kind: 6, re, name: cutName(this.#platform, re) }] };
+    return { notices: [{ kind: 6, re, thread, name: cutName(this.#platform, re) }] };
   }
 
   /**
@@ -207,10 +213,10 @@ export class BotReader {
    */
   caughtUp(): Notice[] {
     const notices: Notice[] = [];
-    for (const [key, re] of this.#late) {
+    for (const [key, { re, thread }] of this.#late) {
       if (this.decided.has(key)) continue;
       this.decided.set(key, "unread");
-      notices.push({ kind: 7, re, name: unreadName(this.#platform, re) });
+      notices.push({ kind: 7, re, thread, name: unreadName(this.#platform, re) });
     }
     this.#late.clear();
     return notices;

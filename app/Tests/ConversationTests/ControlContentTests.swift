@@ -20,6 +20,8 @@ final class ControlContentTests: XCTestCase {
                 "do": .string("message"), "position": .number(1), "channel": .bytes(Data(repeating: 1, count: 32)),
                 "sender": .bytes(Data(repeating: 3, count: 32)), "name": .bytes(Data(repeating: 4, count: 16)), "time": .number(1_700_000_000_000),
                 "kind": .number(2), "text": .string(text),
+                // The header names a thread, which the body no longer does (paged-history design 4.7).
+                "thread": c["inThread"] as? Bool == true ? .object(["device": .bytes(Data(repeating: 5, count: 32)), "name": .bytes(Data(repeating: 6, count: 16))]) : .null,
             ])
             let message = try XCTUnwrap(Message(view: view), name)
             XCTAssertEqual(message.control, c["control"] as? Bool, name)

@@ -181,7 +181,6 @@ public final class ChannelsModel {
         guard fromPanel ? present != nil : admitsRequest(), canBind(channel), let composer = composers?.composer(channel: channel) else { return false }
         open(.setup(channel: channel, bot: bot, mode: mode))
         setup = BotSetupModel(channel: channel, bot: bot, mode: mode, composer: composer, channels: self)
-        if mode == .change { openDefaults(in: channel, bot: bot) }
         present?()
         return true
     }

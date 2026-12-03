@@ -4,7 +4,7 @@ import Conversation
 import DesignSystem
 import SwiftUI
 
-/// What the panel lists, read from the answers of the channel's bots to `/bind`.
+/// What the panel lists, read from the channel's bots: their state and their answers to `/bind`.
 enum ChannelPanel {
     static let emptyLine = "No bot is set up here. Mention one in the channel to set it up."
     static let footer = "Mention another bot in the channel to add it. Changes apply to new threads; threads already open keep what they use."
@@ -13,7 +13,7 @@ enum ChannelPanel {
     struct BotCard: Equatable, Identifiable {
         let bot: Data
         let name: String
-        /// The folder as the bot's last answer says it is bound, even when that answer refused a change.
+        /// The folder as the bot's state or its last answer to `/bind` says it is bound, whichever is placed later, even when that answer refused a change.
         let folder: String
         /// The model, the effort and the mode its new threads start with, or `not known yet`.
         let starts: String
@@ -22,7 +22,7 @@ enum ChannelPanel {
         var id: Data { bot }
     }
 
-    /// The cards of the bots that answered a `/bind` in `channel`, by name: `bound` is the list, not the bot of the newest prompt, so two bots are two cards.
+    /// The cards of the bots that set a folder in `channel` (a state, or an answer to a `/bind`), by name: `bound` is the list, not the bot of the newest prompt, so two bots are two cards.
     @MainActor static func cards(of channel: Channel, in reading: ReadingModel) -> [BotCard] {
         let cards = channel.bound.values.map { (answer: BindAnswer) -> BotCard in
             let bot = answer.bot
@@ -39,7 +39,7 @@ enum ChannelPanel {
     private static func starts(_ choice: SessionChoice?, of profile: BotProfile?) -> String {
         guard let choice else { return "not known yet" }
         let name = profile?.models.first { $0.value == choice.model }?.name
-        let model = choice.model == SessionChoice.defaultWord ? "Default" : name.map(CodeMarks.shownInProse) ?? choice.model
+        let model = choice.model == SessionChoice.defaultWord ? "Default" : CodeMarks.shownInProse(name ?? choice.model)
         return "\(model) \u{B7} Effort \(choice.effort) \u{B7} \(choice.mode.title)"
     }
 
@@ -82,7 +82,6 @@ public struct ChannelPanelView: View {
         .background(PardnerColor.bg)
         .foregroundStyle(PardnerColor.text)
         .font(PardnerFont.ui(size: 14, weight: .regular))
-        .onChange(of: channels.askableDefaults(in: id), initial: true) { _ = channels.askMissingDefaults(in: id) }
     }
 
     private func card(_ card: ChannelPanel.BotCard) -> some View {
@@ -117,45 +116,5 @@ public struct ChannelPanelView: View {
         .background(PardnerColor.surface, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(PardnerColor.line))
         .accessibilityElement(children: .contain)
-    }
-}
-
-extension ChannelsModel {
-    /// The change window being opened on `bot`: a word sent before now that the bot has not answered is no longer waited for (a bot that is offline never answers,
-    /// and the window would wait for ever), and the bot is asked as `askDefaults` says.
-    @discardableResult
-    func openDefaults(in channel: Data, bot: Data) -> Task<Void, Never>? {
-        guard canBind(channel), let composer = composers?.composer(channel: channel) else { return nil }
-        composer.endDefaultsWaits(of: bot)
-        return askDefaults(in: channel, bot: bot)
-    }
-
-    /// Whether a word can reach `bot` from the channel now, whatever it waits for: the panel and the change window ask again when this turns true (the devices are
-    /// read, the bot is active and lists its models), as one opened before that asked nothing.
-    func canAskDefaults(in channel: Data, bot: Data) -> Bool {
-        canBind(channel) && composers?.composer(channel: channel).defaultsUnreachable(to: bot) == nil
-    }
-
-    /// The bots of the channel's list whose defaults are not known and that a word can reach now, by id: the panel asks when this changes, so a bot that never
-    /// answers is asked once, not again on every look.
-    func askableDefaults(in channel: Data) -> [Data] {
-        guard let read = composers?.composer(channel: channel).reading.channels[channel] else { return [] }
-        return read.bound.keys.filter { read.defaults[$0] == nil && canAskDefaults(in: channel, bot: $0) }.sorted { $0.lexicographicallyPrecedes($1) }
-    }
-
-    /// Asks each bot of the list that has told no defaults (`askDefaults` sends one at a time per bot, and none to a bot with a word unanswered).
-    @discardableResult
-    func askMissingDefaults(in channel: Data) -> [Task<Void, Never>] {
-        askableDefaults(in: channel).compactMap { askDefaults(in: channel, bot: $0) }
-    }
-
-    /// Asks `bot` what the channel's new threads start with, by a bare `/model` at the top as a control prompt, whose answer carries the defaults and is not
-    /// drawn. Sent only for a bot that has none of them yet, in a channel whose bind answer is that bot's; nothing is sent where `ComposerModel.defaultsOff` gives a reason, a bot
-    /// that lists no models (older than the answer, it would take the word as a prompt and open a thread) and an unanswered word to it included.
-    @discardableResult
-    func askDefaults(in channel: Data, bot: Data) -> Task<Void, Never>? {
-        guard canBind(channel), let composer = composers?.composer(channel: channel) else { return nil }
-        guard let read = composer.reading.channels[channel], read.defaults[bot] == nil, read.bound[bot] != nil else { return nil }
-        return composer.setDefault(ControlPrompt.asksDefaults, to: bot)
     }
 }

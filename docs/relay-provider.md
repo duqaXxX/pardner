@@ -14,6 +14,15 @@ messages (`BotReader`, in `inbound.ts`) and the outbox (`outbox.ts`) share, so t
 is of this run. The connection dials when the daemon starts the provider and ends in `stop`, before the
 sessions close; `close` erases the keys held in memory.
 
+## The thread
+
+A message in a thread names its root, by sender and name, in the signed header's `thread` (paged-history design 4.7), and the
+body's JSON holds none. The chat writes it for every message of the bot that is in a thread (texts, parts, answers, requests, edits,
+lines, files, a footer, a title), and reads it from the owner's prompts, replies and click prompts. The root itself carries none. A start,
+a cut and a not-read notice (kinds 3, 6, 7) take the thread of the message they name, and none when that message has none (a root's notices
+and a channel's own word's carry none); the answer to a reply (kind 5) takes the reply's header thread. A message of the old shape, with the
+thread in its body, is not read as in a thread.
+
 ## A reply
 
 `openReply(onOpenMessage, prompt)` takes the owner's message the reply is for; the core passes it for
@@ -59,13 +68,13 @@ after the stop ends false at once, and `settle` is a last look that answers at o
 
 The chat declares `fileUpload` and a `fileLimit` of 31,457,280 bytes (30 MB), and has no provider `openFile`.
 A line carries `path` when the core's `TaskUpdate` has one; a path over 4096 bytes is left out, never cut.
-A prompt whose content has `open: true` and a thread is a click on a line: it goes through the reader as any
+A prompt whose content has `open: true` and whose header has a thread is a click on a line: it goes through the reader as any
 prompt, sets no latest prompt, and is handed to `ChatInbound.openFile` beside the inbound's chain, so a slow read
 holds no later prompt or `/stop`; it never reaches `message`. Its answer is the prompt's kind 5,
-`{thread, markdown: "", modified}`, with the file as its one blob, queued by `Outbox.queueFile` and decided in the
+`{markdown: "", modified}`, in the thread, with the file as its one blob, queued by `Outbox.queueFile` and decided in the
 same store write; a refusal is the sentence in `markdown` with no file. With no thread the answer is
 `OPEN_TOP_LEVEL`, and a relay that refuses the blob (too large, or any other answer) gives `SHARE_REFUSED`.
-`ThreadChat.share` writes a kind 1 `{thread, say: "file", title}` with the file as its blob and resolves once the
+`ThreadChat.share` writes a kind 1 `{say: "file", title}` in the thread with the file as its blob and resolves once the
 message is appended; a refusal rejects with a `ChatError` whose name is the sentence the owner reads.
 
 ## The files of a prompt
@@ -172,6 +181,44 @@ profile`, and the channel goes on: a relay of an earlier version does not know t
 the writer logs `relay: another process is writing as this bot` once, when a profile of another run
 is placed after one of this run's, and at its first rest `relay: another bot of this owner is also
 named <name>` for another active bot whose profile holds its name.
+
+## The bot's usage and each channel's state
+
+`BotStateWriters` (`bot-state.ts`) writes two kinds beside the profile, on the profile's rule. Kind 18
+is the bot's usage, into the person's space: `at`, the `session` and `week` limits as the footer
+shows them (`percent` and `resetsAt`), and a `cost` only for an account with no plan: the latest
+estimate a turn's end carried, the number the footer carries, so such an account gets a usage with
+a cost and no limit, its `at` being when the cost was noted. Kind 8 is a
+channel's state, into each channel the bot is bound in: the bound `folder`, the bind check's word
+(`usable`, `untrusted`, `missing` or `unreadable`), the channel's `defaults` (model, effort, mode) and
+`working`, the roots (sender and name) of the threads where the agent works with no prompt of the
+owner open, a background task or a turn it started itself, at most 64. The core gives the writers a
+source through the optional `ChatProvider.botState` (`BotStateSource`: `usage`, `channels`, and
+`channel`, which hands a channel's state over in the step that read its stored folder) and tells
+them when a bind, a defaults word, a usage read or a thread's work may have changed something.
+
+A writer decides at each rest and at each such word. It writes when what it would write differs from
+the newest item of its kind in the place (the space, or the channel) and from the newest of this
+run's, and none of this run was written there in the last 60 seconds of the epoch; a write the
+minute holds back is made when it ends, with the state of that moment. A usage whose `at` alone
+changed is no difference. Nothing is stored: a restart, or a store gone back, writes one again at
+worst. The folder is checked again at the run's start, when the relay's incarnation changed and at a
+bind; between those the check's last word stands, and a bind's request to check stands for its
+channel until a decision takes it, though it was told while the reading was between an item and its
+head. A store that rejects a write is asked again once at the next tick, then once a minute, with one
+line for each attempt of the minutes: `relay: the store did not write the bot's usage` or `a channel's
+state`, and the error's name.
+
+Each field is cut to what the codec reads, as the profile's folder list is: a limit or a cost that
+does not read is left out, a model or an effort that does not is `default`, a root that does not is
+left out. What cannot be cut stops that item alone, with one line for the kind and channel,
+`relay: the bot's usage is not written: its date does not read` or `relay: a channel's state is not
+written: its folder does not read` and the first eight digits of the channel; the other items go on.
+
+The outbox drops a usage or a state not built yet at start, as it does a profile. A relay that
+refuses a usage (result 1) is logged as `relay: the relay refused the bot's usage` and the run writes
+no other; a refused state is logged as `relay: the relay refused a channel's state` and stops that
+channel's writer alone. Neither is a fault of the channel.
 
 ## A start that cannot dial
 

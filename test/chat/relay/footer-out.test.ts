@@ -2,10 +2,12 @@
  * A work's end and a session's title as texts of the bot (D2 design 3.1, 3.2). The outbox is a record;
  * the content shape is the shared vector file the app's tests read too.
  */
+
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { footerContent, type Owner } from "../../../src/chat/relay/footer.ts";
+import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
@@ -237,7 +239,8 @@ test("a footer is a text of its own: kind 1, no re, say footer, in the thread", 
   assert.equal(await w.reply.showFooter(full), true);
   const [draft] = w.texts();
   assert.equal(draft?.re, undefined);
-  assert.deepEqual(w.body(draft), { thread: prompt, ...vector("work end with every part") });
+  assert.deepEqual(w.body(draft), vector("work end with every part"));
+  assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
 });
 
 test("usage: with the owner alone, none with a second member, none in a channel not read yet", async () => {
@@ -314,7 +317,8 @@ test("the relay declares threadTitles and titleThread queues one text, never cal
   });
   const [draft] = w.texts();
   assert.equal(draft?.re, undefined);
-  assert.deepEqual(w.body(draft), { thread: prompt, ...vector("title") });
+  assert.deepEqual(w.body(draft), vector("title"));
+  assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
   assert.equal(kept, 0);
 });
 

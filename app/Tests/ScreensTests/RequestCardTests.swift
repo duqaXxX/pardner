@@ -37,7 +37,7 @@ final class RequestCardTests: XCTestCase {
             "time": .number(1_700_000_000_000 + Double(at) * 1000), "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null,
             "blobs": .array([]), "files": .array([]), "again": .bool(false),
             "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-            "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
+            "thread": headerThread(json), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
         ])
     }
 
@@ -405,28 +405,26 @@ final class RequestCardTests: XCTestCase {
     /// their combining class, and it starts again with the next Character.
     func testACardWritesTheMarksOfACharacterAfterThe30th() {
         for text in ["b" + marks(Self.stack), "caf\u{65}\u{301}", "ch\u{1EC7}", "e\u{0323}\u{0302}", "x\u{0301}\u{0323}\u{0345}\u{0653}\u{05B0}\u{064B}", ""] {
-            XCTAssertEqual(CodeMarks.shownOnCard(text), text, "unchanged: \(text.unicodeScalars.count) scalars")
+            XCTAssertEqual(CodeMarks.shown(text), text, "unchanged: \(text.unicodeScalars.count) scalars")
         }
-        XCTAssertEqual(CodeMarks.shownOnCard("b" + marks(Self.stack + 1)), "b" + marks(Self.stack) + "[U+0301]", "the 31st is the first written")
-        XCTAssertEqual(CodeMarks.shownOnCard("b" + marks(Self.stack + 3)), "b" + marks(Self.stack) + String(repeating: "[U+0301]", count: 3))
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 1)), "b" + marks(Self.stack) + "[U+0301]", "the 31st is the first written")
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 3)), "b" + marks(Self.stack) + String(repeating: "[U+0301]", count: 3))
         // A run is of any marks together, not of one: 30 of one kind and one of another.
-        XCTAssertEqual(CodeMarks.shownOnCard("b" + marks(Self.stack) + "\u{0323}"), "b" + marks(Self.stack) + "[U+0323]")
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack) + "\u{0323}"), "b" + marks(Self.stack) + "[U+0323]")
         // The marks come back to 30 with the next Character, and each one is counted by itself.
         let twice = "b" + marks(Self.stack) + "c" + marks(Self.stack)
-        XCTAssertEqual(CodeMarks.shownOnCard(twice), twice)
+        XCTAssertEqual(CodeMarks.shown(twice), twice)
         // A combining grapheme joiner is hidden and written, and it extends the Character: it is the 30th scalar here, and the 30 marks after it are all past the limit.
         // Written, it would end the run if a marker were a new start: the `]` would carry the next 30, and a Character could be drawn whole in pieces of 30.
         let split = "b" + marks(Self.stack - 1) + "\u{034F}" + marks(Self.stack)
-        XCTAssertEqual(CodeMarks.shownOnCard(split), "b" + marks(Self.stack - 1) + "[U+034F]" + String(repeating: "[U+0301]", count: Self.stack))
+        XCTAssertEqual(CodeMarks.shown(split), "b" + marks(Self.stack - 1) + "[U+034F]" + String(repeating: "[U+0301]", count: Self.stack))
         // A spacing mark (a Devanagari vowel sign, class 0) counts as any other: 30 are drawn on the letter and the rest are written.
         let spacing = "\u{0915}" + String(repeating: "\u{093E}", count: 40)
-        XCTAssertEqual(CodeMarks.shownOnCard(spacing), written("\u{0915}", String(repeating: "\u{093E}", count: 40)))
+        XCTAssertEqual(CodeMarks.shown(spacing), written("\u{0915}", String(repeating: "\u{093E}", count: 40)))
         // As sent: decomposed and composed are not made one, so the same letter written with 31 marks is marked whichever way its base was written.
-        XCTAssertEqual(CodeMarks.shownOnCard("\u{00E9}" + marks(Self.stack + 1, "\u{0323}")), "\u{00E9}" + marks(Self.stack, "\u{0323}") + "[U+0323]")
+        XCTAssertEqual(CodeMarks.shown("\u{00E9}" + marks(Self.stack + 1, "\u{0323}")), "\u{00E9}" + marks(Self.stack, "\u{0323}") + "[U+0323]")
         // The hidden characters are marked as before, in the same pass.
-        XCTAssertEqual(CodeMarks.shownOnCard("a\u{200B}b" + marks(Self.stack + 1)), "a[U+200B]b" + marks(Self.stack) + "[U+0301]")
-        // The code block's rule, which the decision does not cover, is unchanged.
-        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 1)), "b" + marks(Self.stack + 1))
+        XCTAssertEqual(CodeMarks.shown("a\u{200B}b" + marks(Self.stack + 1)), "a[U+200B]b" + marks(Self.stack) + "[U+0301]")
     }
 
     /// What the maintainer decided on 2026-12-02: every scalar that extends the same Character counts, whatever its combining class (the reviewers' two inputs, a mark of class 0
@@ -436,14 +434,14 @@ final class RequestCardTests: XCTestCase {
             let extending = String(repeating: marks(Self.stack) + closing, count: 100)
             let text = "b" + extending
             XCTAssertEqual(text.count, 1, "one Character: U+\(String(closing.unicodeScalars.first!.value, radix: 16))")
-            XCTAssertEqual(CodeMarks.shownOnCard(text), written("b", extending), "the marks of class 0 count: U+\(String(closing.unicodeScalars.first!.value, radix: 16))")
+            XCTAssertEqual(CodeMarks.shown(text), written("b", extending), "the marks of class 0 count: U+\(String(closing.unicodeScalars.first!.value, radix: 16))")
         }
         // A Thai letter with 500 vowel signs of class 0 is marked after the 30th.
         let thai = "\u{0E01}", signs = String(repeating: "\u{0E31}", count: 500)
-        XCTAssertEqual(CodeMarks.shownOnCard(thai + signs), written(thai, signs))
+        XCTAssertEqual(CodeMarks.shown(thai + signs), written(thai, signs))
         // The count restarts with each new Character, a class-0 mark or not.
         let separate = ("b" + marks(Self.stack) + "\u{20DD}") + ("c" + marks(Self.stack))
-        XCTAssertEqual(CodeMarks.shownOnCard(separate), "b" + marks(Self.stack) + "[U+20DD]" + "c" + marks(Self.stack))
+        XCTAssertEqual(CodeMarks.shown(separate), "b" + marks(Self.stack) + "[U+20DD]" + "c" + marks(Self.stack))
     }
 
     /// The input of the critical review, a stack that folds a 600,000-scalar command into 16 Characters and so was never cut: it is cut, with no marker split, and no
@@ -468,7 +466,7 @@ final class RequestCardTests: XCTestCase {
     /// A Character that starts with a mark (after a hidden control, after a line end, at the start of the text) has no base to carry: the 30 it may draw after its first
     /// scalar are 31 marks, and the `]` of the marker before it takes them as its own, so a drawn Character holds 32 scalars. Accepted: it is a bound, not a tower.
     func testACharacterThatStartsWithAMarkDrawsAtMost31Marks() {
-        let shown = CodeMarks.shownOnCard("x\u{200B}" + marks(1_000))
+        let shown = CodeMarks.shown("x\u{200B}" + marks(1_000))
         XCTAssertEqual(shown, "x[U+200B]" + marks(Self.stack + 1) + String(repeating: "[U+0301]", count: 1_000 - Self.stack - 1), "31 marks are drawn, the rest are written")
         XCTAssertEqual(shown.last, "]")
         var longest = 0
@@ -477,7 +475,7 @@ final class RequestCardTests: XCTestCase {
         // The same at the start of the text and after a line end: 31 marks on a Character of marks alone.
         for text in [marks(1_000), "a\n" + marks(1_000)] {
             var longest = 0
-            for character in CodeMarks.shownOnCard(text) { longest = max(longest, character.unicodeScalars.count) }
+            for character in CodeMarks.shown(text) { longest = max(longest, character.unicodeScalars.count) }
             XCTAssertEqual(longest, Self.stack + 1, "a Character that starts with a mark: 31 scalars, the first one included")
         }
     }
@@ -490,11 +488,68 @@ final class RequestCardTests: XCTestCase {
         let thai = "\u{0E17}\u{0E35}\u{0E48} \u{0E40}\u{0E02}\u{0E32}\u{0E43}\u{0E2B}\u{0E49}\u{0E31}"
         let hangul = "\u{1112}\u{1161}\u{11AB} \u{1100}\u{1173}\u{11AF}"
         for text in ["cafe\u{301}", "vie\u{0323}\u{0302}t", "\u{1EA0}\u{0302}", hindi, thai, hangul, "\u{1F1EE}\u{1F1F9}", "\u{1F44D}\u{1F3FD}", "1\u{20E3}"] {
-            XCTAssertEqual(CodeMarks.shownOnCard(text), text)
+            XCTAssertEqual(CodeMarks.shown(text), text)
         }
-        // A sequence with a joiner or a selector is as the hidden rule writes it on a code block: the count adds nothing.
-        for text in [family, "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}", "1\u{FE0F}\u{20E3}"] {
-            XCTAssertEqual(CodeMarks.shownOnCard(text), CodeMarks.shown(text))
+        // A sequence with a joiner or a selector is as the hidden rule writes it on a code block (the joiner and the selector are written), and in prose as it is: the count adds nothing.
+        let sequences: [(String, String)] = [
+            (family, "\u{1F468}[U+200D]\u{1F469}[U+200D]\u{1F467}[U+200D]\u{1F466}"),
+            ("\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}", "\u{1F3F3}[U+FE0F][U+200D]\u{1F308}"),
+            ("1\u{FE0F}\u{20E3}", "1[U+FE0F]\u{20E3}"),
+        ]
+        for (text, expected) in sequences {
+            XCTAssertEqual(CodeMarks.shown(text), expected)
+            XCTAssertEqual(CodeMarks.shownInProse(text), text)
+        }
+    }
+
+    /// The reference for `shownInProse`: every Character of the text walked on its own, each scalar past the 30th after its first written, and the direction controls too.
+    private func byCharacter(_ text: String) -> String {
+        var out = ""
+        for character in text {
+            for (position, scalar) in character.unicodeScalars.enumerated() {
+                let direction = (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
+                out += position > Self.stack || direction ? String(format: "[U+%04X]", scalar.value) : String(scalar)
+            }
+        }
+        return out
+    }
+
+    /// The marks are counted by Character, not by stretch of text: the cases where a Character holds an ASCII scalar or a CR LF, which a count that cut the text at ASCII
+    /// would get wrong, and the empty and the plain text, which take no walk by Character.
+    func testTheMarkCountIsOfTheCharacterWhateverItHolds() {
+        XCTAssertEqual(CodeMarks.shownInProse(""), "")
+        XCTAssertEqual(CodeMarks.shown(""), "")
+        let plain = String(repeating: "ls -la /tmp && echo done\r\n", count: 100)
+        XCTAssertEqual(CodeMarks.shown(plain), plain)
+        // A Prepend (U+0600) joins what follows it, an ASCII letter included: 20 of them, a letter and 20 marks are one Character of 41 scalars, and the last 10 are written.
+        let prepended = String(repeating: "\u{0600}", count: 20) + "a" + marks(20)
+        XCTAssertEqual(prepended.count, 1)
+        XCTAssertEqual(CodeMarks.shownInProse(prepended), String(repeating: "\u{0600}", count: 20) + "a" + marks(10) + String(repeating: "[U+0301]", count: 10))
+        // The letter is the 32nd scalar here and is itself written, as any scalar past the limit; the letter after it starts a Character.
+        let late = String(repeating: "\u{0600}", count: 31) + "ab"
+        XCTAssertEqual(late.count, 2)
+        XCTAssertEqual(CodeMarks.shownInProse(late), String(repeating: "\u{0600}", count: 31) + "[U+0061]b")
+        // A long chain of pictographs joined by ZWJ is one Character.
+        let chain = String(repeating: "\u{00A9}\u{200D}", count: 20)
+        XCTAssertEqual(chain.count, 1)
+        XCTAssertEqual(CodeMarks.shownInProse(chain), String(repeating: "\u{00A9}\u{200D}", count: 15) + "\u{00A9}" + String(repeating: "[U+200D][U+00A9]", count: 4) + "[U+200D]")
+        // CR LF is one Character of two scalars, and a line end ends the Character before it.
+        XCTAssertEqual(CodeMarks.shown("a\r\nb" + marks(31)), "a\r\nb" + marks(30) + "[U+0301]")
+        XCTAssertEqual(CodeMarks.shown("\r\n" + marks(40)), "\r\n" + marks(31) + String(repeating: "[U+0301]", count: 9), "a line end is a Character of its own")
+        // The same by pseudo-random texts of the pieces above, the length of a run of marks reaching 31, against the reference that walks every Character.
+        let pieces = ["a", "b", " ", "\n", "\r\n", "\r", "\u{00E9}", "\u{0301}", "\u{200D}", "\u{1F468}", "\u{1F469}", "\u{1F1EE}", "\u{1F1F9}", "\u{0600}", "\u{093E}",
+                      "\u{0915}", "\u{202E}", "\u{1100}", "\u{1161}", "\u{11A8}", "\u{00A9}", "\u{FE0F}", "\u{4E00}"]
+        var state: UInt64 = 0x2545F4914F6CDD1D
+        func next(_ bound: Int) -> Int {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Int(state >> 33) % bound
+        }
+        for _ in 0..<2_000 {
+            var text = ""
+            for _ in 0..<(1 + next(12)) {
+                text += String(repeating: pieces[next(pieces.count)], count: next(3) == 0 ? 1 + next(40) : 1)
+            }
+            XCTAssertEqual(CodeMarks.shownInProse(text), byCharacter(text), "U+" + text.unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: " U+"))
         }
     }
 
@@ -530,27 +585,34 @@ final class RequestCardTests: XCTestCase {
     }
 
     /// The words of a card are prose, which marks only the direction controls, and a stack of more than 30 scalars on one Character as the code does: a description, a
-    /// title, a question or an option of a bot is as able to carry one as a command is.
+    /// title, a question or an option of a bot is as able to carry one as a command is. The prose of a thread's rows has the same limit (#280).
     func testTheWordsOfACardWriteAStackAfterThe30th() {
-        XCTAssertEqual(CodeMarks.shownInCardProse("b" + marks(Self.stack + 2)), "b" + marks(Self.stack) + "[U+0301][U+0301]")
-        XCTAssertEqual(CodeMarks.shownInCardProse("a" + String(repeating: marks(Self.stack) + "\u{20DD}", count: 3)), written("a", String(repeating: marks(Self.stack) + "\u{20DD}", count: 3)))
-        XCTAssertEqual(CodeMarks.shownInCardProse("a\u{202E}b"), "a[U+202E]b", "the direction controls are written as in any prose")
+        XCTAssertEqual(CodeMarks.shownInProse("b" + marks(Self.stack + 2)), "b" + marks(Self.stack) + "[U+0301][U+0301]")
+        XCTAssertEqual(CodeMarks.shownInProse("a" + String(repeating: marks(Self.stack) + "\u{20DD}", count: 3)), written("a", String(repeating: marks(Self.stack) + "\u{20DD}", count: 3)))
+        XCTAssertEqual(CodeMarks.shownInProse("a\u{202E}b"), "a[U+202E]b", "the direction controls are written as in any prose")
         for words in ["Keep it \u{2764}\u{FE0F}", "\u{1F468}\u{200D}\u{1F469}", "\u{645}\u{6CC}\u{200C}\u{62E}", "cafe\u{301} ch\u{1EC7}", "a\u{200E}b", "soft\u{AD}hyphen"] {
-            XCTAssertEqual(CodeMarks.shownInCardProse(words), words)
+            XCTAssertEqual(CodeMarks.shownInProse(words), words)
         }
-        XCTAssertEqual(CodeMarks.shownInProse("b" + marks(Self.stack + 2)), "b" + marks(Self.stack + 2), "the prose of a thread's rows has no stack limit")
     }
 
-    /// Every text the card draws as words goes through `shownInCardProse`, and the card draws no other prose: a view is not drawn by any suite here, so the call is read.
+    /// Every text the card draws as words goes through `shownInProse`: a view is not drawn by any suite here, so the call is read.
     func testTheCardViewDrawsItsWordsThroughTheStackLimit() throws {
         var app = URL(fileURLWithPath: #filePath)
         for _ in 0..<3 { app.deleteLastPathComponent() }
         let lines = try String(contentsOf: app.appendingPathComponent("Sources/Screens/RequestCardView.swift"), encoding: .utf8).components(separatedBy: "\n")
             .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-        XCTAssertFalse(lines.contains { $0.contains("shownInProse") }, "a word of the card that bypasses the stack limit")
-        XCTAssertGreaterThanOrEqual(lines.filter { $0.contains("shownInCardProse") }.count, 6, "the card's words are found")
+        XCTAssertGreaterThanOrEqual(lines.filter { $0.contains("shownInProse") }.count, 6, "the card's words are found")
         XCTAssertTrue(lines.contains { $0.contains("card.shownShell") }, "the `!command` card draws the command the model marked once")
-        XCTAssertFalse(lines.contains { $0.contains("shownOnCard(command") || $0.contains("shownOnCard(folder") }, "and does not mark it again on each draw")
+        XCTAssertFalse(lines.contains { $0.contains("shown(command") || $0.contains("shown(folder") }, "and does not mark it again on each draw")
+        // A raw `Text(verbatim:` draws what the model or the view already marked: a `CodeMarks.` call, a `card.shown*` value, the card's marked `subject` and
+        // `heading` (a literal or the marked title), the effort picker's `Default` literal beside a `CodeMarks.` call, and `mono`'s `text`, which its callers take from the model.
+        // Anything else (an option's label, a name) is unmarked.
+        let marked = ["CodeMarks.", "$0 == SetupChoice.default ? \"Default\" : CodeMarks.", "card.shown", "card.subject ?? heading)", "heading)", "text)"]
+        let raw = lines.flatMap { $0.components(separatedBy: "Text(verbatim: ").dropFirst() }
+        XCTAssertGreaterThanOrEqual(raw.count, 8, "the card's Text(verbatim:) calls are found")
+        for argument in raw {
+            XCTAssertTrue(marked.contains { argument.hasPrefix($0) }, "Text(verbatim: \(argument.prefix(40))) draws a value that is not marked: use CodeMarks.shownInProse")
+        }
     }
 
     /// The line an ended card keeps is bounded before it is marked: a command of 600,000 marks is not marked whole to be drawn on one truncated line. The cut keeps both
@@ -599,7 +661,7 @@ final class RequestCardTests: XCTestCase {
     /// A marker is `[U+` and the number in capitals with at least four digits, whatever the code point.
     func testAMarkerIsWrittenWithFourDigitsOrMore() {
         XCTAssertEqual(CodeMarks.shown("\u{0007}\u{00AD}\u{FEFF}\u{E0001}\u{E007F}\u{E0100}"), "[U+0007][U+00AD][U+FEFF][U+E0001][U+E007F][U+E0100]")
-        XCTAssertEqual(CodeMarks.shownOnCard("a\u{0007}"), "a[U+0007]")
+        XCTAssertEqual(CodeMarks.shown("a\u{0007}"), "a[U+0007]")
     }
 
     /// A hidden character inside the first `limit` characters of an input longer than the limit is marked, for both the plain input and the rest of a
@@ -968,7 +1030,8 @@ final class RequestCardTests: XCTestCase {
         await task?.value
         let draft = try XCTUnwrap(sent.first?.1)
         XCTAssertEqual([draft.kind, draft.to == mini ? 1 : 0], [2, 1])
-        XCTAssertEqual(object(draft.content) as NSDictionary, ["text": "/stop", "thread": s.thread, "control": true])
+        XCTAssertEqual(object(draft.content) as NSDictionary, ["text": "/stop", "control": true])
+        XCTAssertEqual(rootHex(draft), s.thread, "the thread is the header's")
         outcome = .ended
         await c.command("/plan on")?.value
         XCTAssertEqual(c.text, "a draft in progress", "a command that was not sent leaves the draft where it was")
@@ -981,7 +1044,7 @@ final class RequestCardTests: XCTestCase {
         let file = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         for c in try XCTUnwrap(file["cases"] as? [[String: Any]]) where c["appBuilt"] as? Bool == true {
             let content = try XCTUnwrap(c["content"] as? [String: Any])
-            let built = ComposerModel.body(prompt: true, text: try XCTUnwrap(content["text"] as? String), thread: content["thread"] as? String, control: true)
+            let built = ComposerModel.body(prompt: true, text: try XCTUnwrap(content["text"] as? String), control: true)
             XCTAssertEqual(object(built) as NSDictionary, content as NSDictionary, c["name"] as? String ?? "?")
         }
     }
@@ -993,7 +1056,8 @@ final class RequestCardTests: XCTestCase {
         let task = c.submit()
         await task?.value
         let draft = try XCTUnwrap(sent.first?.1)
-        XCTAssertEqual(object(draft.content) as NSDictionary, ["text": "/stop", "thread": s.thread])
+        XCTAssertEqual(object(draft.content) as NSDictionary, ["text": "/stop"])
+        XCTAssertEqual(rootHex(draft), s.thread, "the thread is the header's")
     }
 
     func testAControlThatIsOnItsWayShowsNoPendingRow() async {
@@ -1010,7 +1074,7 @@ final class RequestCardTests: XCTestCase {
         let c = composer(s.thread)
         for word in ["/bypass on", "/bypass off", "/plan on", "/plan off"] { await c.command(word)?.value }
         XCTAssertEqual(sent.map { object($0.1.content)["text"] as? String }, ["/bypass on", "/bypass off", "/plan on", "/plan off"])
-        XCTAssertEqual(Set(sent.map { object($0.1.content)["thread"] as? String }), [s.thread])
+        XCTAssertEqual(Set(sent.map { rootHex($0.1) }), [s.thread])
     }
 
     func testStopIsOfferedOnlyForASessionOfAnActiveBot() {

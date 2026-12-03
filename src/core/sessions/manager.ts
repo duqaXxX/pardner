@@ -311,6 +311,7 @@ export class SessionManager {
     this.refuseWhenClosed();
     if (this.sessionsOf(channelId).some((session) => !session.idle)) return false;
     this.deps.state.bind(channelId, directory);
+    this.deps.chat.botState?.channelChanged(channelId, true); // the folder is checked again (paged-history design 4.8)
     return true;
   }
 

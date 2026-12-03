@@ -325,6 +325,8 @@ final class RelayConnectionTests: XCTestCase {
         XCTAssertEqual(code, .code(0))
         let own = await log.wait(from: followed ?? 0, seconds: 30, message(from: app1, named: try env("PARDNER_NAME_OWN")))
         XCTAssertNotNil(own, "the item the app submitted came back")
+        let loaded = await log.wait(from: 0, seconds: 30) { if case .loaded = $0 { true } else { false } }
+        XCTAssertNotNil(loaded, "the start set is answered: `loaded` (paged-history design 4.3 point 5)")
         // The mark is taken before the restart: the link dials again about half a second after the relay stops, which can be before `step` returns.
         let mark = log.count
         try await step("exchanged") // the relay stops and serves again on its port
@@ -337,6 +339,8 @@ final class RelayConnectionTests: XCTestCase {
         if let again, let view = deliveredView(log.entries(from: again).first!.event, "incarnation") { XCTAssertEqual(view["changed"], .bool(true)) }
         let restAgain = await log.wait(from: again ?? mark, seconds: 60) { isDelivered($0, "rest") }
         XCTAssertNotNil(restAgain, "read to rest under the new incarnation")
+        let loadedAgain = await log.wait(from: again ?? mark, seconds: 60) { if case .loaded = $0 { true } else { false } }
+        XCTAssertNotNil(loadedAgain, "the start set is asked again silently and answered: `loaded` once more (design 5.5)")
         try await step("restarted") // the second device removes this one
 
         let refused = await log.wait(from: restAgain ?? mark, seconds: 30) { isDelivered($0, "refused") }

@@ -32,7 +32,7 @@ private struct Around {
             "name": .bytes(name), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(time ?? 1_700_000_000_000 + Double(at) * 1000),
             "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array([]),
             "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-            "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: body), as: UTF8.self)), "again": .bool(false),
+            "thread": headerThread(body), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: body), as: UTF8.self)), "again": .bool(false),
         ]))
         return MessageRef(device: sender, name: name)
     }
@@ -91,10 +91,7 @@ final class SessionTextTests: XCTestCase {
         guard case .message(let m)? = s.thread.items.last else { return XCTFail("no item") }
         XCTAssertFalse(s.thread.isFooter(m))
         XCTAssertNil(s.thread.session)
-        XCTAssertNil(s.thread.windowUsage)
         XCTAssertNil(s.thread.costUsage)
-        XCTAssertTrue(s.model.windows.isEmpty)
-        XCTAssertTrue(s.model.apiBots.isEmpty)
     }
 
     func testTheHeadersLineIsTheNewestEndsAndATextWithoutOneLeavesIt() {
@@ -114,16 +111,22 @@ final class SessionTextTests: XCTestCase {
         XCTAssertEqual(Summary.spoken(model: s.model, thread: s.thread, showsTitle: true), "Fix the footer, " + before)
     }
 
-    func testTheBotsRowTakesTheNewestUsageByItsOwnTimeAcrossChannels() {
+    func testTheBotsRowIsItsOwnReportAndNoFooterMovesIt() {
         var first = Around(channel: 1)
-        // The channel read first holds the later usage, sent earlier in message time: the order is `usage.at`'s, not the message's.
-        first.say("footer", "1s", extra: ["usage": usage(at: 2_000, percent: 80)], time: 1_700_000_000_000)
+        first.model.take(usage: usageEffect(at: 2_000, percent: 80))
+        first.say("footer", "1s", extra: ["usage": usage(at: 3_000, percent: 5)])
         var second = Around(channel: 2, model: first.model)
-        second.say("footer", "1s", extra: ["usage": usage(at: 1_000, percent: 10)], time: 1_700_000_999_000)
-        XCTAssertEqual(second.model.windows[bot]?.at, 2_000)
-        XCTAssertEqual(second.model.windows[bot]?.session?.percent, 80)
-        second.say("footer", "1s", extra: ["usage": usage(at: 3_000, percent: 5)], time: 1_700_000_500_000)
-        XCTAssertEqual(second.model.windows[bot]?.session?.percent, 5, "a newer one in the other channel wins")
+        second.say("footer", "1s", extra: ["usage": usage(at: 4_000, percent: 10)])
+        XCTAssertEqual(second.model.windows[bot]?.session?.percent, 80, "a thread's footer is the thread's line, whatever its time")
+        second.model.take(usage: usageEffect(at: 1_000, percent: 7))
+        XCTAssertEqual(second.model.windows[bot]?.session?.percent, 7, "what the link tells is the bot's newest, as the link chose it")
+    }
+
+    private func usageEffect(at: Double, percent: Double? = nil, cost: Double? = nil) -> HostValue {
+        var fields: [String: HostValue] = ["at": .number(at), "session": .null, "week": .null]
+        if let percent { fields["session"] = .object(["percent": .number(percent), "resetsAt": .null]) }
+        if let cost { fields["cost"] = .number(cost) }
+        return .object(["do": .string("usage"), "bot": .bytes(bot), "usage": .object(fields)])
     }
 
     private func cost(at: Double, _ amount: Double) -> [String: Any] {
@@ -135,20 +138,24 @@ final class SessionTextTests: XCTestCase {
                        place: place, now: Date(timeIntervalSince1970: now / 1000))
     }
 
-    func testACostAloneIsAUsageAndNeverReplacesTheNewestWindows() {
+    func testACostAloneIsAUsageOfTheThreadAndOfTheBotsReportButNeverItsWindows() {
         var s = Around()
-        s.say("footer", "1s", extra: ["usage": usage(at: 1_000, percent: 10)])
+        s.model.take(usage: usageEffect(at: 1_000, percent: 10))
         s.say("footer", "1s", extra: ["usage": cost(at: 2_000, 1.84)])
-        XCTAssertEqual(s.model.windows[bot]?.at, 1_000, "a usage with no window is not the windows")
+        XCTAssertEqual(s.model.windows[bot]?.at, 1_000, "the footer's cost is the thread's")
         XCTAssertEqual(s.thread.costUsage?.cost, 1.84)
+        XCTAssertTrue(s.model.apiBots.isEmpty, "a bot is an API bot by its own report")
+        s.model.take(usage: usageEffect(at: 3_000, cost: 1.84))
+        XCTAssertNil(s.model.windows[bot], "a usage with no window is no window")
         XCTAssertEqual(s.model.apiBots, [bot])
         s.say("footer", "1s", extra: ["usage": cost(at: 1_500, 9)])
-        XCTAssertEqual(s.thread.costUsage?.cost, 1.84, "the newest by its own time")
+        XCTAssertEqual(s.thread.costUsage?.cost, 1.84, "the thread's newest by its own time")
     }
 
     func testTheCostIsTheThreadsOwnAndAPISeenIsTheBots() {
         var first = Around(channel: 1)
         first.say("footer", "1s", extra: ["usage": cost(at: 1_763_999_820_000, 1.84)])
+        first.model.take(usage: usageEffect(at: 1_763_999_820_000, cost: 1.84))
         var second = Around(channel: 2, model: first.model)
         XCTAssertNil(second.thread.costUsage)
         XCTAssertEqual(line(first, plan: nil), "API · $1.84 this session")
@@ -164,6 +171,8 @@ final class SessionTextTests: XCTestCase {
         XCTAssertEqual(line(s, plan: "Claude Max"), "Claude Max", "a plan with no window read: the plan alone, never API")
         XCTAssertNil(line(s, plan: "Claude Max", profileRead: false), "a profile not read yet")
         s.say("footer", "1s", extra: ["usage": usage(at: 1_763_999_820_000, percent: 40)])
+        XCTAssertEqual(line(s, plan: "Claude Max"), "Claude Max", "a footer is no report of the bot")
+        s.model.take(usage: usageEffect(at: 1_763_999_820_000, percent: 40))
         XCTAssertEqual(line(s, plan: "Claude Max"), "Claude Max · 5h 40%")
         XCTAssertEqual(line(s, plan: "Claude Max", now: 1_764_000_600_001), "Claude Max · 5h 40%", "old values carry no time")
         XCTAssertNil(line(s, plan: nil), "windows without a cost never make an API account")

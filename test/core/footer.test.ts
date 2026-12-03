@@ -177,6 +177,59 @@ test("cache fetches once per ttl and after invalidate", async () => {
   assert.equal(calls, 3);
 });
 
+test("the cache says it changed after each read that gave limits, and after no failed one", async () => {
+  let told = 0;
+  let fails = false;
+  const cache = new UsageCache(
+    async () => {
+      if (fails) throw new Error("no answer");
+      return { session: { percent: 5, resetsAt: null }, week: null, account: null };
+    },
+    { ttl: 0, changed: () => (told += 1), warn: () => {} },
+  );
+  await cache.refreshIfStale();
+  assert.equal(told, 1);
+  assert.notEqual(cache.readAt, null, "the date is set before it is told");
+  await cache.refreshIfStale();
+  assert.equal(told, 2, "one for each read, whether or not the limits moved");
+  fails = true;
+  await cache.refreshIfStale();
+  assert.equal(told, 2, "a failed read changes nothing");
+});
+
+test("a sink that fails when told of a read is no failed read: nothing is warned and the read counts", async () => {
+  const warned: string[] = [];
+  let calls = 0;
+  const cache = new UsageCache(
+    async () => {
+      calls += 1;
+      return { session: { percent: 5, resetsAt: null }, week: null, account: null };
+    },
+    {
+      changed: () => {
+        throw new Error("the sink failed");
+      },
+      warn: (message) => warned.push(message),
+    },
+  );
+  await cache.refreshIfStale().catch(() => {});
+  assert.deepEqual(warned, [], "not logged as a refresh that failed");
+  await cache.refreshIfStale().catch(() => {});
+  assert.equal(calls, 1, "the read counted: the next one waits for the ttl");
+});
+
+test("a cost noted is kept with its date and told as a change", () => {
+  let told = 0;
+  const cache = new UsageCache(async () => ({ session: null, week: null, account: null }), {
+    now: () => 77,
+    changed: () => (told += 1),
+  });
+  assert.equal(cache.cost, null);
+  cache.noteCost(1.5);
+  assert.deepEqual(cache.cost, { value: 1.5, at: 77 });
+  assert.equal(told, 1);
+});
+
 test("a refresh already running is not started twice", async () => {
   let calls = 0;
   let release: () => void = () => {};

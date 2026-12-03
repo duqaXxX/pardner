@@ -244,6 +244,52 @@ final class MessageGroundsTests: XCTestCase {
         XCTAssertGreaterThan(found(try bitmap(host), ["code-bg"], dark: true)["code-bg"]?.count ?? 0, 100, "the card is the dark theme's")
     }
 
+    /// #276: after a scroll step the text stood a line or two above its grounds. The size was measured by setting the container to the proposed width at every
+    /// step (wider than the view when the text is narrower than the row), which threw the layout away: the text system then placed the lines in view from
+    /// estimates of what is above them, and the grounds are computed from the laid-out text. The message here is narrower than the 400 points proposed, as a
+    /// `/status` answer is narrower than its row. Each line stays where the full layout puts it, and the glyphs of the last span stay inside its ground.
+    func testTheTextStaysOnItsGroundsWhileTheThreadScrolls() throws {
+        let spans = (1...14).map { "Line \($0): `value \($0)`" }.joined(separator: "\n\n")
+        let words = (1...30).map { "Paragraph line \($0) with some words." }.joined(separator: "\n\n")
+        let (host, window, scroll, view) = try scrolling("\(spans)\n\n\(words)")
+        let layout = try XCTUnwrap(view.textLayoutManager)
+        func line(_ word: String) throws -> CGRect {
+            let range = (view.string as NSString).range(of: word)
+            let from = try XCTUnwrap(layout.location(layout.documentRange.location, offsetBy: range.location))
+            var frame = CGRect.null
+            layout.enumerateTextSegments(in: try XCTUnwrap(NSTextRange(location: from, end: layout.location(from, offsetBy: range.length))), type: .standard, options: []) { _, rect, _, _ in
+                frame = frame.union(rect)
+                return true
+            }
+            return frame.offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+        }
+        layout.ensureLayout(for: layout.documentRange)
+        let laidOut = try line("value 14")
+        XCTAssertLessThan(view.bounds.width, 300, "the text is narrower than the width it is proposed")
+        for y in [250, 290, 330, 250] as [CGFloat] {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            XCTAssertEqual(try line("value 14"), laidOut, "the line is where the full layout puts it, scrolled to \(y)")
+            // The rows that hold a dark pixel, in the span's columns and from eight points above its line to eight under it: all are the span's own glyphs.
+            let rep = try bitmap(host)
+            let factor = CGFloat(rep.pixelsWide) / rep.size.width
+            let span = host.convert(laidOut, from: view)
+            guard span.minY >= 8, span.maxY + 8 <= host.bounds.height else { XCTFail("the span is not in view, scrolled to \(y): \(span)"); continue }
+            var ink: [CGFloat] = []
+            for py in max(Int((span.minY - 8) * factor), 0)..<min(Int((span.maxY + 8) * factor), rep.pixelsHigh) {
+                let dark = (Int(span.minX * factor)..<Int(span.maxX * factor)).contains { px in
+                    rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB).map { $0.redComponent + $0.greenComponent + $0.blueComponent < 1.2 } ?? false
+                }
+                if dark { ink.append(CGFloat(py) / factor) }
+            }
+            XCTAssertGreaterThan(ink.count, 5, "the span's glyphs are drawn, scrolled to \(y)")
+            XCTAssertGreaterThanOrEqual(ink.first ?? 0, span.minY, "no glyph above the span's ground, scrolled to \(y)")
+            XCTAssertLessThanOrEqual(ink.last ?? 0, span.maxY, "no glyph under the span's ground, scrolled to \(y)")
+        }
+    }
+
     /// The copy button of a code block with a language sits at its header's right end, a block with none has one in the card's corner; both copy the block.
     func testACodeBlocksCopyButtonIsInItsHeaderOrItsCornerAndCopiesTheBlock() throws {
         for fence in ["```swift", "```"] {

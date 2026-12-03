@@ -1913,3 +1913,107 @@ test("a name fed between a persist and its answer is not counted as stored: the 
   );
   assert.equal(writes.at(-1)?.fed?.length, 1, "the name reaches the store");
 });
+
+test("a link whose reader is light sends read-light for the first pass, a probe before its rest included, and read after it (paged-history design 4.3 point 1)", () => {
+  const s = scene();
+  const epoch = s.epoch();
+  s.wire.put(4, prompt(s, epoch));
+  const a = rig({ who: { ...s.who, light: true } }, 0, { s, epoch });
+  a.link.start(0);
+  a.hello(0);
+  assert.deepEqual(sends(a.give(1, [s.wire.served()], 1)), [{ type: "read-light", from: 0 }]);
+  a.give(1, [{ type: "position", from: 0, incarnation: s.wire.incarnation }], 2);
+  assert.deepEqual(
+    sends(a.link.networkUp(3)),
+    [{ type: "read-light", from: 0 }],
+    "a probe before the rest is light too",
+  );
+  a.give(1, s.wire.readLight(), 4);
+  assert.equal(a.link.state, "rest");
+  assert.deepEqual(sends(a.link.tick(600_004)), [{ type: "read", from: a.link.reading.cursor }]);
+});
+
+/** A light link at rest on a wire of `n` prompts read as stubs. */
+function lightRig(n: number) {
+  const s = scene();
+  const epoch = s.epoch();
+  const at = Array.from({ length: n }, (_, i) =>
+    s.wire.put(4, prompt(s, epoch, fill(20 + i, 16), i + 1)),
+  );
+  const a = rig({ who: { ...s.who, light: true } }, 0, { s, epoch });
+  a.note(a.link.start(0));
+  a.hello(0);
+  a.give(1, [s.wire.served(), ...s.wire.readLight()], 0);
+  return { ...a, at };
+}
+
+test("design 4.2 a get goes out under the link's own request number, and its result is the get's, never a submit's [U1 ledger row 6]", () => {
+  const a = lightRig(3);
+  assert.equal(a.link.state, "rest");
+  const item = a.s.wire.items[a.at[0] as number] as { signed: Bytes; sig: Bytes };
+  const submit = a.link.submit(4, item.signed, item.sig, 100);
+  assert.ok(submit !== "busy");
+  const got = a.link.get([a.at[1] as number, a.at[2] as number], 100);
+  assert.ok(typeof got === "object");
+  assert.equal(got.request, submit.request + 1, "the next number of the one counter");
+  const frame = sends(got.effects)[0];
+  assert.deepEqual(frame, {
+    type: "get",
+    request: got.request,
+    positions: [{ position: a.at[1] }, { position: a.at[2] }],
+  });
+  // Each answer is the request's own: the submit's result frees the submit and leaves the get in flight.
+  const first = a.give(1, [{ type: "result", request: submit.request, code: 0 }], 200);
+  assert.deepEqual(
+    first.filter((e) => e.do === "answer"),
+    [{ do: "answer", request: submit.request, code: 0 }],
+  );
+  const out = a.give(
+    1,
+    [
+      a.s.wire.got(got.request, a.at[1] as number),
+      a.s.wire.got(got.request, a.at[2] as number),
+      { type: "result", request: got.request, code: 0 },
+    ],
+    300,
+  );
+  assert.deepEqual(
+    out.filter((e) => e.do === "deliver" && e.out.do === "message").length,
+    2,
+    "a message for each position",
+  );
+  assert.deepEqual(
+    out.filter((e) => e.do === "answer"),
+    [{ do: "answer", request: got.request, code: 0 }],
+  );
+  assert.equal(
+    a.link.tick(30_000 + 300).some((e) => e.do === "close"),
+    false,
+    "answered, so no deadline is left",
+  );
+});
+
+test("design 4.2 a get is busy while the link is not reading or at rest and before the first pass has rested, bad-input for a list the reading will never take; a drop answers it unanswered", () => {
+  const s = scene();
+  const epoch = s.epoch();
+  const at = s.wire.put(4, prompt(s, epoch));
+  const a = rig({ who: { ...s.who, light: true } }, 0, { s, epoch });
+  assert.equal(a.link.get([at], 0), "busy", "not started");
+  a.note(a.link.start(0));
+  a.hello(0);
+  assert.equal(a.link.get([at], 0), "busy", "proving");
+  a.give(1, [s.wire.served(), ...s.wire.readLight().slice(0, 3)], 0);
+  assert.equal(a.link.get([at], 0), "busy", "the first pass has not rested");
+  a.give(1, s.wire.readLight(a.link.reading.cursor), 0);
+  assert.equal(a.link.get([], 0), "bad-input", "an empty list");
+  assert.equal(a.link.get([0], 0), "bad-input", "a device entry is no message");
+  assert.equal(a.link.get([at, at], 0), "bad-input", "a position twice");
+  assert.equal(a.link.get([at + 100], 0), "bad-input", "a position the reading never read");
+  const ok = a.link.get([at], 10);
+  assert.ok(typeof ok === "object");
+  const dropped = a.note(a.link.closed(1, 20));
+  assert.deepEqual(
+    dropped.filter((e) => e.do === "answer"),
+    [{ do: "answer", request: ok.request, code: "unanswered" }],
+  );
+});

@@ -5,10 +5,11 @@
  * after the model's rules ends with ` [model]`.
  */
 import assert from "node:assert/strict";
-import { existsSync, openSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { encodeDeletion } from "../../src/protocol/deletion.ts";
+import { idKey } from "../../src/protocol/device-log.ts";
 import { changed } from "../../src/relay/directory.ts";
 import {
   DARWIN,
@@ -29,7 +30,16 @@ import {
 } from "./deletion-world.ts";
 import { type Device, hold, settle } from "./session.ts";
 import { platform, track } from "./support.ts";
-import { fill, keyed, memberEntry, message, person, signedBy } from "./world.ts";
+import {
+  DEVICE,
+  epochEntry,
+  fill,
+  keyed,
+  memberEntry,
+  message,
+  person,
+  signedBy,
+} from "./world.ts";
 
 /** The heads a device was given after its first tombstone: none may end at or before the deletion's position (3.6, point 2). */
 function headsAfterTombstone(d: Device): number[] {
@@ -60,7 +70,7 @@ test("a deletion of messages is placed, answered accepted, and its targets becom
     id: w.journal.placed[at]?.id,
     kind: 4,
     channel: w.channel,
-    header: { sender: w.alice.first.id, name: name(1), re: undefined },
+    header: { sender: w.alice.first.id, name: name(1), re: undefined, thread: undefined },
   });
   assert.equal(items(reader).length, w.journal.placed.length, "every position is served once");
   const last = items(reader).at(-1);
@@ -377,5 +387,129 @@ test(
       "ids and chains are the stored ones",
     );
     assert.equal(relay.seq.submit(w.a, MESSAGE, prompt.signed, prompt.sig).code, 0);
+  },
+);
+
+// Q4 (deletion design 12): the relay's closure reads the header's thread, as a device's does, so it erases a
+// thread whole, keeps the thread in the tombstone and refuses a message into the deleted thread.
+test(
+  "the relay erases a thread's member of no `re` when the root is deleted, and its tombstone keeps the thread [model X12, X14]",
+  DARWIN,
+  async () => {
+    const w = await world();
+    const root = w.make.prompt(1);
+    const member = w.make.bot(2, 1, undefined as never, { re: undefined, thread: w.ref(1) });
+    const elsewhere = w.make.bot(3, 1, undefined as never, { re: undefined, thread: w.ref(9) });
+    await w.sent(root, member, elsewhere);
+    const at = w.journal.placed.length - 2;
+    assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0, "the root alone is listed");
+    assert.equal(kinds(w)[at], 5, "the member is a tombstone");
+    assert.equal(kinds(w)[at + 1], MESSAGE, "a member of another thread stays");
+    assert.equal(has(join(w.dir, "journal"), member), false, "its signed bytes are gone");
+    const reader = await w.connect().prove(w.alice.first, w.alice);
+    await read(reader);
+    assert.deepEqual(tombstoneAt(reader, at)?.header, {
+      sender: w.bot.id,
+      name: name(2),
+      re: undefined,
+      thread: w.ref(1),
+    });
+  },
+);
+
+test(
+  "the relay refuses a message into a deleted thread on its thread alone, with 12 and nothing placed [model X13]",
+  DARWIN,
+  async () => {
+    const w = await world();
+    await w.sent(w.make.prompt(1));
+    assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+    const placed = w.journal.placed.length;
+    const late = w.make.bot(3, 1, undefined as never, { re: undefined, thread: w.ref(1) });
+    assert.equal(await w.code(MESSAGE, late), DELETED);
+    const edit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) }, { thread: w.ref(1) });
+    assert.equal(await w.code(MESSAGE, edit), DELETED, "an edit of the refused one");
+    const other = w.make.bot(5, 1, undefined as never, { re: undefined, thread: w.ref(9) });
+    assert.equal(await w.code(MESSAGE, other), 0, "another thread is not refused");
+    assert.equal(w.journal.placed.length, placed + 1);
+  },
+);
+
+test(
+  "X9 a start that finds a deletion not erased erases the thread whole from the journal's headers, keeps its thread in the tombstone, and refuses an arrival into it",
+  DARWIN,
+  async () => {
+    const w = await world();
+    const root = w.make.prompt(1);
+    const member = w.make.bot(2, 1, undefined as never, { re: undefined, thread: w.ref(1) });
+    await w.sent(root, member);
+    const d = w.deletion(10, [w.ref(1)]);
+    // Placed and not erased: the process stops before the handler's erase.
+    assert.equal(w.seq.submit(w.a, DELETION, d.signed, d.sig).code, 0);
+    await w.flush();
+    const relay = await started(w.dir);
+    assert.deepEqual(relay.journal.placed.map((p) => p.kind).slice(-3), [5, 5, DELETION]);
+    assert.equal(has(join(w.dir, "journal"), member), false);
+    const tombs = [...relay.journal.scan([5])].map((f) => f.item.tombstone?.header?.thread);
+    assert.deepEqual(tombs, [undefined, w.ref(1)], "the member's tombstone names its thread");
+    const late = w.make.bot(3, 1, undefined as never, { re: undefined, thread: w.ref(1) });
+    assert.equal(
+      relay.seq.submit(w.alice.conn(w.bot), MESSAGE, late.signed, late.sig).code,
+      DELETED,
+      "by the closure rebuilt from the targets, with no tombstone's thread",
+    );
+  },
+);
+
+test(
+  "X15 another person's message in a deleted thread is not erased, and is refused when it arrives after the root was erased [model X15]",
+  DARWIN,
+  async () => {
+    const w = await world();
+    const bob = person();
+    // A relay enrols one person; a second one is in the journal, as the other tests of channels put her.
+    w.journal.append({ kind: DEVICE, signed: bob.genesis.signed, sig: bob.genesis.sig });
+    await w.flush();
+    const relay = await started(w.dir);
+    const seq = relay.seq;
+    const members = () => seq.channels.get(idKey(w.channel))?.members ?? [];
+    const invite = memberEntry(w.alice, members(), { kind: "add", person: bob.id, role: "member" });
+    assert.equal(seq.submit(w.a, MEMBER, invite.signed, invite.sig).code, 0);
+    const accept = memberEntry(bob, members(), { kind: "accept" });
+    assert.equal(seq.submit(bob.conn(), MEMBER, accept.signed, accept.sig).code, 0);
+    const e = epochEntry(seq, w.channel, { person: w.alice, device: w.alice.first }, [
+      w.alice,
+      bob,
+    ]);
+    assert.equal(seq.submit(w.a, EPOCH, e.signed, e.sig).code, 0);
+    const epoch = { id: platform.sha256(e.signed), key: e.key };
+    const put = (by: typeof bob, counter: number, n: number, over = {}, to = seq) => {
+      const m = message(by.first, w.channel, epoch, { counter, name: name(n), ...over });
+      return { m, code: to.submit(by.conn(), MESSAGE, m.signed, m.sig).code };
+    };
+    const inThread = { thread: w.ref(1) };
+    const root = put(w.alice, 1, 1, { kind: 2, to: w.bot.id });
+    const mine = put(w.alice, 2, 2, inThread);
+    const theirs = put(bob, 1, 3, inThread);
+    assert.deepEqual([root.code, mine.code, theirs.code], [0, 0, 0]);
+    const d = w.deletion(10, [w.ref(1)]);
+    assert.equal(seq.submit(w.a, DELETION, d.signed, d.sig).code, 0);
+    await relay.rounds.wait(relay.rounds.written);
+    closeSync(relay.lock);
+    const after = await started(w.dir); // a start erases what the deletion covers
+    assert.equal(has(join(w.dir, "journal"), root.m), false, "the root is erased");
+    assert.equal(has(join(w.dir, "journal"), mine.m), false, "so is hers in the thread");
+    assert.equal(has(join(w.dir, "journal"), theirs.m), true, "his stays: not hers to erase");
+    assert.equal(
+      put(bob, 2, 4, inThread, after.seq).code,
+      DELETED,
+      "his arrival is refused by the erased root",
+    );
+    assert.equal(put(w.alice, 3, 5, inThread, after.seq).code, DELETED, "and hers by the closure");
+    assert.equal(
+      put(bob, 3, 6, {}, after.seq).code,
+      0,
+      "a message of his outside the thread is not",
+    );
   },
 );

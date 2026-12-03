@@ -55,8 +55,22 @@ public final class SecureEnclaveKeyStore: KeyStore, Sendable {
     /// A failure of the enclave or the blob is a `Fault`; only the package's own `Failure`s are values.
     private func guarded<T>(_ body: () throws -> T) throws -> T {
         do { return try body() } catch let failure as Failure { throw failure } catch let fault as Fault { throw fault } catch {
-            throw Fault(message: "the Secure Enclave key store: \(error)")
+            throw Self.fault(for: error)
         }
+    }
+
+    /// The `Fault` for an error of the system (CryptoKit, LocalAuthentication): a message reaches a screen through `Problem.reason`, so it holds the error's own
+    /// reason or, with none, its domain and code, never the error's description, which prints as a dump.
+    static func fault(for error: Error) -> Fault { Fault(message: "the Secure Enclave key store failed (\(reason(of: error)))") }
+
+    /// The reason of `error` as a clause (`ErrorWords`, the rule `Problem` words a system error by), else its status (a CryptoKit error that wraps one) or its domain and code.
+    private static func reason(of error: Error) -> String {
+        let own = (error as? LocalizedError)?.errorDescription.map(ErrorWords.clause)
+        if let own, !own.isEmpty { return own }
+        // Bridged to an NSError this is code 0 with no user info, so the status is read before the bridge.
+        if case CryptoKitError.underlyingCoreCryptoError(let status) = error { return "CryptoKit status \(status)" }
+        let ns = error as NSError
+        return ErrorWords.systemReason(error) ?? "\(ns.domain) code \(ns.code)"
     }
 
     private func blob(_ name: String, _ use: KeyUse) throws -> Data {
@@ -99,7 +113,7 @@ public final class SecureEnclaveKeyStore: KeyStore, Sendable {
         var error: Unmanaged<CFError>?
         // After the first login since boot, also while the screen is locked (decision D1); never a prompt.
         guard let control = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage, &error) else {
-            throw Fault(message: "the access control cannot be made: \(error?.takeRetainedValue().localizedDescription ?? "unknown")")
+            throw Fault(message: "the access control cannot be made: \(error.map { reason(of: $0.takeRetainedValue() as Error) } ?? "unknown")")
         }
         return control
     }

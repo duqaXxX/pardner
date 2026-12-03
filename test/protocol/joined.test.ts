@@ -70,6 +70,7 @@ for (const name of [
   "frames",
   "chain",
   "profile",
+  "bot-state",
   "space",
   "name",
   "arrangement",

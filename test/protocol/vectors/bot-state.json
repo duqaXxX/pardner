@@ -1,0 +1,1629 @@
+{
+ "structure": "bot-state",
+ "version": 1,
+ "source": "paged-history design 4.8 and the bounds fixed in its unit, 2026-12-02, written in gen-bot-state.mjs; synthetic ids and paths; the verdicts are the design's rules",
+ "cases": [
+  {
+   "name": "a usage with no limit",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":null}",
+   "output": "{\"at\":1700000000000,\"session\":null,\"week\":null}"
+  },
+  {
+   "name": "a usage with both limits",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":{\"percent\":12.5,\"resetsAt\":1700000100000},\"week\":{\"percent\":40,\"resetsAt\":null}}",
+   "output": "{\"at\":1700000000000,\"session\":{\"percent\":12.5,\"resetsAt\":1700000100000},\"week\":{\"percent\":40,\"resetsAt\":null}}"
+  },
+  {
+   "name": "a usage with a cost",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":3.25}",
+   "output": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":3.25}"
+  },
+  {
+   "name": "a usage with a cost of 0",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":0}",
+   "output": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":0}"
+  },
+  {
+   "name": "a usage whose limits are missing reads as none",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000}",
+   "output": "{\"at\":1700000000000,\"session\":null,\"week\":null}"
+  },
+  {
+   "name": "a usage with a key it does not know",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"later\":{\"x\":1}}",
+   "output": "{\"at\":1700000000000,\"session\":null,\"week\":null}"
+  },
+  {
+   "name": "a limit with a key it does not know",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":{\"percent\":1,\"resetsAt\":2,\"later\":3},\"week\":null}",
+   "output": "{\"at\":1700000000000,\"session\":{\"percent\":1,\"resetsAt\":2},\"week\":null}"
+  },
+  {
+   "name": "a limit with no resetsAt reads as null",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":{\"percent\":7},\"week\":null}",
+   "output": "{\"at\":1700000000000,\"session\":{\"percent\":7,\"resetsAt\":null},\"week\":null}"
+  },
+  {
+   "name": "an at of 0",
+   "op": "usage-read",
+   "text": "{\"at\":0,\"session\":null,\"week\":null}",
+   "output": "{\"at\":0,\"session\":null,\"week\":null}"
+  },
+  {
+   "name": "the largest at",
+   "op": "usage-read",
+   "text": "{\"at\":9007199254740991,\"session\":null,\"week\":null}",
+   "output": "{\"at\":9007199254740991,\"session\":null,\"week\":null}"
+  },
+  {
+   "name": "a percent of 0",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":{\"percent\":0,\"resetsAt\":null},\"week\":null}",
+   "output": "{\"at\":1700000000000,\"session\":{\"percent\":0,\"resetsAt\":null},\"week\":null}"
+  },
+  {
+   "name": "the largest percent",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":{\"percent\":1000,\"resetsAt\":null},\"week\":null}",
+   "output": "{\"at\":1700000000000,\"session\":{\"percent\":1000,\"resetsAt\":null},\"week\":null}"
+  },
+  {
+   "name": "the largest cost",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":1000000000}",
+   "output": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":1000000000}"
+  },
+  {
+   "name": "content that is not JSON",
+   "op": "usage-read",
+   "text": "{",
+   "fails": "bad-input"
+  },
+  {
+   "name": "content that is an array",
+   "op": "usage-read",
+   "text": "[]",
+   "fails": "bad-input"
+  },
+  {
+   "name": "content that is a number",
+   "op": "usage-read",
+   "text": "7",
+   "fails": "bad-input"
+  },
+  {
+   "name": "content that is null",
+   "op": "usage-read",
+   "text": "null",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a usage with no at",
+   "op": "usage-read",
+   "text": "{\"session\":null,\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a negative at",
+   "op": "usage-read",
+   "text": "{\"at\":-1,\"session\":null,\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a fractional at",
+   "op": "usage-read",
+   "text": "{\"at\":1.5,\"session\":null,\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an at past 2^53 - 1",
+   "op": "usage-read",
+   "text": "{\"at\":9007199254740992,\"session\":null,\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an at as text",
+   "op": "usage-read",
+   "text": "{\"at\":\"1\",\"session\":null,\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a limit as text",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":\"12\",\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a limit as an array",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":[],\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a limit with no percent",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":{\"resetsAt\":1},\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a negative percent",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":{\"percent\":-0.1,\"resetsAt\":null},\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a percent past 1000",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":{\"percent\":1000.5,\"resetsAt\":null}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a percent as text",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":{\"percent\":\"5\",\"resetsAt\":null}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a fractional resetsAt",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":{\"percent\":1,\"resetsAt\":1.5},\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a negative resetsAt",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":{\"percent\":1,\"resetsAt\":-1},\"week\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a negative cost",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":-1}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a cost past a billion",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":1000000001}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a cost as text",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":\"1\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a null cost",
+   "op": "usage-read",
+   "text": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a usage with no limit",
+   "op": "usage-encode",
+   "inputs": {
+    "at": 1700000000000,
+    "session": null,
+    "week": null
+   },
+   "output": "{\"at\":1700000000000,\"session\":null,\"week\":null}"
+  },
+  {
+   "name": "a usage with both limits",
+   "op": "usage-encode",
+   "inputs": {
+    "at": 1700000000000,
+    "session": {
+     "percent": 12.5,
+     "resetsAt": 1700000100000
+    },
+    "week": {
+     "percent": 40,
+     "resetsAt": null
+    }
+   },
+   "output": "{\"at\":1700000000000,\"session\":{\"percent\":12.5,\"resetsAt\":1700000100000},\"week\":{\"percent\":40,\"resetsAt\":null}}"
+  },
+  {
+   "name": "a usage with a cost",
+   "op": "usage-encode",
+   "inputs": {
+    "at": 1700000000000,
+    "session": null,
+    "week": null,
+    "cost": 3.25
+   },
+   "output": "{\"at\":1700000000000,\"session\":null,\"week\":null,\"cost\":3.25}"
+  },
+  {
+   "name": "a usage with a negative at",
+   "op": "usage-encode",
+   "inputs": {
+    "at": -1,
+    "session": null,
+    "week": null
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a usage with a percent past 1000",
+   "op": "usage-encode",
+   "inputs": {
+    "at": 1700000000000,
+    "session": {
+     "percent": 1001,
+     "resetsAt": null
+    },
+    "week": null
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a usage with a negative cost",
+   "op": "usage-encode",
+   "inputs": {
+    "at": 1700000000000,
+    "session": null,
+    "week": null,
+    "cost": -0.01
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "one usage",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "10"
+  },
+  {
+   "name": "the newest place wins",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    },
+    {
+     "position": 5,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000002",
+     "content": "{\"at\":30,\"session\":null,\"week\":null}"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "30"
+  },
+  {
+   "name": "the newest place wins whatever arrived last",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 5,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000002",
+     "content": "{\"at\":30,\"session\":null,\"week\":null}"
+    },
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "30"
+  },
+  {
+   "name": "a usage with a smaller at that is placed later wins",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":50,\"session\":null,\"week\":null}"
+    },
+    {
+     "position": 5,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000002",
+     "content": "{\"at\":20,\"session\":null,\"week\":null}"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "20"
+  },
+  {
+   "name": "each bot its own",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    },
+    {
+     "position": 5,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000002",
+     "name": "00000000000000000000000000000002",
+     "content": "{\"at\":20,\"session\":null,\"week\":null}"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000002",
+   "output": "20"
+  },
+  {
+   "name": "a bot with none",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000003",
+   "output": "none"
+  },
+  {
+   "name": "an unreadable newest leaves the one before",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    },
+    {
+     "position": 5,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000002",
+     "content": "{"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "10"
+  },
+  {
+   "name": "an unreadable first copy counts at its place",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{"
+    },
+    {
+     "position": 5,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "none"
+  },
+  {
+   "name": "a name's later copy is no newer place",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    },
+    {
+     "position": 5,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000002",
+     "content": "{\"at\":30,\"session\":null,\"week\":null}"
+    },
+    {
+     "position": 9,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":99,\"session\":null,\"week\":null}"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "30"
+  },
+  {
+   "name": "the same message taken again once it opens",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{"
+    },
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "10"
+  },
+  {
+   "name": "a copy with files is no usage",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    },
+    {
+     "position": 5,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000002",
+     "content": "{\"at\":30,\"session\":null,\"week\":null}",
+     "files": 1
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "10"
+  },
+  {
+   "name": "another kind is no usage",
+   "op": "usage-shown",
+   "values": [
+    {
+     "position": 3,
+     "kind": 18,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001",
+     "content": "{\"at\":10,\"session\":null,\"week\":null}"
+    },
+    {
+     "position": 5,
+     "kind": 8,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000002",
+     "content": "{\"at\":99,\"session\":null,\"week\":null}"
+    },
+    {
+     "position": 6,
+     "kind": 13,
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000003",
+     "content": "{\"at\":98,\"session\":null,\"week\":null}"
+    }
+   ],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "10"
+  },
+  {
+   "name": "no message shows none",
+   "op": "usage-shown",
+   "values": [],
+   "text": "0000000000000000000000000000000000000000000000000000000000000001",
+   "output": "none"
+  },
+  {
+   "name": "a state with nothing at work",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a state with two roots, sorted",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"}]}"
+  },
+  {
+   "name": "roots in another order are written sorted",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000001\"}]}"
+  },
+  {
+   "name": "a root named twice is written once",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"}]}"
+  },
+  {
+   "name": "the bind word usable",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "the bind word untrusted",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"untrusted\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"untrusted\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "the bind word missing",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"missing\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"missing\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "the bind word unreadable",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"unreadable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"unreadable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "the mode normal",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "the mode plan",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"plan\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"plan\"},\"working\":[]}"
+  },
+  {
+   "name": "the mode bypass",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"bypass\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"bypass\"},\"working\":[]}"
+  },
+  {
+   "name": "a model and an effort the agent names",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"claude-sonnet\",\"effort\":\"high\",\"mode\":\"plan\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"claude-sonnet\",\"effort\":\"high\",\"mode\":\"plan\"},\"working\":[]}"
+  },
+  {
+   "name": "a folder of 1,024 code points",
+   "op": "state-read",
+   "text": "{\"folder\":\"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a folder of 1,024 code points of three bytes each",
+   "op": "state-read",
+   "text": "{\"folder\":\"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a folder with a space and a dot",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/my docs/v1.2\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/my docs/v1.2\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a folder with a variation selector, as the folder list offers it",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/⭐️ side\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/⭐️ side\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a folder with a zero width space, as the folder list offers it",
+   "op": "state-read",
+   "text": "{\"folder\":\"/a​b\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/a​b\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a folder with a joiner, as the folder list offers it",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/👨‍💻 work\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/👨‍💻 work\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a model of 128 code points and an effort of 32",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\",\"effort\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\",\"effort\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "64 roots",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000002\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000003\",\"name\":\"00000000000000000000000000000003\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000004\",\"name\":\"00000000000000000000000000000004\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000005\",\"name\":\"00000000000000000000000000000005\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000006\",\"name\":\"00000000000000000000000000000006\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000007\",\"name\":\"00000000000000000000000000000007\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000008\",\"name\":\"00000000000000000000000000000008\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000009\",\"name\":\"00000000000000000000000000000009\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000a\",\"name\":\"0000000000000000000000000000000a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000b\",\"name\":\"0000000000000000000000000000000b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000c\",\"name\":\"0000000000000000000000000000000c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000d\",\"name\":\"0000000000000000000000000000000d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000e\",\"name\":\"0000000000000000000000000000000e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000f\",\"name\":\"0000000000000000000000000000000f\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000010\",\"name\":\"00000000000000000000000000000010\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000011\",\"name\":\"00000000000000000000000000000011\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000012\",\"name\":\"00000000000000000000000000000012\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000013\",\"name\":\"00000000000000000000000000000013\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000014\",\"name\":\"00000000000000000000000000000014\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000015\",\"name\":\"00000000000000000000000000000015\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000016\",\"name\":\"00000000000000000000000000000016\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000017\",\"name\":\"00000000000000000000000000000017\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000018\",\"name\":\"00000000000000000000000000000018\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000019\",\"name\":\"00000000000000000000000000000019\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001a\",\"name\":\"0000000000000000000000000000001a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001b\",\"name\":\"0000000000000000000000000000001b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001c\",\"name\":\"0000000000000000000000000000001c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001d\",\"name\":\"0000000000000000000000000000001d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001e\",\"name\":\"0000000000000000000000000000001e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001f\",\"name\":\"0000000000000000000000000000001f\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000020\",\"name\":\"00000000000000000000000000000020\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000021\",\"name\":\"00000000000000000000000000000021\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000022\",\"name\":\"00000000000000000000000000000022\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000023\",\"name\":\"00000000000000000000000000000023\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000024\",\"name\":\"00000000000000000000000000000024\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000025\",\"name\":\"00000000000000000000000000000025\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000026\",\"name\":\"00000000000000000000000000000026\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000027\",\"name\":\"00000000000000000000000000000027\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000028\",\"name\":\"00000000000000000000000000000028\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000029\",\"name\":\"00000000000000000000000000000029\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002a\",\"name\":\"0000000000000000000000000000002a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002b\",\"name\":\"0000000000000000000000000000002b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002c\",\"name\":\"0000000000000000000000000000002c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002d\",\"name\":\"0000000000000000000000000000002d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002e\",\"name\":\"0000000000000000000000000000002e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002f\",\"name\":\"0000000000000000000000000000002f\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000030\",\"name\":\"00000000000000000000000000000030\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000031\",\"name\":\"00000000000000000000000000000031\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000032\",\"name\":\"00000000000000000000000000000032\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000033\",\"name\":\"00000000000000000000000000000033\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000034\",\"name\":\"00000000000000000000000000000034\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000035\",\"name\":\"00000000000000000000000000000035\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000036\",\"name\":\"00000000000000000000000000000036\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000037\",\"name\":\"00000000000000000000000000000037\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000038\",\"name\":\"00000000000000000000000000000038\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000039\",\"name\":\"00000000000000000000000000000039\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003a\",\"name\":\"0000000000000000000000000000003a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003b\",\"name\":\"0000000000000000000000000000003b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003c\",\"name\":\"0000000000000000000000000000003c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003d\",\"name\":\"0000000000000000000000000000003d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003e\",\"name\":\"0000000000000000000000000000003e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003f\",\"name\":\"0000000000000000000000000000003f\"}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000002\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000003\",\"name\":\"00000000000000000000000000000003\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000004\",\"name\":\"00000000000000000000000000000004\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000005\",\"name\":\"00000000000000000000000000000005\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000006\",\"name\":\"00000000000000000000000000000006\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000007\",\"name\":\"00000000000000000000000000000007\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000008\",\"name\":\"00000000000000000000000000000008\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000009\",\"name\":\"00000000000000000000000000000009\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000a\",\"name\":\"0000000000000000000000000000000a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000b\",\"name\":\"0000000000000000000000000000000b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000c\",\"name\":\"0000000000000000000000000000000c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000d\",\"name\":\"0000000000000000000000000000000d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000e\",\"name\":\"0000000000000000000000000000000e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000f\",\"name\":\"0000000000000000000000000000000f\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000010\",\"name\":\"00000000000000000000000000000010\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000011\",\"name\":\"00000000000000000000000000000011\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000012\",\"name\":\"00000000000000000000000000000012\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000013\",\"name\":\"00000000000000000000000000000013\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000014\",\"name\":\"00000000000000000000000000000014\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000015\",\"name\":\"00000000000000000000000000000015\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000016\",\"name\":\"00000000000000000000000000000016\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000017\",\"name\":\"00000000000000000000000000000017\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000018\",\"name\":\"00000000000000000000000000000018\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000019\",\"name\":\"00000000000000000000000000000019\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001a\",\"name\":\"0000000000000000000000000000001a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001b\",\"name\":\"0000000000000000000000000000001b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001c\",\"name\":\"0000000000000000000000000000001c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001d\",\"name\":\"0000000000000000000000000000001d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001e\",\"name\":\"0000000000000000000000000000001e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001f\",\"name\":\"0000000000000000000000000000001f\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000020\",\"name\":\"00000000000000000000000000000020\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000021\",\"name\":\"00000000000000000000000000000021\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000022\",\"name\":\"00000000000000000000000000000022\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000023\",\"name\":\"00000000000000000000000000000023\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000024\",\"name\":\"00000000000000000000000000000024\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000025\",\"name\":\"00000000000000000000000000000025\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000026\",\"name\":\"00000000000000000000000000000026\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000027\",\"name\":\"00000000000000000000000000000027\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000028\",\"name\":\"00000000000000000000000000000028\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000029\",\"name\":\"00000000000000000000000000000029\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002a\",\"name\":\"0000000000000000000000000000002a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002b\",\"name\":\"0000000000000000000000000000002b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002c\",\"name\":\"0000000000000000000000000000002c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002d\",\"name\":\"0000000000000000000000000000002d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002e\",\"name\":\"0000000000000000000000000000002e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002f\",\"name\":\"0000000000000000000000000000002f\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000030\",\"name\":\"00000000000000000000000000000030\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000031\",\"name\":\"00000000000000000000000000000031\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000032\",\"name\":\"00000000000000000000000000000032\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000033\",\"name\":\"00000000000000000000000000000033\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000034\",\"name\":\"00000000000000000000000000000034\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000035\",\"name\":\"00000000000000000000000000000035\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000036\",\"name\":\"00000000000000000000000000000036\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000037\",\"name\":\"00000000000000000000000000000037\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000038\",\"name\":\"00000000000000000000000000000038\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000039\",\"name\":\"00000000000000000000000000000039\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003a\",\"name\":\"0000000000000000000000000000003a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003b\",\"name\":\"0000000000000000000000000000003b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003c\",\"name\":\"0000000000000000000000000000003c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003d\",\"name\":\"0000000000000000000000000000003d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003e\",\"name\":\"0000000000000000000000000000003e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003f\",\"name\":\"0000000000000000000000000000003f\"}]}"
+  },
+  {
+   "name": "a state with a key it does not know",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"later\":[1]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "defaults with a key it does not know",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"later\":1},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a root with a key it does not know",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"later\":1}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"}]}"
+  },
+  {
+   "name": "content that is not JSON",
+   "op": "state-read",
+   "text": "{",
+   "fails": "bad-input"
+  },
+  {
+   "name": "content that is an array",
+   "op": "state-read",
+   "text": "[]",
+   "fails": "bad-input"
+  },
+  {
+   "name": "no folder",
+   "op": "state-read",
+   "text": "{\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an empty folder",
+   "op": "state-read",
+   "text": "{\"folder\":\"\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder as a number",
+   "op": "state-read",
+   "text": "{\"folder\":1,\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with a newline",
+   "op": "state-read",
+   "text": "{\"folder\":\"/a\\nb\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder of 1,025 code points",
+   "op": "state-read",
+   "text": "{\"folder\":\"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with a line separator",
+   "op": "state-read",
+   "text": "{\"folder\":\"/a b\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with a lone surrogate",
+   "op": "state-read",
+   "text": "{\"folder\":\"/a\\ud800b\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a folder with a C1 control",
+   "op": "state-read",
+   "text": "{\"folder\":\"/ab\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "no state word",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an unknown state word",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"busy\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an empty state word",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "no defaults",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "defaults as text",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":\"default\",\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an empty model",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a model of 129 code points",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an empty effort",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an effort of 33 code points",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"mode\":\"normal\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an unknown mode",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"auto\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "no working",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "working as an object",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":{}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root that is a number",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[7]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with a short sender",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"ab\",\"name\":\"00000000000000000000000000000001\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with an uppercase sender",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"name\":\"00000000000000000000000000000001\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with a long name",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"0000000000000000000000000000000100\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with no name",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "one bad root among good ones",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"xyz\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "65 roots",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000002\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000003\",\"name\":\"00000000000000000000000000000003\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000004\",\"name\":\"00000000000000000000000000000004\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000005\",\"name\":\"00000000000000000000000000000005\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000006\",\"name\":\"00000000000000000000000000000006\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000007\",\"name\":\"00000000000000000000000000000007\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000008\",\"name\":\"00000000000000000000000000000008\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000009\",\"name\":\"00000000000000000000000000000009\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000a\",\"name\":\"0000000000000000000000000000000a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000b\",\"name\":\"0000000000000000000000000000000b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000c\",\"name\":\"0000000000000000000000000000000c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000d\",\"name\":\"0000000000000000000000000000000d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000e\",\"name\":\"0000000000000000000000000000000e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000f\",\"name\":\"0000000000000000000000000000000f\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000010\",\"name\":\"00000000000000000000000000000010\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000011\",\"name\":\"00000000000000000000000000000011\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000012\",\"name\":\"00000000000000000000000000000012\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000013\",\"name\":\"00000000000000000000000000000013\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000014\",\"name\":\"00000000000000000000000000000014\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000015\",\"name\":\"00000000000000000000000000000015\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000016\",\"name\":\"00000000000000000000000000000016\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000017\",\"name\":\"00000000000000000000000000000017\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000018\",\"name\":\"00000000000000000000000000000018\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000019\",\"name\":\"00000000000000000000000000000019\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001a\",\"name\":\"0000000000000000000000000000001a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001b\",\"name\":\"0000000000000000000000000000001b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001c\",\"name\":\"0000000000000000000000000000001c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001d\",\"name\":\"0000000000000000000000000000001d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001e\",\"name\":\"0000000000000000000000000000001e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001f\",\"name\":\"0000000000000000000000000000001f\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000020\",\"name\":\"00000000000000000000000000000020\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000021\",\"name\":\"00000000000000000000000000000021\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000022\",\"name\":\"00000000000000000000000000000022\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000023\",\"name\":\"00000000000000000000000000000023\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000024\",\"name\":\"00000000000000000000000000000024\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000025\",\"name\":\"00000000000000000000000000000025\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000026\",\"name\":\"00000000000000000000000000000026\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000027\",\"name\":\"00000000000000000000000000000027\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000028\",\"name\":\"00000000000000000000000000000028\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000029\",\"name\":\"00000000000000000000000000000029\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002a\",\"name\":\"0000000000000000000000000000002a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002b\",\"name\":\"0000000000000000000000000000002b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002c\",\"name\":\"0000000000000000000000000000002c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002d\",\"name\":\"0000000000000000000000000000002d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002e\",\"name\":\"0000000000000000000000000000002e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002f\",\"name\":\"0000000000000000000000000000002f\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000030\",\"name\":\"00000000000000000000000000000030\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000031\",\"name\":\"00000000000000000000000000000031\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000032\",\"name\":\"00000000000000000000000000000032\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000033\",\"name\":\"00000000000000000000000000000033\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000034\",\"name\":\"00000000000000000000000000000034\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000035\",\"name\":\"00000000000000000000000000000035\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000036\",\"name\":\"00000000000000000000000000000036\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000037\",\"name\":\"00000000000000000000000000000037\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000038\",\"name\":\"00000000000000000000000000000038\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000039\",\"name\":\"00000000000000000000000000000039\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003a\",\"name\":\"0000000000000000000000000000003a\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003b\",\"name\":\"0000000000000000000000000000003b\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003c\",\"name\":\"0000000000000000000000000000003c\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003d\",\"name\":\"0000000000000000000000000000003d\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003e\",\"name\":\"0000000000000000000000000000003e\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003f\",\"name\":\"0000000000000000000000000000003f\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000040\",\"name\":\"00000000000000000000000000000040\"}]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a state with two roots",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": [
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+      "name": "00000000000000000000000000000002"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+      "name": "00000000000000000000000000000001"
+     }
+    ]
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"}]}"
+  },
+  {
+   "name": "a state with 70 roots keeps the first 64 of the sorted list",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": [
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000045",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000044",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000043",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000042",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000041",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000040",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003f",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003e",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003d",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003c",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003b",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003a",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000039",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000038",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000037",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000036",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000035",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000034",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000033",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000032",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000031",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000030",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002f",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002e",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002d",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002c",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002b",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002a",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000029",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000028",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000027",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000026",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000025",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000024",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000023",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000022",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000021",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000020",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001f",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001e",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001d",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001c",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001b",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001a",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000019",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000018",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000017",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000016",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000015",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000014",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000013",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000012",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000011",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000010",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000f",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000e",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000d",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000c",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000b",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000a",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000009",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000008",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000007",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000006",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000005",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000004",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000003",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000002",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+      "name": "00000000000000000000000000000000"
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000000",
+      "name": "00000000000000000000000000000000"
+     }
+    ]
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000003\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000004\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000005\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000006\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000007\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000008\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000009\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000a\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000b\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000c\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000d\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000e\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000f\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000010\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000011\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000012\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000013\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000014\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000015\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000016\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000017\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000018\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000019\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001a\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001b\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001c\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001d\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001e\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001f\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000020\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000021\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000022\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000023\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000024\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000025\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000026\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000027\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000028\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000029\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002a\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002b\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002c\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002d\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002e\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002f\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000030\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000031\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000032\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000033\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000034\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000035\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000036\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000037\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000038\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000039\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003a\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003b\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003c\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003d\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003e\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003f\",\"name\":\"00000000000000000000000000000000\"}]}"
+  },
+  {
+   "name": "a state with an empty folder",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": []
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a state with a folder of 1,025 code points",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": []
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a state with an unknown word",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "busy",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": []
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a state with an empty model",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": []
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a state with an unknown mode",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "auto"
+    },
+    "working": []
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "no roots",
+   "op": "state-working",
+   "inputs": [],
+   "output": "[]"
+  },
+  {
+   "name": "roots that read, sorted",
+   "op": "state-working",
+   "inputs": [
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000002",
+     "name": "00000000000000000000000000000001"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000002"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001"
+    }
+   ],
+   "output": "[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000001\"}]"
+  },
+  {
+   "name": "a root that does not read is left out, the rest goes",
+   "op": "state-working",
+   "inputs": [
+    {
+     "sender": "no",
+     "name": "no"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001"
+    }
+   ],
+   "output": "[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"}]"
+  },
+  {
+   "name": "a root named twice is kept once",
+   "op": "state-working",
+   "inputs": [
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001"
+    }
+   ],
+   "output": "[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"}]"
+  },
+  {
+   "name": "an entry that is no object is left out",
+   "op": "state-working",
+   "inputs": [
+    7,
+    null,
+    "x",
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000001"
+    }
+   ],
+   "output": "[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"}]"
+  },
+  {
+   "name": "70 roots keep the first 64 of the sorted list",
+   "op": "state-working",
+   "inputs": [
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000045",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000044",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000043",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000042",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000041",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000040",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000003f",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000003e",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000003d",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000003c",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000003b",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000003a",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000039",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000038",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000037",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000036",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000035",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000034",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000033",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000032",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000031",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000030",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000002f",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000002e",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000002d",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000002c",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000002b",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000002a",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000029",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000028",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000027",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000026",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000025",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000024",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000023",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000022",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000021",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000020",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000001f",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000001e",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000001d",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000001c",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000001b",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000001a",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000019",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000018",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000017",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000016",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000015",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000014",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000013",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000012",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000011",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000010",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000000f",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000000e",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000000d",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000000c",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000000b",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "000000000000000000000000000000000000000000000000000000000000000a",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000009",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000008",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000007",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000006",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000005",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000004",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000003",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000002",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+     "name": "00000000000000000000000000000000"
+    },
+    {
+     "sender": "0000000000000000000000000000000000000000000000000000000000000000",
+     "name": "00000000000000000000000000000000"
+    }
+   ],
+   "output": "[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000003\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000004\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000005\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000006\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000007\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000008\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000009\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000a\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000b\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000c\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000d\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000e\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000f\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000010\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000011\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000012\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000013\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000014\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000015\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000016\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000017\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000018\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000019\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001a\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001b\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001c\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001d\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001e\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001f\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000020\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000021\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000022\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000023\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000024\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000025\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000026\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000027\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000028\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000029\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002a\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002b\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002c\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002d\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002e\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002f\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000030\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000031\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000032\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000033\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000034\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000035\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000036\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000037\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000038\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000039\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003a\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003b\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003c\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003d\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003e\",\"name\":\"00000000000000000000000000000000\"},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003f\",\"name\":\"00000000000000000000000000000000\"}]"
+  }
+ ]
+}

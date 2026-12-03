@@ -247,6 +247,32 @@ final class OutboxCallTests: XCTestCase {
         await connection.stop()
     }
 
+    /// The `usage` effect (paged-history design 4.8) is the connection's own event, as the profile's is: a link that tells it no longer makes the driver fault.
+    func testTheUsageEffectBecomesTheEvent() async throws {
+        let shown = "{ do: 'usage', bot: new Uint8Array(32).fill(7), usage: { at: 1700000000000, session: { percent: 12.5, resetsAt: null }, week: null, cost: 3.25 } }"
+        let (connection, _, _) = try await connection(link: "arrange: function () { return { name: new Uint8Array(16), effects: [\(shown), { do: 'usage', bot: new Uint8Array(32).fill(8), usage: null }] }; }")
+        let events = connection.events
+        let got = Task { () -> [HostValue] in
+            var seen: [HostValue] = []
+            for await event in events {
+                if case .usage(let fx) = event { seen.append(fx) }
+                if seen.count == 2 { break }
+            }
+            return seen
+        }
+        connection.start()
+        _ = try await connection.arrange(.newSection(name: "Work"))
+        let bound = Task { try? await Task.sleep(for: .seconds(10)); got.cancel() }
+        let seen = await got.value
+        bound.cancel()
+        XCTAssertEqual(seen.count, 2)
+        XCTAssertEqual(seen.first?["bot"]?.bytesValue, Data(repeating: 7, count: 32))
+        XCTAssertEqual(seen.first?["usage"]?["session"]?["percent"]?.numberValue, 12.5)
+        XCTAssertEqual(seen.first?["usage"]?["cost"]?.numberValue, 3.25)
+        XCTAssertEqual(seen.last?["usage"], .null, "a usage that no longer reads is told as null")
+        await connection.stop()
+    }
+
     func testAnArrangeAfterTheConnectionEndedIsEnded() async throws {
         let (connection, _, _) = try await connection(link: "arrange: function () { return { name: new Uint8Array(16), effects: [] }; }")
         connection.start()

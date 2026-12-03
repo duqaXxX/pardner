@@ -1,5 +1,5 @@
 // The errors a screen can show (issue #61): each reads as a clause a person understands, never a case name or a bridged "The operation
-// couldn't be completed" alone, and no screen or controller puts a raw error into its text.
+// couldn't be completed" alone, and no screen, controller or fault of the platform layer puts a raw error into its text.
 import Foundation
 import Network
 import Platform
@@ -52,13 +52,16 @@ final class ProblemTests: XCTestCase {
         for _ in 0..<3 { app.deleteLastPathComponent() }
         let sources = app.appendingPathComponent("Sources")
         let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }
-            .filter { ($0.path.contains("/Sources/Screens/") || $0.path.contains("/Sources/Relay/")) && $0.pathExtension == "swift" }
+            .filter { ($0.path.contains("/Sources/Screens/") || $0.path.contains("/Sources/Relay/") || $0.path.contains("/Sources/Platform/")) && $0.pathExtension == "swift" }
         XCTAssertFalse(files.isEmpty)
         for file in files where file.lastPathComponent != "Problem.swift" {
             for (number, line) in try String(contentsOf: file, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
                 // A log line may describe the error: what reaches a screen goes through `Problem`.
                 if line.contains("log.") { continue }
-                XCTAssertFalse(line.contains("\\(error)") || line.contains("error.localizedDescription"),
+                // `.localizedDescription` of anything (an optional chain too) but a file type's, which `FileKind.words` shows: that one expression, as written.
+                let filesType = file.lastPathComponent == "FileWindow.swift" && line.trimmingCharacters(in: .whitespaces) == "return known?.localizedDescription ?? type"
+                let description = line.contains(".localizedDescription") && !filesType
+                XCTAssertFalse(line.contains("\\(error)") || description,
                                "\(file.lastPathComponent):\(number + 1) puts a raw error into a text: use Problem.reason or Problem.sentence")
             }
         }
