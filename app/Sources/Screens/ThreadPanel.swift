@@ -41,7 +41,7 @@ struct ThreadPanel: View {
             // The title row and the session's data, one block on the panel's ground with one line under it.
             VStack(spacing: 0) {
                 HStack(spacing: PardnerMetrics.gap) {
-                    Text(verbatim: thread.sessionTitle ?? "Thread").font(PardnerFont.title).lineLimit(1)
+                    Text(verbatim: thread.shownSessionTitle ?? "Thread").font(PardnerFont.title).lineLimit(1)
                     Spacer()
                     if let composer { SessionControls(composer: composer, state: thread.state, deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
                     Button(action: close) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30).contentShape(Rectangle()) }
@@ -339,7 +339,7 @@ struct SessionRow: View {
                 }
             }
         }
-        .font(PardnerFont.secondary).foregroundStyle(PardnerColor.muted).help(line)
+        .font(PardnerFont.secondary).foregroundStyle(PardnerColor.muted).help(facts.text)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, PardnerMetrics.margin).frame(height: PardnerMetrics.threadDataRow).clipped()
     }

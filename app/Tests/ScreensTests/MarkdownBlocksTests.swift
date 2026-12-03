@@ -120,6 +120,53 @@ final class MarkdownBlocksTests: XCTestCase {
         XCTAssertEqual(intents, [.emphasized, .stronglyEmphasized, .strikethrough])
     }
 
+    /// #298: a paragraph's and a heading's prose go through `CodeMarks.shownInProse`, as the other prose does: a Character holds at most 30 marks after its first
+    /// scalar, and a direction override or isolate is written as its number, which the prose rule always did elsewhere. A joiner and an emoji selector stay.
+    func testTheProseOfAParagraphAndAHeadingWritesTheMarksAfterThe30th() throws {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        let (pieces, _) = try XCTUnwrap(read("# H \(stacked)\n\nbody \(stacked) **\(stacked)** x\u{202E}y a\u{200D}b\u{FE0F}"))
+        XCTAssertEqual(text(pieces[0]), "H \(written)")
+        XCTAssertEqual(text(pieces[1]), "body \(written) \(written) x[U+202E]y a\u{200D}b\u{FE0F}")
+    }
+
+    func testAnImagesAltAndALinksTextAreProseToo() throws {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        let (pieces, _) = try XCTUnwrap(read("![\(stacked)](https://example.com/a.png) [\(stacked)](https://example.com/b)"))
+        XCTAssertEqual(text(pieces[0]), "\(written) (https://example.com/a.png) \(written)")
+    }
+
+    func testATableCellIsProseToo() throws {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        let (pieces, _) = try XCTUnwrap(read("| a | \(stacked) |\n|---|---|\n| \(stacked) | b |"))
+        let rows = try XCTUnwrap(table(pieces[0])).rows.map { $0.map { String($0.characters) } }
+        XCTAssertEqual(rows, [["a", written], [written, "b"]])
+    }
+
+    /// The most scalars one Character of `text` draws: the marker `[U+XXXX]` is ASCII, so it never joins the Character before it.
+    private func tallest(_ text: AttributedString) -> Int { String(text.characters).map { $0.unicodeScalars.count }.max() ?? 0 }
+
+    /// #298, round 1: the marks are written by run, and a Character of the joined text could cross a run only if Foundation's runs did not end on its Characters. They do:
+    /// a run's text is read through the parsed text's own Characters, so a Character that a code span, an emphasis or a link would cut in two is read whole in one run. Hangul
+    /// leading consonants (U+1100) join each other with the delimiter between them gone, so a stack of them is the case that would cross a run if any could (measured on
+    /// 200,000 random texts of spans, emphasis, links, images, escapes and entities with marks, joiners, Prepend, regional indicators and jamo: none did).
+    func testACharacterTheDelimitersJoinIsNotCutIntoRuns() throws {
+        let jamo = { (n: Int) in String(repeating: "\u{1100}", count: n) }
+        let texts = [
+            jamo(30) + "`" + jamo(31) + "`" + jamo(31),
+            jamo(30) + "**" + jamo(31) + "**" + jamo(31),
+            jamo(30) + "[" + jamo(31) + "](https://example.com/a)" + jamo(31),
+            jamo(30) + String(repeating: "`" + jamo(31) + "`" + jamo(31), count: 4),
+        ]
+        for text in texts {
+            let (pieces, _) = try XCTUnwrap(read(text))
+            guard case .paragraph(let body) = pieces[0].body else { return XCTFail("not a paragraph") }
+            XCTAssertLessThanOrEqual(tallest(body), CodeMarks.stackLimit + 1)
+        }
+    }
+
     func testAListItemHasItsMarkerOnItsFirstPieceOnly() throws {
         let (pieces, _) = try XCTUnwrap(read("1. x\n\n   y\n2. z\n\n- a\n  - b"))
         XCTAssertEqual(pieces.map(\.marker), ["1.", nil, "2.", "•", "•"])
@@ -181,6 +228,15 @@ final class MarkdownBlocksTests: XCTestCase {
             language: nil, text: "a[U+0001]b[U+007F]c[U+FFF9]d[U+202E]e[U+200B]f\tg"))
         let (span, _) = try XCTUnwrap(read("`a\u{1}b\u{FFF9}c\u{202E}d`"))
         XCTAssertEqual(text(span[0]), "a[U+0001]b[U+FFF9]c[U+202E]d")
+    }
+
+    /// #297: one Character of 100,000 marks in a code block is written as 30 marks, the first one past them and a count, so the block's text is short: it was about
+    /// 800,000 characters on one line, which blocked the main thread for 1.5 s (`actions/reports/2026-12-03-code-block-marks-layout.md`).
+    func testACodeBlockOfOneCharacterOf100000MarksIsShort() throws {
+        let (pieces, _) = try XCTUnwrap(read("```\ne" + String(repeating: "\u{0301}", count: 100_000) + "\n```"))
+        guard case .code(_, let shown) = pieces[0].body else { return XCTFail("not a code block") }
+        XCTAssertEqual(shown, "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301][+99969 more]")
+        XCTAssertLessThan(shown.count, 100)
     }
 
     func testACodeSpanIsStyledAsCodeSpansStylesIt() throws {

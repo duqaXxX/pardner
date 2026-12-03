@@ -57,42 +57,53 @@ enum Markup {
 }
 
 /// The session's data line the bot writes (`⚡ bypass · Sonnet · effort low · main (+0,-0) · ctx 7% · 457.4k tokens · demo`) read by its parts, in the order
-/// it wrote them, so that the row draws the model, the branch, the context and the tokens each in its own way. A part it does not know is `plain`.
+/// it wrote them, so that the row draws the model, the branch, the context and the tokens each in its own way. A part it does not know is `plain`. Each part is
+/// marked as it is drawn (#298): the branch, which is monospace, as code (`CodeMarks.shown`), the others as prose.
 struct SessionFacts: Equatable {
     struct Branch: Equatable { let name: String, added: Int, removed: Int }
     enum Part: Equatable {
         case plain(String), model(String), branch(Branch), context(Int), tokens(String)
     }
     var parts: [Part] = []
+    /// The whole line marked as the row draws it, each part as its own (the branch as code): the row's help tag.
+    let text: String
     /// Where the right side of the row starts: the context and the tokens are set apart there, and what the bot wrote after them stands with them.
     var firstRight: Int? { parts.firstIndex { if case .context = $0 { true } else if case .tokens = $0 { true } else { false } } }
     var plain: [String] { parts.compactMap { if case .plain(let text) = $0 { text } else { nil } } }
 
     init(_ line: String) {
+        var written: [String] = []
         for part in line.components(separatedBy: " \u{B7} ") {
             if let found = Self.changes(part) {
-                parts.append(.branch(found))
+                parts.append(.branch(Branch(name: CodeMarks.shown(found.name), added: found.added, removed: found.removed)))
+                written.append(CodeMarks.shown(found.lead) + found.tail)
             } else if part.hasPrefix("ctx "), part.hasSuffix("%"), let percent = Int(part.dropFirst(4).dropLast()) {
                 parts.append(.context(percent))
-            } else if part.hasSuffix(" tokens") {
-                parts.append(.tokens(part))
-            } else if !parts.contains(where: { if case .model = $0 { true } else { false } }), !Self.isAside(part) {
-                parts.append(.model(part)) // the first part that is no mode mark, advisor or effort: the footer writes the model right after the mark
+                written.append(part)
             } else {
-                parts.append(.plain(part))
+                let marked = CodeMarks.shownInProse(part)
+                if part.hasSuffix(" tokens") {
+                    parts.append(.tokens(marked))
+                } else if !parts.contains(where: { if case .model = $0 { true } else { false } }), !Self.isAside(part) {
+                    parts.append(.model(marked)) // the first part that is no mode mark, advisor or effort: the footer writes the model right after the mark
+                } else {
+                    parts.append(.plain(marked))
+                }
+                written.append(marked)
             }
         }
+        text = written.joined(separator: " \u{B7} ")
     }
 
     /// The mode mark and the advisor and effort, which the footer writes around the model.
     private static func isAside(_ part: String) -> Bool { part.hasPrefix("⚡ ") || part.hasPrefix("⏸ ") || part.hasPrefix("advisor ") || part.hasPrefix("effort ") }
 
-    /// `main (+12,-3)`, or `(+12,-3)` with no branch.
-    private static func changes(_ part: String) -> Branch? {
+    /// `main (+12,-3)`, or `(+12,-3)` with no branch: the branch's name, the counts, and the part as written before the `(+` and from it.
+    private static func changes(_ part: String) -> (name: String, added: Int, removed: Int, lead: String, tail: String)? {
         guard part.hasSuffix(")"), let open = part.range(of: "(+", options: .backwards) else { return nil }
         let counts = part[open.upperBound...].dropLast().components(separatedBy: ",-")
         guard counts.count == 2, let added = Int(counts[0]), let removed = Int(counts[1]) else { return nil }
-        return Branch(name: part[..<open.lowerBound].trimmingCharacters(in: .whitespaces), added: added, removed: removed)
+        return (part[..<open.lowerBound].trimmingCharacters(in: .whitespaces), added, removed, String(part[..<open.lowerBound]), String(part[open.lowerBound...]))
     }
 }
 

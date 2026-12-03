@@ -619,7 +619,7 @@ struct Summary: View {
         WrapRow(spacing: 8) {
             mark
             Text(Naming.replies(thread.replies)).font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.brandText).underline(hovered)
-            if let title = thread.sessionTitle { Text(verbatim: title).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.text).multilineTextAlignment(.leading) }
+            if let title = thread.shownSessionTitle { Text(verbatim: title).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.text).multilineTextAlignment(.leading) }
             if let last = thread.lastReplyWords { Text(last).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
             // A thread between people has no bot, so no state to write.
             if thread.bot != nil, let word = thread.state.pill { pill(word) }
@@ -629,7 +629,7 @@ struct Summary: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: thread.title).font(PardnerFont.ui(size: 14, weight: .semibold)).lineLimit(1)
+            Text(verbatim: thread.shownTitle).font(PardnerFont.ui(size: 14, weight: .semibold)).lineLimit(1)
             HStack(spacing: 10) {
                 mark
                 Text(Naming.replies(thread.replies)).font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.brandText).lineLimit(1)
@@ -649,7 +649,7 @@ struct Summary: View {
     static func spoken(model: ReadingModel, thread: MessageThread, showsTitle: Bool) -> String {
         let bot = thread.bot.map { Naming.sender($0, in: model) }
         let state = thread.bot == nil ? nil : thread.state.pill
-        return [showsTitle ? thread.title : thread.sessionTitle, bot, Naming.replies(thread.replies), thread.lastReplyWords, state].compactMap { $0 }.joined(separator: ", ")
+        return [showsTitle ? thread.shownTitle : thread.shownSessionTitle, bot, Naming.replies(thread.replies), thread.lastReplyWords, state].compactMap { $0 }.joined(separator: ", ")
     }
 
     private func pill(_ word: String) -> some View {

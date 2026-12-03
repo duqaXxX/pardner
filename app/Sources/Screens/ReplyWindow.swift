@@ -12,7 +12,7 @@ public struct ReplyContent: Codable, Hashable, Sendable {
     /// The window of a message line; nil for a line with no message or no output.
     init?(_ f: LineFields) {
         guard f.message, let output = f.output else { return nil }
-        (title, self.output) = (LineForm(f).words ?? f.title, output)
+        (title, self.output) = (LineForm(f).words ?? CodeMarks.shownInProse(f.title), output)
     }
 }
 

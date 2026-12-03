@@ -155,8 +155,9 @@ public final class RequestCardModel {
 
     /// What a permission asked to run or touch, in one line: its input's command, else its file; nil for any other card. Longer than `limit` scalars, which the row's
     /// one line cannot show, it keeps the first and the last half of them around `…`, as the row truncates in the middle (the end of a command is what the owner must see).
-    /// The cut is made before the marking, so no marker is split, and then the hidden and direction-changing characters, and the scalars past the 30th of a Character,
-    /// are written as `[U+XXXX]` (`CodeMarks.shown`).
+    /// The cut is made before the marking, so no marker is split, and then the hidden and direction-changing characters, and the scalars past the 30th of a Character
+    /// (each as `[U+XXXX]`, a run of marks as one marker and a `[+N more]`), are written (`CodeMarks.shown`): a head or a tail that is one stack of marks is about 60 characters.
+    /// A `[+N more]` beside the `…` counts the marks of the half it is in alone, so a stack cut in the middle shows a count for each end, not for the whole.
     public var subject: String? {
         guard case .permission(let p)? = owner else { return nil }
         let folder = composer.flatMap { c in thread?.bot.flatMap { c.reading.channels[c.channel]?.bound[$0]?.bind.folder } }
@@ -256,15 +257,18 @@ public final class RequestCardModel {
     public var shownShell: (command: String, folder: String)? { markedShell }
 
     /// The command as drawn: hidden and direction-changing characters, and the scalars past the 30th of a Character, are written as `[U+XXXX]`
-    /// (`CodeMarks.shown`), the owner approves what is drawn; a folded one is then cut at `limit` before the view limits its lines, so that a heredoc of hundreds
-    /// of kilobytes is not laid out whole; whole once `showAll`. The cut bounds the hidden scalars, each of which is marked as characters of its own, and so the
-    /// marks past the 30th of a Character: the 30 drawn are one Character with their base, which the cut counts as one and does not split.
+    /// (a run of marks past it as its first `[U+XXXX]` and the others as one `[+N more]`; `CodeMarks.shown`), the owner approves what is drawn; a folded one is then cut at `limit` before the
+    /// view limits its lines, so that a heredoc of hundreds of kilobytes is not laid out whole; whole once `showAll`. The cut bounds the hidden scalars, each of which is marked
+    /// as characters of its own: the marks of a Character are bounded by the count (about 30 hidden ones written, a marker and a count), and the 30 drawn are one Character
+    /// with their base, which the cut counts as one and does not split. The other scalars past the 30th are written one by one, so a Character of many Prepend scalars is
+    /// cut at `limit` like a run of hidden ones.
     public var shownCommand: String? {
         guard let marked = markedCommand else { return nil }
         return Self.folds(marked) && !showAll ? Self.cut(marked) ?? marked : marked
     }
 
-    /// `marked` cut at `limit` characters, before a `[U+XXXX]` the limit would split; nil when it is within the limit. The text is marked first: the
+    /// `marked` cut at `limit` characters, before a `[U+XXXX]` or a `[+N more]` the limit would split, and before the `[U+XXXX]` that a `[+N more]` follows when the cut would leave
+    /// it without its count; nil when it is within the limit. The text is marked first: the
     /// limit bounds what is drawn, and a marker is several characters for one hidden scalar.
     static func cut(_ marked: String) -> String? {
         guard let end = marked.index(marked.startIndex, offsetBy: limit, limitedBy: marked.endIndex), end < marked.endIndex else { return nil }
@@ -272,8 +276,15 @@ public final class RequestCardModel {
         // Character that is not "[" or "]".
         let scalars = marked.unicodeScalars
         var stop = end
-        if let open = scalars[..<end].lastIndex(of: "["), scalars[open...].starts(with: "[U+".unicodeScalars),
-           let close = scalars[open...].prefix(12).firstIndex(of: "]"), close >= end {
+        // `[+`, up to 15 digits and ` more]` are at most 23 scalars: the look-ahead of 24 finds the `]` of any count.
+        if let open = scalars[..<end].lastIndex(of: "["),
+           scalars[open...].starts(with: "[U+".unicodeScalars) || scalars[open...].starts(with: "[+".unicodeScalars),
+           let close = scalars[open...].prefix(24).firstIndex(of: "]"), close >= end {
+            stop = open
+        }
+        // A marker and the count that follows it are one: cut before the pair, never between them.
+        if scalars[stop...].starts(with: "[+".unicodeScalars), let open = scalars[..<stop].lastIndex(of: "["),
+           scalars[open..<stop].starts(with: "[U+".unicodeScalars), scalars[open..<stop].last == "]" {
             stop = open
         }
         return String(scalars[..<stop])
