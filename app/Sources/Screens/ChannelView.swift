@@ -54,6 +54,8 @@ struct ChannelView: View {
                                 if t.state != .idle, let composers { StopButton(composer: composers.composer(channel: channel.id, thread: t.key), blinks: true) }
                             }
                         }
+                        // The end of the list asks the channel's older pages, whose sessions join it; keyed to the timeline, which grows with each page.
+                        if let history { OlderRow(history: history, key: HistoryModel.Key(channel: channel.id), rows: channel.timeline.count) }
                     }
                     if tab == .conversation, let composers { PendingRows(model: composers.composer(channel: channel.id), icon: Naming.personIcon(model)) }
                 }

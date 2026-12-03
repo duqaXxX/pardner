@@ -57,7 +57,7 @@ public final class HistoryModel {
     @ObservationIgnored private var going: Set<Data> = []
     /// The channels whose top row appeared while their go ran: one more go starts when it ends, if the row is still on screen.
     @ObservationIgnored private var scrolledDuringGo: Set<Data> = []
-    /// The channels whose `OlderRow` is on screen, and how many of its instances: a list that grew makes the row again and the new one appears before the old one disappears.
+    /// The channels whose `OlderRow` is on screen (the conversation's top or the Sessions tab's end), and how many of its instances: a list that grew makes the row again and the new one appears before the old one disappears.
     @ObservationIgnored private var atTop: [Data: Int] = [:]
     @ObservationIgnored private var waiters: [Key: [CheckedContinuation<End, Never>]] = [:]
 
@@ -144,7 +144,7 @@ public final class HistoryModel {
         if let key, loaded { Task { _ = await older(Key(channel: shown, thread: key)) } }
     }
 
-    /// The top row of `key` came on screen: the next go of the channel, or the next page of the thread (design 5.2, 5.3). During a go it is remembered, since the row is made
+    /// The `OlderRow` of `key` came on screen (a thread panel's top; for a channel, the conversation's top or the Sessions tab's end): the next go of the channel, or the next page of the thread (design 5.2, 5.3). During a go it is remembered, since the row is made
     /// again when the list grows, and one more go starts when this one ends. A go that adds no row makes no new row: its end decides from `atTop` (`go`).
     func scrolledToTop(of key: Key) {
         if key.thread == nil { atTop[key.channel, default: 0] += 1 }
@@ -158,7 +158,7 @@ public final class HistoryModel {
         }
     }
 
-    /// The top row of `key` went off screen.
+    /// The `OlderRow` of `key` went off screen.
     func leftTop(of key: Key) {
         guard key.thread == nil, let count = atTop[key.channel] else { return }
         atTop[key.channel] = count > 1 ? count - 1 : nil
