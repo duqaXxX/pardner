@@ -5,28 +5,21 @@
 import DesignSystem
 import Foundation
 
-/// Invisible and control code points of a code text, written as their numbers.
+/// Invisible and control code points of a text, written as their numbers, and the marks of a Character past the 30th.
 enum CodeMarks {
-    /// `code` with every code point that draws with no width or acts as a control (Default_Ignorable, U+3164, U+FFA0, general
-    /// category Cc but tab, line feed and carriage return, or Cf) written as `[U+XXXX]`: monospace reads as an exact command, so
-    /// what is drawn must be what a selection copies (#73, section 7).
-    static func shown(_ code: String) -> String { marked(code, hidden: isHidden) }
-
-    /// The most scalars one Character draws after its first on an approval card: the 30 of UAX #15 (rev. 58, Unicode 18.0.0), UAX15-D3, the Stream-Safe Text Format,
+    /// The most scalars one Character draws after its first: the 30 of UAX #15 (rev. 58, Unicode 18.0.0), UAX15-D3, the Stream-Safe Text Format,
     /// which calls "any sequences of non-starters longer than 30 characters" unsafe. The Character is Unicode's own (UAX #29, which Swift's `Character` is): every scalar
     /// after its first counts, whatever its Canonical_Combining_Class, so a Thai vowel sign, an enclosing circle or a Devanagari vowel sign counts as an accent does,
-    /// and a run of 30 marks of one class cannot be restarted by one of another (the maintainer, 2026-12-02).
+    /// and a run of 30 marks of one class cannot be restarted by one of another (the maintainer, 2026-12-02), in the places that draw a text through `CodeMarks`: the card, a call's line, a code span or block, a request row, a picker (#280).
     static let stackLimit = 30
 
-    /// `shown` for the text an approval card asks the owner to approve as exact input (a command, an input, a plan, a path, a name; `shownOnCard`): from the 31st
-    /// scalar of one Character on, each is written `[U+XXXX]` too, so that one Character of thousands of marks is neither drawn as a tower of more than 30 nor counted
-    /// as one by the fold and the cut. The count is on the scalars as sent, with no normalization (the owner approves what is sent), and restarts only with the next
-    /// Character. A hidden scalar is written and counts too: the `]` of its marker would otherwise carry 30 more.
-    static func shownOnCard(_ text: String) -> String { marked(text, stack: stackLimit, hidden: isHidden) }
-
-    /// `shownInProse` with the same stack limit, for the words of an approval card (its title, description, questions, options and notes), which a bot writes as it does a
-    /// command: only the card, not the prose of the thread's rows.
-    static func shownInCardProse(_ text: String) -> String { marked(text, stack: stackLimit, hidden: isDirection) }
+    /// `code` with every code point that draws with no width or acts as a control (Default_Ignorable, U+3164, U+FFA0, general
+    /// category Cc but tab, line feed and carriage return, or Cf) written as `[U+XXXX]`: monospace reads as an exact command, so
+    /// what is drawn must be what a selection copies (#73, section 7). From the 31st scalar of one Character on, each is written `[U+XXXX]` too, so that one
+    /// Character of thousands of marks is neither drawn as a tower of more than 30 nor counted as one by the fold and the cut. The count is on the scalars as sent,
+    /// with no normalization (the owner approves what is sent), and restarts only with the next Character. A hidden scalar is written and counts too: the `]` of its
+    /// marker would otherwise carry 30 more.
+    static func shown(_ code: String) -> String { marked(code, hidden: isHidden) }
 
     private static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
         let category = scalar.properties.generalCategory
@@ -37,26 +30,69 @@ enum CodeMarks {
 
     private static func isDirection(_ scalar: Unicode.Scalar) -> Bool { (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value) }
 
-    /// `text` with only the direction overrides and isolates (U+202A to U+202E, U+2066 to U+2069) written as `[U+XXXX]`: the words of a card
-    /// are prose, which needs ZWJ, ZWNJ, variation selectors, a soft hyphen and LRM or RLM as they are, and a direction control is what
-    /// reorders a line.
+    /// `text` with only the direction overrides and isolates (U+202A to U+202E, U+2066 to U+2069) written as `[U+XXXX]`: prose needs ZWJ, ZWNJ, variation
+    /// selectors, a soft hyphen and LRM or RLM as they are, and a direction control is what reorders a line. The marks past the 30th of a Character are written as in `shown`.
     static func shownInProse(_ text: String) -> String { marked(text, hidden: isDirection) }
 
-    /// `text` with each scalar `hidden` says so of written as `[U+XXXX]`, and, with a `stack`, each scalar past the `stack`th after the first of its Character.
-    private static func marked(_ text: String, stack: Int? = nil, hidden: (Unicode.Scalar) -> Bool) -> String {
-        var out = ""
-        guard let stack else {
+    /// `text` with each scalar `hidden` says so of written as `[U+XXXX]`, and each scalar past the `stackLimit`th after the first of its Character. Only a Character of
+    /// more than `stackLimit + 1` scalars holds one, and two ASCII scalars in a row always end a Character (UAX #29: only CR LF joins two ASCII scalars; a Prepend, the
+    /// one scalar that joins what follows it, is not ASCII), so the text is cut there into stretches that no Character crosses. A text with no stretch of more than
+    /// `stackLimit + 1` scalars is written by scalar, and a longer stretch alone is walked by Character: Latin text, which is most of it, never pays for the Characters.
+    private static func marked(_ text: String, hidden: (Unicode.Scalar) -> Bool) -> String {
+        guard hasLongStretch(text) else {
+            var out = ""
             for scalar in text.unicodeScalars { write(scalar, marked: hidden(scalar), to: &out) }
             return out
         }
-        for character in text {
-            var position = 0
-            for scalar in character.unicodeScalars {
-                write(scalar, marked: position > stack || hidden(scalar), to: &out)
-                position += 1
+        return markedByStretch(text, hidden: hidden)
+    }
+
+    /// `marked` for a text with a stretch no Character is known to end inside: each stretch is written by scalar when it is short, by Character when it is long.
+    private static func markedByStretch(_ text: String, hidden: (Unicode.Scalar) -> Bool) -> String {
+        var out = ""
+        let scalars = text.unicodeScalars
+        var start = scalars.startIndex
+        while start < scalars.endIndex {
+            var end = scalars.index(after: start), length = 1
+            var previous = scalars[start]
+            while end < scalars.endIndex {
+                let scalar = scalars[end]
+                if endsCharacter(previous, scalar) { break }
+                previous = scalar
+                length += 1
+                end = scalars.index(after: end)
             }
+            if length > stackLimit + 1 {
+                for character in Substring(scalars[start..<end]) {
+                    var position = 0
+                    for scalar in character.unicodeScalars {
+                        write(scalar, marked: position > stackLimit || hidden(scalar), to: &out)
+                        position += 1
+                    }
+                }
+            } else {
+                for scalar in scalars[start..<end] { write(scalar, marked: hidden(scalar), to: &out) }
+            }
+            start = end
         }
         return out
+    }
+
+    /// Whether a Character always ends between these two scalars: both are ASCII and they are not CR LF.
+    private static func endsCharacter(_ previous: Unicode.Scalar, _ next: Unicode.Scalar) -> Bool {
+        previous.isASCII && next.isASCII && !(previous == "\r" && next == "\n")
+    }
+
+    /// Whether `text` holds a stretch of more than `stackLimit + 1` scalars with no `endsCharacter` inside, one byte at a time: the cheap test that keeps text with ASCII pairs off the Character walk. A text with no two ASCII scalars in a row (most non-Latin prose) is one long stretch and takes the Character walk: slower, linear, and the output is the same.
+    private static func hasLongStretch(_ text: String) -> Bool {
+        var length = 0
+        var previous: UInt8 = 0x80
+        for byte in text.utf8 where byte & 0xC0 != 0x80 {
+            if previous < 0x80, byte < 0x80, !(previous == 0x0D && byte == 0x0A) { length = 1 } else { length += 1 }
+            if length > stackLimit + 1 { return true }
+            previous = byte
+        }
+        return false
     }
 
     /// `scalar` appended to `out`, or its marker `[U+XXXX]` (capitals, four digits at least) when `marked`.
