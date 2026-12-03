@@ -30,6 +30,8 @@ private final class FakeHistory: HistorySource {
     var held: [() -> Void] = []
     /// Whether an answered page moves the floor: one the relay refused, or a restart cut, does not.
     var moves = true
+    /// The bot a channel page's messages are prompts to, each one opening a session; `nil` for plain rows.
+    var promptsTo: Data?
     private var pages = 0
 
     init(_ model: ConversationModel) { self.model = model }
@@ -49,7 +51,7 @@ private final class FakeHistory: HistorySource {
         let answer = { [self] in
             let (rows, done) = script(key)
             let floor = floors[key] ?? 100
-            let views = key.thread == nil ? (floor - rows..<floor).map { message(at: $0) } : []
+            let views = key.thread == nil ? (floor - rows..<floor).map { message(at: $0, kind: promptsTo == nil ? 1 : 2, to: promptsTo) } : []
             if moves { floors[key] = floor - max(rows, 1) }
             if !views.isEmpty { model?.apply(.delivered(views)) }
             var effect: [String: HostValue] = ["do": .string("page"), "page": .number(Double(id)), "channel": .bytes(channel), "done": .bool(done)]
@@ -782,6 +784,43 @@ final class HistoryModelTests: XCTestCase {
         XCTAssertTrue(model.history.holdsFirst(.init(channel: channel)))
     }
 
+    /// Hosts the real `ChannelView` on its Sessions tab in a window `height` points tall, off screen.
+    private func hostSessions(_ model: ConversationModel, height: CGFloat) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: -3000, y: -3000, width: 400, height: height), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: HostedSessions(model: model, channel: channel))
+        window.orderFront(nil)
+        return window
+    }
+
+    /// The Sessions tab of the real `ChannelView`, its whole list in view: reaching its end asks the older pages, as the conversation's top does, and the sessions they
+    /// bring join the list, until the first message is held. Without a row of its own only the first go runs (3 pages of 10 rows for its goal of 30).
+    func testHostedTheSessionsTabAsksOlderPagesAtItsEnd() {
+        let (model, source) = rigSync()
+        source.promptsTo = Data(repeating: 7, count: 32)
+        source.script = { _ in (10, source.asked.count >= 9) }
+        source.holdBack = true
+        let window = hostSessions(model, height: 20000)
+        defer { window.close() }
+        for _ in 0..<80 { spinFor(0.05); source.release() }
+        XCTAssertEqual(source.asked.count, 9, "the end of the Sessions tab was on screen, yet asking stopped after \(source.asked.count) pages")
+        XCTAssertTrue(model.history.holdsFirst(.init(channel: channel)))
+        XCTAssertEqual(model.reading.channels[channel]?.sessions.count, 90, "the sessions of the older pages joined the list")
+    }
+
+    /// The row stands at the end of the Sessions tab: a list taller than the window keeps it off screen, so nothing past the first go is asked.
+    func testHostedTheSessionsTabAsksNothingWhileItsEndIsOffScreen() {
+        let (model, source) = rigSync()
+        source.promptsTo = Data(repeating: 7, count: 32)
+        source.script = { _ in (10, false) }
+        source.holdBack = true
+        let window = hostSessions(model, height: 300)
+        defer { window.close() }
+        for _ in 0..<40 { spinFor(0.05); source.release() }
+        XCTAssertEqual(model.reading.channels[channel]?.sessions.count, 30, "the first go fills the list")
+        XCTAssertEqual(source.asked.count, 3, "pages were asked with the end of the Sessions tab off screen")
+    }
+
     /// A page that moves no floor is not asked again and again with the top row on screen.
     func testHostedAStuckPageWithTheTopRowOnScreenIsNotAskedForEver() {
         let (model, source) = rigSync()
@@ -791,6 +830,25 @@ final class HistoryModelTests: XCTestCase {
         defer { window.close() }
         for _ in 0..<40 { spinFor(0.05); source.release() }
         XCTAssertLessThanOrEqual(source.asked.count, 3, "a page that moves no floor is asked again and again: \(source.asked.count) pages in two seconds")
+    }
+}
+
+/// The real `ChannelView` on its Sessions tab, once the channel's first page made it.
+private struct HostedSessions: View {
+    let model: ConversationModel
+    let channel: Data
+    @State private var tab = MainWindow.Tab.sessions
+    @State private var thread: String?
+
+    var body: some View {
+        Group {
+            if let c = model.reading.channels[channel] {
+                ChannelView(model: model.reading, icons: [:], channel: c, history: model.history, tab: $tab, thread: $thread)
+            } else {
+                Color.clear
+            }
+        }
+        .onChange(of: channel, initial: true) { model.history.show($1) }
     }
 }
 
