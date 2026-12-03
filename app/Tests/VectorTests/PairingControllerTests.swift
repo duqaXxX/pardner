@@ -862,6 +862,18 @@ final class PairingControllerTests: XCTestCase {
         XCTAssertEqual(state.outboxes[channelID(0xC1)]?.map(\.files), [[OutboxFile(name: "image-1.png", type: "image/png"), OutboxFile(name: "r.pdf", type: "application/pdf")], []])
     }
 
+    func testAnOutboxItemsShareSentIsDecodedAndAnItemWithNoFileHasNone() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        guard case .object(var item) = outboxItem(1, "waiting") else { return XCTFail("an object") }
+        item["sent"] = .number(300)
+        item["size"] = .number(1200)
+        rig.harness.link.emit(outboxEffect(channelID(0xC1), [.object(item), outboxItem(2, "waiting")]))
+        let state = await channelState(rig.controller, "the outbox is listed") { $0.outboxes[self.channelID(0xC1)]?.count == 2 }
+        XCTAssertEqual(state.outboxes[channelID(0xC1)]?.map(\.sent), [300, nil])
+        XCTAssertEqual(state.outboxes[channelID(0xC1)]?.map(\.size), [1200, nil])
+    }
+
     func testARefusedCreationLeavesNoPendingChannel() async throws {
         let rig = try rig(keys: true, state: stored(.paired))
         await rig.controller.launch()
