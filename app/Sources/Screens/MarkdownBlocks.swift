@@ -89,6 +89,10 @@ enum CodeMarks {
         }
     }
 
+    /// Whether a Character of `text` has more than `stackLimit` scalars after its first, counted as the markers are (#307): the composer takes no text of which this is true,
+    /// since its field lays the raw marks out, in time quadratic in their number (one Character of 100,000 marks held the main thread for a minute or more). Linear in the text.
+    static func exceedsLimit(_ text: String) -> Bool { !excessRanges(text).isEmpty }
+
     /// The positions, in scalars from the start of `text` and in order, of the scalars past the `stackLimit`th after the first of their Character, as ranges. Only a Character of
     /// more than `stackLimit + 1` scalars holds one, and two ASCII scalars in a row always end a Character (UAX #29: only CR LF joins two ASCII scalars; a Prepend, the
     /// one scalar that joins what follows it, is not ASCII), so the text is cut there into stretches that no Character crosses. A text with no stretch of more than

@@ -269,6 +269,27 @@ final class ComposerTextView: NSTextView {
         return super.resignFirstResponder()
     }
 
+    /// Whether `text` in place of `range` is refused for a Character of more than the mark limit (#307), with the Characters on each side of it that it would join, and
+    /// the notice says so; the field is left as it is. This is asked of every text that comes in whole, by a paste, a drop or a Service: what is typed is not.
+    private func refuses(_ text: String, replacing range: NSRange) -> Bool {
+        guard let model = coordinator?.parent.model else { return false }
+        let whole = string
+        guard let at = Range(range, in: whole) else { return model.refuses(text) }
+        return model.refuses(String(whole[..<at.lowerBound].suffix(1)) + text + String(whole[at.upperBound...].prefix(1)))
+    }
+
+    /// The text a board gives for `type`, which a Service or a drop reads without going through `paste`: its string, else the string of the rich text it holds.
+    private static func text(of board: NSPasteboard, type: NSPasteboard.PasteboardType) -> String? {
+        if type == .string { return board.string(forType: .string) }
+        return (board.readObjects(forClasses: [NSAttributedString.self])?.first as? NSAttributedString)?.string
+    }
+
+    /// The one way a Service, a drop AppKit takes itself and the plain branch of a paste put a board's text in: refused the same way as the others.
+    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        if let text = Self.text(of: pboard, type: type), refuses(text, replacing: selectedRange()) { return false }
+        return super.readSelection(from: pboard, type: type)
+    }
+
     override func paste(_ sender: Any?) {
         pasteAsPlainText(sender)
     }
@@ -307,6 +328,8 @@ final class ComposerTextView: NSTextView {
             return
         }
         let range = selectedRange()
+        // The whole paste is refused, the pictures with it.
+        guard !refuses(text, replacing: range) else { return }
         guard shouldChangeText(in: range, replacementString: text) else { return }
         breakUndoCoalescing()
         storage.replaceCharacters(in: range, with: NSAttributedString(string: text, attributes: typingAttributes))
@@ -343,6 +366,7 @@ final class ComposerTextView: NSTextView {
                 return true
             }
             let range = NSRange(location: characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)), length: 0)
+            guard !refuses(text, replacing: range) else { return false }
             guard shouldChangeText(in: range, replacementString: text) else { return false }
             let dropped = NSMutableAttributedString(attributedString: ComposerMarkdown.plain(text))
             // At the end the drop point is the last paragraph: its block when it has text, the caret's only when the caret is there too.

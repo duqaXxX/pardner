@@ -113,4 +113,36 @@ final class CodeSpansTests: XCTestCase {
     func testADirectionControlOfARefusedTextIsWritten() {
         XCTAssertEqual(String(CodeSpans.styled("a\u{202E}b `c\u{200B}`").characters), "a[U+202E]b c[U+200B]")
     }
+
+    // MARK: a text with a Character past the limit (#307)
+
+    func testACharacterIsPastTheLimitWhenMoreThan30ScalarsFollowItsFirst() {
+        let mark = "\u{0301}"
+        XCTAssertFalse(CodeMarks.exceedsLimit("e" + String(repeating: mark, count: CodeMarks.stackLimit)))
+        XCTAssertTrue(CodeMarks.exceedsLimit("e" + String(repeating: mark, count: CodeMarks.stackLimit + 1)))
+        // The first scalar of a Character is the base, whatever it is: a run of marks alone is counted the same way.
+        XCTAssertFalse(CodeMarks.exceedsLimit(String(repeating: mark, count: CodeMarks.stackLimit + 1)))
+        XCTAssertTrue(CodeMarks.exceedsLimit(String(repeating: mark, count: CodeMarks.stackLimit + 2)))
+        XCTAssertTrue(CodeMarks.exceedsLimit("a b " + "e" + String(repeating: mark, count: 31) + " tail\nmore"), "one in the middle of other text")
+        XCTAssertTrue(CodeMarks.exceedsLimit("é" + String(repeating: "\u{0E31}", count: 31)), "a Thai vowel sign counts as an accent does")
+    }
+
+    func testOrdinaryTextIsNotPastTheLimit() {
+        for text in ["", "plain text\nwith lines\r\n", "👍🏽 😀 🇮🇹", "👨‍👩‍👧‍👦 and 🏳️‍🌈", "สวัสดีครับ", "Ö̈́", String(repeating: "a", count: 5_000)] {
+            XCTAssertFalse(CodeMarks.exceedsLimit(text), text)
+        }
+        // Two Characters of 30 marks each are two, not one of 60.
+        let thirty = "e" + String(repeating: "\u{0301}", count: 30)
+        XCTAssertFalse(CodeMarks.exceedsLimit(thirty + thirty))
+    }
+
+    func testAHundredThousandMarksAreRefusedInLinearTime() {
+        let tower = "e" + String(repeating: "\u{0301}", count: 100_000)
+        let start = Date()
+        XCTAssertTrue(CodeMarks.exceedsLimit(tower))
+        XCTAssertTrue(CodeMarks.exceedsLimit(tower + tower + "\n" + tower))
+        XCTAssertTrue(CodeMarks.exceedsLimit("```\n" + tower + "\n```\n"))
+        // A wide bound for a slow runner that still fails the quadratic walk (59 s or more at 100,000 marks).
+        XCTAssertLessThan(Date().timeIntervalSince(start), 15, "the walk is linear in the marks")
+    }
 }
