@@ -87,10 +87,12 @@ jobs:
         # package.json on the pin. The suite asks for the pinned release's probe observations,
         # which only the certifying run on the owner's machine writes: with the pin moved here,
         # every new release failed on that alone, and a real failure read the same. The image is
-        # the Node release `engines` in package.json names.
+        # the Node release `engines` in package.json names. `--init` puts at PID 1 a process that
+        # reaps the ones a test leaves behind: without it `npm` is PID 1, an ended test process
+        # stays a zombie, and a check that a stopped run left no process alive counts it (#284).
         run: |
           set -uo pipefail
-          if ! docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e LATEST \
+          if ! docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp -e LATEST \
             -v "$COPY:/w" -w /w node:26.5.1 \
             sh -c 'npm ci --silent --ignore-scripts && npm install --silent --ignore-scripts --no-save "@anthropic-ai/claude-agent-sdk@$LATEST"'; then
             echo "outcome=install failed" >> "$GITHUB_OUTPUT"; echo "cli=0.0.0" >> "$GITHUB_OUTPUT"
@@ -101,7 +103,7 @@ jobs:
           cli="$(jq -r .claudeCodeVersion "$COPY/node_modules/@anthropic-ai/claude-agent-sdk/package.json")"
           [[ "$cli" =~ ^[0-9]+(\.[0-9]+)+$ ]] || cli=0.0.0
           echo "cli=$cli" >> "$GITHUB_OUTPUT"
-          if docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+          if docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -v "$COPY:/w" -w /w node:26.5.1 npm test; then
             echo "outcome=pass" >> "$GITHUB_OUTPUT"
           else
