@@ -57,7 +57,7 @@ const REFUSALS: Readonly<Record<Refusal, string>> = {
 };
 
 /** The state a folder check names; null for an unavailability this reply has no word for. */
-function stateOf(unavailable: DirectoryUnavailable | null): ChannelBind["state"] | null {
+export function stateOf(unavailable: DirectoryUnavailable | null): ChannelBind["state"] | null {
   if (unavailable === null) return "usable";
   if (unavailable instanceof DirectoryUntrusted) return "untrusted";
   if (unavailable instanceof DirectoryMissing) return "missing";

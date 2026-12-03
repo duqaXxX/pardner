@@ -55,6 +55,7 @@ final class BotSetupModelTests: XCTestCase {
                        defaults: [String: String]? = nil) -> World {
         var m = ReadingModel()
         m.setOwnDevices([alice])
+        m.setOwnBots([mini])
         var profile: [String: HostValue] = ["name": .string("mini")]
         if withModels { profile["models"] = .array(models) }
         if let root { profile["root"] = .string(root); profile["folders"] = .array((folders ?? list).map { .string($0) }) }
@@ -619,19 +620,19 @@ final class BotSetupModelTests: XCTestCase {
         XCTAssertEqual(w.channels.sheet, .setup(channel: channel, bot: mini, mode: .change))
     }
 
-    func testAChangeForABotWithNoKnownDefaultsAsksThemOnceWithTheBareWord() async throws {
+    func testAChangeForABotWithNoKnownDefaultsSendsNoAskAndTheBotsStateTurnsThePickersOn() async throws {
         let w = world(bound: ("/srv/code/work/api", "usable", true))
         w.channels.openSetup(channel: channel, bot: mini, mode: .change)
-        await until("the ask") { sent.count == 1 }
-        XCTAssertEqual(text(0), "/model", "the bare word asks what new threads start with")
-        XCTAssertEqual(fields(sent[0].1)["control"] as? Bool, true)
+        XCTAssertTrue(sent.isEmpty, "no bare /model: the bot's own state says what new threads start with")
         let model = try XCTUnwrap(w.channels.setup)
         XCTAssertFalse(model.canSubmit, "nothing picked")
         model.choose(model: "haiku")
         XCTAssertFalse(model.canSubmit, "the pickers are off until the bot says what new threads start with")
-        answer(w, 0, took("opus", "high", "normal"))
+        w.conversation.apply(.delivered([view(8, mini, ["folder": "/srv/code/work/api", "state": "usable", "defaults": ["model": "opus", "effort": "high", "mode": "normal"], "working": []], at: 30)]))
+        XCTAssertNil(model.pickersOff)
         model.choose(model: "haiku")
         XCTAssertTrue(model.canSubmit)
+        XCTAssertTrue(sent.isEmpty)
     }
 
     func testAChangeWithTheDefaultsUnknownKeepsThePickersOffWithTheirReasonAndStillChangesTheFolder() async throws {
@@ -646,31 +647,22 @@ final class BotSetupModelTests: XCTestCase {
         model.pick(folder: "/srv/code/work/zeta")
         XCTAssertTrue(model.canSubmit, "the folder can change meanwhile")
         let flow = try XCTUnwrap(model.submit())
-        await until("the bind") { sent.count == 2 }
-        XCTAssertEqual(text(1), "/bind /srv/code/work/zeta", "after the ask, the bind alone: no value word")
-        answer(w, 1, bound("/srv/code/work/zeta"))
+        await until("the bind") { sent.count == 1 }
+        XCTAssertEqual(text(0), "/bind /srv/code/work/zeta", "the bind alone: no value word")
+        answer(w, 0, bound("/srv/code/work/zeta"))
         await flow.value
-        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent.count, 1)
     }
 
-    func testTheChangeWindowAsksWhenTheBotStartsListingModelsAndNotTwice() async throws {
+    func testTheChangeWindowSendsNothingWhenTheBotStartsListingModelsAndWaitsForItsState() async throws {
         let w = world(models: false, bound: ("/srv/code/work/api", "usable", true))
         w.channels.openSetup(channel: channel, bot: mini, mode: .change)
         let model = try XCTUnwrap(w.channels.setup)
-        XCTAssertTrue(sent.isEmpty, "a bot with no model list may be older than the word")
-        XCTAssertFalse(model.canAskDefaults)
-        XCTAssertNil(model.askDefaults())
         w.conversation.apply(.profile(.object(["bot": .bytes(mini), "profile": .object(["name": .string("mini"), "models": .array(models)])])))
-        XCTAssertTrue(model.canAskDefaults, "what the window's onChange follows")
-        await model.askDefaults()?.value
-        XCTAssertEqual(sent.count, 1)
-        XCTAssertEqual(text(0), "/model")
-        XCTAssertNil(model.askDefaults(), "one ask per bot while it is unanswered")
+        XCTAssertTrue(sent.isEmpty, "a bot that lists its models is not asked either")
         XCTAssertEqual(model.pickersOff, "Waiting for mini's settings.")
-        answer(w, 0, took("opus", "high", "normal"))
+        w.conversation.apply(.delivered([view(8, mini, ["folder": "/srv/code/work/api", "state": "usable", "defaults": ["model": "opus", "effort": "high", "mode": "normal"], "working": []], at: 30)]))
         XCTAssertNil(model.pickersOff)
-        let first = try opened(world())
-        XCTAssertFalse(first.canAskDefaults, "a first setup has nothing to ask: the bot's own values are the shown ones")
     }
 
     func testAChangeWithNothingPickedAndDefaultsUnknownSendsNoWord() {

@@ -1315,6 +1315,18 @@ final class PairingControllerTests: XCTestCase {
         await rig.controller.shutdown()
     }
 
+    func testAUsageReachesTheReadingsInTheLinksOrder() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let usage = HostValue.object(["do": .string("usage"), "bot": .bytes(Data(repeating: 3, count: 32)), "usage": .null])
+        let message = HostValue.object(["do": .string("message"), "position": .number(4)])
+        rig.harness.link.emit(.delivered([message]))
+        rig.harness.link.emit(.usage(usage))
+        let got = await readings(rig.controller, 3)
+        XCTAssertEqual(got, [.reset, .delivered([message]), .usage(usage)])
+        await rig.controller.shutdown()
+    }
+
     func testAnArrangementReachesTheReadingsAfterTheResetOfItsConnection() async throws {
         let rig = try rig(keys: true, state: stored(.paired))
         await rig.controller.launch()

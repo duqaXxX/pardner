@@ -167,30 +167,17 @@ final class SessionSettingsTests: XCTestCase {
         XCTAssertTrue(w.c.defaultsAnswered.isEmpty)
     }
 
-    func testTheWordsOfTheOwnersDevicesNotYetAnsweredByABotAreItsUnanswered() {
-        var w = World()
-        w.conversation.setOwnDevices([w.alice])
-        let first = w.deliver(kind: 2, from: w.alice, json: ["text": "/model opus", "control": true], to: w.bot)
-        let second = w.deliver(kind: 2, from: w.alice, json: ["text": "/effort low", "control": true], to: w.bot)
-        w.deliver(kind: 2, from: w.alice, json: ["text": "/stop", "control": true], to: w.bot)
-        w.deliver(kind: 2, from: Data(repeating: 9, count: 32), json: ["text": "/plan on", "control": true], to: w.bot)
-        XCTAssertEqual(w.c.defaultsUnanswered(by: w.bot), [first.name, second.name], "no /stop, no word of a device that is not the owner's")
-        XCTAssertEqual(w.c.defaultsUnanswered(by: Data(repeating: 5, count: 32)), [])
-        notice(&w, re: first, defaults: nil)
-        XCTAssertEqual(w.c.defaultsUnanswered(by: w.bot), [second.name], "a refusal answers it too")
-    }
-
     func testAWordTheBotDidNotReadOrWhoseRunWasCutIsAnsweredAndChangesNothing() {
         var w = World()
         w.conversation.setOwnDevices([w.alice])
         let unread = w.deliver(kind: 2, from: w.alice, json: ["text": "/model opus", "control": true], to: w.bot)
         let cut = w.deliver(kind: 2, from: w.alice, json: ["text": "/effort low", "control": true], to: w.bot)
         w.deliver(kind: 7, from: w.bot, json: [:], re: unread)
-        XCTAssertEqual(w.c.defaultsUnanswered(by: w.bot), [cut.name], "a word the bot will never act on must not block the next one")
+        XCTAssertEqual(w.c.defaultsAnswered, [unread.name], "a word the bot will never act on is answered, so it cannot block the next one")
         w.deliver(kind: 3, from: w.bot, json: [:], re: cut)
-        XCTAssertEqual(w.c.defaultsUnanswered(by: w.bot), [cut.name], "its start answers nothing")
+        XCTAssertEqual(w.c.defaultsAnswered, [unread.name], "its start answers nothing")
         w.deliver(kind: 6, from: w.bot, json: [:], re: cut)
-        XCTAssertEqual(w.c.defaultsUnanswered(by: w.bot), [], "a cut word is never answered after")
+        XCTAssertEqual(w.c.defaultsAnswered, [unread.name, cut.name], "a cut word is answered")
         XCTAssertTrue(w.c.defaults.isEmpty, "neither carries defaults")
     }
 

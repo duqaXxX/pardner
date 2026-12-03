@@ -960,6 +960,27 @@ export class ThreadSession {
   }
 
   /**
+   * Whether the agent works in this thread with no prompt of the owner's open: a background task
+   * runs, or a turn the agent started itself (a scheduled run, the report of a task) does. The
+   * chat tells its app of such a thread, whose lines name no prompt (paged-history design 4.8).
+   */
+  get workingAside(): boolean {
+    if (this.closedFlag || this.promptOwed()) return false;
+    return this.runningKindsOf() !== "" || this.active !== null;
+  }
+
+  // The `workingAside` the chat was last told of: the channel's state is poked when it changes.
+  private workingAsideTold = false;
+
+  /** Tells the chat that this channel's state may have changed, when whether the thread works aside is another word than the last told. */
+  private stateChanged(): void {
+    const working = this.workingAside;
+    if (working === this.workingAsideTold) return;
+    this.workingAsideTold = working;
+    this.deps.chat.botState?.channelChanged(this.channelId, false);
+  }
+
+  /**
    * What the thread's activity line says, empty for nothing, and the same after the app's
    * name. `Working…` while a prompt of the owner's is owed its answer (`promptOwed`), however
    * long its turn takes, and while the agent says it works (`state_changed`): a
@@ -1030,6 +1051,7 @@ export class ThreadSession {
    * never waits on the chat.
    */
   private showThreadStatus(): void {
+    this.stateChanged(); // what this shows follows what `workingAside` reads
     if (!this.deps.chat.capabilities.activityLine) return;
     this.thread.showActivity?.(this.threadActivity());
   }
@@ -5313,7 +5335,11 @@ export class ThreadSession {
       // Kept for `/status`, even when this result reports none (`/usage`, `/clear`): the two
       // lines never disagree.
       this.sessionTokens = sessionTokens(result.tokens);
-      if (result.cost !== null) this.sessionCost = result.cost;
+      if (result.cost !== null) {
+        this.sessionCost = result.cost;
+        // As the footer draws it: an account with a plan has no cost to tell.
+        if (!this.account?.plan) this.usage?.noteCost(result.cost);
+      }
       this.contextKept = false;
       stopped = result.ending === "interrupted";
       // A turn that did not end well is no ground to wait for a report under its reply.

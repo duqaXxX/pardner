@@ -94,6 +94,7 @@ const ALLOWED: Record<number, string[]> = {
   15: ["none"],
   16: ["none"],
   17: ["none"],
+  18: ["none"],
 };
 const shapes: Record<string, { to: boolean; re: boolean }> = {
   none: { to: false, re: false },
@@ -121,7 +122,7 @@ test("a header of each kind encodes and decodes back to the same bytes", () => {
 });
 
 test("the kind table both ways: the decoder takes exactly the shapes the table allows", () => {
-  for (let kind = 1; kind <= 17; kind++)
+  for (let kind = 1; kind <= 18; kind++)
     for (const [shape, flags] of Object.entries(shapes)) {
       const allowed = (ALLOWED[kind] as string[]).includes(shape);
       assert.equal(decodeHeader(raw({ kind, ...flags })).ok, allowed, `kind ${kind} ${shape}`);
@@ -136,7 +137,7 @@ test("the kind table both ways: the decoder takes exactly the shapes the table a
 });
 
 test("a kind outside the table fails to decode, and does not encode", () => {
-  for (const kind of [0, 18, 255]) {
+  for (const kind of [0, 19, 255]) {
     assert.equal(decodeHeader(raw({ kind })).ok, false);
     assert.throws(() => encodeHeader(header({ kind })), RangeError);
   }

@@ -140,6 +140,7 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
           : valued(current, change.kind, change.word, change.argument, texts.DEFAULTS_KEPT);
       if (typeof next === "string") return talk.inChannel(channel, next, answers);
       state.setDefaults(channel, next);
+      chat.botState?.channelChanged(channel, false); // the chat's bot state for the channel carries them (paged-history design 4.8)
       return talk.inChannel(channel, summary(next, texts.DEFAULTS_SET), answers, undefined, next);
     },
 

@@ -70,6 +70,8 @@ public enum RelayEvent: Sendable {
     case delivered([HostValue])
     /// The profile shown for a bot changed: the link's `profile` effect, with `bot` and `profile`, `profile` null when none reads (app data design, 5).
     case profile(HostValue)
+    /// The usage shown for a bot changed: the link's `usage` effect, with `bot` and `usage` (`at`, `session`, `week`, `cost`), `usage` null when none reads (paged-history design 4.8).
+    case usage(HostValue)
     /// The names the link shows changed: its `names` effect, with `names`, each `kind`, `target` and `name` (null when none shows; names design 3).
     case names(HostValue)
     /// Whether a change to the profile can be committed changed: the link's `profile-write` effect, with `current`, `behind`, `base`, `pending` (this device's entry, `name` and
@@ -815,6 +817,7 @@ public final class RelayConnection: @unchecked Sendable {
                 if ["put-back", "fault"].contains(view["do"]?.stringValue) { final = true }
                 views.append(view)
             case "profile": out.yield(.profile(fx))
+            case "usage": out.yield(.usage(fx))
             case "names": out.yield(.names(fx))
             case "profile-write": out.yield(.profileWrite(fx))
             case "arrangement": out.yield(.arrangement(fx))

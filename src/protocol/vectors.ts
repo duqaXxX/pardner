@@ -1,4 +1,15 @@
 import { applyAct } from "./arrangement-act.ts";
+import {
+  type ChannelState,
+  encodeState,
+  encodeUsage,
+  readableWorking,
+  readState,
+  readUsage,
+  type Usage,
+  Usages,
+  type WorkingRoot,
+} from "./bot-state.ts";
 import { decode, isBytes, type Reader, toHex, Writer } from "./bytes.ts";
 import {
   Covered,
@@ -928,6 +939,46 @@ function profileCase(c: Case): string {
   }
 }
 
+/**
+ * A `bot-state.json` case: `usage-read` and `state-read` read `c.text` and write the item back; `usage-encode` and `state-encode`
+ * write `c.inputs`; `usage-shown` hands `c.values` to a `Usages` in their order and names the `at` of the usage shown for the bot
+ * `c.text`, or "none"; `state-working` cuts the roots `c.inputs` lists to what a writer keeps and writes them as JSON.
+ */
+function botStateCase(c: Case): string {
+  switch (c.op) {
+    case "usage-read": {
+      const r = readUsage(c.text ?? "");
+      return r.ok ? encodeUsage(r.value) : `error:${r.error}`;
+    }
+    case "usage-encode":
+      return encodeUsage(c.inputs as unknown as Usage);
+    case "usage-shown": {
+      const usages = new Usages();
+      for (const m of (c.values ?? []) as ShownJson[])
+        usages.take(
+          m.position,
+          {
+            kind: m.kind,
+            sender: fromHex(m.sender),
+            name: fromHex(m.name),
+            blobs: Array.from({ length: m.files ?? 0 }, (_, i) => new Uint8Array(32).fill(i)),
+          },
+          m.content,
+        );
+      const shown = usages.of(fromHex(c.text));
+      return shown ? String(shown.at) : "none";
+    }
+    case "state-read": {
+      const r = readState(c.text ?? "");
+      return r.ok ? encodeState(r.value) : `error:${r.error}`;
+    }
+    case "state-encode":
+      return encodeState(c.inputs as unknown as ChannelState);
+    default:
+      return JSON.stringify(readableWorking(c.inputs as unknown as WorkingRoot[]));
+  }
+}
+
 /** A `Names` holding the messages `c.values` list, in their order (a value with no `content` is a header the device could not open). */
 function namesFrom(c: Case): Names {
   const names = new Names();
@@ -1080,6 +1131,13 @@ function outcome(
     case "profile-encode":
     case "profile-shown":
       return profileCase(c);
+    case "usage-read":
+    case "usage-encode":
+    case "usage-shown":
+    case "state-read":
+    case "state-encode":
+    case "state-working":
+      return botStateCase(c);
     case "name-read":
     case "name-encode":
     case "name-shown":
@@ -1273,6 +1331,7 @@ const STRUCTURES = [
   "frames",
   "chain",
   "profile",
+  "bot-state",
   "space",
   "name",
   "arrangement",
