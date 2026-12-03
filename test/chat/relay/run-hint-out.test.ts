@@ -128,6 +128,11 @@ test("a refused queue never rejects, is logged by name, and the run's reply goes
     }
   }
   assert.equal(lines.length, 4);
+  assert.equal(
+    lines.filter((line) => line.endsWith(": relay_not_queued")).length,
+    2,
+    "a false queue is named",
+  );
   assert.ok(
     lines.some((line) => line.includes("Error")),
     "an error is named",
