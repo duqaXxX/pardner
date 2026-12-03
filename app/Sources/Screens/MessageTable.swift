@@ -95,6 +95,8 @@ extension MessageTextView {
         for hosted in hostedTables(in: self) { hosted.rootView.environment = tableEnvironment }
         if old.lineSpacing != tableEnvironment.lineSpacing || old.size != tableEnvironment.size, let layout = textLayoutManager {
             layout.invalidateLayout(for: layout.documentRange)
+            // The text is as it was and its lines are not: the size is measured and the copy buttons placed again.
+            textEpoch += 1
             needsLayout = true
         }
     }
