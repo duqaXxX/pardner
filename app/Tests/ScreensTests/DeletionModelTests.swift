@@ -103,16 +103,14 @@ final class DeletionModelTests: XCTestCase {
         XCTAssertFalse(deletions.ask?.text.hasSuffix(tail) ?? true, "an answer whose turn was cut is no work: nothing is stopped")
     }
 
-    func testAThreadListsItsRootAndTheMessagesTheDeviceHolds() throws {
+    func testAThreadListsItsRootAlone() throws {
         let root = fixture.put(2, alice, ["text": "fix it"], to: bot)
-        let start = fixture.put(3, bot, [:], re: root)
-        let reply = fixture.put(2, alice, ["text": "more", "thread": root.hex], to: bot)
-        let other = fixture.put(2, alice, ["text": "elsewhere"], to: bot)
+        fixture.put(3, bot, [:], re: root)
+        fixture.put(2, alice, ["text": "more", "thread": root.hex], to: bot)
         let m = model
         let deletions = DeletionModel()
         deletions.request(try message(root, in: m), as: .thread, in: m)
-        XCTAssertEqual(Set(deletions.ask?.targets ?? []), [root, start, reply])
-        XCTAssertFalse(deletions.ask?.targets.contains(other) ?? true)
+        XCTAssertEqual(deletions.ask?.targets, [root], "the relay erases the members, a device drops the ones it holds")
     }
 
     // MARK: a piece of the bot's reply deletes the exchange (D8)
@@ -129,9 +127,9 @@ final class DeletionModelTests: XCTestCase {
 
     func testAPieceOfAReplyToTheRootPromptDeletesTheThread() throws {
         let root = fixture.put(2, alice, ["text": "fix it"], to: bot)
-        let start = fixture.put(3, bot, [:], re: root)
-        let line = task("Edit(a.swift)", in: root, re: root)
-        let answer = fixture.put(5, bot, ["thread": root.hex, "markdown": "Done."], re: root)
+        fixture.put(3, bot, [:], re: root)
+        _ = task("Edit(a.swift)", in: root, re: root)
+        fixture.put(5, bot, ["thread": root.hex, "markdown": "Done."], re: root)
         let m = model
         let thread = try XCTUnwrap(m.channels[fixture.channel]?.threads[root.hex])
         let deletions = DeletionModel()
@@ -141,7 +139,7 @@ final class DeletionModelTests: XCTestCase {
         lineEntry.run()
         XCTAssertEqual(deletions.ask?.title, "Delete this thread?", "the root's exchange is the whole thread, whatever it holds")
         XCTAssertEqual(deletions.ask?.text, "Every message in it, the bot's answers included, is removed from all your devices and from the relay. This cannot be undone.")
-        XCTAssertEqual(Set(deletions.ask?.targets ?? []), [root, start, line, answer], "what deleting the prompt, the root of the thread, lists")
+        XCTAssertEqual(deletions.ask?.targets, [root], "the root alone: the relay erases the thread's members")
         let group = try answerGroup(m, root)
         XCTAssertEqual(thread.prompt(of: group), root, "a whole answer names its prompt")
         try XCTUnwrap(deletions.menuEntry(for: group, in: thread, of: m, devices: [alice, bot])).run()
@@ -165,7 +163,7 @@ final class DeletionModelTests: XCTestCase {
         XCTAssertTrue(deletions.ask?.text.hasSuffix(" A session is working here. Deleting stops it.") ?? false, "its turn is at work")
         try XCTUnwrap(deletions.menuEntry(replyTo: root, in: thread, of: m, devices: [alice, bot])).run()
         XCTAssertEqual(deletions.ask?.title, "Delete this thread?", "the root takes the thread")
-        XCTAssertEqual(Set(deletions.ask?.targets ?? []), Set(m.channels[fixture.channel]?.members(ofThread: root.hex) ?? []))
+        XCTAssertEqual(deletions.ask?.targets, [root], "the root alone: the relay erases the thread's members")
     }
 
     /// The answer's parts, which name the answer (`answerName` of the prompt) and not the prompt, as the bot writes them before the answer is placed.
@@ -210,7 +208,7 @@ final class DeletionModelTests: XCTestCase {
         let deletions = DeletionModel()
         try XCTUnwrap(deletions.menuEntry(for: group, in: thread, of: m, devices: [alice, bot])).run()
         XCTAssertEqual(deletions.ask?.title, "Delete this thread?", "the first prompt is the root")
-        XCTAssertEqual(Set(deletions.ask?.targets ?? []), Set(try XCTUnwrap(m.channels[fixture.channel]).members(ofThread: root.hex)))
+        XCTAssertEqual(deletions.ask?.targets, [root], "the root alone: the relay erases the thread's members")
         XCTAssertTrue(deletions.ask?.text.hasSuffix(" A session is working here. Deleting stops it.") ?? false)
         deletions.request(try message(again, in: m), as: .message, in: m)
         XCTAssertTrue(deletions.ask?.text.hasSuffix(" A session is working here. Deleting stops it.") ?? false, "deleting a queued prompt stops its thread's turn at work")
@@ -333,18 +331,18 @@ final class DeletionModelTests: XCTestCase {
 
     func testAfterTheExchangeIsDeletedNoThreadIsLeftRunning() throws {
         let root = fixture.put(2, alice, ["text": "fix it"], to: bot)
-        fixture.put(3, bot, [:], re: root)
+        let start = fixture.put(3, bot, [:], re: root)
         let line = task("Edit(a.swift)", in: root, re: root)
-        let parts = write("Run", answering: root, in: root)
+        let parts = MessageRef(device: bot, name: root.answerName)
+        let part = fixture.put(4, bot, ["markdown": "Run", "thread": root.hex], re: parts)
         var m = model
         XCTAssertEqual(m.channels[fixture.channel]?.threads[root.hex]?.state, .running)
         let thread = try XCTUnwrap(m.channels[fixture.channel]?.threads[root.hex])
         let deletions = DeletionModel()
         try XCTUnwrap(deletions.menuEntry(replyTo: thread.prompt(named: root), in: thread, of: m, devices: [alice, bot])).run()
-        let covered = try XCTUnwrap(deletions.ask?.targets)
-        XCTAssertTrue(covered.contains(line))
+        XCTAssertEqual(deletions.ask?.targets, [root], "the root alone: the link tells the screens what the deletion's closure covers")
         m.take(view: .object(["do": .string("deletion"), "channel": .bytes(fixture.channel), "scope": .string("messages"),
-                              "covered": .array((covered + [parts]).map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) })]))
+                              "covered": .array([root, start, line, part, parts].map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) })]))
         XCTAssertTrue(m.channels[fixture.channel]?.threads.values.allSatisfy { $0.state == .idle } ?? true, "the prompt is gone with its exchange, so nothing is held running")
         XCTAssertNil(m.channels[fixture.channel]?.threads[root.hex])
     }

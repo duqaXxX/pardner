@@ -24,6 +24,7 @@ import {
 import { errorName } from "../../values.ts";
 import type { ChatProvider } from "../seam.ts";
 import { prepareUploads, sweepEvery } from "./attachments.ts";
+import { BotStateWriters } from "./bot-state.ts";
 import { Connection, realClock } from "./connection.ts";
 import { AGAIN, fromHex, toHex } from "./hex.ts";
 import { Inbound } from "./inbound.ts";
@@ -345,6 +346,7 @@ export function relayChat(): ChatEntry {
             order.take(out);
             inbound.take(out);
             profile.take(out);
+            botState.take(out);
           },
         });
         // A put-back or a fault the store holds is final: the bot never dials, so the start says so (SD 5.8).
@@ -386,6 +388,16 @@ export function relayChat(): ChatEntry {
           clock,
           log,
         });
+        const botState = new BotStateWriters({
+          platform,
+          self,
+          run,
+          reading: connection.reading,
+          outbox,
+          store,
+          clock,
+          log,
+        });
         return new RelayProvider(
           self,
           outbox,
@@ -401,12 +413,14 @@ export function relayChat(): ChatEntry {
             stop: () => {
               sweeping?.abort();
               profile.stop();
+              botState.stop();
               return connection.stop();
             },
             close: () => platform.erase(),
             account: (account) => profile.account(account),
             models: (models) => profile.models(models),
             folders: (folders, root) => profile.folders(folders, root),
+            state: botState,
           },
           context.steady,
           clock,

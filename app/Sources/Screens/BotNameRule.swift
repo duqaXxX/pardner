@@ -3,6 +3,7 @@
 // protocol hides (`hiddenInName` of `src/protocol/name-rule.ts`) or of the categories Cc, Cf, Zl and Zp, no space at either end, and no
 // brand of the agent's (invariant 6). The description is one line of 1 to 120 code points under the same character rule, with no brand
 // check: it is no name. The store reads the shape alone, so a word added to the brand list can never make `pairing.json` unreadable.
+import Conversation
 import Foundation
 
 enum BotNameRule {
@@ -37,21 +38,10 @@ enum BotNameRule {
         return text.unicodeScalars.allSatisfy { scalar in
             switch scalar.properties.generalCategory {
             case .control, .format, .lineSeparator, .paragraphSeparator: return false
-            default: return !hiddenInName(scalar.value)
+            default: return !CodePoints.hiddenInName(scalar.value)
             }
         }
     }
-
-    /// `hiddenInName`: a control, a line or paragraph separator, or a code point that renders as nothing (Unicode 18.0.0, as the protocol lists them).
-    private static func hiddenInName(_ c: UInt32) -> Bool {
-        c <= 0x1f || (0x7f...0x9f).contains(c) || c == 0x2028 || c == 0x2029 || invisible.contains { $0.contains(c) }
-    }
-
-    private static let invisible: [ClosedRange<UInt32>] = [
-        0x00ad...0x00ad, 0x034f...0x034f, 0x061c...0x061c, 0x115f...0x1160, 0x17b4...0x17b5, 0x180b...0x180f, 0x200b...0x200f, 0x202a...0x202e,
-        0x2060...0x206f, 0x3164...0x3164, 0xfe00...0xfe0f, 0xfeff...0xfeff, 0xffa0...0xffa0, 0xfff0...0xfffb, 0x1bca0...0x1bca3,
-        0x1d173...0x1d17a, 0xe0000...0xe0fff,
-    ]
 
     /// How the bot's configuration folds a word to find a brand in it: lowercased, with whitespace, `.`, `_` and `-` removed.
     private static func folded(_ text: String) -> String { String(text.lowercased().filter { !$0.isWhitespace && !"._-".contains($0) }) }

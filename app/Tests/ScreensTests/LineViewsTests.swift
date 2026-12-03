@@ -31,7 +31,7 @@ private struct Session {
             "name": .bytes(name), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_700_000_000_000 + Double(at) * 1000),
             "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array([]),
             "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-            "text": body.map { .string(String(decoding: try! JSONSerialization.data(withJSONObject: $0), as: UTF8.self)) } ?? .null, "again": .bool(false),
+            "thread": headerThread(body), "text": body.map { .string(String(decoding: try! JSONSerialization.data(withJSONObject: $0), as: UTF8.self)) } ?? .null, "again": .bool(false),
         ]))
         return MessageRef(device: sender, name: name)
     }
@@ -342,6 +342,15 @@ final class LineViewsTests: XCTestCase {
         let line = workLine("Bash", details: String(repeating: "word ", count: 60), status: "error")
         let one = headHeight(workLine("Read", details: "a.txt"), state: .waiting, width: 380)
         XCTAssertEqual(headHeight(line, state: .waiting, width: 380), one, accuracy: 2, "the warning sign adds no line")
+    }
+
+    /// #280: a call line's path, command and prose hold at most 30 marks after the first scalar of a Character, as an approval card does (#178).
+    func testACallLineWritesTheMarksOfACharacterAfterThe30th() {
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        XCTAssertEqual(LineRow.tooltip(workLine("Run: a", details: "$ \(stacked)").fields, .call, path: nil), "Run: a\n$ \(written)", "the command line")
+        XCTAssertEqual(LineRow.tooltip(workLine("Read").fields, .call, path: "/a/\(stacked)"), "/a/\(written)", "a path")
+        XCTAssertEqual(LineRow.headWords(workLine("Bash", details: "\(stacked) done").fields, .call), "\(written) done", "a call's details are prose")
     }
 
     func testEveryHeadsTooltipHoldsItsTitleAndItsDetailsInFull() {

@@ -14,3 +14,6 @@ const ID = /^[0-9a-f]{64}(?:[0-9a-f]{2})+$/;
 /** The message an id names, the sender's 64 hex digits and then the name's; `undefined` for text that is no such id. */
 export const referenceOf = (id: string): Reference | undefined =>
   ID.test(id) ? { device: fromHex(id.slice(0, 64)), name: fromHex(id.slice(64)) } : undefined;
+
+/** The id of a message: the sender's 64 hex digits and then the name's, as a thread's id holds its root. */
+export const idOf = (m: Reference): string => toHex(m.device) + toHex(m.name);

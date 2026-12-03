@@ -32,6 +32,7 @@ import {
   type HistorySeal,
   type LoggedEpoch,
 } from "../protocol/epochs.ts";
+import { GET_MAX } from "../protocol/frames.ts";
 import { deviceId, recoveryKeyId, signedId } from "../protocol/ids.ts";
 import {
   checkMemberEntry,
@@ -343,6 +344,29 @@ export class Sequence {
     };
   }
 
+  /**
+   * Duty 6 for a `get` (PD 6.7): the items at `positions`, each read back from the journal as a read's are, or the code that refuses the
+   * list: 5 for a device not held as active, 1 for a list that is not strictly ascending, has more than `GET_MAX` or reaches past the disk.
+   */
+  page(
+    conn: Conn,
+    positions: readonly number[],
+  ): { code: number } | { items(): Generator<{ position: number } & Item> } {
+    if (!this.active(conn)) return { code: Code.removed };
+    const n = this.#journal.durable;
+    if (
+      positions.length > GET_MAX ||
+      positions.some((p, i) => p >= n || (i > 0 && p <= (positions[i - 1] as number)))
+    )
+      return { code: Code.refused };
+    const journal = this.#journal;
+    return {
+      *items() {
+        for (const position of positions) yield { position, ...journal.read(position) };
+      },
+    };
+  }
+
   /** The relay's signature of the head, made once per length: every follower of a round is given the same one. */
   #signature(head: RelayHead): Bytes {
     if (this.#signed?.n !== head.n)
@@ -412,12 +436,12 @@ export class Sequence {
         const live = r.epoch || r.message; // an erased one has its tombstone already
         if (!live || tombstones.has(r.placed.position)) continue;
         if (covered && !(r.message && covered.covers(r.message))) continue;
-        const { sender, name, re } = r.message ?? {};
+        const { sender, name, re, thread } = r.message ?? {};
         tombstones.set(r.placed.position, {
           id: r.placed.id,
           kind: r.message ? KIND.message : KIND.epoch,
           channel: d.channel,
-          header: r.message && { sender, name, re },
+          header: r.message && { sender, name, re, thread },
         } as Tombstone);
         if (r.message) this.#forget(channel, r.message, r.placed.position);
       }
@@ -605,10 +629,10 @@ export class Sequence {
       this.#epochCheckers.set(key, check);
     }
     if (!check(signed, sig).ok) return false;
-    // The closure first, so that a covered arrival joins it; then an `re` naming an erased message or an
+    // The closure first, so that a covered arrival joins it; then an `re` or a thread naming an erased message or an
     // arrival refused so, whoever sends it, remembered until a start as the closure's refusals are (case 22).
     if (held.covers.some((c) => c.covers(h))) return true;
-    if (!h.re || !this.#erased.has(refKey(h.re))) return false;
+    if (![h.re, h.thread].some((m) => m && this.#erased.has(refKey(m)))) return false;
     this.#erased.add(refKey({ device: h.sender, name: h.name }));
     return true;
   }
@@ -853,7 +877,12 @@ function rowOf(placed: Placed, item: Item): Row | undefined {
   }
   const m = decodeMessage(item.signed);
   return m.ok
-    ? { placed, channel: m.value.header.channel, held: m.value.header, message: m.value.header }
+    ? {
+        placed,
+        channel: m.value.header.channel,
+        held: m.value.header,
+        message: m.value.header,
+      }
     : undefined;
 }
 

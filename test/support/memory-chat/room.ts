@@ -11,6 +11,7 @@
  */
 import {
   type AgentAccount,
+  type BotStateSource,
   ChatError,
   type ChatInbound,
   type CommandSuggestion,
@@ -284,6 +285,12 @@ export class Room {
   readonly accounts: (AgentAccount | null)[] = [];
   /** Every model list the core handed the chat (`agentModels`), in order. */
   readonly modelLists: (readonly ModelInfo[])[] = [];
+  /** Every call of the sink the core was given (`ChatProvider.botState`), in order. */
+  readonly botStates: (
+    | { readonly of: "source"; readonly source: BotStateSource }
+    | { readonly of: "usage" }
+    | { readonly of: "channel"; readonly channel: string; readonly check: boolean }
+  )[] = [];
   /** What the core told the chat about the agent (`agentAccount`, `agentModels`), in the order it did. */
   readonly told: ("account" | "models")[] = [];
   #clock: ChatContext["clock"] | null = null;

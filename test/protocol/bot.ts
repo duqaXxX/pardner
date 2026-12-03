@@ -93,7 +93,7 @@ export class Bot extends Party {
           return;
         }
         this.ran.push(step.run.body.content);
-        this.say({ kind: 5, re: step.run.ref, content: "answer" });
+        this.say({ kind: 5, re: step.run.ref, thread: step.run.thread, content: "answer" });
         this.reader.answered(step.run.ref);
       }
       this.cursor++;

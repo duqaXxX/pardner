@@ -70,11 +70,17 @@ export class UsageCache {
   current: Usage | null = null;
   /** When `current` was read, in epoch milliseconds; null while nothing was read. Read it in the same step as `current`. */
   readAt: number | null = null;
+  /**
+   * The latest estimate of a session's spend a turn's end carried for an account with no plan, and
+   * when it was noted; null while none was. The footer carries the same number per session.
+   */
+  cost: { readonly value: number; readonly at: number } | null = null;
   private readonly fetch: () => Promise<Usage>;
   private readonly ttl: number;
   private readonly clock: () => number;
   private readonly now: () => number;
   private readonly warn: (message: string) => void;
+  private readonly changed: () => void;
   private fetchedAt: number | null = null;
   private refreshing: Promise<void> | null = null;
   // Counts `invalidate` calls: a read that one came during is not fresh, its limits may predate the change.
@@ -88,6 +94,8 @@ export class UsageCache {
       /** The wall time `readAt` is dated on; `Date.now` when absent. */
       readonly now?: () => number;
       readonly warn?: (message: string) => void;
+      /** Told after each read that gave limits, for what tells them on (the bot's state, paged-history design 4.8). */
+      readonly changed?: () => void;
     } = {},
   ) {
     this.fetch = fetch;
@@ -95,11 +103,18 @@ export class UsageCache {
     this.clock = options.clock ?? (() => performance.now());
     this.now = options.now ?? Date.now;
     this.warn = options.warn ?? ((message) => logger.warning(message));
+    this.changed = options.changed ?? (() => {});
   }
 
   /** The refresh running now, which settles when it has read or failed; null when none runs. */
   get inFlight(): Promise<void> | null {
     return this.refreshing;
+  }
+
+  /** A turn's end carried this estimate for an account with no plan: kept, and told on. */
+  noteCost(value: number): void {
+    this.cost = { value, at: this.now() };
+    this.changed();
   }
 
   invalidate(): void {
@@ -126,15 +141,19 @@ export class UsageCache {
 
   private async read(): Promise<void> {
     const generation = this.generation;
+    let gave = false;
     try {
       // One step for the two: a reader takes the limits and their date together.
       this.current = await this.fetch();
       this.readAt = this.now();
+      gave = true;
     } catch (error) {
       // The footer is optional: never let it break a reply. The name only, never the text.
       this.warn(`usage refresh failed: ${errorName(error)}`);
     }
     if (generation === this.generation) this.fetchedAt = this.clock();
+    // Outside the try: what the sink does is no failed read.
+    if (gave) this.changed();
   }
 }
 

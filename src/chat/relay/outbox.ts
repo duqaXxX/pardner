@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { fill, texts } from "../../core/port.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
-import { buildDeletion, decodeDeletion, type Held, threadOf } from "../../protocol/deletion.ts";
+import { buildDeletion, decodeDeletion, type Held } from "../../protocol/deletion.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { buildEpoch, type HistorySeal, tickEpoch } from "../../protocol/epochs.ts";
 import { deviceId, signedId } from "../../protocol/ids.ts";
@@ -17,6 +17,8 @@ import { encodeMemberEntry, spaceNonce } from "../../protocol/member-log.ts";
 import {
   KIND_PROFILE,
   KIND_START,
+  KIND_STATE,
+  KIND_USAGE,
   messageChecker,
   type Reference,
 } from "../../protocol/messages.ts";
@@ -89,6 +91,14 @@ function withoutFile(item: OutboxItem, text: string): OutboxItem | undefined {
   return { ...item, files: [], content, built: undefined };
 }
 
+/** The kinds the bot's writers make (the profile, a channel's state, the usage), and what the log calls each. */
+const WRITTEN = [KIND_PROFILE, KIND_STATE, KIND_USAGE];
+const WRITTEN_WORDS: Record<number, string> = {
+  [KIND_PROFILE]: "the bot's profile",
+  [KIND_STATE]: "a channel's state",
+  [KIND_USAGE]: "the bot's usage",
+};
+
 export interface OutboxOptions {
   platform: Platform;
   pairing: Pairing;
@@ -113,6 +123,10 @@ export class Outbox {
    * unwanted): no other is written before the next start (bot-profile design 3.2, condition 5).
    */
   profileDropped = false;
+  /** A usage of the bot's left the outbox in this run without landing: no other is written before the next start (paged-history design 4.8). */
+  usageDropped = false;
+  /** The channels (hex) where a state of the bot's left the outbox in this run without landing: none more there, the other channels' go on. */
+  readonly stateDropped = new Set<string>();
   /**
    * Set by `Inbound` while a message waits for a blob: no start (kind 3) goes meanwhile, since it would be read back
    * behind the waiting message, which the model's bot reads first (design 3.3, rule 1). Every other item goes.
@@ -263,13 +277,7 @@ export class Outbox {
    * lands and keeps its name with the store for what names it after a restart.
    */
   #gone(channel: Bytes, item: OutboxItem): boolean {
-    if (
-      !this.covers(
-        channel,
-        { sender: this.#self, name: item.name, re: item.re },
-        threadOf(item.content),
-      )
-    )
+    if (!this.covers(channel, { sender: this.#self, name: item.name, re: item.re }, item.thread))
       return false;
     this.#dropped.add(toHex(item.name));
     this.#o.reading.deleted.keep(channel, { device: this.#self, name: item.name });
@@ -368,13 +376,7 @@ export class Outbox {
     const unread = held.filter(
       (i) => !(own && i.kind === KIND_DELETION && bytesEqual(i.name, deletion.name)),
     );
-    const { kept, dropped } = dropCovered(
-      this.#o.reading.deleted,
-      channel,
-      this.#self,
-      unread,
-      (i) => threadOf(i.content),
-    );
+    const { kept, dropped } = dropCovered(this.#o.reading.deleted, channel, this.#self, unread);
     if (kept.length === held.length) return;
     for (const i of dropped) this.#dropped.add(toHex(i.name));
     void this.#save((s) => s.outboxes.set(key, kept)).then((written) => {
@@ -549,13 +551,13 @@ export class Outbox {
   }
 
   /**
-   * A profile not built yet holds what an earlier run would have written: built now, it would count
-   * as this run's newest profile (session settings design 3.9) and land beside the one this run's
-   * configuration asks for. Dropped at start, the writer decides again at rest from this run's
-   * configuration; a built one carries its own run and stays.
+   * A profile, a usage or a channel's state not built yet holds what an earlier run would have
+   * written: built now, it would count as this run's newest of its kind (session settings design 3.9)
+   * and land beside the one this run's state asks for. Dropped at start, the writers decide again
+   * at rest; a built one carries its own run and stays.
    */
   #dropProfiles(): void {
-    const stale = (i: OutboxItem) => i.kind === KIND_PROFILE && !i.built;
+    const stale = (i: OutboxItem) => WRITTEN.includes(i.kind) && !i.built;
     if (![...this.#o.store.saved.outboxes.values()].some((l) => l.some(stale))) return;
     this.#save((s) => {
       for (const [key, list] of s.outboxes)
@@ -588,7 +590,7 @@ export class Outbox {
   /** `item` replaced by `next` in its channel's outbox, or removed when `next` is `undefined`; rejects when the write fails. */
   #put(key: string, item: OutboxItem, next?: OutboxItem, ofRun = true): Promise<void> {
     if (!next) this.#dropped.add(toHex(item.name));
-    if (!next && item.kind === KIND_PROFILE && ofRun) this.profileDropped = true;
+    if (!next && ofRun) this.#noMore(key, item);
     return this.#o.store
       .change((s) =>
         s.outboxes.set(
@@ -606,11 +608,18 @@ export class Outbox {
       });
   }
 
+  /** An item the bot's writers made left the outbox without landing: its writer writes no more of its kind (there, for a state). */
+  #noMore(key: string, item: OutboxItem): void {
+    if (item.kind === KIND_PROFILE) this.profileDropped = true;
+    else if (item.kind === KIND_USAGE) this.usageDropped = true;
+    else if (item.kind === KIND_STATE) this.stateDropped.add(key);
+  }
+
   /** The `items` of one channel's outbox removed in one write, with their files; rejects when the write fails. */
   #putAway(key: string, items: readonly OutboxItem[]): Promise<void> {
     const names = new Set(items.map((i) => toHex(i.name)));
     for (const name of names) this.#dropped.add(name);
-    if (items.some((i) => i.kind === KIND_PROFILE)) this.profileDropped = true;
+    for (const item of items) this.#noMore(key, item);
     return this.#o.store
       .change((s) =>
         s.outboxes.set(
@@ -748,13 +757,11 @@ export class Outbox {
           reading.deleted.covers(
             channel,
             { sender: this.#self, name: item.name, re: item.re },
-            threadOf(item.content),
+            item.thread,
             true,
           )
         ) {
-          const chained = chainedTo(store.saved.outboxes.get(key) ?? [], this.#self, item, (i) =>
-            threadOf(i.content),
-          );
+          const chained = chainedTo(store.saved.outboxes.get(key) ?? [], this.#self, item);
           // One write for the item and its chain, so that no stop leaves a part of the chain without the link it runs through. Nothing is fed: a start would not find their chain otherwise.
           await this.#putAway(key, [item, ...chained]);
           return true;
@@ -779,9 +786,9 @@ export class Outbox {
           await this.#put(key, item, undefined, false); // a stale profile is no profile of this run that failed to land
           return true;
         }
-        // A relay of an earlier version does not know the kind: not a fault (design 3.2, S2).
-        if (item.kind === KIND_PROFILE) {
-          log("relay: the relay refused the bot's profile");
+        // A relay of an earlier version does not know the kind: not a fault (design 3.2, S2). What the bot's writers make is never a fault.
+        if (WRITTEN.includes(item.kind)) {
+          log(`relay: the relay refused ${WRITTEN_WORDS[item.kind]}`);
           await this.#put(key, item);
           return true;
         }

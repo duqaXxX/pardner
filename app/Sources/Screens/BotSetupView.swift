@@ -24,7 +24,6 @@ public struct BotSetupView: View {
         .foregroundStyle(PardnerColor.text)
         .font(PardnerFont.ui(size: 14, weight: .regular))
         .onAppear { typing = true }
-        .onChange(of: model.canAskDefaults) { _, can in if can { model.askDefaults() } }
     }
 
     private var editing: Bool { model.progress == .editing }

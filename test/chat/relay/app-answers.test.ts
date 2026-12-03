@@ -21,6 +21,9 @@ const { cases } = JSON.parse(
   readFileSync(new URL("./app-answers.json", import.meta.url), "utf8"),
 ) as { cases: Case[] };
 
+/** The thread the requests are in: the header's `thread`, which the body no longer holds. */
+const root = { device: fill(70, 32), name: fill(71, 16) };
+
 for (const c of cases.filter((c) => c.request.type !== "setup")) {
   test(`the bot hands on the app's reply: ${c.name}`, async () => {
     const r = rig();
@@ -28,7 +31,8 @@ for (const c of cases.filter((c) => c.request.type !== "setup")) {
       kind: 9,
       re: { device: r.app.id, name: fill(60, 16) },
       name: fill(1, 16),
-      content: JSON.stringify({ thread: "t", request: c.request, title: "x" }),
+      thread: root,
+      content: JSON.stringify({ request: c.request, title: "x" }),
     });
     r.bot.flush(r.seq, E1, inc);
     const questions = questionsOf(c.request);
@@ -43,6 +47,7 @@ for (const c of cases.filter((c) => c.request.type !== "setup")) {
     r.app.say({
       kind: 10,
       to: r.bot.id,
+      thread: { device: fill(70, 32), name: fill(71, 16) },
       re: { device: r.bot.id, name: asked.name },
       content: JSON.stringify({ answer: c.answer }),
     });
@@ -64,7 +69,8 @@ for (const c of cases.filter((c) => c.request.type === "setup")) {
       kind: 9,
       re: { device: r.app.id, name: fill(60, 16) },
       name: fill(1, 16),
-      content: JSON.stringify({ thread: "t", request: c.request, title: "x" }),
+      thread: root,
+      content: JSON.stringify({ request: c.request, title: "x" }),
     });
     r.bot.flush(r.seq, E1, inc);
     await r.feed();
@@ -72,6 +78,7 @@ for (const c of cases.filter((c) => c.request.type === "setup")) {
     r.app.say({
       kind: 10,
       to: r.bot.id,
+      thread: { device: fill(70, 32), name: fill(71, 16) },
       re: { device: r.bot.id, name: asked.name },
       content: JSON.stringify({ answer: c.answer }),
     });

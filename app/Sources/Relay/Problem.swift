@@ -33,11 +33,11 @@ public enum Problem {
         case RelayError.invalidItem: "a message was too large or malformed for the relay"
         case let error as NWError: words(error)
         case let text as RecoveryTextError: words(text)
-        case let posix as POSIXError: trimmed(String(cString: strerror(posix.code.rawValue)))
-        case let localized as LocalizedError where !isCocoa(error) && localized.errorDescription != nil: trimmed(localized.errorDescription ?? "")
+        case let posix as POSIXError: ErrorWords.clause(String(cString: strerror(posix.code.rawValue)))
+        case let localized as LocalizedError where !isCocoa(error) && localized.errorDescription != nil: ErrorWords.clause(localized.errorDescription ?? "")
         // An NSError made as one (not a Swift error bridged to it) prints as a dump: its own sentence, or its domain and code.
         case _ where type(of: error) is NSError.Type || isCocoa(error): system(error)
-        case let described as CustomStringConvertible: trimmed(described.description)
+        case let described as CustomStringConvertible: ErrorWords.clause(described.description)
         default: "an unexpected error (\(type(of: error)))"
         }
     }
@@ -62,7 +62,7 @@ public enum Problem {
 
     private static func words(_ error: NWError) -> String {
         switch error {
-        case .posix(let code): "the connection failed (\(trimmed(String(cString: strerror(code.rawValue))).lowercased()))"
+        case .posix(let code): "the connection failed (\(ErrorWords.clause(String(cString: strerror(code.rawValue))).lowercased()))"
         case .dns: "the relay's address could not be found"
         case .tls(let status): "the secure connection to the relay failed (TLS status \(status))"
         default: "the connection failed"
@@ -72,20 +72,11 @@ public enum Problem {
     /// The sentence a system error carries, when it has one of its own; else its domain and code.
     private static func system(_ error: Error) -> String {
         let ns = error as NSError
-        let text = ns.localizedFailureReason ?? ns.userInfo[NSLocalizedDescriptionKey] as? String
-        return text.map(trimmed) ?? "a system error (\(ns.domain) \(ns.code))"
+        return ErrorWords.systemReason(error) ?? "a system error (\(ns.domain) \(ns.code))"
     }
 
     /// An error of the system's own domains.
     private static func isCocoa(_ error: Error) -> Bool {
         [NSCocoaErrorDomain, NSPOSIXErrorDomain, NSOSStatusErrorDomain, NSURLErrorDomain].contains((error as NSError).domain)
-    }
-
-    private static func trimmed(_ text: String) -> String {
-        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasSuffix(".") { text.removeLast() }
-        // "No space left" reads as "no space left"; "SSL error" and "Pardner" keep their capitals.
-        let second = text.dropFirst().first
-        return second?.isUppercase == true || text.hasPrefix("Pardner") ? text : text.prefix(1).lowercased() + text.dropFirst()
     }
 }

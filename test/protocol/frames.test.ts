@@ -16,6 +16,7 @@ import {
   type Frame,
   frameLength,
   fromRelay,
+  GET_MAX,
   namesOf,
 } from "../../src/protocol/frames.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
@@ -130,6 +131,25 @@ const TYPES: [string, number, Frame, Bytes][] = [
     { type: "item", position: 2, kind: 4, signed: fill(5, 10), sig: sig(1) },
     cat(u(2, 8), Uint8Array.of(4), u(10, 4), fill(5, 10), sig(1)),
   ],
+  ["read-light", 0x0e, { type: "read-light", from: 7 }, u(7, 8)],
+  [
+    "stub",
+    0x4a,
+    { type: "stub", position: 2, id: fill(5), header: fill(6, 40) },
+    cat(u(2, 8), fill(5), u(40, 4), fill(6, 40)),
+  ],
+  [
+    "get",
+    0x0f,
+    { type: "get", request: 9, positions: [{ position: 3 }, { position: 8 }] },
+    cat(u(9, 4), u(2, 4), u(3, 8), u(8, 8)),
+  ],
+  [
+    "got",
+    0x4b,
+    { type: "got", request: 9, position: 2, kind: 4, signed: fill(5, 10), sig: sig(1) },
+    cat(u(9, 4), u(2, 8), Uint8Array.of(4), u(10, 4), fill(5, 10), sig(1)),
+  ],
   [
     "submit",
     0x04,
@@ -213,6 +233,67 @@ for (const [name, code, frame, body] of TYPES) {
 
 const framed = (code: number, body: Bytes): Bytes =>
   cat(u(body.length + 1, 4), Uint8Array.of(code), body);
+
+test("a got of item-kind 5 holds a tombstone in place of the signed bytes and the signature, as an item does (6.7)", () => {
+  const tombstone = {
+    id: fill(1),
+    kind: 4,
+    channel: fill(2),
+    header: { sender: fill(3), name: fill(4, 16) },
+  };
+  const frame: Frame = { type: "got", request: 9, position: 2, kind: 5, tombstone };
+  const body = cat(
+    u(9, 4),
+    u(2, 8),
+    Uint8Array.of(5),
+    fill(1),
+    Uint8Array.of(4),
+    fill(2),
+    Uint8Array.of(1),
+    fill(3),
+    fill(4, 16),
+    Uint8Array.of(0, 0),
+  );
+  assert.deepEqual(encodeFrame(frame, true), framed(0x4b, body));
+  assert.deepEqual(readFrame(framed(0x4b, body), true), {
+    ok: true,
+    value: {
+      ...frame,
+      tombstone: {
+        ...tombstone,
+        header: { ...tombstone.header, re: undefined, thread: undefined },
+      },
+    },
+  });
+  const withSigned = cat(u(9, 4), u(2, 8), Uint8Array.of(5), u(10, 4), fill(5, 10), sig(1));
+  assert.equal(
+    readFrame(framed(0x4b, withSigned), true).ok,
+    false,
+    "signed bytes after item-kind 5",
+  );
+});
+
+test("a get names its positions as a list and the frame carries them as they come; the relay's answer to a bad list is a result (6.7)", () => {
+  for (const positions of [[], [5, 3], [4, 4]]) {
+    const frame: Frame = {
+      type: "get",
+      request: 1,
+      positions: positions.map((position) => ({ position })),
+    };
+    assert.deepEqual(readFrame(encodeFrame(frame, true), true), { ok: true, value: frame });
+  }
+  assert.equal(GET_MAX, 256);
+  assert.equal(
+    readFrame(framed(0x0f, cat(u(1, 4), u(0xffffff, 4))), true).ok,
+    false,
+    "a count past the bytes",
+  );
+});
+
+test("the type 0x0b stays unused and 0x09 retired", () => {
+  for (const code of [0x0b, 0x09])
+    assert.equal(readFrame(framed(code, fill(1, 8)), true, "relay").ok, false);
+});
 
 test("before a proof a frame is at most 4,096 bytes, after it 1 MiB; one past its limit is refused", () => {
   assert.deepEqual(frameLength(u(4096, 4), false), { ok: true, value: 4096 });
@@ -412,7 +493,7 @@ const tombstone = {
   id: fill(1),
   kind: 4,
   channel: fill(2),
-  header: { sender: fill(3), name: fill(4, 16), re: undefined },
+  header: { sender: fill(3), name: fill(4, 16), re: undefined, thread: undefined },
 };
 const tombstoneBytes = cat(
   fill(1),
@@ -421,7 +502,7 @@ const tombstoneBytes = cat(
   Uint8Array.of(1),
   fill(3),
   fill(4, 16),
-  Uint8Array.of(0),
+  Uint8Array.of(0, 0),
 );
 
 test("deletion design 4: an item of kind 5 is position, 5 and a tombstone, with no signature", () => {
@@ -441,6 +522,29 @@ test("deletion design 4: an item of kind 5 is position, 5 and a tombstone, with 
     readFrame(framed(0x43, cat(u(7, 8), Uint8Array.of(5), tombstoneBytes.slice(0, -2))), true).ok,
     false,
   );
+});
+
+test("deletion design 12.3: an item of kind 5 carries the tombstone's thread, which a device reads from the frame", () => {
+  const thread = { device: fill(7), name: fill(8, 16) };
+  const withThread: Frame = {
+    type: "item",
+    position: 7,
+    kind: 5,
+    tombstone: { ...tombstone, header: { ...tombstone.header, thread } },
+  };
+  const bytes = framed(
+    0x43,
+    cat(
+      u(7, 8),
+      Uint8Array.of(5),
+      tombstoneBytes.slice(0, -1),
+      Uint8Array.of(1),
+      fill(7),
+      fill(8, 16),
+    ),
+  );
+  assert.deepEqual(encodeFrame(withThread, true), bytes);
+  assert.deepEqual(readFrame(bytes, true), { ok: true, value: withThread });
 });
 
 test("deletion design 4: an item and a submit of kind 6 are a deletion as var(signed) and a signature", () => {

@@ -8,13 +8,22 @@ import Relay
 @MainActor @Observable
 public final class ConversationModel {
     public private(set) var reading: ReadingModel
+    /// The paged history: what asks for older pages, and what the start's cover and the progress rows read (paged-history design 5).
+    public let history = HistoryModel()
     @ObservationIgnored private let controller: PairingController?
     @ObservationIgnored private var watching: Task<Void, Never>?
 
-    public init(controller: PairingController) { (self.controller, reading) = (controller, ReadingModel()) }
+    public init(controller: PairingController) {
+        (self.controller, reading) = (controller, ReadingModel())
+        history.source = controller
+        history.reading = { [weak self] in self?.reading ?? ReadingModel() }
+    }
 
     /// A model with no controller, for a preview or a test: it draws `reading` as given.
-    public init(reading: ReadingModel = ReadingModel()) { (controller, self.reading) = (nil, reading) }
+    public init(reading: ReadingModel = ReadingModel()) {
+        (controller, self.reading) = (nil, reading)
+        history.reading = { [weak self] in self?.reading ?? ReadingModel() }
+    }
 
     /// Follows the controller's readings until they finish (the app quits).
     func start() {
@@ -30,6 +39,11 @@ public final class ConversationModel {
         own = ids
         reading.setOwnDevices(ids)
     }
+    /// The bots the Devices list names, removed ones too: only a state (kind 8) one of them wrote sets a channel's setup and defaults.
+    public func setOwnBots(_ ids: Set<Data>) {
+        ownBots = ids
+        reading.setOwnBots(ids)
+    }
     /// The display names of the bots, from the pairing store.
     public func setBotNames(_ names: [Data: String]) {
         botNames = names
@@ -44,12 +58,15 @@ public final class ConversationModel {
 
     /// A new device list: which devices are the person's own apps, and the display names and avatars of the bots (known from the store before the log is read).
     func learn(_ state: DevicesState) {
-        setOwnDevices(Set(state.rows.filter { $0.kind == .app && $0.active }.map(\.id)))
+        own = Set(state.rows.filter { $0.kind == .app && $0.active }.map(\.id))
+        ownBots = Set(state.rows.filter { $0.kind == .bot }.map(\.id))
+        reading.setOwn(devices: own, bots: ownBots) // one pass over the channels for both
         setBotNames(state.notes.compactMapValues(\.name))
         setBotAvatars(state.avatars)
     }
     // Kept across a reset: the list and the readings come by two streams, so a new connection's list can arrive before its reset.
     @ObservationIgnored private var own: Set<Data> = []
+    @ObservationIgnored private var ownBots: Set<Data> = []
     @ObservationIgnored private var botNames: [Data: String] = [:]
     @ObservationIgnored private var botAvatars: [Data: Data] = [:]
 
@@ -62,16 +79,26 @@ public final class ConversationModel {
     func apply(_ event: ReadingEvent) {
         defer { onReading?() }
         switch event {
-        case .delivered(let views): reading.take(views: views)
+        case .delivered(let views):
+            history.take(views: views)
+            // Only a message or a deletion changes what is read: a `rest` or an incarnation draws nothing again (design 5.5).
+            if views.contains(where: { ["message", "deletion"].contains($0["do"]?.stringValue) }) { reading.take(views: views) }
         case .profile(let profile): reading.take(profile: profile)
+        case .usage(let usage): reading.take(usage: usage)
         case .names(let names): reading.take(names: names)
         case .arrangement(let sections): reading.take(arrangement: sections)
         case .profileWrite(let write):
             reading.take(profileWrite: write)
             onProfileWrite?(reading.profileShown)
+        case .loaded: history.takeLoaded()
+        case .page(let effect): history.take(page: effect)
+        case .dropped(let effect): reading.take(dropped: effect)
+        case .unreached: history.unreached()
         case .reset:
+            history.reset()
             reading = ReadingModel()
             reading.setOwnDevices(own)
+            reading.setOwnBots(ownBots)
             reading.setBotNames(botNames)
             reading.setBotAvatars(botAvatars)
         }

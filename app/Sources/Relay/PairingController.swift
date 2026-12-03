@@ -14,12 +14,22 @@ public enum ReadingEvent: Sendable, Equatable {
     case delivered([HostValue])
     /// A bot's shown profile, as `RelayEvent.profile` carries it.
     case profile(HostValue)
+    /// A bot's shown usage, as `RelayEvent.usage` carries it.
+    case usage(HostValue)
     /// The names the link shows, as `RelayEvent.names` carries them.
     case names(HostValue)
     /// The sections the link shows, as `RelayEvent.arrangement` carries them.
     case arrangement(HostValue)
     /// Whether a change to the profile can be committed, as `RelayEvent.profileWrite` carries it.
     case profileWrite(HostValue)
+    /// The start set is answered (paged-history design 4.3 point 5), as `RelayEvent.loaded` says it.
+    case loaded
+    /// A page of a channel or a thread is answered, as `RelayEvent.page` carries it.
+    case page(HostValue)
+    /// What a drop took from the link, as `RelayEvent.dropped` carries it: the screens drop the same.
+    case dropped(HostValue)
+    /// A dial ended without reaching the relay: the start may never read (design 5.1 point 4).
+    case unreached
     /// The model starts again empty: a new connection reads the sequence from its start, or the pairing's keys and stores were erased.
     case reset
 }
@@ -40,6 +50,9 @@ public protocol RelayLinking: AnyObject, Sendable {
     func deleteMessages(channel: Data, targets: [MessageReference]) async throws -> SendOutcome
     func deleteChannel(channel: Data) async throws -> SendOutcome
     func fetch(channel: Data, blob: Data) async -> FetchOutcome
+    func page(channel: Data, root: MessageReference?) async -> PageOutcome
+    func floor(channel: Data, root: MessageReference?) async -> Int?
+    func drop(channel: Data, upTo: Int, keep: [MessageReference]) async
     func holdRecovery(id: Data, receiving: String) async -> Bool
     func recoveryReading() async -> RecoveryReading?
 }
@@ -513,6 +526,23 @@ public actor PairingController {
         return await link.fetch(channel: channel, blob: blob)
     }
 
+    /// Asks the next page of a channel, or of its thread `root`, through the running connection (paged-history design 5.2, 5.3).
+    public func page(channel: Data, root: MessageReference?) async -> PageOutcome {
+        guard let link else { return .ended }
+        return await link.page(channel: channel, root: root)
+    }
+
+    /// The floor of a channel, or of its thread `root` (design 5.2); nil when no connection runs.
+    public func floor(channel: Data, root: MessageReference?) async -> Int? {
+        guard let link else { return nil }
+        return await link.floor(channel: channel, root: root)
+    }
+
+    /// Lets go of what a channel holds below `upTo`, except the threads in `keep` (design 5.4): the screens drop what the link gives back, from the readings.
+    public func drop(channel: Data, upTo: Int, keep: [MessageReference]) async {
+        await link?.drop(channel: channel, upTo: upTo, keep: keep)
+    }
+
     /// The screen took these refused items of `channel` (`ChannelsState.undelivered`): they are not kept any longer.
     public func acknowledgeUndelivered(channel: Data, names: Set<Data>) {
         guard let kept = channels.undelivered[channel] else { return }
@@ -542,11 +572,16 @@ public actor PairingController {
         switch event {
         case .delivered(let views): readingOut.yield(.delivered(views))
         case .profile(let profile): readingOut.yield(.profile(profile))
+        case .usage(let usage): readingOut.yield(.usage(usage))
         case .names(let names):
             readingOut.yield(.names(names))
             deviceNamesTold(names)
         case .arrangement(let sections): readingOut.yield(.arrangement(sections))
         case .profileWrite(let write): readingOut.yield(.profileWrite(write))
+        case .loaded: readingOut.yield(.loaded)
+        case .page(let effect): readingOut.yield(.page(effect))
+        case .dropped(let effect): readingOut.yield(.dropped(effect))
+        case .unreached: readingOut.yield(.unreached)
         default: break
         }
         // The channel state is set before any suspension below too: a stop that runs in one moves `connectionID` first.
@@ -599,7 +634,7 @@ public actor PairingController {
             await stopConnection()
             phase = .fault(.failed, PairingPhase.storeFailedAdvice)
         case .faulted(let message): await hostFaulted(message)
-        case .profile, .names, .arrangement, .profileWrite, .outbox, .creating, .channelRefused, .channelFault, .channelFaultDropped: break
+        case .profile, .usage, .names, .arrangement, .profileWrite, .outbox, .creating, .channelRefused, .channelFault, .channelFaultDropped, .loaded, .page, .dropped: break
         }
     }
 
@@ -618,8 +653,9 @@ public actor PairingController {
             guard let name = item["name"]?.bytesValue, let kind = item["kind"]?.numberValue,
                   let state = item["state"]?.stringValue.flatMap(OutboxItemState.init(rawValue:)) else { return nil }
             let re = item["re"].flatMap { r in r["device"]?.bytesValue.flatMap { d in r["name"]?.bytesValue.map { MessageReference(device: d, name: $0) } } }
+            let thread = item["thread"].flatMap { r in r["device"]?.bytesValue.flatMap { d in r["name"]?.bytesValue.map { MessageReference(device: d, name: $0) } } }
             let files = (item["files"]?.arrayValue ?? []).compactMap { f in f["name"]?.stringValue.flatMap { n in f["type"]?.stringValue.map { OutboxFile(name: n, type: $0) } } }
-            return OutboxItemRow(name: name, kind: Int(kind), to: item["to"]?.bytesValue, re: re, content: item["content"]?.stringValue ?? "", state: state, files: files,
+            return OutboxItemRow(name: name, kind: Int(kind), to: item["to"]?.bytesValue, re: re, thread: thread, content: item["content"]?.stringValue ?? "", state: state, files: files,
                                  sent: item["sent"]?.numberValue.map(Int.init), size: item["size"]?.numberValue.map(Int.init))
         }
         channels.outboxes[channel] = rows.isEmpty ? nil : rows

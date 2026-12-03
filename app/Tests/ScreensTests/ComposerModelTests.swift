@@ -38,7 +38,7 @@ final class ComposerModelTests: XCTestCase {
             "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_700_000_000_000 + Double(at) * 1000), "kind": .number(Double(kind)),
             "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array([]), "again": .bool(false),
             "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-            "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
+            "thread": headerThread(json), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
         ])
     }
 
@@ -69,6 +69,7 @@ final class ComposerModelTests: XCTestCase {
         Message(view: .object([
             "do": .string("message"), "position": .number(1), "channel": .bytes(channel), "sender": .bytes(alice), "name": .bytes(Data(repeating: 1, count: 16)),
             "time": .number(0), "kind": .number(Double(draft.kind)), "to": draft.to.map { .bytes($0) } ?? .null, "files": .array([]), "text": .string(draft.content),
+            "thread": draft.thread.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
         ]))
     }
 
@@ -416,24 +417,26 @@ final class ComposerModelTests: XCTestCase {
 
     // MARK: rows
 
-    private func item(_ n: UInt8, _ state: OutboxItemState, _ content: String, kind: Int = 1) -> OutboxItemRow {
-        OutboxItemRow(name: Data(repeating: n, count: 16), kind: kind, to: nil, re: nil, content: content, state: state)
+    private func item(_ n: UInt8, _ state: OutboxItemState, _ content: String, kind: Int = 1, thread: String? = nil) -> OutboxItemRow {
+        let root = thread.flatMap(MessageRef.init(id:)).map { MessageReference(device: $0.device, name: $0.name) }
+        return OutboxItemRow(name: Data(repeating: n, count: 16), kind: kind, to: nil, re: nil, thread: root, content: content, state: state)
     }
 
     func testAClicksHiddenPromptIsNeverARowInAnyPhase() {
-        let click = #"{"open":true,"text":"/open /work/notes.md","thread":"T"}"#
-        let c = composer(thread: "T")
+        let click = #"{"open":true,"text":"/open /work/notes.md"}"#
+        let t = reading().mine
+        let c = composer(thread: t)
         for state in [OutboxItemState.waiting, .sent] {
-            c.take(items: [item(0xC1, state, click, kind: 2)])
+            c.take(items: [item(0xC1, state, click, kind: 2, thread: t)])
             XCTAssertTrue(c.rows().isEmpty, "\(state)")
         }
-        c.take(items: [item(0xC1, .refused, click, kind: 2)])
+        c.take(items: [item(0xC1, .refused, click, kind: 2, thread: t)])
         XCTAssertTrue(c.rows().isEmpty, "refused: the file window says so, and no Retry offers a second click")
-        let prompt = #"{"text":"hello","thread":"T"}"#
-        c.take(items: [item(0xC2, .waiting, prompt, kind: 2)])
+        let prompt = #"{"text":"hello"}"#
+        c.take(items: [item(0xC2, .waiting, prompt, kind: 2, thread: t)])
         XCTAssertEqual(c.rows().count, 1, "an ordinary prompt is still a row")
-        let flagOff = #"{"open":false,"text":"hello","thread":"T"}"#
-        c.take(items: [item(0xC2, .waiting, prompt, kind: 2), item(0xC3, .waiting, flagOff, kind: 2)])
+        let flagOff = #"{"open":false,"text":"hello"}"#
+        c.take(items: [item(0xC2, .waiting, prompt, kind: 2, thread: t), item(0xC3, .waiting, flagOff, kind: 2, thread: t)])
         XCTAssertEqual(c.rows().count, 2, "only a true flag hides it")
     }
 
@@ -708,7 +711,7 @@ final class ComposerModelTests: XCTestCase {
         let r = reading()
         let channelComposer = composer(reading: r.0)
         let thread = composer(thread: r.mine, reading: r.0)
-        let items = [item(0xC1, .waiting, #"{"markdown":"a"}"#), item(0xC2, .sent, "{\"text\":\"b\",\"thread\":\"\(r.mine)\"}", kind: 2)]
+        let items = [item(0xC1, .waiting, #"{"markdown":"a"}"#), item(0xC2, .sent, "{\"text\":\"b\"}", kind: 2, thread: r.mine)]
         channelComposer.take(items: items)
         thread.take(items: items)
         XCTAssertEqual(channelComposer.rows().map(\.text), ["a"])

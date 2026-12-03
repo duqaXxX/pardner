@@ -50,7 +50,7 @@ final class ChannelPanelTests: XCTestCase {
                 "name": .bytes(name), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_763_600_000_000.0 + Double(position) * 60_000),
                 "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array([]),
                 "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-                "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)), "again": .bool(false),
+                "thread": headerThread(json), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)), "again": .bool(false),
             ]))
             position += 1
             return MessageRef(device: sender, name: name)
@@ -95,6 +95,12 @@ final class ChannelPanelTests: XCTestCase {
         XCTAssertEqual(cards([bind(mini, "/srv/code/demo"), started(mini, "default", "default", "plan")]).first?.starts, "Default \u{B7} Effort default \u{B7} Plan")
         XCTAssertEqual(cards([bind(mini, "/srv/code/demo"), started(mini, "retired-model", "max", "bypass")]).first?.starts, "retired-model \u{B7} Effort max \u{B7} Bypass",
                        "a model the list no longer holds shows as its value")
+    }
+
+    func testAModelTheListNoLongerHoldsIsMarkedAsAnyNameIs() {
+        let stacked = "retired" + String(repeating: "\u{0301}", count: 32)
+        XCTAssertEqual(cards([bind(mini, "/srv/code/demo"), started(mini, stacked, "max", "bypass")]).first?.starts,
+                       "retired" + String(repeating: "\u{0301}", count: 30) + "[U+0301][U+0301] \u{B7} Effort max \u{B7} Bypass", "the fallback goes through the stack limit too")
     }
 
     func testEachStateOtherThanUsableHasItsLineAndUsableHasNone() throws {

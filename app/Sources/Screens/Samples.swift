@@ -23,12 +23,15 @@ public enum Samples {
             let at = position
             position += 1
             let n = name ?? Data(repeating: UInt8(at), count: 16)
-            let text = String(decoding: try! JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]), as: UTF8.self)
+            var fields = body
+            let thread = (fields.removeValue(forKey: "thread") as? String).flatMap(MessageRef.init(id:)) // the header's, not the body's
+            let text = String(decoding: try! JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]), as: UTF8.self)
             m.take(view: .object([
                 "do": .string("message"), "position": .number(Double(at)), "channel": .bytes(channel), "sender": .bytes(sender),
                 "name": .bytes(n), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(start + minutes * 60_000),
                 "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array([]),
                 "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
+                "thread": thread.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
                 "text": .string(text), "again": .bool(false),
             ]))
             return MessageRef(device: sender, name: n)
@@ -77,12 +80,15 @@ public enum Samples {
             let at = position
             position += 1
             let n = Data(repeating: UInt8(at), count: 16)
-            let text = String(decoding: try! JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]), as: UTF8.self)
+            var fields = body
+            let thread = (fields.removeValue(forKey: "thread") as? String).flatMap(MessageRef.init(id:)) // the header's, not the body's
+            let text = String(decoding: try! JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]), as: UTF8.self)
             m.take(view: .object([
                 "do": .string("message"), "position": .number(Double(at)), "channel": .bytes(channel), "sender": .bytes(sender),
                 "name": .bytes(n), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(start + minutes * 60_000),
                 "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array([]),
                 "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
+                "thread": thread.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
                 "text": .string(text), "again": .bool(false),
             ]))
             return MessageRef(device: sender, name: n)
@@ -118,7 +124,7 @@ public enum Samples {
             let content = String(decoding: try! JSONSerialization.data(withJSONObject: ["answer": r.answer], options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self)
             func replyItem(_ state: OutboxItemState) {
                 outbox.append(OutboxItemRow(name: Data(repeating: UInt8(0xD0 + index), count: 16), kind: 10, to: mini, re: MessageReference(device: asked.device, name: asked.name),
-                                            content: content, state: state))
+                                            thread: MessageReference(device: root.device, name: root.name), content: content, state: state))
             }
             switch stage {
             case .open: break
@@ -127,16 +133,16 @@ public enum Samples {
                 let reply = put(10, alice, ["answer": r.answer], to: mini, re: asked, minutes: minutes + 0.2)
                 if index == 0 {
                     put(11, mini, ["thread": root.hex, "markdown": "Set: default model, default effort, bypass off"], re: asked, minutes: minutes + 0.3)
-                    put(5, mini, ["thread": "", "markdown": ""], re: reply, minutes: minutes + 0.4)
+                    put(5, mini, ["thread": root.hex, "markdown": ""], re: reply, minutes: minutes + 0.4)
                 } else {
                     put(11, mini, ["thread": root.hex, "withdrawn": true], re: asked, minutes: minutes + 0.3)
-                    put(5, mini, ["thread": "", "markdown": ""], re: reply, minutes: minutes + 0.4)
+                    put(5, mini, ["thread": root.hex, "markdown": ""], re: reply, minutes: minutes + 0.4)
                 }
             case .refused:
                 switch index {
                 case 0: put(7, mini, [:], re: put(10, alice, ["answer": r.answer], to: mini, re: asked, minutes: minutes + 0.2), minutes: minutes + 0.3)
-                case 1: put(5, mini, ["thread": "", "markdown": "The bot is no longer waiting for this answer."], re: put(10, alice, ["answer": r.answer], to: mini, re: asked, minutes: minutes + 0.2), minutes: minutes + 0.3)
-                case 2: put(5, mini, ["thread": "", "markdown": "The bot could not take this answer."], re: put(10, alice, ["answer": r.answer], to: mini, re: asked, minutes: minutes + 0.2), minutes: minutes + 0.3)
+                case 1: put(5, mini, ["thread": root.hex, "markdown": "The bot is no longer waiting for this answer."], re: put(10, alice, ["answer": r.answer], to: mini, re: asked, minutes: minutes + 0.2), minutes: minutes + 0.3)
+                case 2: put(5, mini, ["thread": root.hex, "markdown": "The bot could not take this answer."], re: put(10, alice, ["answer": r.answer], to: mini, re: asked, minutes: minutes + 0.2), minutes: minutes + 0.3)
                 default: replyItem(.refused)
                 }
             }

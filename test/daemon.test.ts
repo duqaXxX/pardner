@@ -179,6 +179,7 @@ class Daemon {
       identities?: readonly string[];
       lookups?: boolean;
       folders?: boolean | { limit: number };
+      botState?: boolean;
     } = {},
   ) {
     const identities = options.identities ?? [MEMORY_IDENTITY];
@@ -192,6 +193,7 @@ class Daemon {
       identities,
       lookups: options.lookups,
       folders: options.folders,
+      botState: options.botState,
       rootStatus: true,
       index: {
         page: () => ({
@@ -690,6 +692,25 @@ test("a chat that takes the folder list is told the allowed root's folders befor
   root.emit("gamma"); // a closed watch delivers nothing; this one still did
   await d.clock.advance(10);
   assert.equal(told().length, count, "the watch ended with the daemon");
+});
+
+test("a chat that tells its app the bot's state is given the core's source before it connects, over the channels the daemon holds", async (t) => {
+  const d = new Daemon(t, { botState: true });
+  const given = () => d.chat.botStates.filter((call) => call.of === "source");
+  let before = -1;
+  const connect = d.receiver.start.bind(d.receiver);
+  t.mock.method(d.receiver, "start", async () => {
+    before = given().length;
+    await connect();
+  });
+  d.start();
+  await d.booted();
+  assert.equal(before, 1, "the source was given before the connection opened");
+  const [call] = given();
+  assert.ok(call?.of === "source");
+  assert.deepEqual(call.source.channels(), []);
+  assert.equal(call.source.usage(), null, "no limits read yet");
+  await d.stop();
 });
 
 test("a chat that takes the profile's models is told the agent's models and account before it connects, and the root with the folders", async (t) => {

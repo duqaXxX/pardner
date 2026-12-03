@@ -97,6 +97,8 @@ export interface MemoryChatOptions {
   readonly lookups?: boolean;
   /** The provider takes the folder list the daemon scans (`agentFolders`) and records each. */
   readonly folders?: boolean | { readonly limit: number };
+  /** The provider takes the bot's state (`botState`) and records the calls of its sink in `MemoryChat.botStates`. */
+  readonly botState?: boolean;
   /** The provider has a session index that records its refreshes (`Recorded.index`). */
   readonly index?: { readonly page?: () => unknown };
   /**
@@ -222,6 +224,7 @@ export function memoryChat(options: MemoryChatOptions = {}): MemoryChat {
       lookups: options.lookups,
       index: options.index,
       folders: options.folders,
+      botState: options.botState,
     },
   );
   chat.noUnshare = options.unshare === false;

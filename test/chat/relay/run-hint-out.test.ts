@@ -3,9 +3,11 @@
  * 3.1 and 3.2). The outbox is a record; the content shapes are the shared vector file the app's tests
  * read too.
  */
+
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
@@ -68,7 +70,8 @@ test("a run's line is a text of its own: kind 1, no re, say run, the time and th
   const [draft] = w.queued;
   assert.equal(draft?.kind, 1);
   assert.equal(draft?.re, undefined);
-  assert.deepEqual(w.body(draft), { thread: prompt, ...content });
+  assert.deepEqual(w.body(draft), content);
+  assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
 });
 
 test("a guess is a text of its own: kind 1, no re, say next, no markdown", async () => {
@@ -77,7 +80,8 @@ test("a guess is a text of its own: kind 1, no re, say next, no markdown", async
   const [draft] = w.queued;
   assert.equal(draft?.kind, 1);
   assert.equal(draft?.re, undefined);
-  assert.deepEqual(w.body(draft), { thread: prompt, ...vector("suggested next prompt") });
+  assert.deepEqual(w.body(draft), vector("suggested next prompt"));
+  assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
   assert.equal("markdown" in w.body(draft), false);
 });
 
@@ -128,6 +132,11 @@ test("a refused queue never rejects, is logged by name, and the run's reply goes
     }
   }
   assert.equal(lines.length, 4);
+  assert.equal(
+    lines.filter((line) => line.endsWith(": relay_not_queued")).length,
+    2,
+    "a false queue is named",
+  );
   assert.ok(
     lines.some((line) => line.includes("Error")),
     "an error is named",

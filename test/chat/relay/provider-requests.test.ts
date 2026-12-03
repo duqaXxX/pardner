@@ -5,6 +5,7 @@ import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { Store } from "../../../src/chat/relay/store.ts";
 import { ChatError, type OwnerRequest } from "../../../src/chat/seam.ts";
+import { setWriter } from "../../../src/log.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
 import { inertOrder } from "./inert-order.ts";
@@ -138,4 +139,50 @@ test("keepAnswers writes a kind 11 that says answered, and ends the request", as
   assert.equal(queued[1]?.kind, 11);
   assert.equal(JSON.parse(queued[1]?.content ?? "{}").answered, true);
   assert.equal(inbound.waiting.size, 0);
+});
+
+const noQueue: Array<[string, () => Promise<boolean>, string]> = [
+  ["says false", async () => false, "relay_not_queued"],
+  [
+    "rejects",
+    async () => {
+      throw Object.assign(new Error("disk"), { code: "EIO" });
+    },
+    "EIO",
+  ],
+];
+
+for (const [how, queue, code] of noQueue) {
+  test(`a queue that ${how}: the thread's tell and notices resolve, and withdrawableNotice gives null`, async (t) => {
+    const lines: string[] = [];
+    const writer = setWriter((line) => lines.push(line));
+    t.after(() => setWriter(writer));
+    const { queued, chat } = setup(queue);
+    await assert.doesNotReject(chat.tell("Nobody is told"));
+    await assert.doesNotReject(chat.tell("Nobody is told", { stays: true }));
+    await assert.doesNotReject(chat.notice("Nobody is told"));
+    assert.equal(await chat.withdrawableNotice("Nobody is told"), null);
+    assert.equal(queued.length, 4, "each was tried");
+    assert.equal(lines.length, 4, "one warning each");
+    assert.ok(
+      lines.every((line) => line.includes("WARNING") && line.includes(`: ${code}`)),
+      "the code is named",
+    );
+    assert.ok(
+      lines.every((line) => !line.includes("Nobody is told")),
+      "no words in the log",
+    );
+  });
+
+  test(`a queue that ${how}: say still rejects`, async () => {
+    const { chat } = setup(queue);
+    await assert.rejects(chat.say("A reference"));
+  });
+}
+
+test("a queue that works: withdrawableNotice resolves with the name of the text", async () => {
+  const { queued, chat } = setup();
+  const id = await chat.withdrawableNotice("A line to take back");
+  assert.match(id ?? "", /^[0-9a-f]{32}$/);
+  assert.equal(queued.length, 1);
 });

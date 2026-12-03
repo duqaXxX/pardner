@@ -903,6 +903,58 @@ export type ListPick =
       readonly list: MessageId;
     };
 
+/**
+ * The account's usage as the bot tells its app: the footer's shape, `at` being when the limits were
+ * read (when the cost was noted, with no limit).
+ */
+export interface BotUsage {
+  readonly at: number;
+  readonly session: UsageLimit | null;
+  readonly week: UsageLimit | null;
+  /** The estimated cost of a session of an account with no plan, in dollars, as the footer carries it; absent for none. */
+  readonly cost?: number | undefined;
+}
+
+/** One bound channel as the bot tells its app. */
+export interface BotChannelState {
+  /** The folder as stored. */
+  readonly folder: string;
+  /** What the bind check said of `folder`. */
+  readonly state: ChannelBind["state"];
+  /** What the channel's next thread starts with. */
+  readonly defaults: ChannelDefaults;
+  /** The threads (`ThreadRef.thread`) the agent works in with no prompt of the owner open: a background task or a scheduled run goes on. */
+  readonly working: readonly string[];
+}
+
+/** What the core gives a chat that tells its app the bot's state. */
+export interface BotStateSource {
+  /** The usage the daemon holds; null while it holds none. */
+  usage(): BotUsage | null;
+  /** The channels bound now. */
+  channels(): readonly string[];
+  /**
+   * Reads one channel's state and hands it to `take`, in the same synchronous step as the stored
+   * folder is read: the check of the folder awaits first, and a bind that lands meanwhile makes it
+   * run again, so `take` never sees a folder the store no longer holds, and a chat that queues
+   * inside `take` places nothing older after a bind's answer. With `check`, the folder is checked
+   * again; without, the last word for the same folder stands. `take` is not called for a channel
+   * not bound, nor when the check could not be made or has no word, nor when a later check of the
+   * channel started after it.
+   */
+  channel(channel: string, check: boolean, take: (state: BotChannelState) => void): Promise<void>;
+}
+
+/** What a chat that tells its app the bot's state takes of the core. */
+export interface BotStateSink {
+  /** The core's source, given before the chat starts. */
+  source(source: BotStateSource): void;
+  /** The usage the source gives may have changed. */
+  usageChanged(): void;
+  /** `channel`'s state may have changed; `check` when the folder is to be checked again (a bind). */
+  channelChanged(channel: string, check: boolean): void;
+}
+
 /** The folder a channel is bound to, as stored when a `/bind` was answered, and whether a session can start in it. */
 export interface ChannelBind {
   folder: string;
@@ -1197,6 +1249,13 @@ export interface ChatProvider {
     readonly limit: number;
     accepts?(folder: string): boolean;
   };
+  /**
+   * What the chat takes of the bot's own state to tell its app (paged-history design 4.8): the
+   * account's usage and, for each bound channel, its folder, defaults and threads at work. The core
+   * gives the source once at the start and says when something may have changed; the chat reads
+   * it and decides what to write. A chat that tells its app none of it leaves this out.
+   */
+  readonly botState?: BotStateSink;
   /**
    * `/open` typed in a session's thread: offers the files of `folder`, or shares the one
    * `target` names, into the thread. Present with `fileUpload`.

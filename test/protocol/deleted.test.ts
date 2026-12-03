@@ -176,7 +176,7 @@ test("after a start, a part answering a reply whose chain to the deleted prompt 
     content: "{}",
     files: [],
   };
-  const { kept } = dropCovered(deleted, channel, bot, [part], () => undefined);
+  const { kept } = dropCovered(deleted, channel, bot, [part]);
   assert.equal(kept.length, 1, "the closure that decides what is dropped does not take it");
   const held = { sender: bot, name: part.name, re: part.re };
   assert.equal(deleted.covers(channel, held, undefined, true), true, "the judge closure does");
@@ -219,5 +219,70 @@ test("the relay's closure grows over tombstone headers, so the bot owes no delet
     deleted.owed(channel),
     [],
     "the relay's closure took it, which is all that is owed",
+  );
+});
+
+const made = (targets: Reference[]) => ({
+  channel,
+  signerPerson: alice,
+  signer: alice,
+  name: fill(8, 16),
+  scope: "messages" as const,
+  targets,
+});
+
+test("the relay's model reads the thread: an own row of a covered thread is not owed, and one that names a fed name outside it is [12.6, X16]", () => {
+  const fed: Fed[] = [];
+  const deleted = new Deleted(platform, fed);
+  const root = ref(alice, 1);
+  const inThread = ref(bot, 2); // no `re`: only its thread covers it
+  const residual = ref(bot, 3);
+  const dropped = ref(bot, 4); // a name fed from an outbox the relay never held
+  deleted.keep(channel, dropped);
+  deleted.note(channel, { sender: inThread.device, name: inThread.name }, true, root);
+  deleted.note(channel, { sender: residual.device, name: residual.name, re: dropped }, true);
+  deleted.add(channel, made([root]), () => true);
+  assert.deepEqual(deleted.owed(channel), [residual]);
+});
+
+test("another person's row in a deleted thread is not covered, and is no row of the person's to owe [12.4]", () => {
+  const deleted = new Deleted(platform, []);
+  const root = ref(alice, 1);
+  const theirs = ref(fill(9, 32), 2);
+  const mine = (sender: Uint8Array) => sender[0] !== 9;
+  deleted.add(channel, made([root]), mine);
+  const row = { sender: theirs.device, name: theirs.name };
+  assert.equal(
+    deleted.covers(channel, row, root),
+    false,
+    "named by the caller, as the outbox does",
+  );
+  deleted.note(channel, { ...row }, false, root);
+  assert.equal(deleted.covers(channel, row), false, "noted with its thread");
+});
+
+test("a tombstone that keeps a thread and no `re` is noted: the judge covers it, and what names it after [12.3]", () => {
+  const deleted = new Deleted(platform, []);
+  const root = ref(alice, 1);
+  const line = ref(bot, 2);
+  deleted.noteTombstone(channel, { sender: line.device, name: line.name, thread: root });
+  deleted.add(channel, made([root]), () => true);
+  const next = ref(alice, 3);
+  assert.equal(
+    deleted.covers(channel, { sender: next.device, name: next.name, re: line }, undefined, true),
+    true,
+    "a reply to it is covered through the tombstone, whose thread the closure was grown over",
+  );
+  const held = { sender: line.device, name: line.name, thread: root };
+  assert.equal(deleted.covers(channel, held, undefined, true), true, "the judge reads its thread");
+  assert.equal(
+    deleted.covers(
+      channel,
+      { sender: bot, name: fill(5, 16), thread: ref(alice, 9) },
+      undefined,
+      true,
+    ),
+    false,
+    "another thread is not covered",
   );
 });

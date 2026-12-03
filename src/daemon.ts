@@ -62,6 +62,7 @@ import { join } from "node:path";
 import { AgentConfigError, type AgentEntry } from "./agent/seam.ts";
 import { answerCommand, answerSetup, parseArguments } from "./cli.ts";
 import { type Clock, monotonicClock, systemClock } from "./clock.ts";
+import { botStateSource } from "./core/bot-state.ts";
 import { CLEAN_EVERY_SECONDS, Cleanups, clean } from "./core/cleanup.ts";
 import { ConfigError, loadConfig, privateConfigDir } from "./core/config.ts";
 import { buildFlows } from "./core/flows/flows.ts";
@@ -437,17 +438,29 @@ export async function run(options: RunOptions = {}): Promise<number> {
       installed,
       restart: () => stop?.request(),
     });
+    const usage =
+      limits === undefined
+        ? null
+        : new UsageCache(limits, { changed: () => chat.botState?.usageChanged() });
     const sessions = new SessionManager({
       chat,
       agent: backend,
       state,
       approvals,
       holds,
-      usage: limits === undefined ? null : new UsageCache(limits),
+      usage,
       clock: steady,
       // No agent process starts while any process of the machine replaces the copy.
       updating: () => host.updateHeld(),
     });
+    // The bot's usage and each channel's state, for a chat that tells its app (paged-history design 4.8).
+    chat.botState?.source(
+      botStateSource({
+        state,
+        sessions,
+        usage: () => (backend.capabilities.usageLimits ? usage : null),
+      }),
+    );
     // Aborted once the chat has stopped: a flow still in flight then does nothing more.
     const stopping = new AbortController();
     const updates = new Updates(host, { now: () => wall.time() });

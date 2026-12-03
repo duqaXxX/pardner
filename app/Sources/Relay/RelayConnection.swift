@@ -70,6 +70,8 @@ public enum RelayEvent: Sendable {
     case delivered([HostValue])
     /// The profile shown for a bot changed: the link's `profile` effect, with `bot` and `profile`, `profile` null when none reads (app data design, 5).
     case profile(HostValue)
+    /// The usage shown for a bot changed: the link's `usage` effect, with `bot` and `usage` (`at`, `session`, `week`, `cost`), `usage` null when none reads (paged-history design 4.8).
+    case usage(HostValue)
     /// The names the link shows changed: its `names` effect, with `names`, each `kind`, `target` and `name` (null when none shows; names design 3).
     case names(HostValue)
     /// Whether a change to the profile can be committed changed: the link's `profile-write` effect, with `current`, `behind`, `base`, `pending` (this device's entry, `name` and
@@ -105,6 +107,12 @@ public enum RelayEvent: Sendable {
     case channelFault(HostValue)
     /// A stored fault on the person's space or a spare was dropped at the first rest, or on a channel a deletion read took: the link's `channel-fault-dropped` effect, with `channel` (personal space design 2.6).
     case channelFaultDropped(HostValue)
+    /// The start set is answered and what the screens show at the start is complete (paged-history design 4.3 point 5): the link's `loaded` effect, told again after a relay restart's asking again.
+    case loaded
+    /// A page asked by `page` is answered, after its messages: the link's `page` effect, with `page`, `channel`, `root` (a thread's page) and `done` (design 5.2).
+    case page(HostValue)
+    /// A `drop` the connection made: `channel` and `gone`, the references the link gave back for the screens to drop (design 5.4). An event of the stream, so it stands in the order of the deliveries before it.
+    case dropped(HostValue)
     /// A write of the app's outbox failed: nothing is created or sent from here, and the owner ends the connection (new channel design 3.1).
     case storeFailed
     /// The host faulted: the connection is over for the life of the host, and does not retry. The sentence the person is shown.
@@ -224,6 +232,9 @@ enum Event: Sendable {
     /// `targets` nil is the whole channel.
     case delete(channel: Data, targets: [MessageReference]?, CheckedContinuation<SendOutcome, Error>)
     case fetch(channel: Data, blob: Data, CheckedContinuation<FetchOutcome, Never>)
+    case page(channel: Data, root: MessageReference?, CheckedContinuation<PageOutcome, Never>)
+    case floor(channel: Data, root: MessageReference?, CheckedContinuation<Int?, Never>)
+    case drop(channel: Data, upTo: Int, keep: [MessageReference], CheckedContinuation<Void, Never>)
     case stop
 }
 
@@ -511,6 +522,27 @@ public final class RelayConnection: @unchecked Sendable {
         }
     }
 
+    /// Asks the next page of `channel`, or of its thread `root` (paged-history design 5.2, 5.3). Its messages and its `page` effect come as events; `.ended` when the connection has ended.
+    public func page(channel: Data, root: MessageReference?) async -> PageOutcome {
+        await withCheckedContinuation { continuation in
+            if case .terminated = feed.yield(.page(channel: channel, root: root, continuation)) { continuation.resume(returning: .ended) }
+        }
+    }
+
+    /// The floor of `channel`, or of its thread `root`: every message of it at or above is held (design 5.2); nil when the connection has ended.
+    public func floor(channel: Data, root: MessageReference?) async -> Int? {
+        await withCheckedContinuation { continuation in
+            if case .terminated = feed.yield(.floor(channel: channel, root: root, continuation)) { continuation.resume(returning: nil) }
+        }
+    }
+
+    /// Lets go of what `channel` holds below `upTo`, except the threads in `keep` (design 5.4). The references the link gives back come as a `dropped` event, in the stream's order.
+    public func drop(channel: Data, upTo: Int, keep: [MessageReference]) async {
+        await withCheckedContinuation { continuation in
+            if case .terminated = feed.yield(.drop(channel: channel, upTo: upTo, keep: keep, continuation)) { continuation.resume() }
+        }
+    }
+
     /// Ends the connection and the dialing; returns when the task has ended. Before `start()` it ends the connection for good.
     public func stop() async {
         let task = lifecycle.withLock { state -> Task<Void, Never>? in
@@ -663,6 +695,37 @@ public final class RelayConnection: @unchecked Sendable {
             }
             fetches.add(Int(request), Fetches.Get(channel: channel, blob: blob, continuation))
             try await perform(effects)
+        case .page(let channel, let root, let continuation):
+            let answer: HostValue
+            do {
+                answer = try await call("page", [.bytes(channel)], tail: root.map { [$0.hostValue] } ?? [])
+                if let id = answer["page"]?.numberValue, let effects = answer["effects"]?.arrayValue {
+                    try await perform(effects)
+                    continuation.resume(returning: .asked(page: Int(id)))
+                } else {
+                    continuation.resume(returning: answer.stringValue.map(PageOutcome.refused) ?? .ended)
+                }
+            } catch {
+                continuation.resume(returning: .ended)
+                throw error
+            }
+        case .floor(let channel, let root, let continuation):
+            do {
+                let floor = try await host.call(link!, "floor", [.bytes(channel)] + (root.map { [$0.hostValue] } ?? []))
+                continuation.resume(returning: floor.numberValue.map(Int.init))
+            } catch {
+                continuation.resume(returning: nil)
+                throw error
+            }
+        case .drop(let channel, let upTo, let keep, let continuation):
+            do {
+                let gone = try await host.call(link!, "drop", [.bytes(channel), .number(Double(upTo)), .array(keep.map(\.hostValue))])
+                if let list = gone.arrayValue, !list.isEmpty { out.yield(.dropped(.object(["channel": .bytes(channel), "gone": .array(list)]))) }
+                continuation.resume()
+            } catch {
+                continuation.resume()
+                throw error
+            }
         case .networkUp: try await perform(try await call("networkUp"))
         case .timer(let at):
             guard armed == at else { return } // a timer that is no longer the armed one does nothing
@@ -720,6 +783,7 @@ public final class RelayConnection: @unchecked Sendable {
         if let to = draft.to { fields["to"] = .bytes(to) }
         if let name = draft.name { fields["name"] = .bytes(name) }
         if let re = draft.re { fields["re"] = .object(["device": .bytes(re.device), "name": .bytes(re.name)]) }
+        if let thread = draft.thread { fields["thread"] = .object(["device": .bytes(thread.device), "name": .bytes(thread.name)]) }
         if !draft.files.isEmpty { fields["files"] = .array(draft.files.map { .object(["bytes": .bytes($0.bytes), "type": .string($0.type), "name": .string($0.name)]) }) }
         let answer = try await call("send", [.bytes(channel), .object(fields)])
         guard let (made, effects) = try answered(answer) else { return .refused(answer.stringValue ?? "") }
@@ -815,6 +879,7 @@ public final class RelayConnection: @unchecked Sendable {
                 if ["put-back", "fault"].contains(view["do"]?.stringValue) { final = true }
                 views.append(view)
             case "profile": out.yield(.profile(fx))
+            case "usage": out.yield(.usage(fx))
             case "names": out.yield(.names(fx))
             case "profile-write": out.yield(.profileWrite(fx))
             case "arrangement": out.yield(.arrangement(fx))
@@ -877,6 +942,8 @@ public final class RelayConnection: @unchecked Sendable {
                 }
                 let outcome = fx["code"]?.numberValue.map { SubmitOutcome.code(Int($0)) } ?? .unanswered
                 pending.removeValue(forKey: Int(request))?.resume(returning: outcome)
+            case "loaded": out.yield(.loaded)
+            case "page": out.yield(.page(fx))
             default: throw HostError.faulted("the link answered an effect this driver does not know")
             }
         }
