@@ -64,6 +64,19 @@ final class SessionTextTests: XCTestCase {
         XCTAssertEqual(s.thread.title, "Rename it", "the newest in position order")
     }
 
+    /// #298: the title as drawn in the thread panel and on a channel's thread card holds at most 30 marks after the first scalar of a Character.
+    func testTheTitleAsDrawnWritesTheMarksOfACharacterAfterThe30th() {
+        var s = Around()
+        XCTAssertNil(s.thread.shownSessionTitle, "no title of the session's own: the panel says Thread")
+        XCTAssertEqual(s.thread.shownTitle, "fix the tests")
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        s.say("title", "Fix \(stacked) \u{202E}")
+        XCTAssertEqual(s.thread.shownSessionTitle, "Fix \(written) [U+202E]")
+        XCTAssertEqual(s.thread.shownTitle, "Fix \(written) [U+202E]")
+        XCTAssertEqual(s.thread.title, "Fix \(stacked) \u{202E}", "the title itself is as the bot wrote it")
+    }
+
     func testATitleFromAnotherSenderChangesNothing() {
         var s = Around()
         s.say("title", "Not mine", from: Data(repeating: 7, count: 32))
@@ -109,6 +122,16 @@ final class SessionTextTests: XCTestCase {
         let after = Summary.spoken(model: s.model, thread: s.thread, showsTitle: false)
         XCTAssertEqual(after, "Fix the footer, " + before)
         XCTAssertEqual(Summary.spoken(model: s.model, thread: s.thread, showsTitle: true), "Fix the footer, " + before)
+    }
+
+    /// #298: what a screen reader says is the title the row draws, marked, not the raw text.
+    func testTheSummaryInTheConversationSpeaksTheTitleAsTheRowDrawsIt() {
+        var s = Around()
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        s.say("title", "Fix \(stacked) \u{202E}")
+        XCTAssertTrue(Summary.spoken(model: s.model, thread: s.thread, showsTitle: false).hasPrefix("Fix \(written) [U+202E], "))
+        XCTAssertTrue(Summary.spoken(model: s.model, thread: s.thread, showsTitle: true).hasPrefix("Fix \(written) [U+202E], "))
     }
 
     func testTheBotsRowIsItsOwnReportAndNoFooterMovesIt() {

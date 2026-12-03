@@ -362,9 +362,11 @@ final class RequestCardTests: XCTestCase {
         XCTAssertTrue(other.cut)
         XCTAssertLessThanOrEqual(other.text.count, RequestCardModel.limit)
         XCTAssertTrue(whole(other.text))
+        // One Character of thousands of hidden scalars is written one marker each (a hidden scalar is no run of marks to count, as before #297), so it is cut.
         let (crowded, _, _) = makeCard(bash(["command": "ls", "stdin": crowd]))
         XCTAssertTrue(try XCTUnwrap(crowded.otherInput).cut)
         XCTAssertLessThanOrEqual(try XCTUnwrap(crowded.otherInput).text.count, RequestCardModel.limit)
+        XCTAssertTrue(whole(try XCTUnwrap(crowded.otherInput).text))
         var edit = permission
         edit["input"] = ["file_path": "a.md", "content": zeros]
         let shown = try XCTUnwrap(makeCard(edit).0.shownText)
@@ -395,20 +397,24 @@ final class RequestCardTests: XCTestCase {
     /// The limit of marks one Character draws on a card: the Stream-Safe Text Format's 30 (UAX #15, UAX15-D3, Unicode 18.0.0), counted here by the Character (UAX #29).
     private static let stack = 30
     private func marks(_ count: Int, _ mark: String = "\u{0301}") -> String { String(repeating: mark, count: count) }
-    /// `text` as the card writes it when every scalar after the `Self.stack`th of its one Character is a marker.
+    /// `text` as the card writes it when its one Character is of `base` and `extending`: the first `Self.stack` scalars of `extending` as they are, the next one as a marker
+    /// and the others, if any, as one count (#297).
     private func written(_ base: String, _ extending: String) -> String {
         let scalars = Array(extending.unicodeScalars)
-        return base + String(String.UnicodeScalarView(scalars.prefix(Self.stack))) + scalars.dropFirst(Self.stack).map { String(format: "[U+%04X]", $0.value) }.joined()
+        var out = base + String(String.UnicodeScalarView(scalars.prefix(Self.stack)))
+        if scalars.count > Self.stack { out += String(format: "[U+%04X]", scalars[Self.stack].value) }
+        if scalars.count > Self.stack + 1 { out += "[+\(scalars.count - Self.stack - 1) more]" }
+        return out
     }
 
-    /// On a card the first 30 scalars that extend a Character are drawn and each one after the 30th is written `[U+XXXX]`; the count is of the scalars as sent, whatever
-    /// their combining class, and it starts again with the next Character.
+    /// On a card the first 30 scalars that extend a Character are drawn, the 31st is written `[U+XXXX]` and the others after it are one count (#297); the count is of the
+    /// scalars as sent, whatever their combining class, and it starts again with the next Character.
     func testACardWritesTheMarksOfACharacterAfterThe30th() {
         for text in ["b" + marks(Self.stack), "caf\u{65}\u{301}", "ch\u{1EC7}", "e\u{0323}\u{0302}", "x\u{0301}\u{0323}\u{0345}\u{0653}\u{05B0}\u{064B}", ""] {
             XCTAssertEqual(CodeMarks.shown(text), text, "unchanged: \(text.unicodeScalars.count) scalars")
         }
         XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 1)), "b" + marks(Self.stack) + "[U+0301]", "the 31st is the first written")
-        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 3)), "b" + marks(Self.stack) + String(repeating: "[U+0301]", count: 3))
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 3)), "b" + marks(Self.stack) + "[U+0301][+2 more]")
         // A run is of any marks together, not of one: 30 of one kind and one of another.
         XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack) + "\u{0323}"), "b" + marks(Self.stack) + "[U+0323]")
         // The marks come back to 30 with the next Character, and each one is counted by itself.
@@ -416,8 +422,9 @@ final class RequestCardTests: XCTestCase {
         XCTAssertEqual(CodeMarks.shown(twice), twice)
         // A combining grapheme joiner is hidden and written, and it extends the Character: it is the 30th scalar here, and the 30 marks after it are all past the limit.
         // Written, it would end the run if a marker were a new start: the `]` would carry the next 30, and a Character could be drawn whole in pieces of 30.
+        // The first of them is written and the 29 others are counted.
         let split = "b" + marks(Self.stack - 1) + "\u{034F}" + marks(Self.stack)
-        XCTAssertEqual(CodeMarks.shown(split), "b" + marks(Self.stack - 1) + "[U+034F]" + String(repeating: "[U+0301]", count: Self.stack))
+        XCTAssertEqual(CodeMarks.shown(split), "b" + marks(Self.stack - 1) + "[U+034F][U+0301][+29 more]")
         // A spacing mark (a Devanagari vowel sign, class 0) counts as any other: 30 are drawn on the letter and the rest are written.
         let spacing = "\u{0915}" + String(repeating: "\u{093E}", count: 40)
         XCTAssertEqual(CodeMarks.shown(spacing), written("\u{0915}", String(repeating: "\u{093E}", count: 40)))
@@ -430,12 +437,16 @@ final class RequestCardTests: XCTestCase {
     /// What the maintainer decided on 2026-12-02: every scalar that extends the same Character counts, whatever its combining class (the reviewers' two inputs, a mark of class 0
     /// after every 30 marks of class 230, and the enclosing circle), and the count restarts only with a new Character.
     func testEveryScalarOfOneCharacterCountsWhateverItsClass() {
-        for closing in ["\u{20DD}", "\u{0489}", "\u{0941}", "\u{0E31}", "\u{0E34}", "\u{0E4C}", "\u{FF9E}"] {
+        for closing in ["\u{20DD}", "\u{0489}", "\u{0941}", "\u{0E31}", "\u{0E34}", "\u{0E4C}"] {
             let extending = String(repeating: marks(Self.stack) + closing, count: 100)
             let text = "b" + extending
             XCTAssertEqual(text.count, 1, "one Character: U+\(String(closing.unicodeScalars.first!.value, radix: 16))")
             XCTAssertEqual(CodeMarks.shown(text), written("b", extending), "the marks of class 0 count: U+\(String(closing.unicodeScalars.first!.value, radix: 16))")
         }
+        // A halfwidth voiced sound mark (U+FF9E, category Lm) extends a Character and is no combining mark: past the limit it is written, and it ends the run of the marks before it.
+        let halfwidth = "b" + String(repeating: marks(Self.stack) + "\u{FF9E}", count: 100)
+        XCTAssertEqual(halfwidth.count, 1, "one Character")
+        XCTAssertEqual(CodeMarks.shown(halfwidth), "b" + marks(Self.stack) + "[U+FF9E]" + String(repeating: "[U+0301][+29 more][U+FF9E]", count: 99))
         // A Thai letter with 500 vowel signs of class 0 is marked after the 30th.
         let thai = "\u{0E01}", signs = String(repeating: "\u{0E31}", count: 500)
         XCTAssertEqual(CodeMarks.shown(thai + signs), written(thai, signs))
@@ -444,20 +455,15 @@ final class RequestCardTests: XCTestCase {
         XCTAssertEqual(CodeMarks.shown(separate), "b" + marks(Self.stack) + "[U+20DD]" + "c" + marks(Self.stack))
     }
 
-    /// The input of the critical review, a stack that folds a 600,000-scalar command into 16 Characters and so was never cut: it is cut, with no marker split, and no
-    /// Character of what is drawn holds more than 31 scalars when each one starts with a base. A Character that starts with a mark draws one more
-    /// (`testACharacterThatStartsWithAMarkDrawsAtMost31Marks`, accepted case 28).
-    func testAStackBrokenByAClassZeroMarkEvery30IsCut() throws {
+    /// The input of the critical review, a stack that folds a 600,000-scalar command into 16 Characters and so was never cut: the marks past the 30th are one count whatever
+    /// their class, so the command is short, the command after the stack is drawn whole and no Character of what is drawn holds more than 31 scalars when it starts with a base
+    /// (`testACharacterThatStartsWithAMarkDrawsAtMost31Marks`, accepted case 28). Before #297 it was a cut of 4,000 characters of markers.
+    func testAStackBrokenByAClassZeroMarkEvery30IsOneCount() throws {
         let unit = marks(Self.stack) + "\u{0941}"
         let (card, _, _) = makeCard(bash(["command": "b" + String(repeating: unit, count: 20_000) + " && echo hidden"]))
-        XCTAssertTrue(card.commandFolds)
         let shown = try XCTUnwrap(card.shownCommand)
-        XCTAssertLessThanOrEqual(shown.count, RequestCardModel.limit)
-        XCTAssertGreaterThan(shown.count, RequestCardModel.limit - 8)
-        XCTAssertTrue(shown.hasSuffix("]"), "the cut falls between two markers")
-        XCTAssertEqual(shown.components(separatedBy: "[U+0301]").count - 1 + shown.components(separatedBy: "[U+0941]").count - 1, (shown.count - 1) / 8, "every marker is whole")
-        XCTAssertTrue(shown.hasPrefix("b" + marks(Self.stack) + "[U+0941]"), "the 31st scalar is the first class-0 mark")
-        XCTAssertLessThanOrEqual(shown.unicodeScalars.count, 1 + Self.stack + 8 * RequestCardModel.limit)
+        XCTAssertEqual(shown, "b" + marks(Self.stack) + "[U+0941][+619969 more] && echo hidden", "the 31st scalar is the first class-0 mark, the 619,969 after it are counted")
+        XCTAssertFalse(card.commandFolds, "a command that hides after a stack is drawn whole")
         var longest = 0
         for character in shown { longest = max(longest, character.unicodeScalars.count) }
         XCTAssertLessThanOrEqual(longest, Self.stack + 1, "no Character of the drawn text holds more than a base and 30 marks")
@@ -467,7 +473,7 @@ final class RequestCardTests: XCTestCase {
     /// scalar are 31 marks, and the `]` of the marker before it takes them as its own, so a drawn Character holds 32 scalars. Accepted: it is a bound, not a tower.
     func testACharacterThatStartsWithAMarkDrawsAtMost31Marks() {
         let shown = CodeMarks.shown("x\u{200B}" + marks(1_000))
-        XCTAssertEqual(shown, "x[U+200B]" + marks(Self.stack + 1) + String(repeating: "[U+0301]", count: 1_000 - Self.stack - 1), "31 marks are drawn, the rest are written")
+        XCTAssertEqual(shown, "x[U+200B]" + marks(Self.stack + 1) + "[U+0301][+968 more]", "31 marks are drawn, the next is written and the rest are counted")
         XCTAssertEqual(shown.last, "]")
         var longest = 0
         for character in shown { longest = max(longest, character.unicodeScalars.count) }
@@ -502,14 +508,26 @@ final class RequestCardTests: XCTestCase {
         }
     }
 
-    /// The reference for `shownInProse`: every Character of the text walked on its own, each scalar past the 30th after its first written, and the direction controls too.
+    /// The reference for `shownInProse`: every Character of the text walked on its own, the scalars past the 30th after its first written one by one, but for a run of marks
+    /// (the three of the pieces below), whose first scalar is written and the others counted, and the direction controls written.
     private func byCharacter(_ text: String) -> String {
+        let combining: Set<UInt32> = [0x0301, 0x093E, 0xFE0F]
         var out = ""
         for character in text {
+            var run = 0, inRun = false
             for (position, scalar) in character.unicodeScalars.enumerated() {
                 let direction = (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
-                out += position > Self.stack || direction ? String(format: "[U+%04X]", scalar.value) : String(scalar)
+                if position <= Self.stack {
+                    out += direction ? String(format: "[U+%04X]", scalar.value) : String(scalar)
+                } else if combining.contains(scalar.value), inRun {
+                    run += 1
+                } else {
+                    if run > 0 { out += "[+\(run) more]"; run = 0 }
+                    out += String(format: "[U+%04X]", scalar.value)
+                    inRun = combining.contains(scalar.value)
+                }
             }
+            if run > 0 { out += "[+\(run) more]" }
         }
         return out
     }
@@ -524,7 +542,7 @@ final class RequestCardTests: XCTestCase {
         // A Prepend (U+0600) joins what follows it, an ASCII letter included: 20 of them, a letter and 20 marks are one Character of 41 scalars, and the last 10 are written.
         let prepended = String(repeating: "\u{0600}", count: 20) + "a" + marks(20)
         XCTAssertEqual(prepended.count, 1)
-        XCTAssertEqual(CodeMarks.shownInProse(prepended), String(repeating: "\u{0600}", count: 20) + "a" + marks(10) + String(repeating: "[U+0301]", count: 10))
+        XCTAssertEqual(CodeMarks.shownInProse(prepended), String(repeating: "\u{0600}", count: 20) + "a" + marks(10) + "[U+0301][+9 more]")
         // The letter is the 32nd scalar here and is itself written, as any scalar past the limit; the letter after it starts a Character.
         let late = String(repeating: "\u{0600}", count: 31) + "ab"
         XCTAssertEqual(late.count, 2)
@@ -532,10 +550,10 @@ final class RequestCardTests: XCTestCase {
         // A long chain of pictographs joined by ZWJ is one Character.
         let chain = String(repeating: "\u{00A9}\u{200D}", count: 20)
         XCTAssertEqual(chain.count, 1)
-        XCTAssertEqual(CodeMarks.shownInProse(chain), String(repeating: "\u{00A9}\u{200D}", count: 15) + "\u{00A9}" + String(repeating: "[U+200D][U+00A9]", count: 4) + "[U+200D]")
+        XCTAssertEqual(CodeMarks.shownInProse(chain), String(repeating: "\u{00A9}\u{200D}", count: 15) + "\u{00A9}" + String(repeating: "[U+200D][U+00A9]", count: 4) + "[U+200D]", "a joiner and a pictograph are no marks: each is written")
         // CR LF is one Character of two scalars, and a line end ends the Character before it.
         XCTAssertEqual(CodeMarks.shown("a\r\nb" + marks(31)), "a\r\nb" + marks(30) + "[U+0301]")
-        XCTAssertEqual(CodeMarks.shown("\r\n" + marks(40)), "\r\n" + marks(31) + String(repeating: "[U+0301]", count: 9), "a line end is a Character of its own")
+        XCTAssertEqual(CodeMarks.shown("\r\n" + marks(40)), "\r\n" + marks(31) + "[U+0301][+8 more]", "a line end is a Character of its own")
         // The same by pseudo-random texts of the pieces above, the length of a run of marks reaching 31, against the reference that walks every Character.
         let pieces = ["a", "b", " ", "\n", "\r\n", "\r", "\u{00E9}", "\u{0301}", "\u{200D}", "\u{1F468}", "\u{1F469}", "\u{1F1EE}", "\u{1F1F9}", "\u{0600}", "\u{093E}",
                       "\u{0915}", "\u{202E}", "\u{1100}", "\u{1161}", "\u{11A8}", "\u{00A9}", "\u{FE0F}", "\u{4E00}"]
@@ -553,29 +571,24 @@ final class RequestCardTests: XCTestCase {
         }
     }
 
-    /// One Character with thousands of combining marks is drawn as 30 of them and a marker for each other: it folds, and the cut at the limit does not split a marker.
-    func testAStackOfThousandsOfMarksFoldsAndIsCut() throws {
+    /// One Character with thousands of combining marks is drawn as 30 of them, a marker and a count: it is short, so it does not fold and nothing of it is cut (#297; it
+    /// was a marker for each one, folded and cut at the limit).
+    func testAStackOfThousandsOfMarksIsOneCountAndNothingIsCut() throws {
         let stacked = "b" + marks(3_000)
         XCTAssertEqual(stacked.count, 1, "one Character, which the cut used to count as one")
         let (card, _, _) = makeCard(bash(["command": stacked]))
-        XCTAssertTrue(card.commandFolds)
-        let shown = try XCTUnwrap(card.shownCommand)
-        XCTAssertLessThanOrEqual(shown.count, RequestCardModel.limit)
-        XCTAssertGreaterThan(shown.count, RequestCardModel.limit - 8, "cut at the limit, before the marker it would split")
-        XCTAssertTrue(shown.hasPrefix("b" + marks(Self.stack) + "[U+0301]"))
-        XCTAssertTrue(shown.hasSuffix("]"), "the cut falls between two markers")
-        XCTAssertEqual(shown.components(separatedBy: "[U+0301]").count - 1, (shown.count - 1) / 8, "every marker is whole")
-        card.showAll = true
-        XCTAssertEqual(try XCTUnwrap(card.shownCommand).count, 1 + 8 * (3_000 - Self.stack), "Show full command gives the whole marked text")
-        // The other fields of a command's input, a file's content and a plan are cut the same way.
+        XCTAssertFalse(card.commandFolds)
+        let written = "b" + marks(Self.stack) + "[U+0301][+2969 more]"
+        XCTAssertEqual(card.shownCommand, written)
+        // The other fields of a command's input, a file's content and a plan are marked the same way.
         let (rest, _, _) = makeCard(bash(["command": "ls", "stdin": stacked]))
-        XCTAssertTrue(try XCTUnwrap(rest.otherInput).cut)
-        XCTAssertLessThanOrEqual(try XCTUnwrap(rest.otherInput).text.count, RequestCardModel.limit)
+        XCTAssertEqual(try XCTUnwrap(rest.otherInput).text.contains(written), true)
+        XCTAssertFalse(try XCTUnwrap(rest.otherInput).cut)
         var edit = permission
         edit["input"] = ["file_path": "a.md", "content": stacked]
         let content = try XCTUnwrap(makeCard(edit).0.shownText)
-        XCTAssertTrue(content.cut)
-        XCTAssertLessThanOrEqual(content.text.count, RequestCardModel.limit)
+        XCTAssertEqual(content.text.contains(written), true)
+        XCTAssertFalse(content.cut)
         // A command of ordinary accents is drawn as it is.
         let (accents, _, _) = makeCard(bash(["command": "echo cafe\u{301} ch\u{1EC7}"]))
         XCTAssertEqual(accents.shownCommand, "echo cafe\u{301} ch\u{1EC7}")
@@ -584,10 +597,149 @@ final class RequestCardTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(makeCard(bash(["command": "b" + marks(Self.stack + 1)])).0.subject).hasSuffix("[U+0301]"))
     }
 
+    // MARK: the count past the limit (#297)
+
+    /// One Character of 100,000 marks is not written one by one: 30 drawn, the first one past them as a marker, and the rest as one count. It was about 800,000 characters
+    /// on one line (a 1.5 s block of the main thread in a code block, measured 2026-12-03).
+    func testTheMarksPastTheLimitOfOneCharacterAreWrittenAsOneCount() {
+        let stacked = "e" + marks(100_000)
+        let expected = "e" + marks(Self.stack) + "[U+0301][+99969 more]"
+        XCTAssertEqual(CodeMarks.shown(stacked), expected)
+        XCTAssertEqual(CodeMarks.shownInProse(stacked), expected, "in prose too")
+        XCTAssertLessThan(CodeMarks.shown(stacked).count, 100)
+        // The first one past the limit is written as it was, and one more is a count of one; none more adds nothing.
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 1)), "b" + marks(Self.stack) + "[U+0301]")
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 2)), "b" + marks(Self.stack) + "[U+0301][+1 more]")
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 11)), "b" + marks(Self.stack) + "[U+0301][+10 more]")
+        // The count is a decimal number with no separator, and is not drawn into a Character with the text after it.
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 1_001) + "c"), "b" + marks(Self.stack) + "[U+0301][+1000 more]c")
+    }
+
+    /// Past the limit only a run of combining marks collapses: a hidden scalar there is written as its own number, as it was before #297, and ends the run, so the marks after it
+    /// start a new one with its own marker and count. In prose the combining grapheme joiner is not hidden: it is a mark like any other.
+    func testAHiddenScalarPastTheLimitIsWrittenAndEndsTheRun() {
+        // A combining grapheme joiner (U+034F) is hidden by the code rule and extends the Character.
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 1) + "\u{034F}" + marks(3)), "b" + marks(Self.stack) + "[U+0301][U+034F][U+0301][+2 more]")
+        XCTAssertEqual(CodeMarks.shownInProse("b" + marks(Self.stack + 1) + "\u{034F}" + marks(3)), "b" + marks(Self.stack) + "[U+0301][+4 more]", "not hidden in prose: one run of five")
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack + 1) + "\u{034F}"), "b" + marks(Self.stack) + "[U+0301][U+034F]")
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack - 1) + "\u{034F}" + marks(40)), "b" + marks(Self.stack - 1) + "[U+034F][U+0301][+39 more]", "a hidden scalar before it is written")
+        // The first scalar past the limit is written whatever it is: a hidden one as its own number, and the marks after it are a run of their own.
+        XCTAssertEqual(CodeMarks.shown("b" + marks(Self.stack) + "\u{034F}" + marks(2)), "b" + marks(Self.stack) + "[U+034F][U+0301][+1 more]")
+    }
+
+    /// A run of marks is ended by any scalar that is not one: a joiner, a base, an emoji. The marks after it have their own first marker and count.
+    func testMarksANonMarkAndMarksPastTheLimitAreTwoCounts() {
+        let text = "b" + marks(Self.stack + 5) + "\u{200D}" + marks(5)
+        let expected = "b" + marks(Self.stack) + "[U+0301][+4 more][U+200D][U+0301][+4 more]"
+        XCTAssertEqual(CodeMarks.shown(text), expected)
+        XCTAssertEqual(CodeMarks.shownInProse(text), expected)
+        // The run restarts after a joiner past the limit too, in a Character that starts with a Prepend.
+        let late = "\u{0600}" + marks(Self.stack) + "\u{0301}\u{0301}\u{200D}" + marks(3)
+        XCTAssertEqual(CodeMarks.shownInProse(late), "\u{0600}" + marks(Self.stack) + "[U+0301][+1 more][U+200D][U+0301][+2 more]")
+    }
+
+    /// Marks of different kinds are all combining marks (here nonspacing, spacing and enclosing), so one run: an alternating stack of 100,000 still collapses.
+    func testAStackOfAlternatingMarksIsOneCount() {
+        let stacked = "e" + String(repeating: "\u{0301}\u{0302}", count: 50_000)
+        let expected = "e" + String(repeating: "\u{0301}\u{0302}", count: 15) + "[U+0301][+99969 more]"
+        XCTAssertEqual(CodeMarks.shown(stacked), expected)
+        XCTAssertEqual(CodeMarks.shownInProse("e" + marks(Self.stack) + "\u{093E}\u{20DD}\u{0301}"), "e" + marks(Self.stack) + "[U+093E][+2 more]")
+    }
+
+    /// The input of the reviews of #297: a Character of 32 Prepend scalars joins the `;` that follows, which was the 33rd scalar and so counted instead of written. What a card draws
+    /// shows every scalar that is not a combining mark, the show-all text too. The Prepend scalars themselves stay one marker each: accepted, a Character of many of them is as long
+    /// as it was before #297.
+    func testAScalarThatIsNoMarkPastTheLimitIsWrittenOnACard() throws {
+        let prepends = String(repeating: "\u{0600}", count: 32)
+        let (card, _, _) = makeCard(bash(["command": "cat a" + prepends + ";rm -rf ~"]))
+        let expected = "cat a" + String(repeating: "[U+0600]", count: 32) + "[U+003B]rm -rf ~"
+        XCTAssertEqual(card.shownCommand, expected)
+        XCTAssertTrue(card.commandFolds, "the markers are drawn, and they are past two lines")
+        card.showAll = true
+        XCTAssertEqual(card.shownCommand, expected, "the show-all text too")
+        XCTAssertEqual(CodeMarks.shownInProse(prepends + "\u{0600}\u{0600}r"), String(repeating: "\u{0600}", count: 31) + "[U+0600][U+0600][U+0600][U+0072]", "past the 31st of a Prepend Character every scalar is written")
+    }
+
+    /// The count restarts with each Character: two Characters over the limit have one count each, and a text around them is untouched.
+    func testTwoCharactersOverTheLimitHaveOneCountEach() {
+        let text = "x b" + marks(Self.stack + 10) + " c" + marks(Self.stack + 5) + " d"
+        XCTAssertEqual(CodeMarks.shown(text), "x b" + marks(Self.stack) + "[U+0301][+9 more] c" + marks(Self.stack) + "[U+0301][+4 more] d")
+        XCTAssertEqual(CodeMarks.shownInProse(text), CodeMarks.shown(text))
+    }
+
+    /// The marked text of several pieces: the run of marks past the limit is of the Characters of the pieces joined, its count written once after its first scalar, in the piece that holds
+    /// it, so each piece's text is whole and the pieces joined are the single string's. The scalars of the run in the pieces after it are written as nothing.
+    func testTheCountOfAnExcessAcrossPiecesIsWrittenInThePieceOfItsFirstScalar() {
+        let stacked = "e" + marks(Self.stack + 12)
+        let single = CodeMarks.shown(stacked + " end")
+        XCTAssertEqual(single, "e" + marks(Self.stack) + "[U+0301][+11 more] end")
+        // The excess starts in the first piece and goes on in the second.
+        var out = CodeMarks.marked([("e" + marks(Self.stack + 3), .code), (marks(9) + " end", .code)])
+        XCTAssertEqual(out, ["e" + marks(Self.stack) + "[U+0301][+11 more]", " end"])
+        XCTAssertEqual(out.joined(), single)
+        // The first scalar past the limit is the first of the second piece.
+        out = CodeMarks.marked([("e" + marks(Self.stack), .code), (marks(12) + " end", .code)])
+        XCTAssertEqual(out, ["e" + marks(Self.stack), "[U+0301][+11 more] end"])
+        XCTAssertEqual(out.joined(), single)
+        // It crosses three pieces with other rules: a hidden scalar of a code piece past the limit is written and ends the run, so the marks after it have a marker and a count of their own.
+        out = CodeMarks.marked([("e" + marks(Self.stack + 1), .prose), ("\u{034F}", .code), (marks(10) + "\u{202E}", .prose)])
+        XCTAssertEqual(out, ["e" + marks(Self.stack) + "[U+0301]", "[U+034F]", "[U+0301][+9 more][U+202E]"], "U+202E is a control: it ends the Character, and its piece writes it by its own rule")
+        // The same pieces under one rule are one run, and a piece holding nothing else of it writes nothing.
+        out = CodeMarks.marked([("e" + marks(Self.stack + 1), .prose), ("\u{034F}", .prose), (marks(10), .prose)])
+        XCTAssertEqual(out, ["e" + marks(Self.stack) + "[U+0301][+11 more]", "", ""])
+    }
+
+    /// The cut at the limit of a folded command never falls inside the count's `[+N more]`, as it never falls inside a `[U+XXXX]`.
+    func testTheCutAtTheLimitDoesNotSplitACount() throws {
+        func whole(_ text: String) -> Bool {
+            var open = false
+            for scalar in text.unicodeScalars {
+                if scalar == "[" { open = true } else if scalar == "]" { open = false }
+            }
+            return !open
+        }
+        // From a lead of 3,979 to 3,990 characters the limit of 4,000 falls inside the count (the Character is one, the marker 8 characters, the count 13); below it the text is within the limit.
+        for lead in 3_970...3_990 {
+            let (card, _, _) = makeCard(bash(["command": String(repeating: "x", count: lead) + "e" + marks(100_000)]))
+            XCTAssertTrue(card.commandFolds)
+            let shown = try XCTUnwrap(card.shownCommand)
+            XCTAssertTrue(whole(shown), "lead \(lead)")
+            XCTAssertLessThanOrEqual(shown.count, RequestCardModel.limit)
+        }
+        let (card, _, _) = makeCard(bash(["command": String(repeating: "x", count: 3_900) + "e" + marks(100_000)]))
+        card.showAll = true
+        XCTAssertTrue(try XCTUnwrap(card.shownCommand).hasSuffix("[U+0301][+99969 more]"), "whole once opened")
+    }
+
+    /// A cut that would fall inside or right before the `[+N more]` is made before the `[U+XXXX]` that precedes it: the pair is dropped whole, so no marker is left with its count cut off.
+    func testTheCutKeepsAMarkerAndItsCountTogether() throws {
+        let (card, _, _) = makeCard(bash(["command": String(repeating: "x", count: 3_985) + "e" + marks(100_000)]))
+        let shown = try XCTUnwrap(card.shownCommand)
+        XCTAssertTrue(card.commandFolds)
+        XCTAssertEqual(shown, String(repeating: "x", count: 3_985) + "e" + marks(Self.stack), "the marker and its count are both dropped")
+        // From 3,979 to 3,999 of lead the limit falls inside the count, inside the marker or right before it (below 3,979 the text is within the limit): no text ends on a marker or on a count's start.
+        for lead in 3_979...3_999 {
+            let (each, _, _) = makeCard(bash(["command": String(repeating: "x", count: lead) + "e" + marks(100_000)]))
+            let text = try XCTUnwrap(each.shownCommand)
+            let ends = Array(text.unicodeScalars.suffix(10))
+            XCTAssertFalse(String(String.UnicodeScalarView(ends)).contains("[U+0301]"), "lead \(lead)")
+            XCTAssertFalse(String(String.UnicodeScalarView(ends)).contains("[+"), "lead \(lead)")
+            XCTAssertLessThanOrEqual(text.count, RequestCardModel.limit)
+        }
+    }
+
+    /// The line an ended card keeps cuts a stack to its ends and marks each: the head and the tail of 600,000 marks are 2,000 marks each, written as 30, a marker and a count
+    /// each, so the line is about 100 characters.
+    func testTheSubjectOfAnEndedCardOfAHugeStackIsShort() throws {
+        let subject = try XCTUnwrap(makeCard(bash(["command": "b" + marks(600_000)])).0.subject)
+        XCTAssertEqual(subject, "b" + marks(Self.stack) + "[U+0301][+1968 more]" + "\u{2026}" + marks(Self.stack + 1) + "[U+0301][+1968 more]")
+        XCTAssertLessThan(subject.count, 200)
+    }
+
     /// The words of a card are prose, which marks only the direction controls, and a stack of more than 30 scalars on one Character as the code does: a description, a
     /// title, a question or an option of a bot is as able to carry one as a command is. The prose of a thread's rows has the same limit (#280).
     func testTheWordsOfACardWriteAStackAfterThe30th() {
-        XCTAssertEqual(CodeMarks.shownInProse("b" + marks(Self.stack + 2)), "b" + marks(Self.stack) + "[U+0301][U+0301]")
+        XCTAssertEqual(CodeMarks.shownInProse("b" + marks(Self.stack + 2)), "b" + marks(Self.stack) + "[U+0301][+1 more]")
         XCTAssertEqual(CodeMarks.shownInProse("a" + String(repeating: marks(Self.stack) + "\u{20DD}", count: 3)), written("a", String(repeating: marks(Self.stack) + "\u{20DD}", count: 3)))
         XCTAssertEqual(CodeMarks.shownInProse("a\u{202E}b"), "a[U+202E]b", "the direction controls are written as in any prose")
         for words in ["Keep it \u{2764}\u{FE0F}", "\u{1F468}\u{200D}\u{1F469}", "\u{645}\u{6CC}\u{200C}\u{62E}", "cafe\u{301} ch\u{1EC7}", "a\u{200E}b", "soft\u{AD}hyphen"] {
@@ -1120,6 +1272,23 @@ final class RequestCardTests: XCTestCase {
         let two = ImageRenderer(content: TaskList(tasks: tasks) { _ in }).nsImage?.size.height ?? 0
         XCTAssertGreaterThan(one, 20)
         XCTAssertGreaterThan(two, one * 1.5, "one row each")
+    }
+
+    /// #298: the task list draws an agent's task or a line's title as prose: a stack of marks stops at the 30th, a direction override is its number.
+    @MainActor
+    func testTheListOfTasksWritesTheMarksAfterThe30thAndTheDirectionControls() throws {
+        let s = session(permission)
+        let stacked = "e" + String(repeating: "\u{0301}", count: 31)
+        let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
+        func task(_ title: String, agent: String?, at: Int) {
+            var body: [String: Any] = ["title": title, "status": "in_progress", "task": true, "startedAt": 1_700_000_000_000]
+            body["agent"] = agent
+            deliver(1, mini, ["thread": s.thread, "say": "task", "task": body], at: at, re: s.root)
+        }
+        task("Agent(look)", agent: "look \(stacked)", at: 4)
+        task("Run \u{202E}make", agent: nil, at: 5)
+        let thread = try XCTUnwrap(conversation.reading.channels[channel]?.sessions.first { $0.key == s.thread })
+        XCTAssertEqual(thread.openLines.filter(\.fields.task).map { Naming.taskName($0.fields) }, ["look \(written)", "Run [U+202E]make"])
     }
 
     @MainActor

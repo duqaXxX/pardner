@@ -39,8 +39,17 @@ public struct FileWindow: View {
 
     static func title(_ content: FileWindowContent) -> String {
         switch content.source {
-        case .path(let path): path.split(separator: "/").last.map(String.init) ?? path
-        case .sent(_, let name, _, _, _): name
+        case .path(let path): CodeMarks.shown(path.split(separator: "/").last.map(String.init) ?? path)
+        case .sent(_, let name, _, _, _): CodeMarks.shown(name)
+        }
+    }
+
+    /// The line under the sender's name: when and where a sent file came and its name and type, or a path's own; a name or a path is a bot's text, drawn as code (#298).
+    /// The path is drawn in monospace by the caller.
+    static func headerLine(_ source: FileWindowContent.Source, channel: String) -> String {
+        switch source {
+        case .sent(_, let name, _, let type, let at): "\(Naming.time(at)) in \(channel) \u{00B7} \(CodeMarks.shown(name)) \u{00B7} \(FileKind.shownWords(name: name, type: type))"
+        case .path(let path): CodeMarks.shown(path)
         }
     }
 
@@ -133,10 +142,10 @@ struct FileViewer: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: sender.name).font(PardnerFont.ui(size: 14, weight: .semibold))
                 switch content.source {
-                case .sent(_, let name, _, let type, let at):
-                    Text(verbatim: "\(Naming.time(at)) in \(sender.channel) \u{00B7} \(name) \u{00B7} \(FileKind.words(name: name, type: type))").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).help(Naming.dateTime(at))
-                case .path(let path):
-                    Text(verbatim: path).font(PardnerFont.mono(size: 12, weight: .regular)).textSelection(.enabled)
+                case .sent(_, _, _, _, let at):
+                    Text(verbatim: FileWindow.headerLine(content.source, channel: sender.channel)).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).help(Naming.dateTime(at))
+                case .path:
+                    Text(verbatim: FileWindow.headerLine(content.source, channel: sender.channel)).font(PardnerFont.mono(size: 12, weight: .regular)).textSelection(.enabled)
                     if case .file(let shown) = state {
                         Text(verbatim: "\(ByteCountFormatter.string(fromByteCount: Int64(shown.size), countStyle: .file)) \u{00B7} Read at \(Naming.time(shown.readAt))").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
                         if let changed = shown.changed {
@@ -221,6 +230,9 @@ enum FileKind {
         return known?.localizedDescription ?? type
     }
 
+    /// `words` as drawn: the type as sent is a bot's text, written by the prose rule (#298).
+    static func shownWords(name: String, type: String) -> String { CodeMarks.shownInProse(words(name: name, type: type)) }
+
     /// The system's icon for the type of the name's extension, whoever sent the file and with no bytes read (file-viewer V4 design, 4.1); `.data` for a type it does not know.
     @MainActor static func icon(for name: String) -> NSImage {
         NSWorkspace.shared.icon(for: UTType(filenameExtension: (name as NSString).pathExtension) ?? .data)
@@ -253,8 +265,8 @@ private struct FileBody: View {
             case .text(let text): MonospaceTextView(text: text)
             case .other:
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: shown.name).font(PardnerFont.ui(size: 14, weight: .semibold))
-                    Text(verbatim: "\(FileKind.words(name: shown.name, type: shown.type)) \u{00B7} \(ByteCountFormatter.string(fromByteCount: Int64(shown.size), countStyle: .file))")
+                    Text(verbatim: CodeMarks.shown(shown.name)).font(PardnerFont.ui(size: 14, weight: .semibold))
+                    Text(verbatim: "\(FileKind.shownWords(name: shown.name, type: shown.type)) \u{00B7} \(ByteCountFormatter.string(fromByteCount: Int64(shown.size), countStyle: .file))")
                         .font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted)
                 }
                 .padding(PardnerMetrics.gap * 2).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -310,6 +322,9 @@ struct FileRow: View {
     let opener: FileOpener?
     /// Whether a file named as an image is drawn as one (file-viewer design, 3.5); false where the image was tried and is no image.
     var asImage = true
+
+    /// `title`, a file's name, as the card and the image's name line draw it: monospace text of a bot or a person, so as code (`CodeMarks.shown`, #298).
+    static func shownTitle(_ title: String) -> String { CodeMarks.shown(title) }
 
     var body: some View {
         if asImage, let opener, let place, let file, Thumbnail.isImageName(file.name) {
@@ -369,7 +384,7 @@ private struct FileCard: View {
             }
             HStack(spacing: 6) {
                 FileIcon(name: file?.name ?? title)
-                Text(verbatim: title).font(PardnerFont.ui(size: 13, weight: .regular))
+                Text(verbatim: FileRow.shownTitle(title)).font(PardnerFont.ui(size: 13, weight: .regular))
                 if let size { Text(verbatim: size).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
             }
         }

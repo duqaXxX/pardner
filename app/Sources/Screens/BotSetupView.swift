@@ -47,7 +47,7 @@ public struct BotSetupView: View {
                 Spacer(minLength: 12)
                 HStack(spacing: 0) {
                     Text(verbatim: model.root == nil ? model.place : model.place + ", under ")
-                    if let root = model.root { Text(verbatim: root).font(PardnerFont.mono(size: 11.5, weight: .regular)).truncationMode(.head) }
+                    if let root = model.shownRoot { Text(verbatim: root).font(PardnerFont.mono(size: 11.5, weight: .regular)).truncationMode(.head) }
                 }
                 .font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1)
             }
@@ -58,7 +58,7 @@ public struct BotSetupView: View {
                 .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius).stroke(typing ? PardnerColor.brand : PardnerColor.line))
                 .accessibilityLabel("Folder")
             list
-            if let selected = model.selected {
+            if let selected = model.shownSelected {
                 HStack(spacing: 4) {
                     Text("Selected:")
                     Text(verbatim: selected).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.text).lineLimit(1).truncationMode(.head)
@@ -123,7 +123,7 @@ private struct FolderRow: View {
     var body: some View {
         Button(action: pick) {
             HStack(spacing: 8) {
-                Text(verbatim: path).font(PardnerFont.mono(size: 12.5, weight: .regular)).lineLimit(1).truncationMode(.head)
+                Text(verbatim: CodeMarks.shown(path)).font(PardnerFont.mono(size: 12.5, weight: .regular)).lineLimit(1).truncationMode(.head)
                 Spacer(minLength: 0)
                 if chosen { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
             }

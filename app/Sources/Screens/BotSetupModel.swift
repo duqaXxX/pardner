@@ -93,6 +93,9 @@ public final class BotSetupModel {
     /// The allowed root the bot lists its folders under; nil from a bot that has told none or is older than the field.
     public var root: String? { profile?.folders == nil ? nil : profile?.root }
 
+    /// `root` as the window draws it: monospace text, so a hidden code point is written as its number and a Character holds at most 30 marks after its first scalar (#298).
+    public var shownRoot: String? { root.map(CodeMarks.shown) }
+
     /// The root with the one slash that joins it to a relative path.
     private var prefix: String? { root.map { $0.hasSuffix("/") ? $0 : $0 + "/" } }
 
@@ -132,6 +135,9 @@ public final class BotSetupModel {
         if holdsListedFolder || !opened.isEmpty && folder == opened { return Self.bindForm(folder) }
         return rows.isEmpty && !trimmedFolder.isEmpty ? trimmedFolder : nil
     }
+
+    /// `selected` as the window draws it, marked as `shownRoot` is; the folder sent is `selected` itself.
+    public var shownSelected: String? { selected.map(CodeMarks.shown) }
 
     /// The row the field holds, as it is listed, for the list to highlight.
     public var highlighted: String? { holdsListedFolder ? folder : nil }
