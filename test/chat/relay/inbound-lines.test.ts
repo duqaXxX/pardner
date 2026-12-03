@@ -10,6 +10,9 @@ import { E1, inc, rig } from "./inbound-rig.ts";
 
 type Rig = ReturnType<typeof rig>;
 
+/** The root of the thread the lines are in: the header's `thread`, which the body no longer holds. */
+const root = { device: fill(9, 32), name: fill(8, 16) };
+
 const line = (status: string, over: object = {}) => ({
   title: "Run the tests",
   status,
@@ -28,9 +31,15 @@ async function wrote(r: Rig, name: number, task: object, edit = false) {
       ? {
           kind: 11,
           re: { device: r.bot.id, name: lineName },
-          content: JSON.stringify({ thread: "t", task }),
+          thread: root,
+          content: JSON.stringify({ task }),
         }
-      : { kind: 1, name: lineName, content: JSON.stringify({ thread: "t", say: "task", task }) },
+      : {
+          kind: 1,
+          name: lineName,
+          thread: root,
+          content: JSON.stringify({ say: "task", task }),
+        },
   );
   r.bot.flush(r.seq, E1, inc);
   await r.feed();
@@ -49,8 +58,8 @@ test("a line the journal holds open is closed at the rest, as last read", async 
   const [close] = closes(r);
   assert.equal(closes(r).length, 1);
   assert.deepEqual(close?.draft.re, { device: r.bot.id, name: fill(1, 16) });
+  assert.deepEqual(close?.draft.thread, root, "the close is in the line's thread, from its header");
   assert.deepEqual(JSON.parse(close?.draft.content ?? "null"), {
-    thread: "t",
     task: line("error", { title: "newest", output: "Stopped: the bot restarted", details: null }),
   });
   rest(r);
@@ -80,7 +89,7 @@ test("a line this process wrote is never closed", async () => {
 
 test("a text that is no line, and an edit of a request, are not lines", async () => {
   const r = rig();
-  r.bot.say({ kind: 1, content: JSON.stringify({ thread: "t", say: "say", markdown: "hi" }) });
+  r.bot.say({ kind: 1, thread: root, content: JSON.stringify({ say: "say", markdown: "hi" }) });
   r.bot.flush(r.seq, E1, inc);
   await r.feed();
   rest(r);

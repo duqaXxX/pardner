@@ -1,0 +1,270 @@
+// The paged history on the screens' side (paged-history design 5.1 to 5.4): what asks the link for the pages of the channel shown and of the thread open, what the
+// start's cover and the progress rows read, and what is let go when the person leaves a channel or closes a thread. The link holds the floors; this holds the asking.
+import Conversation
+import Foundation
+import Observation
+import ProtocolHost
+import Relay
+
+/// What `HistoryModel` asks of the connection: `PairingController`, or a stand-in in a test.
+protocol HistorySource: Sendable {
+    func page(channel: Data, root: MessageReference?) async -> PageOutcome
+    func floor(channel: Data, root: MessageReference?) async -> Int?
+    func drop(channel: Data, upTo: Int, keep: [MessageReference]) async
+}
+
+extension PairingController: HistorySource {}
+
+@MainActor @Observable
+public final class HistoryModel {
+    /// A channel's pages, or a thread's (`thread` is the hex of its root's reference).
+    public struct Key: Hashable, Sendable {
+        public let channel: Data
+        public let thread: String?
+
+        public init(channel: Data, thread: String? = nil) { (self.channel, self.thread) = (channel, thread) }
+    }
+
+    /// What a page came to for its asker: nothing older is left, more is, or nothing was answered (refused, cut by a restart, or the floor did not move).
+    enum End { case done, more, stuck }
+
+    /// A go asks pages until the channel's timeline holds this many rows (on opening) or this many more (scrolling), its first message is held, or `pagesPerGo` were asked.
+    /// Proposals for the hand test (design 5.2).
+    static let rows = 30, pagesPerGo = 5
+
+    /// The start set is answered (`loaded` effect), until a relay restart asks again.
+    public private(set) var loaded = false
+    /// The link reported a state in which no read ends: refused, put back, fault, or a dial that never reached the relay.
+    public private(set) var stopped = false
+    /// The pages asked and not answered: a progress row shows while its key is here.
+    public private(set) var asking: Set<Key> = []
+    /// The keys whose first message is held: no progress row, nothing older to ask.
+    public private(set) var done: Set<Key> = []
+    /// The channels whose first page was answered since the window shows them: the cover goes with the shown channel's.
+    public private(set) var answered: Set<Data> = []
+    /// The channel on screen, and the thread open in the panel (the hex of its root's reference).
+    @ObservationIgnored private(set) var shown: Data?
+    @ObservationIgnored private(set) var thread: String?
+
+    @ObservationIgnored var source: (any HistorySource)?
+    @ObservationIgnored var reading: @MainActor () -> ReadingModel = { ReadingModel() }
+    /// Where each channel's floor stood once its first page was answered: what leaving the channel drops below (design 5.4).
+    @ObservationIgnored private var homes: [Data: Int] = [:]
+    /// The drops of channels the person left, waiting for the pages in flight of their channel to end; the value is the page they left. Showing the channel again takes it back.
+    @ObservationIgnored private var leaves: [Data: Int] = [:]
+    /// The channels whose closed thread panel waits to drop the thread's pages below the channel's floor.
+    @ObservationIgnored private var closes: Set<Data> = []
+    @ObservationIgnored private var going: Set<Data> = []
+    /// The channels whose top row appeared while their go ran: one more go starts when it ends, if the row is still on screen.
+    @ObservationIgnored private var scrolledDuringGo: Set<Data> = []
+    /// The channels whose `OlderRow` is on screen, and how many of its instances: a list that grew makes the row again and the new one appears before the old one disappears.
+    @ObservationIgnored private var atTop: [Data: Int] = [:]
+    @ObservationIgnored private var waiters: [Key: [CheckedContinuation<End, Never>]] = [:]
+
+    public init() {}
+
+    /// Whether the cover may go (design 5.1 point 4): the first page of the channel shown is answered, or the start set is and there is no channel to show, or no read will end.
+    public var startEnded: Bool {
+        stopped || (loaded && (reading().channels.isEmpty || shown.map(answered.contains) ?? false))
+    }
+
+    // MARK: what the link tells
+
+    /// A batch of views: one that ends the connection says no read will end, and a new incarnation says the start set is asked again.
+    func take(views: [HostValue]) {
+        for view in views {
+            switch view["do"]?.stringValue {
+            case "refused", "put-back", "fault":
+                stopped = true
+                endPages()
+            case "incarnation" where view["changed"] == .bool(true): loaded = false
+            default: break
+            }
+        }
+    }
+
+    func unreached() { stopped = true }
+
+    /// The start set is answered: the channel shown and the thread open ask what they were waiting to ask.
+    func takeLoaded() {
+        loaded = true
+        if let shown, !answered.contains(shown) { go(shown, goal: Self.rows) }
+        if let shown, let thread, !done.contains(Key(channel: shown, thread: thread)) { Task { _ = await older(Key(channel: shown, thread: thread)) } }
+    }
+
+    /// A page's `page` effect: the progress row goes, `done` says nothing older is left, and whoever waited for it goes on.
+    func take(page effect: HostValue) {
+        guard let channel = effect["channel"]?.bytesValue else { return }
+        let key = Key(channel: channel, thread: effect["root"].flatMap { r in r["device"]?.bytesValue.flatMap { d in r["name"]?.bytesValue.map { MessageRef(device: d, name: $0).hex } } })
+        let finished = effect["done"] == .bool(true)
+        asking.remove(key)
+        if finished { done.insert(key) }
+        for waiter in waiters.removeValue(forKey: key) ?? [] { waiter.resume(returning: finished ? .done : .more) }
+        runDrops()
+    }
+
+    /// A new connection reads the sequence again: nothing asked before it is answered, and nothing held is held.
+    func reset() {
+        (loaded, stopped) = (false, false)
+        (done, answered) = ([], [])
+        (homes, leaves, closes, going, scrolledDuringGo) = ([:], [:], [], [], [])
+        endPages()
+    }
+
+    /// Ends every page in flight as one nothing answered: its row goes and whoever waited for it goes on.
+    private func endPages() {
+        asking = []
+        for waiter in waiters.values.joined() { waiter.resume(returning: .stuck) }
+        waiters = [:]
+    }
+
+    // MARK: what the windows show
+
+    /// The channel on screen changed (`nil`: none): the one left drops below its last page once its pages are answered, and the one shown asks its first (design 5.2, 5.4).
+    func show(_ channel: Data?) {
+        guard channel != shown else { return }
+        let left = shown
+        (shown, thread) = (channel, nil)
+        if let left {
+            answered.remove(left)
+            if let home = homes[left] { leaves[left] = max(leaves[left] ?? 0, home); runDrops() }
+        }
+        if let channel {
+            leaves[channel] = nil
+            if loaded { go(channel, goal: Self.rows) }
+        }
+    }
+
+    /// The thread panel opened `thread` (the hex of its root) of the shown channel, or closed (`nil`): closing drops the thread's pages below the channel's floor (design 5.3, 5.4).
+    func open(thread key: String?) {
+        guard let shown, key != thread else { return }
+        let closed = thread
+        thread = key
+        if closed != nil { closes.insert(shown); runDrops() }
+        if let key, loaded { Task { _ = await older(Key(channel: shown, thread: key)) } }
+    }
+
+    /// The top row of `key` came on screen: the next go of the channel, or the next page of the thread (design 5.2, 5.3). During a go it is remembered, since the row is made
+    /// again when the list grows, and one more go starts when this one ends. A go that adds no row makes no new row: its end decides from `atTop` (`go`).
+    func scrolledToTop(of key: Key) {
+        if key.thread == nil { atTop[key.channel, default: 0] += 1 }
+        guard loaded, !done.contains(key) else { return }
+        if key.thread != nil {
+            if !asking.contains(key) { Task { _ = await older(key) } }
+        } else if going.contains(key.channel) {
+            scrolledDuringGo.insert(key.channel)
+        } else {
+            goFurther(key.channel)
+        }
+    }
+
+    /// The top row of `key` went off screen.
+    func leftTop(of key: Key) {
+        guard key.thread == nil, let count = atTop[key.channel] else { return }
+        atTop[key.channel] = count > 1 ? count - 1 : nil
+    }
+
+    /// Whether a progress row shows for `key`.
+    public func isAsking(_ key: Key) -> Bool { asking.contains(key) }
+    /// Whether the first message of `key` is held: nothing older is left to ask, and no progress row shows.
+    public func holdsFirst(_ key: Key) -> Bool { done.contains(key) }
+
+    /// Loads the thread rooted at `root` down to its root by its own pages, so that a deletion lists every member (design 5.3). False when a page could not be asked or was cut.
+    func load(thread root: MessageRef, in channel: Data) async -> Bool {
+        let key = Key(channel: channel, thread: root.hex)
+        while !done.contains(key) {
+            if await older(key) == .stuck { return false }
+        }
+        return true
+    }
+
+    // MARK: asking
+
+    /// A go of the channel for one more page's worth of rows than its timeline holds.
+    private func goFurther(_ channel: Data) {
+        go(channel, goal: reading().channels[channel].map { $0.timeline.count + Self.rows } ?? Self.rows)
+    }
+
+    /// One go of a channel (design 5.2): pages, one after the other, until its timeline holds `goal` rows, its first message is held, `pagesPerGo` were asked, or the person left.
+    private func go(_ channel: Data, goal: Int) {
+        guard !going.contains(channel) else { return }
+        going.insert(channel)
+        let before = reading().channels[channel]?.timeline.count ?? 0
+        Task { [self] in
+            var last = End.stuck
+            defer {
+                going.remove(channel)
+                // The person left while the first page was on its way: no drop was asked for it then, since its floor was not known.
+                if shown != channel, let home = homes[channel] { leaves[channel] = max(leaves[channel] ?? 0, home) }
+                runDrops()
+                // Another go when the top row asked meanwhile, or when this one ended by its cap or goal on a page that moved the floor and added no row: the row stays on
+                // screen, makes no new appearance and nothing else asks (each page moves the floor or ends the go stuck, so the goes end).
+                let scrolled = scrolledDuringGo.remove(channel) != nil
+                let added = (reading().channels[channel]?.timeline.count ?? 0) > before
+                if shown == channel, (atTop[channel] ?? 0) > 0, !done.contains(Key(channel: channel)), scrolled || (last == .more && !added) { goFurther(channel) }
+            }
+            var pages = 0
+            while shown == channel, pages < Self.pagesPerGo {
+                let end = await older(Key(channel: channel))
+                pages += 1
+                last = end
+                // A first page the link refused still ends the cover; one a restart cut (`loaded` is off again) is asked again at `loaded`.
+                if pages == 1, shown == channel, end != .stuck || loaded { answered.insert(channel) }
+                if end == .stuck { break }
+                if pages == 1, homes[channel] == nil { homes[channel] = await source?.floor(channel: channel, root: nil) }
+                if end == .done || (reading().channels[channel]?.timeline.count ?? 0) >= goal { break }
+            }
+        }
+    }
+
+    /// Asks the next page of `key` and waits for its answer. A page already asked is waited for, not asked twice.
+    private func older(_ key: Key) async -> End {
+        if asking.contains(key) { return await withCheckedContinuation { waiters[key, default: []].append($0) } }
+        guard loaded, !done.contains(key), let source else { return .stuck }
+        asking.insert(key)
+        let root = key.thread.flatMap(MessageRef.init(id:)).map { MessageReference(device: $0.device, name: $0.name) }
+        let before = await source.floor(channel: key.channel, root: root)
+        let end: End = await withCheckedContinuation { continuation in
+            waiters[key, default: []].append(continuation)
+            Task { [self] in
+                switch await source.page(channel: key.channel, root: root) {
+                case .asked: break
+                case .refused, .ended: refused(key)
+                }
+            }
+        }
+        // A page the relay refused, or one a restart cut, moves nothing and says nothing is left: asking again would ask the same.
+        if end == .more, let before, let now = await source.floor(channel: key.channel, root: root), now >= before { return .stuck }
+        return end
+    }
+
+    /// A page the link would not take: its row goes and its waiters are told.
+    private func refused(_ key: Key) {
+        asking.remove(key)
+        for waiter in waiters.removeValue(forKey: key) ?? [] { waiter.resume(returning: .stuck) }
+        runDrops()
+    }
+
+    // MARK: letting go
+
+    /// Every drop whose channel has no page in flight: below the page it left, or the channel's floor, and never a thread the screens show running or waiting, or the one open in the panel.
+    private func runDrops() {
+        for channel in Set(leaves.keys).union(closes) where !asking.contains(where: { $0.channel == channel }) && !going.contains(channel) {
+            let home = leaves.removeValue(forKey: channel) ?? 0
+            closes.remove(channel)
+            guard let source else { continue }
+            Task { [self] in
+                let floor = await source.floor(channel: channel, root: nil) ?? 0
+                let upTo = max(home, floor)
+                let running = reading().channels[channel]?.threads.values.filter { $0.state != .idle } ?? []
+                var kept = running.map(\.key)
+                // The panel's thread is read now, not when the drop was asked: a drop held back by a go outlives the thread that closed.
+                if shown == channel, let thread, !kept.contains(thread) { kept.append(thread) }
+                let keep = kept.compactMap { MessageRef(id: $0) }.map { MessageReference(device: $0.device, name: $0.name) }
+                // The floor of a thread goes back to the channel's, and a channel's above the floor it had: what lies below is not held, so no first message is.
+                done = done.filter { $0.channel != channel || ($0.thread == nil && upTo <= floor) }
+                await source.drop(channel: channel, upTo: upTo, keep: keep)
+            }
+        }
+    }
+}

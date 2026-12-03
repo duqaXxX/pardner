@@ -22,21 +22,9 @@ import { platform } from "../relay/support.ts";
 import { fill, type Keyed, keyed, signedBy } from "../relay/world.ts";
 import { addChannel, historySeal, kinds, play, scene } from "./reading-world.ts";
 
-/** The thread a test body names: `{"thread": "<sender hex><name hex>"}`, as the relay chat writes it. */
-const threadOf = (content: string): Reference | undefined => {
-  const id = (JSON.parse(content) as { thread?: string }).thread;
-  if (!id) return undefined;
-  return {
-    device: Uint8Array.from(Buffer.from(id.slice(0, 64), "hex")),
-    name: Uint8Array.from(Buffer.from(id.slice(64), "hex")),
-  };
-};
-const idOf = (r: Reference) => toHex(r.device) + toHex(r.name);
-
 function rig() {
   const s = scene();
   const epoch = s.epoch();
-  const who = { ...s.who, thread: threadOf };
   let counter = 0;
   const ref = (by: Keyed, n: number): Reference => ({ device: by.id, name: fill(n, 16) });
   const say = (by: Keyed, n: number, over: Partial<MessageHeader> = {}, content = "{}") => {
@@ -58,7 +46,8 @@ function rig() {
     );
   };
   const alice = s.alice.first;
-  const prompt = (n: number, content = "{}") => say(alice, n, { kind: 2, to: s.bot.id }, content);
+  const prompt = (n: number, over: Partial<MessageHeader> = {}) =>
+    say(alice, n, { kind: 2, to: s.bot.id, ...over });
   /** The bot's part of the answer to the prompt `n` (alice's), named after it. */
   const part = (n: number, prompt: number) =>
     say(s.bot, n, {
@@ -100,17 +89,17 @@ function rig() {
           id,
           kind: f.kind,
           channel: s.channel,
-          header: h && { sender: h.sender, name: h.name, re: h.re },
+          header: h && { sender: h.sender, name: h.name, re: h.re, thread: h.thread },
         },
       };
     });
   const read = (erased: number[] = [], kept?: Kept) => {
-    const r = new Reading(who, kept);
+    const r = new Reading(s.who, kept);
     const outs = play(r, [s.wire.served(), ...frames(erased)]);
     return { r, outs };
   };
   const held = (by: Keyed, n: number, re?: Reference) => ({ sender: by.id, name: fill(n, 16), re });
-  return { s, epoch, who, say, prompt, part, del, frames, read, ref, alice, held };
+  return { s, epoch, who: s.who, say, prompt, part, del, frames, read, ref, alice, held };
 }
 
 const shown = (outs: ReturnType<typeof play>) =>
@@ -144,10 +133,10 @@ test("a deletion drops what it covers and a part named after the deleted prompt 
 test("a message of a deleted thread the deletion does not list is covered, and what names it with it [model X8, review 1]", () => {
   const t = rig();
   const root = t.ref(t.alice, 1);
-  const body = JSON.stringify({ thread: idOf(root) });
+  const inThread = { thread: root };
   t.prompt(1);
   t.del(9, [root]);
-  t.prompt(5, body); // a second prompt of the thread, placed after the deletion
+  t.prompt(5, inThread); // a second prompt of the thread, placed after the deletion
   t.say(t.s.bot, 6, { kind: 5, re: t.ref(t.alice, 5) }); // the bot's answer to it names it
   const { r, outs } = t.read();
   assert.deepEqual(
@@ -239,47 +228,75 @@ test("a channel's deletion ends its epochs, keys and seals, and every later mess
   assert.equal(erased.deleted.deleted(t.s.channel), true);
 });
 
-test("a message of its own in a deleted thread that the relay's closure does not take is owed a deletion, once the read ends [model X8]", () => {
+/** The kept state of a device that dropped an outbox line of `fed` in `channel`: its name is covered by something outside the sequence (design 3.2). */
+const fedKept = (channel: Uint8Array, fed: Reference): Kept => ({
+  ids: [],
+  head: undefined,
+  putBack: false,
+  fed: [{ channel, device: fed.device, name: fed.name }],
+});
+
+test("a message of its own in a deleted thread is not owed a deletion: the relay's closure takes it, placed before the deletion or after [model X12, Q4]", () => {
   const t = rig();
   const root = t.ref(t.alice, 1);
-  const body = JSON.stringify({ thread: idOf(root) });
+  const inThread = { thread: root };
   t.prompt(1);
-  t.say(t.s.bot, 4, {}, body); // a bot's line of the thread, placed between the deleting device's last read and the deletion
+  t.say(t.s.bot, 4, inThread); // a bot's line of the thread, placed between the deleting device's last read and the deletion
+  t.say(t.s.bot, 8, { re: t.ref(t.alice, 1) }); // one that names the root
   t.del(9, [root]);
-  t.say(t.s.bot, 5, {}, body); // and one placed after it
-  const { r } = t.read();
-  assert.deepEqual(r.deleted.owed(t.s.channel), [t.ref(t.s.bot, 4), t.ref(t.s.bot, 5)]);
+  t.say(t.s.bot, 5, inThread); // and one placed after it
+  assert.deepEqual(t.read().r.deleted.owed(t.s.channel), []);
+});
 
-  const listed = rig();
-  listed.prompt(1);
-  listed.say(listed.s.bot, 4, {}, body);
-  listed.del(9, [root, listed.ref(listed.s.bot, 4)]);
-  assert.deepEqual(
-    listed.read().r.deleted.owed(listed.s.channel),
-    [],
-    "the deletion lists it: the relay erased it",
-  );
+test("a message of its own that names a fed name outside the deleted thread is owed a deletion, once the read ends [model X16, Q4]", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  const fed = t.ref(t.s.bot, 40); // the name of an outbox line the deletion covered, which the sequence never held
+  t.prompt(1);
+  t.del(9, [root]);
+  t.say(t.s.bot, 41, { re: fed }); // placed after a relay restart forgot the refusal of the line it names
+  t.say(t.s.bot, 42, { thread: root }); // a thread member beside it: the relay takes it
+  const { r } = t.read([], fedKept(t.s.channel, fed));
+  assert.deepEqual(r.deleted.owed(t.s.channel), [t.ref(t.s.bot, 41)]);
+  const unfed = t.read();
+  assert.deepEqual(unfed.r.deleted.owed(t.s.channel), [], "with no name fed, nothing covers it");
 
   const swept = rig();
   swept.prompt(1);
-  swept.say(swept.s.bot, 4, {}, body);
   swept.del(9, [root]);
-  swept.del(10, [swept.ref(swept.s.bot, 4)], swept.s.bot, { signer: swept.s.bot.id }); // its own deletion, read back
+  swept.say(swept.s.bot, 41, { re: fed });
+  swept.del(10, [swept.ref(swept.s.bot, 41)], swept.s.bot, { signer: swept.s.bot.id }); // its own deletion, read back
   assert.deepEqual(
-    swept.read().r.deleted.owed(swept.s.channel),
+    swept.read([], fedKept(swept.s.channel, fed)).r.deleted.owed(swept.s.channel),
     [],
     "a deletion of its own already covers it",
   );
 });
 
+test("a tombstone of a message that has a thread and no `re` is covered by its thread: a read from 0 after the relay erased the thread meets no fault [model X14, Q4]", () => {
+  const t = rig();
+  const root = t.ref(t.alice, 1);
+  t.prompt(1);
+  const line = t.say(t.s.bot, 4, { thread: root }); // a bot line with no `re`
+  t.del(9, [root]);
+  const { r, outs } = t.read([line]);
+  assert.equal(r.state, "rest");
+  assert.deepEqual(outs.at(-1), { do: "rest", first: true });
+  const other = rig();
+  other.prompt(1);
+  const stray = other.say(other.s.bot, 4, { thread: other.ref(other.alice, 7) }); // a thread no deletion names
+  other.del(9, [root]);
+  assert.equal(other.read([stray]).r.state, "fault", "a tombstone of another thread is no one's");
+});
+
 test("a read again from 0, with the kept of the first, does not owe what its own deletion covers [model review 2]", () => {
   const t = rig();
   const root = t.ref(t.alice, 1);
-  const body = JSON.stringify({ thread: idOf(root) });
+  const fed = t.ref(t.s.bot, 40);
   t.prompt(1);
-  t.say(t.s.bot, 4, {}, body);
+  t.say(t.s.bot, 4, { re: fed });
   t.del(9, [root]);
-  const first = t.read();
+  const first = t.read([], fedKept(t.s.channel, fed));
   assert.deepEqual(first.r.deleted.owed(t.s.channel), [t.ref(t.s.bot, 4)]);
   t.del(10, [t.ref(t.s.bot, 4)], t.s.bot, { signer: t.s.bot.id }); // its own deletion, read back
   const again = t.read([], first.r.kept);
@@ -307,23 +324,27 @@ test("names fed from an outbox the deletion covered are kept with the store, and
   t.del(9, [root]);
   const first = t.read();
   // The bot's outbox holds a line of the deleted thread (covered by it, not by the closure), and an edit of that line (covered only through it).
-  const line = { name: fill(40, 16), kind: 1, content: "{}", files: [] } as OutboxItem;
+  const line = {
+    name: fill(40, 16),
+    kind: 1,
+    thread: root,
+    content: "{}",
+    files: [],
+  } as OutboxItem;
   const edit = {
     name: fill(41, 16),
     kind: 11,
     re: { device: t.s.bot.id, name: line.name },
+    thread: root,
     content: "{}",
     files: [],
   } as OutboxItem;
   const other = { name: fill(42, 16), kind: 1, content: "{}", files: [] } as OutboxItem;
-  const threaded = (i: OutboxItem) => (i === other ? undefined : root);
-  const { kept, dropped } = dropCovered(
-    first.r.deleted,
-    t.s.channel,
-    t.s.bot.id,
-    [edit, other, line],
-    threaded,
-  );
+  const { kept, dropped } = dropCovered(first.r.deleted, t.s.channel, t.s.bot.id, [
+    edit,
+    other,
+    line,
+  ]);
   assert.deepEqual(
     dropped.map((i) => toHex(i.name)),
     [toHex(edit.name), toHex(line.name)],
@@ -359,9 +380,7 @@ test("the outbox rule: a channel's deletion covers a deletion in the outbox too,
   t.del(9, []);
   const { r } = t.read();
   const mine: OutboxItem = { name: fill(50, 16), kind: KIND_DELETION, content: "", files: [] };
-  const { kept, dropped } = dropCovered(r.deleted, t.s.channel, t.s.bot.id, [mine], () =>
-    assert.fail("the thread of a deletion is not asked"),
-  );
+  const { kept, dropped } = dropCovered(r.deleted, t.s.channel, t.s.bot.id, [mine]);
   assert.deepEqual([kept, dropped.length], [[], 1]);
   assert.equal(r.kept.fed?.length, 0, "a deletion's name is no message's");
 });
@@ -376,14 +395,14 @@ test("the deletion's own name read back is in the Out, for the outbox to clear [
   assert.deepEqual(d.deletion.name, fill(9, 16));
 });
 
-test("a member of a deleted thread read before the deletion, unlisted, feeds the closure: what names it later is covered, and the bot's own is owed [model X8, unit 3 row 1]", () => {
+test("a member of a deleted thread read before the deletion, unlisted, feeds the closure: what names it later is covered, and the relay's takes it too, so nothing is owed [model X8, unit 3 row 1, Q4]", () => {
   const t = rig();
   const root = t.ref(t.alice, 1);
-  const body = JSON.stringify({ thread: idOf(root) });
+  const inThread = { thread: root };
   t.prompt(1);
-  t.prompt(5, body); // in the thread, placed before the deletion, which does not list it
+  t.prompt(5, inThread); // in the thread, placed before the deletion, which does not list it
   t.del(9, [root]);
-  t.say(t.s.bot, 6, { kind: 5, re: t.ref(t.alice, 5) }); // the bot's answer to it: its body names no thread
+  t.say(t.s.bot, 6, { kind: 5, re: t.ref(t.alice, 5) }); // the bot's answer to it names no thread
   t.say(t.alice, 7, { kind: 11, re: t.ref(t.alice, 5) }); // an edit of the prompt, the same
   const { r, outs } = t.read();
   assert.deepEqual(
@@ -396,25 +415,11 @@ test("a member of a deleted thread read before the deletion, unlisted, feeds the
     true,
     "the member itself, with no thread given",
   );
-  assert.deepEqual(r.deleted.owed(t.s.channel), [t.ref(t.s.bot, 6)]);
-});
-
-test("the thread of a message is read for every message, and a throwing reader means no thread: the message is delivered and the cursor moves [unit 3 row 2]", () => {
-  const t = rig();
-  t.prompt(1);
-  t.del(9, [t.ref(t.alice, 1)]);
-  t.prompt(2); // read once a deletion is known: its body is opened for a thread
-  const throwing = {
-    ...t.who,
-    thread: () => {
-      throw new SyntaxError("not JSON");
-    },
-  };
-  const r = new Reading(throwing);
-  const outs = play(r, [t.s.wire.served(), ...t.frames()]);
-  assert.deepEqual(shown(outs), [name(1), name(2)]);
-  assert.equal(r.state, "rest");
-  assert.equal(r.cursor, t.s.wire.items.length);
+  assert.deepEqual(
+    r.deleted.owed(t.s.channel),
+    [],
+    "the relay's closure reads the thread: its answer is erased",
+  );
 });
 
 test("a tombstone placed after its channel's deletion is a fault, a device entry passed off as an epoch tombstone included [unit 3 row 3, P7]", () => {
@@ -497,12 +502,14 @@ test("the Deleted a caller holds is the one the reading keeps, across another in
 test("owed asked again with nothing new does no work, and a new row costs what it adds, never a history's worth [unit 3 row 4]", () => {
   const t = rig();
   const root = t.ref(t.alice, 1);
-  const body = JSON.stringify({ thread: idOf(root) });
+  const inThread = { thread: root };
   t.prompt(1);
+  const fed = t.ref(t.alice, 250); // a name no sequence holds, fed from a dropped outbox line
   for (let i = 0; i < 60; i++) {
     t.prompt(100 + i);
     t.part(200 + i, 100 + i);
-    t.say(t.s.bot, 300 + i, {}, body);
+    t.say(t.s.bot, 4 + i, { re: fed }); // the residual of the sweep: the relay's closure never meets `fed`
+    t.say(t.s.bot, 64 + i, inThread); // and a member of the thread, which it takes
   }
   t.del(9, [root, t.ref(t.alice, 100)]);
   let hashes = 0;
@@ -513,15 +520,19 @@ test("owed asked again with nothing new does no work, and a new row costs what i
       return platform.sha256(b);
     },
   };
-  const r = new Reading({ ...t.who, platform: counting });
+  const r = new Reading({ ...t.who, platform: counting }, fedKept(t.s.channel, fed));
   play(r, [t.s.wire.served(), ...t.frames()]);
   const first = r.deleted.owed(t.s.channel);
-  assert.equal(first.length, 60, "a bot line of the thread each, the relay's closure takes none");
+  assert.equal(
+    first.length,
+    60,
+    "a bot line that names the fed name each, the relay's closure takes none",
+  );
   hashes = 0;
   assert.deepEqual(r.deleted.owed(t.s.channel), first);
   assert.equal(hashes, 0, "nothing was read since");
   const before = t.s.wire.items.length;
-  t.say(t.s.bot, 400, {}, body);
+  t.say(t.s.bot, 400, { re: fed });
   play(r, t.s.wire.push(before));
   hashes = 0;
   assert.deepEqual(r.deleted.owed(t.s.channel).length, 61);
@@ -554,7 +565,7 @@ test("a tombstone header the relay made up covers nothing a device holds, and th
   const target = t.ref(t.alice, 2);
   t.say(t.alice, 1);
   t.say(t.alice, 2);
-  t.say(t.s.bot, 3, {}, JSON.stringify({ thread: idOf(root) }));
+  t.say(t.s.bot, 3, { thread: root });
   t.del(9, [target]);
   const forgedAt = t.say(t.alice, 60);
   const r = new Reading(t.who);
@@ -635,7 +646,7 @@ test("a message item the relay made up, naming a device of the person but not si
   const target = t.ref(t.alice, 2);
   t.say(t.alice, 1);
   t.say(t.alice, 2);
-  t.say(t.s.bot, 3, {}, JSON.stringify({ thread: idOf(root) }));
+  t.say(t.s.bot, 3, { thread: root });
   t.del(9, [target]);
   // The header names the root and answers the deleted message; the checker refuses its signature before the reading notes anything.
   const forged = t.say({ ...t.alice, sign: keyed().sign } as Keyed, 1, { re: target });

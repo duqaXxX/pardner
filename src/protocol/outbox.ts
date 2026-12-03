@@ -39,6 +39,7 @@ export interface OutboxItem {
   kind: number;
   to?: Bytes | undefined;
   re?: Reference | undefined;
+  thread?: Reference | undefined;
   content: string;
   files: OutboxFile[];
   /** The relay's incarnation when it was first built, kept by every copy (SD 5.6). */
@@ -51,6 +52,7 @@ export interface Draft {
   kind: number;
   to?: Bytes | undefined;
   re?: Reference | undefined;
+  thread?: Reference | undefined;
   name?: Bytes | undefined;
   content: string;
   files?: { bytes: Bytes; type: string; name: string }[] | undefined;
@@ -90,7 +92,7 @@ export class Run {
 
 /**
  * The outbox with one more message, a name made for it and each file sealed under a key of its own;
- * `bad-input` for a draft 6.4's table refuses, or a `to`, `re` or name of a length the encoder refuses,
+ * `bad-input` for a draft 6.4's table refuses, or a `to`, `re`, `thread` or name of a length the encoder refuses,
  * which would block the outbox and take a counter at every flush.
  */
 export function queue(
@@ -102,6 +104,7 @@ export function queue(
   const fields =
     (d.to === undefined || sized(d.to, 32)) &&
     (d.re === undefined || (sized(d.re.device, 32) && sized(d.re.name, 16))) &&
+    (d.thread === undefined || (sized(d.thread.device, 32) && sized(d.thread.name, 16))) &&
     (d.name === undefined || sized(d.name, 16));
   if (!fits(d) || !fields) return fail("bad-input");
   const files = (d.files ?? []).map((f) => ({
@@ -110,8 +113,11 @@ export function queue(
     type: f.type,
     name: f.name,
   }));
-  const { kind, to, re, content } = d;
-  return ok([...outbox, { name: d.name ?? platform.random(16), kind, to, re, content, files }]);
+  const { kind, to, re, thread, content } = d;
+  return ok([
+    ...outbox,
+    { name: d.name ?? platform.random(16), kind, to, re, thread, content, files },
+  ]);
 }
 
 /** The outbox with an item `queue` made and its caller kept aside while its blobs were put: the same item, sealed once, never encrypted again. */
@@ -172,6 +178,7 @@ export function build(
     kind: item.kind,
     to: item.to,
     re: item.re,
+    thread: item.thread,
     name: item.name,
   };
   const signed = sealMessage(platform, at.epochKey, header, { files, content: item.content });
@@ -201,14 +208,12 @@ export const KIND_DELETION = 0;
  * The outbox without what the deletions read cover, and the items dropped, whose files the caller removes
  * (design 3.6 point 3). One at a time: each message dropped feeds the closure, which may cover the next,
  * and the store keeps its name. A channel's deletion covers a deletion in the outbox as well.
- * `thread` is the root an item's body names, for a thread's deletion; it is not asked of a deletion.
  */
 export function dropCovered(
   deleted: Deleted,
   channel: Bytes,
   self: Bytes,
   outbox: readonly OutboxItem[],
-  thread: (item: OutboxItem) => Reference | undefined,
 ): { kept: OutboxItem[]; dropped: OutboxItem[] } {
   const kept = [...outbox];
   const dropped: OutboxItem[] = [];
@@ -217,7 +222,7 @@ export function dropCovered(
     const at = kept.findIndex((i) =>
       i.kind === KIND_DELETION
         ? deleted.deleted(channel)
-        : deleted.covers(channel, { sender: self, name: i.name, re: i.re }, thread(i)),
+        : deleted.covers(channel, { sender: self, name: i.name, re: i.re }, i.thread),
     );
     const [item] = at < 0 ? [] : kept.splice(at, 1);
     if (!item) return { kept, dropped };
@@ -227,7 +232,7 @@ export function dropCovered(
 }
 
 /**
- * The items of `outbox` whose `re`, or the thread their body names, reaches `item` through items of the outbox:
+ * The items of `outbox` whose `re`, or whose `thread`, reaches `item` through items of the outbox:
  * what leaves with `item` when the judge's closure drops it, since its name is kept for nothing and a start
  * would no longer find the chain. A deletion names no message.
  */
@@ -235,7 +240,6 @@ export function chainedTo(
   outbox: readonly OutboxItem[],
   self: Bytes,
   item: OutboxItem,
-  thread: (item: OutboxItem) => Reference | undefined,
 ): OutboxItem[] {
   const names = [item.name];
   const chained: OutboxItem[] = [];
@@ -246,7 +250,7 @@ export function chainedTo(
     for (const i of outbox) {
       if (i.kind === KIND_DELETION || chained.includes(i) || bytesEqual(i.name, item.name))
         continue;
-      if (!reaches(i.re) && !reaches(thread(i))) continue;
+      if (!reaches(i.re) && !reaches(i.thread)) continue;
       chained.push(i);
       names.push(i.name);
       grew = true;

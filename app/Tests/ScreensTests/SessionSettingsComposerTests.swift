@@ -30,7 +30,7 @@ final class SessionSettingsComposerTests: XCTestCase {
             "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_700_000_000_000 + Double(at) * 1000), "kind": .number(Double(kind)),
             "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array([]), "again": .bool(false),
             "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-            "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
+            "thread": headerThread(json), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
         ])
     }
 
@@ -93,7 +93,7 @@ final class SessionSettingsComposerTests: XCTestCase {
         await c.choose(mode: .bypass)?.value
         await c.choose(mode: .normal)?.value
         XCTAssertEqual(sent.map { fields($0.1)["text"] as? String }, ["/plan on", "/bypass on", "/bypass off"], "Normal ends plan and bypass alike, whatever runs")
-        XCTAssertTrue(sent.allSatisfy { fields($0.1)["control"] as? Bool == true && fields($0.1)["thread"] as? String == thread })
+        XCTAssertTrue(sent.allSatisfy { fields($0.1)["control"] as? Bool == true && fields($0.1)["thread"] == nil && rootHex($0.1) == thread })
     }
 
     func testAThreadWithReportedSettingsHasAllThreeRowsOn() {
@@ -114,7 +114,8 @@ final class SessionSettingsComposerTests: XCTestCase {
         XCTAssertEqual(sent.map { fields($0.1)["text"] as? String }, ["/model opus", "/effort low", "/plan on"])
         for (_, draft) in sent {
             XCTAssertEqual(fields(draft)["control"] as? Bool, true)
-            XCTAssertEqual(fields(draft)["thread"] as? String, thread)
+            XCTAssertEqual(rootHex(draft), thread)
+            XCTAssertNil(fields(draft)["thread"], "the thread is the header's")
             XCTAssertEqual(draft.to, mini)
             XCTAssertNil(fields(draft)["settings"])
         }

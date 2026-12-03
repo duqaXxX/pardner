@@ -67,6 +67,10 @@ public final class DeletionModel {
     typealias Act = @Sendable (Data, [MessageReference]?) async throws -> SendOutcome
     @ObservationIgnored private let act: Act
 
+    /// Loads a thread down to its root before it is deleted, so that the deletion lists every member (paged-history design 5.3); false when it could not be loaded.
+    /// Set where the model has a history to ask: the samples and the tests that need none leave it nil.
+    @ObservationIgnored var loadThread: (@MainActor (Data, MessageRef) async -> Bool)?
+
     init(act: @escaping Act) { self.act = act }
 
     /// A model that deletes nothing, for the samples.
@@ -124,7 +128,7 @@ public final class DeletionModel {
         guard let channel = model.channels[message.channel] else { return }
         if entry == .thread {
             let thread = channel.threads[message.ref.hex]
-            ask = Ask(subject: .thread, channel: channel.id, targets: channel.members(ofThread: message.ref.hex), working: thread.map { $0.state != .idle } ?? false)
+            ask = Ask(subject: .thread, channel: channel.id, targets: [message.ref], working: thread.map { $0.state != .idle } ?? false)
             return
         }
         let prompt: Bool = if case .prompt = message.body { true } else { false }
@@ -136,7 +140,7 @@ public final class DeletionModel {
     func request(exchange prompt: MessageRef, in thread: MessageThread, of model: ReadingModel) {
         guard let root = thread.root, let channel = model.channels[root.channel] else { return }
         if root.ref == prompt {
-            ask = Ask(subject: .thread, channel: channel.id, targets: channel.members(ofThread: thread.key), working: thread.state != .idle)
+            ask = Ask(subject: .thread, channel: channel.id, targets: [root.ref], working: thread.state != .idle)
         } else {
             ask = Ask(subject: .exchange, channel: channel.id, targets: [prompt], working: thread.prompts[prompt] == .running)
         }
@@ -160,7 +164,13 @@ public final class DeletionModel {
     func confirm(_ ask: Ask) {
         self.ask = nil
         let (channel, targets, wholeChannel, act) = (ask.channel, ask.targets.map { MessageReference(device: $0.device, name: $0.name) }, ask.subject == .channel, act)
+        let loading = ask.subject == .thread ? ask.targets.first : nil
         Task { [weak self] in
+            // A thread not held whole is loaded first: a deletion lists the members the link holds. One that cannot be loaded is not sent.
+            if let loading, let load = self?.loadThread, !(await load(channel, loading)) {
+                self?.failure = .later
+                return
+            }
             let outcome = try? await act(channel, wholeChannel ? nil : targets)
             switch outcome {
             case .queued?: break // another deletion's failure still on screen stays

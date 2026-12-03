@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { BlobFiles } from "../../../src/chat/relay/blob-files.ts";
 import { BotStateWriters } from "../../../src/chat/relay/bot-state.ts";
 import { type Clock, Connection } from "../../../src/chat/relay/connection.ts";
+import { idOf, referenceOf } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
 import { relayOrder } from "../../../src/chat/relay/order.ts";
 import { Outbox } from "../../../src/chat/relay/outbox.ts";
@@ -23,6 +24,7 @@ import {
   decodeMessage,
   type MessageHeader,
   openMessage,
+  type Reference,
   sealMessage,
 } from "../../../src/protocol/messages.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
@@ -130,12 +132,21 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
     };
     await epoch();
 
-    /** A message of alice's in the channel's first epoch. */
+    /**
+     * A message of alice's in the channel's first epoch. A caller names its thread as the body's `thread`, the
+     * root's sender and name in hex, as it did before the header held it (paged-history design 4.7): the rig
+     * writes it in the header, where the bot reads it, and leaves the body without it.
+     */
     const send = async (
       header: Partial<MessageHeader>,
       content: object,
       files: { bytes: Bytes; type: string; name: string }[] = [],
     ): Promise<{ name: string; blobs: Bytes[] }> => {
+      const { thread: named, ...rest } = content as { thread?: string };
+      if (named !== undefined) {
+        header = { thread: referenceOf(named) as Reference, ...header };
+        content = rest;
+      }
       const epoch = epochs[0] as LoggedEpoch;
       // Each file is sealed and put to the relay first, as an app does (SD 5.12), and the body lists them sorted by blob.
       const sealed = files
@@ -210,13 +221,18 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
     port: target.port,
     /** The relay's public key, as `RELAY_KEY` gives it. */
     relayKey: target.relay,
-    /** The content of a message `held` gave, opened in the first epoch's key, as the device would. */
+    /** The content of a message `held` gave, opened in the first epoch's key, as the device would, with the header's thread as `thread` in hex. */
     body(m: { signed: Bytes }): Record<string, unknown> {
       const d = decodeMessage(m.signed);
       assert.ok(d.ok);
       for (const key of everyKey) {
         const opened = openMessage(platform, key, d.value);
-        if (opened.ok) return JSON.parse(opened.value.content);
+        if (opened.ok) {
+          // The thread lives in the header alone: a body that still carries one is not lifted.
+          const { thread: _ignored, ...content } = JSON.parse(opened.value.content);
+          const { thread } = d.value.header;
+          return { ...content, ...(thread && { thread: idOf(thread) }) };
+        }
       }
       return assert.fail("no epoch's key opens the message");
     },

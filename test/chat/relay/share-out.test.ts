@@ -1,6 +1,8 @@
 /** `ThreadChat.share` of the relay chat (design G 3.4): a file row written through `queueFile`. */
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
@@ -49,11 +51,8 @@ test("share writes a file row with the file and resolves only once it is appende
   assert.equal(await shared, null);
   const [d] = drafts;
   assert.equal(d?.kind, 1);
-  assert.deepEqual(JSON.parse(d?.content ?? "{}"), {
-    thread: ref.thread,
-    say: "file",
-    title: "src/a.ts",
-  });
+  assert.deepEqual(JSON.parse(d?.content ?? "{}"), { say: "file", title: "src/a.ts" });
+  assert.deepEqual(d?.thread, referenceOf(ref.thread), "the thread is the header's");
   assert.deepEqual([d?.files?.[0]?.name, [...(d?.files?.[0]?.bytes ?? [])]], ["a.ts", [1, 2, 3]]);
 });
 

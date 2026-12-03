@@ -380,7 +380,7 @@ public final class ComposerModel {
                 : "Commands go to a bot: use a session's thread."
             return nil
         }
-        let content = Self.body(prompt: bot != nil, text: text, thread: thread)
+        let content = Self.body(prompt: bot != nil, text: text)
         if content.utf8.count > Self.sizeLimit {
             notice = "This message is too long to send."
             return nil
@@ -399,7 +399,7 @@ public final class ComposerModel {
     /// Queues `text` as a prompt to `bot`, or a text when it is nil, with the files the field held.
     private func queue(text: String, to bot: Data?, attachments: [Attachment]) -> Task<Void, Never> {
         let files = attachments.map { DraftFile(bytes: $0.data, type: $0.type, name: $0.name) }
-        return queue(OutboxDraft(kind: bot == nil ? 1 : 2, to: bot, content: Self.body(prompt: bot != nil, text: text, thread: thread), files: files), text: text, restores: true)
+        return queue(OutboxDraft(kind: bot == nil ? 1 : 2, to: bot, thread: root, content: Self.body(prompt: bot != nil, text: text), files: files), text: text, restores: true)
     }
 
     /// Whether `bot`'s state or its answer to a `/bind` in this channel, whichever is placed later, says a folder it can work in (bot setup design 3.3).
@@ -430,7 +430,7 @@ public final class ComposerModel {
             notice = "This bot was removed from your devices."
             return nil
         }
-        if Self.body(prompt: true, text: text, thread: nil).utf8.count > Self.sizeLimit {
+        if Self.body(prompt: true, text: text).utf8.count > Self.sizeLimit {
             notice = "This message is too long to send."
             return nil
         }
@@ -467,7 +467,7 @@ public final class ComposerModel {
     /// Queues `word` at the top of the channel to `bot` as a control prompt and gives its outbox item's name, which its answer names with `re`, or why
     /// it was not queued. The setup window sends `/bind` and the settings words so.
     func sendControl(_ word: String, to bot: Data) async -> Result<Data, NotQueued> {
-        let draft = OutboxDraft(kind: 2, to: bot, content: Self.body(prompt: true, text: word, thread: nil, control: true))
+        let draft = OutboxDraft(kind: 2, to: bot, content: Self.body(prompt: true, text: word, control: true))
         do {
             let outcome = try await send(channel, draft)
             if case .queued(let name) = outcome { return .success(name) }
@@ -483,7 +483,7 @@ public final class ComposerModel {
     @discardableResult
     public func command(_ text: String) -> Task<Void, Never>? {
         guard canCommand, let bot = promptBot else { return nil }
-        return queue(OutboxDraft(kind: 2, to: bot, content: Self.body(prompt: true, text: text, thread: thread, control: true)), text: text, restores: false)
+        return queue(OutboxDraft(kind: 2, to: bot, thread: root, content: Self.body(prompt: true, text: text, control: true)), text: text, restores: false)
     }
 
     /// Whether `command` sends: a thread of a session whose bot is one of the person's active devices.
@@ -603,16 +603,18 @@ public final class ComposerModel {
             return true
         }
         let json = try? JSONSerialization.data(withJSONObject: ["answer": answer], options: [.withoutEscapingSlashes, .sortedKeys])
-        let draft = OutboxDraft(kind: 10, to: request.sender, re: MessageReference(device: request.sender, name: request.name), content: String(decoding: json ?? Data(), as: UTF8.self))
+        let draft = OutboxDraft(kind: 10, to: request.sender, re: MessageReference(device: request.sender, name: request.name), thread: root, content: String(decoding: json ?? Data(), as: UTF8.self))
         return queue(draft, text: "", restores: false)
     }
 
-    /// The body's JSON as the relay chat module reads it: a prompt is `{text, thread?}`, a text `{markdown, thread?}` (its design 3.7 and 3.8).
-    static func body(prompt: Bool, text: String, thread: String?, control: Bool = false, open: Bool = false) -> String {
+    /// The root the header of what this composer writes names: its thread's, nil at the top level (paged-history design 4.7).
+    private var root: MessageReference? { thread.flatMap(MessageRef.init(id:)).map { MessageReference(device: $0.device, name: $0.name) } }
+
+    /// The body's JSON as the relay chat module reads it: a prompt is `{text}`, a text `{markdown}` (its design 3.7 and 3.8); the thread is the header's.
+    static func body(prompt: Bool, text: String, control: Bool = false, open: Bool = false) -> String {
         var fields: [String: Any] = [prompt ? "text" : "markdown": text]
         if control { fields["control"] = true }
         if open { fields["open"] = true }
-        if let thread { fields["thread"] = thread }
         let json = try? JSONSerialization.data(withJSONObject: fields, options: [.withoutEscapingSlashes, .sortedKeys])
         return String(decoding: json ?? Data(), as: UTF8.self)
     }
@@ -694,11 +696,6 @@ public final class ComposerModel {
 
     // MARK: the outbox
 
-    /// The body's thread key: absent at the top level, where the channel's composer draws it.
-    private static func threadKey(_ content: String) -> String? {
-        ((try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any])?["thread"] as? String
-    }
-
     private static func ref(_ re: MessageReference) -> MessageRef { MessageRef(device: re.device, name: re.name) }
 
     /// Whether a prompt's content is a click on a call's path (`"open": true`, a JSON boolean): the file window answers for it, so it is never a row.
@@ -707,8 +704,8 @@ public final class ComposerModel {
         return CFGetTypeID(flag) == CFBooleanGetTypeID() && flag.boolValue
     }
 
-    private static func isControl(_ content: String) -> Bool {
-        ControlPrompt.holds((try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any])
+    private static func isControl(_ content: String, inThread: Bool) -> Bool {
+        ControlPrompt.holds((try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any], inThread: inThread)
     }
 
     private static func shownText(_ content: String) -> String {
@@ -726,7 +723,7 @@ public final class ComposerModel {
             let threads = conversation.reading.channels[channel]?.threads
             return threads?[thread]?.requests[ref] != nil || !(threads?.values.contains { $0.requests[ref] != nil } ?? false)
         }
-        return item.re == nil && (item.kind == 1 || item.kind == 2) && Self.threadKey(item.content) == thread
+        return item.re == nil && (item.kind == 1 || item.kind == 2) && item.thread.map(Self.ref)?.hex == thread
     }
 
     /// A channel's outbox as the link tells it now, with the items it dropped as refused. An item no row holds by name is drawn from its content
@@ -781,7 +778,7 @@ public final class ComposerModel {
         let calling = Set(entries.filter { $0.phase == .calling }.map(\.content))
         return entries.compactMap { entry in
             // A control's prompt is not drawn while it is on its way, or held by the relay; one that failed shows its failure like any prompt.
-            if Self.isControl(entry.content) {
+            if Self.isControl(entry.content, inThread: thread != nil) {
                 switch entry.phase {
                 case .calling, .bound: return nil
                 case .failed, .refused: break

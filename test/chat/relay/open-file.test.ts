@@ -2,8 +2,10 @@
  * A click answered with a file (design G 3.3) with the reader's own bytes: a prompt with `open` goes to
  * `ChatInbound.openFile`, never to `message`, and its answer is the prompt's kind 5 with the file as its blob.
  */
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { idOf } from "../../../src/chat/relay/hex.ts";
 import { texts } from "../../../src/core/port.ts";
 import { rig, wait } from "./inbound-rig.ts";
 
@@ -41,11 +43,8 @@ test("an open prompt is answered with kind 5, no text, its modified time and the
   assert.equal(r.messages.length, 1, "the core's message was not called for the click");
   const [a] = answers(r);
   assert.ok(a);
-  assert.deepEqual(JSON.parse(a.draft.content), {
-    thread,
-    markdown: "",
-    modified: 1_700_000_000_000,
-  });
+  assert.deepEqual(JSON.parse(a.draft.content), { markdown: "", modified: 1_700_000_000_000 });
+  assert.equal(a.draft.thread && idOf(a.draft.thread), thread, "the thread is the header's");
   assert.equal(a.draft.name, undefined, "no name: none can collide in the outbox");
   assert.equal(a.draft.files?.length, 1);
   assert.deepEqual(
@@ -62,9 +61,9 @@ test("a refusal answers the sentence and no file", async () => {
   await wait();
   const [a] = answers(r);
   assert.deepEqual(JSON.parse(a?.draft.content ?? "{}"), {
-    thread,
     markdown: "That is not a file of this session.",
   });
+  assert.equal(a?.draft.thread && idOf(a.draft.thread), thread, "the thread is the header's");
   assert.equal(a?.draft.files, undefined);
 });
 

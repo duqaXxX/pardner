@@ -14,6 +14,15 @@ messages (`BotReader`, in `inbound.ts`) and the outbox (`outbox.ts`) share, so t
 is of this run. The connection dials when the daemon starts the provider and ends in `stop`, before the
 sessions close; `close` erases the keys held in memory.
 
+## The thread
+
+A message in a thread names its root, by sender and name, in the signed header's `thread` (paged-history design 4.7), and the
+body's JSON holds none. The chat writes it for every message of the bot that is in a thread (texts, parts, answers, requests, edits,
+lines, files, a footer, a title), and reads it from the owner's prompts, replies and click prompts. The root itself carries none. A start,
+a cut and a not-read notice (kinds 3, 6, 7) take the thread of the message they name, and none when that message has none (a root's notices
+and a channel's own word's carry none); the answer to a reply (kind 5) takes the reply's header thread. A message of the old shape, with the
+thread in its body, is not read as in a thread.
+
 ## A reply
 
 `openReply(onOpenMessage, prompt)` takes the owner's message the reply is for; the core passes it for
@@ -59,13 +68,13 @@ after the stop ends false at once, and `settle` is a last look that answers at o
 
 The chat declares `fileUpload` and a `fileLimit` of 31,457,280 bytes (30 MB), and has no provider `openFile`.
 A line carries `path` when the core's `TaskUpdate` has one; a path over 4096 bytes is left out, never cut.
-A prompt whose content has `open: true` and a thread is a click on a line: it goes through the reader as any
+A prompt whose content has `open: true` and whose header has a thread is a click on a line: it goes through the reader as any
 prompt, sets no latest prompt, and is handed to `ChatInbound.openFile` beside the inbound's chain, so a slow read
 holds no later prompt or `/stop`; it never reaches `message`. Its answer is the prompt's kind 5,
-`{thread, markdown: "", modified}`, with the file as its one blob, queued by `Outbox.queueFile` and decided in the
+`{markdown: "", modified}`, in the thread, with the file as its one blob, queued by `Outbox.queueFile` and decided in the
 same store write; a refusal is the sentence in `markdown` with no file. With no thread the answer is
 `OPEN_TOP_LEVEL`, and a relay that refuses the blob (too large, or any other answer) gives `SHARE_REFUSED`.
-`ThreadChat.share` writes a kind 1 `{thread, say: "file", title}` with the file as its blob and resolves once the
+`ThreadChat.share` writes a kind 1 `{say: "file", title}` in the thread with the file as its blob and resolves once the
 message is appended; a refusal rejects with a `ChatError` whose name is the sentence the owner reads.
 
 ## The files of a prompt

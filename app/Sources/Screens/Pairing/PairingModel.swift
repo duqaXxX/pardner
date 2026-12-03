@@ -79,6 +79,7 @@ public final class PairingModel {
         let (channels, conversation) = (ChannelsModel(controller: controller, devices: devices), ConversationModel(controller: controller))
         devices.onState = { [weak conversation] in conversation?.learn($0) }
         devices.reading = { [weak conversation] in conversation?.reading ?? ReadingModel() }
+        channels.deletions.loadThread = { [weak conversation] channel, root in await conversation?.history.load(thread: root, in: channel) ?? false }
         let composers = Composers(conversation: conversation, devices: devices) { channel, draft in try await controller.send(channel: channel, draft: draft) }
         channels.composers = composers
         sections = SectionsModel(conversation: conversation, channels: channels) { try await controller.arrange($0) }

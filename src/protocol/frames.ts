@@ -35,9 +35,13 @@ const SPEC = {
   refused: [0x48, "reason:reason"],
   served: [0x41, "incarnation:b16"],
   read: [0x03, "from:u64"],
+  "read-light": [0x0e, "from:u64"],
   position: [0x42, "from:u64 incarnation:b16"],
   head: [0x49, "n:u64 chain:b32 sig:sig"],
   item: [0x43, "position:u64 kind:kind signed:var sig:sig"],
+  stub: [0x4a, "position:u64 id:b32 header:var"],
+  get: [0x0f, "request:u32 positions[] position:u64"],
+  got: [0x4b, "request:u32 position:u64 kind:kind signed:var sig:sig"],
   submit: [0x04, "request:u32 kind:kind signed:var sig:sig"],
   result: [0x44, "request:u32 code:code"],
   "give-seal": [0x05, "request:u32 seal:seal sig:sig"],
@@ -69,7 +73,8 @@ type Fields<S extends string> = S extends `${infer F} ${infer R}`
 
 export type Frame =
   | { [N in Name]: { type: N } & Fields<(typeof SPEC)[N][1]> }[Name]
-  | { type: "item"; position: number; kind: 5; tombstone: Tombstone };
+  | { type: "item"; position: number; kind: 5; tombstone: Tombstone }
+  | { type: "got"; request: number; position: number; kind: 5; tombstone: Tombstone };
 
 type Field = readonly [name: string, type: string | readonly Field[]];
 type Row = Record<string, unknown>;
@@ -93,10 +98,18 @@ const parse = (tokens: string[]): Field[] => {
 const FIELDS = Object.fromEntries(
   Object.entries(SPEC).map(([n, [, s]]) => [n, parse(s.split(" "))]),
 );
-/** An `item` of item-kind 5 holds a tombstone in place of `signed ‖ sig` (deletion design 4): the head is read first to tell. */
-const ITEM_HEAD = parse(["position:u64", "kind:itemKind"]);
-const ITEM_TAIL = (FIELDS.item as Field[]).slice(2);
+/** An `item` or a `got` of item-kind 5 holds a tombstone in place of `signed ‖ sig` (deletion design 4): the head, up to the item-kind, is read first to tell. */
+const ITEM_HEADS = {
+  item: parse(["position:u64", "kind:itemKind"]),
+  got: parse(["request:u32", "position:u64", "kind:itemKind"]),
+};
+const ITEM_TAILS = {
+  item: (FIELDS.item as Field[]).slice(2),
+  got: (FIELDS.got as Field[]).slice(3),
+};
 const TOMBSTONE = 5;
+/** The most positions a `get` names: its answer is a pass of the relay's outbox, so the list is bounded (design 6.7). */
+export const GET_MAX = 256;
 /** Type codes that were frames once and are never reused (design 6.7). */
 const RETIRED: ReadonlySet<number> = new Set([0x09]); // upload-items
 /** Maps each code of a spec to its name; throws on a code in `retired`. */
@@ -149,11 +162,11 @@ function takeAll(r: Reader, fields: readonly Field[]): Row {
   return row;
 }
 
-function takeItem(r: Reader): Row {
-  const head = takeAll(r, ITEM_HEAD);
+function takeItem(r: Reader, type: "item" | "got"): Row {
+  const head = takeAll(r, ITEM_HEADS[type]);
   return head.kind === TOMBSTONE
     ? { ...head, tombstone: readTombstone(r) }
-    : { ...head, ...takeAll(r, ITEM_TAIL) };
+    : { ...head, ...takeAll(r, ITEM_TAILS[type]) };
 }
 
 /** A frame's bytes: its `u32` length, its type, its fields. A frame past the limit, one that does not cross in this state, or a value outside its field throws. */
@@ -162,8 +175,8 @@ export function encodeFrame(frame: Frame, proven: boolean): Bytes {
     throw new RangeError("not a frame type, or one that does not cross now");
   const start = new Writer().u8(SPEC[frame.type][0]);
   const body =
-    frame.type === "item" && frame.kind === TOMBSTONE
-      ? writeTombstone(putAll(start, ITEM_HEAD, frame), frame.tombstone)
+    (frame.type === "item" || frame.type === "got") && frame.kind === TOMBSTONE
+      ? writeTombstone(putAll(start, ITEM_HEADS[frame.type], frame), frame.tombstone)
       : putAll(start, FIELDS[frame.type] as Field[], frame);
   const bytes = body.bytes();
   if (bytes.length > limit(proven)) throw new RangeError("a frame past its limit");
@@ -249,7 +262,9 @@ export function decodeFrame(bytes: Bytes, proven: boolean, reader: Side): Result
       refuse();
     return {
       type,
-      ...(type === "item" ? takeItem(r) : takeAll(r, FIELDS[type as Name] as Field[])),
+      ...(type === "item" || type === "got"
+        ? takeItem(r, type)
+        : takeAll(r, FIELDS[type as Name] as Field[])),
     } as Frame;
   });
 }

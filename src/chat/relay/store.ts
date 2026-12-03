@@ -124,6 +124,7 @@ function check(saved: Saved): void {
       const built = item.built as Record<string, unknown> | undefined;
       const optionalBytes = (v: unknown) => v === undefined || isBytes(v);
       const re = item.re as Record<string, unknown> | undefined;
+      const thread = item.thread as Record<string, unknown> | undefined;
       if (
         !record(item) ||
         !isBytes(item.name) ||
@@ -146,6 +147,8 @@ function check(saved: Saved): void {
         !optionalBytes(item.to) ||
         !optionalBytes(item.incarnation) ||
         (re !== undefined && !(record(re) && isBytes(re.device) && isBytes(re.name))) ||
+        (thread !== undefined &&
+          !(record(thread) && isBytes(thread.device) && isBytes(thread.name))) ||
         (built !== undefined &&
           !(record(built) && isBytes(built.signed) && isBytes(built.signature)))
       )

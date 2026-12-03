@@ -2,8 +2,10 @@
  * A turn's tool calls as lines (turn work design 2.1, 2.2, 2.5): the reply writes a line's text when it
  * first sees it and an edit when its status, output or preview changes. The outbox is a record.
  */
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import { fitLine, type Line } from "../../../src/chat/relay/line.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
@@ -101,8 +103,8 @@ test("a line is a text at first sight and an edit only when status, output or pr
     "the text names the prompt",
   );
   assert.equal(Buffer.from(text.re?.device ?? []).toString("hex"), "ab".repeat(32));
+  assert.deepEqual(text.thread, referenceOf(prompt), "the thread is the header's");
   assert.deepEqual(body(text), {
-    thread: prompt,
     say: "task",
     task: {
       title: "Bash(ls)",
@@ -119,7 +121,8 @@ test("a line is a text at first sight and an edit only when status, output or pr
   });
   for (const edit of [ended, output]) {
     assert.deepEqual(edit.re, { device: self, name: text.name });
-    assert.deepEqual(Object.keys(body(edit)), ["thread", "task"]);
+    assert.deepEqual(edit.thread, referenceOf(prompt));
+    assert.deepEqual(Object.keys(body(edit)), ["task"]);
   }
   assert.equal(body(ended).task.status, "complete");
   assert.equal(body(output).task.output, "first line");

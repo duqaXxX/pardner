@@ -157,7 +157,7 @@ public enum Settlement: Sendable, Equatable {
 
 /// A thread: opened by a message of the channel, a session when that message is a prompt to a bot.
 public struct MessageThread: Sendable, Equatable {
-    /// The hex of the opening message's reference, as every body of the thread names it.
+    /// The hex of the opening message's reference, as the header of every message of the thread names it.
     public let key: String
     /// The opening message, once read.
     public internal(set) var root: Message?
@@ -305,7 +305,7 @@ public struct Channel: Sendable, Equatable {
     // The person's own bots, as the device log names them: the only senders whose state (kind 8) is read.
     var ownBots: Set<Data> = []
     // The replies of the owner's read, by their reference: the request each answers and the bot it went to. What the bot says to one is its
-    // verdict, found by `re` (the body's `thread` may be empty), and never a prompt's state or a thread item.
+    // verdict, found by `re`, and never a prompt's state or a thread item.
     var replies: [MessageRef: ReplyRecord] = [:]
     // The control prompts of the owner's own devices (`ControlPrompt`), by their reference: the prompt is never drawn; for `/stop` (true) the
     // bot's start, parts, answer and text to it are not drawn either. Whatever else names one with `re` (a request, its lines) is read as usual.
@@ -340,17 +340,6 @@ public struct Channel: Sendable, Equatable {
 
     /// The thread a message of this channel belongs to, once read.
     public func thread(of ref: MessageRef) -> MessageThread? { threadOf[ref].flatMap { threads[$0] } }
-
-    /// What a deletion of the thread `key` lists (deletion design 3.3): its root, read or not, and every message of the channel that belongs to it or names it.
-    public func members(ofThread key: String) -> [MessageRef] {
-        let root = Data(hex: key).flatMap { $0.count > 32 ? MessageRef(device: Data($0.prefix(32)), name: Data($0.dropFirst(32))) : nil }
-        var seen = Set<MessageRef>(root.map { [$0] } ?? [])
-        var refs = Array(seen)
-        for m in messages where m.ref.hex == key || m.thread == key || threadOf[m.ref] == key {
-            if seen.insert(m.ref).inserted { refs.append(m.ref) }
-        }
-        return refs
-    }
 
     mutating func fold(_ m: Message) {
         messages.append(m)
@@ -443,8 +432,8 @@ public struct Channel: Sendable, Equatable {
         case .file where m.thread == nil:
             key = nil
             timeline.append(m.position)
-        case .unreadable where m.thread == nil:
-            // Its thread is in the body it lacks, but its `re` is in the clear: a message of a thread names that thread (design 2.9).
+        case .unreadable where m.thread == nil || !m.opened:
+            // A content that did not open is placed as before the header held a thread, whatever thread the header names (paged-history design 4.7): its `re` is in the clear, and a message of a thread names that thread (design 2.9).
             // Only a line's text (kind 1, naming its prompt) and a line's edit (kind 11, naming a message that is no thread's root) are
             // routed so; any other message that does not open stays in the channel's list.
             key = m.re.flatMap { re in threadOf[re].flatMap { k in m.kind == 1 || (m.kind == 11 && k != re.hex) ? k : nil } }
@@ -848,7 +837,7 @@ public struct ReadingModel: Sendable, Equatable {
     public private(set) var botNames: [Data: String] = [:]
     /// The avatars the owner set for bots (PNG bytes), by device id: kept on this Mac alone, set from the pairing store (bot avatar design 4).
     public private(set) var botAvatars: [Data: Data] = [:]
-    /// The channels a `deletion` view of scope channel took, since the relay was last recreated: what tells a channel that was deleted from one that left the model by a reset.
+    /// The channels a `deletion` view of scope channel took: what tells a channel that was deleted from one that left the model by a reset.
     public private(set) var erasedChannels: Set<Data> = []
     // The person's own app devices, as the Devices list names them.
     private var ownDevices: Set<Data> = []
@@ -863,16 +852,12 @@ public struct ReadingModel: Sendable, Equatable {
     /// One `deliver` of the link: `take(views:)` with one view.
     public mutating func take(view: HostValue) { take(views: [view]) }
 
-    /// The `deliver`s of one batch, in order. A relay recreated empties the channels: every position comes again. A
-    /// message delivered again, or at a place already passed, rebuilds its channel in position order, once per batch.
+    /// The `deliver`s of one batch, in order. A new incarnation of the relay empties nothing: the link asks again what the screens hold and tells
+    /// the screens no more than a difference (paged-history design 5.5). A message delivered again, or at a place already passed (a page of older
+    /// history), rebuilds its channel in position order, once per batch.
     public mutating func take(views: [HostValue]) {
         var rebuild: [Data: [Int: Message]] = [:] // by channel: the messages that replace or join a place passed
         for view in views {
-            if view["do"]?.stringValue == "incarnation", view["changed"] == .bool(true) {
-                channels = [:]
-                erasedChannels = []
-                rebuild = [:]
-            }
             if view["do"]?.stringValue == "deletion", let channel = view["channel"]?.bytesValue {
                 erase(view, from: channel, pending: &rebuild)
                 continue
@@ -907,9 +892,25 @@ public struct ReadingModel: Sendable, Equatable {
             r["device"]?.bytesValue.flatMap { d in r["name"]?.bytesValue.map { MessageRef(device: d, name: $0) } }
         })
         rebuild[channel] = rebuild[channel]?.filter { !gone.contains($0.value.ref) }
-        guard let old = channels[channel], old.messages.contains(where: { gone.contains($0.ref) }) else { return }
+        remove(gone, from: channel)
+    }
+
+    /// What the link let go of (paged-history design 5.4): the `channel` and `gone` of a `dropped` event. The channel stays, with what is left of it; a state of a bot
+    /// (kind 8) stays too, since the setup and the defaults of the channel are read from it and the link's drop does not spare it.
+    public mutating func take(dropped event: HostValue) {
+        guard let channel = event["channel"]?.bytesValue else { return }
+        let gone = Set((event["gone"]?.arrayValue ?? []).compactMap { r in
+            r["device"]?.bytesValue.flatMap { d in r["name"]?.bytesValue.map { MessageRef(device: d, name: $0) } }
+        })
+        remove(gone, from: channel, keepingStates: true)
+    }
+
+    /// The channel read again without `gone`; untouched when it holds none of them.
+    private mutating func remove(_ gone: Set<MessageRef>, from channel: Data, keepingStates: Bool = false) {
+        func goes(_ m: Message) -> Bool { gone.contains(m.ref) && !(keepingStates && m.kind == 8) }
+        guard let old = channels[channel], old.messages.contains(where: goes) else { return }
         var c = Channel(id: channel, own: ownDevices, bots: ownBots)
-        for m in old.messages where !gone.contains(m.ref) { c.fold(m) }
+        for m in old.messages where !goes(m) { c.fold(m) }
         channels[channel] = c
     }
 
