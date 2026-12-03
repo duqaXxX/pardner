@@ -211,24 +211,39 @@ export class RelayProvider implements ChatProvider {
     return toHex(first);
   }
 
+  /** A member of the seam that never rejects: any failure of `post` is logged (the code only) and `otherwise` resolves. */
+  async #quietly<T>(ref: ThreadRef, say: string, post: () => Promise<T>, otherwise: T): Promise<T> {
+    try {
+      return await post();
+    } catch (error) {
+      logger.warning(`could not post a ${say} text in ${ref.thread}: ${errorName(error)}`);
+      return otherwise;
+    }
+  }
+
   /**
    * A text the app reads by its `say` alone (a scheduled run's line, a guess at the next prompt; step E1
    * 3.1, 3.2), after what the thread's open replies hold. A refusal is logged, never thrown: the run's
    * reply goes on.
    */
   async #aside(ref: ThreadRef, content: { say: string } & Record<string, unknown>) {
-    try {
-      await this.#flushed(ref);
-      const text = JSON.stringify({ thread: ref.thread, ...content });
-      const name = this.#random(16);
-      const send = () => this.#outbox.queue(fromHex(ref.channel), { kind: 1, name, content: text });
-      // Only a scheduled run's line is a row: the app draws a guess at the next prompt apart.
-      if (await (content.say === "run" ? this.#order.row(ref, name, undefined, send) : send()))
-        return;
-      logger.warning(`could not queue a ${content.say} text in ${ref.thread}`);
-    } catch (error) {
-      logger.warning(`could not queue a ${content.say} text in ${ref.thread}: ${errorName(error)}`);
-    }
+    await this.#quietly(
+      ref,
+      content.say,
+      async () => {
+        await this.#flushed(ref);
+        const text = JSON.stringify({ thread: ref.thread, ...content });
+        const name = this.#random(16);
+        const send = () =>
+          this.#outbox.queue(fromHex(ref.channel), { kind: 1, name, content: text });
+        // Only a scheduled run's line is a row: the app draws a guess at the next prompt apart.
+        const queued = await (content.say === "run"
+          ? this.#order.row(ref, name, undefined, send)
+          : send());
+        if (!queued) throw new ChatError("relay_not_queued", { failure: "failed" });
+      },
+      undefined,
+    );
   }
 
   /**
@@ -562,11 +577,17 @@ export class RelayProvider implements ChatProvider {
           answers,
         );
       };
-    // Resolves with the name of the text, which `withdraw` names in its edit.
-    const notice = async (markdown: string) => {
-      await this.#flushed(ref);
-      return this.#text(ref.channel, "notice", markdown, ref.thread);
-    };
+    // Resolves with the name of the text, which `withdraw` names in its edit; null when it was not queued.
+    const notice = (markdown: string) =>
+      this.#quietly(
+        ref,
+        "notice",
+        async () => {
+          await this.#flushed(ref);
+          return this.#text(ref.channel, "notice", markdown, ref.thread);
+        },
+        null,
+      );
     return {
       showRunning() {},
       openReply: (_onOpen, prompt) => this.#reply(ref, prompt),
@@ -580,7 +601,14 @@ export class RelayProvider implements ChatProvider {
       },
       withdrawableNotice: notice,
       say: (markdown) => text("say")(markdown),
-      tell: (markdown, options) => text("tell")(markdown, options?.settings, options?.answers),
+      // `say` rejects when the chat refused; `tell` and the notices never do.
+      tell: (markdown, options) =>
+        this.#quietly(
+          ref,
+          "tell",
+          () => text("tell")(markdown, options?.settings, options?.answers),
+          undefined,
+        ),
       ask: (requestId, request, title) => this.#ask(ref, requestId, request, title),
       withdraw: (request) => this.#edit(ref, request, { withdrawn: true }),
       keepAnswers: async (request) => {
