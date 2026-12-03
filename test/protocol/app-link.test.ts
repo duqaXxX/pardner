@@ -25,8 +25,6 @@ import {
   type AppPersist,
   appLink,
   type MessageView,
-  RECEIVE,
-  SIGN,
 } from "../../src/protocol/index.ts";
 import { decodeMemberEntry, spaceNonce } from "../../src/protocol/member-log.ts";
 import {
@@ -52,6 +50,7 @@ import {
 } from "../../src/protocol/profile.ts";
 import { platform } from "../relay/support.ts";
 import { epochEntry, fill, type Keyed, keyed, message, signedBy } from "../relay/world.ts";
+import { BINDING, deviceOf, rig } from "./app-link-rig.ts";
 import { makeProof } from "./proof.ts";
 import {
   addChannel,
@@ -61,123 +60,6 @@ import {
   type Scene,
   scene,
 } from "./reading-world.ts";
-
-const BINDING = fill(9);
-
-/** `app` (the scene's bot unless told) as the app's device: the platform holds its keys under the app's two names. */
-function deviceOf(s: Scene, app: Keyed = s.bot): Platform {
-  const names: Record<string, string> = { [SIGN]: app.sign, [RECEIVE]: receivingOf(app) };
-  return Object.assign(Object.create(platform), {
-    sign: (n: string, m: Bytes) => platform.sign(names[n] ?? n, m),
-    publicKey: (n: string) => platform.publicKey(names[n] ?? n),
-    hpkeOpen: (n: string, ...rest: [Bytes, Bytes, Bytes, Bytes]) =>
-      platform.hpkeOpen(names[n] ?? n, ...rest),
-  });
-}
-
-/** An app link on the scene's wire; `write` answers each `persist` (true unless told otherwise) and records it. */
-function rig(s: Scene, over: Partial<AppLinkOptions> = {}, app: Keyed = s.bot) {
-  const link = appLink(deviceOf(s, app), {
-    relay: s.wire.key.keys.signing,
-    person: s.alice.id,
-    signing: app.keys.signing,
-    receiving: app.keys.receiving,
-    ...over,
-  });
-  const writes: AppPersist[] = [];
-  const outWrites: AppOutbox[] = []; // the app outbox's writes, in order
-  const lists: AppEffect[][] = []; // every list the link returned
-  let fail = (_w: AppPersist) => false;
-  let failOutbox = (_w: AppOutbox) => false;
-  let hold = false; // the test answers the outbox's write itself
-  let conn = 0;
-  // Every list the link returns ends with its one `persist` or `write`, if it has one, never both (design 3.3; new channel design 3.1).
-  const ends = (fx: AppEffect[]) => {
-    const at = fx.findIndex((e) => e.do === "persist" || e.do === "write");
-    assert.ok(
-      at === -1 || at === fx.length - 1,
-      "nothing follows a persist or a write in its list",
-    );
-    lists.push(fx);
-    return fx;
-  };
-  const settle = (raw: AppEffect[], now: number): AppEffect[] => {
-    const out = [...ends(raw)];
-    for (let last = out.at(-1); last; ) {
-      let more: AppEffect[];
-      if (last.do === "persist") {
-        writes.push(last.what);
-        more = link.persisted(!fail(last.what), now);
-      } else if (last.do === "write") {
-        outWrites.push(last.outbox);
-        if (hold) break;
-        more = link.written(!failOutbox(last.outbox), now);
-      } else break;
-      out.push(...ends(more));
-      last = more.at(-1);
-    }
-    return out;
-  };
-  const give = (frames: Frame[], now: number, proven = true) =>
-    frames.flatMap((f) => settle(link.received(conn, encodeFrame(f, proven), now), now));
-  return {
-    link,
-    writes,
-    outWrites,
-    lists,
-    settle,
-    /** While held, the outbox's writes wait for `answer`. */
-    hold: (on: boolean) => {
-      hold = on;
-    },
-    /** The store's answer to the outbox's write. */
-    answer: (ok: boolean, now: number) => settle(link.written(ok, now), now),
-    /** The store fails the outbox's writes `which` picks. */
-    failOutboxWrites: (which: (w: AppOutbox) => boolean) => {
-      failOutbox = which;
-    },
-    /** The store fails the writes `which` picks. */
-    failWrites: (which: (w: AppPersist) => boolean) => {
-      fail = which;
-    },
-    /** Dial, hello, then the relay serves and answers a read from `from`. */
-    connect(now = 0, from = 0, shape: (frames: Frame[]) => Frame[] = (f) => f): AppEffect[] {
-      const fx = settle(now === 0 ? link.start(now) : link.tick(now), now);
-      const dial = fx.find((e) => e.do === "dial");
-      assert.ok(dial && dial.do === "dial", "the link dials");
-      conn = dial.conn;
-      return [
-        ...fx,
-        ...settle(link.opened(conn, BINDING, now), now),
-        ...give([{ type: "hello", relayNonce: fill(4) }], now, false),
-        ...give([s.wire.served(), ...shape(s.wire.read(from))], now),
-      ];
-    },
-    give,
-    /** The frames in one chunk, as a socket may hand them over. */
-    chunk: (frames: Frame[], now: number) => {
-      const bytes = frames.map((f) => encodeFrame(f, true));
-      return settle(link.received(conn, new Uint8Array(bytes.flatMap((b) => [...b])), now), now);
-    },
-    /** Dial and hello, then the relay's whole answer in one chunk, as a socket may hand it over. */
-    connectInOne(now: number, from = 0): AppEffect[] {
-      const fx = settle(link.tick(now), now);
-      const dial = fx.find((e) => e.do === "dial");
-      assert.ok(dial && dial.do === "dial", "the link dials");
-      conn = dial.conn;
-      const frames = [s.wire.served(), ...s.wire.read(from)].map((f) => encodeFrame(f, true));
-      return [
-        ...fx,
-        ...settle(link.opened(conn, BINDING, now), now),
-        ...give([{ type: "hello", relayNonce: fill(4) }], now, false),
-        ...settle(link.received(conn, new Uint8Array(frames.flatMap((f) => [...f])), now), now),
-      ];
-    },
-    drop: (now: number) => settle(link.closed(conn, now), now),
-    /** The driver wrote out the last `paced` send of the connection. */
-    sent: (now: number) => settle(link.sent(conn, now), now),
-  };
-}
 
 const messages = (fx: AppEffect[]): MessageView[] =>
   fx.flatMap((e) => (e.do === "deliver" && e.out.do === "message" ? [e.out] : []));
@@ -574,8 +456,8 @@ test("a relay recreated empties the waiting list: a message is delivered again o
   const views = messages(r.connect(60_000));
   assert.deepEqual(
     views.map((v) => [v.again, v.text]),
-    [[false, "{}"]],
-    "the new pass opens it at once; the old waiting entry is gone",
+    [[true, "{}"]],
+    "the new pass opens it at once, told again to the screens that hold it unopened; the old waiting entry is gone",
   );
 });
 
@@ -596,7 +478,7 @@ test("device pairing 3.5.7 enrol goes before the proof until the first served, t
   s.epoch(); // a channel with no epoch is the keeper's to start, which sends a submit after the read
   const enrol = { secret: fill(3), signed: s.alice.genesis.signed, sig: s.alice.genesis.sig };
   const r = rig(s, { enrol });
-  assert.deepEqual(frameTypes(r.connect()), ["enrol", "prove-active", "read"]);
+  assert.deepEqual(frameTypes(r.connect()).slice(0, 3), ["enrol", "prove-active", "read-light"]);
   r.drop(10);
   assert.deepEqual(frameTypes(r.connect(2000)).slice(0, 2), ["prove-active", "read"]);
 });
@@ -2433,12 +2315,13 @@ test("names 3: a channel's, the person's and a device's names are told from thei
   // Told as the reading goes, one call at a time: the last word of each target is its shown name.
   const last = new Map(namesOf(fx).map(([kind, target, name]) => [`${kind} ${target}`, name]));
   assert.deepEqual(
-    [...last],
-    [
+    last,
+    new Map([
       [`14 ${idKey(talk.id)}`, "web"],
       [`15 ${idKey(s.alice.id)}`, "Alice"],
       [`16 ${idKey(s.alice.first.id)}`, "Mac one"],
-    ],
+    ]),
+    "in no order: the channel's name is asked after the space's",
   );
 });
 
@@ -3890,7 +3773,8 @@ const deletionViews = (fx: AppEffect[]) =>
 /** The first byte of each name, which the tests set to the number they call a message by. */
 const named = (list: Reference[]) => list.map((t) => t.name[0] as number).sort((a, b) => a - b);
 /** A scene with a prompt of the app (21), the bot's start of it (22) and an unrelated text of the app (23), read by a connected app. */
-function deleting() {
+/** A scene with the app's rig; `gone` is a name the app's store holds as fed: the name of an outbox item a deletion covered. */
+function deleting(gone?: Uint8Array) {
   const s = scene();
   const epoch = s.epoch();
   const say = talk(s, epoch);
@@ -3898,7 +3782,13 @@ function deleting() {
   say(app, 21, { kind: 2, to: s.bot.id });
   say(s.bot, 22, { kind: 3, re: refOf(app, 21) });
   say(app, 23);
-  const r = appRig(s);
+  const stored = gone && {
+    ids: [],
+    putBack: false,
+    fault: false,
+    fed: [{ channel: s.channel, device: s.bot.id, name: gone }],
+  };
+  const r = appRig(s, stored && { stored });
   const shown = messages(r.connect()).filter((m) => bytesEqual(m.channel, s.channel));
   assert.equal(shown.length, 3);
   return { s, epoch, say, app, r };
@@ -3962,7 +3852,8 @@ test("deletion 3.8 D7 a restart before the send hides what the outbox's deletion
     messages(rewound)
       .filter((m) => bytesEqual(m.channel, s.channel))
       .map((m) => m.name[0]),
-    [23],
+    [],
+    "the screens hold 23: it is asked again silently (5.5), and the two the deletion covers stay hidden",
   );
 });
 
@@ -3977,12 +3868,12 @@ test("deletion 3.6 the deletion read back leaves the outbox; the screens are tol
 
 test("deletion 3.6 a deletion of another device of the person's covers what the screens hold, and a pending message of the app that names the deleted thread leaves the outbox", () => {
   const { s, app, say, r } = deleting();
-  const rootHex = toHex(app.id) + toHex(fill(23, 16));
   r.hold(false);
   const pending = post(r, s.channel, {
     kind: 2,
     to: s.bot.id,
-    content: JSON.stringify({ text: "more", thread: rootHex }),
+    thread: refOf(app, 23),
+    content: JSON.stringify({ text: "more" }),
   });
   assert.ok(pending.name);
   const from = s.wire.items.length;
@@ -4056,6 +3947,24 @@ test("deletion 3.2 the names the store gave back as fed count: what names one is
   assert.deepEqual(covered(true), [21, 22], "with it the part that names it is covered too");
 });
 
+test("deletion 12.5: a thread deleted by its root alone leaves the screen whole at the click, the members that name no `re` included", () => {
+  const s = scene();
+  const epoch = s.epoch();
+  const say = talk(s, epoch);
+  const app = s.alice.first;
+  say(app, 21, { kind: 2, to: s.bot.id });
+  say(s.bot, 22, { kind: 3, re: refOf(app, 21) });
+  say(app, 23, { kind: 2, to: s.bot.id, thread: refOf(app, 21) }); // in the thread, naming no `re`
+  say(s.bot, 24, { thread: refOf(app, 21) });
+  say(app, 25); // outside the thread
+  const r = appRig(s);
+  r.connect();
+  const made = r.link.deleteMessages(s.channel, [refOf(app, 21)], 20);
+  assert.ok(typeof made === "object");
+  const [view] = deletionViews(r.settle(made.effects, 20));
+  assert.deepEqual(named(view?.covered ?? []).sort(), [21, 22, 23, 24]);
+});
+
 test("deletion 3.8 deleteChannel hides the channel at once and for good, and its pending names go", () => {
   const { s, say, r } = deleting();
   const renamed = r.link.setName(14, s.channel, "old", 15);
@@ -4115,8 +4024,11 @@ test("deletion 3.6 the relay's refusal 1 of a deletion is a race, not a fault; 1
 });
 
 // Fix round 1 of unit 4a (the ledger's rows 1 to 9).
-const threadOfRoot = (app: Keyed, n: number, text = "more") =>
-  JSON.stringify({ text, thread: toHex(app.id) + toHex(fill(n, 16)) });
+/** The thread rooted at the message `n` of `app`, as a draft carries it in its header (paged-history design 4.7). */
+const threadOfRoot = (app: Keyed, n: number, text = "more") => ({
+  thread: refOf(app, n),
+  content: JSON.stringify({ text }),
+});
 /** The deletion of `targets` signed by the scene's bot, on the wire. */
 const putDeletion = (
   s: Scene,
@@ -4163,7 +4075,7 @@ test("deletion 3.6 row 1: a deletion's view lists its own closure, not that of e
 
 test("deletion 3.6 point 4 row 2: the click names the own outbox items its hold covers, a reply placed and not read back included", () => {
   const { s, app, r } = deleting();
-  const sent = post(r, s.channel, { kind: 2, to: s.bot.id, content: threadOfRoot(app, 23) }, 12);
+  const sent = post(r, s.channel, { kind: 2, to: s.bot.id, ...threadOfRoot(app, 23) }, 12);
   for (const f of only(sent.effects, "submit"))
     s.wire.put(f.kind, { signed: f.signed, sig: f.sig });
   r.give(results(sent.effects, 0), 13); // placed, and the push that reads it back has not come
@@ -4179,7 +4091,7 @@ test("deletion 3.6 point 4 row 2: the click names the own outbox items its hold 
 test("deletion 3.6 point 4 row 2: send refuses a thread or a channel a deletion covers, held or read", () => {
   const { s, app, r } = deleting();
   const into = (text = "late") =>
-    r.link.send(s.channel, { kind: 2, to: s.bot.id, content: threadOfRoot(app, 23, text) }, 41);
+    r.link.send(s.channel, { kind: 2, to: s.bot.id, ...threadOfRoot(app, 23, text) }, 41);
   assert.ok(typeof into() === "object", "a thread nothing covers takes a reply");
   deleted(r, s, [refOf(app, 23)]);
   assert.equal(into(), "bad-input", "held");
@@ -4194,7 +4106,7 @@ test("deletion 3.6 point 4 row 2: send refuses a thread or a channel a deletion 
   assert.equal(
     read.r.link.send(
       read.s.channel,
-      { kind: 2, to: read.s.bot.id, content: threadOfRoot(read.app, 23) },
+      { kind: 2, to: read.s.bot.id, ...threadOfRoot(read.app, 23) },
       41,
     ),
     "bad-input",
@@ -4210,10 +4122,12 @@ test("deletion 3.6 point 4 row 2: send refuses a thread or a channel a deletion 
   );
 });
 
-test("deletion 3.6 point 4 row 2: after another device's deletion the app deletes its own message the relay's closure does not take, once", () => {
-  const { s, app, say, r } = deleting();
+test("deletion 3.6 point 4 row 2: after another device's deletion the app deletes its own message the relay's closure does not take, once, and none of the thread's [Q4]", () => {
+  const gone = fill(70, 16);
+  const { s, app, say, r } = deleting(gone);
   const from = s.wire.items.length;
-  say(app, 24, { kind: 2, to: s.bot.id }, threadOfRoot(app, 23)); // placed in the thread, naming no `re`
+  say(app, 24, { re: { device: s.bot.id, name: gone } }); // names a name fed from a dropped outbox item: no sequence holds it
+  say(app, 25, { kind: 2, to: s.bot.id, thread: refOf(app, 23) }); // in the thread, naming no `re`: the relay erases it
   putDeletion(s, 60, [refOf(app, 23)]);
   const fx = r.give(s.wire.push(from), 40);
   const all = drive(s, r, fx, 41);
@@ -4238,14 +4152,14 @@ test("deletion 3.6 row 3: a deletion refused for good, or read back, releases it
     shown.map((m) => m.name[0]),
     [21, 22, 23],
   );
-  // Rewound, the held one does not come back either.
+  // Rewound, the held one does not come back either; 23 stays on the screens and is asked again silently (design 5.5).
   r.drop(27);
   s.wire.incarnation = fill(8, 16);
   assert.deepEqual(
     messages(r.connect(60_000))
       .filter((m) => bytesEqual(m.channel, s.channel))
       .map((m) => m.name[0]),
-    [21, 22, 23],
+    [21, 22],
   );
 });
 
@@ -4382,7 +4296,9 @@ test("deletion 3.6 point 4 row 18: send refuses a draft whose `re` a deletion re
 });
 
 test("deletion 3.6 point 4 row 20: a sweep whose deletion cannot be built is not signed again at every rest", () => {
-  const { s, app, say, r } = deleting();
+  const gone = fill(70, 16);
+  const { s, app, say, r } = deleting(gone);
+  const fed = { device: s.bot.id, name: gone };
   let signs = 0;
   const sign = platform.sign;
   // The app's key fails while the link reads; the scene signs its own messages with it too, so it is put back between the reads.
@@ -4399,7 +4315,7 @@ test("deletion 3.6 point 4 row 20: a sweep whose deletion cannot be built is not
     }
   };
   let from = s.wire.items.length;
-  say(app, 24, { kind: 2, to: s.bot.id }, threadOfRoot(app, 23));
+  say(app, 24, { re: fed });
   putDeletion(s, 60, [refOf(app, 23)]);
   read(from, 40);
   const tried = signs;
@@ -4412,7 +4328,7 @@ test("deletion 3.6 point 4 row 20: a sweep whose deletion cannot be built is not
   read(from, 42);
   assert.equal(signs, tried, "the same owed set is not tried at the next rests");
   from = s.wire.items.length;
-  say(app, 27, { kind: 2, to: s.bot.id }, threadOfRoot(app, 23));
+  say(app, 27, { re: fed });
   read(from, 43);
   assert.ok(signs > tried, "a new owed message is tried");
 });
@@ -4581,14 +4497,11 @@ test("tombstone headers: read signed, the same reply is dropped at the deletion 
   );
 });
 
-// I (31) names the erased 23; J (32) names I, by its `re` or by the thread its body names; K (33) names nothing.
+// I (31) names the erased 23; J (32) names I, by its `re` or by the thread its header names; K (33) names nothing.
 // Nothing is fed when I is dropped, so after a start the chain from J to the deletion has no row for I to run through.
 const namesI: [string, (app: Keyed) => Partial<Parameters<Rig["link"]["send"]>[1]>][] = [
   ["its re", (app) => ({ re: refOf(app, 31) })],
-  [
-    "its thread",
-    (app) => ({ content: JSON.stringify({ thread: toHex(app.id) + toHex(fill(31, 16)) }) }),
-  ],
+  ["its thread", (app) => ({ thread: refOf(app, 31) })],
 ];
 for (const [how, j] of namesI)
   test(`tombstone headers: an item that names one the judge dropped by ${how} leaves with it, so a start between the two answers leaves no item stuck [tombstone headers, review row 1]`, () => {
@@ -4603,7 +4516,7 @@ for (const [how, j] of namesI)
       [33],
       "J leaves with I, before a start can lose its chain",
     );
-    // A start again, from the store: J is never sent, whatever the relay would answer it (it sees no thread).
+    // A start again, from the store: J is never sent, whatever the relay would answer it.
     const again = appRig(s, { outbox: left });
     const fx = again.connect(0, 0, erased);
     assert.deepEqual(submittedNames(fx), [33], "K goes out: the channel is not stuck");
@@ -5319,5 +5232,49 @@ test("paged-history design 4.8: a rewind's pass that reads an older usage before
     [...usages(first), ...usages(second)],
     [30],
     "the older values are not told on the way, the value the pass ends on is, once",
+  );
+});
+
+// Paged history U3, fix round 1, row 1: a message the screens held that the relay erased after a deletion, then a relay restart (the new pass
+// reads its tombstone, so there is no stub to ask again): the link reaches `loaded` and the outbox still sends.
+test("paged history U3 row 1: a relay restart after a deletion erased a held message leaves the outbox able to send", () => {
+  const { s, app, r } = deleting();
+  const from = s.wire.items.length;
+  const target = s.wire.items.findIndex((i) => {
+    if (i.kind !== 4) return false;
+    const m = decodeMessage(i.signed);
+    return m.ok && bytesEqual(m.value.header.name, fill(23, 16));
+  });
+  putDeletion(s, 60, [refOf(app, 23)]);
+  r.give(s.wire.push(from), 40);
+  r.drop(41);
+  s.wire.incarnation = fill(8, 16);
+  const erased = (frames: Frame[]): Frame[] =>
+    frames.map((f) => {
+      if (f.type !== "item" || f.position !== target || f.kind !== 4) return f;
+      const m = decodeMessage(f.signed);
+      assert.ok(m.ok);
+      const h = m.value.header;
+      return {
+        type: "item",
+        position: f.position,
+        kind: 5,
+        tombstone: {
+          id: signedId(platform, f.signed),
+          kind: 4,
+          channel: s.channel,
+          header: { sender: h.sender, name: h.name, re: h.re },
+        },
+      };
+    });
+  const fx = r.connect(60_000, 0, erased);
+  assert.equal(fxOf(fx, "channel-fault").length, 0, "no fault: a deletion covers the tombstone");
+  assert.equal(r.link.loaded, true, "the start set is answered");
+  const sent = post(r, s.channel, draftTo(s, "after"), 61_000);
+  const later = r.settle(r.link.tick(70_000), 70_000);
+  assert.equal(
+    only([...sent.effects, ...later], "submit").length,
+    1,
+    "the message the owner sends after the restart goes out",
   );
 });

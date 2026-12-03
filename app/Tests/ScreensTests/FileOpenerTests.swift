@@ -48,7 +48,9 @@ final class FileOpenerTests: XCTestCase {
     private let channel = id(0x3F), app = id(1), mini = id(2), removed = id(4), bobs = id(9)
     private var sent: [(Data, OutboxDraft)] = []
 
-    private let content = FileWindowContent(channel: id(0x3F), thread: "t", bot: id(2), source: .path("/work/notes.md"))
+    /// A thread's key: the sender's hex and the name's, as the header's `thread` writes it.
+    private let root = MessageRef(device: Data(repeating: 7, count: 32), name: Data(repeating: 8, count: 16))
+    private lazy var content = FileWindowContent(channel: Self.id(0x3F), thread: root.hex, bot: Self.id(2), source: .path("/work/notes.md"))
     private let info = FileInfo(blob: Data(repeating: 7, count: 32), size: 2048, type: "application/octet-stream", name: "notes.md")
     private let readAt = Date(timeIntervalSince1970: 1_700_000_000)
 
@@ -97,7 +99,8 @@ final class FileOpenerTests: XCTestCase {
         XCTAssertEqual(draft.to, mini)
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(draft.content.utf8)) as? [String: Any])
         XCTAssertEqual(fields["text"] as? String, "/open /work/notes.md")
-        XCTAssertEqual(fields["thread"] as? String, "t")
+        XCTAssertNil(fields["thread"], "the thread is the header's, not the body's")
+        XCTAssertEqual(rootHex(draft), root.hex)
         XCTAssertEqual(fields["open"] as? Bool, true)
         XCTAssertTrue(o.hasSession(content), "open starts the session and adds no token")
         o.show(content)
@@ -232,7 +235,7 @@ final class FileOpenerTests: XCTestCase {
                 "time": .number(1_700_000_000_000 + Double(at) * 1000), "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null,
                 "blobs": .array([]), "files": .array(files), "again": .bool(false),
                 "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-                "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
+                "thread": headerThread(json), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
             ])
         }
         m.take(views: [view(2, app, ["text": "go"], at: 1, to: mini), view(3, mini, [:], at: 2, re: root),
@@ -313,7 +316,7 @@ final class FileOpenerTests: XCTestCase {
                 "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_700_000_000_000 + Double(at) * 1000), "kind": .number(Double(kind)),
                 "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array(files), "again": .bool(false),
                 "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-                "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
+                "thread": headerThread(json), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
             ]))
             return MessageRef(device: sender, name: n)
         }

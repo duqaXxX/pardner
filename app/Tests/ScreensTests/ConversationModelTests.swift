@@ -47,6 +47,7 @@ final class ConversationModelTests: XCTestCase {
     }
 
     /// A batch is the same views delivered one by one (an `incarnation` that changed, messages, a `rest`), asked about once: `onReading` is the window's work.
+    /// The new incarnation empties nothing (paged-history design 5.5): the link asks again what is held, and tells what differs.
     func testABatchFoldsAsTheSameViewsOneByOneAndAsksOncePerBatch() {
         let incarnation = HostValue.object(["do": .string("incarnation"), "changed": .bool(true), "first": .bool(false)])
         let rest = HostValue.object(["do": .string("rest")])
@@ -63,7 +64,7 @@ final class ConversationModelTests: XCTestCase {
         batched.apply(.delivered(views))
         for view in views { single.apply(.delivered([view])) }
         XCTAssertEqual(batched.reading, single.reading)
-        XCTAssertEqual(batched.reading.channels[channel]?.messages.map(\.position), [0, 1], "the new incarnation emptied what came before it, inside the batch")
+        XCTAssertEqual(batched.reading.channels[channel]?.messages.map(\.position), [0, 1, 2], "the new incarnation emptied nothing: the messages it tells replace those at their places")
         XCTAssertEqual([batchAsked, singleAsked], [1, 4])
     }
 
@@ -75,7 +76,7 @@ final class ConversationModelTests: XCTestCase {
             "time": .number(1_700_000_000_000 + Double(place) * 1000), "kind": .number(Double(kind)),
             "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "again": .bool(false),
             "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null, "files": .array([]),
-            "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
+            "thread": headerThread(json), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
         ])
     }
 
@@ -144,7 +145,7 @@ final class ConversationModelTests: XCTestCase {
                 "name": .bytes(Data(repeating: UInt8(place), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)),
                 "time": .number(1_700_000_000_000 + Double(place) * 1000), "kind": .number(8), "to": .null, "blobs": .array([]),
                 "again": .bool(false), "re": .null, "files": .array([]),
-                "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: content), as: UTF8.self)),
+                "thread": headerThread(content), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: content), as: UTF8.self)),
             ])
         }
         model.apply(.delivered([kindEight(from: Data(repeating: 7, count: 32), at: 0)]))

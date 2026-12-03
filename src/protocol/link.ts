@@ -242,6 +242,29 @@ export class Link {
     return this.#request((request) => ({ type: "submit", request, kind, signed, sig }), now);
   }
 
+  /**
+   * Asks the relay for the messages at `positions` (design 4.2): read as stubs, ascending, at most 256. The request number is the link's
+   * own, as a submit's is, so that this `result` and a submit's cannot be taken for each other; each position comes as a message in a
+   * `deliver`, then the `answer`. `busy` when the link is not reading or at rest or the reading is not asking yet, `bad-input` for a list
+   * the reading will never take (a position that is no stub, a list out of order, empty or too long): the caller drops it.
+   */
+  get(
+    positions: readonly number[],
+    now: number,
+  ): { request: number; effects: Effect[] } | "busy" | "bad-input" {
+    const fx = this.#fx();
+    const request = this.#reqs.next;
+    if (!["reading", "rest"].includes(this.#s) || !this.reading.asking) return "busy";
+    if (!this.reading.listed(positions)) return "bad-input";
+    if (!this.reading.ask(request, positions).ok) return "busy";
+    this.#send(
+      { type: "get", request, positions: positions.map((position) => ({ position })) },
+      fx,
+    );
+    this.#reqs.add(now);
+    return { request, effects: this.#finish(fx) };
+  }
+
   /** Gives the relay a history seal this device made (security design 5.3, step 6), as `submit` sends an item: its `result` code answers it, `busy` when the reading is not at rest. */
   giveSeal(
     seal: HistorySeal,
@@ -497,7 +520,10 @@ export class Link {
 
   // A read the relay answers with a `position`, which `patience` waits for.
   #ask(now: number, fx: Effect[]): void {
-    this.#send({ type: "read", from: this.reading.cursor }, fx);
+    this.#send(
+      { type: this.reading.lightRead ? "read-light" : "read", from: this.reading.cursor },
+      fx,
+    );
     [this.#sent, this.#asked] = [now, true];
   }
 
@@ -589,7 +615,7 @@ export class Link {
   #act(out: Out, now: number, fx: Effect[]): boolean {
     switch (out.do) {
       case "read":
-        this.#send({ type: "read", from: out.from }, fx);
+        this.#send({ type: out.light ? "read-light" : "read", from: out.from }, fx);
         [this.#sent, this.#asked] = [now, true]; // its `position` is awaited as a probe's is
         return false;
       case "give-back": // `#end` dials the upload

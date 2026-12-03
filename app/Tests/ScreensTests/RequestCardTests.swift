@@ -37,7 +37,7 @@ final class RequestCardTests: XCTestCase {
             "time": .number(1_700_000_000_000 + Double(at) * 1000), "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null,
             "blobs": .array([]), "files": .array([]), "again": .bool(false),
             "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-            "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
+            "thread": headerThread(json), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)),
         ])
     }
 
@@ -1030,7 +1030,8 @@ final class RequestCardTests: XCTestCase {
         await task?.value
         let draft = try XCTUnwrap(sent.first?.1)
         XCTAssertEqual([draft.kind, draft.to == mini ? 1 : 0], [2, 1])
-        XCTAssertEqual(object(draft.content) as NSDictionary, ["text": "/stop", "thread": s.thread, "control": true])
+        XCTAssertEqual(object(draft.content) as NSDictionary, ["text": "/stop", "control": true])
+        XCTAssertEqual(rootHex(draft), s.thread, "the thread is the header's")
         outcome = .ended
         await c.command("/plan on")?.value
         XCTAssertEqual(c.text, "a draft in progress", "a command that was not sent leaves the draft where it was")
@@ -1043,7 +1044,7 @@ final class RequestCardTests: XCTestCase {
         let file = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         for c in try XCTUnwrap(file["cases"] as? [[String: Any]]) where c["appBuilt"] as? Bool == true {
             let content = try XCTUnwrap(c["content"] as? [String: Any])
-            let built = ComposerModel.body(prompt: true, text: try XCTUnwrap(content["text"] as? String), thread: content["thread"] as? String, control: true)
+            let built = ComposerModel.body(prompt: true, text: try XCTUnwrap(content["text"] as? String), control: true)
             XCTAssertEqual(object(built) as NSDictionary, content as NSDictionary, c["name"] as? String ?? "?")
         }
     }
@@ -1055,7 +1056,8 @@ final class RequestCardTests: XCTestCase {
         let task = c.submit()
         await task?.value
         let draft = try XCTUnwrap(sent.first?.1)
-        XCTAssertEqual(object(draft.content) as NSDictionary, ["text": "/stop", "thread": s.thread])
+        XCTAssertEqual(object(draft.content) as NSDictionary, ["text": "/stop"])
+        XCTAssertEqual(rootHex(draft), s.thread, "the thread is the header's")
     }
 
     func testAControlThatIsOnItsWayShowsNoPendingRow() async {
@@ -1072,7 +1074,7 @@ final class RequestCardTests: XCTestCase {
         let c = composer(s.thread)
         for word in ["/bypass on", "/bypass off", "/plan on", "/plan off"] { await c.command(word)?.value }
         XCTAssertEqual(sent.map { object($0.1.content)["text"] as? String }, ["/bypass on", "/bypass off", "/plan on", "/plan off"])
-        XCTAssertEqual(Set(sent.map { object($0.1.content)["thread"] as? String }), [s.thread])
+        XCTAssertEqual(Set(sent.map { rootHex($0.1) }), [s.thread])
     }
 
     func testStopIsOfferedOnlyForASessionOfAnActiveBot() {

@@ -25,7 +25,7 @@ interface Channel {
   hidden: boolean;
   /** Who names whom among the messages read signed with a `re` or a thread, and the headers of tombstones, which the relay wrote and no one signed: what the closures grow over. The closure that decides what a device hides, drops, refuses and sweeps reads the messages alone; the judge's and the relay's read the tombstones too. */
   index: ClosureIndex;
-  /** `closure` is what this device covers; `judge` what a tombstone is judged by, over every row, built when the first tombstone is judged; `relay` what the relay erased, from the targets and `re` alone (no thread, no fed name), built when `owed` first finds a row to ask it of. They grow as rows are noted. `held` is a deletion made here and not read back. */
+  /** `closure` is what this device covers; `judge` what a tombstone is judged by, over every row, built when the first tombstone is judged; `relay` what the relay erased, from the targets, `re` and thread (no fed name), built when `owed` first finds a row to ask it of. They grow as rows are noted. `held` is a deletion made here and not read back. */
   deletions: {
     name: Bytes;
     held: boolean;
@@ -41,18 +41,6 @@ interface Channel {
   own: Held[];
   examined: number;
   owed: Map<string, Reference>;
-}
-
-const plains = new WeakMap<Held, Held>();
-
-/** The row as the relay reads it: the thread is the device's alone. Made once for a row, so its keys are too. */
-function plain(h: Held): Held {
-  let row = plains.get(h);
-  if (!row) {
-    row = { sender: h.sender, name: h.name, re: h.re };
-    plains.set(h, row);
-  }
-  return row;
 }
 
 export class Deleted {
@@ -118,7 +106,7 @@ export class Deleted {
     return this.#channels.get(idKey(channel))?.whole === true;
   }
 
-  /** A message read signed; `own` is a message of this device, `thread` the root its body names. It grows every closure. */
+  /** A message read signed; `own` is a message of this device, `thread` the root its header names. It grows every closure. */
   note(channel: Bytes, h: Held, own = false, thread?: Reference): void {
     if (!h.re && !thread) return;
     const c = this.#channel(channel);
@@ -127,19 +115,19 @@ export class Deleted {
     for (const d of c.deletions) {
       d.closure.covers(row);
       d.judge?.covers(row);
-      d.relay?.covers(plain(row));
+      d.relay?.covers(row);
     }
     if (own) c.own.push(row);
   }
 
   /** A tombstone's header: the relay's word, kept apart. It grows the judge's closure and the relay's, never the one that decides what the device hides. */
   noteTombstone(channel: Bytes, h: Held): void {
-    if (!h.re) return;
+    if (!h.re && !h.thread) return;
     const c = this.#channel(channel);
     c.index.add(h, true);
     for (const d of c.deletions) {
       d.judge?.covers(h);
-      d.relay?.covers(plain(h));
+      d.relay?.covers(h);
     }
   }
 
@@ -194,7 +182,7 @@ export class Deleted {
 
   /**
    * Whether the deletions of `channel` cover a message: the channel deleted, the closure of a deletion's
-   * targets, or a thread whose root a deletion covers (`thread`, when the row was not noted with it). A message
+   * targets, or, for a message of `mine`, a thread whose root a deletion covers (`thread`, when the row was not noted with it). A message
    * found covered feeds the closure, so that what names it is covered too. The deletions held count, which hide
    * at once; `read` asks the deletions read alone, through their judge closure, which grows over tombstone headers
    * too and feeds nothing the others hold (3.6 point 2).
@@ -274,22 +262,23 @@ export class Deleted {
 
   /**
    * The messages of its own this device owes a deletion (3.6 point 4): covered by a deletion read, and not taken by
-   * the closure the relay computes from the deletions' targets alone, which is all it erased. Asked
-   * once the read has reached the relay's end; only the rows noted since the last call are asked, and
-   * every one again after a deletion was added.
+   * the closure the relay computes from the deletions' targets, their `re` and their thread, which is
+   * all it erased: what is left is a row covered through a name fed from an outbox. Asked once the
+   * read has reached the relay's end; only the rows noted since the last call are asked, and every
+   * one again after a deletion was added.
    */
   owed(channel: Bytes): Reference[] {
     const c = this.#channels.get(idKey(channel));
     if (!c || c.whole) return [];
     const relay = (d: Channel["deletions"][number]) =>
-      (d.relay ??= new Covered(this.#platform, c.index, d.targets, d.mine, { threads: false }));
+      (d.relay ??= new Covered(this.#platform, c.index, d.targets, d.mine));
     for (; c.examined < c.own.length; c.examined++) {
       const row = c.own[c.examined] as Held;
       const ref = { device: row.sender, name: row.name };
       if (
         !c.owed.has(refKey(ref)) &&
         c.deletions.some((d) => !d.held && d.closure.covers(row)) &&
-        !c.deletions.some((d) => relay(d).covers(plain(row)))
+        !c.deletions.some((d) => relay(d).covers(row))
       )
         c.owed.set(refKey(ref), ref);
     }

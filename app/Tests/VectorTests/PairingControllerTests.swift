@@ -65,6 +65,17 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
         creations.append(name)
         return createOutcome
     }
+    /// The pages, floors and drops the controller asked for (paged-history design 5), and what each is answered.
+    var pagesAsked: [(channel: Data, root: MessageReference?)] = []
+    var pageOutcome = PageOutcome.asked(page: 3)
+    var floorAnswer: Int? = 42
+    var droppedBy: [(channel: Data, upTo: Int, keep: [MessageReference])] = []
+    func page(channel: Data, root: MessageReference?) async -> PageOutcome {
+        pagesAsked.append((channel, root))
+        return pageOutcome
+    }
+    func floor(channel: Data, root: MessageReference?) async -> Int? { floorAnswer }
+    func drop(channel: Data, upTo: Int, keep: [MessageReference]) async { droppedBy.append((channel, upTo, keep)) }
     var named: [(kind: Int, target: Data?, text: String)] = []
     func setName(kind: Int, target: Data?, text: String) async throws -> SendOutcome {
         named.append((kind, target, text))
@@ -371,6 +382,43 @@ final class PairingControllerTests: XCTestCase {
         XCTAssertEqual(oneByOne, [.reset] + views.map { .delivered([$0]) })
         await batched.controller.shutdown()
         await single.controller.shutdown()
+    }
+
+    /// The paged history's events reach the model's input as they are, in the connection's order, with the batches of views around them.
+    func testThePagedHistorysEventsReachTheReadingsInOrder() async throws {
+        let rig = try rig(keys: true, state: stored(.enrolling))
+        await rig.controller.launch()
+        let page = HostValue.object(["do": .string("page"), "page": .number(1), "channel": .bytes(Data(repeating: 1, count: 32)), "done": .bool(false)])
+        let dropped = HostValue.object(["channel": .bytes(Data(repeating: 1, count: 32)), "gone": .array([])])
+        let message = HostValue.object(["do": .string("message"), "position": .number(4)])
+        rig.harness.link.emit(.delivered([message]))
+        rig.harness.link.emit(.page(page))
+        rig.harness.link.emit(.loaded)
+        rig.harness.link.emit(.dropped(dropped))
+        rig.harness.link.emit(.unreached)
+        let given = await readings(rig.controller, 6)
+        XCTAssertEqual(given, [.reset, .delivered([message]), .page(page), .loaded, .dropped(dropped), .unreached])
+        await rig.controller.shutdown()
+    }
+
+    func testAPageAFloorAndADropGoToTheRunningConnectionAndNothingRunsBeforeIt() async throws {
+        let rig = try rig(keys: true, state: stored(.enrolling))
+        let (channel, root) = (Data(repeating: 1, count: 32), MessageReference(device: Data(repeating: 2, count: 32), name: Data(repeating: 3, count: 16)))
+        let none = await rig.controller.page(channel: channel, root: nil)
+        let noFloor = await rig.controller.floor(channel: channel, root: nil)
+        await rig.controller.drop(channel: channel, upTo: 5, keep: [])
+        XCTAssertEqual(none, .ended, "no connection runs before launch")
+        XCTAssertNil(noFloor)
+        await rig.controller.launch()
+        let asked = await rig.controller.page(channel: channel, root: root)
+        let floor = await rig.controller.floor(channel: channel, root: nil)
+        await rig.controller.drop(channel: channel, upTo: 7, keep: [root])
+        XCTAssertEqual(asked, .asked(page: 3))
+        XCTAssertEqual(floor, 42)
+        XCTAssertEqual(rig.harness.link.pagesAsked.map(\.root), [root])
+        XCTAssertEqual(rig.harness.link.droppedBy.map(\.upTo), [7])
+        XCTAssertEqual(rig.harness.link.droppedBy.first?.keep, [root])
+        await rig.controller.shutdown()
     }
 
     /// A final view inside a batch ends the connection where it stands: the views after it are not read for the state, as the next events would not be.

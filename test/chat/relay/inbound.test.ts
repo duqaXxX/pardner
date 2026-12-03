@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { idOf } from "../../../src/chat/relay/hex.ts";
 import type { InboundMessage } from "../../../src/chat/seam.ts";
 import { setLevel, setWriter } from "../../../src/log.ts";
 import type { LoggedEntry } from "../../../src/protocol/device-log.ts";
@@ -124,6 +125,7 @@ test("the owner's answer to a request reaches the core once, when it has the req
     r.app.say({
       kind: 10,
       to: r.bot.id,
+      thread: { device: fill(70, 32), name: fill(71, 16) },
       re: { device: r.bot.id, name: to.name },
       content: JSON.stringify({ answer }),
     });
@@ -183,6 +185,7 @@ test("a reconnection under the same incarnation keeps a start in flight and a wa
   r.app.say({
     kind: 10,
     to: r.bot.id,
+    thread: { device: fill(70, 32), name: fill(71, 16) },
     re: { device: r.bot.id, name: asked.name },
     content: JSON.stringify({ answer: { type: "hold", send: true } }),
   });
@@ -218,6 +221,7 @@ async function waits(r: ReturnType<typeof rig>, type: "hold" | "permission") {
     r.app.say({
       kind: 10,
       to: r.bot.id,
+      thread: { device: fill(70, 32), name: fill(71, 16) },
       re: { device: r.bot.id, name: asked.name },
       content: JSON.stringify({ answer }),
     });
@@ -282,14 +286,6 @@ test("a prompt started and not handed on is answered, so a restart does not say 
   assert.deepEqual([...r.store.saved.decided.values()], ["done"]);
 });
 
-test("a prompt whose thread is no sender and name opens a thread of its own", async () => {
-  const r = rig();
-  r.prompt({ text: "x", thread: "../other" });
-  await r.feed();
-  await r.echo();
-  assert.equal(r.messages[0]?.topLevel, true);
-});
-
 test("a hand-on with the provider stopped is answered not run; a reply with it stopped is left alone", async () => {
   const r = rig();
   r.inbound.start(undefined);
@@ -339,8 +335,8 @@ async function asksQuestions(r: ReturnType<typeof rig>, restart: boolean) {
     kind: 9,
     re: { device: r.app.id, name: fill(60, 16) },
     name: fill(1, 16),
+    thread: { device: fill(70, 32), name: fill(71, 16) },
     content: JSON.stringify({
-      thread: "t",
       request: {
         type: "question",
         toolName: "AskUserQuestion",
@@ -369,6 +365,7 @@ async function asksQuestions(r: ReturnType<typeof rig>, restart: boolean) {
     r.app.say({
       kind: 10,
       to: r.bot.id,
+      thread: { device: fill(70, 32), name: fill(71, 16) },
       re: { device: r.bot.id, name: asked.name },
       content: JSON.stringify({ answer }),
     });
@@ -490,4 +487,58 @@ test("the bot's own edit of a line (a body with a task) ends no request and keep
     [...r.inbound.waiting.values()].map((w) => w.requestId),
     ["id1"],
   );
+});
+
+test("paged history 4.7: the bot's notices and answers of a prompt take its header's thread, and a top-level prompt's take none", async () => {
+  const r = rig();
+  r.prompt({ text: "first" });
+  await r.feed();
+  const top = r.queued.map((q) => [q.draft.kind, q.draft.thread]);
+  assert.deepEqual(top, [[3, undefined]], "a root's start carries no thread");
+  await r.echo();
+  const root = (r.messages[0] as InboundMessage).ref.thread;
+  r.prompt({ text: "again", thread: root });
+  await r.feed();
+  assert.deepEqual(
+    r.queued.map((q) => [q.draft.kind, q.draft.thread && idOf(q.draft.thread)]),
+    [[3, root]],
+    "a prompt in a thread: its start is in the thread, named in the header",
+  );
+  for (const q of r.queued) assert.equal(q.draft.content, "{}", "the body holds none");
+});
+
+test("paged history 4.7: the answer to a reply takes the thread the reply's header names, and none when it names none", async () => {
+  const reply = async (thread: { device: Uint8Array; name: Uint8Array } | undefined) => {
+    const r = rig();
+    const asked = r.bot.say({
+      kind: 9,
+      re: { device: r.app.id, name: fill(60, 16) },
+      name: fill(1, 16),
+      content: "{}",
+    });
+    r.bot.flush(r.seq, E1, inc);
+    r.inbound.expect(asked.name, {
+      requestId: "id1",
+      ref: { channel: "c", thread: "t" },
+      type: "hold",
+    });
+    await r.feed();
+    r.inbound.start(undefined); // the answer is a refusal: the reply is not handed on
+    r.app.say({
+      kind: 10,
+      to: r.bot.id,
+      thread,
+      re: { device: r.bot.id, name: asked.name },
+      content: JSON.stringify({ answer: { type: "hold", send: true } }),
+    });
+    r.app.flush(r.seq, E1, inc);
+    await r.feed();
+    await r.echo();
+    const [answer] = r.queued.filter((q) => q.draft.kind === 5);
+    assert.ok(answer);
+    return answer.draft.thread;
+  };
+  const named = { device: fill(70, 32), name: fill(71, 16) };
+  assert.deepEqual(await reply(named), named);
+  assert.equal(await reply(undefined), undefined);
 });

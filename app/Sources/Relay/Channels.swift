@@ -17,12 +17,14 @@ public struct OutboxDraft: Sendable, Equatable {
     public var kind: UInt8
     public var to: Data?
     public var re: MessageReference?
+    /// The root of the thread it is written in: the header's `thread`, which the body no longer carries.
+    public var thread: MessageReference?
     public var name: Data?
     public var content: String
     public var files: [DraftFile]
 
-    public init(kind: UInt8, to: Data? = nil, re: MessageReference? = nil, name: Data? = nil, content: String, files: [DraftFile] = []) {
-        (self.kind, self.to, self.re, self.name, self.content, self.files) = (kind, to, re, name, content, files)
+    public init(kind: UInt8, to: Data? = nil, re: MessageReference? = nil, thread: MessageReference? = nil, name: Data? = nil, content: String, files: [DraftFile] = []) {
+        (self.kind, self.to, self.re, self.thread, self.name, self.content, self.files) = (kind, to, re, thread, name, content, files)
     }
 }
 
@@ -60,6 +62,9 @@ public struct MessageReference: Sendable, Equatable {
     public let name: Data
 
     public init(device: Data, name: Data) { (self.device, self.name) = (device, name) }
+
+    /// The reference as the package reads it.
+    var hostValue: HostValue { .object(["device": .bytes(device), "name": .bytes(name)]) }
 }
 
 /// What `createChannel` came to.
@@ -72,6 +77,16 @@ public enum CreateOutcome: Sendable, Equatable {
     case ended
     /// The write that keeps the channel failed: nothing is sent, and the caller keeps what it typed. The connection reports `storeFailed`.
     case notSaved
+}
+
+/// What `page` came to.
+public enum PageOutcome: Sendable, Equatable {
+    /// The page is asked: its messages and its `page` effect come as events of the connection.
+    case asked(page: Int)
+    /// The link's reason: `not-ready` (before `loaded`), `busy` (a page of that channel or thread is in flight) or `bad-input`.
+    case refused(String)
+    /// The connection was stopped, or is final: nothing was asked.
+    case ended
 }
 
 /// What `send` came to.
@@ -102,6 +117,7 @@ public struct OutboxItemRow: Sendable, Equatable {
     public let kind: Int
     public let to: Data?
     public let re: MessageReference?
+    public let thread: MessageReference?
     /// The body's JSON as the owner's message carries it: held in memory to draw the message until it is read back.
     public let content: String
     public let state: OutboxItemState
@@ -111,8 +127,8 @@ public struct OutboxItemRow: Sendable, Equatable {
     public let sent: Int?
     public let size: Int?
 
-    package init(name: Data, kind: Int, to: Data?, re: MessageReference?, content: String, state: OutboxItemState, files: [OutboxFile] = [], sent: Int? = nil, size: Int? = nil) {
-        (self.name, self.kind, self.to, self.re, self.content, self.state, self.files, self.sent, self.size) = (name, kind, to, re, content, state, files, sent, size)
+    package init(name: Data, kind: Int, to: Data?, re: MessageReference?, thread: MessageReference? = nil, content: String, state: OutboxItemState, files: [OutboxFile] = [], sent: Int? = nil, size: Int? = nil) {
+        (self.name, self.kind, self.to, self.re, self.thread, self.content, self.state, self.files, self.sent, self.size) = (name, kind, to, re, thread, content, state, files, sent, size)
     }
 }
 

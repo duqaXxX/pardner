@@ -3,9 +3,11 @@
  * the shared vector file the app's tests read too; the outbox is a record whose `queueFile` is the one
  * G built. What matters most is the reply's chain: a put that never answers holds nothing behind it.
  */
+
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { FileSent, Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
@@ -121,10 +123,8 @@ test("a call's images are one text of the bot under its line: kind 1, no re, say
     const [draft] = w.files;
     assert.equal(draft?.kind, 1);
     assert.equal(draft?.re, undefined);
-    assert.deepEqual(JSON.parse(draft?.content ?? "null"), {
-      thread: prompt,
-      ...vector("tool image under its line"),
-    });
+    assert.deepEqual(JSON.parse(draft?.content ?? "null"), vector("tool image under its line"));
+    assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
     assert.equal(
       JSON.parse(draft?.content ?? "{}").line,
       Buffer.from(first?.name ?? []).toString("hex"),

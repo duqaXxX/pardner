@@ -6,7 +6,7 @@ import type { LabelName } from "./labels.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, type Result } from "./result.ts";
 
-/** A message named by its sender and its name: `re` of a header, and a notice's prompt. */
+/** A message named by its sender and its name: `re` and `thread` of a header, and a notice's prompt. */
 export interface Reference {
   device: Bytes;
   name: Bytes;
@@ -24,6 +24,8 @@ export interface MessageHeader {
   kind: number;
   to?: Bytes | undefined;
   re?: Reference | undefined;
+  /** The root of the thread the message is in, a message of the same channel (paged-history design 4.7); a root and a message outside any thread carry none. */
+  thread?: Reference | undefined;
   blobs: Bytes[];
   name: Bytes;
 }
@@ -91,42 +93,48 @@ const SPACE_KINDS: readonly number[] = [
   KIND_ARRANGEMENT,
   KIND_USAGE,
 ];
-// By kind, 1 to 18: how 6.4's table treats `to` and `re` (0 none, 1 required, 2 either), and who sends it.
+// By kind, 1 to 18: how 6.4's table treats `to` and `re` (0 none, 1 required, 2 either), who sends it, and whether it may carry a `thread`.
 const KINDS = [
-  [0, 2, undefined],
-  [1, 0, "app"],
-  [0, 1, "bot"],
-  [0, 1, "bot"],
-  [0, 1, "bot"],
-  [0, 1, "bot"],
-  [0, 1, "bot"],
-  [0, 0, "bot"],
-  [0, 1, "bot"],
-  [1, 1, "app"],
-  [2, 1, undefined],
-  [0, 0, "bot"],
-  [0, 0, "bot"],
-  [0, 0, "app"],
-  [0, 0, "app"],
-  [0, 0, "app"],
-  [0, 0, "app"],
-  [0, 0, "bot"],
+  [0, 2, undefined, true],
+  [1, 0, "app", true],
+  [0, 1, "bot", true],
+  [0, 1, "bot", true],
+  [0, 1, "bot", true],
+  [0, 1, "bot", true],
+  [0, 1, "bot", true],
+  [0, 0, "bot", false],
+  [0, 1, "bot", true],
+  [1, 1, "app", true],
+  [2, 1, undefined, true],
+  [0, 0, "bot", false],
+  [0, 0, "bot", false],
+  [0, 0, "app", false],
+  [0, 0, "app", false],
+  [0, 0, "app", false],
+  [0, 0, "app", false],
+  [0, 0, "bot", false],
 ] as const;
-/** Whether only a bot may send `kind` (6.4's table, sender column): `fits` reads the `to` and `re` columns alone. */
+/** Whether only a bot may send `kind` (6.4's table, sender column): `fits` reads the `to`, `re` and `thread` columns alone. */
 export const botOnly = (kind: number): boolean => KINDS[kind - 1]?.[2] === "bot";
 /** A sender never seals past this many messages in an epoch (SD 5.7). */
 export const MAX_COUNTER = 100_000;
 const allowed = (rule: number, present: boolean) => rule === 2 || (rule === 1) === present;
-/** Whether 6.4's table allows the kind with this `to` and `re`: the encoder's check, and the outbox's. */
-export function fits(h: Pick<MessageHeader, "kind" | "to" | "re">): boolean {
+/** Whether 6.4's table allows the kind with this `to`, `re` and `thread`: the encoder's check, and the outbox's. */
+export function fits(h: Pick<MessageHeader, "kind" | "to" | "re" | "thread">): boolean {
   const rules = KINDS[h.kind - 1];
-  return !!rules && allowed(rules[0], h.to !== undefined) && allowed(rules[1], h.re !== undefined);
+  return (
+    !!rules &&
+    allowed(rules[0], h.to !== undefined) &&
+    allowed(rules[1], h.re !== undefined) &&
+    (rules[3] || h.thread === undefined)
+  );
 }
 
-/** The header's bytes; a kind outside the table, a `to` or `re` it does not allow, or a counter of 0 throws. */
+/** The header's bytes; a kind outside the table, a `to`, `re` or `thread` it does not allow, or a counter of 0 throws. */
 export function encodeHeader(h: MessageHeader): Bytes {
   if (h.counter < 1) throw new RangeError("a counter starts at 1");
-  if (!fits(h)) throw new RangeError("a kind outside the table, or a to or re it does not allow");
+  if (!fits(h))
+    throw new RangeError("a kind outside the table, or a to, re or thread it does not allow");
   return new Writer()
     .b32(h.channel)
     .u32(h.counter)
@@ -138,6 +146,7 @@ export function encodeHeader(h: MessageHeader): Bytes {
     .u8(h.kind)
     .opt(h.to, (w, v) => w.b32(v))
     .opt(h.re, (w, v) => w.b32(v.device).b16(v.name))
+    .opt(h.thread, (w, v) => w.b32(v.device).b16(v.name))
     .set(
       h.blobs,
       (b) => b,
@@ -159,6 +168,7 @@ function readHeader(r: Reader): MessageHeader {
     kind: r.u8(),
     to: r.opt((x) => x.b32()),
     re: r.opt((x) => ({ device: x.b32(), name: x.b16() })),
+    thread: r.opt((x) => ({ device: x.b32(), name: x.b16() })),
     blobs: r.set(
       (x) => x.b32(),
       (b) => b,
@@ -169,7 +179,7 @@ function readHeader(r: Reader): MessageHeader {
   return h;
 }
 
-/** Reads a header; a kind outside the table, a `to` or `re` against it and a counter of 0 are refused. */
+/** Reads a header; a kind outside the table, a `to`, `re` or `thread` against it and a counter of 0 are refused. */
 export const decodeHeader = (bytes: Bytes): Result<MessageHeader> => decode(bytes, readHeader);
 
 /** The signed bytes of a message, label first, signature excluded. */
@@ -367,7 +377,7 @@ export function messageChecker(
     )
       return refused("signature");
     if (h.counter > MAX_COUNTER) return refused("counter");
-    const by = (KINDS[h.kind - 1] as readonly [number, number, string | undefined])[2];
+    const by = (KINDS[h.kind - 1] as readonly [number, number, string | undefined, boolean])[2];
     if (by && sender.kind !== by) return refused("kind");
     if (SPACE_KINDS.includes(h.kind) !== space) return refused("class");
     if (h.to && device(h.to)?.kind !== "bot") return refused("to");

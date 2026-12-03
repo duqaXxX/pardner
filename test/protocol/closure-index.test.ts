@@ -88,10 +88,10 @@ class PlainCovered {
     const at = { device: h.sender, name: h.name };
     if (this.keys.has(refKey(at))) return true;
     const covered =
-      (h.thread !== undefined && this.keys.has(refKey(h.thread))) ||
-      (h.re !== undefined &&
-        this.mine(h.sender) &&
-        (this.keys.has(refKey(h.re)) || this.answers.has(idKey(h.re.name))));
+      this.mine(h.sender) &&
+      ((h.thread !== undefined && this.keys.has(refKey(h.thread))) ||
+        (h.re !== undefined &&
+          (this.keys.has(refKey(h.re)) || this.answers.has(idKey(h.re.name)))));
     if (covered) this.feed(at);
     return covered;
   }
@@ -208,24 +208,20 @@ test("the order rows reach the index changes no closure, and every row is answer
   }
 });
 
-test("the device's view leaves tombstones out, and the relay's leaves the thread out, over one shared index (B3)", () => {
+test("the device's view leaves tombstones out, and the judge's and the relay's read them with their thread, over one shared index (B3)", () => {
   for (let seed = 2000; seed < 2000 + CASES / 2; seed++) {
     const rand = seeded(seed);
     const w = world(rand);
     const rows = w.some(w.row, 20);
-    // A tombstone keeps a header with a `re` and never a thread.
-    const tombs = w
-      .some(w.row, 10)
-      .flatMap(({ sender, name, re }) => (re ? [{ sender, name, re }] : []));
+    // A tombstone keeps the header's `re` and thread (deletion design 12).
+    const tombs = w.some(w.row, 10).filter((h) => h.re || h.thread);
     const targets = w.some(w.target, 3);
     const index = new ClosureIndex();
     for (const h of rows) index.add(h);
     for (const h of tombs) index.add(h, true);
-    const withoutThread = (h: Held): Held => ({ sender: h.sender, name: h.name, re: h.re });
 
     const device = new Covered(platform, index, targets, w.mine, { tombs: false });
     const judge = new Covered(platform, index, targets, w.mine);
-    const relay = new Covered(platform, index, targets, w.mine, { threads: false });
     assert.deepEqual(
       memberKeys(device),
       memberKeys(new PlainCovered(rows, targets, w.mine)),
@@ -235,11 +231,6 @@ test("the device's view leaves tombstones out, and the relay's leaves the thread
       memberKeys(judge),
       memberKeys(new PlainCovered([...rows, ...tombs], targets, w.mine)),
       `seed ${seed}: judge`,
-    );
-    assert.deepEqual(
-      memberKeys(relay),
-      memberKeys(new PlainCovered([...rows, ...tombs].map(withoutThread), targets, w.mine)),
-      `seed ${seed}: relay`,
     );
   }
 });
@@ -264,7 +255,7 @@ class PlainDeleted {
     }
   }
   noteTombstone(h: Held) {
-    if (!h.re) return;
+    if (!h.re && !h.thread) return;
     this.tombs.push(h);
     for (const d of this.deletions) d.judge?.covers(h);
   }
@@ -300,9 +291,9 @@ test("a Deleted answers `covers` and `members` as the closures before the index 
         deleted.note(channel, h, false, thread);
         plain.note(h, thread);
       } else if (what < 6) {
-        const { sender, name, re } = w.row();
-        deleted.noteTombstone(channel, { sender, name, re });
-        plain.noteTombstone({ sender, name, re });
+        const header = w.row();
+        deleted.noteTombstone(channel, header);
+        plain.noteTombstone(header);
       } else if (what < 7 && deletions < 3) {
         const targets = w.some(w.target, 2);
         const name = fill(60 + deletions, 16);

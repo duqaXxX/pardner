@@ -194,11 +194,11 @@ export class RelayProvider implements ChatProvider {
     const first = this.#random(16);
     // A text in a thread is a row of it; every piece carries a name, which the tracker matches on read-back.
     const ref = thread ? { channel, thread } : undefined;
+    const root = thread ? referenceOf(thread) : undefined;
     for (const [index, piece] of parts.entries()) {
       const name = index === 0 ? first : this.#random(16);
       // The folder, the defaults, the thread's settings and the word a line answers ride the first piece only: a reader takes them from the answer's start.
       const content = JSON.stringify({
-        ...(thread ? { thread } : {}),
         say,
         markdown: piece,
         ...(bind && index === 0 ? { bind } : {}),
@@ -206,7 +206,7 @@ export class RelayProvider implements ChatProvider {
         ...(settings && index === 0 ? { settings } : {}),
         ...(answers && index === 0 ? { answers } : {}),
       });
-      const draft = { kind: 1, re: reference, content, name };
+      const draft = { kind: 1, re: reference, thread: root, content, name };
       const send = () => this.#outbox.queue(fromHex(channel), draft);
       const queued = await (ref ? this.#order.row(ref, name, undefined, send) : send());
       if (!queued) throw new ChatError("relay_not_queued", { failure: "failed" });
@@ -235,10 +235,11 @@ export class RelayProvider implements ChatProvider {
       content.say,
       async () => {
         await this.#flushed(ref);
-        const text = JSON.stringify({ thread: ref.thread, ...content });
+        const text = JSON.stringify(content);
         const name = this.#random(16);
+        const thread = referenceOf(ref.thread);
         const send = () =>
-          this.#outbox.queue(fromHex(ref.channel), { kind: 1, name, content: text });
+          this.#outbox.queue(fromHex(ref.channel), { kind: 1, thread, name, content: text });
         // Only a scheduled run's line is a row: the app draws a guess at the next prompt apart.
         const queued = await (content.say === "run"
           ? this.#order.row(ref, name, undefined, send)
@@ -258,7 +259,7 @@ export class RelayProvider implements ChatProvider {
     const re = this.#inbound.promptOf(ref);
     if (!re) throw new ChatError("relay_no_prompt", { failure: "refused", permanent: true });
     const body = shown(request);
-    const content = JSON.stringify({ thread: ref.thread, request: body, title });
+    const content = JSON.stringify({ request: body, title });
     // A request is not split: one that cannot fit is refused, so the core says it could not be shown.
     if (Buffer.byteLength(content) > REQUEST_ROOM)
       throw new ChatError("relay_too_large", { failure: "refused", permanent: true });
@@ -271,7 +272,13 @@ export class RelayProvider implements ChatProvider {
     } else this.#inbound.expect(name, { requestId, ref, type: request.type });
     const queued = await this.#order
       .row(ref, name, undefined, () =>
-        this.#outbox.queue(fromHex(ref.channel), { kind: 9, re, name, content }),
+        this.#outbox.queue(fromHex(ref.channel), {
+          kind: 9,
+          re,
+          thread: referenceOf(ref.thread),
+          name,
+          content,
+        }),
       )
       .catch(() => false);
     if (!queued) {
@@ -285,9 +292,14 @@ export class RelayProvider implements ChatProvider {
   async #edit(ref: ThreadRef, request: MessageId, body: object): Promise<boolean> {
     const name = fromHex(request);
     if (name.length !== 16) return false;
-    const content = JSON.stringify({ thread: ref.thread, ...body });
+    const content = JSON.stringify(body);
     const queued = await this.#outbox
-      .queue(fromHex(ref.channel), { kind: 11, re: { device: this.#self, name }, content })
+      .queue(fromHex(ref.channel), {
+        kind: 11,
+        re: { device: this.#self, name },
+        thread: referenceOf(ref.thread),
+        content,
+      })
       .catch(() => false);
     if (queued) this.#inbound.end(name);
     return queued;
@@ -313,6 +325,7 @@ export class RelayProvider implements ChatProvider {
     const limit = this.fileLimit;
     const threadKey = `${ref.channel}/${ref.thread}`;
     const reference = prompt ? referenceOf(prompt) : undefined;
+    const thread = referenceOf(ref.thread);
     const names: Bytes[] = [];
     let lost = false;
     let footered = false;
@@ -322,7 +335,7 @@ export class RelayProvider implements ChatProvider {
       content: string,
       re?: { device: Bytes; name: Bytes },
     ) => {
-      const draft = { kind, re, name, content };
+      const draft = { kind, re, thread, name, content };
       const send = () => outbox.queue(fromHex(ref.channel), draft);
       if (await order.row(ref, name, token, send).catch(() => false)) names.push(name);
       else lost = true;
@@ -338,14 +351,14 @@ export class RelayProvider implements ChatProvider {
     };
     /** Writes a line's text (`first`) or its edit, both by the text's `name`; true when queued. */
     const putLine = async (u: TaskUpdate, name: Bytes, first: boolean) => {
-      const frame = first ? { thread: ref.thread, say: "task" } : { thread: ref.thread };
+      const frame = first ? { say: "task" } : {};
       const content = fitLine(frame, lineOf(u), REQUEST_ROOM);
       if (content === undefined) return;
       // Before the text is queued, which can be read back at once: the bot closes no line this process wrote.
       if (first) inbound.mine.add(toHex(name));
       const draft = first
-        ? { kind: 1, re: reference, name, content }
-        : { kind: 11, re: { device: me, name }, content };
+        ? { kind: 1, re: reference, thread, name, content }
+        : { kind: 11, re: { device: me, name }, thread, content };
       const send = () => outbox.queue(fromHex(ref.channel), draft);
       // A line's text is a row of the thread; its edits are not.
       return (first ? order.row(ref, name, token, send) : send()).catch(() => false);
@@ -433,16 +446,12 @@ export class RelayProvider implements ChatProvider {
         if (pieces.length === 0 && options?.ending) pieces.push("");
         for (const [i, piece] of pieces.entries()) {
           const ending = options?.ending && i === pieces.length - 1;
-          const content = JSON.stringify({
-            thread: ref.thread,
-            markdown: piece,
-            ...(ending ? { ending } : {}),
-          });
+          const content = JSON.stringify({ markdown: piece, ...(ending ? { ending } : {}) });
           await write(4, random(16), content, { device: me, name: answer.name });
         }
       } else {
         for (const piece of pieces) {
-          const content = JSON.stringify({ thread: ref.thread, say: "say", markdown: piece });
+          const content = JSON.stringify({ say: "say", markdown: piece });
           await write(1, random(16), content);
         }
       }
@@ -501,18 +510,14 @@ export class RelayProvider implements ChatProvider {
             return false;
           });
           if (kept.length === 0) return;
-          const content = JSON.stringify({
-            thread: ref.thread,
-            say: "image",
-            line: toHex(held.name),
-          });
+          const content = JSON.stringify({ say: "image", line: toHex(held.name) });
           const files = kept.map((one, i) => ({
             bytes: one.data,
             type: one.mediaType,
             name: `image-${i + 1}.${IMAGE_EXTENSIONS[one.mediaType] ?? "img"}`,
           }));
           // Called, not awaited: `queueFile` seals and keeps the blob files before its first wait.
-          void outbox.queueFile(fromHex(ref.channel), { kind: 1, content, files }).then(
+          void outbox.queueFile(fromHex(ref.channel), { kind: 1, thread, content, files }).then(
             (sent) => {
               if (sent !== "queued") logger.warning(`dropped the images of call ${id}: ${sent}`);
             },
@@ -530,9 +535,9 @@ export class RelayProvider implements ChatProvider {
           if (footered) return true;
           footered = true;
           const fields = footerContent(footer, wall(), ownerAlone(owner, fromHex(ref.channel)));
-          const content = JSON.stringify({ thread: ref.thread, ...fields });
+          const content = JSON.stringify(fields);
           const name = random(16);
-          const put = () => outbox.queue(fromHex(ref.channel), { kind: 1, name, content });
+          const put = () => outbox.queue(fromHex(ref.channel), { kind: 1, thread, name, content });
           // The app draws a footer as a row only when it has text: one with none is written and not counted.
           const queued = await (fields.markdown ? order.row(ref, name, token, put) : put()).catch(
             () => undefined,
@@ -633,7 +638,8 @@ export class RelayProvider implements ChatProvider {
           {
             kind: 1,
             name: row,
-            content: JSON.stringify({ thread: ref.thread, say: "file", title }),
+            thread: referenceOf(ref.thread),
+            content: JSON.stringify({ say: "file", title }),
             files: [{ bytes: content, type: "application/octet-stream", name }],
           },
           () => this.#order.queued(ref, row),
@@ -662,8 +668,9 @@ export class RelayProvider implements ChatProvider {
     if (before === title) return;
     // Taken before the await, so two calls with the same words write one.
     this.#titles.set(key, title);
-    const content = JSON.stringify({ thread: ref.thread, say: "title", markdown: title });
-    if (await this.#outbox.queue(fromHex(ref.channel), { kind: 1, content })) return;
+    const content = JSON.stringify({ say: "title", markdown: title });
+    const thread = referenceOf(ref.thread);
+    if (await this.#outbox.queue(fromHex(ref.channel), { kind: 1, thread, content })) return;
     if (this.#titles.get(key) === title)
       before === undefined ? this.#titles.delete(key) : this.#titles.set(key, before);
     throw new ChatError("relay_not_queued", { failure: "failed" });

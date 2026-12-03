@@ -19,6 +19,7 @@ import {
   encodeBody,
   encodeHeader,
   encodeMessage,
+  type Message,
   type MessageBody,
   type MessageHeader,
   openMessage,
@@ -50,6 +51,7 @@ const header = (over: Partial<MessageHeader> = {}): MessageHeader => ({
   ...over,
 });
 const re = { device: fill(8), name: fill(9, 16) };
+const thread = { device: fill(13), name: fill(14, 16) };
 const err = (result: { ok: boolean; error?: string }) => (result.ok ? "ok" : result.error);
 
 /** The header's bytes written field by field, with none of the package's checks: a decoder's input. */
@@ -58,6 +60,7 @@ function raw(over: {
   counter?: number;
   to?: boolean;
   re?: boolean;
+  thread?: boolean;
   blobs?: Bytes[];
 }) {
   const w = new Writer()
@@ -71,6 +74,7 @@ function raw(over: {
     .u8(over.kind ?? 1);
   w.opt(over.to ? fill(10) : undefined, (x, v) => x.b32(v));
   w.opt(over.re ? re : undefined, (x, v) => x.b32(v.device).b16(v.name));
+  w.opt(over.thread ? thread : undefined, (x, v) => x.b32(v.device).b16(v.name));
   w.list(over.blobs ?? [], (x, b) => x.b32(b));
   return w.b16(base.name).bytes();
 }
@@ -96,6 +100,8 @@ const ALLOWED: Record<number, string[]> = {
   17: ["none"],
   18: ["none"],
 };
+// The kinds a conversation holds in a thread (design 4.7): the others refuse a header with a `thread`.
+const THREADED = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11];
 const shapes: Record<string, { to: boolean; re: boolean }> = {
   none: { to: false, re: false },
   to: { to: true, re: false },
@@ -118,22 +124,76 @@ test("a header of each kind encodes and decodes back to the same bytes", () => {
     assert.deepEqual(back.value.blobs, [fill(11), fill(12)], "sorted on the wire");
     assert.deepEqual(encodeHeader(back.value), bytes);
     assert.deepEqual(back.value.re, h.re);
+    assert.equal(back.value.thread, undefined);
+  }
+});
+
+test("a header with a thread encodes and decodes back to the same bytes, the thread after the re", () => {
+  for (const kind of THREADED) {
+    const shape = shapes[(ALLOWED[kind] as string[])[0] as string] as { to: boolean; re: boolean };
+    const h = header({
+      kind,
+      to: shape.to ? fill(10) : undefined,
+      re: shape.re ? re : undefined,
+      thread,
+    });
+    const bytes = encodeHeader(h);
+    assert.deepEqual(bytes, raw({ kind, ...shape, thread: true }), `kind ${kind}: field by field`);
+    const back = decodeHeader(bytes);
+    assert.ok(back.ok);
+    assert.deepEqual(back.value.thread, thread);
+    assert.deepEqual(encodeHeader(back.value), bytes);
   }
 });
 
 test("the kind table both ways: the decoder takes exactly the shapes the table allows", () => {
   for (let kind = 1; kind <= 18; kind++)
     for (const [shape, flags] of Object.entries(shapes)) {
-      const allowed = (ALLOWED[kind] as string[]).includes(shape);
-      assert.equal(decodeHeader(raw({ kind, ...flags })).ok, allowed, `kind ${kind} ${shape}`);
-      const h = header({
-        kind,
-        to: flags.to ? fill(10) : undefined,
-        re: flags.re ? re : undefined,
-      });
-      if (allowed) encodeHeader(h);
-      else assert.throws(() => encodeHeader(h), RangeError, `kind ${kind} ${shape}`);
+      for (const threaded of [false, true]) {
+        const allowed =
+          (ALLOWED[kind] as string[]).includes(shape) && (!threaded || THREADED.includes(kind));
+        const at = `kind ${kind} ${shape}${threaded ? " with a thread" : ""}`;
+        assert.equal(decodeHeader(raw({ kind, ...flags, thread: threaded })).ok, allowed, at);
+        const h = header({
+          kind,
+          to: flags.to ? fill(10) : undefined,
+          re: flags.re ? re : undefined,
+          thread: threaded ? thread : undefined,
+        });
+        if (allowed) encodeHeader(h);
+        else assert.throws(() => encodeHeader(h), RangeError, at);
+      }
     }
+});
+
+test("a thread's presence byte is 0 or 1, and its bytes are whole", () => {
+  const withThread = raw({ thread: true });
+  const at = raw({}).length - 4 - 16 - 1; // the thread's presence byte: before the blobs' count and the name
+  const bad = Uint8Array.from(withThread);
+  bad[at] = 2;
+  assert.equal(decodeHeader(bad).ok, false, "a presence byte of 2");
+  assert.equal(decodeHeader(withThread.slice(0, withThread.length - 30)).ok, false, "cut short");
+  assert.equal(decodeHeader(withThread).ok, true);
+});
+
+test("a message sealed with a thread opens, and one whose header's thread changed after sealing does not", () => {
+  const h = { ...base, thread };
+  const signed = sealMessage(platform, epochKey, h, empty);
+  const decoded = decodeMessage(signed);
+  assert.ok(decoded.ok);
+  assert.deepEqual(decoded.value.header.thread, thread);
+  assert.equal(openMessage(platform, epochKey, decoded.value).ok, true);
+  for (const changed of [{ ...thread, name: fill(15, 16) }, undefined]) {
+    const moved: Message = {
+      ...decoded.value,
+      header: { ...decoded.value.header, thread: changed },
+    };
+    assert.equal(
+      openMessage(platform, epochKey, moved).ok,
+      false,
+      "the header is the body's additional data",
+    );
+  }
 });
 
 test("a kind outside the table fails to decode, and does not encode", () => {

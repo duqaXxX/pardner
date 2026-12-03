@@ -16,6 +16,8 @@ struct ThreadPanel: View {
     var composer: ComposerModel?
     /// The channel the thread is in, where its calls' paths and file rows open their files; nil where the window has no pairing.
     var channel: Data?
+    /// What asks for older pages of the thread; nil where the window holds all it shows.
+    var history: HistoryModel?
     /// The card that has the keyboard, by its request's reference: only a click or Tab gives it, and a card that ends leaves it to no other.
     @FocusState private var focus: MessageRef?
     /// Only makes the view draw again when the day, the time zone or the clock changes; the day words are computed from the moment of drawing.
@@ -56,6 +58,7 @@ struct ThreadPanel: View {
             ScrollView {
                 // Lazy, as the conversation is: a turn of hundreds of lines and a diff of thousands build the rows on screen alone.
                 LazyVStack(alignment: .leading, spacing: ThreadRow.stack) {
+                    if let history, let channel { OlderRow(history: history, key: HistoryModel.Key(channel: channel, thread: thread.key), rows: rows.count) }
                     if let day = days[0] { DaySeparator(label: day) }
                     if let root = thread.root {
                         MessageRow(model: model, icons: icons, message: root, queued: queued.contains(root.ref), mark: .thread, place: place)

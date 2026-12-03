@@ -5,6 +5,10 @@ import type { Message, MessageHeader, Reference } from "./messages.ts";
 /** The key of a prompt, by its sender and name: the store's, and every device's. */
 export const refKey = (r: Reference): string => `${idKey(r.device)}${idKey(r.name)}`;
 
+/** The triple condition 4 counts (security design 5.6): epoch, sender, run and counter, the slot a message takes in its epoch. */
+export const slotKey = (h: MessageHeader): string =>
+  `${idKey(h.epoch)}${idKey(h.sender)}${idKey(h.run)}${h.counter}`;
+
 /**
  * What a device remembers of the messages it accepted, in memory (security design 5.6). The caller
  * builds a new one when it reads the sequence again from the start.
@@ -13,7 +17,6 @@ export class Seen {
   #slots = new Set<string>();
   #names = new Set<string>();
 
-  #slot = (h: MessageHeader) => `${idKey(h.epoch)}${idKey(h.sender)}${idKey(h.run)}${h.counter}`;
   #name = (h: MessageHeader) => `${idKey(h.sender)}${idKey(h.name)}`;
 
   /**
@@ -23,13 +26,13 @@ export class Seen {
    * read, so that one a bot has to read again (a file it waits for) is not refused the second time.
    */
   check(h: MessageHeader): "first" | "copy" | "again" {
-    if (this.#slots.has(this.#slot(h))) return "again";
+    if (this.#slots.has(slotKey(h))) return "again";
     return this.#names.has(this.#name(h)) ? "copy" : "first";
   }
 
   /** Records an accepted message. */
   add(h: MessageHeader): void {
-    this.#slots.add(this.#slot(h));
+    this.#slots.add(slotKey(h));
     this.#names.add(this.#name(h));
   }
 }
