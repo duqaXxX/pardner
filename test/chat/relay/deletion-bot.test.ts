@@ -1,7 +1,7 @@
 /**
  * What the bot does with a deletion (deletion design 3.6, 3.7) against a real relay in a child process:
  * nothing is written into what a deletion covers, an outbox gives up what it covers, a result 12 keeps an item
- * until then, and the bot deletes the messages of its own the relay did not erase.
+ * until then, and the bot deletes the messages of its own the relay did not erase (the residual of the sweep, design 12.6).
  */
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
@@ -15,10 +15,12 @@ import { KIND_DELETION } from "../../../src/protocol/outbox.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { fill, signedBy } from "../../relay/world.ts";
-import { botOn, hex, incarnation, rig } from "./relay-rig.ts";
+import { botOn, hex, incarnation, rig, type Submit } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
-const line = (thread: string, markdown = "x") => JSON.stringify({ thread, say: "say", markdown });
+const line = (markdown = "x") => JSON.stringify({ say: "say", markdown });
+/** A thread the deletions in these tests do not cover: a root nobody wrote. */
+const other: Reference = { device: fill(5), name: fill(5, 16) };
 const idOf = (m: Reference) => toHex(m.device) + toHex(m.name);
 
 /** alice's deletion of `targets` (a channel's when none), placed by the relay. */
@@ -36,6 +38,38 @@ async function erase(r: Rig, n: number, targets: Reference[] = []) {
   );
   const answer = await r.as((link) => link.submit(6, e));
   assert.equal((answer as { code: number }).code, 0);
+}
+
+/**
+ * The residual of the sweep (deletion design 12.6): a line of the bot's placed before the deletion that
+ * names an outbox item `gone`, which the deletion then covers by its thread and the bot drops. The
+ * relay's closure never meets that name and so keeps the line; the bot's own closure takes it in.
+ * Returns once the line is on the relay and `gone` waits in the outbox.
+ */
+async function residual(
+  r: Rig,
+  b: ReturnType<typeof botOn>,
+  hold: { on: boolean },
+  root: Reference,
+  gone: Uint8Array,
+) {
+  const edit = { device: r.botId as Uint8Array, name: gone };
+  assert.equal(await b.outbox.queue(r.channel, { kind: 1, re: edit, content: line() }), true);
+  await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
+  hold.on = true;
+  assert.equal(
+    await b.outbox.queue(r.channel, { kind: 1, name: gone, thread: root, content: line("gone") }),
+    true,
+  );
+}
+/** A submit that sends no message (item-kind 4) once `hold.on` is set: what `residual` queues last waits in the outbox until a deletion covers it. */
+function holding() {
+  const hold = { on: false };
+  const submit =
+    (real: Submit): Submit =>
+    async (kind, signed, sig) =>
+      hold.on && kind === 4 ? undefined : real(kind, signed, sig);
+  return { hold, submit };
 }
 
 /** alice's prompt, handed to the core: the thread it opens. */
@@ -75,10 +109,13 @@ test(
       const root = await prompted(r, b);
       await erase(r, 9, [root]);
       await b.until(() => b.outs.some((o) => o.do === "deletion"));
-      // The relay cannot see a thread: only the bot's own gate keeps the first line out.
-      assert.equal(await b.outbox.queue(r.channel, { kind: 1, content: line(idOf(root)) }), true);
+      // The bot's own gate keeps the first line out; the relay would refuse it with 12 too.
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, content: line(hex(fill(5)), "kept") }),
+        await b.outbox.queue(r.channel, { kind: 1, thread: root, content: line() }),
+        true,
+      );
+      assert.equal(
+        await b.outbox.queue(r.channel, { kind: 1, thread: other, content: line("kept") }),
         true,
       );
       await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
@@ -104,7 +141,7 @@ test(
     const late = fill(77, 16);
     let twelves = 0;
     const b = botOn(r, {
-      // The relay's answer to a message of a thread a deletion covers, which it cannot see: here it says 12 for one name.
+      // The relay's answer to a message of a thread a deletion covers, as a start that forgot the refusals says it late: here it says 12 for one name.
       submit: (real) => async (kind, signed, sig) => {
         const m = decodeMessage(signed);
         if (m.ok && bytesEqual(m.value.header.name, late)) return ++twelves && 12;
@@ -116,12 +153,17 @@ test(
       await b.rested();
       const root = await prompted(r, b);
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, name: late, content: line(idOf(root), "late") }),
+        await b.outbox.queue(r.channel, {
+          kind: 1,
+          name: late,
+          thread: root,
+          content: line("late"),
+        }),
         true,
       );
       await b.until(() => twelves > 0);
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, content: line(hex(fill(5)), "after") }),
+        await b.outbox.queue(r.channel, { kind: 1, thread: other, content: line("after") }),
         true,
       );
       await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
@@ -143,14 +185,13 @@ test(
   DARWIN,
   async () => {
     const r = await rig();
-    const b = botOn(r);
+    const { hold, submit } = holding();
+    const b = botOn(r, { submit });
     try {
       b.connection.start();
       await b.rested();
       const root = await prompted(r, b);
-      // A line of the thread the deleting device never held: written, placed, and not in the deletion.
-      assert.equal(await b.outbox.queue(r.channel, { kind: 1, content: line(idOf(root)) }), true);
-      await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
+      await residual(r, b, hold, root, fill(70, 16));
       await erase(r, 9, [root]);
       await b.until(async () => !(await r.held()).messages.some((m) => m.kind === 1));
       await b.until(() => b.queued().length === 0);
@@ -196,16 +237,16 @@ test(
   DARWIN,
   async () => {
     const r = await rig();
+    const { hold, submit } = holding();
     const b = botOn(r, {
       submit: (real) => async (kind, signed, sig) =>
-        kind === 6 ? undefined : real(kind, signed, sig),
+        kind === 6 ? undefined : submit(real)(kind, signed, sig),
     });
     try {
       b.connection.start();
       await b.rested();
       const root = await prompted(r, b);
-      assert.equal(await b.outbox.queue(r.channel, { kind: 1, content: line(idOf(root)) }), true);
-      await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
+      await residual(r, b, hold, root, fill(70, 16));
       await erase(r, 9, [root]);
       const deletions = () => b.queued().filter((i) => i.kind === KIND_DELETION);
       await b.until(() => deletions().length === 1);
@@ -228,9 +269,10 @@ test(
   async () => {
     const r = await rig();
     let sent = 0;
+    const { hold, submit } = holding();
     const b = botOn(r, {
       submit: (real) => async (kind, signed, sig) => {
-        if (kind !== 6) return real(kind, signed, sig);
+        if (kind !== 6) return submit(real)(kind, signed, sig);
         sent++;
         return 1;
       },
@@ -239,8 +281,7 @@ test(
       b.connection.start();
       await b.rested();
       const root = await prompted(r, b);
-      assert.equal(await b.outbox.queue(r.channel, { kind: 1, content: line(idOf(root)) }), true);
-      await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
+      await residual(r, b, hold, root, fill(70, 16));
       await erase(r, 9, [root]);
       await b.until(() => sent === 1);
       const rests = b.outs.filter((o) => o.do === "rest").length;
@@ -281,7 +322,7 @@ test(
       assert.deepEqual(b.gone[0]?.stop, [{ channel: hex(r.channel), thread: idOf(root) }]);
       // The thread itself is not deleted: writes into it go on.
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, content: line(idOf(root), "again") }),
+        await b.outbox.queue(r.channel, { kind: 1, thread: root, content: line("again") }),
         true,
       );
       await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
@@ -402,7 +443,8 @@ test(
           kind: 9,
           re: first,
           name: asked,
-          content: JSON.stringify({ thread: idOf(first), request: { type: "permission" } }),
+          thread: first,
+          content: JSON.stringify({ request: { type: "permission" } }),
         }),
         true,
       );
@@ -532,7 +574,7 @@ test(
       await b.until(() => b.outs.some((o) => o.do === "deletion"));
       const name = fill(70, 16);
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, name, content: line(idOf(root)) }),
+        await b.outbox.queue(r.channel, { kind: 1, name, thread: root, content: line() }),
         true,
       );
       assert.equal(await b.outbox.landed([name]), false);
@@ -566,7 +608,8 @@ test(
       const root = await prompted(r, b);
       const sending = b.outbox.queueFile(r.channel, {
         kind: 1,
-        content: line(idOf(root), "see"),
+        thread: root,
+        content: line("see"),
         files: [{ bytes: Uint8Array.of(1), type: "t", name: "a" }],
       });
       await erase(r, 9, [root]);
@@ -601,7 +644,8 @@ test(
         kind: 9,
         re: first,
         name: asked,
-        content: JSON.stringify({ thread: idOf(first), request: { type: "permission" } }),
+        thread: first,
+        content: JSON.stringify({ request: { type: "permission" } }),
       });
       await b.until(() => b.queued().length === 0);
       // The core's own id for the request is not the message's name.
@@ -707,7 +751,12 @@ test(
       await b.rested();
       const root = await prompted(r, b);
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, name: fill(70, 16), content: line(idOf(root)) }),
+        await b.outbox.queue(r.channel, {
+          kind: 1,
+          name: fill(70, 16),
+          thread: root,
+          content: line(),
+        }),
         true,
       );
       await b.until(() => codes.length > 0);

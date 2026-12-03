@@ -23,18 +23,13 @@ public struct LiveMainWindow: View {
 
     public var body: some View {
         ZStack {
-            MainWindow(model: conversation.reading, devices: devices, settings: settings, channels: channels, sections: sections, composers: composers)
+            MainWindow(model: conversation.reading, devices: devices, settings: settings, channels: channels, sections: sections, composers: composers, history: conversation.history)
                 .accessibilityHidden(covered)
             if covered { StartCover().transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.2), value: covered)
-        // The sections count as read once told, current or waiting for a key that may never come (`behind`): the tree shown is then the
-        // one the sidebar keeps.
-        .onChange(of: channels.ready && (sections.current || sections.behind), initial: true) { if $1 { uncover() } }
-        .task {
-            try? await Task.sleep(for: StartCover.limit)
-            uncover()
-        }
+        // The first page of the channel shown is answered, or the start is read and no page is due, or no read will end (paged-history design 5.1).
+        .onChange(of: conversation.history.startEnded, initial: true) { if $1 { uncover() } }
     }
 
     private func uncover() {
@@ -43,11 +38,11 @@ public struct LiveMainWindow: View {
     }
 }
 
-/// The logo over the whole window while the app first reads the relay, so the sidebar never jumps as the device list and the sections
-/// arrive. It goes once both are read, or after `limit` whatever is still missing, and never comes back in the process's life: a reopened
-/// window or a reconnection keeps the window as it is.
+/// The logo over the whole window while the app first reads the relay, so the sidebar does not jump as the device list and the sections
+/// arrive. It goes when the channel shown has its first page, or at once when the start set is read and none is due, or when no read will end
+/// (`HistoryModel.startEnded`); the sidebar can still change for a frame when the account has no channel or when no read will end. It never comes back
+/// in the process's life: a reopened window or a reconnection keeps the window as it is.
 struct StartCover: View {
-    static let limit: Duration = .seconds(30)
     /// Set when the cover went, for every window built after it.
     static var done = false
 
@@ -76,6 +71,8 @@ public struct MainWindow: View {
     let sections: SectionsModel?
     /// The composers; nil in the samples.
     let composers: Composers?
+    /// What asks for older pages and shows their progress; nil in the samples, which hold all they show.
+    let history: HistoryModel?
     /// The clock the usage boxes count from; nil is the real one (the screenshots fix it).
     let now: Date?
     @State private var channel: Data?
@@ -88,8 +85,9 @@ public struct MainWindow: View {
     enum Tab: String, CaseIterable { case conversation = "Conversation", sessions = "Sessions" }
 
     /// The window over `model`, with a channel and a thread open when given.
-    public init(model: ReadingModel, devices: DevicesModel? = nil, settings: SettingsModel? = nil, channels: ChannelsModel? = nil, sections: SectionsModel? = nil, composers: Composers? = nil, channel: Data? = nil, thread: String? = nil, now: Date? = nil) {
+    public init(model: ReadingModel, devices: DevicesModel? = nil, settings: SettingsModel? = nil, channels: ChannelsModel? = nil, sections: SectionsModel? = nil, composers: Composers? = nil, history: HistoryModel? = nil, channel: Data? = nil, thread: String? = nil, now: Date? = nil) {
         self.model = model
+        self.history = history
         self.now = now
         self.devices = devices
         self.settings = settings
@@ -173,6 +171,9 @@ public struct MainWindow: View {
         // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: shown?.id) { thread = nil; opener?.hide() }
+        // The channel on screen and the thread open ask their pages and let go of what they leave (paged-history design 5.2 to 5.4).
+        .onChange(of: shown?.id, initial: true) { history?.show($1) }
+        .onChange(of: openThread?.key, initial: true) { history?.open(thread: $1) }
         // A main window that appears again (the Dock) opens on a channel of its own: a file shown before it closed is not drawn over it.
         .onAppear { opener?.hide() }
         // A file shown after the viewer closed draws its thread's panel again.
@@ -193,7 +194,7 @@ public struct MainWindow: View {
             conversation: pane(Group {
                 if let c = shown {
                     // The header stands over this column from the top: the list starts under it.
-                    ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, tab: $tab, thread: $thread)
+                    ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, history: history, tab: $tab, thread: $thread)
                         .padding(.top, Columns.headerHeight)
                 } else {
                     Empty(hint: Self.emptyHint(devicesRead: devices?.ready ?? false, hasBot: !bots.isEmpty,
@@ -207,7 +208,7 @@ public struct MainWindow: View {
                 // the thread's composer itself, so the composer is drawn once (file-viewer design, 3.4).
                 if let c = shown, let key = thread, let t = openThread {
                     let viewerHasIt = opener?.shown.map { $0.channel == c.id && $0.thread == key } ?? false
-                    ThreadPanel(model: model, icons: icons, thread: t, close: { thread = nil }, composer: viewerHasIt ? nil : composers?.composer(channel: c.id, thread: key), channel: c.id)
+                    ThreadPanel(model: model, icons: icons, thread: t, close: { thread = nil }, composer: viewerHasIt ? nil : composers?.composer(channel: c.id, thread: key), channel: c.id, history: history)
                         .padding(.top, Columns.headerHeight)
                 }
             }),

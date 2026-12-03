@@ -171,6 +171,7 @@ interface HeaderJson {
   kind: number;
   to?: string;
   re?: { device: string; name: string };
+  thread?: { device: string; name: string };
   blobs: string[];
   name: string;
 }
@@ -783,6 +784,7 @@ const headerOf = (j: HeaderJson): MessageHeader => ({
   incarnation: fromHex(j.incarnation),
   to: maybe(j.to),
   re: j.re && { device: fromHex(j.re.device), name: fromHex(j.re.name) },
+  thread: j.thread && { device: fromHex(j.thread.device), name: fromHex(j.thread.name) },
   blobs: j.blobs.map((b) => fromHex(b)),
   name: fromHex(j.name),
 });

@@ -20,6 +20,7 @@ import {
   type LoggedMember,
   spaceNonce,
 } from "../../src/protocol/member-log.ts";
+import { decodeMessage, encodeHeader } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { encodeHead, runningHash } from "../../src/protocol/proofs.ts";
 import type { Out, Reading, Who } from "../../src/protocol/reading.ts";
@@ -80,6 +81,28 @@ export class Wire {
         .map((i, at): Frame => ({ type: "item", position: from + at, ...i })),
       this.head(),
     ];
+  }
+  /** The item at `position` as the relay gives a message in a light read: its id and its header as signed. */
+  stub(position: number): Frame {
+    const i = this.items[position] as Item;
+    const m = decodeMessage(i.signed);
+    assert.ok(i.kind === 4 && m.ok, "a message");
+    return {
+      type: "stub",
+      position,
+      id: signedId(platform, i.signed),
+      header: encodeHeader(m.value.header),
+    };
+  }
+  /** A light read from `from`: as `read`, each message as its stub. */
+  readLight(from = 0): Frame[] {
+    return this.read(from).map((f) =>
+      f.type === "item" && f.kind === 4 ? this.stub(f.position) : f,
+    );
+  }
+  /** A `got` of the item at `position`, whole. */
+  got(request: number, position: number): Frame {
+    return { type: "got", request, position, ...(this.items[position] as Item) };
   }
   /** A push: the items from `from` up to `to`, and the head over them. */
   push(from: number, to = this.items.length): Frame[] {

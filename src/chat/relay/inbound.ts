@@ -23,7 +23,7 @@ import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out } from "../../protocol/reading.ts";
 import type { ChatInbound, InboundMessage, OpenedFile, OwnerAnswer, ThreadRef } from "../seam.ts";
 import { attach } from "./attachments.ts";
-import { referenceOf, toHex } from "./hex.ts";
+import { idOf, referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import type { Order } from "./order.ts";
 import { type FileSent, type Outbox, refusedText } from "./outbox.ts";
@@ -155,10 +155,16 @@ export class Inbound {
   #channels = new Map<string, Bytes>(); // the channel of each prompt or reply read, for the notices of `caughtUp`
   #replies = new Map<string, { name: Bytes; text: string }>(); // by prompt: its answer's name and the text of its replies
   #answered = new Set<string>(); // the prompts of this process that have their answer queued
-  #turns = new Map<string, { channel: Bytes; thread: string; ref: Reference }>(); // the prompts handed on and not answered: the turns a deletion may touch
+  #turns = new Map<
+    string,
+    { channel: Bytes; thread: string; ref: Reference; root: Reference | undefined }
+  >(); // the prompts handed on and not answered: the turns a deletion may touch, with the thread each is in
   #closing = new Map<string, Promise<void>>(); // `channel/thread` -> the core's close for a deletion, which a prompt or reply into the thread waits for
   // The bot's own lines read back that are still open, by the text's name: its channel and the newest body read.
-  #lines = new Map<string, { channel: Bytes; name: Bytes; body: Record<string, unknown> }>();
+  #lines = new Map<
+    string,
+    { channel: Bytes; name: Bytes; thread: Reference | undefined; body: Record<string, unknown> }
+  >();
 
   constructor(options: InboundOptions) {
     this.#o = options;
@@ -346,11 +352,10 @@ export class Inbound {
     const opened = key ? openMessage(this.#o.platform, key, message) : undefined;
     const body = opened?.ok ? parse(opened.value.content) : undefined;
     const type = record(body?.request)?.type;
-    if (typeof body?.thread !== "string" || typeof type !== "string" || !Object.hasOwn(TYPES, type))
-      return;
+    if (!body || !h.thread || typeof type !== "string" || !Object.hasOwn(TYPES, type)) return;
     const base = {
       requestId: toHex(h.name),
-      ref: { channel: toHex(h.channel), thread: body.thread },
+      ref: { channel: toHex(h.channel), thread: idOf(h.thread) },
     };
     if (type === "question") {
       const questions = questionsOf(body.request);
@@ -374,7 +379,7 @@ export class Inbound {
     const line = record(body?.task);
     if (!body || !line || (h.kind === 1 ? body.say !== "task" : false)) return;
     if (line.status === "pending" || line.status === "in_progress")
-      this.#lines.set(toHex(name), { channel: h.channel, name, body });
+      this.#lines.set(toHex(name), { channel: h.channel, name, thread: h.thread, body });
     else this.#lines.delete(toHex(name));
   }
 
@@ -385,16 +390,19 @@ export class Inbound {
    */
   #closeLines(): void {
     for (const [at, held] of this.#lines) {
-      const { channel, name, body } = held;
+      const { channel, name, thread, body } = held;
       const task = { ...record(body.task), status: "error", output: STOPPED, details: null };
-      const content = fitLine({ thread: body.thread }, task as Line, REQUEST_ROOM);
+      const content = fitLine({}, task as Line, REQUEST_ROOM);
       if (content === undefined) continue;
       this.#lines.delete(at); // not queued twice by a rest that comes before the write is answered
-      void this.#put(channel, { kind: 11, re: { device: this.#o.self, name }, content }).then(
-        (queued) => {
-          if (!queued && !this.#lines.has(at)) this.#lines.set(at, held);
-        },
-      );
+      void this.#put(channel, {
+        kind: 11,
+        re: { device: this.#o.self, name },
+        thread,
+        content,
+      }).then((queued) => {
+        if (!queued && !this.#lines.has(at)) this.#lines.set(at, held);
+      });
     }
   }
 
@@ -409,7 +417,8 @@ export class Inbound {
   #queue(channel: Bytes | undefined, notices: Notice[]): void {
     for (const n of notices) {
       const to = channel ?? this.#channels.get(refKey(n.re));
-      if (to) this.#put(to, { kind: n.kind, re: n.re, name: n.name, content: "{}" });
+      if (to)
+        this.#put(to, { kind: n.kind, re: n.re, thread: n.thread, name: n.name, content: "{}" });
       else this.#o.log("relay: a notice had no channel");
     }
     if (notices.some((n) => n.kind !== 3)) this.#persist().catch(this.#stored); // a start is stored when it is read back
@@ -437,17 +446,17 @@ export class Inbound {
     const ended = new Set([...stop, ...threads].map((r) => r.thread));
     const over = (c: Bytes | string, thread: string) =>
       (typeof c === "string" ? c : toHex(c)) === at && (whole || ended.has(thread));
-    const cut: Reference[] = [];
+    const cut: { ref: Reference; root: Reference | undefined }[] = [];
     for (const [key, t] of this.#turns) {
       if (!over(t.channel, t.thread)) continue;
       this.#turns.delete(key);
       const held = { sender: t.ref.device, name: t.ref.name };
-      if (!this.#o.outbox.covers(channel, held, referenceOf(t.thread))) cut.push(t.ref);
+      if (!this.#o.outbox.covers(channel, held, referenceOf(t.thread))) cut.push(t);
     }
-    for (const ref of cut) {
+    for (const { ref, root } of cut) {
       this.#answered.add(refKey(ref)); // the core's `handled` writes no answer
       this.#replies.delete(refKey(ref));
-      this.#queue(channel, this.#reader.cutNow(ref));
+      this.#queue(channel, this.#reader.cutNow(ref, root));
     }
     for (const [key, w] of [...this.waiting])
       if (over(w.ref.channel, w.ref.thread)) this.end(this.#nameOf(key));
@@ -506,10 +515,7 @@ export class Inbound {
   /** Whether a deletion read covers the prompt `run` of `channel`: its message, or the thread it is in. */
   #covers(run: Prompt, channel: Bytes): boolean {
     const { device, name } = run.ref;
-    const thread = parse(run.body.content)?.thread;
-    const root =
-      typeof thread === "string" && referenceOf(thread) ? thread : toHex(device) + toHex(name);
-    return this.#o.outbox.covers(channel, { sender: device, name }, referenceOf(root));
+    return this.#o.outbox.covers(channel, { sender: device, name }, run.thread ?? run.ref);
   }
 
   /** Starts the hand-on and returns at once: the chain keeps the order of the calls, and a turn never holds the reading (C7). */
@@ -517,8 +523,7 @@ export class Inbound {
     const body = parse(run.body.content);
     const { device, name } = run.ref;
     const id = toHex(device) + toHex(name);
-    const thread =
-      typeof body?.thread === "string" && referenceOf(body.thread) ? body.thread : undefined;
+    const thread = run.thread && idOf(run.thread);
     // A deletion read since the hand-on was queued: a deleted prompt is never run, nor a reply to a request (design 3.7).
     if (this.#covers(run, channel)) return;
     // The core closes the thread's session for a deletion: this waits for that, then runs again (the thread's other messages, and other threads, do not).
@@ -533,7 +538,12 @@ export class Inbound {
       void this.#answer(run, run.answers, body, channel);
       return;
     }
-    this.#turns.set(refKey(run.ref), { channel, thread: thread ?? id, ref: run.ref });
+    this.#turns.set(refKey(run.ref), {
+      channel,
+      thread: thread ?? id,
+      ref: run.ref,
+      root: run.thread,
+    });
     const target = this.#target;
     if (!target || typeof body?.text !== "string") {
       this.#o.log("relay: a prompt was not handed on");
@@ -665,12 +675,8 @@ export class Inbound {
       kind: 5,
       re: run.ref,
       name: name ?? row,
-      content: JSON.stringify({
-        thread,
-        markdown: text,
-        ...extra,
-        ...(session ? {} : { session: false }),
-      }),
+      thread: referenceOf(thread),
+      content: JSON.stringify({ markdown: text, ...extra, ...(session ? {} : { session: false }) }),
       files,
     });
     const failed = (e: Error) => {
@@ -721,7 +727,7 @@ export class Inbound {
   ): Promise<void> {
     const key = refKey(answers);
     const request = this.waiting.get(key);
-    const thread = request?.ref.thread ?? "";
+    const thread = run.thread ? idOf(run.thread) : ""; // the reply's own, as the owner's app wrote it
     const target = this.#target;
     const answer = request && answerOf(body?.answer, request);
     let said = "";

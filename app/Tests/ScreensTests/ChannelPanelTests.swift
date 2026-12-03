@@ -50,7 +50,7 @@ final class ChannelPanelTests: XCTestCase {
                 "name": .bytes(name), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_763_600_000_000.0 + Double(position) * 60_000),
                 "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array([]),
                 "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
-                "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)), "again": .bool(false),
+                "thread": headerThread(json), "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)), "again": .bool(false),
             ]))
             position += 1
             return MessageRef(device: sender, name: name)

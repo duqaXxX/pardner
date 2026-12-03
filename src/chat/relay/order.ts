@@ -10,7 +10,7 @@ import { type Message, openMessage } from "../../protocol/messages.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
 import type { ThreadRef } from "../seam.ts";
-import { fromHex, toHex } from "./hex.ts";
+import { fromHex, idOf, toHex } from "./hex.ts";
 import type { Outbox } from "./outbox.ts";
 
 export interface OrderOptions {
@@ -139,12 +139,7 @@ export class Order {
     const body = content === undefined ? undefined : parse(content);
     if (!body) return;
     // A prompt with no thread opens one named by its own id.
-    const thread =
-      typeof body.thread === "string"
-        ? body.thread
-        : h.kind === 2
-          ? toHex(h.sender) + name
-          : undefined;
+    const thread = h.thread ? idOf(h.thread) : h.kind === 2 ? toHex(h.sender) + name : undefined;
     const counted =
       h.kind === 2 ? body.open !== true : body.say === undefined || DRAWN.has(body.say as string);
     const key = `${toHex(h.channel)}/${thread}`;

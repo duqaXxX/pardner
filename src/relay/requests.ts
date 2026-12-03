@@ -10,8 +10,10 @@
 import { bytesEqual } from "../protocol/bytes.ts";
 import { decodeHistorySeal, encodeHistorySeal } from "../protocol/epochs.ts";
 import { encodeFrame, type Frame } from "../protocol/frames.ts";
+import { decodeMessage, encodeHeader } from "../protocol/messages.ts";
 import type { Bytes } from "../protocol/platform.ts";
 import { erase } from "./erase.ts";
+import type { Placed } from "./journal.ts";
 import { Outbox } from "./outbox.ts";
 import type { Serving } from "./proofs.ts";
 import { Code, type Conn } from "./sequence.ts";
@@ -58,6 +60,8 @@ interface Follow {
   generation: number;
   /** The `position` frame of the read that started it is not sent yet. */
   starting: boolean;
+  /** A `read-light` whose first pass has not sent its head: a message goes as a `stub`. */
+  light: boolean;
   /** A pass is queued or running. */
   passing: boolean;
   /** A round completed while it was passing: another pass follows. */
@@ -65,16 +69,26 @@ interface Follow {
   live: boolean;
 }
 
-/** An `item` is a `submit` and 4 bytes more (PD 6.7): a submit whose item would pass the frame limit is placed nowhere. */
+/** An `item` is a `submit` and 4 bytes more, a `got` 8 (PD 6.7): a submit whose `got` would pass the frame limit is placed nowhere, so that no item is one the relay cannot give. */
 function itemFits(f: Extract<Frame, { type: "submit" }>): boolean {
   if (f.signed.length < LARGE) return true;
   try {
-    encodeFrame({ type: "item", position: 0, kind: f.kind, signed: f.signed, sig: f.sig }, true);
+    encodeFrame(
+      { type: "got", request: 0, position: 0, kind: f.kind, signed: f.signed, sig: f.sig },
+      true,
+    );
     return true;
   } catch (error) {
     if (error instanceof RangeError) return false;
     throw error;
   }
+}
+
+/** A message as a `stub` (PD 6.7): the id the journal holds at its position and its header as signed. */
+function stubOf(position: number, id: Bytes, signed: Bytes): Frame {
+  const message = decodeMessage(signed);
+  if (!message.ok) throw new Error("a message of the journal that does not decode");
+  return { type: "stub", position, id, header: encodeHeader(message.value.header) };
 }
 
 export class Requests {
@@ -165,6 +179,20 @@ export class Requests {
       } while (!next.done);
       out.send({ type: "result", request, code: 0 });
     };
+    // A get: a `got` per step while the socket takes them (4.5), then its `result`; a pass of the outbox, which goes ahead of a file's stream (4.2).
+    const pages = function* (request: number, positions: number[]): Generator<void> {
+      const page = s.seq.page(conn, positions);
+      if (!("items" in page)) return answer(settled(page.code), (code) => reply(request, code));
+      for (const { position, kind, signed, sig, tombstone } of page.items()) {
+        out.send(
+          tombstone
+            ? { type: "got", request, position, kind: 5, tombstone }
+            : { type: "got", request, position, kind: kind as 1, signed, sig },
+        );
+        yield;
+      }
+      out.send({ type: "result", request, code: 0 });
+    };
     const stop = () => {
       if (follow) follow.live = false;
       if (follow) this.#follows.delete(follow);
@@ -196,7 +224,7 @@ export class Requests {
         answer(after(placed.ticket), () =>
           kind === "recovery" ? out.end(result) : out.send(result),
         );
-      } else if (kind === "active" && f.type === "read") {
+      } else if (kind === "active" && (f.type === "read" || f.type === "read-light")) {
         const read = f;
         answer(after(s.rounds.written), () => {
           // A removed device gets no follow: the fetch finds it removed, and the round that placed
@@ -209,6 +237,7 @@ export class Requests {
             seals: 0,
             generation: s.seals.generation,
             starting: true,
+            light: read.type === "read-light",
             passing: false,
             again: false,
             live: true,
@@ -218,6 +247,17 @@ export class Requests {
           // gives every follower its pass, this one included. Else this follow alone is given its.
           if (!this.#removalsDue()) this.#kick(follow);
         });
+      } else if (kind === "active" && f.type === "get") {
+        const get = f;
+        // As a read waits (6.3): what a page is read from is what the disk holds.
+        answer(after(s.rounds.written), () =>
+          out.follow(
+            pages(
+              get.request,
+              get.positions.map((p) => p.position),
+            ),
+          ),
+        );
       } else if (kind === "active" && f.type === "give-seal") {
         const given = s.seals.give(conn, encodeHistorySeal(f.seal), f.sig);
         answer(after(given.ticket), () => reply(f.request, given.code));
@@ -340,7 +380,9 @@ export class Requests {
           f.out.send(
             tombstone
               ? { type: "item", position, kind: 5, tombstone }
-              : { type: "item", position, kind: kind as 1, signed, sig },
+              : f.light && kind === 4
+                ? stubOf(position, (journal.placed[position] as Placed).id, signed)
+                : { type: "item", position, kind: kind as 1, signed, sig },
           );
           yield;
           if (!f.live) return;
@@ -351,6 +393,7 @@ export class Requests {
           continue;
         }
         f.out.send({ type: "head", n: got.head.n, chain: got.head.chain, sig: got.sig });
+        f.light = false; // a read-light's later rounds go whole (4.2)
         yield;
       } while (f.again);
     } finally {

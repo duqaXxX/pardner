@@ -32,6 +32,7 @@ struct World {
         if let json {
             view["files"] = .array(files)
             view["text"] = .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self))
+            view["thread"] = headerThread(json)
         }
         conversation.take(view: .object(view))
         return MessageRef(device: sender, name: name)
@@ -48,7 +49,10 @@ struct World {
             "again": .bool(again), "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
             "files": .null, "text": .null,
         ]
-        if let json { view["text"] = .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)) }
+        if let json {
+            view["text"] = .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self))
+            view["thread"] = headerThread(json)
+        }
         return .object(view)
     }
 }
@@ -94,21 +98,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertNil(w.conversation.channels[w.channel])
         XCTAssertEqual(w.conversation.erasedChannels, [w.channel], "a channel that was deleted, as none that left by a reset is")
         w.conversation.take(view: .object(["do": .string("incarnation"), "changed": .bool(true)]))
-        XCTAssertTrue(w.conversation.erasedChannels.isEmpty, "a relay recreated reads every deletion again")
-    }
-
-    func testAThreadListsItsRootAndEveryMessageThatBelongsToIt() {
-        var w = World()
-        let root = w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot)
-        let start = w.deliver(kind: 3, from: w.bot, json: [:], re: root)
-        let reply = w.deliver(kind: 2, from: w.alice, json: ["text": "more", "thread": root.hex], to: w.bot)
-        let stranger = w.deliver(kind: 2, from: w.alice, json: ["text": "elsewhere"], to: w.bot)
-        let members = w.c.members(ofThread: root.hex)
-        XCTAssertEqual(Set(members), [root, start, reply])
-        XCTAssertFalse(members.contains(stranger))
-        XCTAssertEqual(members.count, 3, "each once")
-        XCTAssertEqual(Set(w.c.members(ofThread: stranger.hex)), [stranger], "a thread of a root alone")
-        XCTAssertTrue(w.c.members(ofThread: "zz").isEmpty)
+        XCTAssertEqual(w.conversation.erasedChannels, [w.channel], "a new incarnation forgets nothing: the light read tells the deletion again, and it is the same")
     }
 
     func testAnAnswerCarriesTheTimeOfItsFirstPart() {
@@ -147,6 +137,25 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(w.c.threads[thread]?.items.count, 1, "the parts and the answer are one item")
         XCTAssertEqual(w.c.threads[thread]?.prompts[prompt], .answered)
         XCTAssertEqual(w.c.threads[thread]?.state, .idle)
+    }
+
+    /// A message whose body does not open is placed as before the header held a thread (paged-history design 4.7, unit UT): in the channel's list,
+    /// or in the thread its `re` names when it is a line's text; its header thread does not move it.
+    func testAMessageThatDoesNotOpenStaysWhereItsReNamesWhateverItsHeaderThread() {
+        var w = World()
+        let root = w.deliver(kind: 2, from: w.alice, json: ["text": "deploy"], to: w.bot)
+        func unreadable(kind: Int, at place: Int, re: MessageRef? = nil) -> HostValue {
+            guard case .object(var view) = w.view(kind: kind, from: w.bot, json: nil, at: place, re: re) else { fatalError("a view is an object") }
+            view["thread"] = .object(["device": .bytes(root.device), "name": .bytes(root.name)])
+            return .object(view)
+        }
+        w.conversation.take(view: unreadable(kind: 4, at: 40))
+        XCTAssertEqual(w.c.timeline.count, 2, "the prompt, and the message that does not open, in the channel's list")
+        XCTAssertEqual(w.c.timeline.last, 40)
+        XCTAssertTrue(w.c.threads[root.hex]?.entries.isEmpty ?? false, "none is drawn in the thread")
+        w.conversation.take(view: unreadable(kind: 1, at: 41, re: root))
+        XCTAssertEqual(w.c.timeline.count, 2, "a line's text names its prompt by `re`: the thread's, as before")
+        guard case .unreadable(1, _)? = w.c.threads[root.hex]?.entries.first else { return XCTFail("one counted row in the thread") }
     }
 
     func testTheOwnersMessageInTheThreadAndAQuestionThatWaits() {
@@ -330,14 +339,55 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(w.c.sessions.map(\.key), [second.hex, first.hex])
     }
 
-    func testARelayRecreatedEmptiesTheChannels() {
+    /// Paged-history design 5.5: the link asks the held positions again and tells a difference only, so a model that emptied itself would stay empty.
+    func testAChangedIncarnationEmptiesNothing() {
         var w = World()
         w.deliver(kind: 1, from: w.alice, json: ["markdown": "hello"])
+        let before = w.conversation
         w.conversation.take(view: .object(["do": .string("incarnation"), "first": .bool(false), "changed": .bool(true), "incarnation": .bytes(Data(count: 16))]))
-        XCTAssertTrue(w.conversation.channels.isEmpty)
-        w.conversation.take(view: .object(["do": .string("incarnation"), "first": .bool(false), "changed": .bool(false), "incarnation": .bytes(Data(count: 16))]))
-        w.deliver(kind: 1, from: w.alice, json: ["markdown": "again"])
+        XCTAssertEqual(w.conversation, before, "nothing the model holds changed")
         XCTAssertEqual(w.c.messages.count, 1)
+        w.deliver(kind: 1, from: w.alice, json: ["markdown": "again"])
+        XCTAssertEqual(w.c.messages.count, 2, "what the link tells next joins what is held")
+    }
+
+    /// Paged-history design 5.4: the link gives back the references it dropped, and the model drops the same messages; the channel stays, with what is left.
+    func testADropTakesWhatTheLinkLetGoOfAndTheChannelStays() {
+        var w = World()
+        let refs = (0..<5).map { w.deliver(kind: 1, from: w.alice, json: ["markdown": "message \($0)"]) }
+        w.conversation.take(dropped: dropped(w, Array(refs[0..<3])))
+        XCTAssertEqual(w.c.messages.map(\.position), [13, 14])
+        XCTAssertEqual(w.c.timeline, [13, 14], "the timeline is read again from what is left")
+        w.conversation.take(dropped: dropped(w, Array(refs[3...])))
+        XCTAssertEqual(w.conversation.channels[w.channel]?.messages.count, 0, "a channel with nothing held is still known: no emptying")
+        w.conversation.take(dropped: dropped(w, [MessageRef(device: w.alice, name: Data(repeating: 0xEE, count: 16))]))
+        XCTAssertNotNil(w.conversation.channels[w.channel])
+    }
+
+    func testADropOfAnUnknownChannelChangesNothing() {
+        var w = World()
+        w.deliver(kind: 1, from: w.alice, json: ["markdown": "hello"])
+        let before = w.conversation
+        w.conversation.take(dropped: .object(["channel": .bytes(Data(repeating: 0x77, count: 32)), "gone": .array([])]))
+        w.conversation.take(dropped: .object(["gone": .array([])]))
+        XCTAssertEqual(w.conversation, before)
+    }
+
+    /// The setup and the defaults of a channel are read from the bot's state (kind 8), which the link's drop does not spare: the model keeps it.
+    func testADropKeepsTheStateOfABot() {
+        var w = World()
+        w.conversation.setOwnBots([w.bot])
+        let state: [String: Any] = ["folder": "/srv/code/demo", "state": "usable", "defaults": ["model": "a", "effort": "a", "mode": "normal"], "working": []]
+        let kept = w.deliver(kind: 8, from: w.bot, json: state)
+        let said = w.deliver(kind: 1, from: w.alice, json: ["markdown": "hello"])
+        XCTAssertEqual(w.c.bound[w.bot]?.bind.folder, "/srv/code/demo")
+        w.conversation.take(dropped: dropped(w, [kept, said]))
+        XCTAssertEqual(w.c.bound[w.bot]?.bind.folder, "/srv/code/demo", "the channel's setup stays")
+        XCTAssertEqual(w.c.messages.map(\.kind), [8], "the message is gone, the state is not")
+    }
+
+    private func dropped(_ w: World, _ gone: [MessageRef]) -> HostValue {
+        .object(["channel": .bytes(w.channel), "gone": .array(gone.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) })])
     }
 
     func testAProfileCarriesTheFoldersTheBotListsInItsOrder() {

@@ -206,8 +206,9 @@ public final class FileOpener {
             sessions[content]?.notSent = true
             return Task {}
         }
-        let body = ComposerModel.body(prompt: true, text: "/open " + path, thread: content.thread, open: true)
-        let draft = OutboxDraft(kind: 2, to: content.bot, content: body)
+        let body = ComposerModel.body(prompt: true, text: "/open " + path, open: true)
+        let root = MessageRef(id: content.thread).map { MessageReference(device: $0.device, name: $0.name) }
+        let draft = OutboxDraft(kind: 2, to: content.bot, thread: root, content: body)
         let (channel, send) = (content.channel, send)
         sendsInFlight += 1
         return Task { [weak self] in

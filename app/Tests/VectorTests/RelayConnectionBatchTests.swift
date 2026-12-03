@@ -76,4 +76,48 @@ final class RelayConnectionBatchTests: XCTestCase {
             await connection.stop()
         }
     }
+
+    // MARK: the paged history (design 5)
+
+    func testTheLoadedAndPageEffectsAreEventsInTheListsOrderBetweenTheBatches() async throws {
+        let connection = try await connection()
+        let page = HostValue.object(["do": .string("page"), "page": .number(1), "channel": .bytes(Data(repeating: 1, count: 32)), "done": .bool(true)])
+        try await connection.perform([deliver("message", 0), page, .object(["do": .string("loaded")]), deliver("message", 1)])
+        await connection.stop()
+        var got: [RelayEvent] = []
+        for await event in connection.events { got.append(event) }
+        guard got.count == 4, case .delivered(let first) = got[0], case .page(let effect) = got[1], case .loaded = got[2], case .delivered(let last) = got[3] else {
+            return XCTFail("a batch, the page, loaded, a batch: \(got)")
+        }
+        XCTAssertEqual(first, [view("message", 0)])
+        XCTAssertEqual(effect, page)
+        XCTAssertEqual(last, [view("message", 1)])
+    }
+
+    /// Through the real link of the joined script: before `loaded` a page is refused (`not-ready`), the floor of a channel is the head's number, and a drop gives nothing back
+    /// (so no event). The arguments reach the package in the shapes it reads: a missing channel is the link's `bad-input` once it is loaded, which a relay test reaches.
+    func testPageFloorAndDropReachTheLinkInTheShapesItReads() async throws {
+        let connection = try await connection()
+        connection.start()
+        let channel = Data(repeating: 1, count: 32)
+        let root = MessageReference(device: Data(repeating: 2, count: 32), name: Data(repeating: 3, count: 16))
+        let page = await connection.page(channel: channel, root: nil)
+        let threadPage = await connection.page(channel: channel, root: root)
+        let floor = await connection.floor(channel: channel, root: nil)
+        let threadFloor = await connection.floor(channel: channel, root: root)
+        await connection.drop(channel: channel, upTo: 5, keep: [root])
+        await connection.stop()
+        XCTAssertEqual(page, .refused("not-ready"))
+        XCTAssertEqual(threadPage, .refused("not-ready"))
+        XCTAssertNotNil(floor, "a number, as the package answers it")
+        XCTAssertEqual(floor, threadFloor, "a thread with no floor of its own has its channel's")
+        var got: [RelayEvent] = []
+        for await event in connection.events { got.append(event) }
+        XCTAssertFalse(got.contains { if case .dropped = $0 { true } else { false } }, "nothing was dropped: no event")
+        let after = await connection.page(channel: channel, root: nil)
+        let afterFloor = await connection.floor(channel: channel, root: nil)
+        await connection.drop(channel: channel, upTo: 1, keep: [])
+        XCTAssertEqual(after, .ended, "a stopped connection asks nothing")
+        XCTAssertNil(afterFloor)
+    }
 }

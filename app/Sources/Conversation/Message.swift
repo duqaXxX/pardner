@@ -13,11 +13,11 @@ public struct MessageRef: Hashable, Sendable {
     /// The message `name` of the device `device`.
     public init(device: Data, name: Data) { (self.device, self.name) = (device, name) }
 
-    /// The hex of the sender, then of the name: how a body names the thread its opening prompt opened.
+    /// The hex of the sender, then of the name: how a thread is keyed, the thread its opening prompt opened.
     public var hex: String { device.hexString + name.hexString }
 
     /// The message `id` names, as `hex` writes it: the sender's 64 lowercase hex digits and then the name's, at least one byte; nil for any other text.
-    init?(id: String) {
+    public init?(id: String) {
         guard let bytes = Data(hex: id), bytes.count > 32, bytes.hexString == id else { return nil }
         self.init(device: Data(bytes.prefix(32)), name: Data(bytes.dropFirst(32)))
     }
@@ -149,11 +149,12 @@ public enum ControlPrompt {
     /// it (the bot's state, kind 8, tells the defaults); history still holds it, so it stays a control. In a thread a bare `/model` is the agent's own and is no control.
     public static let asksDefaults = "/model"
 
-    /// Whether a prompt's content fields mark a control: the flag is a JSON boolean (`1` is not one) and the text is a control word.
-    public static func holds(_ fields: [String: Any]?) -> Bool {
+    /// Whether a prompt's content fields mark a control: the flag is a JSON boolean (`1` is not one) and the text is a control word. `inThread` is
+    /// whether its header names a thread.
+    public static func holds(_ fields: [String: Any]?, inThread: Bool) -> Bool {
         guard let flag = fields?["control"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue,
               let text = fields?["text"] as? String else { return false }
-        return isWord(text) || (text == asksDefaults && fields?["thread"] == nil)
+        return isWord(text) || (text == asksDefaults && !inThread)
     }
 
     /// Whether the bot's answer to this word is hidden whatever it says: `/stop`'s effect is seen elsewhere. A word that changes a value has its
@@ -271,9 +272,11 @@ public struct Message: Sendable, Equatable {
     public let kind: Int
     public let to: Data?
     public let re: MessageRef?
-    /// The thread the body names, the hex of its opening prompt's reference; nil for one that opens a thread or has none.
+    /// The thread the header names, the hex of its opening prompt's reference; nil for one that opens a thread or has none.
     public let thread: String?
     public let body: Body
+    /// Whether the content opened as a JSON object: false for one this device cannot open, whose header thread is all that is known of its place.
+    let opened: Bool
     public let files: [FileInfo]
     /// A kind 5 that says its prompt's thread holds no session (`"session": false`): the prompt was answered as a word, or refused.
     public let noSession: Bool
@@ -334,7 +337,10 @@ public struct Message: Sendable, Equatable {
             return FileInfo(blob: blob, size: Int(size), type: type, name: name)
         }
         let fields = view["text"]?.stringValue.flatMap(Self.object)
-        thread = fields?["thread"] as? String
+        opened = fields != nil
+        if let device = view["thread"]?["device"]?.bytesValue, let n = view["thread"]?["name"]?.bytesValue {
+            thread = MessageRef(device: device, name: n).hex
+        } else { thread = nil }
         bind = kind == 1 ? Bind(fields?["bind"]) : nil
         // The codec's `JSON.parse` refuses a leading byte order mark, which the system's reader skips.
         channelState = kind == 8 && view["text"]?.stringValue?.unicodeScalars.first != "\u{FEFF}" ? fields.flatMap(ChannelState.init) : nil
@@ -342,7 +348,7 @@ public struct Message: Sendable, Equatable {
         defaults = kind == 1 ? SessionChoice(fields?["defaults"]) : nil
         settings = kind == 1 ? ThreadSettings(fields?["settings"]) : nil
         answers = kind == 1 ? (fields?["answers"] as? String).flatMap(MessageRef.init(id:)) : nil
-        control = kind == 2 && ControlPrompt.holds(fields)
+        control = kind == 2 && ControlPrompt.holds(fields, inThread: thread != nil)
         open = kind == 2 && Self.flag(fields?["open"])
         modified = kind == 5 ? (fields?["modified"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } : nil
         noSession = kind == 5 && fields?["session"] as? Bool == false

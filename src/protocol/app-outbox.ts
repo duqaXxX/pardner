@@ -43,6 +43,7 @@ export interface OutboxView {
   kind: number;
   to: Bytes | undefined;
   re: Reference | undefined;
+  thread: Reference | undefined;
   /** The text the owner wrote, as the body's JSON: held in memory by a screen, on disk already in the outbox. */
   content: string;
   /** The files it carries, by name and type: never a key (attachments design M6). */
@@ -63,9 +64,10 @@ const object = (v: unknown): v is Record<string, unknown> => typeof v === "objec
  */
 function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
   if (!object(raw)) return undefined;
-  const { name, kind, to, re, content, files, incarnation, built } = raw;
+  const { name, kind, to, re, thread, content, files, incarnation, built } = raw;
   if (kind === KIND_DELETION) return cleanDeletion(raw, channel);
   const ref = object(re) ? { device: re.device, name: re.name } : undefined;
+  const root = object(thread) ? { device: thread.device, name: thread.name } : undefined;
   // Damaged built bytes leave the item unbuilt: a refusal of them would be taken for a fault of the relay.
   // Built again under a new run, an item the relay had already placed is placed twice (it keys a copy by
   // sender, run and counter): rare, since it needs bytes damaged after they were accepted, and better than
@@ -82,6 +84,7 @@ function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
     kind: kind as number,
     to: (to ?? undefined) as Bytes | undefined,
     re: ref as Reference | undefined,
+    thread: root as Reference | undefined,
     content: content as string,
     files: [],
     incarnation: (incarnation ?? undefined) as Bytes | undefined,
@@ -95,6 +98,7 @@ function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
     files.length === 0 && // an item with files is never written (attachments design D1): none is loaded
     (to == null || sized(to, 32)) &&
     (re == null || (ref !== undefined && sized(ref.device, 32) && sized(ref.name, 16))) &&
+    (thread == null || (root !== undefined && sized(root.device, 32) && sized(root.name, 16))) &&
     fits(item) &&
     (incarnation == null || sized(incarnation, 16));
   return ok ? item : undefined;

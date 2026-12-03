@@ -487,17 +487,22 @@ test("6.1 a second proof on a served connection never reaches the session: a pro
   assert.deepEqual(proven.push(Buffer.from(encodeFrame(proof, false))), { closed: "frame" });
 });
 
-test("6.7 a submit whose item frame would pass 1 MiB is answered 8 and placed nowhere; one whose item fits is evaluated (S1a)", async () => {
+test("6.7 a submit whose got frame would pass 1 MiB is answered 8 and placed nowhere; one whose got fits is evaluated (S1a)", async () => {
   const w = await world();
   const placed = w.journal.placed.length;
   const sized = (signed: number) => ({ signed: new Uint8Array(signed), sig: new Uint8Array(64) });
-  // The item frame is the submit frame and 4 bytes more: 78 bytes around the signed bytes, against 74.
+  // The item frame is the submit frame and 4 bytes more, the got frame 8: 82 bytes around the signed bytes, against 74.
   assert.equal(await w.code(w.me, MESSAGE, sized(1_048_576 - 77)), 8);
-  assert.equal(await w.code(w.me, MESSAGE, sized(1_048_576 - 74)), 8);
   assert.equal(
     await w.code(w.me, MESSAGE, sized(1_048_576 - 78)),
+    8,
+    "an item fits, its got does not",
+  );
+  assert.equal(await w.code(w.me, MESSAGE, sized(1_048_576 - 81)), 8);
+  assert.equal(
+    await w.code(w.me, MESSAGE, sized(1_048_576 - 82)),
     1,
-    "an item at the limit is evaluated",
+    "a got at the limit is evaluated",
   );
   assert.equal(w.journal.placed.length, placed);
 });

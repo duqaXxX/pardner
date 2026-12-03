@@ -60,7 +60,7 @@ public enum OwnerRequest: Sendable, Equatable {
     case hold(link: String)
     case terminal(state: String, running: String?, command: String?)
 
-    /// The request of a kind 9 body (`{thread, request, title}`), or nil when it does not read as one of the six types.
+    /// The request of a kind 9 body (`{request, title}`), or nil when it does not read as one of the six types.
     public init?(json: String) {
         guard let body = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
               let r = body["request"] as? [String: Any], let type = r["type"] as? String else { return nil }

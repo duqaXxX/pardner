@@ -5,6 +5,7 @@
  */
 import { join } from "node:path";
 import type { ImageLimits } from "../../../src/agent/seam.ts";
+import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import type { Store } from "../../../src/chat/relay/store.ts";
@@ -134,8 +135,11 @@ export function rig() {
     }
     await feed();
   };
+  /** The app's prompt; a `thread` (the root's id) in `content` goes to the header, as the app writes it, and not into the body. */
   const prompt = (content: object, to = bot.id, files?: Draft["files"], channel?: Bytes) => {
-    const item = app.say({ kind: 2, to, content: JSON.stringify(content), files });
+    const { thread, ...body } = content as { thread?: string };
+    const root = thread === undefined ? undefined : referenceOf(thread);
+    const item = app.say({ kind: 2, to, thread: root, content: JSON.stringify(body), files });
     app.flush(seq, E1, inc, channel);
     return item;
   };

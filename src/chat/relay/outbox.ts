@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { fill, texts } from "../../core/port.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
-import { buildDeletion, decodeDeletion, type Held, threadOf } from "../../protocol/deletion.ts";
+import { buildDeletion, decodeDeletion, type Held } from "../../protocol/deletion.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { buildEpoch, type HistorySeal, tickEpoch } from "../../protocol/epochs.ts";
 import { deviceId, signedId } from "../../protocol/ids.ts";
@@ -277,13 +277,7 @@ export class Outbox {
    * lands and keeps its name with the store for what names it after a restart.
    */
   #gone(channel: Bytes, item: OutboxItem): boolean {
-    if (
-      !this.covers(
-        channel,
-        { sender: this.#self, name: item.name, re: item.re },
-        threadOf(item.content),
-      )
-    )
+    if (!this.covers(channel, { sender: this.#self, name: item.name, re: item.re }, item.thread))
       return false;
     this.#dropped.add(toHex(item.name));
     this.#o.reading.deleted.keep(channel, { device: this.#self, name: item.name });
@@ -382,13 +376,7 @@ export class Outbox {
     const unread = held.filter(
       (i) => !(own && i.kind === KIND_DELETION && bytesEqual(i.name, deletion.name)),
     );
-    const { kept, dropped } = dropCovered(
-      this.#o.reading.deleted,
-      channel,
-      this.#self,
-      unread,
-      (i) => threadOf(i.content),
-    );
+    const { kept, dropped } = dropCovered(this.#o.reading.deleted, channel, this.#self, unread);
     if (kept.length === held.length) return;
     for (const i of dropped) this.#dropped.add(toHex(i.name));
     void this.#save((s) => s.outboxes.set(key, kept)).then((written) => {
@@ -769,13 +757,11 @@ export class Outbox {
           reading.deleted.covers(
             channel,
             { sender: this.#self, name: item.name, re: item.re },
-            threadOf(item.content),
+            item.thread,
             true,
           )
         ) {
-          const chained = chainedTo(store.saved.outboxes.get(key) ?? [], this.#self, item, (i) =>
-            threadOf(i.content),
-          );
+          const chained = chainedTo(store.saved.outboxes.get(key) ?? [], this.#self, item);
           // One write for the item and its chain, so that no stop leaves a part of the chain without the link it runs through. Nothing is fed: a start would not find their chain otherwise.
           await this.#putAway(key, [item, ...chained]);
           return true;

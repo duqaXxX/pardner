@@ -13,6 +13,8 @@ struct ChannelView: View {
     var channels: ChannelsModel?
     /// The composers; nil where the window has no pairing.
     var composers: Composers?
+    /// What asks for older pages; nil where the window holds all it shows.
+    var history: HistoryModel?
     @Binding var tab: MainWindow.Tab
     @Binding var thread: String?
     /// Only makes the view draw again when the day, the time zone or the clock changes; the day words are computed from the moment of drawing.
@@ -38,6 +40,7 @@ struct ChannelView: View {
                 LazyVStack(alignment: .leading, spacing: PardnerMetrics.messageGap) {
                     switch tab {
                     case .conversation:
+                        if let history { OlderRow(history: history, key: HistoryModel.Key(channel: channel.id), rows: channel.timeline.count) }
                         ForEach(channel.timeline, id: \.self) { position in
                             if let m = byPosition[position] {
                                 if let day = days[m.position] ?? nil { DaySeparator(label: day) }
