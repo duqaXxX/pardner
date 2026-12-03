@@ -589,9 +589,9 @@ final class MentionLabelTests: XCTestCase {
         return NSHostingView(rootView: view.frame(width: width, alignment: .topLeading)).fittingSize
     }
 
-    /// What Cmd-C puts on the pasteboard when the owner selects all of `view`, as plain text and as the rich text (RTFD) of the same copy: the selectable text
-    /// view SwiftUI puts under `.textSelection(.enabled)` (`AppKitTextInteractionView`, found as the hosting view's first subview), made the first responder
-    /// of a window, receives `selectAll:` and `copy:`.
+    /// What Cmd-C copies when the owner selects all of `view`, as plain text and as the rich text (RTFD) of the same copy: the selectable text view SwiftUI puts
+    /// under `.textSelection(.enabled)` (`AppKitTextInteractionView`, found as the hosting view's first subview), made the first responder of a window, receives
+    /// `selectAll:`, and writes its selection to a board of this call's own through the Services request (`copy:` writes only `.general`, testing rule 8).
     private func copiedText(_ view: some View) throws -> (plain: String, rich: String) {
         _ = NSApplication.shared
         _ = PardnerFonts.register()
@@ -605,23 +605,14 @@ final class MentionLabelTests: XCTestCase {
         guard let selectable = hosting.subviews.first, selectable.acceptsFirstResponder, window.makeFirstResponder(selectable),
               selectable.tryToPerform(#selector(NSText.selectAll(_:)), with: nil)
         else { throw XCTSkip("the selectable text view is not found, or does not answer selectAll:") }
-        // The general pasteboard is the machine's clipboard: what it held comes back when the test ends.
-        let saved = (NSPasteboard.general.pasteboardItems ?? []).map { item in
-            item.types.reduce(into: [NSPasteboard.PasteboardType: Data]()) { $0[$1] = item.data(forType: $1) }
-        }
-        defer {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects(saved.map { held in
-                let item = NSPasteboardItem()
-                for (type, data) in held { item.setData(data, forType: type) }
-                return item
-            })
-        }
-        NSPasteboard.general.clearContents()
-        guard selectable.tryToPerform(#selector(NSText.copy(_:)), with: nil) else { throw XCTSkip("the selectable text view does not answer copy:") }
-        let rtfd = try XCTUnwrap(NSPasteboard.general.data(forType: .rtfd), "the rich flavour")
+        let board = NSPasteboard(name: NSPasteboard.Name("pardner-test-copy-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        guard let requestor = selectable as? NSServicesMenuRequestor, requestor.writeSelection?(to: board, types: [.rtfd, .string]) == true
+        else { throw XCTSkip("the selectable text view does not answer writeSelection(to:types:)") }
+        let rtfd = try XCTUnwrap(board.data(forType: .rtfd), "the rich flavour")
         let rich = try XCTUnwrap(NSAttributedString(rtfd: rtfd, documentAttributes: nil))
-        return (try XCTUnwrap(NSPasteboard.general.string(forType: .string)), rich.string)
+        return (try XCTUnwrap(board.string(forType: .string)), rich.string)
     }
 
     /// The clear image that stands the mention in by the ground's side padding is not part of a copied prompt: neither the plain string nor the string of the
