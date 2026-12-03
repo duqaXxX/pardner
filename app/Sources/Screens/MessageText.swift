@@ -211,10 +211,13 @@ final class MessageTextView: NSTextView, @preconcurrency NSTextLayoutManagerDele
         didSet { textContainerInset = NSSize(width: 0, height: room.top) }
     }
 
-    /// How many times the text was set, and how many times the copy buttons were placed (a test reads it): a scroll step lays the view out again and places none.
+    /// How many times the text was set or its lines changed with the same text (the line spacing or the size a table reads), and how many times the copy buttons were placed (a test reads it): a scroll step lays the view out again and places none.
     var textEpoch = 0
     private(set) var placements = 0
     private var placedFor: (width: CGFloat, epoch: Int)?
+    /// The sizes measured for the text as it is, by the width asked (none and an infinite one are answered differently when the text fills its width): a
+    /// row asks several widths in one pass.
+    private var fitted: (epoch: Int, sizes: [CGFloat?: CGSize]) = (0, [:])
 
     /// Sets the text from `start` to its end to `text`. The text system drops the selection a replacement covers (measured on macOS 27.2.1), so it is put back
     /// as it was, each range cut at `cut` (the start of the first piece that changed, `start` or one after it): one that ends after it ends there, one that
@@ -327,9 +330,22 @@ final class MessageTextView: NSTextView, @preconcurrency NSTextLayoutManagerDele
 
     /// The size the text takes at `width` (nil: on its own lines): as wide as its longest line, or as given when a code card is in it, and as high
     /// as its lines, measured on the view's own stack. As wide as its line, so that no empty area right of a short line takes the I-beam or a click.
+    /// A scroll step asks again with the same width and the same text, and is answered from the measure made for them: a change of the container's size throws the
+    /// layout away, and the text system then places the lines in view from estimates of what is above them, off the grounds (#276). For the same reason the
+    /// container of a view that has its place is given its size back and the text laid out again, so that a measure leaves no estimate behind; a view that
+    /// has no place yet is laid out when it gets one.
     func fit(width: CGFloat?) -> CGSize? {
         guard let layout = textLayoutManager, let container = textContainer else { return nil }
         let limit = min(width ?? 100_000, 100_000)
+        if fitted.epoch != textEpoch { fitted = (textEpoch, [:]) }
+        if let size = fitted.sizes[width] { return size }
+        let own = container.size, placed = bounds.width > 0
+        defer {
+            if placed, container.size != own {
+                container.size = own
+                layout.ensureLayout(for: layout.documentRange)
+            }
+        }
         container.size = NSSize(width: limit, height: 0)
         layout.ensureLayout(for: layout.documentRange)
         var widest: CGFloat = 0
@@ -337,7 +353,9 @@ final class MessageTextView: NSTextView, @preconcurrency NSTextLayoutManagerDele
             for line in fragment.textLineFragments { widest = max(widest, fragment.layoutFragmentFrame.minX + line.typographicBounds.maxX) }
             return true
         }
-        return CGSize(width: ceil(fillsWidth && width != nil ? limit : min(widest, limit)), height: ceil(room.top + layout.usageBoundsForTextContainer.height + room.bottom))
+        let size = CGSize(width: ceil(fillsWidth && width != nil ? limit : min(widest, limit)), height: ceil(room.top + layout.usageBoundsForTextContainer.height + room.bottom))
+        fitted.sizes[width] = size
+        return size
     }
 
     /// Cmd-C and Edit > Copy: the selection as text, RTF and the plain string. `copy:` asks for RTFD, RTF and the legacy string type, so an

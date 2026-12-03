@@ -304,7 +304,8 @@ final class MessageTextTests: XCTestCase {
         XCTAssertEqual(try x(of: "second", in: mentioned), 0, accuracy: 1, "the block path starts a later line at the column")
     }
 
-    /// A3: a probe at no width, at none and at an infinite one leaves the container as the frame says when the frame is then set to what it was.
+    /// A3: a probe at no width, at none and at an infinite one leaves the container as the frame says: the measure gives a placed view's container its size
+    /// back (#276), and the frame set to what it was changes nothing.
     func testAProbeAtNoWidthZeroOrInfiniteLeavesTheContainerAtTheFramesWidthAndTheTextWrapped() throws {
         let long = String(repeating: "alpha beta gamma delta epsilon zeta eta theta ", count: 8)
         let (view, window) = try shown(long)
@@ -312,10 +313,23 @@ final class MessageTextTests: XCTestCase {
         XCTAssertGreaterThan(wrapped, 3)
         for probe in [nil, 0, .infinity] as [CGFloat?] {
             _ = view.fit(width: probe)
-            XCTAssertNotEqual(try XCTUnwrap(view.textContainer).size.width, frame.width, "the probe moved the container: \(String(describing: probe))")
+            XCTAssertEqual(try XCTUnwrap(view.textContainer).size.width, frame.width, "the probe left the container moved: \(String(describing: probe))")
             view.frame = frame
             window.contentView?.layoutSubtreeIfNeeded()
             XCTAssertEqual(lines(view), wrapped, "after a probe at \(String(describing: probe))")
+        }
+    }
+
+    /// A text that fills its width is as wide as its longest line when no width is asked and as wide as asked otherwise: each is answered as it would be
+    /// alone, whichever was asked first (the measures of one text are kept by the width asked).
+    func testNoWidthAndAnInfiniteOneAreMeasuredApartForATextThatFillsItsWidth() throws {
+        for order in [[nil, .infinity], [.infinity, nil]] as [[CGFloat?]] {
+            let (view, _) = try shown("```\nx\n```")
+            view.textEpoch += 1
+            let sizes = order.map { view.fit(width: $0) }
+            let (natural, infinite) = order[0] == nil ? (sizes[0], sizes[1]) : (sizes[1], sizes[0])
+            XCTAssertEqual(infinite?.width, 100_000)
+            XCTAssertLessThan(try XCTUnwrap(natural).width, 400)
         }
     }
 
