@@ -48,6 +48,9 @@ export interface OutboxView {
   /** The files it carries, by name and type: never a key (attachments design M6). */
   files: { name: string; type: string }[];
   state: "waiting" | "sent" | "refused";
+  /** On a `waiting` item with files: the sealed bytes of its files, and how many of them the relay took or the network stack wrote. `sent` reaches `size` only once the relay accepted every blob. */
+  size?: number;
+  sent?: number;
 }
 
 const sized = (b: unknown, n: number) => isBytes(b) && b.length === n;

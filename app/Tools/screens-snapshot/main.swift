@@ -784,7 +784,7 @@ MainActor.assumeIsolated {
             let filesOnly = hub()
             var filesState = ChannelsState()
             filesState.outboxes[live.channel] = [OutboxItemRow(name: Data(repeating: 0xC3, count: 16), kind: 1, to: nil, re: nil, content: "{\"markdown\":\"\"}", state: .waiting,
-                                                                files: [OutboxFile(name: "image-1.png", type: "image/png"), OutboxFile(name: "quarterly-report-final-v2.pdf", type: "application/pdf")])]
+                                                                files: [OutboxFile(name: "image-1.png", type: "image/png"), OutboxFile(name: "quarterly-report-final-v2.pdf", type: "application/pdf")], sent: 42, size: 100)]
             filesOnly.take(filesState)
             try render(appearance, window(filesOnly), size: big, to: "composer-sending-files-\(theme).png")
             try? FileManager.default.removeItem(at: folder)

@@ -408,6 +408,7 @@ export class AppLink {
   #changed = new Map<string, Bytes>(); // the channels whose items changed in this call
   #refused = new Map<string, OutboxItem[]>(); // the items dropped as not delivered in this call, told once
   #flying = new Map<string, number>(); // channel -> the request of its item submitted and not answered
+  #putting = new Map<string, { channel: Bytes; request: number; name: string; file: string }>(); // channel -> the put in `#flying`: its item and file, cleared with it
   #swept = new Set<string>(); // the own messages a sweep asked a deletion of in this run
   #unbuilt = new Map<string, string>(); // channel -> the owed set a sweep could not build a deletion of, not tried again until it changes
   #stuck = new Set<string>(); // the channels whose last answer no rule handles: nothing more until the next rest
@@ -504,11 +505,15 @@ export class AppLink {
     return this.#view(this.#link.received(conn, bytes, now), now);
   }
   closed(conn: number, now: number): AppEffect[] {
-    return this.#view(this.#link.closed(conn, now), now);
+    const fx = this.#link.closed(conn, now);
+    this.#progressChanged(true);
+    return this.#view(fx, now);
   }
   /** The driver wrote out a `paced` send of connection `conn` (`Link.written`): the put's next chunk, or its deadline. */
   sent(conn: number, now: number): AppEffect[] {
-    return this.#view(this.#link.written(conn, now), now);
+    const fx = this.#link.written(conn, now);
+    this.#progressChanged(false);
+    return this.#view(fx, now);
   }
   tick(now: number): AppEffect[] {
     return this.#view(this.#link.tick(now), now);
@@ -517,7 +522,9 @@ export class AppLink {
     return this.#view(this.#link.networkUp(now), now);
   }
   stop(now: number): AppEffect[] {
-    return this.#view(this.#link.stop(now), now);
+    const fx = this.#link.stop(now);
+    this.#progressChanged(true);
+    return this.#view(fx, now);
   }
   /** The store's answer to the last `persist`: `false` when the write failed. */
   persisted(ok: boolean, now: number): AppEffect[] {
@@ -856,6 +863,7 @@ export class AppLink {
     const out = fx.out;
     if (out.do === "incarnation") this.#incarnation = out.incarnation;
     if (out.do === "incarnation" && out.changed) {
+      this.#putting.clear();
       this.#flying.clear(); // what was sent under the old incarnation is not pending under the new: its answer frees nothing
       for (const e of Object.values(this.#entries)) if (e.state === "flying") e.state = undefined;
       // The Reading rewinds and every position comes again (design 4.2, 5). A bot shown before is checked
@@ -1748,6 +1756,27 @@ export class AppLink {
     return [{ do: "write", outbox: this.#writing }];
   }
 
+  // The channels whose put is in flight are told again, for the bar under their message: all of them when the connection ended (the share went back), else those with a chunk written.
+  #progressChanged(all: boolean): void {
+    for (const [k, p] of this.#putting)
+      if (all || (this.#link.putWritten(p.request) ?? 0) > 0) this.#changed.set(k, p.channel);
+  }
+
+  // `size` and `sent` of a waiting item with files: the files the relay accepted, and the put in flight up to one byte short, so a full bar means every blob was accepted.
+  #progress(k: string, item: OutboxItem): { size: number; sent: number } | undefined {
+    if (!item.files.length) return undefined;
+    const p = this.#putting.get(k);
+    const own = p && p.name === idKey(item.name) ? p : undefined;
+    let [size, sent] = [0, 0];
+    for (const f of item.files) {
+      size += f.blob.length;
+      if (f.put) sent += f.blob.length;
+      else if (own?.file === idKey(f.id))
+        sent += Math.min(this.#link.putWritten(own.request) ?? 0, f.blob.length - 1);
+    }
+    return { size, sent };
+  }
+
   // The items of each channel that changed in this call, and the ones dropped as not delivered, once.
   #outboxTold(): AppEffect[] {
     const fx = [...this.#changed].map(([k, channel]): AppEffect => {
@@ -1758,7 +1787,10 @@ export class AppLink {
       const items = this.#boxes
         .items(channel)
         .filter((i) => i.kind !== KIND_DELETION)
-        .map((i) => ({ ...view(i), state: state(i) }));
+        .map((i) => {
+          const s = state(i);
+          return { ...view(i), state: s, ...(s === "waiting" && this.#progress(k, i)) };
+        });
       const refused = (this.#refused.get(k) ?? [])
         .filter((i) => i.kind !== KIND_DELETION)
         .map((i) => ({
@@ -1917,20 +1949,28 @@ export class AppLink {
     if (typeof put === "string") return; // `busy`: the link is final
     const k = idKey(channel);
     this.#flying.set(k, put.request);
+    this.#putting.set(k, {
+      channel,
+      request: put.request,
+      name: idKey(item.name),
+      file: idKey(file.id),
+    });
     this.#asked.set(put.request, (code) => {
       if (this.#flying.get(k) !== put.request) return; // sent under an earlier incarnation
       this.#flying.delete(k);
+      this.#putting.delete(k);
       const held = this.#boxes.items(channel).find((i) => bytesEqual(i.name, item.name));
       if (!held) return; // dropped meanwhile
       if (code === "unanswered")
         this.#stuck.add(k); // put again at the next rest
-      else if (code === 0)
-        // The mark lives in memory with the item, which is never written: no write follows (D1).
+      else if (code === 0) {
+        // The mark lives in memory with the item, which is never written: no write follows (D1). The bar is told.
         this.#boxes.set(
           channel,
           this.#boxes.items(channel).map((i) => (i === held ? putAccepted(held, file.id) : i)),
         );
-      else this.#drop(channel, held); // too large (8) or refused: not delivered
+        this.#changed.set(k, channel);
+      } else this.#drop(channel, held); // too large (8) or refused: not delivered
     });
     sent.push(...put.effects);
   }
@@ -1956,6 +1996,7 @@ export class AppLink {
     const k = idKey(channel);
     if (this.#flying.get(k) !== request) return; // sent under an earlier incarnation: nothing waits for it
     this.#flying.delete(k);
+    this.#putting.delete(k);
     const held = this.#boxes.items(channel).find((i) => bytesEqual(i.name, item.name));
     if (!held) return; // read back meanwhile
     if (code === "unanswered") {
@@ -2001,6 +2042,7 @@ export class AppLink {
         channel,
         this.#boxes.items(channel).map((i) => (i === held ? putAgain(held) : i)),
       );
+      this.#changed.set(k, channel); // the bar goes back to 0
     } else if (code === 12 && this.#judgeCovers(channel, held)) {
       // Answered deleted, and the judge closure covers it (3.6 point 2): its chain to a deleted message runs through a tombstone, which the closure that decides what is hidden does not grow over. It leaves as one a deletion read covers, with nothing fed and no screen told, and the channel goes on. The items of the outbox that name it leave with it: nothing is fed, so a start would not find their chain.
       const items = this.#boxes.items(channel);

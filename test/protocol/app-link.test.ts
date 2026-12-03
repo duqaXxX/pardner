@@ -1234,6 +1234,118 @@ test("attachments 3.2 a connection dropped during a put keeps the message waitin
   );
 });
 
+// Send progress (#216): `size` and `sent` of an item with files, in sealed bytes.
+const PROGRESS_BIG = 1100 * 1024; // three chunks once sealed
+const progressDraft = (s: Scene) => ({
+  ...draftTo(s),
+  files: [
+    { bytes: fill(1, 4), type: "image/png", name: "a.png" },
+    {
+      bytes: new Uint8Array(PROGRESS_BIG).fill(7),
+      type: "application/octet-stream",
+      name: "b.bin",
+    },
+  ],
+});
+const SMALL = 4 + SEAL_OVERHEAD;
+const BIG = PROGRESS_BIG + SEAL_OVERHEAD;
+/** The share each `outbox` effect of `fx` tells for the item, in order. */
+const shares = (fx: AppEffect[]) =>
+  fxOf(fx, "outbox").flatMap((o) => o.items.map((i) => [i.state, i.sent, i.size] as const));
+
+test("#216 an item with two files tells size and a growing sent across the chunks, below size until both blobs are accepted, and none once it is sent", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const posted = post(r, s.channel, progressDraft(s));
+  assert.deepEqual(shares(posted.effects).at(-1), ["waiting", 0, SMALL + BIG]);
+  const second = answerPut(r, posted.effects, 0, 11);
+  assert.deepEqual(shares(second), [["waiting", SMALL, SMALL + BIG]], "told at the first answer");
+  r.sent(11); // the first file's only chunk, reported late: the second file's first chunk is still unwritten
+  const one = r.sent(12);
+  assert.deepEqual(shares(one), [["waiting", SMALL + 524_288, SMALL + BIG]]);
+  const two = r.sent(13);
+  assert.deepEqual(shares(two), [["waiting", SMALL + 2 * 524_288, SMALL + BIG]]);
+  const last = r.sent(14);
+  assert.deepEqual(
+    shares(last),
+    [["waiting", SMALL + BIG - 1, SMALL + BIG]],
+    "every byte written, the relay not yet answered: one short of the end",
+  );
+  const done = answerPut(r, second, 0, 15);
+  assert.deepEqual(shares(done), [["waiting", SMALL + BIG, SMALL + BIG]], "both accepted");
+  const sent = r.give(results(done, 0), 16);
+  const [item] = fxOf(sent, "outbox").flatMap((o) => o.items);
+  assert.equal(item?.state, "sent");
+  assert.ok(item && !("sent" in item) && !("size" in item), "no share on a sent item");
+});
+
+test("#216 an item with no file carries neither size nor sent", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const [item] = fxOf(post(r, s.channel, draftTo(s)).effects, "outbox").flatMap((o) => o.items);
+  assert.ok(item && !("sent" in item) && !("size" in item));
+});
+
+test("#216 a drop mid-put tells the channel at once with the share of the files accepted, and the file starts again at 0", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const posted = post(r, s.channel, progressDraft(s));
+  answerPut(r, posted.effects, 0, 11);
+  r.sent(11);
+  r.sent(12);
+  const dropped = r.drop(13);
+  assert.deepEqual(shares(dropped), [["waiting", SMALL, SMALL + BIG]]);
+  const again = r.connect(2000);
+  assert.equal(putsOf(again).length, 1, "the put starts again");
+  assert.deepEqual(shares(r.sent(2001)), [["waiting", SMALL + 524_288, SMALL + BIG]]);
+});
+
+test("#216 a stopped link tells the channel with the share of the files accepted", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const posted = post(r, s.channel, progressDraft(s));
+  answerPut(r, posted.effects, 0, 11);
+  r.sent(12);
+  assert.deepEqual(shares(r.settle(r.link.stop(13), 13)), [["waiting", SMALL, SMALL + BIG]]);
+});
+
+test("#216 a relay that lacks a blob (7) takes the bar back to 0 with the puts", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const sent = sentWithFiles(r, s);
+  const size = 4 + 6 + 2 * SEAL_OVERHEAD;
+  assert.deepEqual(
+    shares(r.give(results(sent.effects, 7), 13)),
+    [["waiting", 0, size]],
+    "put again",
+  );
+});
+
+test("#216 a new incarnation mid-put: the old put sends again and the new one waits behind it, so the bar holds at the accepted share (accepted case)", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const posted = post(r, s.channel, progressDraft(s));
+  answerPut(r, posted.effects, 0, 11);
+  r.sent(11);
+  r.sent(12);
+  r.drop(13);
+  s.wire.incarnation = fill(8, 16);
+  assert.equal(putsOf(r.connect(2000)).length, 1, "the old put goes again");
+  assert.deepEqual(shares(r.sent(2001)), [], "the new put has written nothing: the bar holds");
+});
+
 test("attachments 3.2 a put the link ends unanswered (it stopped) leaves the message waiting, not refused", () => {
   const s = scene();
   s.epoch();
@@ -1244,8 +1356,8 @@ test("attachments 3.2 a put the link ends unanswered (it stopped) leaves the mes
   const stopped = r.settle(r.link.stop(11), 11);
   assert.deepEqual(
     fxOf(stopped, "outbox").flatMap((o) => o.items.map((i) => i.state)),
-    [],
-    "nothing is told as refused",
+    ["waiting"],
+    "told once as waiting (its bar goes back), never as refused",
   );
 });
 

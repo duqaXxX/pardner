@@ -723,7 +723,13 @@ struct PendingRows: View {
                             .font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted)
                     }
                     switch row.status {
-                    case .sending: line("Sending\u{2026}", PardnerColor.muted)
+                    case .sending:
+                        if let progress = row.progress, let percent = row.percent {
+                            line("Sending\u{2026} \(percent)%", PardnerColor.muted)
+                            ProgressView(value: progress).progressViewStyle(.linear).tint(PardnerColor.muted)
+                        } else {
+                            line("Sending\u{2026}", PardnerColor.muted)
+                        }
                     case .sent: EmptyView()
                     case .notSent(let why):
                         line("Not sent.", PardnerColor.delText)

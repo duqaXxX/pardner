@@ -62,7 +62,7 @@ type Held = { what: Persist; saved: string; next?: Then };
 
 /** A put or a get of the link: `handle` is what the driver knows it by, `wire` the request of the attempt in flight, `at` the bytes sent or received. */
 type Transfer = { handle: number; blob: Bytes; wire?: number | undefined; at: number };
-type Put = Transfer & { bytes: Bytes };
+type Put = Transfer & { bytes: Bytes; written: number }; // `written`: the bytes of `at` the driver reported written
 type Get = Transfer & { size: number }; // the size the signed body declared: no frame may say another
 
 const CHUNK = 524_288; // the relay's own: a put-blob chunk and a blob frame (relay `blobs.ts`)
@@ -278,7 +278,7 @@ export class Link {
     if (!isBytes(blob) || blob.length !== 32 || !isBytes(bytes)) return "bad-input"; // a frame that cannot be cut would throw at each rest
     if (this.#final()) return "busy";
     const request = this.#reqs.reserve();
-    this.#puts.push({ handle: request, blob, bytes, at: 0 });
+    this.#puts.push({ handle: request, blob, bytes, at: 0, written: 0 });
     this.#pump(now, fx);
     return { request, effects: this.#finish(fx) };
   }
@@ -303,12 +303,18 @@ export class Link {
     return { request, effects: this.#finish(fx) };
   }
 
+  /** The bytes of put `handle` the driver reported written on this connection, `undefined` for no such put: reads, changes nothing. */
+  putWritten(handle: number): number | undefined {
+    return this.#puts.find((p) => p.handle === handle)?.written;
+  }
+
   /** The driver wrote out a `paced` send of connection `conn`: the put's next chunk goes once none is left unwritten, and its last starts the put's deadline. */
   written(conn: number, now: number): Effect[] {
     const fx = this.#fx();
     if (this.#current(conn)) this.#paced = Math.max(0, this.#paced - 1);
     if (this.#current(conn) && this.#paced === 0) {
       const put = this.#puts[0];
+      if (put?.wire !== undefined) put.written = put.at;
       if (put?.wire !== undefined && put.at < put.bytes.length) this.#chunk(put, fx);
       else if (put?.wire !== undefined) this.#reqs.due(put.wire, now);
     }
@@ -664,6 +670,7 @@ export class Link {
       if (!wires.has(request)) fx.push({ do: "answer", request, code: "unanswered" });
     for (const t of [...this.#puts, ...this.#gets])
       [t.wire, t.at] = [undefined, "bytes" in t ? 0 : t.at];
+    for (const p of this.#puts) p.written = 0;
     this.#paced = 0;
     [this.#conn, this.#held, this.#up] = [0, undefined, undefined];
     this.#cutter.reset();

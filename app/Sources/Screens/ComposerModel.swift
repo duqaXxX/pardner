@@ -50,6 +50,11 @@ public final class ComposerModel {
         /// The files it carries, to draw it while it is on its way.
         public let files: [OutboxFile]
         public let status: Status
+        /// The share of its files sent, from 0 to 1, while it is `sending` and its outbox item carries files; nil for any other row.
+        public let progress: Double?
+
+        /// `progress` as a whole percent, rounded down. The nudge keeps a share that is exact (29 of 100 is 28.999999999999996 in a Double) from losing a point; a share one byte short of the end stays under 100.
+        public var percent: Int? { progress.map { Int(($0 * 100 + 1e-9).rounded(.down)) } }
     }
 
     private enum Phase: Equatable {
@@ -106,6 +111,8 @@ public final class ComposerModel {
     private var nextID = 0
     /// The state of each item of this place that the last `outbox` effect listed.
     private var known: [Data: OutboxItemState] = [:]
+    /// The share of the files sent of each item of this place that waits with files, by name, from the last `outbox` effect.
+    private var shares: [Data: Double] = [:]
     /// Refused items not yet bound to a row: one can be told inside the very call that queues it, before the name is known (design 2.7).
     private var refusedPending: [OutboxItemRow] = []
     /// The names of rows the owner closed: the controller and the registry still hand their items over, and they stay gone.
@@ -789,6 +796,10 @@ public final class ComposerModel {
     func take(items all: [OutboxItemRow]) {
         let mine = all.filter(isMine)
         known = Dictionary(mine.filter { $0.state != .refused }.map { ($0.name, $0.state) }, uniquingKeysWith: { first, _ in first })
+        shares = Dictionary(mine.compactMap { item in
+            guard item.state == .waiting, let sent = item.sent, let size = item.size, size > 0 else { return nil }
+            return (item.name, min(1, max(0, Double(sent) / Double(size))))
+        }, uniquingKeysWith: { first, _ in first })
         for item in mine {
             let index = entries.firstIndex { $0.name == item.name }
             if item.state == .refused {
@@ -840,6 +851,7 @@ public final class ComposerModel {
             if entry.re != nil { return nil } // a reply is drawn on its request's card
             if entry.fromOutbox, case .bound = entry.phase, calling.contains(entry.content) { return nil } // the call that queued it is still to answer
             let status: Status
+            var progress: Double?
             switch entry.phase {
             case .calling: status = .sending
             case .failed(let line): status = .notSent(line)
@@ -847,8 +859,9 @@ public final class ComposerModel {
             case .bound(let name, _):
                 if held.contains(name) { return nil }
                 if let state = known[name] { status = state == .waiting ? .sending : .sent } else { status = .sending }
+                if status == .sending { progress = shares[name] }
             }
-            return Row(id: entry.id, text: entry.text, to: entry.to, files: entry.files, status: status)
+            return Row(id: entry.id, text: entry.text, to: entry.to, files: entry.files, status: status, progress: progress)
         }
     }
 }

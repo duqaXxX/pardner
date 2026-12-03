@@ -471,6 +471,36 @@ final class ComposerModelTests: XCTestCase {
         XCTAssertTrue(after.rows().isEmpty, "the outbox first: held names stay hidden")
     }
 
+    func testARowWithFilesCarriesTheShareSentAndNoOtherRowDoes() async {
+        let c = composer()
+        await send(c, "hello")
+        let content = #"{"markdown":"hello"}"#
+        func withShare(_ state: OutboxItemState, sent: Int?, size: Int?) -> OutboxItemRow {
+            OutboxItemRow(name: Data(repeating: 0xE1, count: 16), kind: 1, to: nil, re: nil, content: content, state: state, sent: sent, size: size)
+        }
+        XCTAssertNil(c.rows().first?.progress, "no item listed yet")
+        c.take(items: [withShare(.waiting, sent: 25, size: 100)])
+        XCTAssertEqual(c.rows().first?.progress, 0.25)
+        XCTAssertEqual(c.rows().first?.percent, 25)
+        c.take(items: [withShare(.waiting, sent: 29, size: 100)])
+        XCTAssertEqual(c.rows().first?.percent, 29, "rounded down, with no error of the floating point")
+        c.take(items: [withShare(.waiting, sent: 999, size: 1000)])
+        XCTAssertEqual(c.rows().first?.percent, 99, "the last byte not accepted yet: not 100")
+        c.take(items: [withShare(.waiting, sent: 1000, size: 1000)])
+        XCTAssertEqual(c.rows().first?.percent, 100)
+        c.take(items: [withShare(.waiting, sent: nil, size: nil)])
+        XCTAssertNil(c.rows().first?.progress, "an item with no file")
+        c.take(items: [withShare(.waiting, sent: 0, size: 0)])
+        XCTAssertNil(c.rows().first?.progress, "no size: no bar, never a division by zero")
+        c.take(items: [withShare(.waiting, sent: 0, size: 100)])
+        XCTAssertEqual(c.rows().first?.progress, 0)
+        XCTAssertEqual(c.rows().first?.percent, 0)
+        c.take(items: [withShare(.sent, sent: 100, size: 100)])
+        XCTAssertNil(c.rows().first?.progress, "sent: the line is gone")
+        c.take(items: [withShare(.waiting, sent: 150, size: 100)])
+        XCTAssertEqual(c.rows().first?.progress, 1, "never past the end")
+    }
+
     func testTheReadingBeforeTheOutboxHidesTheRowAndAnItemTheOutboxStopsListingIsNeverNotDelivered() async {
         let content = #"{"markdown":"hello"}"#
         let model = ConversationModel(reading: reading().0)

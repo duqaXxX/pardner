@@ -619,7 +619,8 @@ public actor PairingController {
                   let state = item["state"]?.stringValue.flatMap(OutboxItemState.init(rawValue:)) else { return nil }
             let re = item["re"].flatMap { r in r["device"]?.bytesValue.flatMap { d in r["name"]?.bytesValue.map { MessageReference(device: d, name: $0) } } }
             let files = (item["files"]?.arrayValue ?? []).compactMap { f in f["name"]?.stringValue.flatMap { n in f["type"]?.stringValue.map { OutboxFile(name: n, type: $0) } } }
-            return OutboxItemRow(name: name, kind: Int(kind), to: item["to"]?.bytesValue, re: re, content: item["content"]?.stringValue ?? "", state: state, files: files)
+            return OutboxItemRow(name: name, kind: Int(kind), to: item["to"]?.bytesValue, re: re, content: item["content"]?.stringValue ?? "", state: state, files: files,
+                                 sent: item["sent"]?.numberValue.map(Int.init), size: item["size"]?.numberValue.map(Int.init))
         }
         channels.outboxes[channel] = rows.isEmpty ? nil : rows
         var kept = channels.undelivered[channel] ?? []

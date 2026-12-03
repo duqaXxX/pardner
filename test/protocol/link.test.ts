@@ -1547,6 +1547,35 @@ test("G 3.5: a put sends one chunk at a time, a submit goes between two, and the
   assert.equal(a.link.state, "waiting");
 });
 
+test("#216 putWritten: the bytes the driver reported written, a chunk at a time, back to 0 by a drop, undefined for no put", () => {
+  const a = rig();
+  const { handle } = started(a);
+  assert.equal(a.link.putWritten(handle), 0, "the first chunk is handed over, not written");
+  assert.equal(a.link.putWritten(handle + 100), undefined, "no such put");
+  a.link.written(1, 200);
+  assert.equal(a.link.putWritten(handle), CHUNK, "one chunk written");
+  assert.equal(a.link.putWritten(handle), CHUNK, "a read changes nothing");
+  a.link.written(1, 300);
+  assert.equal(a.link.putWritten(handle), CHUNK * 2);
+  a.link.closed(1, 350);
+  assert.equal(a.link.putWritten(handle), 0, "a drop starts the put again");
+  a.link.tick(1350);
+  a.hello(1350, 2);
+  a.give(2, [a.s.wire.served(), ...a.read()], 1350);
+  assert.equal(a.link.putWritten(handle), 0, "the new connection's first chunk is not written yet");
+  a.link.written(2, 1400);
+  assert.equal(a.link.putWritten(handle), CHUNK);
+});
+
+test("#216 putWritten: a write of a connection that is gone counts for nothing, and a put that ended is unknown", () => {
+  const a = rig();
+  const { handle, wire } = started(a);
+  a.link.written(7, 150);
+  assert.equal(a.link.putWritten(handle), 0, "another connection's write");
+  a.give(1, [{ type: "result", request: wire, code: 0 }], 160);
+  assert.equal(a.link.putWritten(handle), undefined, "answered");
+});
+
 test("G 3.5: a blob the relay holds is answered at the first chunk, which ends the put: no chunk is sent after it", () => {
   const a = rig();
   const { handle, wire } = started(a);

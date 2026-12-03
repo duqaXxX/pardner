@@ -107,9 +107,12 @@ public struct OutboxItemRow: Sendable, Equatable {
     public let state: OutboxItemState
     /// The files it carries by name and type, to draw it while it waits (never a key or a byte: attachments design M6).
     public let files: [OutboxFile]
+    /// While it waits with files: the sealed bytes of its files the relay took or the network stack wrote, out of `size`; `sent` reaches `size` only once the relay accepted every blob.
+    public let sent: Int?
+    public let size: Int?
 
-    package init(name: Data, kind: Int, to: Data?, re: MessageReference?, content: String, state: OutboxItemState, files: [OutboxFile] = []) {
-        (self.name, self.kind, self.to, self.re, self.content, self.state, self.files) = (name, kind, to, re, content, state, files)
+    package init(name: Data, kind: Int, to: Data?, re: MessageReference?, content: String, state: OutboxItemState, files: [OutboxFile] = [], sent: Int? = nil, size: Int? = nil) {
+        (self.name, self.kind, self.to, self.re, self.content, self.state, self.files, self.sent, self.size) = (name, kind, to, re, content, state, files, sent, size)
     }
 }
 
