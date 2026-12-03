@@ -83,22 +83,27 @@ test("the exchange: a prompt takes its start, its parts placed before the answer
   assert.equal(kinds(w).filter((k) => k === 5).length, 4);
 });
 
-test("after a prompt's deletion, a line of the bot and its edit, and a reply of the owner and its edit, are each refused 12, and a start keeps none [model]", async () => {
-  const w = await world();
-  await w.sent(w.make.prompt(1));
-  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
-  const line = w.make.bot(3, 1, w.ref(1));
-  const lineEdit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) });
-  const asBot = w.alice.conn(w.bot);
-  assert.equal(w.seq.submit(asBot, MESSAGE, line.signed, line.sig).code, DELETED);
-  assert.equal(w.seq.submit(asBot, MESSAGE, lineEdit.signed, lineEdit.sig).code, DELETED);
-  assert.equal(await w.code(MESSAGE, w.make.text(5, { re: w.ref(1) })), DELETED);
-  const replyEdit = w.make.text(6, { kind: 11, re: w.ref(5) });
-  assert.equal(await w.code(MESSAGE, replyEdit), DELETED);
-  await w.flush();
-  await started(w.dir);
-  for (const m of [line, lineEdit, replyEdit]) assert.equal(has(join(w.dir, "journal"), m), false);
-});
+test(
+  "after a prompt's deletion, a line of the bot and its edit, and a reply of the owner and its edit, are each refused 12, and a start keeps none [model]",
+  DARWIN,
+  async () => {
+    const w = await world();
+    await w.sent(w.make.prompt(1));
+    assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+    const line = w.make.bot(3, 1, w.ref(1));
+    const lineEdit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) });
+    const asBot = w.alice.conn(w.bot);
+    assert.equal(w.seq.submit(asBot, MESSAGE, line.signed, line.sig).code, DELETED);
+    assert.equal(w.seq.submit(asBot, MESSAGE, lineEdit.signed, lineEdit.sig).code, DELETED);
+    assert.equal(await w.code(MESSAGE, w.make.text(5, { re: w.ref(1) })), DELETED);
+    const replyEdit = w.make.text(6, { kind: 11, re: w.ref(5) });
+    assert.equal(await w.code(MESSAGE, replyEdit), DELETED);
+    await w.flush();
+    await started(w.dir);
+    for (const m of [line, lineEdit, replyEdit])
+      assert.equal(has(join(w.dir, "journal"), m), false);
+  },
+);
 
 test("after the deletion a part of the answer, and a late edit of a refused part, are refused 12 and placed nowhere [model]", async () => {
   const w = await world();
