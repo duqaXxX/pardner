@@ -885,6 +885,23 @@ final class ComposerModelTests: XCTestCase {
         XCTAssertEqual(c.suggestion, "run the tests")
     }
 
+    func testAGuessWithACharacterPastTheMarkLimitIsNeitherShownNorTaken() {
+        // The view draws `suggestion` raw, so a guess of 100,000 marks must never reach it (#307); the bound is wide, the quadratic walk took a minute.
+        let tower = "e" + String(repeating: "\u{0301}", count: 100_000)
+        let c = composer(thread: reading().mine, reading: hinted(tower))
+        let start = Date()
+        XCTAssertNil(c.suggestion)
+        XCTAssertFalse(c.takeSuggestion(), "nothing to take: the key stays the field's own")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 15, "the walk is linear in the marks")
+        XCTAssertEqual(c.text, "")
+        XCTAssertNil(c.notice, "the guess was never offered, so nothing is refused")
+        let atTheLimit = composer(thread: reading().mine, reading: hinted("e" + String(repeating: "\u{0301}", count: 30)))
+        XCTAssertEqual(atTheLimit.suggestion?.unicodeScalars.count, 31)
+        XCTAssertTrue(atTheLimit.takeSuggestion())
+        XCTAssertEqual(atTheLimit.text.unicodeScalars.count, 31)
+        XCTAssertNil(atTheLimit.notice)
+    }
+
     func testTabOrTheRightArrowPutsTheGuessInTheFieldAsOrdinaryText() async throws {
         let c = composer(thread: reading().mine, reading: hinted())
         XCTAssertTrue(c.takeSuggestion())
