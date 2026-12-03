@@ -19,6 +19,7 @@ import type {
 import { type Asking, asking } from "../../../src/core/flows/asking.ts";
 import { Inbound } from "../../../src/core/flows/inbound.ts";
 import { type FlowDeps, Talk } from "../../../src/core/flows/talk.ts";
+import type { UsageCache } from "../../../src/core/footer.ts";
 import { Holds } from "../../../src/core/hold.ts";
 import { Approvals } from "../../../src/core/requests.ts";
 import { SessionManager } from "../../../src/core/sessions/manager.ts";
@@ -53,6 +54,10 @@ export interface WorldOptions {
    * `state.json` is read again from the disk. The folder is then the earlier world's to remove.
    */
   readonly restartOf?: AskingWorld;
+  /** The chat takes the bot's state: the calls of its sink are in `chat.botStates`. */
+  readonly botState?: boolean;
+  /** The usage cache the sessions share; none by default. */
+  readonly usage?: UsageCache;
 }
 
 export class AskingWorld {
@@ -80,6 +85,7 @@ export class AskingWorld {
     provider: ChatProvider,
     agent: AgentBackend,
     earlier: AskingWorld | undefined,
+    usage: UsageCache | null,
   ) {
     this.folder = folder;
     this.chat = chat;
@@ -101,7 +107,7 @@ export class AskingWorld {
       state: this.state,
       approvals: this.approvals,
       holds: this.holds,
-      usage: null,
+      usage,
       clock: this.clock,
     });
     const deps: FlowDeps = {
@@ -133,7 +139,7 @@ export class AskingWorld {
   static async make(t: TestContext, options: WorldOptions = {}): Promise<AskingWorld> {
     const earlier = options.restartOf;
     const folder = earlier?.folder ?? realpathSync(mkdtempSync(join(tmpdir(), "pardner-asking-")));
-    const chat = earlier?.chat ?? memoryChat();
+    const chat = earlier?.chat ?? memoryChat({ botState: options.botState === true });
     const provider = await chat.build({
       variables: {},
       allowedRoot: folder,
@@ -150,6 +156,7 @@ export class AskingWorld {
       provider,
       options.agent ?? new PlainAgent(),
       earlier,
+      options.usage ?? null,
     );
     await provider.start(world.inbound);
     t.after(async () => {

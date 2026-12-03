@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { encodeState, encodeUsage } from "../../src/protocol/bot-state.ts";
 import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
 import { decodeDeletion, encodeDeletion } from "../../src/protocol/deletion.ts";
 import { checkDeviceEntry, idKey, recipientsOf } from "../../src/protocol/device-log.ts";
@@ -31,6 +32,8 @@ import { decodeMemberEntry, spaceNonce } from "../../src/protocol/member-log.ts"
 import {
   decodeMessage,
   KIND_PROFILE,
+  KIND_STATE,
+  KIND_USAGE,
   type MessageHeader,
   type Reference,
   sealMessage,
@@ -423,6 +426,98 @@ test("a relay recreated reads the profiles again, and tells nothing when the sho
     [],
     "the same profile read again is no change",
   );
+});
+
+/** A message of the bot's own of `kind` in `channel`, sealed in `epoch`, with `content`. */
+function botItem(
+  s: Scene,
+  channel: Bytes,
+  epoch: { id: Bytes; key: Bytes },
+  kind: number,
+  content: string,
+  n: number,
+) {
+  return signedBy(
+    s.bot,
+    sealMessage(
+      platform,
+      epoch.key,
+      {
+        channel,
+        counter: n,
+        epoch: epoch.id,
+        sender: s.bot.id,
+        run: fill(4, 16),
+        incarnation: s.wire.incarnation,
+        time: 1_700_000_000_000,
+        kind,
+        name: fill(80 + n, 16),
+      },
+      { files: [], content },
+    ),
+  );
+}
+const usageAt = (at: number) =>
+  encodeUsage({ at, session: { percent: 5, resetsAt: null }, week: null });
+const usages = (fx: AppEffect[]) =>
+  fx.flatMap((e) => (e.do === "usage" ? [e.usage?.at ?? null] : []));
+
+test("paged-history design 4.8: a bot's usage is told once when it changes, from the person's space alone; a kind 18 never reaches the screen as a message", () => {
+  const s = scene({ space: true });
+  const home = s.epoch();
+  s.wire.put(4, botItem(s, s.channel, home, KIND_USAGE, usageAt(10), 1));
+  const spare = addChannel(s, spaceNonce(platform, s.alice.id), "bot");
+  s.wire.put(4, botItem(s, spare.id, spare.epoch(), KIND_USAGE, usageAt(999), 2));
+  const talk = addChannel(s, fill(9, 16));
+  s.wire.put(4, message(s.alice.first, talk.id, talk.epoch(), { kind: 1, name: fill(33, 16) }));
+  const r = rig(s);
+  const fx = r.connect();
+  assert.deepEqual(usages(fx), [10], "the space's usage, not the spare's");
+  assert.equal(
+    messages(fx).some((m) => m.kind === KIND_USAGE),
+    false,
+  );
+  const n = s.wire.items.length;
+  s.wire.put(4, botItem(s, s.channel, home, KIND_USAGE, usageAt(20), 3));
+  assert.deepEqual(usages(r.give(s.wire.push(n), 1)), [20], "a newer one is told");
+  const m = s.wire.items.length;
+  s.wire.put(4, botItem(s, s.channel, home, KIND_USAGE, "{", 4));
+  assert.deepEqual(
+    usages(r.give(s.wire.push(m), 2)),
+    [],
+    "one that does not read leaves the earlier",
+  );
+  const o = s.wire.items.length;
+  s.wire.put(4, botItem(s, s.channel, home, KIND_USAGE, usageAt(20), 5));
+  assert.deepEqual(usages(r.give(s.wire.push(o), 3)), [], "the same usage again is no change");
+});
+
+test("paged-history design 4.8: a relay recreated reads the usage again and tells nothing when the shown one is the same", () => {
+  const s = scene({ space: true });
+  const home = s.epoch();
+  s.wire.put(4, botItem(s, s.channel, home, KIND_USAGE, usageAt(10), 1));
+  const r = rig(s);
+  assert.deepEqual(usages(r.connect()), [10]);
+  r.drop(1);
+  s.wire.incarnation = fill(8, 16);
+  assert.deepEqual(usages(r.connect(60_000)), [], "the same usage read again is no change");
+});
+
+test("paged-history design 4.8: a bot's state in a conversation channel reaches the screen as a message view with its content, as an answer does", () => {
+  const s = scene({ space: true });
+  const talk = addChannel(s, fill(9, 16));
+  const epoch = talk.epoch();
+  const content = encodeState({
+    folder: "/work/docs",
+    state: "usable",
+    defaults: { model: "default", effort: "default", mode: "normal" },
+    working: [],
+  });
+  s.wire.put(4, botItem(s, talk.id, epoch, KIND_STATE, content, 1));
+  const [view] = messages(rig(s).connect()).filter((m) => m.kind === KIND_STATE);
+  assert.ok(view, "delivered");
+  assert.equal(view.text, content);
+  assert.deepEqual(view.channel, talk.id);
 });
 
 /** An epoch whose own seals hold another key: the device holds its key only once a history seal comes. */
@@ -5200,4 +5295,29 @@ test("person profile 3: a Save that replaces several unsigned entries takes the 
   assert.equal(pendingProfiles(r).length, 1, "E1 and E2 are replaced");
   baseIs(only3?.base ?? null, profileId(other, 1));
   assert.deepEqual([only3?.name, only3?.icon], ["B", PNG64]);
+});
+
+test("paged-history design 4.8: a rewind's pass that reads an older usage before the newer one tells no value older than the one shown", () => {
+  const s = scene({ space: true });
+  const home = s.epoch();
+  s.wire.put(4, botItem(s, s.channel, home, KIND_USAGE, usageAt(10), 1));
+  s.wire.put(4, botItem(s, s.channel, home, KIND_USAGE, usageAt(20), 2));
+  const r = rig(s);
+  assert.equal(usages(r.connect()).at(-1), 20, "20 is shown");
+  r.drop(1);
+  s.wire.incarnation = fill(8, 16);
+  // The pass reads the older usage in one give and the newer in a later one.
+  const older = s.wire.items.length - 1;
+  s.wire.put(4, botItem(s, s.channel, home, KIND_USAGE, usageAt(30), 3)); // written meanwhile
+  const first = r.connect(60_000, 0, (frames) =>
+    frames.filter((f) => f.type !== "head" && (f.type !== "item" || f.position < older)),
+  );
+  const inc = first.find((e) => e.do === "deliver" && e.out.do === "incarnation");
+  assert.ok(inc?.do === "deliver" && inc.out.do === "incarnation" && inc.out.changed);
+  const second = r.give(s.wire.push(older), 60_001);
+  assert.deepEqual(
+    [...usages(first), ...usages(second)],
+    [30],
+    "the older values are not told on the way, the value the pass ends on is, once",
+  );
 });

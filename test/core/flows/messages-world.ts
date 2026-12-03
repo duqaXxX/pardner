@@ -453,6 +453,8 @@ function variant(
 export interface WorldOptions {
   /** The agent: the plain one by default. */
   readonly agent?: AgentBackend;
+  /** The chat takes the bot's state: the calls of its sink are in `chat.botStates`. */
+  readonly botState?: boolean;
   /** The chat can share a file; `openFile` records its calls in `World.fileCalls`. */
   readonly files?: boolean;
   /** `openFile` rejects. */
@@ -653,6 +655,7 @@ export class MessagesWorld {
           }),
         ...(options.hints === true && { nextPromptHint: true }),
         ...(options.images === true && { lineImages: true }),
+        ...(options.botState === true && { botState: true }),
       });
     const provider = await chat.build({
       variables: {},

@@ -30,6 +30,11 @@ public final class ConversationModel {
         own = ids
         reading.setOwnDevices(ids)
     }
+    /// The bots the Devices list names, removed ones too: only a state (kind 8) one of them wrote sets a channel's setup and defaults.
+    public func setOwnBots(_ ids: Set<Data>) {
+        ownBots = ids
+        reading.setOwnBots(ids)
+    }
     /// The display names of the bots, from the pairing store.
     public func setBotNames(_ names: [Data: String]) {
         botNames = names
@@ -44,12 +49,15 @@ public final class ConversationModel {
 
     /// A new device list: which devices are the person's own apps, and the display names and avatars of the bots (known from the store before the log is read).
     func learn(_ state: DevicesState) {
-        setOwnDevices(Set(state.rows.filter { $0.kind == .app && $0.active }.map(\.id)))
+        own = Set(state.rows.filter { $0.kind == .app && $0.active }.map(\.id))
+        ownBots = Set(state.rows.filter { $0.kind == .bot }.map(\.id))
+        reading.setOwn(devices: own, bots: ownBots) // one pass over the channels for both
         setBotNames(state.notes.compactMapValues(\.name))
         setBotAvatars(state.avatars)
     }
     // Kept across a reset: the list and the readings come by two streams, so a new connection's list can arrive before its reset.
     @ObservationIgnored private var own: Set<Data> = []
+    @ObservationIgnored private var ownBots: Set<Data> = []
     @ObservationIgnored private var botNames: [Data: String] = [:]
     @ObservationIgnored private var botAvatars: [Data: Data] = [:]
 
@@ -64,6 +72,7 @@ public final class ConversationModel {
         switch event {
         case .delivered(let views): reading.take(views: views)
         case .profile(let profile): reading.take(profile: profile)
+        case .usage(let usage): reading.take(usage: usage)
         case .names(let names): reading.take(names: names)
         case .arrangement(let sections): reading.take(arrangement: sections)
         case .profileWrite(let write):
@@ -72,6 +81,7 @@ public final class ConversationModel {
         case .reset:
             reading = ReadingModel()
             reading.setOwnDevices(own)
+            reading.setOwnBots(ownBots)
             reading.setBotNames(botNames)
             reading.setBotAvatars(botAvatars)
         }

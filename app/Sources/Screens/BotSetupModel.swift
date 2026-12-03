@@ -164,7 +164,7 @@ public final class BotSetupModel {
         return mode == .change && known == nil ? "Waiting for \(botName)'s settings." : nil
     }
 
-    /// What new threads start with as the bot's own answers say it; nil until one did.
+    /// What new threads start with as the bot says it, in its state or in an answer to a word of the owner's; nil until it did.
     private var known: SessionChoice? { read?.defaults[bot] }
 
     /// What the mode shown means, under the three.
@@ -210,13 +210,6 @@ public final class BotSetupModel {
               composer.choices().contains(where: { $0.id == bot }) else { return false }
         return mode == .first || folderChanged ? selected != nil : !words.isEmpty
     }
-
-    /// Whether a word can reach the bot from the window now, in a change: the window asks again when this turns true, as the bot may list its models only after it opened.
-    public var canAskDefaults: Bool { mode == .change && channels?.canAskDefaults(in: channel, bot: bot) == true }
-
-    /// Asks the bot what its new threads start with, in a change, as `ChannelsModel.askDefaults` says: once, and not while an earlier word is unanswered.
-    @discardableResult
-    public func askDefaults() -> Task<Void, Never>? { mode == .change ? channels?.askDefaults(in: channel, bot: bot) : nil }
 
     /// Set up and send, or Save: the steps of design 3.4 in order. The task ends with the flow.
     @discardableResult

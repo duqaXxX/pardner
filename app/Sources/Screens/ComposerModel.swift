@@ -117,8 +117,6 @@ public final class ComposerModel {
     private var refusedPending: [OutboxItemRow] = []
     /// The names of rows the owner closed: the controller and the registry still hand their items over, and they stay gone.
     private var dismissed: Set<Data> = []
-    /// The names of words to a bot that the change window stopped waiting for, because the change window was opened after they were sent (`endDefaultsWaits`).
-    private var endedWaits: Set<Data> = []
     private let conversation: ConversationModel
     private let devices: DevicesModel
     private let send: ComposerSender
@@ -404,7 +402,7 @@ public final class ComposerModel {
         return queue(OutboxDraft(kind: bot == nil ? 1 : 2, to: bot, content: Self.body(prompt: bot != nil, text: text, thread: thread), files: files), text: text, restores: true)
     }
 
-    /// Whether `bot` answered a `/bind` in this channel with a folder it can work in (bot setup design 3.3).
+    /// Whether `bot`'s state or its answer to a `/bind` in this channel, whichever is placed later, says a folder it can work in (bot setup design 3.3).
     func isSetUp(_ bot: Data) -> Bool { reading.channels[channel]?.bound[bot]?.bind.state == .usable }
 
     /// Whether a prompt to `bot` waits for the setup window: a bot of this release (its profile carries `root`) not set up here. An older bot is sent
@@ -546,57 +544,6 @@ public final class ComposerModel {
         guard settingsOff == nil else { return nil }
         guard let reported = threadSettings else { return command(SessionWord.mode(to: value)) }
         return SessionWord.mode(to: value, from: reported.choice.mode, bypassStored: reported.bypass).flatMap { command($0) }
-    }
-
-    /// Why the setup window cannot send a word to `bot`, or nil when it can; an empty reason is a composer that is not ready. A bot whose profile lists no
-    /// models may be older than the answer to a defaults word: it would take `/model <value>` at the top of the channel as a prompt and open a thread. One
-    /// word is on its way at a time: the next is judged against what the bot answers to this one.
-    public func defaultsOff(to bot: Data) -> String? {
-        defaultsUnreachable(to: bot) ?? (awaitsDefaults(of: bot) ? "Waiting for the bot's answer" : nil)
-    }
-
-    /// Why a word cannot reach `bot` at all, whatever it waits for: `defaultsOff` without the wait. Channel Settings and the change window ask again when this turns nil.
-    func defaultsUnreachable(to bot: Data) -> String? {
-        guard thread == nil, availability == .ready else { return "" }
-        guard choices().contains(where: { $0.id == bot }) else { return "The bot is not active" }
-        guard reading.profiles[bot]?.models.isEmpty == false else { return "The bot has not reported its models (an older bot never does)" }
-        return nil
-    }
-
-    /// Whether a word of the person's to `bot` that asks or sets the channel's defaults has no answer yet, read from the reading (a word read back stays a wait
-    /// until the bot answers it, a confirmation or a refusal) and from this composer's own words: a call still out, or a word the relay holds that the reading
-    /// does not have yet. A word whose send failed is no wait, nor one `endDefaultsWaits` ended.
-    private func awaitsDefaults(of bot: Data) -> Bool {
-        let read = conversation.reading.channels[channel]
-        if read?.defaultsUnanswered(by: bot).subtracting(endedWaits).isEmpty == false { return true }
-        let held = heldNames
-        return entries.contains { entry in
-            guard entry.kind == 2, entry.to == bot, entry.re == nil, Self.isDefaultsWord(entry.content) else { return false }
-            switch entry.phase {
-            case .calling: return true
-            case .bound(let name, _): return !held.contains(name) && !endedWaits.contains(name)
-            case .failed, .refused: return false
-            }
-        }
-    }
-
-    /// Ends the wait for every word to `bot` sent before now that it has not answered: a bot that is offline never does, and the change window being opened again is
-    /// the person asking afresh. A word whose call is still out ends by itself, and a word sent from now on waits as any other. The bare `/model` ask is
-    /// not ended: the window opened again must not pile another on an offline bot.
-    public func endDefaultsWaits(of bot: Data) {
-        endedWaits.formUnion(conversation.reading.channels[channel]?.defaultsUnanswered(by: bot, asks: false) ?? [])
-        for entry in entries {
-            if case .bound(let name, _) = entry.phase, entry.kind == 2, entry.to == bot, entry.re == nil, Self.isDefaultsWord(entry.content, asks: false) { endedWaits.insert(name) }
-        }
-    }
-
-    /// Sends `word` at the top of the channel to `bot` as a control prompt, the owner's way of setting what new threads start with (the setup window).
-    /// Nothing is sent where `defaultsOff` gives a reason: from a thread's composer, one that is not ready, to a bot that is not one of the person's active
-    /// devices, or while an earlier word to that bot is unanswered.
-    @discardableResult
-    public func setDefault(_ word: String, to bot: Data) -> Task<Void, Never>? {
-        guard defaultsOff(to: bot) == nil else { return nil }
-        return queue(OutboxDraft(kind: 2, to: bot, content: Self.body(prompt: true, text: word, thread: nil, control: true)), text: word, restores: false)
     }
 
     // MARK: replies to requests
@@ -762,14 +709,6 @@ public final class ComposerModel {
 
     private static func isControl(_ content: String) -> Bool {
         ControlPrompt.holds((try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any])
-    }
-
-    /// Whether a prompt's content is a control word at the top of a channel that asks or sets its defaults: no thread, any control word but `/stop`.
-    /// The bare `/model` ask is one of them unless `asks` is false.
-    private static func isDefaultsWord(_ content: String, asks: Bool = true) -> Bool {
-        let fields = (try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any]
-        guard ControlPrompt.holds(fields), fields?["thread"] == nil, let text = fields?["text"] as? String else { return false }
-        return ControlPrompt.changesSettings(text) && (asks || text != ControlPrompt.asksDefaults)
     }
 
     private static func shownText(_ content: String) -> String {

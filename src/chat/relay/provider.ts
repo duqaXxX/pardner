@@ -15,6 +15,7 @@ import { MAX_FOLDERS, readableFolder } from "../../protocol/profile.ts";
 import { errorName } from "../../values.ts";
 import {
   type AgentAccount,
+  type BotStateSink,
   type ChannelBind,
   type ChannelChat,
   type ChannelDefaults,
@@ -117,6 +118,8 @@ export interface Link {
   models?(models: readonly ModelInfo[]): void;
   /** The folders the daemon's scan found, `null` when it could not read the root (session settings design 3.8). */
   folders?(folders: readonly string[] | null, root: string): void;
+  /** The writers of the bot's usage and its channels' state (paged-history design 4.8). */
+  state?: BotStateSink;
 }
 
 export class RelayProvider implements ChatProvider {
@@ -662,6 +665,10 @@ export class RelayProvider implements ChatProvider {
   async start(inbound: ChatInbound): Promise<void> {
     this.#inbound.start(inbound);
     this.#link?.start();
+  }
+  /** The bot's state: the core gives its source, and tells what changed. */
+  get botState(): BotStateSink | undefined {
+    return this.#link?.state;
   }
   /** The agent's account, handed to the bot's profile. */
   agentAccount(account: AgentAccount | null): void {

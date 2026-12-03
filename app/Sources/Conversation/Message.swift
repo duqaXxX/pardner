@@ -145,8 +145,8 @@ public enum ControlPrompt {
         return parts.count == 2 && ["/model", "/effort"].contains(parts[0]) && !parts[1].isEmpty
     }
 
-    /// The word that asks the bot what a channel's new threads start with: `/model` alone, at the top of a channel (Channel Settings sends it when it has
-    /// no answer to show). In a thread a bare `/model` is the agent's own and is no control.
+    /// The word an earlier release sent to ask the bot what a channel's new threads start with: `/model` alone, at the top of a channel. The app no longer sends
+    /// it (the bot's state, kind 8, tells the defaults); history still holds it, so it stays a control. In a thread a bare `/model` is the agent's own and is no control.
     public static let asksDefaults = "/model"
 
     /// Whether a prompt's content fields mark a control: the flag is a JSON boolean (`1` is not one) and the text is a control word.
@@ -232,6 +232,36 @@ public struct Bind: Sendable, Equatable {
     }
 }
 
+/// A channel's setup and defaults as its bot's kind 8 says them (paged-history design 4.8): the folder with the bind check's word, and what new threads
+/// start with. Read as the protocol's codec reads it (`readState`, `src/protocol/bot-state.ts`): a known field that does not read, `working` included, leaves
+/// the whole item unread. The codec's verdict on every vector of `test/protocol/vectors/bot-state.json`, and a leading byte order mark refused as its
+/// `JSON.parse` does; the system's JSON reader is no second copy of that parser, so content outside the vectors (a repeated key, say) may read differently.
+/// `working` itself is not kept.
+public struct ChannelState: Sendable, Equatable {
+    /// The folder and its state; `applied` is no part of a state.
+    public let bind: Bind
+    public let defaults: SessionChoice
+
+    /// The most roots a state names (`MAX_WORKING`).
+    private static let mostWorking = 64
+
+    init?(_ o: [String: Any]) {
+        guard let folder = o["folder"] as? String, CodePoints.fits(folder, 1...1_024, refusing: CodePoints.hidden),
+              let state = (o["state"] as? String).flatMap(Bind.State.init(rawValue:)),
+              let defaults = SessionChoice(o["defaults"]), CodePoints.fits(defaults.model, 1...128, refusing: CodePoints.hiddenInName),
+              CodePoints.fits(defaults.effort, 1...32, refusing: CodePoints.hiddenInName),
+              let working = o["working"] as? [Any], working.count <= Self.mostWorking, working.allSatisfy(Self.isRoot) else { return nil }
+        (bind, self.defaults) = (Bind(folder: folder, state: state), defaults)
+    }
+
+    /// A thread's root: its sender's 64 lowercase hex digits and its name's 32.
+    private static func isRoot(_ value: Any) -> Bool {
+        func hex(_ text: Any?, _ count: Int) -> Bool { (text as? String).map { $0.utf8.count == count && $0.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } } ?? false }
+        guard let root = value as? [String: Any] else { return false }
+        return hex(root["sender"], 64) && hex(root["name"], 32)
+    }
+}
+
 public struct Message: Sendable, Equatable {
     public let position: Int
     public let channel: Data
@@ -249,6 +279,8 @@ public struct Message: Sendable, Equatable {
     public let noSession: Bool
     /// A kind 1 that carries a bind field (the bot's answer to `/bind`).
     public let bind: Bind?
+    /// A kind 8 whose content reads as a channel's state; nil for any other message and for a state the codec refuses (on every vector).
+    public let channelState: ChannelState?
     /// A kind 1 whose `say` is `footer`, `title`, `run` or `next`: what the session's bot says around its turn (steps D2 and E1). It is still a
     /// `.text` body (a guess has none: `.unreadable`), drawn so when it comes from anyone but the session's bot.
     public let sessionText: SessionText?
@@ -304,6 +336,8 @@ public struct Message: Sendable, Equatable {
         let fields = view["text"]?.stringValue.flatMap(Self.object)
         thread = fields?["thread"] as? String
         bind = kind == 1 ? Bind(fields?["bind"]) : nil
+        // The codec's `JSON.parse` refuses a leading byte order mark, which the system's reader skips.
+        channelState = kind == 8 && view["text"]?.stringValue?.unicodeScalars.first != "\u{FEFF}" ? fields.flatMap(ChannelState.init) : nil
         sessionText = kind == 1 ? fields.flatMap { SessionText($0) } : nil
         defaults = kind == 1 ? SessionChoice(fields?["defaults"]) : nil
         settings = kind == 1 ? ThreadSettings(fields?["settings"]) : nil

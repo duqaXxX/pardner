@@ -205,8 +205,7 @@ public struct MessageThread: Sendable, Equatable {
     // The words the app itself sent in this thread that change a value, by their message: a line of the bot that names one (`answers`) and confirms it is
     // read and not drawn.
     var sentWords: [MessageRef: String] = [:]
-    /// The newest `usage` (by `usage.at`) among this thread's own works' ends that carries a window, and the newest that carries a cost; `ReadingModel.windows` is the bot's across channels.
-    public internal(set) var windowUsage: SessionUsage?
+    /// The newest `usage` (by `usage.at`) among this thread's own works' ends that carries a cost: the thread's line. The usage boxes are the bot's own report (`ReadingModel.usages`).
     public internal(set) var costUsage: SessionUsage?
     /// The bot's guess at the owner's next prompt, while nothing has come after it (step E1 design 3.2): the composer of its owner offers it.
     public internal(set) var hint: String?
@@ -285,7 +284,7 @@ public struct MessageThread: Sendable, Equatable {
     }
 }
 
-/// What a bot answered to a `/bind`: its name, the field and the text it wrote.
+/// What a bot answered to a `/bind`: its name, the field and the text it wrote; a state it wrote of the channel (kind 8) has no text.
 public struct BindAnswer: Sendable, Equatable {
     public let bot: Data
     public let bind: Bind
@@ -303,6 +302,8 @@ public struct Channel: Sendable, Equatable {
     var threadOf: [MessageRef: String] = [:]
     // The person's own devices, handed to each thread before it reads a message.
     var own: Set<Data> = []
+    // The person's own bots, as the device log names them: the only senders whose state (kind 8) is read.
+    var ownBots: Set<Data> = []
     // The replies of the owner's read, by their reference: the request each answers and the bot it went to. What the bot says to one is its
     // verdict, found by `re` (the body's `thread` may be empty), and never a prompt's state or a thread item.
     var replies: [MessageRef: ReplyRecord] = [:]
@@ -315,23 +316,16 @@ public struct Channel: Sendable, Equatable {
     var bindConfirmed: Set<MessageRef> = []
     // The bot each top-level word that changes the channel's defaults went to: only its answer is read for `defaults`.
     var defaultsControls: [MessageRef: Data] = [:]
-    // The references of those words that are the bare `/model` ask (`ControlPrompt.asksDefaults`).
-    var defaultsAsks: Set<MessageRef> = []
     /// The names of those words that the bot they went to has answered, a confirmation or a refusal: a word whose name is not here is still to be answered.
     public internal(set) var defaultsAnswered: Set<Data> = []
 
-    /// The names of the words of the person's devices to `bot` that ask or set the channel's defaults and that it has not answered yet.
-    /// The bare `/model` ask is one of them unless `asks` is false.
-    public func defaultsUnanswered(by bot: Data, asks: Bool = true) -> Set<Data> {
-        Set(defaultsControls.filter { $0.value == bot && !defaultsAnswered.contains($0.key.name) && (asks || !defaultsAsks.contains($0.key)) }.map(\.key.name))
-    }
     /// The clicks on a call's path, by their prompt's reference. A click is no row on any device: its bot's start, cut and answer go to the window that asked.
     public internal(set) var opens: [MessageRef: OpenRequest] = [:]
-    /// The newest bind answer of each bot of the channel: its line to a `/bind` prompt, visible or a control, that carries the field (channel folder design, 2;
-    /// bot setup design 3.3).
+    /// The setup of each bot of the channel, from whichever is placed later: its newest state (kind 8, of the person's own bots, design 4.8) or its newest line to a
+    /// `/bind` prompt, visible or a control, that carries the field (channel folder design, 2; bot setup design 3.3).
     public internal(set) var bound: [Data: BindAnswer] = [:]
-    /// What new threads start with, by bot: each bot's newest `defaults` in its answer to a word of the owner's (session settings design 3.3). A bot that
-    /// has answered none has no entry.
+    /// What new threads start with, by bot, from whichever is placed later: the bot's newest state (kind 8, of the person's own bots, design 4.8) or its newest
+    /// `defaults` in an answer to a word of the owner's (session settings design 3.3). A bot with neither has no entry.
     public internal(set) var defaults: [Data: SessionChoice] = [:]
 
     /// The sessions, by their last reply, newest first (first-screens decision 8); the key breaks a tie.
@@ -342,7 +336,7 @@ public struct Channel: Sendable, Equatable {
         }
     }
 
-    init(id: Data, own: Set<Data> = []) { (self.id, self.own) = (id, own) }
+    init(id: Data, own: Set<Data> = [], bots: Set<Data> = []) { (self.id, self.own, ownBots) = (id, own, bots) }
 
     /// The thread a message of this channel belongs to, once read.
     public func thread(of ref: MessageRef) -> MessageThread? { threadOf[ref].flatMap { threads[$0] } }
@@ -360,13 +354,22 @@ public struct Channel: Sendable, Equatable {
 
     mutating func fold(_ m: Message) {
         messages.append(m)
+        // A bot's state of the channel (design 4.8) is drawn as nothing, whether its body opened and the codec reads it or not. One of the person's own bots
+        // sets the setup and the defaults from it (cards come from the owner's own bots alone, as from their answers); the messages are folded in position
+        // order, so the later place wins against an answer, each word on its own, and an answer sets its word alone.
+        if m.kind == 8 {
+            if let state = m.channelState, ownBots.contains(m.sender) {
+                bound[m.sender] = BindAnswer(bot: m.sender, bind: state.bind, text: "")
+                defaults[m.sender] = state.defaults
+            }
+            return
+        }
         if m.control, case .prompt(let text) = m.body, trusts(controlFrom: m) {
             controls[m.ref] = ControlPrompt.hidesAnswer(text)
             if ControlPrompt.isBind(text), m.thread == nil, let to = m.to { bindControls[m.ref] = to }
             if ControlPrompt.changesSettings(text) {
                 if m.thread == nil, let to = m.to {
                     defaultsControls[m.ref] = to
-                    if text == ControlPrompt.asksDefaults { defaultsAsks.insert(m.ref) }
                 } else if let key = m.thread { threads[key]?.sentWords[m.ref] = text }
             }
             return
@@ -600,10 +603,7 @@ extension MessageThread {
             case .footer(let duration, let line, let newest)?:
                 if duration != nil { items.append(.message(m)) }
                 if let line { session = line }
-                if let newest {
-                    if newest.hasWindow, newest.at > windowUsage?.at ?? -.infinity { windowUsage = newest }
-                    if newest.cost != nil, newest.at > costUsage?.at ?? -.infinity { costUsage = newest }
-                }
+                if let newest, newest.cost != nil, newest.at > costUsage?.at ?? -.infinity { costUsage = newest }
             }
         case .text, .file:
             if m.thread != nil { items.append(.message(m)) } // the opening message is the thread's root, not an item
@@ -842,6 +842,8 @@ public struct ReadingModel: Sendable, Equatable {
     private var profileWrite = ShownProfileWrite()
     public private(set) var channels: [Data: Channel] = [:]
     public private(set) var profiles: [Data: BotProfile] = [:]
+    /// Each bot's newest usage of its own report (kind 18, design 4.8), as the link tells it: the usage boxes' source.
+    public private(set) var usages: [Data: SessionUsage] = [:]
     /// The display names the owner gave bots, by device id: kept on this Mac alone, set from the pairing store (bot display name design 3).
     public private(set) var botNames: [Data: String] = [:]
     /// The avatars the owner set for bots (PNG bytes), by device id: kept on this Mac alone, set from the pairing store (bot avatar design 4).
@@ -850,6 +852,10 @@ public struct ReadingModel: Sendable, Equatable {
     public private(set) var erasedChannels: Set<Data> = []
     // The person's own app devices, as the Devices list names them.
     private var ownDevices: Set<Data> = []
+    // The person's own bots, as the device log names them.
+    private var ownBots: Set<Data> = []
+    /// How many times a change of the own devices or bots read every channel again: what a test reads to see one change of both is one pass.
+    private(set) var channelReads = 0
 
     /// An empty model, before the link's first delivery.
     public init() {}
@@ -876,13 +882,13 @@ public struct ReadingModel: Sendable, Equatable {
             if rebuild[m.channel] != nil || passed {
                 rebuild[m.channel, default: [:]][m.position] = m
             } else {
-                channels[m.channel, default: Channel(id: m.channel, own: ownDevices)].fold(m)
+                channels[m.channel, default: Channel(id: m.channel, own: ownDevices, bots: ownBots)].fold(m)
             }
         }
         for (id, changed) in rebuild {
             var all = Dictionary(uniqueKeysWithValues: (channels[id]?.messages ?? []).map { ($0.position, $0) })
             all.merge(changed) { _, new in new }
-            var c = Channel(id: id, own: ownDevices)
+            var c = Channel(id: id, own: ownDevices, bots: ownBots)
             for position in all.keys.sorted() { c.fold(all[position]!) }
             channels[id] = c
         }
@@ -902,17 +908,25 @@ public struct ReadingModel: Sendable, Equatable {
         })
         rebuild[channel] = rebuild[channel]?.filter { !gone.contains($0.value.ref) }
         guard let old = channels[channel], old.messages.contains(where: { gone.contains($0.ref) }) else { return }
-        var c = Channel(id: channel, own: ownDevices)
+        var c = Channel(id: channel, own: ownDevices, bots: ownBots)
         for m in old.messages where !gone.contains(m.ref) { c.fold(m) }
         channels[channel] = c
     }
 
     /// The person's own devices changed: a reply of one counts for a request's status, so every channel is read again from its messages.
-    public mutating func setOwnDevices(_ ids: Set<Data>) {
-        guard ids != ownDevices else { return }
-        ownDevices = ids
+    public mutating func setOwnDevices(_ ids: Set<Data>) { setOwn(devices: ids, bots: ownBots) }
+
+    /// The bots the device log names, removed ones included (their state stays in the channel): a kind 8 of any other sender is drawn as nothing and read
+    /// for nothing, so every channel is read again from its messages.
+    public mutating func setOwnBots(_ ids: Set<Data>) { setOwn(devices: ownDevices, bots: ids) }
+
+    /// Both sets of one device list: the channels are read again once, and not at all when neither changed.
+    public mutating func setOwn(devices: Set<Data>, bots: Set<Data>) {
+        guard devices != ownDevices || bots != ownBots else { return }
+        (ownDevices, ownBots) = (devices, bots)
+        channelReads += 1
         for (id, channel) in channels {
-            var c = Channel(id: id, own: ids)
+            var c = Channel(id: id, own: ownDevices, bots: ownBots)
             for m in channel.messages { c.fold(m) }
             channels[id] = c
         }
@@ -959,21 +973,28 @@ public struct ReadingModel: Sendable, Equatable {
     /// The person's own apps, as the Devices list names them: the ids that show the person's picture.
     public var ownApps: Set<Data> { ownDevices }
 
-    /// The newest `usage` of each bot that carries a window, by `usage.at`, across every channel read.
-    public var windows: [Data: SessionUsage] {
-        var out: [Data: SessionUsage] = [:]
-        for channel in channels.values {
-            for thread in channel.threads.values {
-                guard let bot = thread.bot, let u = thread.windowUsage, u.at > out[bot]?.at ?? -.infinity else { continue }
-                out[bot] = u
-            }
-        }
-        return out
+    /// The newest usage of each bot that carries a window.
+    public var windows: [Data: SessionUsage] { usages.filter { $0.value.hasWindow } }
+
+    /// The bots whose newest usage carries a cost: the bot writes one only for an account with no plan.
+    public var apiBots: Set<Data> { Set(usages.filter { $0.value.cost != nil }.keys) }
+
+    /// One `usage` effect of the link: the usage shown for a bot, or none (`null`, or one that does not read).
+    public mutating func take(usage effect: HostValue) {
+        guard let bot = effect["bot"]?.bytesValue else { return }
+        usages[bot] = effect["usage"].map(Self.json).flatMap { SessionUsage($0) }
     }
 
-    /// The bots with any `usage`, in any channel read, that carried a cost: the bot writes one only for an account with no plan.
-    public var apiBots: Set<Data> {
-        Set(channels.values.flatMap { $0.threads.values.compactMap { $0.costUsage == nil ? nil : $0.bot } })
+    /// A host value as the JSON the readers of the conversation take.
+    private static func json(_ value: HostValue) -> Any {
+        switch value {
+        case .number(let n): n
+        case .string(let s): s
+        case .bool(let b): b
+        case .object(let fields): fields.mapValues(json)
+        case .array(let items): items.map(json)
+        case .null, .bytes: NSNull()
+        }
     }
 
     /// A list without a repeated entry: each stays at its first place, so no two rows of a list share an identity.

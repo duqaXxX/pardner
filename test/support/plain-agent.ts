@@ -216,6 +216,7 @@ export type PlainStep =
   | { readonly saved: SavedMessage }
   | { readonly jobs: readonly ScheduledJob[] }
   | { readonly suggest: string }
+  | { readonly spend: number }
   | { readonly scheduledRun: true }
   | { readonly share: string }
   | { readonly hold: true }
@@ -224,6 +225,11 @@ export type PlainStep =
 /** A text written piece by piece, as deltas of one message. */
 export function say(text: string): PlainStep {
   return { say: text };
+}
+
+/** The turn's end reports this estimated cost, as an account with no plan does. */
+export function spend(cost: number): PlainStep {
+  return { spend: cost };
 }
 
 /** A text that arrives whole, as the output of a command does. */
@@ -598,6 +604,7 @@ class Turn {
   finalText: string | null = null;
   ending: "done" | "interrupted" | "error" = "done";
   suggestion: string | null = null;
+  cost: number | null = null;
 }
 
 export interface PlainSessionContext {
@@ -895,7 +902,7 @@ export class PlainSession implements AgentSession {
       steps: turn.messages + turn.calls === 0 ? 0 : turn.calls + 1,
       answers,
       tokens: {},
-      cost: null,
+      cost: turn.cost,
     });
     if (turn.suggestion !== null) this.#push({ type: "next_prompt", text: turn.suggestion });
   }
@@ -957,6 +964,8 @@ export class PlainSession implements AgentSession {
         this.#push({ type: "scheduled_jobs", jobs: step.jobs });
       } else if ("suggest" in step) {
         turn.suggestion = step.suggest;
+      } else if ("spend" in step) {
+        turn.cost = step.spend;
       } else if ("scheduledRun" in step) {
         this.#push({ type: "scheduled_run_started" });
       } else if ("share" in step) {

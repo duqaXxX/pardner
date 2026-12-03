@@ -5,6 +5,7 @@
  */
 import { type AppOutbox, Boxes, type OutboxView, type PendingName } from "./app-outbox.ts";
 import { type ArrangeAct, applyAct } from "./arrangement-act.ts";
+import { encodeUsage, type Usage, Usages } from "./bot-state.ts";
 import { bytesEqual, isBytes, toHex } from "./bytes.ts";
 import type { Fed } from "./deleted.ts";
 import {
@@ -35,6 +36,7 @@ import {
   KIND_DEVICE_NAME,
   KIND_PERSON_NAME,
   KIND_PROFILE,
+  KIND_USAGE,
   type Message,
   type MessageBody,
   type MessageHeader,
@@ -290,6 +292,7 @@ export type AppEffect =
   | { do: "channel-fault-dropped"; channel: Bytes }
   | { do: "creating"; channel: Bytes | null }
   | { do: "profile"; bot: Bytes; profile: Profile | null }
+  | { do: "usage"; bot: Bytes; usage: Usage | null }
   | { do: "names"; names: NameShown[] }
   | ({ do: "arrangement" } & ArrangementShown)
   | ({ do: "profile-write" } & ProfileWrite)
@@ -386,6 +389,10 @@ export class AppLink {
   #shown = new Map<string, { bot: Bytes; profile: Profile }>(); // the profile last told to Swift
   #touched = new Map<string, Bytes>(); // the bots whose profile a message of this call may have changed
   #recheck = new Map<string, Bytes>(); // bots shown before a rewind: checked again at the next rest
+  #usages = new Usages();
+  #usageShown = new Map<string, { bot: Bytes; usage: Usage }>(); // the usage last told to Swift
+  #usageTouched = new Map<string, Bytes>(); // the bots whose usage a message of this call may have changed
+  #usageRecheck = new Map<string, Bytes>(); // bots whose usage was shown before a rewind: checked again at the next rest
   #names = new Names();
   #nameShown = new Map<string, NameShown>(); // the names last told to Swift, by kind and target
   #nameTouched = new Map<string, NameShown>(); // the targets whose name a message of this call may have changed
@@ -835,6 +842,7 @@ export class AppLink {
       ...this.#notes.splice(0),
       ...retried,
       ...this.#told(),
+      ...this.#usageTold(),
       ...this.#namesTold(),
       // the call that answers a `persist` follows at once: a rewind has reset the reading before the link is told
       ...(tail.length
@@ -873,7 +881,9 @@ export class AppLink {
       this.#starting.clear(); // a start sent under the old incarnation is not pending under the new
       this.#spaceAsked = false; // a relay gone back may lack the space it placed
       this.#profiles = new Profiles();
+      this.#usages = new Usages();
       for (const [k, { bot }] of this.#shown) this.#recheck.set(k, bot);
+      for (const [k, { bot }] of this.#usageShown) this.#usageRecheck.set(k, bot);
       this.#newConnection();
       this.#names = new Names();
       this.#rechecking = true;
@@ -894,6 +904,8 @@ export class AppLink {
       for (const e of Object.values(this.#entries)) if (e.state === "tried") e.state = undefined;
       for (const [k, bot] of this.#recheck) this.#touched.set(k, bot);
       this.#recheck.clear();
+      for (const [k, bot] of this.#usageRecheck) this.#usageTouched.set(k, bot);
+      this.#usageRecheck.clear();
       this.#spaceAtRest();
       for (const [k, n] of this.#nameRecheck) this.#nameTouched.set(k, n);
       this.#nameRecheck.clear();
@@ -998,6 +1010,11 @@ export class AppLink {
     if (body.ok && h.kind === KIND_PROFILE && home && bytesEqual(h.channel, home)) {
       this.#profiles.take(position, h, body.value.content);
       this.#touched.set(idKey(h.sender), h.sender);
+    }
+    // A usage comes from the person's space alone too (paged-history design 4.8).
+    if (body.ok && h.kind === KIND_USAGE && home && bytesEqual(h.channel, home)) {
+      this.#usages.take(position, h, body.value.content);
+      this.#usageTouched.set(idKey(h.sender), h.sender);
     }
     if (body.ok && h.kind >= KIND_CHANNEL_NAME && h.kind <= KIND_ARRANGEMENT) {
       this.#names.take(position, h, body.value.content);
@@ -2123,6 +2140,23 @@ export class AppLink {
       fx.push({ do: "profile", bot, profile: profile ?? null });
     }
     this.#touched.clear();
+    return fx;
+  }
+
+  // Once per call, each bot whose shown usage changed in it (4.8): a usage that no longer reads or names none is `null`. While a rewind's pass has not reached rest, none is told: a pass reads an older usage before the newer one, and the shown value stands until it has read them all.
+  #usageTold(): AppEffect[] {
+    const fx: AppEffect[] = [];
+    if (this.#rechecking) return fx;
+    for (const [k, bot] of this.#usageTouched) {
+      const usage = this.#usages.of(bot);
+      const had = this.#usageShown.get(k);
+      // By content: after a rewind the same usage is read again into a new object.
+      if (had ? usage && encodeUsage(had.usage) === encodeUsage(usage) : !usage) continue;
+      if (usage) this.#usageShown.set(k, { bot, usage });
+      else this.#usageShown.delete(k);
+      fx.push({ do: "usage", bot, usage: usage ?? null });
+    }
+    this.#usageTouched.clear();
     return fx;
   }
 

@@ -14,6 +14,8 @@ public enum ReadingEvent: Sendable, Equatable {
     case delivered([HostValue])
     /// A bot's shown profile, as `RelayEvent.profile` carries it.
     case profile(HostValue)
+    /// A bot's shown usage, as `RelayEvent.usage` carries it.
+    case usage(HostValue)
     /// The names the link shows, as `RelayEvent.names` carries them.
     case names(HostValue)
     /// The sections the link shows, as `RelayEvent.arrangement` carries them.
@@ -542,6 +544,7 @@ public actor PairingController {
         switch event {
         case .delivered(let views): readingOut.yield(.delivered(views))
         case .profile(let profile): readingOut.yield(.profile(profile))
+        case .usage(let usage): readingOut.yield(.usage(usage))
         case .names(let names):
             readingOut.yield(.names(names))
             deviceNamesTold(names)
@@ -599,7 +602,7 @@ public actor PairingController {
             await stopConnection()
             phase = .fault(.failed, PairingPhase.storeFailedAdvice)
         case .faulted(let message): await hostFaulted(message)
-        case .profile, .names, .arrangement, .profileWrite, .outbox, .creating, .channelRefused, .channelFault, .channelFaultDropped: break
+        case .profile, .usage, .names, .arrangement, .profileWrite, .outbox, .creating, .channelRefused, .channelFault, .channelFaultDropped: break
         }
     }
 

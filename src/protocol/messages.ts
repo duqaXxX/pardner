@@ -69,6 +69,8 @@ export type MessageVerdict =
 export const KIND_START = 3;
 /** The kind of a build of the app (6.4): the relay keeps the newest of a bot's builds (SD 5.12, point 8). */
 export const KIND_BUILD = 12;
+/** The kind of a channel's state (6.4, paged-history design 4.8): a bot's, into a conversation channel it is bound in. */
+export const KIND_STATE = 8;
 /** The kind of a bot's profile (6.4, 6.8): it names its sender alone, so it has no `to` and no `re`. */
 export const KIND_PROFILE = 13;
 /** The kind of a channel's name (6.4, 6.8): sent by an app into its own conversation channel. */
@@ -79,14 +81,17 @@ export const KIND_PERSON_NAME = 15;
 export const KIND_DEVICE_NAME = 16;
 /** The kind of an arrangement of the sidebar's sections: sent by an app into the person's space (sidebar sections design 2). */
 export const KIND_ARRANGEMENT = 17;
+/** The kind of a bot's usage (6.4, paged-history design 4.8): it names its sender alone, in the person's space, so it has no `to` and no `re`. */
+export const KIND_USAGE = 18;
 /** The kinds of a person's space, which no conversation channel holds; every other kind, a channel's name included, is the conversation channels' (personal space design 4, S5). */
 const SPACE_KINDS: readonly number[] = [
   KIND_PROFILE,
   KIND_PERSON_NAME,
   KIND_DEVICE_NAME,
   KIND_ARRANGEMENT,
+  KIND_USAGE,
 ];
-// By kind, 1 to 17: how 6.4's table treats `to` and `re` (0 none, 1 required, 2 either), and who sends it.
+// By kind, 1 to 18: how 6.4's table treats `to` and `re` (0 none, 1 required, 2 either), and who sends it.
 const KINDS = [
   [0, 2, undefined],
   [1, 0, "app"],
@@ -105,6 +110,7 @@ const KINDS = [
   [0, 0, "app"],
   [0, 0, "app"],
   [0, 0, "app"],
+  [0, 0, "bot"],
 ] as const;
 /** Whether only a bot may send `kind` (6.4's table, sender column): `fits` reads the `to` and `re` columns alone. */
 export const botOnly = (kind: number): boolean => KINDS[kind - 1]?.[2] === "bot";

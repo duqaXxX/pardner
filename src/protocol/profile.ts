@@ -5,6 +5,7 @@
 
 import { bytesEqual, toHex } from "./bytes.ts";
 import { idKey } from "./device-log.ts";
+import { Latest } from "./latest.ts";
 import {
   KIND_ARRANGEMENT,
   KIND_CHANNEL_NAME,
@@ -52,7 +53,8 @@ const MAX_LEVELS = 16;
 const MAX_ICON = 65_536;
 const MAX_ICON_TEXT = 4 * Math.ceil(MAX_ICON / 3); // its base64, refused before it is decoded
 
-const text = (v: unknown, min: number, max: number): v is string => {
+/** Whether `v` is text of `min` to `max` code points with no hidden one (`hiddenInName`): the codecs' one text rule. */
+export const text = (v: unknown, min: number, max: number): v is string => {
   // A code point is one or two UTF-16 units: a longer string is refused before it is split.
   if (typeof v !== "string" || v.length > 2 * max) return false;
   const points = [...v];
@@ -197,19 +199,27 @@ export function readableModels(models: readonly ProfileModel[]): ProfileModel[] 
 }
 
 /**
- * Whether `v` is a folder of the list: a relative path of 1 to 1,024 code points with no control
- * character, whose parts are names (no empty part, no `.`, no `..`).
+ * Whether `v` is the text of a folder: 1 to 1,024 code points with no control character, line or
+ * paragraph separator or lone surrogate (`hidden`). The rule of the folder list and of a channel's
+ * folder in the bot's state; neither refuses an emoji's variation selector or joiner.
  */
-export function readableFolder(v: unknown): v is string {
+export function folderText(v: unknown): v is string {
   if (typeof v !== "string" || v.length > 2 * MAX_FOLDER) return false;
   let length = 0;
   for (const point of v) {
     length += 1;
     if (hidden(point.codePointAt(0) as number)) return false;
   }
+  return length >= 1 && length <= MAX_FOLDER;
+}
+
+/**
+ * Whether `v` is a folder of the list: a relative path whose text is a `folderText`, whose parts
+ * are names (no empty part, no `.`, no `..`).
+ */
+export function readableFolder(v: unknown): v is string {
   return (
-    length >= 1 &&
-    length <= MAX_FOLDER &&
+    folderText(v) &&
     !v.startsWith("/") &&
     v.split("/").every((part) => part !== "" && part !== "." && part !== "..")
   );
@@ -296,39 +306,16 @@ export function encodeProfile(p: Profile): string {
 }
 
 /**
- * Which profile a device shows for each bot (design 3.3, the model's `profileOf`). The caller hands
- * in every message it accepted (SD 5.6) and opened, in any order, with its position in the relay's
- * sequence, in any channel. Copies of one name count once, at the place of the first, which counts
- * only if its content reads; a kind 13 with files is no profile; the latest place wins, whatever
- * arrived last. Positions of two incarnations are no one order: a caller builds a new one when the
- * reading starts again from the start, as it does its `Seen`.
+ * Which profile a device shows for each bot (design 3.3, the model's `profileOf`): the newest kind 13
+ * that reads, by `Latest`'s rule; a kind 13 with files is no profile. A device names a bot with none
+ * by its id.
  */
-export class Profiles {
-  // By sender, then by name: the place of the name's first copy, and its profile if that copy reads.
-  #bots = new Map<string, Map<string, { position: number; profile: Profile | undefined }>>();
-
-  take(
-    position: number,
-    h: Pick<MessageHeader, "kind" | "sender" | "name" | "blobs">,
-    content: string,
-  ): void {
-    if (h.kind !== KIND_PROFILE) return;
-    const names = this.#bots.get(idKey(h.sender)) ?? new Map();
-    this.#bots.set(idKey(h.sender), names);
-    const had = names.get(idKey(h.name));
-    // The same place is the same message, taken again once it opens: it replaces what was taken.
-    if (had && had.position < position) return;
-    // A copy with files is no profile, as one whose content does not read: its name still counts here.
-    const read = h.blobs.length === 0 ? readProfile(content) : undefined;
-    names.set(idKey(h.name), { position, profile: read?.ok ? read.value : undefined });
-  }
-
-  /** The profile shown for `bot`, or `undefined`: the device then names it by its id. */
-  of(bot: Bytes): Profile | undefined {
-    let shown: { position: number; profile: Profile | undefined } | undefined;
-    for (const n of this.#bots.get(idKey(bot))?.values() ?? [])
-      if (n.profile && (!shown || n.position > shown.position)) shown = n;
-    return shown?.profile;
+export class Profiles extends Latest<Profile> {
+  constructor() {
+    super(KIND_PROFILE, (content) => {
+      const read = readProfile(content);
+      return read.ok ? read.value : undefined;
+    });
   }
 }
 
