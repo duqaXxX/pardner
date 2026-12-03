@@ -72,7 +72,7 @@ public enum RelayEvent: Sendable {
     case profile(HostValue)
     /// The names the link shows changed: its `names` effect, with `names`, each `kind`, `target` and `name` (null when none shows; names design 3).
     case names(HostValue)
-    /// Whether a Save of the profile can go changed: the link's `profile-write` effect, with `current`, `behind`, `base`, `pending` (this device's entry, `name` and
+    /// Whether a change to the profile can be committed changed: the link's `profile-write` effect, with `current`, `behind`, `base`, `pending` (this device's entry, `name` and
     /// `icon`, or null) and `notApplied` (person profile design 4.1).
     case profileWrite(HostValue)
     /// The sections the link shows changed: its `arrangement` effect, with `sections` (null before any is shown; each `id`, `name` and `channels`

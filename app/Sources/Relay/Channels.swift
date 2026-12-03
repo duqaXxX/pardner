@@ -26,7 +26,7 @@ public struct OutboxDraft: Sendable, Equatable {
     }
 }
 
-/// The fields of the person's profile a Save changes, and no other (person profile design 3): a field left nil is not sent, so a name changed on another
+/// The fields of the person's profile one commit changes, and no other (person profile design 3): a field left nil is not sent, so a name changed on another
 /// device meanwhile is not sent back.
 public struct ProfilePatch: Sendable, Equatable {
     public enum Picture: Sendable, Equatable {

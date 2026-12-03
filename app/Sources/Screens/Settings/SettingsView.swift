@@ -14,7 +14,7 @@ public struct SettingsPanel: View {
     let usage: [Data: SessionUsage]
     let apiBots: Set<Data>
     let icons: [Data: NSImage]
-    /// The profile the Profile pane stands on, and whether its Save can go.
+    /// The profile the Profile pane stands on.
     let profile: ShownProfile
     /// Opens a bot's Edit form (`ChannelsModel.openEditBot`); nil where the window has no pairing.
     let editBot: ((Data) -> Void)?
@@ -121,10 +121,11 @@ struct GeneralPane: View {
     }
 }
 
-/// Profile: the person's picture and name, the same on every device of theirs, and their id (person profile design 8.2). Save is the pane's action, the default one.
+/// Profile: the person's picture and name, the same on every device of theirs, and their id (person profile design 8.2). It has no Save: each change saves itself (design 8.4).
 struct ProfilePane: View {
     @Bindable var model: ProfileModel
     let shown: ShownProfile
+    @FocusState private var nameFocused: Bool
 
     /// The system's panel, offering the images the platform decodes; the model reads the file.
     private func choose() {
@@ -140,52 +141,60 @@ struct ProfilePane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PaneHeader(title: "Profile", subtitle: "How you appear on every device of yours.") {
-                Button("Save") { model.save(shown) }
-                    .buttonStyle(PardnerButton(prominent: true)).disabled(!model.canSave(shown))
-                    .keyboardShortcut(.defaultAction).accessibilityLabel("Save your profile")
-            }
-            VStack(alignment: .leading, spacing: PardnerMetrics.gap * 1.5) {
+            PaneHeader(title: "Profile", subtitle: "How you appear on every device of yours.") {}
+            VStack(alignment: .leading, spacing: PardnerMetrics.gap * 2.5) {
                 picture
                 Field(title: "Name", hint: shown.base ? "The name your other devices show for you." : "The name your other devices show for you. Your profile needs one before it can be saved.", error: nil) {
+                    // Return, and the field losing focus, commit the name; so do leaving the pane and the window resigning key or closing (`SettingsModel`).
                     TextField("", text: Binding(get: { model.text(shown) }, set: { model.edited = $0 }), prompt: Text("Set your name"))
+                        .focused($nameFocused).onSubmit { model.commitName(shown) }.disabled(!shown.current)
                         .accessibilityLabel("Your name")
                 }
                 if let person = model.person { identity(person) }
                 if let notice = ProfileModel.notice(shown) {
-                    Text(notice).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
+                    Text(notice).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true).allowsHitTesting(false)
                 }
                 if let problem = model.problem {
-                    Text(problem).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.delText).fixedSize(horizontal: false, vertical: true)
+                    Text(problem).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.delText).fixedSize(horizontal: false, vertical: true).allowsHitTesting(false)
                 }
             }
             .padding(.horizontal, PardnerMetrics.gap * 2.5).padding(.top, PardnerMetrics.gap)
+            .onAppear { model.track(shown) }
+            .onChange(of: shown) { _, now in model.track(now) }
+            .onChange(of: nameFocused) { _, focused in if !focused { model.commitName(shown) } }
             Spacer()
         }
+        // A click on an empty area of the pane takes the focus from the field (design 8.4, trigger 2), so the focus-loss commit above runs; on macOS a click outside a field does not do it.
+        // The layer sits behind the content, so the controls and the selectable id take their clicks first and the field's own click never reaches it.
+        // The passive texts (labels, hints, notice and problem lines) do not take a click, so one on them falls through to the layer.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { Color.clear.contentShape(Rectangle()).onTapGesture { nameFocused = false } }
     }
 
-    /// The picture at 64 points, Choose a picture… and Remove picture; an image dropped on the row is chosen as the panel's file is.
+    /// The picture at 48 points, which is the button that opens the file panel; Remove picture beside it. An image dropped on the row is chosen as the panel's file is. All three are off while
+    /// the device is not current (design 8.4).
     private var picture: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Picture").font(PardnerFont.ui(size: 13, weight: .semibold))
+            Text("Picture").font(PardnerFont.ui(size: 13, weight: .semibold)).allowsHitTesting(false)
             HStack(spacing: PardnerMetrics.gap * 1.5) {
-                Avatar(name: model.text(shown).isEmpty ? "You" : model.text(shown), isBot: false, icon: model.image(shown), size: 64).accessibilityLabel("Your picture")
-                Button("Choose a picture\u{2026}") { choose() }
-                    .buttonStyle(PardnerButton(prominent: false)).accessibilityLabel("Choose a picture")
+                Button { choose() } label: {
+                    Avatar(name: model.text(shown), isBot: false, icon: model.image(shown), size: 48, symbol: model.text(shown).isEmpty ? "person.fill" : nil)
+                }
+                .buttonStyle(.clickable).disabled(!shown.current).accessibilityLabel("Choose a picture")
                 if model.hasPicture(shown) {
                     Button("Remove picture") { model.removePicture(shown) }
-                        .buttonStyle(PardnerButton(prominent: false)).accessibilityLabel("Remove your picture")
+                        .buttonStyle(PardnerButton(prominent: false)).disabled(!shown.current).accessibilityLabel("Remove your picture")
                 }
             }
             .dropDestination(for: URL.self) { urls, _ in
-                guard let url = urls.first else { return false }
+                guard shown.current, let url = urls.first else { return false }
                 model.importPicture(from: url)
                 return true
             }
             if let problem = model.pictureProblem {
-                Text(problem).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.delText)
+                Text(problem).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.delText).allowsHitTesting(false)
             } else {
-                Text("A square picture, 256 pixels at most. Drop an image here, or choose one.").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                Text("A square picture, 256 pixels at most. Click it to choose one, or drop an image on it.").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).allowsHitTesting(false)
             }
         }
     }
@@ -193,14 +202,14 @@ struct ProfilePane: View {
     /// The person id in full, to select and to copy.
     private func identity(_ person: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Your id").font(PardnerFont.ui(size: 13, weight: .semibold))
+            Text("Your id").font(PardnerFont.ui(size: 13, weight: .semibold)).allowsHitTesting(false)
             HStack(alignment: .top) {
                 Text(person).font(PardnerFont.mono(size: 11, weight: .regular)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 Button("Copy") { Clipboard.copy(person) }
                     .buttonStyle(PardnerButton(prominent: false)).accessibilityLabel("Copy your id")
             }
             .padding(PardnerMetrics.gap * 1.25).card()
-            Text("Your person id on this relay. A new device is given it, with the relay's address and key, when it is paired.").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+            Text("Your person id on this relay. A new device is given it, with the relay's address and key, when it is paired.").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).allowsHitTesting(false)
         }
     }
 }

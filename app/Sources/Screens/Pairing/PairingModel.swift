@@ -85,7 +85,7 @@ public final class PairingModel {
         files = FileOpener(conversation: conversation, devices: devices, send: { channel, draft in try await controller.send(channel: channel, draft: draft) }) { await controller.fetchFile(channel: $0, blob: $1) }
         channels.files = files
         let settings = SettingsModel(devices: devices, controller: controller)
-        // The Profile pane clears the edits a `profile-write` effect shows saved and ends its Save (person profile design 8.2).
+        // The Profile pane clears the edits and the values in flight that a `profile-write` effect shows saved (person profile design 8.2, 8.4).
         conversation.onProfileWrite = { [weak settings] in settings?.profile.written($0) }
         (self.controller, storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers) = (controller, true, devices, settings, channels, conversation, composers)
     }
