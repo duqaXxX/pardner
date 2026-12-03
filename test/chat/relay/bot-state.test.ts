@@ -526,9 +526,12 @@ for (const { kind, words, name } of [
       const b = botOn(r, { botState: true, stateClock: time.clock });
       let attempts = 0;
       const real = b.outbox.queue.bind(b.outbox);
+      // Both kinds are rejected: the other kind written would be read back to a rest of its own, a tick
+      // that could bring the retry before the first rejection is counted.
       b.outbox.queue = async (channel, draft, also) => {
-        if (draft.kind !== kind) return real(channel, draft, also);
-        attempts += 1;
+        if (draft.kind !== KIND_USAGE && draft.kind !== KIND_STATE)
+          return real(channel, draft, also);
+        if (draft.kind === kind) attempts += 1;
         throw new Error("disk full");
       };
       const failures = () =>
