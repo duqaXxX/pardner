@@ -9,8 +9,18 @@
 # and pull request titles, descriptions and comments on public repositories.
 #
 # The event text is read from $GITHUB_EVENT_PATH with jq and never interpolated into the script,
-# so a title or a body cannot inject shell. pull_request_target checks out the default branch
-# only, never the pull request's code.
+# so a title or a body cannot inject shell. This file checks out the default branch's scan script
+# alone, never the pull request's code.
+#
+# Pull requests use `pull_request`, not `pull_request_target`: since 2026-12-02 GitHub blocks
+# `pull_request_target` in a public repository with no Actions event policy allowing it
+# (https://docs.github.com/actions/reference/security/securely-using-pull_request_target), and
+# the scan needs neither a secret nor a write token (issue #360). What that costs, accepted:
+# - a pull request runs the copy of this file it carries, so one that changes it scans its own
+#   text with its own version;
+# - GitHub runs no `pull_request` workflow while the pull request has a merge conflict, so
+#   `synchronize` and `reopened` scan the text again once it can run;
+# - a first-time contributor's fork waits for a maintainer to approve the run.
 
 name: Published text scan
 
@@ -19,8 +29,8 @@ on:
     types: [opened, edited]
   issue_comment:
     types: [created, edited]
-  pull_request_target:
-    types: [opened, edited]
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
 
 permissions:
   contents: read
