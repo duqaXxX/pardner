@@ -98,8 +98,8 @@ public enum PardnerColor {
     public static let sideLightOff = Tokens.color("side-light-off")
     /// The right-hand panel.
     public static let panel = Tokens.color("panel")
-    /// The frame around the reading surface: the headers, the tabs, the session's data and the composer's zone. Grey in the light theme, the
-    /// ground itself in the dark one.
+    /// The frame around the reading surface: the headers, the tabs, the session's data and the composer's zone. A darker grey in the light theme,
+    /// the ground itself in the dark one.
     public static let frame = Tokens.color("frame")
     /// Cards and inputs.
     public static let surface = Tokens.color("surface")

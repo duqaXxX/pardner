@@ -505,7 +505,7 @@ final class MentionLabelTests: XCTestCase {
         for y in 0..<rep.pixelsHigh {
             for x in 0..<rep.pixelsWide {
                 guard let p = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                if abs(p.redComponent - 0xFB / 255) + abs(p.greenComponent - 0xEF / 255) + abs(p.blueComponent - 0xD9 / 255) < 0.03 {
+                if abs(p.redComponent - 0xE6 / 255) + abs(p.greenComponent - 0xD0 / 255) + abs(p.blueComponent - 0xA0 / 255) < 0.03 {
                     columns.insert(x)
                     rows.insert(y)
                 }
@@ -541,13 +541,13 @@ final class MentionLabelTests: XCTestCase {
             abs(p.redComponent - r / 255) + abs(p.greenComponent - g / 255) + abs(p.blueComponent - b / 255) < 0.03
         }
         var goldRows: [Int] = []
-        for y in 0..<rep.pixelsHigh where (0..<rep.pixelsWide).contains(where: { x in rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB).map { near($0, 0xFB, 0xEF, 0xD9) } ?? false }) {
+        for y in 0..<rep.pixelsHigh where (0..<rep.pixelsWide).contains(where: { x in rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB).map { near($0, 0xE6, 0xD0, 0xA0) } ?? false }) {
             goldRows.append(y)
         }
         let row = try XCTUnwrap(goldRows.isEmpty ? nil : goldRows[goldRows.count / 2], "the mention's ground")
         let pixels = (0..<rep.pixelsWide).map { rep.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB) }
-        let lastGold = try XCTUnwrap(pixels.lastIndex { $0.map { near($0, 0xFB, 0xEF, 0xD9) } ?? false })
-        let code = try XCTUnwrap(pixels.indices.first { $0 > lastGold && (pixels[$0].map { near($0, 0xE9, 0xED, 0xF3) } ?? false) }, "the code ground after the mention's")
+        let lastGold = try XCTUnwrap(pixels.lastIndex { $0.map { near($0, 0xE6, 0xD0, 0xA0) } ?? false })
+        let code = try XCTUnwrap(pixels.indices.first { $0 > lastGold && (pixels[$0].map { near($0, 0xCE, 0xD3, 0xDB) } ?? false) }, "the code ground after the mention's")
         return CGFloat(code - lastGold - 1) / scale
     }
 

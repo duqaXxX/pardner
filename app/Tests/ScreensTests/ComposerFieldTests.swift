@@ -281,7 +281,7 @@ final class ComposerFieldTests: XCTestCase {
         var count = 0
         for x in 0..<rep.pixelsWide { for y in 0..<rep.pixelsHigh {
             guard let pixel = rep.colorAt(x: x, y: y) else { continue }
-            if abs(pixel.redComponent - 251 / 255) + abs(pixel.greenComponent - 239 / 255) + abs(pixel.blueComponent - 217 / 255) < 0.02 { count += 1 }
+            if abs(pixel.redComponent - 230 / 255) + abs(pixel.greenComponent - 208 / 255) + abs(pixel.blueComponent - 160 / 255) < 0.02 { count += 1 }
         } }
         return count
     }

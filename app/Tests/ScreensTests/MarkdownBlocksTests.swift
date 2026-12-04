@@ -248,6 +248,28 @@ final class MarkdownBlocksTests: XCTestCase {
         XCTAssertEqual(code.font, PardnerFont.mono(size: 12.5, weight: .regular))
     }
 
+    /// A list of data (ids, paths) is not a row of stripes: a code span in a list item or a table's cell keeps its font, has no ground and is muted;
+    /// one in a paragraph keeps its ground.
+    func testACodeSpanInAListOrATableHasNoGround() throws {
+        func code(_ text: AttributedString) throws -> AttributedString.Runs.Run { try XCTUnwrap(text.runs.first { $0.font != nil }) }
+        let (pieces, _) = try XCTUnwrap(read("- `a1b2c3`: idle in `~/code/app`\n\nrun `npm test` now\n\n| id |\n|---|\n| `a1b2` |"))
+        guard case .paragraph(let item) = pieces[0].body, case .paragraph(let prose) = pieces[1].body, let grid = table(pieces[2]) else {
+            return XCTFail("a list item, a paragraph and a table")
+        }
+        for run in [try code(item), try code(grid.rows[1][0])] {
+            XCTAssertNil(run.backgroundColor)
+            XCTAssertEqual(run.foregroundColor, PardnerColor.muted)
+            XCTAssertEqual(run.font, PardnerFont.mono(size: 12.5, weight: .regular))
+        }
+        XCTAssertEqual(item.runs.filter { $0.font != nil }.count, 2, "both spans of the item")
+        XCTAssertEqual(try code(prose).backgroundColor, PardnerColor.codeInline)
+        XCTAssertNil(try code(prose).foregroundColor)
+        let drawn = LinkText.attributed(item, size: 14, weight: .regular)
+        let at = (drawn.string as NSString).range(of: "a1b2c3").location
+        XCTAssertEqual(drawn.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor, NSColor(PardnerColor.muted), "AppKit draws it muted")
+        XCTAssertNil(drawn.attribute(.backgroundColor, at: at, effectiveRange: nil))
+    }
+
     func testCodeSpansShowAControlAndAFormatCodePoint() {
         XCTAssertEqual(CodeSpans.pieces("`a\u{1}b\u{FFF9}c`"), [.code("a[U+0001]b[U+FFF9]c")])
         XCTAssertEqual(CodeSpans.pieces("`a\tb`"), [.code("a\tb")])
