@@ -59,10 +59,12 @@ public final class ChannelsModel {
     public var nameText = ""
     /// What the Edit form's description field holds.
     public var descriptionText = ""
-    /// What the Edit form opened with.
+    /// What the Edit form opened with, then what the store last said it kept.
     private var botShown = BotNote()
-    /// The Edit form's avatar row (bot avatar design 4): what Save would do to the bot's avatar, the chosen image as the mark draws it, the line under the row
-    /// when a file was refused, and whether an import is running. Nothing is written before Save.
+    /// What the Edit form last asked the store to keep (in flight or kept): a commit of the same fields again is no new write.
+    private var botSent = BotNote()
+    /// The Edit form's avatar row (bot avatar design 4): what the form did to the avatar the bot had when it opened (each change is asked of the store at once,
+    /// issue #304), the chosen image as the mark draws it, the line under the row when a file was refused, and whether an import is running.
     public private(set) var avatar = AvatarChange.keep
     public private(set) var avatarImage: NSImage?
     public private(set) var avatarProblem: String?
@@ -71,8 +73,13 @@ public final class ChannelsModel {
     private var avatarShown = false
     /// Which import of this form is the last one asked for (an earlier one that ends later is dropped).
     private var imports = 0
+    /// How many `setBotNote` calls the Edit form has made, and the task of the last one: a call waits for it, and a refusal of an earlier call leaves the fields' state to the later.
+    private var keeps = 0
+    private var lastKeep: Task<Void, Never>?
     /// What reads and cuts a chosen file; the tests give one that ends when they say.
     @ObservationIgnored var makeAvatar: @Sendable (URL) -> Result<Data, AvatarImport.Refusal> = { AvatarImport.make(from: $0) }
+    /// What keeps a bot's fields and avatar change in the store (`setBotNote`); the tests give one that answers when they say. Nil with no controller.
+    @ObservationIgnored var keepBot: (@MainActor (Data, BotNote, AvatarChange) async -> BotNoteOutcome)?
     /// The name the sheet opened with.
     private var nameShown: String?
     /// What the channel-name field left out or cut, until the next good edit.
@@ -99,13 +106,16 @@ public final class ChannelsModel {
     private let controller: PairingController?
     private var watching: Task<Void, Never>?
 
-    public init(controller: PairingController, devices: DevicesModel) { (self.controller, self.devices, deletions) = (controller, devices, DeletionModel(controller: controller)) }
+    public init(controller: PairingController, devices: DevicesModel) {
+        (self.controller, self.devices, deletions) = (controller, devices, DeletionModel(controller: controller))
+        keepBot = { await controller.setBotNote(bot: $0, name: $1.name, description: $1.description, avatar: $2) }
+    }
 
     /// A model with a fixed state and no controller: what the screenshot tool and the tests draw.
     public init(state: ChannelsState = ChannelsState(), devices: DevicesModel = DevicesModel(), sheet: Sheet? = nil, problem: String? = nil,
-                avatar: AvatarChange = .keep, avatarImage: NSImage? = nil, avatarProblem: String? = nil, working: Bool = false) {
+                avatar: AvatarChange = .keep, avatarImage: NSImage? = nil, avatarProblem: String? = nil) {
         (controller, self.devices, self.state, self.sheet, self.problem, deletions) = (nil, devices, state, sheet, problem, DeletionModel())
-        (self.avatar, self.avatarImage, self.avatarProblem, self.working) = (avatar, avatarImage, avatarProblem, working)
+        (self.avatar, self.avatarImage, self.avatarProblem) = (avatar, avatarImage, avatarProblem)
     }
 
     /// Follows the controller's channel state; its first value is read at once, as the stream yields changes only.
@@ -227,8 +237,10 @@ public final class ChannelsModel {
         sheet = next
     }
 
-    /// Closes the sheet and drops its fields; an answer still to come for it is ignored.
+    /// Closes the sheet and drops its fields; an answer still to come for it is ignored. The Edit form's fields are committed first (issue #304, as person profile
+    /// design 8.4's trigger 5): a field that breaks its rule is dropped.
     public func close() {
+        commitBot()
         ticket += 1
         sheet = nil
         clearFields()
@@ -343,12 +355,13 @@ public final class ChannelsModel {
         guard admitsRequest(), ready, devices.state.rows.contains(where: { $0.id == bot && $0.kind == .bot && $0.active }) else { return }
         open(.editBot(bot: bot))
         botShown = devices.state.notes[bot] ?? BotNote()
+        botSent = botShown
         (nameText, descriptionText) = (botShown.name ?? "", botShown.description ?? "")
         avatarShown = devices.state.avatars[bot] != nil
         present?()
     }
 
-    /// Whether Remove is offered: an avatar is set, or chosen.
+    /// Whether Remove picture is offered: an avatar is set, or chosen.
     public var hasAvatar: Bool {
         switch avatar {
         case .set: true
@@ -357,13 +370,13 @@ public final class ChannelsModel {
         }
     }
 
-    /// The file the owner chose in the open panel becomes the chosen avatar, once ImageIO has cut and scaled it (off the main actor: a very large image takes
-    /// seconds). `asked` is the ticket the form had when Choose… was clicked (the open panel is modeless and may answer after the form is gone): the answer is
-    /// dropped when it is not the form's now, or a later choice or Remove came after it (`imports`). It does nothing while Save runs, which already took the
-    /// avatar. A refusal keeps the last choice and says why under the row. The task it returns is for the tests to await.
+    /// The file the owner chose in the open panel, or dropped on the row, becomes the bot's avatar, once ImageIO has cut and scaled it (off the main actor: a very
+    /// large image takes seconds), and is asked of the store at once. `asked` is the ticket the form had when the picture was clicked (the open panel is modeless
+    /// and may answer after the form is gone): the answer is dropped when it is not the form's now, or a later choice or Remove came after it (`imports`). A
+    /// refusal keeps the last choice and says why under the row. The task it returns, which ends with the store's answer, is for the tests to await.
     @discardableResult
     public func importAvatar(from url: URL, for asked: Int? = nil) -> Task<Void, Never>? {
-        guard !working, case .editBot? = sheet, asked ?? ticket == ticket else { return nil }
+        guard case .editBot? = sheet, asked ?? ticket == ticket else { return nil }
         imports += 1
         (importing, avatarProblem) = (true, nil)
         let (asked, mine, make) = (ticket, imports, makeAvatar)
@@ -375,17 +388,22 @@ public final class ChannelsModel {
             case .success(let png):
                 guard let image = NSImage(data: png) else { return avatarProblem = AvatarImport.Refusal.notAnImage.line }
                 (avatar, avatarImage) = (.set(png), image)
+                await keep(avatar: avatar)?.value
             case .failure(let refusal): avatarProblem = refusal.line
             }
         }
     }
 
-    /// Remove: the chosen image goes, and the avatar the bot had goes at Save. An import still running is dropped. Nothing while Save runs.
-    public func removeAvatar() {
-        guard !working, case .editBot? = sheet else { return }
+    /// Remove picture: the chosen image and the avatar the bot had go, asked of the store at once. An import still running is dropped. The task it returns is for
+    /// the tests to await.
+    @discardableResult
+    public func removeAvatar() -> Task<Void, Never>? {
+        guard case .editBot? = sheet else { return nil }
         imports += 1
         (importing, avatarProblem, avatarImage) = (false, nil, nil)
-        avatar = avatarShown ? .remove : .keep
+        guard hasAvatar else { return nil }
+        avatar = .remove
+        return keep(avatar: .remove)
     }
 
     /// The line the name field breaks, nil when it holds a good name or none (a cleared field goes back to the handle).
@@ -396,30 +414,61 @@ public final class ChannelsModel {
     /// A field as the rule and the store read it: composed (NFC), so a name pasted in decomposed form is the name it looks like, then trimmed.
     private static func trimmed(_ text: String) -> String { text.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// What Save would keep: composed and the ends trimmed, a cleared field as none; nil while a field breaks its rule.
+    /// What a commit would keep: composed and the ends trimmed, a cleared field as none; nil while a field breaks its rule.
     func botRequest() -> (bot: Data, note: BotNote)? {
         guard case .editBot(let bot)? = sheet, botNameProblem == nil, botDescriptionProblem == nil else { return nil }
         let (name, description) = (Self.trimmed(nameText), Self.trimmed(descriptionText))
         return (bot, BotNote(name: name.isEmpty ? nil : name, description: description.isEmpty ? nil : description))
     }
 
-    /// Save is offered with fields that follow their rules and differ from what the form opened with, and no act in flight.
-    public var canSaveBot: Bool { ready && !working && !importing && botRequest().map { $0.note != botShown || avatar != .keep } ?? false }
-
-    /// Asks the controller to keep the fields; the answer lands in `finishBot`.
-    public func saveBot() {
-        guard let controller, canSaveBot, let request = botRequest() else { return }
-        (working, problem) = (true, nil)
-        let (asked, change) = (ticket, avatar)
-        Task { finishBot(await controller.setBotNote(bot: request.bot, name: request.note.name, description: request.note.description, avatar: change), for: asked) }
+    /// A trigger of the fields' commit (issue #304, person profile design 8.4's triggers: Return, a field losing focus, a click on the form's empty area, the
+    /// window resigning key or closing). Fields that follow their rules and differ from what was last asked are kept; a field that breaks its rule keeps its line
+    /// and writes nothing. The task it returns is for the tests to await.
+    @discardableResult
+    public func commitBot() -> Task<Void, Never>? {
+        guard ready, let request = botRequest(), request.note != botSent else { return nil }
+        return keep(note: request.note, avatar: .keep)
     }
 
-    func finishBot(_ outcome: BotNoteOutcome, for asked: Int? = nil) {
+    /// One `setBotNote` call: the fields last asked, so an avatar change never takes back a name in flight, and `change`. Each call waits for the one before it to
+    /// be answered (separate Tasks calling an actor have no promise of order), so the store sees them in the order asked, and each handles its own answer.
+    @discardableResult
+    private func keep(note: BotNote? = nil, avatar change: AvatarChange) -> Task<Void, Never>? {
+        guard let keepBot, case .editBot(let bot)? = sheet else { return nil }
+        let note = note ?? botSent
+        (botSent, problem) = (note, nil)
+        let (asked, before) = (ticket, lastKeep)
+        keeps += 1
+        let call = keeps
+        let task = Task {
+            await before?.value
+            finishBot(await keepBot(bot, note, change), note: note, avatar: change, call: call, for: asked)
+        }
+        lastKeep = task
+        return task
+    }
+
+    /// The store's answer to call number `call` (nil: the latest) of `note` and `change`. A failed one puts the avatar row back while it still shows what the call
+    /// sent, and forgets what the fields asked, so the next trigger asks again, but only when no later call was made: that one speaks for the fields, and its own
+    /// answer is the one to show.
+    func finishBot(_ outcome: BotNoteOutcome, note: BotNote? = nil, avatar change: AvatarChange = .keep, call: Int? = nil, for asked: Int? = nil) {
         guard asked ?? ticket == ticket, case .editBot? = sheet else { return }
-        working = false
+        if case .saved = outcome {
+            if let note { botShown = note }
+            switch change {
+            case .set: avatarShown = true
+            case .remove: avatarShown = false
+            case .keep: break
+            }
+            return
+        }
+        // A row put back is said, even when a later call overtook this one: the owner sees the picture change back.
+        if change != .keep, avatar == change { (avatar, avatarImage, problem) = (.keep, nil, Self.notSavedBot) }
+        guard call ?? keeps == keeps else { return }
+        botSent = botShown
         switch outcome {
-        case .saved: close()
-        case .notSaved: problem = "Pardner could not save the changes. Try again."
+        case .saved: break
+        case .notSaved: problem = Self.notSavedBot
         case .notReady: problem = Self.notReady
         case .notABot: problem = "This bot is no longer in your devices."
         }
@@ -466,6 +515,7 @@ public final class ChannelsModel {
     static let channelNameRule = "Use only lowercase letters, digits, - and _, up to 80 characters."
     /// What a device's name must be; a section's name is under the same rule.
     static let deviceNameRule = "Use up to 64 characters, with no hidden characters."
+    private static let notSavedBot = "Pardner could not save the changes. Try again."
     private static let notReady = "Pardner is still reading your devices. Try again in a moment."
     private static let notConnected = "Pardner is not connected. Try again in a moment."
 }
