@@ -61,14 +61,18 @@ final class SectionNameClickTests: XCTestCase {
         return true
     }
 
-    /// Through `NSApp.sendEvent`, which local monitors see; `NSWindow.sendEvent` bypasses them.
+    /// The press through `NSApp.sendEvent`, which local monitors see (`NSWindow.sendEvent` bypasses them). The release is queued first: a view
+    /// that tracks the mouse in its own loop (a text view, a button, in a key window as on the CI runner) waits inside `sendEvent` for the
+    /// release, and with none queued the test hung there until the job's alarm.
     private func press(_ window: NSWindow, at location: NSPoint, right: Bool = false) throws {
-        for type in right ? [NSEvent.EventType.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp] {
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
             events += 1
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                         windowNumber: window.windowNumber, context: nil, eventNumber: events, clickCount: 1, pressure: 1))
-            NSApp.sendEvent(event)
+            return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: window.windowNumber, context: nil, eventNumber: events, clickCount: 1, pressure: 1))
         }
+        let down = try event(right ? .rightMouseDown : .leftMouseDown), up = try event(right ? .rightMouseUp : .leftMouseUp)
+        NSApp.postEvent(up, atStart: false)
+        NSApp.sendEvent(down)
     }
 
     func testAPressOnARowAfterTypingSendsTheName() throws { try scenario(at: CGPoint(x: 100, y: 72), "the row's button") }
