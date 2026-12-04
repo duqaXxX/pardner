@@ -82,7 +82,8 @@ public final class PairingModel {
 
     public init(controller: PairingController) {
         let devices = DevicesModel(controller: controller)
-        let (channels, conversation) = (ChannelsModel(controller: controller, devices: devices), ConversationModel(controller: controller))
+        let (channels, conversation, link) = (ChannelsModel(controller: controller, devices: devices), ConversationModel(controller: controller), LinkModel(controller: controller))
+        channels.link = link
         devices.onState = { [weak conversation] in conversation?.learn($0) }
         devices.reading = { [weak conversation] in conversation?.reading ?? ReadingModel() }
         channels.deletions.loadThread = { [weak conversation] channel, root in await conversation?.history.load(thread: root, in: channel) ?? false }
@@ -100,8 +101,7 @@ public final class PairingModel {
         let settings = SettingsModel(devices: devices, controller: controller)
         // The Profile pane clears the edits and the values in flight that a `profile-write` effect shows saved (person profile design 8.2, 8.4).
         conversation.onProfileWrite = { [weak settings] in settings?.profile.written($0) }
-        (self.controller, storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers) = (controller, true, devices, settings, channels, conversation, composers)
-        link = LinkModel(controller: controller)
+        (self.controller, storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers, self.link) = (controller, true, devices, settings, channels, conversation, composers, link)
     }
 
     /// This Mac's name as System Settings shows it. Read when the join form opens: the lookup can wait on the network, so it is not made at launch.
@@ -136,7 +136,7 @@ public final class PairingModel {
 
     /// A model with a fixed phase and no controller: what the screenshot tool and the previews draw.
     public init(phase: PairingPhase, form: Bool = false, join: Bool = false, refused: PairingInputError? = nil, note: CancelNote? = nil, storesOpen: Bool = true,
-                devices: DevicesModel = DevicesModel(), conversation: ConversationModel = ConversationModel()) {
+                devices: DevicesModel = DevicesModel(), conversation: ConversationModel = ConversationModel(), link: LinkModel = LinkModel(light: .connected)) {
         let channels = ChannelsModel(devices: devices)
         let composers = Composers(conversation: conversation, devices: devices) { _, _ in .ended }
         channels.composers = composers
@@ -148,7 +148,7 @@ public final class PairingModel {
         filesPanel = FilesPanelModel(opener: files)
         (controller, self.phase, showForm, showJoin, self.refused, cancelNote, self.storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers) =
             (nil, phase, form, join, refused, note, storesOpen, devices, SettingsModel(devices: devices), channels, conversation, composers)
-        link = LinkModel(light: .connected)
+        self.link = link
         if case .recovering(.typeKey(let request)) = phase { entry = RecoveryEntryModel(request: request) } // a fixed phase has no controller to apply it
     }
 
@@ -209,6 +209,19 @@ public final class PairingModel {
         case .failed: storesOpen ? .retry : nil
         default: nil
         }
+    }
+
+    /// What the Enrolling body says while no dial has reached the relay (#310), naming the stored relay; nil while one has, while a refusal owns the screen, and with no relay known.
+    public var unreachedText: String? {
+        guard case .enrolling(asksSecret: false) = phase, !link.reachable, let relay = link.relay else { return nil }
+        if link.light == .otherKey { return "The relay at \(relay.address) answered with another key. Check the relay key, then Cancel to type it again." }
+        return "Nothing answers at \(relay.address). Check the address and that the relay is running, then Cancel to type it again."
+    }
+
+    /// The heading of Cancel's second question while no relay answers: it says when another key answered.
+    public var unreachableTitle: String {
+        guard link.light == .otherKey, let relay = link.relay else { return "The relay does not answer." }
+        return "Another key answered at \(relay.address)."
     }
 
     /// A pairing string that could not be made also allows Retry, beside Pair again (the controller's `retry()` accepts `fault(.joinUnmade)`).
@@ -272,6 +285,9 @@ public final class PairingModel {
             // from a setup that ended unpaired (a declined sheet, a failure): it stays on the form, where its message is drawn.
             if !sameStep { cancelNote = nil }
             if case .unpaired = next, !phase.isUnpaired, !phase.isSettingUp, !phase.isRecovering { (showForm, showJoin, showRecover) = (false, false, false) }
+            // A setup cancelled from its wait (the relay silent, or a refusal on the screen) reopens the form with that relay, to type it again (#310). The controller erased its stored copy
+            // before this phase came; the link model keeps the last one. A join's Cancel, and any dead end's Pair again, land on the first screen.
+            if case .unpaired = next, case .enrolling = phase, let relay = link.relay { (showForm, address, relayKey) = (true, relay.address, relay.keyHex) }
             if case .paired = next {} else {
                 settings.reset() // the Settings window, its Devices pane and its half-made acts do not outlive the pairing
                 if case .paired = phase { onLeftPaired?() }

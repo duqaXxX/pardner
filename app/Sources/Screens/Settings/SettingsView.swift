@@ -32,6 +32,7 @@ public struct SettingsPanel: View {
                 case .general?: GeneralPane()
                 case .profile?: ProfilePane(model: model.profile, shown: profile)
                 case .devices?: DevicesPane(model: model.devices, renameThisMac: renameThisMac)
+                case .relay?: RelayPane(model: model.relay)
                 case .bots?: BotsPane(model: model.devices, bots: bots, usage: usage, apiBots: apiBots, icons: icons, edit: editBot)
                 case nil: EmptyView()
                 }
@@ -76,6 +77,7 @@ public struct SettingsPanel: View {
         case .general: Image(systemName: "gearshape")
         case .profile: Image(systemName: "person.crop.circle")
         case .devices: Image(systemName: "laptopcomputer")
+        case .relay: Image(systemName: "network")
         case .bots: Avatar(name: "Bots", isBot: true, icon: nil, size: 16)
         }
     }

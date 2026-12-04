@@ -128,6 +128,8 @@ public final class ChannelsModel {
     @ObservationIgnored weak var composers: Composers? { didSet { composers?.channels = self } }
     /// The file windows learn which clicks the relay refused from the same state.
     @ObservationIgnored weak var files: FileOpener?
+    /// The link's lights, which the set-up window reads to say a bot is offline; the pairing model holds it.
+    @ObservationIgnored weak var link: LinkModel?
 
     func apply(_ next: ChannelsState) {
         state = next

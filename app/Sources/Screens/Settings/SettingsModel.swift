@@ -6,7 +6,7 @@ import Relay
 @MainActor @Observable
 public final class SettingsModel {
     public enum Pane: String, CaseIterable, Identifiable {
-        case general = "General", profile = "Profile", devices = "Devices", bots = "Bots"
+        case general = "General", profile = "Profile", devices = "Devices", relay = "Relay", bots = "Bots"
         public var id: String { rawValue }
     }
 
@@ -17,8 +17,10 @@ public final class SettingsModel {
     let devices: DevicesModel
     /// The Profile pane's edit, kept through a change of pane as Devices' is, and cleared with the window.
     let profile: ProfileModel
+    /// The Relay pane's address edit: it goes when the pane is left, with the window and with a reset.
+    let relay: RelayPaneModel
 
-    public init(devices: DevicesModel, controller: PairingController? = nil) { (self.devices, profile) = (devices, ProfileModel(controller: controller)) }
+    public init(devices: DevicesModel, controller: PairingController? = nil) { (self.devices, profile, relay) = (devices, ProfileModel(controller: controller), RelayPaneModel(controller: controller)) }
 
     /// Shows the Settings window, set once from the main scene. `open` calls it on every request: an open window comes to the front. While it
     /// is nil (the main scene has not appeared) `open` changes nothing, so no pane is held with no window to show it.
@@ -28,6 +30,7 @@ public final class SettingsModel {
     public func open(_ pane: Pane) {
         guard let present else { return }
         if self.pane == .profile, pane != .profile { profile.commitName() }
+        if self.pane == .relay, pane != .relay { relay.clear() }
         if self.pane == nil { epoch += 1 }
         self.pane = pane
         if pane == .devices || pane == .bots { devices.open() }
@@ -50,6 +53,7 @@ public final class SettingsModel {
         pane = nil
         devices.close()
         profile.clear()
+        relay.clear()
     }
 
     /// The Settings window stopped being key: a name typed in Profile is committed (design 8.4, trigger 4).
@@ -65,5 +69,6 @@ public final class SettingsModel {
         pane = nil
         devices.reset()
         profile.reset()
+        relay.clear()
     }
 }

@@ -169,6 +169,9 @@ public final class DevicesModel {
     /// Every device the device log names a bot, removed ones included: their messages stay in the conversation.
     public var botIDs: Set<Data> { Set(state.rows.filter { $0.kind == .bot }.map(\.id)) }
 
+    /// The bots of the log that are active: the ones the person can mention, whose offline line a prompt to them draws.
+    public var activeBotIDs: Set<Data> { Set(state.rows.filter { $0.kind == .bot && $0.active }.map(\.id)) }
+
     /// Every device the device log names, an app or a bot, removed ones included: the person's messages stay in the conversation, and a deletion of them is theirs (design 3.4).
     public var loggedIDs: Set<Data> { Set(state.rows.map(\.id)) }
 
