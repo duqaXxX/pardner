@@ -94,10 +94,6 @@ public final class ChannelsModel {
     private(set) var ticket = 0
     /// Which showing of the form window this is: it changes when a form opens over none, not when Change… swaps the form in the open window.
     private(set) var epoch = 0
-    /// The section the sheet was opened from (New Channel… in a section's menu); `onCreated` hands it on with the new channel's id.
-    private var createSection: String?
-    /// A channel was made from a section: its id and that section (sidebar sections design 7).
-    @ObservationIgnored var onCreated: ((Data, String) -> Void)?
     /// Shows the form window, set once from the main scene. Every public opener calls it after setting its state, on every request: an open
     /// window comes to the front. While it is nil (the main scene has not appeared) an opener changes nothing.
     @ObservationIgnored public var present: (() -> Void)?
@@ -175,11 +171,10 @@ public final class ChannelsModel {
 
     // MARK: the sheet
 
-    /// Opens the sheet for a new channel with empty fields, from a section's menu when `section` is given; nothing opens before the log is read.
-    public func openNew(in section: String? = nil) {
+    /// Opens the sheet for a new channel with empty fields; nothing opens before the log is read.
+    public func openNew() {
         guard admitsRequest(), ready else { return }
         open(.create)
-        createSection = section
         present?()
     }
 
@@ -263,7 +258,6 @@ public final class ChannelsModel {
         (setup, nameText, descriptionText, nameNote, written, problem, working) = (nil, "", "", nil, "", nil, false)
         (avatar, avatarImage, avatarProblem, importing, avatarShown) = (.keep, nil, nil, false, false)
         imports += 1
-        createSection = nil
     }
 
     /// Typing takes back what the last act answered.
@@ -496,10 +490,8 @@ public final class ChannelsModel {
         guard asked ?? ticket == ticket, sheet != nil else { return }
         working = false
         switch outcome {
-        case .created(let channel):
-            let section = createSection
+        case .created:
             close()
-            if let section { onCreated?(channel, section) }
         case .notSaved: problem = "Pardner could not save the new channel. Try again."
         case .ended: problem = Self.notConnected
         case .refused(let reason):

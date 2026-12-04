@@ -110,7 +110,7 @@ final class PanelsChannelTests: XCTestCase {
     func testThePanelsChannelIsInNoSidebarListAndHasNoNameToCollideWith() {
         let r = rig(panels: 0x50)
         hold(r, 0x50, 3, 4)
-        let sections = SectionsModel(conversation: r.conversation, channels: ChannelsModel(devices: DevicesModel()), defaults: MemoryDefaults()) { _ in .ended }
+        let sections = SectionsModel(conversation: r.conversation, defaults: MemoryDefaults()) { _ in .ended }
         tell(r, panels: 0x50, sections: .array([.object(["id": .string(Self.hex(0xA1)), "name": .string("Work"), "channels": .array([.string(Self.hex(0x50)), .string(Self.hex(3))])])]))
         XCTAssertEqual(sections.tree.sections.first?.channels, [Self.id(3)], "not in a section, should another Mac have put it there")
         XCTAssertEqual(sections.tree.rest, [Self.id(4)])

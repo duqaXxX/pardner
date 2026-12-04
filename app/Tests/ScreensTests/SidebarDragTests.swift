@@ -146,17 +146,28 @@ final class SidebarDragTests: XCTestCase {
         XCTAssertEqual(nestedAct(.channel(Id.d), .row(Id.b, below: false)), .moveChannel(channel: Id.d, section: "s1a", before: Id.b))
     }
 
-    /// An empty section's `No channels` row takes a channel into the section, on either half, and refuses a section, whose line would
-    /// show inside the section.
-    func testAnEmptySectionsRowTakesAChannelAndRefusesASection() {
+    /// An empty section's `No channels` row takes a channel into the section, on either half, and a section as its last subsection, as the header's
+    /// inside band does.
+    func testAnEmptySectionsRowTakesAChannelAndASection() {
         let empty = SectionsModel.Tree(sections: [.init(id: "s1", name: "One", channels: [a]), .init(id: "s3", name: "Empty", channels: [])], rest: [d])
         let zone = SidebarDrag.Zone.empty("s3")
         XCTAssertEqual(zone.place(.channel(d), y: 25, height: 30), .empty("s3"))
         XCTAssertEqual(SidebarDrag.act(dragging: .channel(d), onto: zone.place(.channel(d), y: 5, height: 30), in: empty, current: true),
                        .moveChannel(channel: d, section: "s3", before: nil))
         XCTAssertEqual(SidebarDrag.act(dragging: .channel(a), onto: .empty("s3"), in: empty, current: true), .moveChannel(channel: a, section: "s3", before: nil))
-        XCTAssertNil(SidebarDrag.act(dragging: .section("s1"), onto: zone.place(.section("s1"), y: 5, height: 30), in: empty, current: true))
+        XCTAssertEqual(SidebarDrag.act(dragging: .section("s1"), onto: zone.place(.section("s1"), y: 5, height: 30), in: empty, current: true),
+                       .moveSection(section: "s1", parent: "s3", before: nil))
         XCTAssertNil(SidebarDrag.act(dragging: .channel(d), onto: .empty("s3"), in: empty, current: false))
+        XCTAssertNil(SidebarDrag.act(dragging: .section("s1"), onto: .empty("s3"), in: empty, current: false), "not current: no act")
+    }
+
+    /// A section on its own `No channels` row would sit in itself, which the refusal of the header bands already covers; a descendant's row cannot exist
+    /// (a section with a subsection shows no such row) but is refused all the same, and so is the row of a section that is gone.
+    func testASectionOnItsOwnOrADescendantsEmptyRowIsNoDrop() {
+        XCTAssertNil(nestedAct(.section("s3"), .empty("s3")), "onto itself")
+        XCTAssertNil(nestedAct(.section("s1"), .empty("s1a")), "onto a descendant")
+        XCTAssertNil(nestedAct(.section("s1"), .empty("gone")), "onto a section that is not shown")
+        XCTAssertEqual(nestedAct(.section("s1a"), .empty("s3")), .moveSection(section: "s1a", parent: "s3", before: nil), "a subsection moves out to another empty section")
     }
 
     func testTheItemSurvivesItsProvider() throws {
