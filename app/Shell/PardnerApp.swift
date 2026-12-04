@@ -83,10 +83,11 @@ struct PardnerApp: App {
         // secure-input flag. The scene has no New Window command.
         Window("Pardner", id: "main") {
             // The pairing screens until this Mac is paired; then the main window over what the link delivered.
-            PairingRoot(model: delegate.pairing) { LiveMainWindow(conversation: delegate.pairing.conversation, devices: delegate.pairing.devices, settings: delegate.pairing.settings, channels: delegate.pairing.channels, sections: delegate.pairing.sections, composers: delegate.pairing.composers) }
+            PairingRoot(model: delegate.pairing) { LiveMainWindow(conversation: delegate.pairing.conversation, devices: delegate.pairing.devices, settings: delegate.pairing.settings, channels: delegate.pairing.channels, sections: delegate.pairing.sections, composers: delegate.pairing.composers, link: delegate.pairing.link) }
                 .frame(minHeight: MainWindow.leastHeight)
                 .environment(delegate.pairing.files)
                 .environment(delegate.pairing.filesPanel)
+                .environment(\.link, delegate.pairing.link)
                 .task { delegate.pairing.start() }
                 // No size: for the cursor AppKit takes the view under the mouse from the subviews, front to back, and SwiftUI had put
                 // this background's view in front of the columns, so the root answered for them and no column showed the hand (#133).
@@ -132,6 +133,7 @@ struct PardnerApp: App {
         // them and open them empty, so they carry no commands; nothing is restored at launch.
         Window("Settings", id: WindowID.settings) {
             LiveSettingsWindow(conversation: delegate.pairing.conversation, settings: delegate.pairing.settings, channels: delegate.pairing.channels)
+                .environment(\.link, delegate.pairing.link)
         }
         .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved()
         Window("Form", id: WindowID.form) {

@@ -1,7 +1,7 @@
 {
   "structure": "frames",
   "version": 1,
-  "source": "protocol-package design 6.7, 2026-11-15, ECDSA signatures made once with keys made for this file; synthetic nonces, ids and items; written again in gen-proofs-frames.mjs on node:crypto",
+  "source": "protocol-package design 6.7, 2026-11-15, and the bot lights frames of the connection lights design 3.2, 2026-12-04, ECDSA signatures made once with keys made for this file; synthetic nonces, ids and items; written again in gen-proofs-frames.mjs on node:crypto",
   "cases": [
     {
       "name": "a hello frame",
@@ -1667,6 +1667,55 @@
       "output": "000000504b00000009000000000000000205010101010101010101010101010101010101010101010101010101010101010103020202020202020202020202020202020202020202020202020202020202020200"
     },
     {
+      "name": "a watch frame",
+      "op": "frame",
+      "reader": "relay",
+      "bytes": "0000000110",
+      "inputs": {
+        "type": "watch"
+      },
+      "output": "0000000110"
+    },
+    {
+      "name": "a present frame with no bot",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000054c00000000",
+      "inputs": {
+        "type": "present",
+        "bots": []
+      },
+      "output": "000000054c00000000"
+    },
+    {
+      "name": "a present frame with one bot",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000254c000000010303030303030303030303030303030303030303030303030303030303030303",
+      "inputs": {
+        "type": "present",
+        "bots": [
+          "0303030303030303030303030303030303030303030303030303030303030303"
+        ]
+      },
+      "output": "000000254c000000010303030303030303030303030303030303030303030303030303030303030303"
+    },
+    {
+      "name": "a present frame with three bots",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000654c0000000300070707070707070707070707070707070707070707070707070707070707000007070707070707070707070707070707070707070707070707070707070701ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "inputs": {
+        "type": "present",
+        "bots": [
+          "0007070707070707070707070707070707070707070707070707070707070700",
+          "0007070707070707070707070707070707070707070707070707070707070701",
+          "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        ]
+      },
+      "output": "000000654c0000000300070707070707070707070707070707070707070707070707070707070707000007070707070707070707070707070707070707070707070707070707070701ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
       "name": "a refused frame with the retired reason 4",
       "op": "frame",
       "reader": "device",
@@ -2080,6 +2129,110 @@
       "reader": "device",
       "bytes": "0000005c4b000000090000000000000002040000000a0505050505050505050501010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",
       "proven": false,
+      "fails": "decode"
+    },
+    {
+      "name": "a present whose bots are not ascending",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000454c0000000200070707070707070707070707070707070707070707070707070707070707010007070707070707070707070707070707070707070707070707070707070700",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a present that names a bot twice",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000454c0000000200070707070707070707070707070707070707070707070707070707070707010007070707070707070707070707070707070707070707070707070707070701",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a present whose last bot is the first",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000654c000000030007070707070707070707070707070707070707070707070707070707070700ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0007070707070707070707070707070707070707070707070707070707070701",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a present with a byte left in its body",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000264c00000001000707070707070707070707070707070707070707070707070707070707070000",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a present whose count runs past the bytes",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000054c00ffffff",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a present whose count is 2 and holds one bot",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000254c000000020007070707070707070707070707070707070707070707070707070707070700",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a present whose bot is 31 bytes",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000244c0000000107070707070707070707070707070707070707070707070707070707070700",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a present with no count",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000014c",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a present frame before a proof",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000054c00000000",
+      "proven": false,
+      "fails": "decode"
+    },
+    {
+      "name": "a present frame read by the relay",
+      "op": "frame",
+      "reader": "relay",
+      "bytes": "000000054c00000000",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a watch with a byte left in its body",
+      "op": "frame",
+      "reader": "relay",
+      "bytes": "000000021000",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "a watch frame before a proof",
+      "op": "frame",
+      "reader": "relay",
+      "bytes": "0000000110",
+      "proven": false,
+      "fails": "decode"
+    },
+    {
+      "name": "a watch frame read by a device",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000110",
+      "proven": true,
       "fails": "decode"
     },
     {

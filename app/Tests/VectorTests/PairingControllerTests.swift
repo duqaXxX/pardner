@@ -1297,6 +1297,314 @@ final class PairingControllerTests: XCTestCase {
         XCTAssertEqual(outcome, .erased, "until the person types the secret again, the refusal stands")
     }
 
+    // MARK: the connection light (connection lights design 2.1)
+
+    private let rest = RelayEvent.delivered([.object(["do": .string("rest")])])
+    private var lightMarks = 0
+
+    /// Events reach the controller one at a time, in order: once the marker's effect shows, every event emitted before it was handled.
+    private func lightAfter(_ rig: Rig, _ events: RelayEvent...) async -> LinkLight {
+        for event in events { await settled(rig, event) }
+        return await rig.controller.light
+    }
+
+    private func settled(_ rig: Rig, _ event: RelayEvent) async {
+        rig.harness.link.emit(event)
+        lightMarks += 1
+        let marker = channelID(UInt8(0x80 + lightMarks))
+        rig.harness.link.emit(.channelFault(.object(["do": .string("channel-fault"), "channel": .bytes(marker)])))
+        _ = await channelState(rig.controller, "the event was not handled") { $0.faulted.contains(marker) }
+    }
+
+    func testTheLightIsReconnectingFromTheStartOfAConnectionAndGreenAtItsFirstRest() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        let before = await rig.controller.light
+        XCTAssertEqual(before, .reconnecting, "no connection yet")
+        await rig.controller.launch()
+        let started = await rig.controller.light
+        XCTAssertEqual(started, .reconnecting)
+        let reached = await lightAfter(rig, .dialing, .reached)
+        XCTAssertEqual(reached, .reconnecting, "TLS is up, nothing is proven yet")
+        let connected = await lightAfter(rig, rest)
+        XCTAssertEqual(connected, .connected)
+    }
+
+    func testAConnectionThatDropsAtRestShowsReconnectingAtItsNextDialAndGreenAtItsNextRest() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        _ = await lightAfter(rig, rest)
+        let dialing = await lightAfter(rig, .dialing)
+        XCTAssertEqual(dialing, .reconnecting)
+        let again = await lightAfter(rig, .reached, rest)
+        XCTAssertEqual(again, .connected)
+    }
+
+    func testAnUnreachedConnectionIsRedFromAnyState() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let first = await lightAfter(rig, .dialing, .unreached)
+        XCTAssertEqual(first, .unreached)
+        let fromRest = await lightAfter(rig, rest, .unreached)
+        XCTAssertEqual(fromRest, .unreached, "a socket that closes before it was ever ready")
+    }
+
+    /// The red stays through the back-off and the next dials, so a relay that keeps failing does not blink red, amber, red.
+    func testTheLightNeverShowsReconnectingAfterTheFirstRedWhileTheRelayKeepsFailing() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        var seen: [LinkLight] = []
+        for event in [RelayEvent.dialing, .unreached, .dialing, .unreached, .dialing, .reached, .unreached] {
+            seen.append(await lightAfter(rig, event))
+        }
+        XCTAssertEqual(seen, [.reconnecting, .unreached, .unreached, .unreached, .unreached, .unreached, .unreached])
+    }
+
+    func testARelayThatAnswersAndServesNothingKeepsTheLightRedThroughItsNextDials() async throws {
+        let rig = try rig(keys: true, state: stored(.enrolling))
+        await rig.controller.launch()
+        var seen: [LinkLight] = []
+        for event in [RelayEvent.dialing, .reached, deliveredRefused(2), .dialing, .reached] {
+            seen.append(await lightAfter(rig, event))
+        }
+        XCTAssertEqual(seen, [.reconnecting, .reconnecting, .unreached, .unreached, .unreached])
+        let served = await lightAfter(rig, rest)
+        XCTAssertEqual(served, .connected, "the red goes at the rest")
+    }
+
+    /// The reading delivers `refused` for the reasons 1, 2, 3 and 5; reason 6 is a `put-back` (`reading.ts`, `#refused`): any delivered `refused` is red.
+    func testAnyDeliveredRefusalIsRed() async throws {
+        for reason in [1.0, 2, 3, 5] {
+            let rig = try rig(keys: true, state: stored(.enrolling)) // not a stage whose device a refusal 1 removes
+            await rig.controller.launch()
+            let light = await lightAfter(rig, .dialing, .reached, deliveredRefused(reason))
+            XCTAssertEqual(light, .unreached, "reason \(reason)")
+            await rig.controller.shutdown()
+        }
+        let rig = try rig(keys: true, state: stored(.enrolling))
+        await rig.controller.launch()
+        let served = await lightAfter(rig, rest)
+        XCTAssertEqual(served, .connected)
+        let refused = await lightAfter(rig, deliveredRefused(3))
+        XCTAssertEqual(refused, .unreached, "a refusal after a rest too")
+        await rig.controller.shutdown()
+    }
+
+    func testARemovedDeviceEndsTheLightAndNoRedFollows() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        rig.harness.link.emit(deliveredRefused(1))
+        _ = await wait(rig.controller, "not removed") { $0 == .removed }
+        let light = await rig.controller.light
+        XCTAssertEqual(light, .ended)
+    }
+
+    func testAPutBackAndAFaultAndAHostFaultAndAStoreFailureEndTheLight() async throws {
+        let events: [(String, RelayEvent)] = [
+            ("put-back", .delivered([.object(["do": .string("put-back")])])), ("fault", .delivered([.object(["do": .string("fault")])])),
+            ("host fault", .faulted("the host faulted")), ("store failure", .storeFailed),
+        ]
+        for (name, event) in events {
+            let rig = try rig(keys: true, state: stored(.paired))
+            await rig.controller.launch()
+            _ = await lightAfter(rig, rest)
+            rig.harness.link.emit(event)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+            while await rig.controller.light != .ended, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            let light = await rig.controller.light
+            XCTAssertEqual(light, .ended, name)
+            XCTAssertTrue(rig.harness.link.stopped, name)
+        }
+    }
+
+    func testAnEventOfAnEndedConnectionDoesNotMoveTheLight() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        rig.harness.link.emit(.delivered([.object(["do": .string("put-back")]), .object(["do": .string("rest")])]))
+        _ = await wait(rig.controller, "put-back not mapped") { if case .putBack = $0 { return true } else { return false } }
+        let light = await rig.controller.light
+        XCTAssertEqual(light, .ended, "the rest after the put-back in its batch is not read")
+        rig.harness.link.emit(.dialing)
+        try await Task.sleep(for: .milliseconds(100))
+        let later = await rig.controller.light
+        XCTAssertEqual(later, .ended, "nothing of the stopped connection is handled")
+    }
+
+    func testAShutdownAndAnEraseEndTheLight() async throws {
+        let running = try rig(keys: true, state: stored(.paired))
+        await running.controller.launch()
+        _ = await lightAfter(running, rest)
+        await running.controller.shutdown()
+        let down = await running.controller.light
+        XCTAssertEqual(down, .ended)
+        var joining = stored(.joining)
+        (joining.proof, joining.name) = (Data(repeating: 3, count: 64), "this Mac")
+        let erased = try rig(keys: true, state: joining)
+        await erased.controller.launch()
+        let outcome = await erased.controller.cancel()
+        XCTAssertEqual(outcome, .erased)
+        let light = await erased.controller.light
+        XCTAssertEqual(light, .ended)
+    }
+
+    /// A retry is a new connection: the light starts again at reconnecting, and what the old link still says is not heard.
+    func testANewConnectionAfterAnEndedOneStartsReconnectingAgain() async throws {
+        let rig = try rig(keys: true, state: stored(.enrolling))
+        await rig.controller.launch()
+        rig.harness.link.emit(.faulted("the host faulted"))
+        _ = await wait(rig.controller, "no fault") { if case .fault(.failed, _) = $0 { return true } else { return false } }
+        let ended = await rig.controller.light
+        XCTAssertEqual(ended, .ended)
+        let retried = await rig.controller.retry()
+        XCTAssertTrue(retried)
+        let light = await rig.controller.light
+        XCTAssertEqual(light, .reconnecting)
+        rig.harness.links[0].emit(rest)
+        try await Task.sleep(for: .milliseconds(100))
+        let old = await rig.controller.light
+        XCTAssertEqual(old, .reconnecting, "the first link's events are no longer heard")
+        let served = await lightAfter(rig, rest)
+        XCTAssertEqual(served, .connected)
+    }
+
+    func testTheLightsStreamGivesTheNewestValueOnly() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        _ = await lightAfter(rig, rest, .dialing, .unreached)
+        var newest: LinkLight?
+        for await light in rig.controller.lights { newest = light; break }
+        XCTAssertEqual(newest, .unreached, "a stream read late gives the light now, not the road to it")
+    }
+
+    func testTheLightsStreamGivesNoValueForALightThatDidNotChange() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let heard = Locked<[LinkLight]>([])
+        let lights = rig.controller.lights
+        let reader = Task { for await light in lights { heard.set(heard.get() + [light]) } }
+        for _ in 1 ... 3 {
+            _ = await lightAfter(rig, rest)
+            try await Task.sleep(for: .milliseconds(50)) // the reader takes each value before the next
+        }
+        await rig.controller.shutdown()
+        await reader.value
+        XCTAssertEqual(heard.get(), [.connected, .ended], "every rest after the first leaves the light as it is: nothing is yielded for it")
+    }
+
+    // MARK: the bots' presence (connection lights design 3.4)
+
+    private func present(_ bots: [UInt8]) -> RelayEvent {
+        .delivered([.object(["do": .string("present"), "bots": .array(bots.map { .bytes(Data(repeating: $0, count: 32)) })])])
+    }
+
+    private func ids(_ bots: UInt8...) -> Set<Data> { Set(bots.map { Data(repeating: $0, count: 32) }) }
+
+    func testPresentIsUnknownUntilTheRelayTellsAndThenHoldsTheNewestSetRaw() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let before = await rig.controller.present
+        XCTAssertNil(before)
+        _ = await lightAfter(rig, rest)
+        let still = await rig.controller.present
+        XCTAssertNil(still, "a rest is not a `present`: the set is unknown until the relay answers `watch`")
+        _ = await lightAfter(rig, present([1, 2]))
+        let first = await rig.controller.present
+        XCTAssertEqual(first, ids(1, 2))
+        _ = await lightAfter(rig, present([3]))
+        let newest = await rig.controller.present
+        XCTAssertEqual(newest, ids(3), "the newest set replaces the last, it is not merged")
+        _ = await lightAfter(rig, present([]))
+        let none = await rig.controller.present
+        XCTAssertEqual(none, [], "an empty set is every bot off, not unknown")
+    }
+
+    /// A `present` is an answer and goes before the follow's passes (outbox.ts:93-103): the set that names a new bot can arrive before the entry that adds it.
+    func testAPresentThatNamesABotBeforeItsEntryIsKeptWhole() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        _ = await lightAfter(rig, rest, present([5]))
+        let me = Data(repeating: 9, count: 32), bot = Data(repeating: 5, count: 32)
+        let item = { (id: Data, kind: String, position: Double) in
+            HostValue.object(["id": .bytes(id), "kind": .string(kind), "active": .bool(true), "short": .string("0505 0505 0505 0505"), "position": .number(position)])
+        }
+        let log = { (devices: [HostValue]) in
+            RelayEvent.devices(.object(["person": .bytes(self.person), "length": .number(Double(devices.count)), "last": .bytes(self.person), "self": .bytes(me), "devices": .array(devices)]))
+        }
+        _ = await lightAfter(rig, log([item(me, "app", 0)]))
+        let before = await rig.controller.present
+        XCTAssertEqual(before, [bot], "the set is not filtered by the log read so far")
+        _ = await lightAfter(rig, log([item(me, "app", 0), item(bot, "bot", 1)]))
+        let after = await rig.controller.present
+        XCTAssertEqual(after, [bot])
+        let listed = await rig.controller.deviceList.rows.filter { $0.kind == .bot && $0.active }.map(\.id)
+        XCTAssertEqual(listed, [bot], "and the entry has landed: the bot is listed, so its light draws online")
+    }
+
+    func testPresentGoesBackToUnknownAtEachDialAndAtAStop() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        _ = await lightAfter(rig, rest, present([1]))
+        _ = await lightAfter(rig, .dialing)
+        let dialed = await rig.controller.present
+        XCTAssertNil(dialed, "a new dial asks again")
+        _ = await lightAfter(rig, .reached, present([2]))
+        _ = await lightAfter(rig, .reached)
+        let reached = await rig.controller.present
+        XCTAssertEqual(reached, ids(2), "TLS up is not a new connection's start")
+        _ = await lightAfter(rig, .unreached)
+        let unreached = await rig.controller.present
+        XCTAssertEqual(unreached, ids(2), "the next dial clears it, the unreached event does not")
+        await rig.controller.shutdown()
+        let stopped = await rig.controller.present
+        XCTAssertNil(stopped, "a stop")
+    }
+
+    func testAPutBackAndAnEventOfAnEndedConnectionLeavePresentUnknown() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        _ = await lightAfter(rig, rest, present([1]))
+        rig.harness.link.emit(.delivered([.object(["do": .string("put-back")]), .object(["do": .string("present"), "bots": .array([.bytes(Data(repeating: 4, count: 32))])])]))
+        _ = await wait(rig.controller, "put-back not mapped") { if case .putBack = $0 { return true } else { return false } }
+        let after = await rig.controller.present
+        XCTAssertNil(after, "the stop cleared it and the `present` after the put-back in its batch is not read")
+    }
+
+    func testAPresentWithNoListOrWithItemsThatAreNotIdsKeepsTheLastSetOrSkipsTheItems() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        _ = await lightAfter(rig, rest, present([1]))
+        _ = await lightAfter(rig, .delivered([.object(["do": .string("present")])]))
+        let kept = await rig.controller.present
+        XCTAssertEqual(kept, ids(1), "a view that holds no list says nothing: it is not every bot off")
+        _ = await lightAfter(rig, .delivered([.object(["do": .string("present"), "bots": .array([.string("x"), .bytes(Data(repeating: 6, count: 32))])])]))
+        let skipped = await rig.controller.present
+        XCTAssertEqual(skipped, ids(6))
+    }
+
+    func testThePresentsStreamGivesTheNewestValueAndOnlyChanges() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let heard = Locked<[Set<Data>?]>([])
+        let stream = rig.controller.presents
+        let reader = Task { for await set in stream { heard.set(heard.get() + [set]) } }
+        // The stream keeps the newest value only, so each expected value is waited for before the next event: the reader is then parked in `next()`
+        // and a value that should not be yielded would reach it before the event after it has been handled.
+        func heardCount(_ count: Int) async -> Bool {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+            while heard.get().count < count, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+            return heard.get().count >= count
+        }
+        _ = await lightAfter(rig, present([1]))
+        let first = await heardCount(1)
+        XCTAssertTrue(first, "the first set is yielded")
+        _ = await lightAfter(rig, present([1]))
+        _ = await lightAfter(rig, .dialing)
+        let second = await heardCount(2)
+        XCTAssertTrue(second, "the dial's unknown is yielded")
+        await rig.controller.shutdown()
+        await reader.value
+        XCTAssertEqual(heard.get(), [ids(1), nil], "the second identical set yields nothing; the dial yields unknown; the stop after it changes nothing")
+    }
+
     // MARK: faults, put-back and Pair again
 
     func testATransientFaultOffersRetryAndNeverPairAgain() async throws {

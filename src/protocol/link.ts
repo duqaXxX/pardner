@@ -98,6 +98,7 @@ export class Link {
   #sent = 0; // the last read or proof sent
   #seen = 0; // the last frame received, before rest
   #asked = false; // a keepalive or probe read waits for its `position`
+  #watched = false; // the current connection sent `watch`: an app's link, from its first rest (bot lights design 3.4)
   #delay: number;
   #slow = false; // the last refusal asks again every `ask`
   #reqs: Requests; // the requests in flight, each with its own deadline
@@ -225,7 +226,10 @@ export class Link {
   networkUp(now: number): Effect[] {
     const fx = this.#fx();
     if (this.#s === "waiting" && !this.#slow) this.#dial(this.#next, now, fx);
-    else if ((this.#s === "reading" || this.#s === "rest") && !this.#asked) this.#ask(now, fx);
+    else if ((this.#s === "reading" || this.#s === "rest") && !this.#asked) {
+      this.#ask(now, fx);
+      if (this.#watched) this.#send({ type: "watch" }, fx); // a set missed while asleep is read again
+    }
     return this.#finish(fx);
   }
 
@@ -376,7 +380,7 @@ export class Link {
   }
 
   #dial(purpose: "active" | "upload" | "recover", now: number, fx: Effect[]): void {
-    [this.#conn, this.#proven, this.#carried] = [++this.#count, false, false];
+    [this.#conn, this.#proven, this.#carried, this.#watched] = [++this.#count, false, false, false];
     this.#s = { active: "dialing", upload: "uploading", recover: "recovering" }[
       purpose
     ] as LinkState;
@@ -544,6 +548,8 @@ export class Link {
     const r = this.reading;
     if (this.#s === "hello" && f.type === "hello") return void this.#prove(f.relayNonce, now, fx);
     this.#seen = now;
+    // Nothing asked for it, as for a frame that does not decode: the connection is dropped and dialled again, no fault (bot lights design 3.4).
+    if (f.type === "present" && !this.#watched) return void this.#end(now, fx, true);
     if (f.type === "served" && this.#recover?.reset) {
       this.#recover = undefined; // the reset is in the log: an ordinary link from here
       fx.push({ do: "recovered" });
@@ -560,6 +566,10 @@ export class Link {
       if (r.state !== "reading" && r.state !== "rest") this.#end(at, later, true);
       else {
         if (this.#s !== "proving" || f.type === "served") this.#s = r.state;
+        if (this.#s === "rest" && this.#o.keys.kind === "app" && !this.#watched) {
+          this.#send({ type: "watch" }, later);
+          this.#watched = true;
+        }
         this.#pump(at, later);
       }
     });

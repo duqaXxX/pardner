@@ -77,6 +77,8 @@ public final class PairingModel {
     public let panels: PanelsChannel
     /// The Files panel's model, over the file windows' opener: the request, the list and the tree.
     public let filesPanel: FilesPanelModel
+    /// The state of the link to the relay, which the sidebar's light draws.
+    public let link: LinkModel
 
     public init(controller: PairingController) {
         let devices = DevicesModel(controller: controller)
@@ -99,6 +101,7 @@ public final class PairingModel {
         // The Profile pane clears the edits and the values in flight that a `profile-write` effect shows saved (person profile design 8.2, 8.4).
         conversation.onProfileWrite = { [weak settings] in settings?.profile.written($0) }
         (self.controller, storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers) = (controller, true, devices, settings, channels, conversation, composers)
+        link = LinkModel(controller: controller)
     }
 
     /// This Mac's name as System Settings shows it. Read when the join form opens: the lookup can wait on the network, so it is not made at launch.
@@ -145,6 +148,7 @@ public final class PairingModel {
         filesPanel = FilesPanelModel(opener: files)
         (controller, self.phase, showForm, showJoin, self.refused, cancelNote, self.storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers) =
             (nil, phase, form, join, refused, note, storesOpen, devices, SettingsModel(devices: devices), channels, conversation, composers)
+        link = LinkModel(light: .connected)
         if case .recovering(.typeKey(let request)) = phase { entry = RecoveryEntryModel(request: request) } // a fixed phase has no controller to apply it
     }
 
@@ -218,6 +222,7 @@ public final class PairingModel {
         }
         devices.start()
         channels.start()
+        link.start()
         conversation.start()
         Task { await controller.launch() }
     }

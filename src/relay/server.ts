@@ -46,6 +46,11 @@ export interface Session {
   closed(): void;
 }
 
+/** TCP keepalive of a proven socket: the first probe after 30 s of silence, then every 10 s, three unanswered close it (Node 26.5.1 `socket.setKeepAlive`, four arguments). */
+const KEEPALIVE_IDLE_MS = 30_000;
+const KEEPALIVE_INTERVAL_MS = 10_000;
+const KEEPALIVE_COUNT = 3;
+
 /** Node's types ask for a context; an empty one is none in TLS 1.3 (RFC 8446, 7.5). */
 const NO_CONTEXT = Buffer.alloc(0);
 
@@ -190,6 +195,8 @@ export function createServer(deps: ServerDeps): RelayServer {
         return binding;
       },
       allow: (cap) => {
+        // A bot whose Mac sleeps would stay connected up to the idle limit: dead sockets are found in about 60 s (connection lights design 3.3).
+        socket.setKeepAlive(true, KEEPALIVE_IDLE_MS, KEEPALIVE_INTERVAL_MS, KEEPALIVE_COUNT);
         reader.proven = true;
         reader.cap = cap ?? null;
       },

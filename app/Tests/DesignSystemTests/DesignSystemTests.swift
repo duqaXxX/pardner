@@ -25,12 +25,13 @@ final class DesignSystemTests: XCTestCase {
         ("side-text", PardnerColor.sideText), ("side-muted", PardnerColor.sideMuted), ("side-raised", PardnerColor.sideRaised),
         ("side-line", PardnerColor.sideLine), ("side-surface", PardnerColor.sideSurface), ("side-brand", PardnerColor.sideBrand),
         ("side-brand-soft", PardnerColor.sideBrandSoft), ("side-brand-text", PardnerColor.sideBrandText),
-        ("side-del-text", PardnerColor.sideDelText), ("viewer-ground", PardnerColor.viewerGround),
+        ("side-del-text", PardnerColor.sideDelText), ("side-light-on", PardnerColor.sideLightOn), ("side-light-wait", PardnerColor.sideLightWait),
+        ("side-light-off", PardnerColor.sideLightOff), ("viewer-ground", PardnerColor.viewerGround),
         ("viewer-scrim", PardnerColor.viewerScrim),
     ]
 
-    func testFortySevenTokensEachWithBothValues() {
-        XCTAssertEqual(Tokens.pairs.count, 47)
+    func testFiftyTokensEachWithBothValues() {
+        XCTAssertEqual(Tokens.pairs.count, 50)
         XCTAssertEqual(Set(Self.members.map(\.0)), Set(Tokens.pairs.keys))
     }
 
@@ -75,6 +76,18 @@ final class DesignSystemTests: XCTestCase {
         }
     }
 
+    /// The connection light's three colours are made for the sidebar's ground, which is dark blue in the light theme and near black in the dark one:
+    /// one value for both themes, as the sidebar's error line has, and not the amber of a mention or a bot.
+    func testTheConnectionLightsColoursAreOneValueInBothThemes() throws {
+        let want = ["side-light-on": "#4FD18B", "side-light-wait": "#F0B33C", "side-light-off": "#F77F7C"]
+        for (name, hex) in want {
+            let pair = try XCTUnwrap(Tokens.pairs[name], name)
+            XCTAssertEqual(pair.light, RGBA(hex), name)
+            XCTAssertEqual(pair.dark, RGBA(hex), name)
+        }
+        XCTAssertNotEqual(Tokens.pairs["side-light-wait"]?.light, Tokens.pairs["agent"]?.light, "the agent's amber means a mention or a bot")
+    }
+
     func testParser() {
         XCTAssertEqual(RGBA("#FF8000")?.green ?? 0, 128.0 / 255, accuracy: 1e-9)
         XCTAssertEqual(RGBA("rgba(127,169,240,.18)")?.alpha, 0.18)
@@ -109,6 +122,7 @@ final class DesignSystemTests: XCTestCase {
     // The pairs and the method of actions/scripts/2026-11-19-design-extract/contrast.py.
     static let pairs = [
         ("text", "bg"), ("muted", "bg"), ("side-muted", "side"), ("muted", "raised"), ("side-text", "side"), ("side-del-text", "side"),
+        ("side-light-on", "side"), ("side-light-wait", "side"), ("side-light-off", "side"),
         ("brand-ink", "brand"), ("brand-text", "brand-soft"), ("brand-text", "bg"), ("agent-ink", "agent"),
         ("agent-text", "agent-soft"), ("ok-text", "ok-soft"), ("add-text", "add-bg"), ("del-text", "del-bg"),
         ("badge-ink", "badge"), ("mention-text", "mention-bg"), ("text", "container"), ("muted", "container"), ("text", "code-inline"), ("muted", "frame"), ("text", "select"),
@@ -139,7 +153,7 @@ final class DesignSystemTests: XCTestCase {
     }
 
     func testTextOnGroundPairsKeepAAInBothThemes() {
-        XCTAssertEqual(Self.pairs.count, 23)
+        XCTAssertEqual(Self.pairs.count, 26)
         for theme in ["light", "dark"] {
             let pick = { (n: String) in theme == "light" ? Tokens.pairs[n]!.light : Tokens.pairs[n]!.dark }
             let base = [pick("bg").red, pick("bg").green, pick("bg").blue]
