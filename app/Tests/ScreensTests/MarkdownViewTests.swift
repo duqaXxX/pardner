@@ -452,6 +452,40 @@ final class MarkdownViewTests: XCTestCase {
         XCTAssertGreaterThan(height(500), height(800), "narrower than the cap: the text wraps at the column")
         XCTAssertEqual(height(800), height(1400), "wider than the cap: the text keeps its 680")
     }
+
+    /// The answer's text view in a row laid out `width` wide, and the row's height.
+    private func answer(_ text: String, width: CGFloat) throws -> (view: MessageTextView, height: CGFloat) {
+        PardnerFonts.register()
+        func textView(in view: NSView) -> MessageTextView? { (view as? MessageTextView) ?? view.subviews.lazy.compactMap(textView).first }
+        var segment = AnswerGroup(ref: MessageRef(device: Data([3]), name: Data([4])), position: 1, time: Date(), markdown: text, done: true)
+        segment.last = false
+        let hosting = NSHostingView(rootView: AnswerRow(model: ReadingModel(), icons: [:], answer: segment, whole: text).frame(width: width))
+        hosting.layoutSubtreeIfNeeded()
+        return (try XCTUnwrap(textView(in: hosting)), hosting.fittingSize.height)
+    }
+
+    /// The call cards under and over a code block reach the thread's edge, so its box does too, while the prose round it keeps the 680 points it is read at.
+    func testACodeBlockInABotsAnswerTakesTheWidthTheRowOffersAndTheProseKeeps680() throws {
+        let prose = (0..<60).map { "word\($0)" }.joined(separator: " ")
+        let text = "\(prose)\n\n```\nlet x = 1\n```\n\n\(prose)"
+        let wide = try answer(text, width: 1400), cap = try answer(text, width: 800), narrow = try answer(text, width: 500)
+        XCTAssertGreaterThan(wide.view.frame.width, 1000, "the box is as wide as the row, not 680")
+        XCTAssertGreaterThan(cap.view.frame.width, 700, "a row wider than the cap gives the box all of it")
+        XCTAssertEqual(wide.height, cap.height, accuracy: 1, "the prose wraps at 680 whatever the row offers")
+        XCTAssertGreaterThan(narrow.height, wide.height, "narrower than the cap: the prose wraps at the row")
+        XCTAssertLessThanOrEqual(narrow.view.frame.width, 500)
+    }
+
+    /// An answer with no code block is as wide and as high as it was when the row capped it at 680.
+    func testAnAnswerWithNoCodeBlockIsMeasuredAsBefore() throws {
+        let prose = (0..<60).map { "word\($0)" }.joined(separator: " ")
+        let wide = try answer(prose, width: 1400)
+        XCTAssertLessThanOrEqual(wide.view.frame.width, 680, "the text is no wider than the reading width")
+        XCTAssertGreaterThan(wide.view.frame.width, 600, "as wide as its longest line")
+        XCTAssertEqual(wide.height, try answer(prose, width: 800).height)
+        let rule = try answer("above\n\n---\n\nbelow", width: 1400)
+        XCTAssertEqual(rule.view.frame.width, 680, "a rule runs across the reading width, as it did")
+    }
 }
 
 @MainActor

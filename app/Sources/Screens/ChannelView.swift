@@ -443,7 +443,7 @@ struct MessageRow: View {
                     } else if isBot {
                         // A bot's text is read as Markdown, any other body of a bot keeps its code spans only; a person's text is read as a bot's is, whole.
                         if MarkdownView.reads(message.body) {
-                            MarkdownView(text: message.shown, copy: { Clipboard.copy(message.shown) }, extra: deleteEntry, codeGround: tinted ? PardnerColor.surface : PardnerColor.codeInline, foldKey: message.ref.hex, wholeSelection: true).frame(maxWidth: PardnerMetrics.answerWidth, alignment: .leading)
+                            MarkdownView(text: message.shown, copy: { Clipboard.copy(message.shown) }, extra: deleteEntry, codeGround: tinted ? PardnerColor.surface : PardnerColor.codeInline, foldKey: message.ref.hex, wholeSelection: true, proseWidth: PardnerMetrics.answerWidth)
                         } else { InlineCodeText(text: CodeSpans.styled(message.shown, ground: tinted ? PardnerColor.surface : PardnerColor.codeInline)) }
                     } else {
                         // A person's text is read as a bot's is, its leading mention a chip before the first paragraph.
@@ -454,7 +454,8 @@ struct MessageRow: View {
                 .designLines()
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-                .modifier(MostWidth(most: mark.capsText ? PardnerMetrics.answerWidth : .infinity))
+                // A bot's text keeps its reading width itself (`proseWidth`), so that its code blocks reach the row's edge as the cards do.
+                .modifier(MostWidth(most: mark.capsText && !(isBot && MarkdownView.reads(message.body)) ? PardnerMetrics.answerWidth : .infinity))
                 if Self.showsFiles(message.body, files: message.files, isBot: isBot) { MessageFiles(files: message.files, bot: message.sender, at: message.time, place: place, opener: opener) }
                 if queued { Text("Queued").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
             }
@@ -552,8 +553,7 @@ struct Answered: View {
                 case .segment(let answer):
                     // Read at each part that reaches it: a structure half written is drawn half written until a later part (#73, 2.1).
                     let deleteEntry = deletions?.menuEntry(for: answer, in: thread, of: model, devices: personDevices)
-                    MarkdownView(text: answer.shown, copy: { Clipboard.copy(thread.text(of: answer)) }, extra: deleteEntry, foldKey: LongBlock.key(of: answer), wholeSelection: true).designLines()
-                        .frame(maxWidth: PardnerMetrics.answerWidth, alignment: .leading)
+                    MarkdownView(text: answer.shown, copy: { Clipboard.copy(thread.text(of: answer)) }, extra: deleteEntry, foldKey: LongBlock.key(of: answer), wholeSelection: true, proseWidth: PardnerMetrics.answerWidth).designLines()
                         .rowMenu {
                             Button("Copy as Markdown") { Clipboard.copy(thread.text(of: answer)) }
                             if let deleteEntry {

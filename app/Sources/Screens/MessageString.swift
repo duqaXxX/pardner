@@ -58,6 +58,8 @@ final class CodeBlockCard: NSObject {
         let starts: [Int]
         /// Whether a code block or a rule makes the message as wide as it is given: a card and a rule take the whole width, as on the block path.
         let fillsWidth: Bool
+        /// Whether a code block is in it: with a `proseWidth`, the card alone takes more than that width.
+        let hasCode: Bool
         /// The room above the first line and under the last: the text view lays out none (measured), so they are the view's own.
         let top: CGFloat
         let bottom: CGFloat
@@ -73,7 +75,8 @@ final class CodeBlockCard: NSObject {
 
     /// The pieces as one string and where each starts. No `NSTextList`: on TextKit 2 it adds its own marker and an empty line to each item (measured 2026-11-28);
     /// the marker is text here.
-    static func build(_ pieces: [MarkdownBlocks.Piece], mention: String?, size: CGFloat, foldKey: String?, blocks: OpenBlocks) -> Built {
+    /// With a `proseWidth`, the text of every paragraph but a code block's is laid out at most that wide, so that the container can be wider and only a code card use it.
+    static func build(_ pieces: [MarkdownBlocks.Piece], mention: String?, size: CGFloat, foldKey: String?, blocks: OpenBlocks, proseWidth: CGFloat? = nil) -> Built {
         let out = NSMutableAttributedString()
         var starts: [Int] = []
         // A mention joins the first paragraph's line, else it has a line of its own.
@@ -91,7 +94,7 @@ final class CodeBlockCard: NSObject {
             // The text view puts the line spacing above every line but the first of the text, so a gap is that much less, never less than none.
             let atTop = i == 0 && !alone
             func space(_ wanted: CGFloat, _ lineSpacing: CGFloat) -> CGFloat { atTop ? wanted : max(wanted - lineSpacing, 0) }
-            let base = style(of: piece)
+            let base = style(of: piece, proseWidth: proseWidth)
             let text: NSMutableAttributedString
             switch piece.body {
             case .paragraph(let words):
@@ -134,7 +137,8 @@ final class CodeBlockCard: NSObject {
             }
         }
         let room = (above: edge(of: out, at: 0, \.paragraphSpacingBefore), under: edge(of: out, at: out.length - 1, \.paragraphSpacing))
-        return Built(string: out, starts: starts, fillsWidth: pieces.contains { switch $0.body { case .code, .rule: true; default: false } }, top: room.above, bottom: room.under)
+        let hasCode = pieces.contains { if case .code = $0.body { true } else { false } }
+        return Built(string: out, starts: starts, fillsWidth: hasCode || pieces.contains { if case .rule = $0.body { true } else { false } }, hasCode: hasCode, top: room.above, bottom: room.under)
     }
 
     /// A text the bounds refuse, as one run: `CodeSpans.styled`'s, with the mention before it.
@@ -193,10 +197,13 @@ final class CodeBlockCard: NSObject {
         return out
     }
 
-    /// The paragraph a piece is in: the quotes' bars and the lists' steps as the head indent, the marker hanging one step before it.
-    private static func style(of piece: MarkdownBlocks.Piece) -> NSMutableParagraphStyle {
+    /// The paragraph a piece is in: the quotes' bars and the lists' steps as the head indent, the marker hanging one step before it. A positive tail indent is the
+    /// line's end measured from the container's leading edge, a zero or negative one from its trailing edge (`NSParagraphStyle.tailIndent`, AppKit's header), so
+    /// `proseWidth` holds the lines at that width in a container of any width, and a code block's own negative one follows the container.
+    private static func style(of piece: MarkdownBlocks.Piece, proseWidth: CGFloat?) -> NSMutableParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = MessageRow.lineSpacing
+        style.tailIndent = proseWidth ?? 0
         style.headIndent = CGFloat(piece.bars) * (MarkdownView.barWidth + MarkdownView.barGap) + CGFloat(max(piece.depth - piece.bars, 0)) * MarkdownView.listStep
         style.firstLineHeadIndent = piece.marker == nil ? style.headIndent : style.headIndent - MarkdownView.listStep
         if piece.marker != nil { style.tabStops = [NSTextTab(textAlignment: .left, location: style.headIndent)] }
