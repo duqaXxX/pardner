@@ -1,5 +1,5 @@
-// The Files panel's shell (files and GitHub panels design, section 5, "App"): the selector, the refresh and close controls and the header line over a
-// body that the tree fills (the next unit). Spacing, sizes and colours are the prototype's, mapped to the design system's tokens.
+// The Files panel's shell (files and GitHub panels design, section 5, "App"), which the GitHub panel uses too: `SidePanelFrame` with the refresh button, the header line
+// and the body and foot the host gives.
 import Conversation
 import DesignSystem
 import SwiftUI
@@ -18,15 +18,23 @@ struct FilesPanel: View {
     /// Asks the bot again; nil while there is nothing to ask.
     var refresh: (() -> Void)?
     let close: () -> Void
+    /// The GitHub panel's: the header's second fact is whose credentials read the lists, and the repository's page opens from a link.
+    var credentials = false
+    var page: URL?
     /// The clock the age counts from; nil is the real one.
     var now: Date?
-    /// What fills the body: the filter, the tree and the composer; nil draws the empty line.
+    /// What fills the body: the filter and the tree; nil draws the empty line.
     var content: AnyView?
+    /// The composer at the panel's foot.
+    var foot: AnyView?
 
     static let empty = "No files read yet."
 
     /// The header's second fact: whose machine the files are on.
-    static func machine(bot: String?) -> String { bot.map { "On \($0)'s machine" } ?? "No bot is set up here" }
+    static func machine(bot: String?, credentials: Bool = false) -> String {
+        guard let bot else { return "No bot is set up here" }
+        return credentials ? GithubWords.credentials(bot: bot) : "On \(bot)'s machine"
+    }
 
     /// The folder's own name, the last component of its path; nil for none.
     static func folderName(_ folder: String?) -> String? {
@@ -59,41 +67,28 @@ struct FilesPanel: View {
 
     /// How long ago the list was read, in the words of the prototype; nil before the first read.
     static func updated(_ date: Date?, now: Date) -> String? {
-        guard let date else { return nil }
-        let age = now.timeIntervalSince(date)
-        switch age {
-        case ..<60: return "Updated just now"
-        case ..<3600: return "Updated \(Int(age / 60)) min ago"
-        case ..<86_400: return "Updated \(Int(age / 3600)) h ago"
-        default: return "Updated \(Naming.dateTime(date))"
-        }
+        date.map { "Updated " + PanelAge.words($0, now: now) }
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    SidePanelSelector(options: options, selection: $selection)
-                    Spacer(minLength: 0)
-                    PanelIconButton(symbol: "arrow.clockwise", label: "Refresh") { refresh?() }.disabled(refresh == nil)
-                    PanelIconButton(symbol: "xmark", label: "Close the panel", action: close)
+        SidePanelFrame(options: options, selection: $selection, close: close, actions: {
+            PanelIconButton(symbol: "arrow.clockwise", label: "Refresh") { refresh?() }.disabled(refresh == nil)
+        }, meta: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { name; machine.layoutPriority(1); Spacer(minLength: 0); link; age }.panelMetaLine()
+                VStack(alignment: .leading, spacing: SidePanelMeta.gap) {
+                    HStack(spacing: 12) { name; Spacer(minLength: 0); age }.panelMetaLine()
+                    HStack(spacing: 12) { machine; Spacer(minLength: 0); link }.panelMetaLine()
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { name; machine.layoutPriority(1); Spacer(minLength: 0); age }
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 12) { name; Spacer(minLength: 0); age }
-                        machine
-                    }
-                }
-                .font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1)
             }
-            .padding(EdgeInsets(top: 10, leading: 20, bottom: 12, trailing: 12))
-            .overlay(alignment: .bottom) { Rectangle().fill(PardnerColor.line).frame(height: 1) }
+            .font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1)
+        }, content: {
             if let content { content } else {
                 Text(Self.empty).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }
-        .background(PardnerColor.panel)
+        }, foot: {
+            if let foot { foot }
+        })
     }
 
     @ViewBuilder private var name: some View {
@@ -103,9 +98,13 @@ struct FilesPanel: View {
     }
 
     private var machine: Text {
-        let words = Text(Self.machine(bot: bot))
+        let words = Text(Self.machine(bot: bot, credentials: credentials))
         guard let branch else { return words }
         return words + Text(" \u{00B7} branch ") + Text(verbatim: branch).font(PardnerFont.mono(size: 12, weight: .regular))
+    }
+
+    @ViewBuilder private var link: some View {
+        if let page { Link("Open on GitHub", destination: page).foregroundStyle(PardnerColor.brandText).clickable() }
     }
 
     @ViewBuilder private var age: some View {

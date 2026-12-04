@@ -258,6 +258,56 @@ test(
   },
 );
 
+for (const [panel, lost, refused] of [
+  ["github", texts.GITHUB_LIST_LOST, texts.GITHUB_LIST_REFUSED],
+  ["issue", texts.ISSUE_ANSWER_LOST, texts.ISSUE_ANSWER_REFUSED],
+] as const) {
+  const answer = JSON.stringify({ markdown: "", panel });
+  test(
+    `the ${panel} panel's answer whose blob is lost, or whose re-put is refused, goes as a refusal that names it: no panel, no session`,
+    DARWIN,
+    async () => {
+      const r = await rig();
+      const first = botOn(r, { put: pretend });
+      assert.equal(
+        await first.outbox.queueFile(r.channel, draft(answer, `${panel}.json`)),
+        "queued",
+      );
+      const before = first.queued();
+      await first.stop();
+      new BlobFiles(join(r.dir, "blobs")).remove(before[0]?.files[0]?.id as Uint8Array);
+      const b = botOn(r, { put: pretend });
+      try {
+        assert.deepEqual(JSON.parse(b.queued()[0]?.content as string), {
+          markdown: lost,
+          session: false,
+        });
+      } finally {
+        await b.stop();
+      }
+      const again = botOn(r, { put: pretend });
+      assert.equal(
+        await again.outbox.queueFile(r.channel, draft(answer, `${panel}.json`)),
+        "queued",
+      );
+      await again.stop();
+      const refusing = botOn(r, { put: () => async () => 8 });
+      try {
+        refusing.connection.start();
+        await refusing.until(() => refusing.queued().length === 0);
+        const bodies = (await r.held()).messages.map((m) => r.body(m as { signed: Uint8Array }));
+        assert.deepEqual(bodies.at(-1), {
+          markdown: refused.replace("{error}", "it is too large for the relay"),
+          session: false,
+        });
+      } finally {
+        await refusing.stop();
+        await r.stop();
+      }
+    },
+  );
+}
+
 const openAnswer = JSON.stringify({ markdown: "", panel: "open" });
 
 test(

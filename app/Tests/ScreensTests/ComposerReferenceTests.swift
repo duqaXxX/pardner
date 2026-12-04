@@ -190,16 +190,20 @@ final class ComposerReferenceTests: XCTestCase {
     // MARK: a command with ticks
 
     func testACommandWithTicksIsNotSentAndKeepsTheChipsAndTheText() async {
-        for command in ["/stop", "!ls"] {
-            let c = composer()
-            c.address(to: mini)
-            c.edited(command)
-            c.add(reference: .path("/w/a.ts"))
-            XCTAssertNil(c.submit(), command)
-            XCTAssertTrue(sent.isEmpty, "the command would reach the bot with the Files line in it: \(command)")
-            XCTAssertEqual(c.notice, "A command takes no files. Remove the ticked files to send it.")
-            XCTAssertEqual(c.references, [.path("/w/a.ts")])
-            XCTAssertEqual(c.text, command)
+        let ticks: [Reference] = [.path("/w/a.ts"), .pullRequest(number: 18, title: "T", url: "https://github.com/o/d/pull/18"), .issue(number: 4, title: "T", url: "https://github.com/o/d/issues/4"),
+                                  .commit(sha: String(repeating: "a", count: 40), subject: "S")]
+        for tick in ticks {
+            for command in ["/stop", "!ls"] {
+                let c = composer()
+                c.address(to: mini)
+                c.edited(command)
+                c.add(reference: tick)
+                XCTAssertNil(c.submit(), command)
+                XCTAssertTrue(sent.isEmpty, "the command would reach the bot with the tick's line in it: \(command)")
+                XCTAssertEqual(c.notice, "A command takes no ticked items. Untick them to send it.", "whatever kind of item is ticked")
+                XCTAssertEqual(c.references, [tick])
+                XCTAssertEqual(c.text, command)
+            }
         }
     }
 

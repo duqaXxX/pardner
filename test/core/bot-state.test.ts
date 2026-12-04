@@ -4,17 +4,22 @@
  * its defaults and the threads working with no prompt open; and when it says something changed.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import type { BotChannelState } from "../../src/chat/seam.ts";
 import { botStateSource } from "../../src/core/bot-state.ts";
+import { hasGithubRemote } from "../../src/core/flows/github-panel.ts";
 import { type Usage, UsageCache } from "../../src/core/footer.ts";
 import { DirectoryMissing, DirectoryUnavailable } from "../../src/core/sessions/errors.ts";
-import { setWriter } from "../../src/log.ts";
+import { getLogger, setWriter } from "../../src/log.ts";
+import { git, gitInit } from "../support/git-layouts.ts";
 import { hold, PLAIN_CAPABILITIES, PlainAgent, say, spend } from "../support/plain-agent.ts";
 import { settledTurn } from "../support/settle.ts";
 import { AskingWorld } from "./flows/asking-world.ts";
+import { WithFolderTrust } from "./flows/messages-world.ts";
 
 /** A plain agent that runs background tasks and reports usage limits. */
 class Background extends PlainAgent {
@@ -64,7 +69,7 @@ async function stateOf(
 test("the usage is the cache's limits and when they were read, and nothing while it holds none", async (t) => {
   const w = await world(t);
   const make = (usage: () => UsageCache | null) =>
-    botStateSource({ state: w.state, sessions: w.sessions, usage });
+    botStateSource({ state: w.state, sessions: w.sessions, agent: w.agent, usage });
   assert.equal(make(() => null).usage(), null, "no cache: an agent that reports no limits");
   const empty = await cacheWith(null, null);
   assert.equal(make(() => empty).usage(), null, "nothing read yet");
@@ -83,7 +88,7 @@ test("the usage is the cache's limits and when they were read, and nothing while
 test("an account with no plan has a cost in its usage: the latest the sessions noted, dated by the limits when there are any", async (t) => {
   const w = await world(t);
   const make = (usage: () => UsageCache | null) =>
-    botStateSource({ state: w.state, sessions: w.sessions, usage });
+    botStateSource({ state: w.state, sessions: w.sessions, agent: w.agent, usage });
   const alone = await cacheWith({ session: null, week: null, account: null }, 5);
   alone.noteCost(1.84);
   assert.deepEqual(make(() => alone).usage(), { at: 5, session: null, week: null, cost: 1.84 });
@@ -116,14 +121,24 @@ test("a turn's end with a cost tells the usage cache of an account with no plan,
     await session.submit("work");
     await until(() => !session.busy);
     await settledTurn();
-    const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => cache });
+    const source = botStateSource({
+      state: w.state,
+      sessions: w.sessions,
+      agent: w.agent,
+      usage: () => cache,
+    });
     assert.equal(source.usage()?.cost, cost, `plan ${plan}`);
   }
 });
 
 test("the channels are the bound ones; a channel's state is its folder, the bind check's word, the defaults and nothing working", async (t) => {
   const w = await world(t);
-  const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => null });
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
   assert.deepEqual(source.channels(), [w.channel]);
   assert.deepEqual(await stateOf(source, w.channel, true), {
     folder: w.folder,
@@ -131,6 +146,7 @@ test("the channels are the bound ones; a channel's state is its folder, the bind
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
     working: [],
+    github: false,
   });
   w.state.setDefaults(w.channel, { model: "small", effort: "high", mode: "plan" });
   assert.deepEqual((await stateOf(source, w.channel, false))?.defaults, {
@@ -145,7 +161,12 @@ test("a channel whose folder was removed is still told: the last folder, its che
   const last = join(w.folder, "last");
   mkdirSync(last);
   w.state.bind(w.channel, last);
-  const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => null });
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
   assert.equal((await stateOf(source, w.channel, true))?.unbound, false);
   w.state.unbind(w.channel);
   assert.deepEqual(source.channels(), [w.channel]);
@@ -155,6 +176,7 @@ test("a channel whose folder was removed is still told: the last folder, its che
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
     working: [],
+    github: false,
   });
   rmSync(last, { recursive: true });
   assert.equal(
@@ -168,7 +190,12 @@ test("a channel whose folder was removed is still told: the last folder, its che
 
 test("a channel not bound, or removed while its folder is checked, gives nothing", async (t) => {
   const w = await world(t);
-  const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => null });
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
   assert.equal(await stateOf(source, "never-bound", true), undefined);
   const check = w.sessions.unavailable.bind(w.sessions);
   w.sessions.unavailable = async (folder) => {
@@ -183,7 +210,12 @@ test("the word of the check stands until a check is asked for: a folder that wen
   const gone = join(w.folder, "later");
   mkdirSync(gone);
   w.state.bind(w.channel, gone);
-  const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => null });
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
   assert.equal((await stateOf(source, w.channel, true))?.state, "usable");
   rmSync(gone, { recursive: true });
   assert.equal((await stateOf(source, w.channel, false))?.state, "usable", "not checked again");
@@ -195,7 +227,12 @@ test("the word of the check stands until a check is asked for: a folder that wen
 
 test("a word kept for one folder is not used for another: a rebind is checked, with no check asked for", async (t) => {
   const w = await world(t);
-  const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => null });
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
   assert.equal((await stateOf(source, w.channel, true))?.state, "usable");
   const elsewhere = join(w.folder, "nowhere");
   w.state.bind(w.channel, elsewhere);
@@ -207,7 +244,12 @@ test("a bind that lands during the check is not missed: the check runs again and
   const w = await world(t);
   const other = join(w.folder, "other");
   mkdirSync(other);
-  const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => null });
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
   const check = w.sessions.unavailable.bind(w.sessions);
   const asked: string[] = [];
   w.sessions.unavailable = async (folder) => {
@@ -227,7 +269,12 @@ test("a bind that lands during the check is not missed: the check runs again and
 
 test("two checks of one channel in flight, the older finishing last, leave the newer's word", async (t) => {
   const w = await world(t);
-  const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => null });
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
   const answers: ((v: DirectoryUnavailable | null) => void)[] = [];
   w.sessions.unavailable = () => new Promise((resolve) => answers.push(resolve));
   const taken: string[] = [];
@@ -248,9 +295,102 @@ test("two checks of one channel in flight, the older finishing last, leave the n
   );
 });
 
+test("a decision with no check asked for, finding a check of the same folder in flight, waits for it instead of starting another", async (t) => {
+  const w = await world(t);
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
+  const answers: ((v: DirectoryUnavailable | null) => void)[] = [];
+  w.sessions.unavailable = () => new Promise((resolve) => answers.push(resolve));
+  const taken: string[] = [];
+  const rest = () => source.channel(w.channel, false, (state) => taken.push(state.state));
+  // A rest after a rest, with nothing cached yet: the first check must not be thrown away by the others.
+  const calls = [rest()];
+  await settledTurn();
+  calls.push(rest());
+  await settledTurn();
+  calls.push(rest());
+  assert.equal(answers.length, 1, "one check runs, whatever the number of rests");
+  answers[0]?.(null);
+  await Promise.all(calls);
+  assert.deepEqual(taken, ["usable", "usable", "usable"], "each rest is told what the check found");
+  assert.equal((await stateOf(source, w.channel, false))?.state, "usable", "and it is kept");
+  assert.equal(answers.length, 1, "no check after it: the word is cached");
+});
+
+test("a check asked for supersedes one in flight, and so does another folder; the one overtaken is not told", async (t) => {
+  const w = await world(t);
+  const other = join(w.folder, "other");
+  mkdirSync(other);
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
+  const asked: { folder: string; answer: (v: DirectoryUnavailable | null) => void }[] = [];
+  w.sessions.unavailable = (folder) =>
+    new Promise((resolve) => asked.push({ folder, answer: resolve }));
+  const taken: string[] = [];
+  const take = (state: BotChannelState) => taken.push(`${state.folder}:${state.state}`);
+  const resting = source.channel(w.channel, false, take);
+  await settledTurn();
+  const asking = source.channel(w.channel, true, take);
+  assert.equal(asked.length, 2, "a check asked for starts its own");
+  asked[1]?.answer(new DirectoryMissing(w.folder));
+  await asking;
+  asked[0]?.answer(null);
+  await resting;
+  assert.deepEqual(
+    taken,
+    [`${w.folder}:missing`],
+    "the overtaken check, and its waiter, tell nothing",
+  );
+});
+
+test("a decision with no check asked for, finding a check of another folder in flight, starts its own", async (t) => {
+  const w = await world(t);
+  const other = join(w.folder, "other");
+  mkdirSync(other);
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
+  const asked: { folder: string; answer: (v: DirectoryUnavailable | null) => void }[] = [];
+  w.sessions.unavailable = (folder) =>
+    new Promise((resolve) => asked.push({ folder, answer: resolve }));
+  const taken: string[] = [];
+  const take = (state: BotChannelState) => taken.push(`${state.folder}:${state.state}`);
+  const first = source.channel(w.channel, false, take);
+  await settledTurn();
+  w.state.bind(w.channel, other);
+  const second = source.channel(w.channel, false, take);
+  await settledTurn();
+  assert.deepEqual(
+    asked.map((a) => a.folder),
+    [w.folder, other],
+    "the other folder is not waited for",
+  );
+  asked[1]?.answer(null);
+  await second;
+  asked[0]?.answer(null);
+  await first;
+  assert.deepEqual(taken, [`${other}:usable`], "the check of the old folder is overtaken");
+});
+
 test("a check that fails, or that has no word for what it found, gives nothing and breaks nothing", async (t) => {
   const w = await world(t);
-  const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => null });
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
   const lines: string[] = [];
   const restore = setWriter((line) => lines.push(line));
   t.after(() => setWriter(restore));
@@ -273,7 +413,12 @@ test("a check that fails, or that has no word for what it found, gives nothing a
 test("a thread with a background task and no prompt open is working; one with a prompt open, one with nothing running, and a closed one are not", async (t) => {
   const agent = new Background();
   const w = await world(t, { agent });
-  const source = botStateSource({ state: w.state, sessions: w.sessions, usage: () => null });
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+  });
   const { ref, session } = w.thread();
   const idle = w.thread();
   agent.next(say("Started."), hold());
@@ -343,10 +488,12 @@ test("the chat is told when a bind, a defaults word or work in a thread may have
   await until(() => agent.sessions[0]?.holding === true);
   const plain = agent.sessions[0];
   assert.ok(plain);
-  assert.equal(
-    channelPokes().length,
-    before,
-    "a turn starting changes nothing the state holds: a prompt is open and nothing works aside",
+  assert.deepEqual(
+    channelPokes()
+      .slice(before)
+      .map((c) => c.of === "channel" && c.check),
+    [true],
+    "the session starting asks for a check; the turn changes nothing else the state holds: a prompt is open and nothing works aside",
   );
   const mark = channelPokes().length;
   plain.emit({
@@ -365,7 +512,291 @@ test("the chat is told when a bind, a defaults word or work in a thread may have
   await settledTurn();
   assert.equal(channelPokes().length, mark + 1, "the turn's end with a task running, told once");
   assert.ok(
-    channelPokes().every((c) => c.of === "channel" && c.channel === w.channel && !c.check),
+    channelPokes()
+      .slice(before + 1)
+      .every((c) => c.of === "channel" && c.channel === w.channel && !c.check),
     "no check asked for by a thread's work",
   );
+});
+
+// The GitHub tab's field (GitHub tab visibility design, "When the bot computes it").
+
+const GITHUB = "https://github.com/alice/demo.git";
+
+/** A world whose agent keeps a record of trusted repositories. */
+const trusting = (t: TestContext) => world(t, { agent: new WithFolderTrust() });
+
+/** `folder` as a repository the agent trusts, its `origin` being `origin` (none for null). */
+function repository(w: AskingWorld, folder: string, origin: string | null): void {
+  gitInit(folder);
+  if (origin !== null) git(folder, "remote", "add", "origin", origin);
+  (w.agent as WithFolderTrust).trusted.add(folder);
+}
+
+/** The agent's lookups of a trusted repository, in order, and `during` run at the first. */
+function lookups(w: AskingWorld, during: () => void = () => {}): string[] {
+  const agent = w.agent as WithFolderTrust;
+  const asked: string[] = [];
+  const lookup = agent.trustedRepository;
+  agent.trustedRepository = async (folder) => {
+    asked.push(folder);
+    if (asked.length === 1) during();
+    return lookup(folder);
+  };
+  return asked;
+}
+
+const sourceOf = (w: AskingWorld, clock?: AskingWorld["clock"]) =>
+  botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    usage: () => null,
+    ...(clock && { clock }),
+  });
+
+test("a channel's folder in a trusted repository whose origin is on GitHub tells github true", async (t) => {
+  const w = await trusting(t);
+  repository(w, w.folder, GITHUB);
+  assert.deepEqual(await stateOf(sourceOf(w), w.channel, true), {
+    folder: w.folder,
+    unbound: false,
+    state: "usable",
+    defaults: { model: "default", effort: "default", mode: "normal" },
+    working: [],
+    github: true,
+  });
+});
+
+test("an untrusted repository, another host, no origin and no repository tell github false, and the rest is told", async (t) => {
+  const w = await trusting(t);
+  const source = sourceOf(w);
+  const told = async () => {
+    const state = await stateOf(source, w.channel, true);
+    assert.equal(state?.state, "usable", "the rest of the state is told");
+    return state?.github;
+  };
+  assert.equal(await told(), false, "not a repository");
+  gitInit(w.folder);
+  git(w.folder, "remote", "add", "origin", GITHUB);
+  assert.equal(await told(), false, "a repository the agent has not trusted");
+  const agent = w.agent as WithFolderTrust;
+  agent.trusted.add(w.folder);
+  assert.equal(await told(), true);
+  git(w.folder, "remote", "set-url", "origin", "https://gitlab.com/alice/demo.git");
+  assert.equal(await told(), false, "another host");
+  git(w.folder, "remote", "remove", "origin");
+  assert.equal(await told(), false, "no origin");
+});
+
+test("an agent with no record of trust tells github false, with no git run", async (t) => {
+  const w = await world(t);
+  gitInit(w.folder);
+  git(w.folder, "remote", "add", "origin", GITHUB);
+  assert.equal((await stateOf(sourceOf(w), w.channel, true))?.github, false);
+});
+
+test("a word that is not usable runs no git: the folder is not looked up at all", async (t) => {
+  const w = await trusting(t);
+  const gone = join(w.folder, "gone");
+  repository(w, gone, GITHUB);
+  const asked = lookups(w);
+  rmSync(gone, { recursive: true });
+  w.state.bind(w.channel, gone);
+  const state = await stateOf(sourceOf(w), w.channel, true);
+  assert.deepEqual([state?.state, state?.github], ["missing", false]);
+  assert.deepEqual(asked, []);
+});
+
+test("a session starting in the channel asks for a check: trusting the repository after the bind brings the tab at the next start", async (t) => {
+  const w = await trusting(t);
+  gitInit(w.folder);
+  git(w.folder, "remote", "add", "origin", GITHUB);
+  const source = sourceOf(w);
+  const channelPokes = () => w.chat.botStates.filter((c) => c.of === "channel");
+  assert.equal((await stateOf(source, w.channel, true))?.github, false, "an untrusted folder");
+  (w.agent as WithFolderTrust).trusted.add(w.folder);
+  assert.equal((await stateOf(source, w.channel, false))?.github, false, "kept until a check");
+  const before = channelPokes().length;
+  const { session } = w.thread();
+  await session.ensureConnected();
+  const asked = channelPokes().slice(before);
+  assert.deepEqual(
+    asked.map((c) => c.of === "channel" && [c.channel, c.check]),
+    [[w.channel, true]],
+    "a start asks for a check of the channel's folder",
+  );
+  await session.ensureConnected();
+  assert.equal(
+    channelPokes().length,
+    before + 1,
+    "a connected session starts nothing: once per start",
+  );
+  assert.equal(
+    (await stateOf(source, w.channel, true))?.github,
+    true,
+    "the check that start asked for finds the trust",
+  );
+});
+
+test("a folder a check has found stays found: a decision with no check asked for reuses github, and a check asks again", async (t) => {
+  const w = await trusting(t);
+  repository(w, w.folder, GITHUB);
+  const asked = lookups(w);
+  const source = sourceOf(w);
+  assert.equal((await stateOf(source, w.channel, true))?.github, true);
+  git(w.folder, "remote", "remove", "origin");
+  assert.equal((await stateOf(source, w.channel, false))?.github, true, "kept with the word");
+  assert.equal(asked.length, 1);
+  assert.equal((await stateOf(source, w.channel, true))?.github, false, "a check reads it again");
+  assert.equal(asked.length, 2);
+});
+
+test("a bind that lands during the git run makes the check run again: the state names the new folder's github", async (t) => {
+  const w = await trusting(t);
+  const other = join(w.folder, "other");
+  repository(w, w.folder, GITHUB);
+  repository(w, other, null);
+  const asked = lookups(w, () => w.state.bind(w.channel, other));
+  const taken: BotChannelState[] = [];
+  await sourceOf(w).channel(w.channel, true, (state) => taken.push(state));
+  assert.deepEqual(asked, [w.folder, other]);
+  assert.equal(taken.length, 1);
+  assert.deepEqual([taken[0]?.folder, taken[0]?.github], [other, false]);
+});
+
+test("after /unbind the cached check is reused and github is false; the /bind after it checks again", async (t) => {
+  const w = await trusting(t);
+  repository(w, w.folder, GITHUB);
+  const asked = lookups(w);
+  const source = sourceOf(w);
+  assert.equal((await stateOf(source, w.channel, true))?.github, true);
+  w.state.unbind(w.channel);
+  const unbound = await stateOf(source, w.channel, false);
+  assert.deepEqual([unbound?.unbound, unbound?.github], [true, false]);
+  assert.equal(asked.length, 1, "no new check after /unbind: the cached check is reused");
+  assert.equal(
+    (await stateOf(source, w.channel, true))?.github,
+    false,
+    "a check of a removed folder",
+  );
+  assert.equal(asked.length, 1, "runs no git: the channel has no folder");
+  w.state.bind(w.channel, w.folder);
+  assert.equal((await stateOf(source, w.channel, true))?.github, true, "a /bind asks for a check");
+  assert.equal(asked.length, 2);
+});
+
+test("an /unbind that lands during the git run is told with github false", async (t) => {
+  const w = await trusting(t);
+  repository(w, w.folder, GITHUB);
+  lookups(w, () => w.state.unbind(w.channel));
+  const taken: BotChannelState[] = [];
+  await sourceOf(w).channel(w.channel, true, (state) => taken.push(state));
+  assert.equal(taken.length, 1);
+  assert.deepEqual([taken[0]?.unbound, taken[0]?.github], [true, false]);
+});
+
+/** `git` for `PATH` that waits for ever on `remote` (the time limit kills it), the real one otherwise; the marker file shows it began. */
+function hangingRemote(t: TestContext): string {
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const dir = mkdtempSync(join(tmpdir(), "pardner-slow-git-"));
+  const marker = join(dir, "remote-started");
+  writeFileSync(
+    join(dir, "git"),
+    `#!/bin/sh\nfor a in "$@"; do [ "$a" = remote ] && { : > ${marker}; exec sleep 600; }; done\nexec ${real} "$@"\n`,
+  );
+  chmodSync(join(dir, "git"), 0o755);
+  const earlier = process.env.PATH;
+  process.env.PATH = `${dir}:${earlier}`;
+  t.after(() => {
+    process.env.PATH = earlier;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return marker;
+}
+
+test("a git that hangs holds the kind 8 for the 20 seconds it has, then github is false and the rest is told, one warning with no content", async (t) => {
+  const w = await trusting(t);
+  repository(w, w.folder, GITHUB);
+  const marker = hangingRemote(t);
+  const lines: string[] = [];
+  const restore = setWriter((line) => lines.push(line));
+  t.after(() => setWriter(restore));
+  const taken: BotChannelState[] = [];
+  const pending = sourceOf(w, w.clock).channel(w.channel, true, (state) => taken.push(state));
+  const deadline = Date.now() + 10_000;
+  while (!existsSync(marker)) {
+    assert.ok(Date.now() < deadline, "git remote started");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await settledTurn();
+  assert.equal(taken.length, 0, "the kind 8 waits for the check");
+  await w.clock.advance(20);
+  await pending;
+  assert.deepEqual([taken[0]?.state, taken[0]?.github], ["usable", false]);
+  assert.equal(
+    lines.filter((l) => /could not read the origin/.test(l)).length,
+    1,
+    lines.join("\n"),
+  );
+  assert.ok(
+    lines.every((l) => !l.includes(GITHUB) && !l.includes(w.folder)),
+    lines.join("\n"),
+  );
+});
+
+test("a lookup that throws logs its class under the bot-state logger; a git that cannot be run reads as no origin and logs nothing", async (t) => {
+  const w = await trusting(t);
+  repository(w, w.folder, GITHUB);
+  const lines: string[] = [];
+  const restore = setWriter((line) => lines.push(line));
+  t.after(() => setWriter(restore));
+  const agent = w.agent as WithFolderTrust;
+  const lookup = agent.trustedRepository;
+  agent.trustedRepository = async () => {
+    throw new Error("the words of the failure");
+  };
+  const source = sourceOf(w);
+  const thrown = await stateOf(source, w.channel, true);
+  assert.deepEqual([thrown?.state, thrown?.github], ["usable", false]);
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.match(
+    lines[0] ?? "",
+    /pardner\.core\.bot-state: could not tell whether the folder is trusted/,
+  );
+  agent.trustedRepository = lookup;
+  const earlier = process.env.PATH;
+  process.env.PATH = join(w.folder, "no-git-here");
+  t.after(() => {
+    process.env.PATH = earlier;
+  });
+  const unrun = await stateOf(source, w.channel, true);
+  process.env.PATH = earlier;
+  assert.deepEqual([unrun?.state, unrun?.github], ["usable", false]);
+  // `runGit` reads a git that does not start, or exits non-zero, as no origin: nothing to log.
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.ok(
+    lines.every((l) => !l.includes("the words of the failure")),
+    "the class alone",
+  );
+});
+
+test("hasGithubRemote never throws: an agent whose record cannot be asked says false and logs its class", async (t) => {
+  const lines: string[] = [];
+  const restore = setWriter((line) => lines.push(line));
+  t.after(() => setWriter(restore));
+  const agent = {
+    get capabilities(): never {
+      throw new TypeError("the words of the failure");
+    },
+  } as unknown as WithFolderTrust;
+  assert.equal(
+    await hasGithubRemote({ agent }, "/anywhere", getLogger("pardner.test.caller")),
+    false,
+  );
+  assert.ok(
+    lines.some((l) => /pardner\.test\.caller: .*TypeError/.test(l)),
+    "under the caller's logger",
+  );
+  assert.ok(lines.every((l) => !l.includes("the words of the failure")));
 });

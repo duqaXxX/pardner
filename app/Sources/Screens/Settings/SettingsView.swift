@@ -102,24 +102,50 @@ struct PaneHeader<Action: View>: View {
     }
 }
 
-/// General: Appearance, the setting the View menu's picker writes too.
+/// General: Appearance, the setting the View menu's picker writes too, and the GitHub panel's Yes or No.
 struct GeneralPane: View {
     @AppStorage(Theme.storageKey) private var theme = Theme.fallback.rawValue
+    @AppStorage(GithubPanelSetting.storageKey) private var githubPanel = true
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader(title: "General", subtitle: "How Pardner looks.") {}
-            HStack {
-                Text("Appearance")
-                Spacer()
+            PaneHeader(title: "General", subtitle: "How Pardner looks and what its panels show.") {}
+            GeneralRow(label: "Appearance") {
                 Picker("Appearance", selection: $theme) {
                     ForEach(Theme.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }
                 }
                 .pickerStyle(.segmented).labelsHidden().clickable().frame(width: 180)
             }
-            .padding(PardnerMetrics.gap * 2.5)
+            GeneralRow(label: "GitHub panel", detail: "Pull requests, issues and commits of a channel's repository, read with the bot's GitHub credentials. This Mac only.") {
+                Picker("GitHub panel", selection: $githubPanel) {
+                    Text("Yes").tag(true)
+                    Text("No").tag(false)
+                }
+                .pickerStyle(.segmented).labelsHidden().clickable().frame(width: 180)
+            }
             Spacer()
         }
+    }
+}
+
+/// A row of General: the label on the left and its control on the right, with the same paddings for every row (20 points above it and at its sides) so that the controls' right edges and the labels'
+/// left edges align down the pane; the detail stands under them, on the label's edge.
+struct GeneralRow<Control: View>: View {
+    let label: String
+    var detail: String?
+    @ViewBuilder let control: Control
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(label)
+                Spacer()
+                control
+            }
+            if let detail { Text(detail).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
+        }
+        // The padding above and at the sides, not below: the gap between two rows is one padding, and the pane's first row stands where it did.
+        .padding(.horizontal, PardnerMetrics.gap * 2.5).padding(.top, PardnerMetrics.gap * 2.5)
     }
 }
 

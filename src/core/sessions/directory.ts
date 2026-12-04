@@ -39,21 +39,34 @@ export function repositoryBy(agent: AgentBackend): (folder: string) => Promise<R
 const logger = getLogger("pardner.core.sessions.directory");
 
 /**
- * `agent`'s verdict for the repository holding a folder, from its record of trust alone: the one
- * lookup behind the footer's git fields and its `not trusted` mark. A repository with no work
- * tree git can list is never `untrusted` (no trust given would change it), and a lookup that
- * fails reads as no repository, logged: the footer's other fields stay. Null for an agent with
- * no record of trust. Runs no git.
+ * `agent`'s verdict for the repository holding a folder, from its record of trust alone, as
+ * `verdictBy` reads it but rejecting where the lookup fails. Null for an agent with no record of
+ * trust and for a folder in no repository git can list. Runs no git.
  */
-export function verdictBy(agent: AgentBackend): (folder: string) => Promise<RepositoryVerdict> {
+export function strictVerdictBy(
+  agent: AgentBackend,
+): (folder: string) => Promise<RepositoryVerdict> {
   const trusted = repositoryBy(agent);
   return async (folder) => {
+    const found = await trusted(folder);
+    if (found !== null) return { trusted: found };
+    if (!agent.capabilities.folderTrust || agent.untrustedRepository === undefined) return null;
+    const waiting = usable(await agent.untrustedRepository(folder));
+    return waiting === null ? null : { untrusted: waiting };
+  };
+}
+
+/**
+ * `strictVerdictBy` for the footer: a repository with no work tree git can list is never
+ * `untrusted` (no trust given would change it), and a lookup that fails reads as no repository,
+ * logged: the footer's other fields stay. The one lookup behind the footer's git fields and its
+ * `not trusted` mark.
+ */
+export function verdictBy(agent: AgentBackend): (folder: string) => Promise<RepositoryVerdict> {
+  const strict = strictVerdictBy(agent);
+  return async (folder) => {
     try {
-      const found = await trusted(folder);
-      if (found !== null) return { trusted: found };
-      if (!agent.capabilities.folderTrust || agent.untrustedRepository === undefined) return null;
-      const waiting = usable(await agent.untrustedRepository(folder));
-      return waiting === null ? null : { untrusted: waiting };
+      return await strict(folder);
     } catch (error) {
       logger.warning(
         `could not tell whether ${folder} needs the agent's trust: ${errorName(error)}`,

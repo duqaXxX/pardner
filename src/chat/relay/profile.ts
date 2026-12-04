@@ -46,8 +46,11 @@ export interface ProfileOptions {
   log: (line: string) => void;
 }
 
-/** The panels this bot serves (`Profile.panels`): the app asks for one only when it is named here. */
-export const PROFILE_PANELS = ["files"];
+/**
+ * The panels this bot serves (`Profile.panels`): the app asks for one only when it is named here.
+ * `github` stands for `/issue` as well: the two ship together and the app makes no request of one without the other.
+ */
+export const PROFILE_PANELS = ["files", "github"];
 
 /** The most often a run writes a profile into one epoch (session settings design 3.9). */
 export const PROFILE_INTERVAL_MS = 60_000;

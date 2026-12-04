@@ -46,6 +46,7 @@ final class BotStateTests: XCTestCase {
         let cases = try XCTUnwrap(file["cases"] as? [[String: Any]]).filter { $0["op"] as? String == "state-read" }
         XCTAssertGreaterThanOrEqual(cases.count, 60)
         XCTAssertTrue(cases.contains { ($0["text"] as? String)?.contains(#""unbound":true"#) == true }, "the vectors carry the flag")
+        XCTAssertTrue(cases.contains { ($0["text"] as? String)?.contains(#""github":true"#) == true }, "the vectors carry the GitHub flag")
         for c in cases {
             let name = c["name"] as? String ?? "?"
             let view: HostValue = .object([
@@ -64,6 +65,7 @@ final class BotStateTests: XCTestCase {
             XCTAssertEqual(state.bind.folder, expected["folder"] as? String, name)
             XCTAssertEqual(state.bind.state.rawValue, expected["state"] as? String, name)
             XCTAssertEqual(state.unbound, expected["unbound"] as? Bool ?? false, name)
+            XCTAssertEqual(state.github, expected["github"] as? Bool ?? false, name)
             XCTAssertEqual(state.defaults, SessionChoice(model: defaults["model"] as! String, effort: defaults["effort"] as! String,
                                                          mode: SessionMode(rawValue: defaults["mode"] as! String)!), name)
         }
@@ -164,6 +166,42 @@ final class BotStateTests: XCTestCase {
         XCTAssertEqual(read(false)?.unbound, false)
         XCTAssertEqual(Message(view: w.view(kind: 8, from: w.bot, json: state(), at: 1))?.channelState?.unbound, false, "none is bound")
         for refused: Any in [1, 0, "true", NSNull(), [String: Any](), [true]] { XCTAssertNil(read(refused), "\(refused)") }
+    }
+
+    /// `github` is read as `unbound` is: a JSON boolean and nothing else (the vectors of `github as the number 1`).
+    func testTheGithubFlagReadsOnlyAsAJsonBoolean() {
+        let w = World()
+        func read(_ flag: Any) -> ChannelState? {
+            Message(view: w.view(kind: 8, from: w.bot, json: state().merging(["github": flag]) { $1 }, at: 1))?.channelState
+        }
+        XCTAssertEqual(read(true)?.github, true)
+        XCTAssertEqual(read(false)?.github, false)
+        XCTAssertEqual(Message(view: w.view(kind: 8, from: w.bot, json: state(), at: 1))?.channelState?.github, false, "none has no GitHub remote")
+        for refused: Any in [1, 0, "true", NSNull(), [String: Any](), [true]] { XCTAssertNil(read(refused), "\(refused)") }
+    }
+
+    /// The field is the state's alone: a `/bind` answer carries none, and placed after the state it must not hide the tab (design D2).
+    func testTheGithubFlagComesFromTheOwnBotsStateAloneAndABindAnswerNeverResetsIt() {
+        var w = world()
+        bindAnswer(&w, folder: "/srv/code/demo")
+        XCTAssertNil(w.c.github[w.bot], "an answer says none")
+        w.deliver(kind: 8, from: w.bot, json: state().merging(["github": true]) { $1 })
+        XCTAssertEqual(w.c.github[w.bot], true)
+        bindAnswer(&w, folder: "/srv/code/demo")
+        XCTAssertEqual(w.c.bound[w.bot]?.bind.folder, "/srv/code/demo", "the answer is placed after the state")
+        XCTAssertEqual(w.c.github[w.bot], true, "and leaves the flag as it was")
+        w.deliver(kind: 8, from: w.bot, json: state())
+        XCTAssertEqual(w.c.github[w.bot], false, "a state with no flag says there is none")
+        w.deliver(kind: 8, from: w.bot, json: state().merging(["github": true]) { $1 })
+        w.deliver(kind: 8, from: w.bot, json: state().merging(["github": true, "unbound": true]) { $1 })
+        XCTAssertEqual(w.c.github[w.bot], true, "kept as the state says it")
+    }
+
+    func testAStateOfAnotherPersonsBotSetsNoFlag() {
+        var w = world()
+        w.deliver(kind: 8, from: other, json: state().merging(["github": true]) { $1 })
+        XCTAssertNil(w.c.github[other])
+        XCTAssertTrue(w.c.github.isEmpty)
     }
 
     func testAStateWithTheFlagKeepsTheLastFolderAndSaysItWasRemovedUntilALaterStateOrAnswerBindsAgain() {

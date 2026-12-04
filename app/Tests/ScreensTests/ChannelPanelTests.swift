@@ -141,13 +141,14 @@ final class ChannelPanelTests: XCTestCase {
     }
 
     /// `read` with the kind 8 `mini` wrote at `position`: the last folder, usable, and the flag when `unbound`.
-    private func stated(_ read: ReadingModel, at position: Int, unbound: Bool) -> ReadingModel {
+    private func stated(_ read: ReadingModel, at position: Int, unbound: Bool, github: Bool = false, bot: Data? = nil) -> ReadingModel {
         var m = read
-        m.setOwnBots([mini])
+        m.setOwnBots([mini, pico])
         var content: [String: Any] = ["folder": "/srv/code/demo", "state": "usable", "defaults": ["model": "opus", "effort": "high", "mode": "normal"], "working": []]
         if unbound { content["unbound"] = true }
+        if github { content["github"] = true }
         m.take(view: .object([
-            "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(channelId), "sender": .bytes(mini),
+            "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(channelId), "sender": .bytes(bot ?? mini),
             "name": .bytes(Data(repeating: UInt8(position), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_763_700_000_000.0),
             "kind": .number(8), "to": .null, "blobs": .array([]), "files": .array([]), "re": .null,
             "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: content), as: UTF8.self)), "again": .bool(false),
@@ -162,6 +163,26 @@ final class ChannelPanelTests: XCTestCase {
         XCTAssertEqual(list, [ChannelPanel.BotCard(bot: mini, name: "mini", folder: "/srv/code/demo", starts: "Opus 5.5 \u{B7} Effort high \u{B7} Normal", state: "No folder")])
         let bound = stated(reading([bind(mini, "/srv/code/demo")]), at: 100, unbound: false)
         XCTAssertNil(ChannelPanel.cards(of: try XCTUnwrap(bound.channels[channelId]), in: bound).first?.state)
+    }
+
+    /// The GitHub panel is offered when its setting is on and the bot the panel would ask says its folder has a GitHub remote: the open thread's, else the channel's first card.
+    func testTheGithubPanelIsOfferedOnlyWithTheSettingOnAndTheAskedBotsFlag() throws {
+        let hello = Step(bot: pico, text: "hello", answer: ["say": "notice", "markdown": "Hi."])
+        func offered(_ read: ReadingModel, setting: Bool = true, thread: Bool = false) throws -> Bool {
+            let channel = try XCTUnwrap(read.channels[channelId])
+            let open = thread ? try XCTUnwrap(channel.threads.values.first { $0.bot == pico }) : nil
+            return SidePanel.githubOffered(setting: setting, channel: channel, openThread: open, in: read)
+        }
+        let answered = reading([bind(mini, "/srv/code/api"), bind(pico, "/srv/code/web"), hello])
+        XCTAssertFalse(try offered(answered), "no state yet, or a bot that never writes the field: no tab")
+        let both = stated(stated(answered, at: 100, unbound: false, github: true), at: 101, unbound: false, bot: pico)
+        XCTAssertTrue(try offered(both), "the channel's first card is mini's, which says yes")
+        XCTAssertFalse(try offered(both, setting: false), "the setting off wins")
+        XCTAssertFalse(try offered(both, thread: true), "a thread of pico's asks pico, which says no")
+        let picoYes = stated(both, at: 102, unbound: false, github: true, bot: pico)
+        XCTAssertTrue(try offered(picoYes, thread: true))
+        let lost = stated(picoYes, at: 103, unbound: false)
+        XCTAssertFalse(try offered(stated(lost, at: 104, unbound: false, bot: pico), thread: true), "the flag gone from the state: the tab goes")
     }
 
     func testABotThatNeverAnsweredABindIsNoCardAndNeitherIsThePromptsBot() {

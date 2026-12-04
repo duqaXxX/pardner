@@ -30,6 +30,8 @@ export interface Flows {
   readonly openFile?: NonNullable<ChatInbound["openFile"]>;
   readonly panelFiles?: NonNullable<ChatInbound["panelFiles"]>;
   readonly panelOpen?: NonNullable<ChatInbound["panelOpen"]>;
+  readonly panelGithub?: NonNullable<ChatInbound["panelGithub"]>;
+  readonly panelIssue?: NonNullable<ChatInbound["panelIssue"]>;
 }
 
 export class Inbound implements ChatInbound {
@@ -82,6 +84,17 @@ export class Inbound implements ChatInbound {
 
   panelOpen(about: PanelAbout, path: string): ReturnType<NonNullable<ChatInbound["panelOpen"]>> {
     return this.#flow("panelOpen")(about, path);
+  }
+
+  panelGithub(about: PanelAbout): ReturnType<NonNullable<ChatInbound["panelGithub"]>> {
+    return this.#flow("panelGithub")(about);
+  }
+
+  panelIssue(
+    about: PanelAbout,
+    issue: Parameters<NonNullable<ChatInbound["panelIssue"]>>[1],
+  ): ReturnType<NonNullable<ChatInbound["panelIssue"]>> {
+    return this.#flow("panelIssue")(about, issue);
   }
 
   #flow<Name extends keyof Flows>(name: Name): NonNullable<Flows[Name]> {

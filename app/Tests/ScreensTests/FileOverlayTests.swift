@@ -442,9 +442,10 @@ final class FileOverlayTests: XCTestCase {
         let hosting = mainWindow(o, sample)
         settle(hosting, 0.5)
         o.show(content)
+        try await waitForFile(o, content)
         settle(hosting, 0.5)
-        // The 1400 point window: the file's ground at 600, the thread's panel on the right at 1300.
-        let ground = try colour(hosting, at: CGPoint(x: 600, y: 400))
+        // The 1400 point window: the file's ground at 600 (an image stands on the darker ground; above the picture), the thread's panel on the right at 1300.
+        let ground = try colour(hosting, at: CGPoint(x: 600, y: 200))
         func panel() throws -> Bool { try colour(hosting, at: CGPoint(x: 1300, y: 400)) != ground }
         XCTAssertTrue(try panel(), "the thread's panel stands beside the file")
         try clickToggle(hosting, fileRight: 1011)
@@ -463,6 +464,7 @@ final class FileOverlayTests: XCTestCase {
         wait { !o.hasSession(content) } // the closed overlay goes on a later turn, and gives its token back
         await o.open(content).value // a click opens the session before it shows the file
         o.show(content)
+        try await waitForFile(o, content) // until then the viewer says a sentence, on the app's ground, which the panel stands on too
         wait { (try? panel()) == true }
         XCTAssertEqual(o.shown, content)
         XCTAssertTrue(try panel(), "the next showing draws the panel again")
@@ -536,6 +538,7 @@ final class FileOverlayTests: XCTestCase {
         let edges = [CGPoint(x: 700, y: 12), CGPoint(x: 3, y: 400), CGPoint(x: 1397, y: 400), CGPoint(x: 600, y: 797)]
         let before = try edges.map(brightness)
         o.show(content)
+        try await waitForFile(o, content)
         settle(hosting, 0.5)
         for (point, was) in Array(Swift.zip(edges, before)) {
             XCTAssertGreaterThan(was, 0.05, "the window shows something at \(point) to dim")
@@ -546,6 +549,52 @@ final class FileOverlayTests: XCTestCase {
         let at = try colour(hosting, at: CGPoint(x: 40, y: 200))
         let want = [ground.red, ground.green, ground.blue]
         for (got, wanted) in Swift.zip([at.redComponent, at.greenComponent, at.blueComponent], want) { XCTAssertEqual(got, wanted, accuracy: 0.02, "the card shows the viewer's ground, undimmed") }
+    }
+
+    /// The viewer's ground over the main window follows what the file is: text and Markdown stand on the app's own ground (`bg`, as the file window does), an image and a Quick Look
+    /// file on the darker `viewer-ground`, which is for a picture to stand out from the columns; the states that say a sentence (opening, unavailable, the name card of a type nothing
+    /// draws) read as text and stand on `bg`. Sampled at a point of the card the file does not reach, in both appearances; the bitmap's components are the token's as they are.
+    func testTheViewerStandsTextOnTheAppsGroundAndAPictureOnItsOwn() async throws {
+        func ground(name: String, data: Data?, dark: Bool) async throws -> [CGFloat] {
+            let sample = Samples.model()
+            let o = opener(sample.model, fetch: { _, _ in data.map { .file($0) } ?? .gone })
+            let content = FileWindowContent(channel: sample.channel, thread: sample.thread, bot: Samples.mini, source: .sent(blob: Self.id(7), name: name, size: 1, type: "x", at: Date()))
+            await o.open(content).value
+            let hosting = mainWindow(o, sample)
+            hosting.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            settle(hosting, 0.5)
+            o.show(content)
+            // The file is drawn (or the viewer says it cannot be read) before the ground is sampled: until then the viewer says a sentence, which stands on `bg`.
+            if data == nil {
+                for _ in 0..<500 { if case .unreadable = o.state(of: content) { break }; try await Task.sleep(for: .milliseconds(20)) }
+                guard case .unreadable = o.state(of: content) else {
+                    XCTFail("the viewer did not say the file is unreadable: \(o.state(of: content))")
+                    return []
+                }
+            } else {
+                try await waitForFile(o, content)
+            }
+            settle(hosting, 0.5)
+            let at = try colour(hosting, at: CGPoint(x: 40, y: 200))
+            return [at.redComponent, at.greenComponent, at.blueComponent]
+        }
+        func token(_ name: String, dark: Bool) throws -> [CGFloat] {
+            let pair = try XCTUnwrap(Tokens.pairs[name])
+            let rgba = dark ? pair.dark : pair.light
+            return [rgba.red, rgba.green, rgba.blue]
+        }
+        func assertGround(_ got: [CGFloat], _ want: [CGFloat], _ message: String) {
+            for (g, w) in Swift.zip(got, want) { XCTAssertEqual(g, w, accuracy: 0.02, message) }
+        }
+        for dark in [false, true] {
+            let mode = dark ? "dark" : "light"
+            try await assertGround(ground(name: "notes.txt", data: Data("hello\nworld".utf8), dark: dark), token("bg", dark: dark), "a text file stands on bg (\(mode))")
+            try await assertGround(ground(name: "log.log", data: Data("2026-12-04 started".utf8), dark: dark), token("bg", dark: dark), "a log file stands on bg (\(mode))")
+            try await assertGround(ground(name: "README.md", data: Data("# Title\n\nsome words".utf8), dark: dark), token("bg", dark: dark), "a Markdown file stands on bg (\(mode))")
+            try await assertGround(ground(name: "shot.png", data: flag, dark: dark), token("viewer-ground", dark: dark), "an image stands on viewer-ground (\(mode))")
+            try await assertGround(ground(name: "a.zip", data: zip, dark: dark), token("viewer-ground", dark: dark), "a Quick Look file stands on viewer-ground (\(mode))")
+            try await assertGround(ground(name: "gone.txt", data: nil, dark: dark), token("bg", dark: dark), "a sentence of the viewer's state stands on bg (\(mode))")
+        }
     }
 
     private func find<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {

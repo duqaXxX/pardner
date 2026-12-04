@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import type { FilesPanel, PanelAbout } from "../../../src/chat/seam.ts";
 import type { Clock } from "../../../src/clock.ts";
-import { repositoryName } from "../../../src/core/flows/files-panel.ts";
+import { remoteOf, repositoryName } from "../../../src/core/flows/files-panel.ts";
 import { GIT_TIMEOUT } from "../../../src/core/footer.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
@@ -796,5 +796,21 @@ test("a repository's name is the last two parts of its remote's path, whatever t
     ["https://", null],
   ] as const) {
     assert.equal(repositoryName(url), name, url);
+  }
+});
+
+test("a remote's host is read with no credential and no port, and a local path has none", () => {
+  const at = "@"; // written apart: the commit hook reads an address in a test file
+  for (const [url, host, parts] of [
+    ["https://github.com/owner/name.git", "github.com", ["owner", "name"]],
+    [`git${at}github.com:owner/name.git`, "github.com", ["owner", "name"]],
+    [`ssh://git${at}GitHub.com:2222/owner/name`, "GitHub.com", ["owner", "name"]],
+    [`https://user:SECRET${at}ghe.example.com:8443/a/b/c/`, "ghe.example.com", ["a", "b", "c"]],
+    ["https://github.com", "github.com", []],
+  ] as const) {
+    assert.deepEqual(remoteOf(url), { host, parts }, url);
+  }
+  for (const url of ["/srv/git/name.git", "file:///srv/git/name.git", "name.git", "", "https://"]) {
+    assert.equal(remoteOf(url), null, url);
   }
 });

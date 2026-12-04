@@ -96,7 +96,7 @@ struct FileOverlay: View {
     }
 }
 
-/// The viewer (design 3.4): the header, the file on its ground, and the bar. Over the main window (`overlay`) the ground is darkened and the arrows,
+/// The viewer (design 3.4): the header, the file on its ground, and the bar. Over the main window (`overlay`) an image or a Quick Look file stands on a darker ground (`ground`) and the arrows,
 /// Open in a window and Close are drawn, the header's close button where the thread's `panel` is not drawn (the panel's own closes the viewer), and the bar's
 /// toggle of the panel where `panelHidden` is given.
 struct FileViewer: View {
@@ -125,7 +125,7 @@ struct FileViewer: View {
                 if overlay { arrows }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(overlay ? PardnerColor.viewerGround : PardnerColor.bg)
+            .background(ground(state))
             Divider()
             bar(state)
         }
@@ -133,6 +133,16 @@ struct FileViewer: View {
         .background(PardnerColor.bg)
         .task(id: opener.wanted(content)) { await opener.fetchWanted(content) }
         .task(id: opener.closed(content)) { opener.settleClosed(content) }
+    }
+
+    /// What the file stands on. Over the main window a picture (an image, a Quick Look file: a PDF is one) stands on the darker `viewerGround`, to stand out from the columns around it; text,
+    /// Markdown, the name card and the sentences of the viewer's states stand on the app's own `bg`, as in the file's window: a near black behind a log reads as nothing.
+    private func ground(_ state: FileState) -> Color {
+        guard overlay, case .file(let shown) = state else { return PardnerColor.bg }
+        switch shown.content {
+        case .image, .quickLook: return PardnerColor.viewerGround
+        case .markdown, .text, .other: return PardnerColor.bg
+        }
     }
 
     /// The sender's avatar and name, then when and where (a path: the path, and when it was read).

@@ -438,7 +438,7 @@ public final class ComposerModel {
             return nil
         }
         if !references.isEmpty, let first = text.first, first == "/" || first == "!" {
-            notice = "A command takes no files. Remove the ticked files to send it."
+            notice = "A command takes no ticked items. Untick them to send it."
             return nil
         }
         let message = Self.composed(text, references)
@@ -681,9 +681,10 @@ public final class ComposerModel {
     private var root: MessageReference? { thread.flatMap(MessageRef.init(id:)).map { MessageReference(device: $0.device, name: $0.name) } }
 
     /// The body's JSON as the relay chat module reads it: a prompt is `{text}`, a text `{markdown}` (its design 3.7 and 3.8); the thread is the header's.
-    /// A panel's request adds its `panel` word and the `about` it asks of.
-    static func body(prompt: Bool, text: String, control: Bool = false, open: Bool = false, panel: String? = nil, about: PanelAbout? = nil) -> String {
-        var fields: [String: Any] = [prompt ? "text" : "markdown": text]
+    /// A panel's request adds its `panel` word, the `about` it asks of and its own `extra` fields (a new issue's title and text).
+    static func body(prompt: Bool, text: String, control: Bool = false, open: Bool = false, panel: String? = nil, about: PanelAbout? = nil, extra: [String: String] = [:]) -> String {
+        var fields: [String: Any] = extra
+        fields[prompt ? "text" : "markdown"] = text
         if control { fields["control"] = true }
         if open { fields["open"] = true }
         if let panel { fields["panel"] = panel }

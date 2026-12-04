@@ -24,8 +24,10 @@ struct FilesList: Decodable, Equatable, Sendable {
     /// A file's path on the bot's machine, which a reference and a request carry (a thread may work in a worktree outside the channel's folder).
     func absolute(_ path: String) -> String { folder.hasSuffix("/") ? folder + path : folder + "/" + path }
 
+    typealias Read = (list: FilesList, tree: FileTree)
+
     /// The list and its tree from the blob's bytes, or nil for bytes that are no list.
-    static func read(_ data: Data) -> (list: FilesList, tree: FileTree)? {
+    static func read(_ data: Data) -> Read? {
         guard let list = try? JSONDecoder().decode(FilesList.self, from: data) else { return nil }
         return (list, FileTree(list.entries))
     }
@@ -79,12 +81,14 @@ struct FileTree: Sendable {
             nodes.append(Node(name: name, path: path, lower: path.lowercased(), file: entry))
             nodes[parent].children.append(nodes.count - 1)
         }
-        // Folders first, then files, each by name.
+        // Folders first, then files, each in Finder's order (`localizedStandardCompare`: case-insensitive, numbers by value); names that compare the same keep a fixed order.
         let all = nodes
         for index in nodes.indices {
             nodes[index].children.sort { a, b in
                 let (x, y) = (all[a], all[b])
-                return (x.file == nil) != (y.file == nil) ? x.file == nil : x.name < y.name
+                if (x.file == nil) != (y.file == nil) { return x.file == nil }
+                let order = x.name.localizedStandardCompare(y.name)
+                return order == .orderedSame ? x.name < y.name : order == .orderedAscending
             }
         }
     }
@@ -125,9 +129,10 @@ enum FilesWords {
     static let noMatch = "No file matches."
     static let empty = "This folder has no files."
 
-    static func waiting(_ bot: String) -> String { "Waiting for \(bot)\u{2026}" }
+    static func waiting(_ bot: String) -> String { PanelWords.waiting(bot) }
     static func restarted(_ bot: String) -> String { "\(bot) restarted before sending the list. Refresh to ask again." }
     static func notRead(_ bot: String) -> String { "\(bot) could not read the request. Refresh to ask again." }
+    static let words = PanelWords(unreadable: unreadable, notSent: notSent, restarted: { restarted($0) }, notRead: { notRead($0) })
     /// The label of a changed file: what the thread changed, or what is not committed (decision D2).
     static func changed(scope: String) -> String { scope == "thread" ? "Changed in this thread" : "Changed" }
     static func partial(count: Int) -> String { "Showing the first \(count.formatted()) files. The list or its labels are not complete." }

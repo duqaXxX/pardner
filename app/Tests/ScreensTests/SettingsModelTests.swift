@@ -148,6 +148,53 @@ final class SettingsModelTests: XCTestCase {
         return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
     }
 
+    /// General's rows: 20 points above each row, and a row with a detail under it has its control's right edge and its label's left edge where a row with none has them.
+    func testGeneralRowsAlignTheirLabelsAndControlsWhateverTheyHoldUnderThem() throws {
+        _ = NSApplication.shared
+        _ = PardnerFonts.register()
+        struct Rows: View {
+            var body: some View {
+                VStack(spacing: 0) {
+                    GeneralRow(label: "Appearance") { Color.gray.frame(width: 180, height: 24) }
+                    GeneralRow(label: "GitHub panel", detail: "A detail that is long enough to need a second line under the label, in a row of a pane this narrow.") {
+                        Color.gray.frame(width: 180, height: 24)
+                    }
+                    Spacer()
+                }
+                .frame(width: 600, height: 300, alignment: .top).background(Color.white)
+            }
+        }
+        let view = NSHostingView(rootView: Rows())
+        view.appearance = NSAppearance(named: .aqua)
+        view.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
+        view.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / 600
+        func inked(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            guard let c = rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) else { return false }
+            return c.redComponent < 0.97 || c.greenComponent < 0.97 || c.blueComponent < 0.97
+        }
+        // The controls are the first two runs of ink down a column inside their track (the detail's text comes after them).
+        var runs: [ClosedRange<CGFloat>] = []
+        var start: CGFloat?
+        for y in stride(from: CGFloat(0), to: 300, by: 0.5) {
+            if inked(500, y) { start = start ?? y } else if let s = start { runs.append(s...y); start = nil }
+        }
+        let boxes = Array(runs.filter { $0.upperBound - $0.lowerBound >= 18 }.prefix(2))
+        let controls = boxes.map { ($0.lowerBound + $0.upperBound) / 2 }
+        XCTAssertEqual(controls.count, 2, "both controls are found")
+        guard boxes.count == 2 else { return }
+        // The rhythm: 20 points above the first row, and 20 between one row's control and the next's (the label's line is no taller than the 24 point control).
+        XCTAssertEqual(boxes[0].lowerBound, PardnerMetrics.gap * 2.5, accuracy: 1, "the first row's top is where it was")
+        XCTAssertEqual(boxes[1].lowerBound - boxes[0].upperBound, PardnerMetrics.gap * 2.5, accuracy: 1, "20 points between the rows")
+        func right(_ y: CGFloat) -> CGFloat { stride(from: CGFloat(599.5), to: 300, by: -0.5).first { inked($0, y) } ?? 0 }
+        func left(_ y: CGFloat) -> CGFloat { stride(from: CGFloat(0), to: 300, by: 0.5).first { inked($0, y) } ?? 0 }
+        XCTAssertEqual(right(controls[0]), right(controls[1]), accuracy: 1, "the controls' right edges")
+        XCTAssertEqual(left(controls[0]), left(controls[1]), accuracy: 2, "the labels' left edges (their first letters differ)")
+        XCTAssertEqual(right(controls[0]), 600 - PardnerMetrics.gap * 2.5, accuracy: 2, "on the pane's padding")
+    }
+
     func testEachPaneDrawsInBothThemes() throws {
         for pane in SettingsModel.Pane.allCases {
             let settings = SettingsModel(devices: DevicesModel(state: DevicesState()))

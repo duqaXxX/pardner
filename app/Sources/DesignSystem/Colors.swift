@@ -163,7 +163,7 @@ public enum PardnerColor {
     public static let badge = Tokens.color("badge")
     /// Text on `badge`.
     public static let badgeInk = Tokens.color("badge-ink")
-    /// The ground the file viewer draws a file on over the main window: `bg` darkened, so that the file stands out from the columns around it.
+    /// The ground the file viewer draws an image or a Quick Look file on over the main window: `bg` darkened, so that the picture stands out from the columns around it. Text stands on `bg`.
     public static let viewerGround = Tokens.color("viewer-ground")
     /// The dimming under the file viewer's card, over the whole window: black at 50 percent in both appearances.
     public static let viewerScrim = Tokens.color("viewer-scrim")

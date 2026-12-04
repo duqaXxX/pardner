@@ -21,7 +21,15 @@ import {
 import type { Draft, Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out } from "../../protocol/reading.ts";
-import type { ChatInbound, FilesPanel, InboundMessage, OwnerAnswer, ThreadRef } from "../seam.ts";
+import type {
+  ChatInbound,
+  CreatedIssue,
+  FilesPanel,
+  GithubPanel,
+  InboundMessage,
+  OwnerAnswer,
+  ThreadRef,
+} from "../seam.ts";
 import { attach } from "./attachments.ts";
 import { type Owner, ownerAlone } from "./footer.ts";
 import { idOf, referenceOf, toHex } from "./hex.ts";
@@ -574,7 +582,7 @@ export class Inbound {
     const text = body.text;
     // Before `open`: a panel request carries it too, and `#openFile` would not know the word.
     if (body.panel !== undefined) {
-      void this.#panel(run, channel, thread ?? id, body.panel, text, body.about);
+      void this.#panel(run, channel, thread ?? id, body.panel, text, body.about, body);
       return;
     }
     if (body.open === true) {
@@ -670,6 +678,7 @@ export class Inbound {
     panel: unknown,
     text: string,
     about: unknown,
+    fields: Record<string, unknown>,
   ) {
     const target = this.#target;
     const named = record(about);
@@ -688,7 +697,12 @@ export class Inbound {
               : {}),
           }
         : undefined;
-    let answer: Awaited<ReturnType<NonNullable<ChatInbound["panelOpen"]>>> | FilesPanel | undefined;
+    let answer:
+      | Awaited<ReturnType<NonNullable<ChatInbound["panelOpen"]>>>
+      | FilesPanel
+      | GithubPanel
+      | CreatedIssue
+      | undefined;
     try {
       if (!asked || (named?.thread !== undefined && asked.thread === undefined)) {
         answer = { refusal: texts.PANEL_NO_FOLDER };
@@ -696,6 +710,20 @@ export class Inbound {
         answer = await target.panelFiles(asked);
       } else if (panel === "open" && target?.panelOpen && text.startsWith(OPEN_WORD)) {
         answer = await target.panelOpen(asked, text.slice(OPEN_WORD.length));
+      } else if (panel === "github" && target?.panelGithub) {
+        answer = await target.panelGithub(asked);
+      } else if (
+        panel === "issue" &&
+        target?.panelIssue &&
+        typeof fields.title === "string" &&
+        typeof fields.body === "string" &&
+        (fields.by === undefined || typeof fields.by === "string")
+      ) {
+        answer = await target.panelIssue(asked, {
+          title: fields.title,
+          body: fields.body,
+          ...(fields.by === undefined ? {} : { by: fields.by }),
+        });
       }
     } catch {
       this.#o.log("relay: the core did not serve a panel");
@@ -715,7 +743,11 @@ export class Inbound {
       const blob: Blob =
         "content" in answer
           ? answer
-          : { name: "files.json", title: "files", content: Buffer.from(JSON.stringify(answer)) };
+          : {
+              name: `${String(panel)}.json`,
+              title: String(panel),
+              content: Buffer.from(JSON.stringify(answer)),
+            };
       // The Panels channel holds no session, whatever the answer: the app draws a message.
       await this.#finish(run, channel, thread, "", undefined, false, blob, String(panel));
     }
@@ -797,7 +829,10 @@ export class Inbound {
         .catch((e: Error) => (failed(e), "not-queued" as const));
       if (sent !== "queued") {
         const code = sent === "too-large" ? 8 : sent === "refused" ? 0 : undefined;
-        const text = panel === "files" ? listRefusedText(code) : refusedText(file.title, code);
+        const text =
+          panel === "files" || panel === "github" || panel === "issue"
+            ? listRefusedText(code, panel)
+            : refusedText(file.title, code);
         // A panel's refusal holds no session, as the others do; a click's holds the thread's.
         sent = (await this.#o.outbox
           .queue(channel, answer(text, {}, undefined, session && panel === undefined), also)

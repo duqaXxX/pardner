@@ -123,7 +123,7 @@ export function rig() {
   };
   /** The panel requests the core was asked for, and what it answers. */
   const panels = {
-    asked: [] as [string, unknown, string?][],
+    asked: [] as [string, unknown, unknown?][],
     run: (async () => ({ refusal: "no" })) as (...given: unknown[]) => Promise<unknown>,
   };
   const target = {
@@ -134,6 +134,14 @@ export function rig() {
     panelOpen: (about: unknown, path: string) => {
       panels.asked.push(["open", about, path]);
       return panels.run(about, path);
+    },
+    panelGithub: (about: unknown) => {
+      panels.asked.push(["github", about]);
+      return panels.run(about);
+    },
+    panelIssue: (about: unknown, issue: unknown) => {
+      panels.asked.push(["issue", about, issue]);
+      return panels.run(about, issue);
     },
     message: (m: InboundMessage) => {
       messages.push(m);

@@ -19,7 +19,11 @@ final class FilesPanelWindowTests: XCTestCase {
     private func make(_ r: FilesPanelFixture, composer: ComposerModel, composers: Composers) -> (NSHostingView<AnyView>, NSWindow) {
         _ = NSApplication.shared
         PardnerFonts.register()
-        let content = FilesContent(files: r.model, composer: composer, composers: composers, targets: [], bot: r.mini)
+        // The panel's content over its foot, as `SidePanelFrame` stacks them.
+        let content = VStack(spacing: 0) {
+            FilesContent(files: r.model, composer: composer).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            PanelComposer(composer: composer, composers: composers, targets: [], bot: r.mini, folder: r.model.list?.folder, target: Bindable(r.model).target)
+        }
         let hosting = NSHostingView(rootView: AnyView(content.frame(width: Self.size.width, height: Self.size.height).background(PardnerColor.panel)
             .font(PardnerFont.ui(size: 14, weight: .regular)).foregroundStyle(PardnerColor.text)))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled], backing: .buffered, defer: false)
@@ -78,6 +82,23 @@ final class FilesPanelWindowTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
         return true
+    }
+
+    /// The Files panel's spacing, in points on the panel drawn on its own (`PanelPixels`): the rows of the tree are 36 apart (32 high, 4 between: they were 33), the hint stands
+    /// 4 points lower under the filter field than the prototype's 8 (the first of its ink is 13 under the field's border, it was 9) and the first row 6 points lower under the hint
+    /// (25 under the hint's ink, it was 19). The prototype's own values were the old ones, so these are raised on the owner's word after the hand test.
+    func testTheTreeRowsAndTheFilterFieldHaveRoomBetweenThem() throws {
+        let (r, composer, _) = try rig(entries: (1...4).map { #"{"path":"C\#($0).ts","size":412,"changed":false}"# }.joined(separator: ","))
+        let size = CGSize(width: 560, height: 400)
+        let rep = try PanelPixels.bitmap(of: FilesContent(files: r.model, composer: composer).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top), size: size)
+        // The middle of the panel holds the field's two border lines and the hint; the checkbox column holds the field, the hint's first letters, then one checkbox a row.
+        let middle = try PanelPixels.bands(in: rep, size: size, x: 200...260)
+        XCTAssertEqual(middle.count, 3, "the field's top and bottom borders and the hint: \(middle)")
+        let boxes = try PanelPixels.bands(in: rep, size: size, x: 20...40).filter { abs($0.height - 14) < 1 && $0.top > middle[2].bottom }
+        XCTAssertEqual(boxes.count, 4, "one checkbox a row: \(boxes)")
+        XCTAssertEqual(middle[2].top - middle[1].bottom, 13, accuracy: 0.5, "the hint under the field")
+        XCTAssertEqual(boxes[0].top - middle[2].bottom, 25, accuracy: 0.5, "the first row under the hint")
+        for (above, below) in zip(boxes, boxes.dropFirst()) { XCTAssertEqual(below.top - above.top, 36, accuracy: 0.5, "the rows' pitch") }
     }
 
     func testTheListIsDrawnAndTheFilterNarrowsIt() throws {

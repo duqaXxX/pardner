@@ -73,19 +73,28 @@ final class ChannelHeaderTests: XCTestCase {
         return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
     }
 
-    /// The folder button is drawn only where the window can ask a bot (`toggleFiles`), and is drawn on `raised` while the Files panel shows.
+    /// The folder button is drawn only where the window can ask a bot (`toggleFiles`); it has no pressed state, so it looks the same whether the panel shows or not.
     @MainActor
-    func testTheFolderButtonIsDrawnWhereTheWindowCanAskAndPressedWhileThePanelShows() throws {
+    func testTheFolderButtonIsDrawnWhereTheWindowCanAsk() throws {
         _ = NSApplication.shared
         _ = PardnerFonts.register()
         let sample = Samples.model()
         let channel = try XCTUnwrap(sample.model.channels[sample.channel])
-        func header(pressed: Bool, ask: Bool) -> ChannelHeader {
-            ChannelHeader(model: sample.model, channel: channel, tab: .constant(.conversation), filesPressed: pressed, toggleFiles: ask ? {} : nil)
+        func header(ask: Bool) -> ChannelHeader { ChannelHeader(model: sample.model, channel: channel, tab: .constant(.conversation), toggleFiles: ask ? {} : nil) }
+        XCTAssertNotEqual(try picture(header(ask: false)), try picture(header(ask: true)), "the button is there")
+    }
+
+    /// The GitHub button is drawn where `toggleGithub` is given (the setting on); with none, the header is as it was.
+    @MainActor
+    func testTheGithubButtonIsDrawnWhileTheSettingIsOn() throws {
+        _ = NSApplication.shared
+        _ = PardnerFonts.register()
+        let sample = Samples.model()
+        let channel = try XCTUnwrap(sample.model.channels[sample.channel])
+        func header(on: Bool) -> ChannelHeader {
+            let buttons = SidePanel.headerButtons(paired: true, github: on)
+            return ChannelHeader(model: sample.model, channel: channel, tab: .constant(.conversation), toggleFiles: buttons.files ? {} : nil, toggleGithub: buttons.github ? {} : nil)
         }
-        let without = try picture(header(pressed: false, ask: false)), idle = try picture(header(pressed: false, ask: true)), pressed = try picture(header(pressed: true, ask: true))
-        XCTAssertNotEqual(without, idle, "the button is there")
-        XCTAssertNotEqual(idle, pressed, "and it shows the panel is open")
-        XCTAssertEqual(without, try picture(header(pressed: true, ask: false)), "no button, no pressed state")
+        XCTAssertNotEqual(try picture(header(on: false)), try picture(header(on: true)), "the button is there while the setting is on")
     }
 }

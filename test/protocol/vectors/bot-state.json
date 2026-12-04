@@ -734,6 +734,60 @@
    "fails": "bad-input"
   },
   {
+   "name": "a state of a folder with a GitHub remote",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":true}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":true}"
+  },
+  {
+   "name": "a state with a GitHub remote and roots at work",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"}],\"github\":true}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"}],\"github\":true}"
+  },
+  {
+   "name": "github false is read as none and not written",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":false}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "github as the number 1",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":1}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "github as the number 0",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":0}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "github as the text true",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":\"true\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "github as null",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "github as an object",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":{}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "github as an array",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":[true]}",
+   "fails": "bad-input"
+  },
+  {
    "name": "a state with a key it does not know",
    "op": "state-read",
    "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"later\":[1]}",
@@ -1274,6 +1328,38 @@
     },
     "working": [],
     "unbound": false
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a state of a folder with a GitHub remote",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": [],
+    "github": true
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":true}"
+  },
+  {
+   "name": "a state with github false writes no flag",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": [],
+    "github": false
    },
    "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
   },

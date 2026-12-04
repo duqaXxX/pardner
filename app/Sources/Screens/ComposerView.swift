@@ -826,7 +826,7 @@ struct AttachmentChips: View {
     }
 }
 
-/// The files the Files panel ticked, above the field: a chip for each with the file's name and a button that unticks it (design, section 7).
+/// The items a panel ticked, above the field: a chip for each with the file's name, the pull request's or issue's number, or the commit's short sha, and a button that unticks it (design, section 7).
 struct ReferenceChips: View {
     let model: ComposerModel
 
@@ -839,7 +839,7 @@ struct ReferenceChips: View {
 
     private func chip(_ reference: Reference) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "doc").font(.system(size: 11, weight: .regular))
+            Image(systemName: reference.symbol).font(.system(size: 11, weight: .regular))
             Text(verbatim: reference.name).font(PardnerFont.ui(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
             Button { model.remove(reference: reference) } label: {
                 Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20).contentShape(Rectangle())

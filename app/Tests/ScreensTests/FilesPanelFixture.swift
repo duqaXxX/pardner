@@ -40,7 +40,12 @@ final class FilesPanelFixture {
         var gates: [FilesPanelGate] = []
     }
 
+    /// The GitHub panel's switch, which a test turns off.
+    final class Setting: @unchecked Sendable { var on = true }
+
     let model: FilesPanelModel
+    let github: GithubPanelModel
+    let setting = Setting()
     let opener: FileOpener
     let conversation: ConversationModel
     let log = Log()
@@ -75,6 +80,7 @@ final class FilesPanelFixture {
         opener.delete = { to, refs in log.deleted.append((to, refs)) }
         conversation.apply(.arrangement(.object(["sections": .null, "panels": named ? .string(String(repeating: "50", count: 32)) : .null, "current": .bool(current), "behind": .bool(false), "notApplied": .bool(false)])))
         model = FilesPanelModel(opener: opener)
+        github = GithubPanelModel(opener: opener, setting: { [setting] in setting.on })
         tell(panels: names)
     }
 
@@ -96,13 +102,22 @@ final class FilesPanelFixture {
 
     /// The relay's echo of the `n`th request, then the bot's start and its answer: a list (the blob) or a sentence.
     @discardableResult
-    func answer(request n: Int = 1, list: Bool = true, sentence: String? = nil) -> MessageRef {
+    func answer(request n: Int = 1, list: Bool = true, sentence: String? = nil, panel: String = "files", started: Bool = true) -> MessageRef {
         let name = Data(repeating: UInt8(0xE0 + n), count: 16)
         let prompt = MessageRef(device: app, name: name)
-        deliver(kind: 2, from: app, json: ["text": "/files", "open": true, "panel": "files"], name: name, to: mini)
+        deliver(kind: 2, from: app, json: ["text": "/" + panel, "open": true, "panel": panel], name: name, to: mini)
+        guard started else { return prompt }
         deliver(kind: 3, from: mini, json: [:], name: Data(repeating: UInt8(0x10 + n), count: 16), re: prompt)
-        let blob: [HostValue] = list ? [.object(["blob": .bytes(Data(repeating: UInt8(0x70 + n), count: 32)), "size": .number(100), "type": .string("application/json"), "name": .string("files.json")])] : []
-        deliver(kind: 5, from: mini, json: ["markdown": sentence ?? "", "panel": "files"], name: Data(repeating: UInt8(0x20 + n), count: 16), re: prompt, files: blob)
+        let blob: [HostValue] = list ? [.object(["blob": .bytes(Data(repeating: UInt8(0x70 + n), count: 32)), "size": .number(100), "type": .string("application/json"), "name": .string(panel + ".json")])] : []
+        deliver(kind: 5, from: mini, json: ["markdown": sentence ?? "", "panel": panel], name: Data(repeating: UInt8(0x20 + n), count: 16), re: prompt, files: blob)
+        return prompt
+    }
+
+    /// The bot restarted before it answered the `n`th request: the echo of the request, then the cut.
+    @discardableResult
+    func cut(request n: Int = 1, panel: String) -> MessageRef {
+        let prompt = answer(request: n, panel: panel, started: false)
+        deliver(kind: 6, from: mini, json: [:], name: Data(repeating: UInt8(0x30 + n), count: 16), re: prompt)
         return prompt
     }
 
@@ -111,6 +126,18 @@ final class FilesPanelFixture {
     }
 
     func place(thread: String? = "ab12") -> FilesPanelModel.Place { .init(channel: channel, thread: thread, bot: mini) }
+
+    /// What the GitHub panel is about: the channel, whatever thread is open.
+    var githubPlace: GithubPanelModel.Place { .init(channel: channel, thread: nil, bot: mini) }
+
+    /// The bot's lists as its blob carries them (`GithubPanel`, `src/chat/seam.ts`): a pull request that fails two checks and waits for review, an open issue and a closed one, a commit.
+    static func githubBlob(errors: String = "[]", prs: String? = nil, issues: String? = nil, commits: String? = nil) -> FetchOutcome {
+        let pull = #"{"number":18,"title":"Add a --version flag to the CLI","author":"ada","updatedAt":"2026-12-02T08:00:00Z","isDraft":false,"headRefName":"feat/version","baseRefName":"main","reviewDecision":"REVIEW_REQUIRED","checks":"failing 2","url":"https://github.com/o/demo/pull/18"}"#
+        let issue = #"{"number":4,"title":"Crash on an empty file","state":"OPEN","labels":[{"name":"bug","color":"d73a4a"}],"author":"bob","comments":3,"updatedAt":"2026-12-01T09:00:00Z","body":"Steps:\n\n1. Open it","url":"https://github.com/o/demo/issues/4"}"#
+        let closed = #"{"number":3,"title":"Old one","state":"CLOSED","labels":[],"author":"bob","comments":0,"updatedAt":"2026-11-01T09:00:00Z","body":"","url":"https://github.com/o/demo/issues/3"}"#
+        let commit = #"{"sha":"0123456789abcdef0123456789abcdef01234567","author":"Ada","date":"2026-12-03T11:00:00+01:00","subject":"Fix the thing"}"#
+        return .file(Data(#"{"repository":"o/demo","defaultBranch":"main","readAt":1700000000000,"prs":[\#(prs ?? pull)],"issues":[\#(issues ?? issue),\#(closed)],"commits":[\#(commits ?? commit)],"errors":\#(errors)}"#.utf8))
+    }
 
     /// Waits until `reached` holds, for a test whose effect runs on a task of its own.
     func until(_ what: String, line: UInt = #line, _ reached: () -> Bool) async {

@@ -264,6 +264,28 @@ test("a state of a channel whose folder was removed carries unbound true; only a
     assert.equal(readState(state({ unbound: flag })).ok, false, JSON.stringify(flag));
 });
 
+test("a state of a folder with a GitHub remote carries github true; only a JSON boolean reads", () => {
+  const read = readState(state({ github: true }));
+  assert.ok(read.ok);
+  assert.equal(read.value.github, true);
+  assert.equal(encodeState(read.value), state({ github: true }));
+  assert.equal(
+    encodeState({ ...STATE, unbound: true, github: true }).endsWith(
+      ',"unbound":true,"github":true}',
+    ),
+    true,
+    "written last, after unbound",
+  );
+  for (const none of [{}, { github: false }]) {
+    const plain = readState(state(none));
+    assert.ok(plain.ok);
+    assert.equal("github" in plain.value, false, JSON.stringify(none));
+  }
+  assert.equal(encodeState({ ...STATE, github: false }), state(), "false is not written");
+  for (const flag of [1, 0, "true", null, {}, [true]])
+    assert.equal(readState(state({ github: flag })).ok, false, JSON.stringify(flag));
+});
+
 test("readState gives the roots of working sorted and once, as encodeState writes them", () => {
   const a = { sender: sender(1), name: name(1) };
   const b = { sender: sender(2), name: name(1) };

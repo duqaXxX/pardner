@@ -79,10 +79,10 @@ message is appended; a refusal rejects with a `ChatError` whose name is the sent
 
 ## A panel request
 
-A prompt whose content has `panel` (`"files"` or `"open"`, with `about: {channel, thread?}` as hex ids) is
+A prompt whose content has `panel` (`"files"`, `"open"`, `"github"` or `"issue"`, with `about: {channel, thread?}` as hex ids) is
 routed before the `open` branch, so a `/files` prompt that also carries `open: true` never reaches the
 click's `/open ` parsing, and it never reaches `message` or a session. It is handed to
-`ChatInbound.panelFiles` or `panelOpen` beside the inbound's chain, for the channel and thread `about` names:
+`ChatInbound.panelFiles`, `panelOpen`, `panelGithub` or `panelIssue` beside the inbound's chain, for the channel and thread `about` names:
 the core serves it from its own record of them, never from the channel the request came in. The relay
 answers a panel request only when the channel it came in has the owner alone as a member, as the module read
 the channel's member log (`ownerAlone`, the check of the usage in a work's end, a read of memory with no
@@ -94,15 +94,15 @@ A malformed
 `about` (a channel that is not lowercase hex in whole bytes, a thread that is no message id) gets
 `PANEL_NO_FOLDER` without asking the core, and a panel the bot does not serve, a `panel` that is no known
 word, an `open` whose text is not `/open <path>` and a core that throws get `The bot did not run this
-prompt.` A channel the core knows whose folder `/unbind` removed gets `PANEL_NO_FOLDER` for its own list and its own open (its threads keep their folders, and theirs are served). The answer is the prompt's kind 5, `{markdown: "", panel}` (and `modified` for `open`; the thread is the header's, as for every message), with
-the result as its one blob: the JSON of the Files panel (`files.json`) or the file. The answer holds no session
+prompt.` A channel the core knows whose folder `/unbind` removed gets `PANEL_NO_FOLDER` for its own list and its own open (its threads keep their folders, and theirs are served); the GitHub panel and `issue` are the channel's alone, so for them a thread of that channel gets it too (for `issue`, once its title has passed the title check, which answers `ISSUE_BAD_TITLE` first). An `issue` request also carries `title` and `body` (strings) and, optionally, `by` (a string: the owner's person name, which the bot puts in the issue's last line); one that is missing or is no string gets the same sentence, and the core is not asked. The answer is the prompt's kind 5, `{markdown: "", panel}` (and `modified` for `open`; its thread is in the header: the request's thread, or for a top-level request the request's own id, the thread it starts), with
+the result as its one blob: the JSON of the Files panel (`files.json`), of the GitHub panel (`github.json`), the new issue's `{number, url}` (`issue.json`) or the file. The answer holds no session
 whatever it is, so it carries `"session": false`, as a refusal does: a refusal is the sentence in `markdown`, with
 no blob and no row, as the click's. A relay that refuses the blob gives a sentence in the same shape, with
 `"session": false` and no `panel`: `SHARE_REFUSED` for a file, `The list of files could not be shared: <reason>.`
-for the list (`PANEL_LIST_REFUSED`). The same holds for a panel answer whose blob is lost at a restart or refused
+for the list (`PANEL_LIST_REFUSED`; `GITHUB_LIST_REFUSED` for the GitHub lists, and for a new issue `ISSUE_ANSWER_REFUSED`, which says the issue was created and to check the repository before creating it again). The same holds for a panel answer whose blob is lost at a restart or refused
 at a re-put: it goes without its blob, with no `panel` and `"session": false`, and for the list it speaks of the
 list, never of `files.json`: `PANEL_LIST_REFUSED` at a refused re-put and `The list of files could not be sent: the
-bot lost its copy when it stopped.` (`PANEL_LIST_LOST`) at a lost blob; the open panel's file keeps its name
+bot lost its copy when it stopped.` (`PANEL_LIST_LOST`, `GITHUB_LIST_LOST`, `ISSUE_ANSWER_LOST`) at a lost blob; the open panel's file keeps its name
 (`SHARE_REFUSED`, `FILE_LOST`). The files list is one blob the chat
 takes up to its `fileLimit`, counted with the longer `partial: false` as its head: past it the list stops and the
 panel says it is partial.
@@ -182,8 +182,8 @@ agent's default entry, at most 64 entries in the agent's order; an entry the cod
 or a name over 128 code points, a hidden character, more than 16 levels) is left out, so one bad entry
 never makes the profile unreadable. Nothing is stored.
 
-The panels the bot serves are the profile's `panels` field, written last: `["files"]` (`PROFILE_PANELS` in
-`profile.ts`), 8 names at most of 1 to 32 code points, which the app checks before it sends a panel request. A
+The panels the bot serves are the profile's `panels` field, written last: `["files", "github"]` (`PROFILE_PANELS` in
+`profile.ts`; `github` covers `/issue` too, which ships with it and has no name of its own), 8 names at most of 1 to 32 code points, which the app checks before it sends a panel request. A
 reader skips a field it does not know, so an older app reads the profile as before, and a bot that learns a
 panel writes a new profile, since the newest one differs from what it would write.
 

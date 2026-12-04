@@ -201,8 +201,9 @@ public final class FileOpener {
     /// The panel requests a newer one replaced (a second click, a Refresh, a place left) that the reading does not hold yet: each goes with its answers once it does
     /// (design, section 4 and D4). A request the relay refuses is never read and stays here, which costs one entry.
     private var superseded: [(channel: Data, prompt: MessageRef)] = []
-    /// The Files panel, which the relay's refusals are told to as well.
-    @ObservationIgnored weak var panel: FilesPanelModel?
+    /// The panels' exchanges, which the relay's refusals are told to as well.
+    private struct Listener { weak var listener: (any UndeliveredListener)? }
+    @ObservationIgnored private var listeners: [Listener] = []
 
     /// An opener over the reading, the devices, the composers' sender and the connection's fetch.
     public init(conversation: ConversationModel, devices: DevicesModel, send: @escaping ComposerSender, fetch: @escaping @Sendable (Data, Data) async -> FetchOutcome) {
@@ -276,7 +277,13 @@ public final class FileOpener {
                 if let prompt = session.prompt, names.contains(prompt.name) { sessions[content]?.notSent = true }
             }
         }
-        panel?.take(undelivered: undelivered)
+        for held in listeners { held.listener?.take(undelivered: undelivered) }
+    }
+
+    /// An exchange of a panel to tell of the requests the relay refused.
+    func listen(_ listener: any UndeliveredListener) {
+        listeners.removeAll { $0.listener == nil }
+        listeners.append(Listener(listener: listener))
     }
 
     /// Sends a request of the Files panel and gives its outbox name; nil when the call queued nothing or the relay refused the item before the call returned its name.
