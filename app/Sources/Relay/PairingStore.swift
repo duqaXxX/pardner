@@ -55,6 +55,9 @@ public struct PairingRelay: Sendable, Equatable {
 
     /// `host:port`, an IPv6 host in brackets: the form the setup and the recovery forms take, so what is copied is what is pasted.
     public var address: String { "\(host.contains(":") ? "[\(host)]" : host):\(port)" }
+
+    /// The key in hex, as the form takes it.
+    public var keyHex: String { StoreDisk.hex(key) }
 }
 
 /// A removal in progress (design 3.9): the devices chosen, in the order they go, and the log's length when it began.

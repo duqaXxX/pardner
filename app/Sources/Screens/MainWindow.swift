@@ -178,7 +178,7 @@ public struct MainWindow: View {
         let icons = Naming.botIcons(model)
         let bots = Self.listedBots(devices: devices, reading: model)
         let panelOpen = shownSide != nil
-        panes(icons: icons, bots: bots, panelOpen: panelOpen)
+        columns(icons: icons, bots: bots, panelOpen: panelOpen)
         // The controls under the viewer are out of reach of VoiceOver as they are out of the pointer's (as `StartCover`'s `covered`).
         .accessibilityHidden(opener?.shown != nil)
         // The file viewer is a card over a scrim that covers the whole window, the file's thread beside it, as Slack's does (file-viewer design, 3.4, revisions 5 and 6).
@@ -205,6 +205,14 @@ public struct MainWindow: View {
         }
         .modifier(DeletionAlerts(deletions: channels?.deletions))
         .background(PardnerColor.bg)
+    }
+
+    /// The columns under D1's bar, which is drawn only while a relay answers with another key (connection notices design 4.1).
+    private func columns(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool) -> some View {
+        VStack(spacing: 0) {
+            OtherKeyBar(link: link)
+            panes(icons: icons, bots: bots, panelOpen: panelOpen)
+        }
     }
 
     /// The window's columns. Kept apart from `body` so the Xcode 26 compiler of the CI runners type-checks `body` in time.
@@ -295,6 +303,7 @@ public struct MainWindow: View {
         }
         .font(PardnerFont.ui(size: 14, weight: .regular)).foregroundStyle(PardnerColor.text)
         .environment(\.botDevices, devices?.botIDs ?? [])
+        .environment(\.activeBotDevices, devices?.activeBotIDs ?? [])
         .environment(\.deletions, channels?.deletions)
         .environment(\.personDevices, devices?.loggedIDs ?? [])
         .onExitCommand { opener.hide() }
@@ -312,6 +321,7 @@ public struct MainWindow: View {
             .ignoresSafeArea(.container, edges: underTitleBar ? .top : [])
             .background(background)
             .environment(\.botDevices, devices?.botIDs ?? [])
+            .environment(\.activeBotDevices, devices?.activeBotIDs ?? [])
             .environment(\.deletions, channels?.deletions)
             .environment(\.personDevices, devices?.loggedIDs ?? [])
             .onExitCommand { closePanelOnEscape() })

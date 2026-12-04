@@ -346,7 +346,8 @@ struct Enrolling: View {
                     .buttonStyle(PardnerButton(prominent: true)).disabled(model.working)
                     .keyboardShortcut(.defaultAction).accessibilityLabel("Send the enrolment secret again")
             } else {
-                Text("Connecting to your relay. This Mac sends your first entry on every connection until the relay places it.")
+                // While no dial reaches the relay the body names the address and what to check (#310); a dial that reaches it brings today's text back.
+                Text(model.unreachedText ?? "Connecting to your relay. This Mac sends your first entry on every connection until the relay places it.")
                     .foregroundStyle(PardnerColor.muted)
             }
             cancelPart
@@ -364,7 +365,7 @@ struct Enrolling: View {
             cancelButton
         case .confirmUnreachable?:
             VStack(alignment: .leading, spacing: PardnerMetrics.gap) {
-                Text("The relay does not answer.").font(PardnerFont.ui(size: 14, weight: .semibold))
+                Text(model.unreachableTitle).font(PardnerFont.ui(size: 14, weight: .semibold))
                 Text(PairingController.unreachableWarning).foregroundStyle(PardnerColor.agentText)
                 HStack {
                     Button("Keep waiting") { model.keepWaiting() }

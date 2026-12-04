@@ -31,6 +31,9 @@ struct ThreadPanel: View {
     @Environment(\.botDevices) private var botDevices
     @Environment(\.deletions) private var deletions
     @Environment(\.personDevices) private var personDevices
+    /// The connection's lights and the person's active bots, for the offline line of a prompt its bot has not taken (connection notices design 4.4).
+    @Environment(\.link) private var link
+    @Environment(\.activeBotDevices) private var activeBots
     private static let end = "end"
 
     var body: some View {
@@ -61,7 +64,7 @@ struct ThreadPanel: View {
                     if let history, let channel { OlderRow(history: history, key: HistoryModel.Key(channel: channel, thread: thread.key), rows: rows.count) }
                     if let day = days[0] { DaySeparator(label: day) }
                     if let root = thread.root {
-                        MessageRow(model: model, icons: icons, message: root, queued: queued.contains(root.ref), mark: .thread, place: place)
+                        MessageRow(model: model, icons: icons, message: root, queued: queued.contains(root.ref), offline: link?.offlineLine(for: root, in: thread, active: activeBots, reading: model), mark: .thread, place: place)
                         // The count of replies between the opening message and the replies, as the conversation's summary says it; none while
                         // nothing has answered.
                         if !rows.isEmpty, let words = Naming.dividerWords(thread.replies) {
@@ -151,7 +154,8 @@ struct ThreadPanel: View {
             .padding(.leading, indent)
             .exchangeMenu(of: m.re, in: thread, model: model)
         } else {
-            MessageRow(model: model, icons: icons, message: m, queued: queued.contains(m.ref), mark: .thread, place: place, joins: row.joins, duration: row.duration, compactNotices: true)
+            MessageRow(model: model, icons: icons, message: m, queued: queued.contains(m.ref), offline: link?.offlineLine(for: m, in: thread, active: activeBots, reading: model), mark: .thread, place: place,
+                       joins: row.joins, duration: row.duration, compactNotices: true)
         }
     }
 

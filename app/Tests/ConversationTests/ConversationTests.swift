@@ -511,6 +511,63 @@ extension ConversationTests {
         XCTAssertEqual(order, [x.hex, y.hex].sorted())
     }
 
+    func testAPromptAwaitsTheBotUntilItStartsOrAnswers() {
+        var w = World()
+        let root = w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot)
+        let thread = root.hex
+        let second = w.deliver(kind: 2, from: w.alice, json: ["text": "two", "thread": thread], to: w.bot)
+        XCTAssertTrue(w.c.threads[thread]!.awaitsBot(root), "sent, no sign of the bot")
+        XCTAssertTrue(w.c.threads[thread]!.awaitsBot(second))
+        w.deliver(kind: 3, from: w.bot, json: [:], re: root)
+        XCTAssertFalse(w.c.threads[thread]!.awaitsBot(root), "the bot started it")
+        XCTAssertTrue(w.c.threads[thread]!.awaitsBot(second), "behind the one that runs, not started")
+        w.deliver(kind: 5, from: w.bot, json: ["thread": thread, "markdown": "done"], re: root)
+        w.deliver(kind: 3, from: w.bot, json: [:], re: second)
+        XCTAssertFalse(w.c.threads[thread]!.awaitsBot(second))
+        XCTAssertFalse(w.c.threads[thread]!.awaitsBot(MessageRef(device: w.alice, name: Data(repeating: 0xEE, count: 16))), "no prompt of the thread")
+    }
+
+    /// A word typed in a thread (`/model opus`, `/stop`, a `!command`) is answered by a `tell` text with no `re`: the prompt stays `.sent`, and the bot's text under it says it took it.
+    func testAWordPromptTheBotAnsweredWithATellTextNeverAwaitsTheBot() {
+        var w = World()
+        let root = w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot)
+        let thread = root.hex
+        w.deliver(kind: 3, from: w.bot, json: [:], re: root)
+        w.deliver(kind: 5, from: w.bot, json: ["thread": thread, "markdown": "done"], re: root)
+        let word = w.deliver(kind: 2, from: w.alice, json: ["text": "@bot /model opus", "thread": thread], to: w.bot)
+        XCTAssertTrue(w.c.threads[thread]!.awaitsBot(word), "no sign of the bot after it yet")
+        w.deliver(kind: 1, from: w.bot, json: ["thread": thread, "say": "tell", "markdown": "Model set to opus."])
+        XCTAssertEqual(w.c.threads[thread]?.prompts[word], .sent, "a word gets no start and no answer of its own")
+        XCTAssertFalse(w.c.threads[thread]!.awaitsBot(word), "the bot's text came after it")
+        let next = w.deliver(kind: 2, from: w.alice, json: ["text": "two", "thread": thread], to: w.bot)
+        XCTAssertTrue(w.c.threads[thread]!.awaitsBot(next), "an item of the bot before a prompt says nothing of it")
+        XCTAssertFalse(w.c.threads[thread]!.awaitsBot(word))
+    }
+
+    func testATextOfAnotherSenderAfterAPromptDoesNotMakeItTaken() {
+        var w = World()
+        let root = w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot)
+        let thread = root.hex
+        w.deliver(kind: 3, from: w.bot, json: [:], re: root)
+        w.deliver(kind: 5, from: w.bot, json: ["thread": thread, "markdown": "done"], re: root)
+        let next = w.deliver(kind: 2, from: w.alice, json: ["text": "two", "thread": thread], to: w.bot)
+        w.deliver(kind: 1, from: w.alice, json: ["thread": thread, "markdown": "a note of mine"])
+        XCTAssertTrue(w.c.threads[thread]!.awaitsBot(next))
+    }
+
+    /// A page can hold a root whose answer is not on it: its status stays `.sent`, but the bot's later sign settled the thread, so the bot did take it.
+    func testARootTheBotSettledNeverAwaitsEvenWhenItsOwnStartAndAnswerAreNotOnThePage() {
+        var w = World()
+        let root = w.deliver(kind: 2, from: w.alice, json: ["text": "old"], to: w.bot)
+        let thread = root.hex
+        w.deliver(kind: 4, from: w.bot, json: ["thread": thread, "markdown": "a later part"], re: MessageRef(device: w.bot, name: Data(repeating: 0xAA, count: 16)))
+        XCTAssertEqual(w.c.threads[thread]?.prompts[root], .sent, "nothing on this page started or answered the root")
+        XCTAssertNotNil(w.c.threads[thread]?.settlement)
+        XCTAssertFalse(w.c.threads[thread]!.awaitsBot(root))
+        let follow = w.deliver(kind: 2, from: w.alice, json: ["text": "new", "thread": thread], to: w.bot)
+        XCTAssertTrue(w.c.threads[thread]!.awaitsBot(follow), "a prompt of an open thread is judged by its own status alone")
+    }
+
     func testAPromptIsQueuedWhileAnEarlierPromptOfTheThreadRuns() {
         var w = World()
         let root = w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot)

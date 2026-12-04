@@ -714,6 +714,21 @@ extension MessageThread {
         return result
     }
 
+    /// Whether the bot has not taken the prompt `prompt` yet: it is sent (no start, no answer) and the thread holds nothing of the bot after it. A word typed in the thread
+    /// (`/model opus`, `/stop`, a `!command`) gets a `tell` text and no start, so it stays sent for good: the bot's text under it says it was taken. The opening prompt is settled
+    /// instead: a page can hold a root whose start and answer are not on it, and there the status stays `.sent` while the bot's later sign settled the thread.
+    public func awaitsBot(_ prompt: MessageRef) -> Bool {
+        guard prompts[prompt] == .sent else { return false }
+        if prompt == root?.ref { return settlement == nil }
+        guard let at = items.firstIndex(where: { if case .message(let m) = $0 { m.ref == prompt } else { false } }) else { return true }
+        return !items[(at + 1)...].contains { item in
+            switch item {
+            case .answer, .line: true
+            case .message(let m): m.sender == bot
+            }
+        }
+    }
+
     /// The index of the item the edit `m` withdraws: a text of the edit's own sender that no session word stands in for (a title, a work's end), by `re`.
     private func withdrawnText(by m: Message) -> Int? {
         guard let re = m.re else { return nil }

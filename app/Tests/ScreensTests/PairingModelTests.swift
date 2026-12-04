@@ -197,6 +197,68 @@ final class PairingModelTests: XCTestCase {
         XCTAssertNil(model.cancelNote, "a failed erase does not reappear on a later enrolling screen")
     }
 
+    // MARK: the first pairing while the relay does not answer (#310)
+
+    private let relay = PairingRelay(host: "relay.example", port: 8443, key: Data((0..<65).map { UInt8($0) }))
+
+    func testTheEnrollingBodyNamesTheAddressWhileNoDialReachedTheRelay() {
+        let none = PairingModel(phase: .enrolling(asksSecret: false), link: LinkModel(light: .unreached, reachable: false, relay: relay))
+        XCTAssertEqual(none.unreachedText, "Nothing answers at relay.example:8443. Check the address and that the relay is running, then Cancel to type it again.")
+        let other = PairingModel(phase: .enrolling(asksSecret: false), link: LinkModel(light: .otherKey, reachable: false, relay: relay))
+        XCTAssertEqual(other.unreachedText, "The relay at relay.example:8443 answered with another key. Check the relay key, then Cancel to type it again.")
+        let v6 = PairingModel(phase: .enrolling(asksSecret: false), link: LinkModel(light: .unreached, reachable: false, relay: PairingRelay(host: "::1", port: 8443, key: relay.key)))
+        XCTAssertEqual(v6.unreachedText?.contains("[::1]:8443"), true, "an IPv6 address in brackets, as the form takes it")
+    }
+
+    func testTheEnrollingBodyIsTodaysOnesWhenADialReachedTheRelayOrARefusalOwnsTheScreen() {
+        let reached = PairingModel(phase: .enrolling(asksSecret: false), link: LinkModel(light: .otherKey, reachable: true, relay: relay))
+        XCTAssertNil(reached.unreachedText, "back to today's text as soon as a dial reached the relay, though the light stays red until a rest")
+        let refused = PairingModel(phase: .enrolling(asksSecret: true), link: LinkModel(light: .unreached, reachable: false, relay: relay))
+        XCTAssertNil(refused.unreachedText, "a refusal keeps its own title and text")
+        let unknown = PairingModel(phase: .enrolling(asksSecret: false), link: LinkModel(light: .unreached, reachable: false))
+        XCTAssertNil(unknown.unreachedText, "no relay known: nothing to name")
+        let paired = PairingModel(phase: .paired, link: LinkModel(light: .unreached, reachable: false, relay: relay))
+        XCTAssertNil(paired.unreachedText)
+    }
+
+    func testTheCancelQuestionNamesTheKeyThatAnswered() {
+        let none = PairingModel(phase: .enrolling(asksSecret: false), link: LinkModel(light: .unreached, reachable: false, relay: relay))
+        XCTAssertEqual(none.unreachableTitle, "The relay does not answer.")
+        let other = PairingModel(phase: .enrolling(asksSecret: false), link: LinkModel(light: .otherKey, reachable: false, relay: relay))
+        XCTAssertEqual(other.unreachableTitle, "Another key answered at relay.example:8443.")
+    }
+
+    func testCancelFromEnrollingReopensTheFormFilledFromTheStoredRelay() {
+        let model = PairingModel(phase: .enrolling(asksSecret: false), link: LinkModel(light: .unreached, reachable: false, relay: relay))
+        model.enrolmentSecret = "ab"
+        model.apply(.unpaired(nil)) // the controller erased the setup; its stored relay is gone, the model's copy is not
+        XCTAssertEqual(model.screen, .form)
+        XCTAssertEqual(model.address, "relay.example:8443")
+        XCTAssertEqual(model.relayKey, relay.keyHex)
+        XCTAssertEqual(model.relayKey.count, 130)
+    }
+
+    func testCancelFromEnrollingAfterARefusalReopensTheFormToo() {
+        let model = PairingModel(phase: .enrolling(asksSecret: true), link: LinkModel(light: .connected, reachable: true, relay: relay))
+        model.apply(.unpaired(nil))
+        XCTAssertEqual(model.screen, .form, "the wait is left by Cancel in every case, a refusal's too")
+        XCTAssertEqual(model.address, "relay.example:8443")
+        XCTAssertEqual(model.relayKey, relay.keyHex)
+    }
+
+    func testTheFormIsNotReopenedFromAJoinOrWithNoRelayKnown() {
+        let info = JoiningInfo(pairingString: "00", shortForm: "0000-0000-0000-0000")
+        let join = PairingModel(phase: .joining(info), link: LinkModel(light: .unreached, reachable: false, relay: relay))
+        join.apply(.unpaired(nil))
+        XCTAssertEqual(join.screen, .first, "a join's Cancel lands on the first screen as before")
+        let none = PairingModel(phase: .enrolling(asksSecret: false), link: LinkModel(light: .unreached, reachable: false))
+        none.apply(.unpaired(nil))
+        XCTAssertEqual(none.screen, .first)
+        let removed = PairingModel(phase: .removed, link: LinkModel(relay: relay))
+        removed.apply(.unpaired(nil))
+        XCTAssertEqual(removed.screen, .first, "Pair again from a dead end starts at the first screen")
+    }
+
     // MARK: the secrets
 
     func testBackDropsTheSecret() {
