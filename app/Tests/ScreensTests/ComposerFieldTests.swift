@@ -1109,7 +1109,7 @@ final class ComposerFieldTests: XCTestCase {
         for x in 0..<rep.pixelsWide { for y in 0..<rep.pixelsHigh {
             guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
             if abs(c.redComponent - 0x4F / 255) + abs(c.greenComponent - 0xD1 / 255) + abs(c.blueComponent - 0x8B / 255) < 0.05 { green += 1 }
-            if abs(c.redComponent - 0xF7 / 255) + abs(c.greenComponent - 0x7F / 255) + abs(c.blueComponent - 0x7C / 255) < 0.05 { red += 1 }
+            if abs(c.redComponent - 0xFF / 255) + abs(c.greenComponent - 0x6B / 255) + abs(c.blueComponent - 0x63 / 255) < 0.05 { red += 1 }
         } }
         return (green, red)
     }
