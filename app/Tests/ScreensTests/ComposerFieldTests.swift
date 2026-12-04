@@ -970,4 +970,131 @@ final class ComposerFieldTests: XCTestCase {
         XCTAssertEqual(ComposerTextView.withoutPictures("a\u{FFFC}b"), "ab")
         XCTAssertEqual(ComposerTextView.withoutPictures("  "), "  ", "spaces are text")
     }
+
+    // MARK: a text with a Character of more than 30 marks stays out (#307)
+
+    private static let marksNotice = "That text was not added: one of its characters carries more than 30 combining marks."
+    private func tower(_ marks: Int) -> String { "e" + String(repeating: "\u{0301}", count: marks) }
+
+    func testAPasteOfACharacterPastTheLimitTakesNothingAndSaysSo() throws {
+        let model = model(label: false)
+        let (window, field) = try field("kept", in: model)
+        field.pasteboard = board(tower(31))
+        field.setSelectedRange(NSRange(location: 4, length: 0))
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(field.string, "kept")
+        XCTAssertEqual(model.text, "kept")
+        XCTAssertEqual(model.notice, Self.marksNotice)
+        // The 100,000 marks of the report lay the field out for a minute or more; the refusal costs the walk of the text alone.
+        field.pasteboard = board(tower(100_000))
+        let start = Date()
+        field.paste(nil)
+        field.pasteAsPlainText(nil)
+        field.pasteAsRichText(nil)
+        // A wide bound for a slow runner that still fails the quadratic layout (59 s or more at 100,000 marks).
+        XCTAssertLessThan(Date().timeIntervalSince(start), 15)
+        XCTAssertEqual(field.string, "kept")
+        XCTAssertEqual(model.notice, Self.marksNotice)
+    }
+
+    func testAPasteOfACharacterAtTheLimitGoesIn() throws {
+        let model = model(label: false)
+        let (window, field) = try field("", in: model)
+        field.pasteboard = board(tower(30))
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(model.text, tower(30))
+        XCTAssertNil(model.notice)
+    }
+
+    func testAPasteNextToMarksCountsTheCharacterItJoins() throws {
+        let model = model(label: false)
+        let (window, field) = try field("", in: model)
+        field.insertText(tower(20), replacementRange: NSRange(location: NSNotFound, length: 0))
+        let full = field.string
+        field.pasteboard = board(String(repeating: "\u{0301}", count: 20))
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(field.string, full, "20 and 20 marks are one Character of 40")
+        XCTAssertEqual(model.notice, Self.marksNotice)
+        // The marks the paste replaces do not count: the selection goes first.
+        field.selectAll(nil)
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(field.string, String(repeating: "\u{0301}", count: 20))
+        XCTAssertNil(model.notice)
+        // The marks already there are the tail of what is pasted in front of them.
+        field.setSelectedRange(NSRange(location: 0, length: 0))
+        field.pasteboard = board(tower(20))
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(field.string, String(repeating: "\u{0301}", count: 20))
+        XCTAssertEqual(model.notice, Self.marksNotice)
+    }
+
+    func testATextWithAPictureAndATowerGoesInNeitherNorAttachesTheirPicture() throws {
+        let png = try image(as: .png)
+        let model = model(label: false)
+        let (window, field) = try field("kept", in: model)
+        field.pasteboard = board()
+        try copied(text: "look " + tower(31), files: [("shot.png", png)], to: field.pasteboard)
+        field.setSelectedRange(NSRange(location: 4, length: 0))
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(model.text, "kept")
+        XCTAssertTrue(model.attachments.isEmpty, "the paste is refused whole")
+        XCTAssertEqual(model.notice, Self.marksNotice)
+    }
+
+    func testARichTextPasteWithATowerIsRefused() throws {
+        let model = model(label: false)
+        let (window, field) = try field("kept", in: model)
+        field.pasteboard = board()
+        field.pasteboard.setData(Data("<meta charset=\"utf-8\"><p>\(tower(31))</p>".utf8), forType: .html)
+        XCTAssertNil(field.pasteboard.string(forType: .string))
+        field.paste(nil)
+        settle(window)
+        XCTAssertEqual(model.text, "kept")
+        XCTAssertEqual(model.notice, Self.marksNotice)
+    }
+
+    func testADropOfACharacterPastTheLimitTakesNothingAndSaysSo() throws {
+        let model = model(label: false)
+        let (window, field) = try field("kept", in: model)
+        XCTAssertFalse(field.performDragOperation(Drop(board(tower(31)), in: window)))
+        settle(window)
+        XCTAssertEqual(model.text, "kept")
+        XCTAssertEqual(model.notice, Self.marksNotice)
+        XCTAssertTrue(field.performDragOperation(Drop(board(tower(30)), in: window)))
+        settle(window)
+        XCTAssertEqual(model.text, tower(30) + "kept")
+        XCTAssertNil(model.notice)
+    }
+
+    func testAServiceOrAnyOtherReadOfABoardIsRefusedTheSameWay() throws {
+        let model = model(label: false)
+        let (window, field) = try field("kept", in: model)
+        XCTAssertFalse(field.readSelection(from: board(tower(31)), type: .string))
+        settle(window)
+        XCTAssertEqual(model.text, "kept")
+        XCTAssertEqual(model.notice, Self.marksNotice)
+        let rich = NSAttributedString(string: tower(40))
+        let rtf = board()
+        rtf.setData(try rich.data(from: NSRange(location: 0, length: rich.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]), forType: .rtf)
+        XCTAssertFalse(field.readSelection(from: rtf, type: .rtf))
+        XCTAssertEqual(model.text, "kept")
+        XCTAssertTrue(field.readSelection(from: board(tower(30)), type: .string))
+        settle(window)
+        XCTAssertTrue(model.text.contains(tower(30)))
+    }
+
+    func testTypedMarksAreNoPartOfTheRefusal() throws {
+        let model = model(label: false)
+        let (window, field) = try field("", in: model)
+        field.insertText(tower(31), replacementRange: NSRange(location: NSNotFound, length: 0))
+        settle(window)
+        XCTAssertEqual(model.text, tower(31))
+        XCTAssertNil(model.notice)
+    }
 }

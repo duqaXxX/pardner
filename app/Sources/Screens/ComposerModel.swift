@@ -281,10 +281,11 @@ public final class ComposerModel {
     }
 
     /// The bot's guess at the next prompt, drawn in the empty field's place (step E1 design 3.2): the thread's bot is one of the person's own, the field
-    /// is empty, nothing came after the guess in the thread, and this device holds no prompt of the thread that the relay did not echo yet.
+    /// is empty, nothing came after the guess in the thread, and this device holds no prompt of the thread that the relay did not echo yet. A guess with a
+    /// Character past the mark limit is none: the view draws it raw, which blocks the main thread as a paste of it did (#307).
     public var suggestion: String? {
         guard let thread, availability == .ready, sessionBot != nil, text.isEmpty,
-              let hint = reading.channels[channel]?.threads[thread]?.hint else { return nil }
+              let hint = reading.channels[channel]?.threads[thread]?.hint, !CodeMarks.exceedsLimit(hint) else { return nil }
         let onItsWay = rows().contains { $0.to != nil && ($0.status == .sending || $0.status == .sent) }
         return onItsWay ? nil : hint
     }
@@ -349,6 +350,15 @@ public final class ComposerModel {
 
     /// A line in the notice, for what the field itself could not do.
     public func tell(_ line: String) { notice = line }
+
+    /// Whether a text brought into the field whole (a paste, a drop, a Service) is refused, with the notice that says so (#307): one of its Characters has more
+    /// than `CodeMarks.stackLimit` scalars after its first, which the field would lay out raw, for a minute or more at 100,000. Typed input is not asked: the
+    /// Character Viewer or an input method can insert such a Character one keystroke at a time, and the field then lays it out as it is.
+    func refuses(_ text: String) -> Bool {
+        guard CodeMarks.exceedsLimit(text) else { return false }
+        tell("That text was not added: one of its characters carries more than \(CodeMarks.stackLimit) combining marks.")
+        return true
+    }
 
     /// A chip's remove button.
     public func removeAttachment(_ id: Attachment.ID) { attachments.removeAll { $0.id == id } }
