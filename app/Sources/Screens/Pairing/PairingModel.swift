@@ -73,6 +73,10 @@ public final class PairingModel {
     public let composers: Composers
     /// The file windows' model: a click on a call's path, a file row, and the fetch.
     public let files: FileOpener
+    /// Where the panels' requests go: the hidden channel of the person's alone, and the check before each request.
+    public let panels: PanelsChannel
+    /// The Files panel's model, over the file windows' opener: the request, the list and the tree.
+    public let filesPanel: FilesPanelModel
     /// The state of the link to the relay, which the sidebar's light draws.
     public let link: LinkModel
 
@@ -87,6 +91,12 @@ public final class PairingModel {
         sections = SectionsModel(conversation: conversation, channels: channels) { try await controller.arrange($0) }
         files = FileOpener(conversation: conversation, devices: devices, send: { channel, draft in try await controller.send(channel: channel, draft: draft) }) { await controller.fetchFile(channel: $0, blob: $1) }
         channels.files = files
+        panels = PanelsChannel(conversation: conversation, create: { try await controller.createChannel(name: $0, quiet: true) }, write: { try await controller.arrange(.panels(channel: $0)) },
+                               alone: { await controller.aloneIn(channel: $0) }, found: { await controller.ownAloneNamed(name: $0) })
+        files.panels = panels
+        // The device that made a panel's request deletes it and the bot's answers once it has read them (design, D4); a failed deletion leaves them to the relay's own pruning.
+        files.delete = { channel, refs in _ = try? await controller.deleteMessages(channel: channel, targets: refs.map { MessageReference(device: $0.device, name: $0.name) }) }
+        filesPanel = FilesPanelModel(opener: files)
         let settings = SettingsModel(devices: devices, controller: controller)
         // The Profile pane clears the edits and the values in flight that a `profile-write` effect shows saved (person profile design 8.2, 8.4).
         conversation.onProfileWrite = { [weak settings] in settings?.profile.written($0) }
@@ -133,6 +143,9 @@ public final class PairingModel {
         sections = SectionsModel(conversation: conversation, channels: channels) { _ in .ended }
         files = FileOpener(conversation: conversation, devices: devices, send: { _, _ in .ended }) { _, _ in .ended }
         channels.files = files
+        panels = PanelsChannel(conversation: conversation, create: { _ in .ended }, write: { _ in .ended }, alone: { _ in false }, found: { _ in [] })
+        files.panels = panels
+        filesPanel = FilesPanelModel(opener: files)
         (controller, self.phase, showForm, showJoin, self.refused, cancelNote, self.storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers) =
             (nil, phase, form, join, refused, note, storesOpen, devices, SettingsModel(devices: devices), channels, conversation, composers)
         link = LinkModel(light: .connected)

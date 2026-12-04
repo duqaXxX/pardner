@@ -100,9 +100,12 @@ public enum OpenAnswer: Sendable, Equatable {
 public struct OpenRequest: Sendable, Equatable {
     public let prompt: Message
     public internal(set) var answer: OpenAnswer = .sent
+    /// Every message the bot sent to the request, which the device that made it deletes once it has read the answer (files and GitHub panels design, D4).
+    public internal(set) var replies: [MessageRef] = []
 
     /// What the bot said, in position order: a start or a cut never undoes an answer.
     mutating func take(_ m: Message) {
+        replies.append(m.ref)
         switch (m.body, answer) {
         case (.start, .sent): answer = .started
         case (.cut, .sent), (.cut, .started): answer = .cut
@@ -325,6 +328,11 @@ public struct Channel: Sendable, Equatable {
 
     /// The clicks on a call's path, by their prompt's reference. A click is no row on any device: its bot's start, cut and answer go to the window that asked.
     public internal(set) var opens: [MessageRef: OpenRequest] = [:]
+    /// The panels' requests of the owner's own devices (files and GitHub panels design, section 4), by their prompt's reference, with what their bot said: a prompt
+    /// is never drawn, nor is any answer of a bot to it. Read apart from `opens` though a request carries `open`, since no click made it.
+    public internal(set) var panels: [MessageRef: OpenRequest] = [:]
+    // Every panel request seen, from any sender: the answers to one are hidden whoever sent it.
+    var panelPrompts: Set<MessageRef> = []
     /// The setup of each bot of the channel, from whichever is placed later: its newest state (kind 8, of the person's own bots, design 4.8) or its newest line to a
     /// `/bind` prompt, visible or a control, that carries the field (channel folder design, 2; bot setup design 3.3).
     public internal(set) var bound: [Data: BindAnswer] = [:]
@@ -341,6 +349,16 @@ public struct Channel: Sendable, Equatable {
     }
 
     init(id: Data, own: Set<Data> = [], bots: Set<Data> = []) { (self.id, self.own, ownBots) = (id, own, bots) }
+
+    /// Whether every message read is a panel's request or an answer to one, by the rule `fold` hides them by (a channel with none is such too). A message with no
+    /// body yet, or any other, makes it false: what is not known to be panel traffic counts as an ordinary message.
+    public var holdsOnlyPanelMessages: Bool {
+        messages.allSatisfy { m in
+            if m.panel != nil, case .prompt = m.body { return true }
+            if let re = m.re, (3...7).contains(m.kind), panelPrompts.contains(re) { return true }
+            return false
+        }
+    }
 
     /// The thread a message of this channel belongs to, once read.
     public func thread(of ref: MessageRef) -> MessageThread? { threadOf[ref].flatMap { threads[$0] } }
@@ -391,6 +409,18 @@ public struct Channel: Sendable, Equatable {
             }
         }
         if let re = m.re, controls[re] == true, hidden(answerTo: m) { return }
+        // A panel's request is hidden from any sender; it fills the panel's store only from the person's own devices, as a click does.
+        if m.panel != nil, case .prompt = m.body {
+            panelPrompts.insert(m.ref)
+            if own.contains(m.sender) { panels[m.ref] = OpenRequest(prompt: m) }
+            return
+        }
+        // Its answers (kinds 3 to 7) are hidden whoever wrote them, and read only from the bot the request went to (invariant 1: another bot of the channel
+        // could otherwise fill the owner's panel).
+        if let re = m.re, (3...7).contains(m.kind), panelPrompts.contains(re) {
+            if let request = panels[re], m.sender == request.prompt.to { panels[re]?.take(m) }
+            return
+        }
         // A click counts as one only from the person's own devices, as a control prompt does; any other prompt with the field is a prompt.
         if m.open, case .prompt = m.body, trusts(controlFrom: m) {
             opens[m.ref] = OpenRequest(prompt: m)
@@ -717,16 +747,21 @@ public struct BotProfile: Sendable, Equatable {
     public let folders: [String]?
     /// The allowed root the folders are relative to (bot setup design 3.6): present only with `folders`; nil from a bot older than the field.
     public let root: String?
+    /// The panels the bot serves (files and GitHub panels design, section 4); nil from a bot older than the field.
+    public let panels: [String]?
 
     /// A profile as the link tells it; `account` and `plan` are the agent's login, shown beside the name. A `root` with no `folders` is dropped:
     /// the two are one pair.
     public init(
-        name: String, account: String?, plan: String?, icon: Data?, models: [ProfileModel] = [], folders: [String]? = nil, root: String? = nil
+        name: String, account: String?, plan: String?, icon: Data?, models: [ProfileModel] = [], folders: [String]? = nil, root: String? = nil, panels: [String]? = nil
     ) {
-        (self.name, self.account, self.plan, self.icon, self.models, self.folders, self.root) = (
-            name, account, plan, icon, models, folders, folders == nil ? nil : root
+        (self.name, self.account, self.plan, self.icon, self.models, self.folders, self.root, self.panels) = (
+            name, account, plan, icon, models, folders, folders == nil ? nil : root, panels
         )
     }
+
+    /// Whether the bot serves the panel `name`: the app asks it for nothing else.
+    public func serves(_ name: String) -> Bool { panels?.contains(name) == true }
 }
 
 /// The names the link shows (names design 3), by the id each names: a channel's, the person's and a device's. A bot is named by its profile.
@@ -768,6 +803,8 @@ public struct ShownArrangement: Sendable, Equatable {
 
     /// Nil when no arrangement shows (before any is told, or none is held).
     public private(set) var sections: [Section]?
+    /// The Panels channel the arrangement names (files and GitHub panels design, section 4); nil when none is named.
+    public private(set) var panels: Data?
     /// Every kind 17 of the space is read and applied: the section acts are offered only then.
     public private(set) var current = false
     /// The device waits for a copy of a kind 17 that is still to come.
@@ -780,6 +817,7 @@ public struct ShownArrangement: Sendable, Equatable {
             guard let id = entry["id"]?.stringValue, let name = entry["name"]?.stringValue else { return nil }
             return Section(id: id, name: name, channels: (entry["channels"]?.arrayValue ?? []).compactMap { $0.stringValue.flatMap(Self.bytes(hex:)) }, parent: entry["parent"]?.stringValue)
         }
+        panels = effect["panels"]?.stringValue.flatMap(Self.bytes(hex:))
         (current, behind, notApplied) = (effect["current"] == .bool(true), effect["behind"] == .bool(true), effect["notApplied"] == .bool(true))
     }
 
@@ -953,8 +991,8 @@ public struct ReadingModel: Sendable, Equatable {
     /// One `names` effect of the link.
     public mutating func take(names effect: HostValue) { names.take(effect) }
 
-    /// The names of the person's channels, which a new or changed name is checked against: the names log keeps a deleted channel's name.
-    public var channelNames: [Data: String] { names.channels.filter { !erasedChannels.contains($0.key) } }
+    /// The names of the person's channels, which a new or changed name is checked against: the names log keeps a deleted channel's name, and the hidden Panels channel is no channel of theirs.
+    public var channelNames: [Data: String] { names.channels.filter { !erasedChannels.contains($0.key) && $0.key != arrangement.panels } }
 
     /// One `arrangement` effect of the link.
     public mutating func take(arrangement effect: HostValue) { arrangement.take(effect) }
@@ -1022,6 +1060,7 @@ public struct ReadingModel: Sendable, Equatable {
         profiles[bot] = BotProfile(
             name: name, account: p?["account"]?["name"]?.stringValue, plan: p?["account"]?["plan"]?.stringValue,
             icon: p?["icon"]?.bytesValue, models: p?["models"]?.arrayValue?.compactMap(ProfileModel.init) ?? [],
-            folders: p?["folders"]?.arrayValue.map { Self.unique($0.compactMap(\.stringValue)) }, root: p?["root"]?.stringValue)
+            folders: p?["folders"]?.arrayValue.map { Self.unique($0.compactMap(\.stringValue)) }, root: p?["root"]?.stringValue,
+            panels: p?["panels"]?.arrayValue.map { $0.compactMap(\.stringValue) })
     }
 }

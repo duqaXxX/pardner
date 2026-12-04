@@ -43,6 +43,8 @@ public protocol RelayLinking: AnyObject, Sendable {
     func submit(kind: UInt8, signed: Data, sig: Data) async throws -> SubmitOutcome
     func build(_ act: DeviceAct) async throws -> BuildOutcome
     func createChannel(name: String) async throws -> CreateOutcome
+    func aloneIn(channel: Data) async -> Bool
+    func ownAloneNamed(name: String) async -> [Data]
     func send(channel: Data, draft: OutboxDraft) async throws -> SendOutcome
     func setName(kind: Int, target: Data?, text: String) async throws -> SendOutcome
     func setProfile(_ patch: ProfilePatch) async throws -> SendOutcome
@@ -224,6 +226,13 @@ public actor PairingController {
     /// earlier pairing is published within one run (bot avatar design 2).
     var avatars: [Data: Data] = [:] { didSet { publishNames() } }
     var cancelRequested = false
+    /// The channels the app made for itself: the sidebar's creating row and refusal leave out these channels alone. While a quiet creation is
+    /// open (`quietCalls`) the `creating` and refusal effects wait in `held`, since the answer that names its channel is not there yet.
+    private var quietChannels: Set<Data> = []
+    /// The name of the app's own hidden channel, the Panels channel (files and GitHub panels design, section 4).
+    public static let panelsName = "panels"
+    private var quietCalls = 0
+    private var held: [(event: RelayEvent, id: Int)] = []
     private var launching = false
     var isShutDown = false
     // What a cancel while enrolling reads. A refusal stands until the person types the secret again (or a new attempt starts): a
@@ -499,9 +508,49 @@ public actor PairingController {
 
     /// Makes a channel with its name through the running connection (bot setup design 3.2); the link's `creating` effect puts it
     /// in `channels.creating`, and takes it out when it is read back or refused.
-    public func createChannel(name: String) async throws -> CreateOutcome {
+    ///
+    /// With `quiet` the creation is the app's own (the Panels channel, files and GitHub panels design, section 4): the `creating` effect
+    /// and the refusal of the channel it made never reach `channels`, so the sidebar shows neither. The channel is known by the call's
+    /// answer alone, so the effects that come while it is open are held until it returns, then handled by their channel: another
+    /// channel's row and refusal show as they would.
+    public func createChannel(name: String, quiet: Bool = false) async throws -> CreateOutcome {
         guard let link else { return .ended }
-        return try await link.createChannel(name: name)
+        var made: Data?
+        if quiet { quietCalls += 1 }
+        defer {
+            if quiet {
+                quietCalls -= 1
+                if let made { quietChannels.insert(made) }
+                if quietCalls == 0 { releaseHeld() }
+            }
+        }
+        let outcome = try await link.createChannel(name: name)
+        // A creation the store did not keep has told its effects (its creating row) all the same: they are kept quiet too.
+        if quiet {
+            switch outcome {
+            case .created(let channel), .notSaved(let channel): made = channel
+            default: break
+            }
+        }
+        return outcome
+    }
+
+    private func releaseHeld() {
+        let events = held
+        held = []
+        for (event, id) in events where id == connectionID { channelEffect(event) }
+    }
+
+    /// Whether the person is the one member of `channel` (R3-6): the check before a panel request goes to the Panels channel.
+    public func aloneIn(channel: Data) async -> Bool {
+        guard let link else { return false }
+        return await link.aloneIn(channel: channel)
+    }
+
+    /// The channels the person is the one member of and that carry `name`, the one being created included; empty with no connection.
+    public func ownAloneNamed(name: String) async -> [Data] {
+        guard let link else { return [] }
+        return await link.ownAloneNamed(name: name)
     }
 
     /// Queues one message in a channel's outbox through the running connection (new channel design 3.3).
@@ -612,8 +661,8 @@ public actor PairingController {
         // The channel state is set before any suspension below too: a stop that runs in one moves `connectionID` first.
         switch event {
         case .outbox(let effect): outboxChanged(effect)
-        case .creating(let effect): creationChanged(effect)
-        case .channelRefused(let effect): creationRefused(effect)
+        case .creating, .channelRefused:
+            if quietCalls > 0 { held.append((event, id)) } else { channelEffect(event) }
         case .channelFault(let effect): if let channel = effect["channel"]?.bytesValue { channels.faulted.insert(channel) }
         case .channelFaultDropped(let effect): if let channel = effect["channel"]?.bytesValue { channels.faulted.remove(channel) }
         default: break
@@ -709,17 +758,29 @@ public actor PairingController {
         }
     }
 
+    private func channelEffect(_ event: RelayEvent) {
+        switch event {
+        case .creating(let effect): creationChanged(effect)
+        case .channelRefused(let effect): creationRefused(effect)
+        default: break
+        }
+    }
+
     private func creationRefused(_ effect: HostValue) {
         guard let channel = effect["channel"]?.bytesValue, let code = effect["code"]?.numberValue else { return }
+        if quietChannels.contains(channel) { return }
         channels.refusal = CreationRefusal(channel: channel, code: Int(code))
     }
 
-    /// The link's `creating` effect: the channel being created, or none. A new creation clears the last refusal.
+    /// The link's `creating` effect: the channel being created, or none. A new creation clears the last refusal. At a start the link tells a stored creation with
+    /// its name: one named as the Panels channel is the app's own, made quietly by the run that stored it, whose memory of that (`quietChannels`) is gone.
     private func creationChanged(_ effect: HostValue) {
         guard let channel = effect["channel"]?.bytesValue else {
             channels.creating = nil
             return
         }
+        if effect["name"]?.stringValue == Self.panelsName { quietChannels.insert(channel) }
+        if quietChannels.contains(channel) { return }
         channels.refusal = nil
         channels.creating = PendingChannel(channel: channel)
     }

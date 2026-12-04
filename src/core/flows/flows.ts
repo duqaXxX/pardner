@@ -5,6 +5,7 @@ import type { OtherFlows } from "./contract.ts";
 import { defaultsFlow } from "./defaults.ts";
 import { deleted } from "./deleted.ts";
 import { diffFlow } from "./diff.ts";
+import { panelFiles, panelOpen } from "./files-panel.ts";
 import { rootGone } from "./gone.ts";
 import { InFlight } from "./in-flight.ts";
 import { Inbound } from "./inbound.ts";
@@ -76,6 +77,8 @@ export function buildFlows(deps: FlowDeps): Built {
       deleted: deleted(deps),
       stop: inboundStop(deps, talk, inFlight),
       openFile: openFile(deps),
+      panelFiles: panelFiles(deps),
+      panelOpen: panelOpen(deps),
     }),
   };
 }

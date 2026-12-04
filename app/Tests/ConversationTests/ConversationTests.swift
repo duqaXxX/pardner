@@ -422,6 +422,22 @@ final class ConversationTests: XCTestCase {
         XCTAssertNil(w.conversation.profiles[w.bot]?.root, "a root that is no text is skipped")
     }
 
+    func testAProfileCarriesThePanelsTheBotServes() {
+        var w = World()
+        func tell(_ fields: [String: HostValue]) {
+            w.conversation.take(profile: .object(["do": .string("profile"), "bot": .bytes(w.bot), "profile": .object(["name": .string("mini")].merging(fields) { $1 })]))
+        }
+        tell([:])
+        XCTAssertNil(w.conversation.profiles[w.bot]?.panels, "a bot older than the field tells none")
+        XCTAssertEqual(w.conversation.profiles[w.bot]?.serves("files"), false)
+        tell(["panels": .array([.string("files"), .string("later"), .number(3)])])
+        XCTAssertEqual(w.conversation.profiles[w.bot]?.panels, ["files", "later"], "a name this version does not know is carried; a value that is no text is skipped")
+        XCTAssertEqual(w.conversation.profiles[w.bot]?.serves("files"), true)
+        XCTAssertEqual(w.conversation.profiles[w.bot]?.serves("github"), false)
+        tell(["panels": .array([])])
+        XCTAssertEqual(w.conversation.profiles[w.bot]?.serves("files"), false, "a bot that serves none")
+    }
+
     func testAProfileIsShownThenDropped() {
         var w = World()
         w.conversation.take(profile: .object([

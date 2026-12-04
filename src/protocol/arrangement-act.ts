@@ -1,9 +1,16 @@
 /**
- * The five acts of the sidebar's sections (sidebar sections design 3): the arrangement an act makes of the one a
+ * The five acts of the sidebar's sections (sidebar sections design 3) and the one that names the Panels channel (files panel design 4): the arrangement an act makes of the one a
  * device shows, built whole. The base, the encoding and the limits are the caller's.
  */
 import { KIND_DEVICE_NAME } from "./messages.ts";
-import { type Arrangement, carriedFits, MAX_CHANNELS, MAX_SECTIONS, readName } from "./profile.ts";
+import {
+  type Arrangement,
+  carriedFits,
+  isChannelId,
+  MAX_CHANNELS,
+  MAX_SECTIONS,
+  readName,
+} from "./profile.ts";
 
 /** An act of the person on the sections; ids are lowercase hex, `null` is "last", "no section" or "top level" as the designs' tables say. */
 export type ArrangeAct =
@@ -11,7 +18,8 @@ export type ArrangeAct =
   | { type: "section-rename"; section: string; name: string }
   | { type: "section-move"; section: string; before: string | null; parent: string | null }
   | { type: "section-remove"; section: string }
-  | { type: "channel-move"; channel: string; section: string | null; before: string | null };
+  | { type: "channel-move"; channel: string; section: string | null; before: string | null }
+  | { type: "panels"; channel: string };
 
 const isId = (x: unknown): x is string => typeof x === "string";
 const orNull = (x: unknown): x is string | null => x === null || isId(x);
@@ -37,6 +45,7 @@ export function applyAct(
     "section-move": isId(section) && orNull(before) && orNull(parent), // `parent` is required: absent is no top level
     "section-remove": isId(section),
     "channel-move": isId(channel) && orNull(section) && orNull(before),
+    panels: isChannelId(channel),
   };
   const named = a.type === "section-new" || a.type === "section-rename";
   if (
@@ -47,6 +56,11 @@ export function applyAct(
     (before != null && before === (a.type === "channel-move" ? channel : section))
   )
     return "bad-input";
+  // The Panels channel is carried beside the sections: a field the relay never reads, so it is no channel the sequence must hold. It counts in the carried bound like any carried field.
+  if (a.type === "panels") {
+    const made = { ...shown, carried: { ...shown.carried, panels: channel } };
+    return carriedFits(made) ? made : "too-many";
+  }
   const sections = shown.sections.map((s) => ({
     ...s,
     channels: [...s.channels],

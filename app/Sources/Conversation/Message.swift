@@ -309,6 +309,9 @@ public struct Message: Sendable, Equatable {
     public let answers: MessageRef?
     /// A kind 2 whose content says `"open": true`: a click on a call's path, which the bot answers with the file (file-content design, 3.3). It is never drawn.
     public let open: Bool
+    /// A kind 2 whose content has a string `panel`: a panel's request (`files`, `github`, `issue`, `open`; any other name too, a newer app's), which no screen draws
+    /// from any sender (files and GitHub panels design, section 4). The reading's store keeps the owner's own.
+    public let panel: String?
     /// A kind 5 that names the time the file it carries was last changed, on the bot's clock.
     public let modified: Date?
 
@@ -360,6 +363,7 @@ public struct Message: Sendable, Equatable {
         answers = kind == 1 ? (fields?["answers"] as? String).flatMap(MessageRef.init(id:)) : nil
         control = kind == 2 && ControlPrompt.holds(fields, inThread: thread != nil)
         open = kind == 2 && Self.flag(fields?["open"])
+        panel = kind == 2 ? fields?["panel"] as? String : nil
         modified = kind == 5 ? (fields?["modified"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } : nil
         noSession = kind == 5 && fields?["session"] as? Bool == false
         body = fields.map { Self.body(kind: Int(kind), $0, text: view["text"]?.stringValue ?? "") } ?? .unreadable

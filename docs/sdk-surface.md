@@ -94,7 +94,7 @@ a release with no notice, so it is the first place to look when a release misbeh
 | `@anthropic-ai/claude-agent-sdk` | `SessionMessage` | type | turns.ts: turnsOf | package | none |
 | `@anthropic-ai/claude-agent-sdk` | `createSdkMcpServer` | function | daemon-tools.ts: daemonServer | reference | P49 |
 | `@anthropic-ai/claude-agent-sdk` | `forkSession` | function | backend.ts: ClaudeBackend.forkSession | reference | P43 |
-| `@anthropic-ai/claude-agent-sdk` | `getSessionInfo` | function | backend.ts: ClaudeBackend.sessionTitle | reference | none |
+| `@anthropic-ai/claude-agent-sdk` | `getSessionInfo` | function | backend.ts: ClaudeBackend.sessionTitle, ClaudeBackend.sessionPlace | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `getSessionMessages` | function | turns.ts: turnsAfter, lastTurn | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `listSessions` | function | listing.ts: directorySessions | reference | P6 |
 | `@anthropic-ai/claude-agent-sdk` | `query` | function | session.ts: ClaudeSession.constructor | reference | none |
@@ -169,7 +169,7 @@ a release with no notice, so it is the first place to look when a release misbeh
 | `RewindFilesResult` | `insertions` | field | rewind.ts: filesRestore | reference | P44 |
 | `RewindFilesResult` | `deletions` | field | rewind.ts: filesRestore | reference | P44 |
 | `RewindFilesResult` | `skippedLinks` | field | rewind.ts: filesRestore | reference | P44 |
-| `getSessionInfo` | `dir` | option | backend.ts: ClaudeBackend.sessionTitle | reference | none |
+| `getSessionInfo` | `dir` | option | backend.ts: ClaudeBackend.sessionTitle, ClaudeBackend.sessionPlace | reference | none |
 | `getSessionInfo` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | none |
 | `getSessionMessages` | `includeSystemMessages` | option | backend.ts: ClaudeBackend.#rewindStart | package | none |
 | `getSessionMessages` | `dir` | option | turns.ts: turnsAfter, lastTurn | reference | none |
@@ -261,6 +261,7 @@ a release with no notice, so it is the first place to look when a release misbeh
 | `SDKResultMessage` | `total_cost_usd` | field | translate.ts: costOf | reference | none |
 | `SDKResultMessage` | `user_message_uuid` | field | translate.ts: answersOf | reference | none |
 | `SDKResultMessage` | `user_message_uuids` | field | translate.ts: answersOf | reference | none |
+| `SDKSessionInfo` | `createdAt` | field | backend.ts: ClaudeBackend.sessionPlace | reference | none |
 | `SDKSessionInfo` | `customTitle` | field | info.ts: listedSession; backend.ts: ClaudeBackend.sessionTitle | reference | P32 |
 | `SDKSessionInfo` | `fileSize` | field | info.ts: listedSession | reference | none |
 | `SDKSessionInfo` | `gitBranch` | field | info.ts: listedSession | reference | none |
@@ -632,6 +633,12 @@ no check covers them here.
   substitute: with no title it answers the session's first prompt, so `ClaudeBackend.sessionTitle`
   reads `customTitle` alone, through `getSessionInfo` alone since it runs after every turn. A `system` message `session_title_changed` exists in the stream and
   in no declaration; the daemon does not read it.
+- `SDKSessionInfo.createdAt` (`sdk.d.ts` 0.3.334, line 6706; the reference table of `getSessionInfo`) is
+  "creation time in integer milliseconds since epoch, extracted from the first entry's timestamp".
+  `ClaudeBackend.sessionPlace` reads it as the thread's start for the Files panel's changed labels,
+  because the transcript's first record carries no `timestamp` of its own (0 of the 20 newest
+  transcripts of the owner's Mac, 2026-12-03), while `createdAt` was present in 20 of 20 and equal
+  to the first timestamped record.
 - `trust.ts: workspaceTrusted` reads `projects["<path>"].hasTrustDialogAccepted` and
   `chrome.ts: chromeEnabled` reads `claudeInChromeDefaultEnabled`, both in Claude Code's own
   `~/.claude.json`, or in `<CLAUDE_CONFIG_DIR>/.claude.json` when the daemon's file sets that

@@ -7,8 +7,7 @@
  */
 
 import { footerFields, formatWorkDuration, valueWithDetail } from "../../core/port.ts";
-import { idKey } from "../../protocol/device-log.ts";
-import { membersOf } from "../../protocol/member-log.ts";
+import { isOnlyMember } from "../../protocol/member-log.ts";
 import type { Bytes } from "../../protocol/platform.ts";
 import type { Reading } from "../../protocol/reading.ts";
 import type { FooterFields, UsageLimit } from "../seam.ts";
@@ -23,8 +22,7 @@ export interface Owner {
 export function ownerAlone(owner: Owner | undefined, channel: Bytes): boolean {
   const view = owner?.reading.channel(channel);
   if (!owner || !view) return false;
-  const members = membersOf(view.members);
-  return members.size === 1 && members.has(idKey(owner.person));
+  return isOnlyMember(view.members, owner.person);
 }
 
 const limit = (l: UsageLimit | null) => (l ? { percent: l.percent, resetsAt: l.resetsAt } : null);

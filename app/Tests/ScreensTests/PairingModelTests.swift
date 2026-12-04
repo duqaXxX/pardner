@@ -275,7 +275,7 @@ final class PairingModelTests: XCTestCase {
         // A failed write ends the connection with this fault: the sheet and the typed name wait for Retry and the answer.
         model.apply(.fault(.failed, "Pardner could not save what it is sending"))
         model.apply(.paired)
-        model.channels.finishCreate(.notSaved)
+        model.channels.finishCreate(.notSaved(channel: Data(repeating: 1, count: 32)))
         XCTAssertEqual(model.channels.sheet, .create)
         XCTAssertEqual(model.channels.nameText, "docs")
         XCTAssertEqual(model.channels.problem, "Pardner could not save the new channel. Try again.")

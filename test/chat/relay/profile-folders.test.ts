@@ -14,6 +14,7 @@ import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
 const INTERVAL = 60_000;
 const FOLDERS = ["app", "app/api", "notes"];
 const ROOT = "/work/projects";
+const PANELS = ["files"];
 
 async function profiles(r: Awaited<ReturnType<typeof rig>>) {
   const held = await r.held();
@@ -60,7 +61,12 @@ test(
       assert.equal((await profiles(r)).length, 0, "the scan has not told yet: no decision");
       b.profile?.folders(FOLDERS, ROOT);
       await b.until(async () => (await profiles(r)).length === 1);
-      assert.deepEqual((await profiles(r))[0], { name: "mini", folders: FOLDERS, root: ROOT });
+      assert.deepEqual((await profiles(r))[0], {
+        name: "mini",
+        panels: PANELS,
+        folders: FOLDERS,
+        root: ROOT,
+      });
       // A burst within one tick, and a change inside the minute: one write when it ends.
       b.profile?.folders(["a"], ROOT);
       b.profile?.folders(["a", "b"], ROOT);
@@ -78,7 +84,12 @@ test(
       b.profile?.folders([], ROOT); // the last folder gone: an empty list is a list
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 3);
-      assert.deepEqual((await profiles(r))[2], { name: "mini", folders: [], root: ROOT });
+      assert.deepEqual((await profiles(r))[2], {
+        name: "mini",
+        panels: PANELS,
+        folders: [],
+        root: ROOT,
+      });
       await b.stop();
 
       b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock, scansFolders: true });
@@ -106,7 +117,11 @@ test(
       await b.rested();
       b.profile?.folders(null, ROOT);
       await b.until(async () => (await profiles(r)).length === 1);
-      assert.deepEqual((await profiles(r))[0], { name: "mini" }, "the list is unknown, not empty");
+      assert.deepEqual(
+        (await profiles(r))[0],
+        { name: "mini", panels: PANELS },
+        "the list is unknown, not empty",
+      );
       b.profile?.folders(FOLDERS, ROOT);
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 2);
@@ -124,7 +139,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
         (await profiles(r))[2],
-        { name: "studio", folders: FOLDERS, root: ROOT },
+        { name: "studio", panels: PANELS, folders: FOLDERS, root: ROOT },
         "a changed configuration carries the list while this run's scan fails",
       );
     } finally {
@@ -170,7 +185,11 @@ test(
       assert.equal((await profiles(r)).length, 0, "still waiting for the scan");
       time.advance(1);
       await b.until(async () => (await profiles(r)).length === 1);
-      assert.deepEqual((await profiles(r))[0], { name: "mini" }, "no list is known: none written");
+      assert.deepEqual(
+        (await profiles(r))[0],
+        { name: "mini", panels: PANELS },
+        "no list is known: none written",
+      );
       b.profile?.folders(FOLDERS, ROOT); // the scan answers at last
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 2);
@@ -185,7 +204,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
         (await profiles(r))[2],
-        { name: "studio", folders: FOLDERS, root: ROOT },
+        { name: "studio", panels: PANELS, folders: FOLDERS, root: ROOT },
         "the newest profile's list is carried",
       );
     } finally {
@@ -247,12 +266,22 @@ test(
       await b.rested();
       b.profile?.folders(FOLDERS, ROOT);
       await b.until(async () => (await profiles(r)).length === 1);
-      assert.deepEqual((await profiles(r))[0], { name: "mini", folders: FOLDERS, root: ROOT });
+      assert.deepEqual((await profiles(r))[0], {
+        name: "mini",
+        panels: PANELS,
+        folders: FOLDERS,
+        root: ROOT,
+      });
       // The same folder names under another root: the app would show other paths.
       b.profile?.folders(FOLDERS, "/other");
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 2);
-      assert.deepEqual((await profiles(r))[1], { name: "mini", folders: FOLDERS, root: "/other" });
+      assert.deepEqual((await profiles(r))[1], {
+        name: "mini",
+        panels: PANELS,
+        folders: FOLDERS,
+        root: "/other",
+      });
       await b.stop();
 
       // A restart whose scan fails (the new root cannot be read): the pair in force stays whole.
@@ -262,14 +291,14 @@ test(
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
         (await profiles(r))[2],
-        { name: "studio", folders: FOLDERS, root: "/other" },
+        { name: "studio", panels: PANELS, folders: FOLDERS, root: "/other" },
         "the carried folders keep the root they were listed under",
       );
       // A root the codec refuses is no root: the folders go as an older bot's.
       b.profile?.folders(["x"], "/wo\u202erk");
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 4);
-      assert.deepEqual((await profiles(r))[3], { name: "studio", folders: ["x"] });
+      assert.deepEqual((await profiles(r))[3], { name: "studio", panels: PANELS, folders: ["x"] });
     } finally {
       await b.stop();
       await r.stop();

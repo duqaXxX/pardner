@@ -9,6 +9,7 @@ import type {
   ListPick,
   MessageId,
   OwnerAnswer,
+  PanelAbout,
   ThreadRef,
 } from "../../chat/seam.ts";
 
@@ -27,6 +28,8 @@ export interface Flows {
   readonly deleted?: (gone: Gone) => Promise<void>;
   readonly stop?: (ref: ThreadRef) => Promise<boolean>;
   readonly openFile?: NonNullable<ChatInbound["openFile"]>;
+  readonly panelFiles?: NonNullable<ChatInbound["panelFiles"]>;
+  readonly panelOpen?: NonNullable<ChatInbound["panelOpen"]>;
 }
 
 export class Inbound implements ChatInbound {
@@ -71,6 +74,14 @@ export class Inbound implements ChatInbound {
 
   openFile(ref: ThreadRef, path: string): ReturnType<NonNullable<ChatInbound["openFile"]>> {
     return this.#flow("openFile")(ref, path);
+  }
+
+  panelFiles(about: PanelAbout): ReturnType<NonNullable<ChatInbound["panelFiles"]>> {
+    return this.#flow("panelFiles")(about);
+  }
+
+  panelOpen(about: PanelAbout, path: string): ReturnType<NonNullable<ChatInbound["panelOpen"]>> {
+    return this.#flow("panelOpen")(about, path);
   }
 
   #flow<Name extends keyof Flows>(name: Name): NonNullable<Flows[Name]> {

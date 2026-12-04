@@ -132,6 +132,7 @@ struct FileViewer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(PardnerColor.bg)
         .task(id: opener.wanted(content)) { await opener.fetchWanted(content) }
+        .task(id: opener.closed(content)) { opener.settleClosed(content) }
     }
 
     /// The sender's avatar and name, then when and where (a path: the path, and when it was read).

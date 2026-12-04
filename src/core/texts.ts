@@ -151,6 +151,17 @@ export const OPEN_NOT_OPENABLE =
   "`{path}` is not a file this session read, created or changed, or inside its folder.";
 // Shown only by a chat that cannot share a file into a thread.
 export const OPEN_UNAVAILABLE = naming("{chat} cannot show a file here, so `/open` does nothing.");
+// The Files panel's refusals: a channel or thread the daemon keeps no record of, a folder gone, and a
+// relay that did not take the list (`{error}` is the chat's reason).
+export const PANEL_NO_FOLDER = "This channel has no folder.";
+export const PANEL_FOLDER_GONE = "The folder is not there any more.";
+// A panel request that came in a channel with another person in it: the bot serves panels in a
+// channel of the owner's alone (the relay module checks it, before the core is asked).
+export const PANEL_NOT_ALONE = "Panels are served only in a channel where you are the one member.";
+export const PANEL_LIST_REFUSED = "The list of files could not be shared: {error}.";
+// The list whose copy the bot lost when it stopped, as `FILE_LOST` says for a file.
+export const PANEL_LIST_LOST =
+  "The list of files could not be sent: the bot lost its copy when it stopped.";
 // What the model reads when it asks the daemon to share a file into the thread. `{path}` is the
 // path it sent (`SHARE_DONE`: the file's path from the folder); `{size}` the most the chat takes as one file; `{error}` the chat's own code.
 export const SHARE_DONE = "`{path}` was shared into the thread.";

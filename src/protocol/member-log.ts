@@ -149,6 +149,12 @@ export const membersOf = (log: readonly LoggedMember[]): Set<string> =>
     ? new Set([idKey(log[0].entry.signerPerson)])
     : new Set(stateOf(log).members.keys());
 
+/** Whether `person` is the only member after a log: an invited person is no member and holds no key until the accept (files panel design 4, R3-6). */
+export const isOnlyMember = (log: readonly LoggedMember[], person: Bytes): boolean => {
+  const members = membersOf(log);
+  return members.size === 1 && members.has(idKey(person));
+};
+
 /**
  * Whether `signed` with `signature` may follow `log` (security design 4): the structure, then the
  * signer's device, then the signature, then the rules. `devices` is the signing person's device

@@ -202,6 +202,92 @@ test(
   },
 );
 
+const panelAnswer = JSON.stringify({ markdown: "", panel: "files" });
+
+test(
+  "a panel answer whose blob is lost at a restart becomes a refusal of a panel that names the list: no panel, no session",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const first = botOn(r, { put: pretend });
+    assert.equal(
+      await first.outbox.queueFile(r.channel, draft(panelAnswer, "files.json")),
+      "queued",
+    );
+    const before = first.queued();
+    await first.stop();
+    new BlobFiles(join(r.dir, "blobs")).remove(before[0]?.files[0]?.id as Uint8Array);
+    const b = botOn(r, { put: pretend });
+    try {
+      assert.deepEqual(JSON.parse(b.queued()[0]?.content as string), {
+        markdown: texts.PANEL_LIST_LOST,
+        session: false,
+      });
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a panel answer whose re-put is refused goes as a refusal of a panel that names the list: no panel, no session",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const first = botOn(r, { put: pretend });
+    assert.equal(
+      await first.outbox.queueFile(r.channel, draft(panelAnswer, "files.json")),
+      "queued",
+    );
+    await first.stop();
+    const b = botOn(r, { put: () => async () => 8 });
+    try {
+      b.connection.start();
+      await b.until(() => b.queued().length === 0);
+      const [message] = (await r.held()).messages;
+      const body = r.body(message as { signed: Uint8Array });
+      assert.deepEqual(body, {
+        markdown: texts.PANEL_LIST_REFUSED.replace("{error}", "it is too large for the relay"),
+        session: false,
+      });
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+const openAnswer = JSON.stringify({ markdown: "", panel: "open" });
+
+test(
+  "the open panel's answer whose re-put is refused keeps the file's name in its refusal",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const first = botOn(r, { put: pretend });
+    assert.equal(await first.outbox.queueFile(r.channel, draft(openAnswer, "src/a.ts")), "queued");
+    await first.stop();
+    const b = botOn(r, { put: () => async () => 8 });
+    try {
+      b.connection.start();
+      await b.until(() => b.queued().length === 0);
+      const [message] = (await r.held()).messages;
+      const body = r.body(message as { signed: Uint8Array });
+      assert.deepEqual(body, {
+        markdown: texts.SHARE_REFUSED.replace("{path}", "src/a.ts").replace(
+          "{error}",
+          "it is too large for the relay",
+        ),
+        session: false,
+      });
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
 test(
   "a put the relay refuses or finds too large fails the send and keeps no blob file",
   DARWIN,

@@ -43,12 +43,18 @@ export interface Profile {
    * the app shows `root/folder`. Only with `folders`; a bot older than this field has none.
    */
   root?: string | undefined;
+  /**
+   * The panels the bot serves (`"files"`), at most 8 names of 1 to 32 characters: an app asks a bot
+   * for a panel only when its name is here. A name this version does not know reads and is carried.
+   */
+  panels?: string[] | undefined;
 }
 
 const MAX_MODELS = 64;
 export const MAX_FOLDERS = 500;
 const MAX_FOLDER = 1_024;
 const MAX_LEVELS = 16;
+export const MAX_PANELS = 8;
 
 const MAX_ICON = 65_536;
 const MAX_ICON_TEXT = 4 * Math.ceil(MAX_ICON / 3); // its base64, refused before it is decoded
@@ -281,6 +287,12 @@ export function readProfile(content: string): Result<Profile> {
     if (!profile.folders || !readableRoot(json.root)) return fail("bad-input");
     profile.root = json.root;
   }
+  if ("panels" in json) {
+    const list = json.panels;
+    if (!Array.isArray(list) || list.length > MAX_PANELS || !list.every((v) => text(v, 1, 32)))
+      return fail("bad-input");
+    profile.panels = list;
+  }
   return ok(profile);
 }
 
@@ -300,6 +312,7 @@ export function encodeProfile(p: Profile): string {
     }),
     ...(p.folders && { folders: p.folders }),
     ...(p.root !== undefined && { root: p.root }),
+    ...(p.panels && { panels: p.panels }),
   });
   if (!readProfile(content).ok) throw new RangeError("a profile readProfile refuses");
   return content;
@@ -451,6 +464,13 @@ export function carriedFits(a: Arrangement): boolean {
 
 const hexOf = (v: unknown, pattern: RegExp): v is string =>
   typeof v === "string" && pattern.test(v);
+
+/** Whether `v` is a channel id: 64 lowercase hex digits. */
+export const isChannelId = (v: unknown): v is string => hexOf(v, HEX_CHANNEL);
+
+/** The Panels channel an arrangement names (files panel design 4, D5): its carried `panels` when that is a channel id, else `null`. */
+export const panelsOf = (a: Arrangement): string | null =>
+  isChannelId(a.carried.panels) ? a.carried.panels : null;
 
 // Whether `b` is a base: null, or the sender and message name of the message it was built over.
 const baseFits = (b: unknown): b is { sender: string; name: string } | null =>

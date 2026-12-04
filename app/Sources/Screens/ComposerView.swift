@@ -16,6 +16,8 @@ struct ComposerField: NSViewRepresentable {
     @Binding var scroll: CGFloat
     /// The room of the bot's chip, which the first line of the text starts after.
     var indent: CGFloat = 0
+    /// False inside a view that is `.disabled`: SwiftUI does not reach into this view, so the field itself leaves the keyboard (see `ComposerTextView.takesKeys`).
+    @Environment(\.isEnabled) private var enabled
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -65,6 +67,11 @@ struct ComposerField: NSViewRepresentable {
         guard let view = scroll.documentView as? NSTextView else { return }
         context.coordinator.parent = self
         view.isEditable = model.availability == .ready
+        if let field = view as? ComposerTextView, field.takesKeys != enabled {
+            field.takesKeys = enabled
+            // A field that had the keyboard gives it up: the window would otherwise keep typing into it.
+            if !enabled, field.window?.firstResponder === field { field.window?.makeFirstResponder(nil) }
+        }
         let coordinator = context.coordinator
         // The Markdown the view holds is what it last told the model or what the model last gave it, so that no pass turns a text into rich text and back.
         if model.text != coordinator.synced, !view.hasMarkedText() {
@@ -208,6 +215,9 @@ final class ComposerTextView: NSTextView {
     var pasteboard = NSPasteboard.general
     /// The room the first line of the text leaves for the bot's chip, which a tool needs to write a paragraph's style.
     var firstLineIndent: CGFloat = 0
+    /// False while the field sits in a disabled view (the thread panel kept under the Files panel): it takes no first responder and is no stop of the key view loop.
+    var takesKeys = true
+    override var acceptsFirstResponder: Bool { takesKeys && super.acceptsFirstResponder }
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
@@ -457,6 +467,7 @@ struct ComposerView: View {
                     Rectangle().fill(PardnerColor.line).frame(height: 1)
                 }
                 if !model.attachments.isEmpty { AttachmentChips(model: model) }
+                if !model.references.isEmpty { ReferenceChips(model: model) }
                 // The chip is laid over the field, and the text's first line starts after it and its next lines under it (#167).
                 let indent = model.label == nil ? 0 : chipWidth + PardnerMetrics.gap
                 ZStack(alignment: .topLeading) {
@@ -812,5 +823,30 @@ struct AttachmentChips: View {
         .padding(4).padding(.trailing, 4)
         .background(PardnerColor.surface, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
         .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius).stroke(PardnerColor.line))
+    }
+}
+
+/// The files the Files panel ticked, above the field: a chip for each with the file's name and a button that unticks it (design, section 7).
+struct ReferenceChips: View {
+    let model: ComposerModel
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) { ForEach(model.references, id: \.self) { chip($0) } }
+                .padding(.horizontal, 14).padding(.top, 12)
+        }
+    }
+
+    private func chip(_ reference: Reference) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "doc").font(.system(size: 11, weight: .regular))
+            Text(verbatim: reference.name).font(PardnerFont.ui(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
+            Button { model.remove(reference: reference) } label: {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20).contentShape(Rectangle())
+            }
+            .buttonStyle(.clickable).help("Remove").accessibilityLabel("Remove \(reference.name)")
+        }
+        .foregroundStyle(PardnerColor.brandText).padding(.leading, 8).padding(.trailing, 2).frame(height: 24)
+        .background(PardnerColor.brandSoft, in: RoundedRectangle(cornerRadius: 6))
     }
 }

@@ -53,7 +53,7 @@ final class ChannelsModelTests: XCTestCase {
     func testNotSavedKeepsTheSheetAndItsFields() {
         let model = ChannelsModel(devices: devices(), sheet: .create)
         model.nameText = "docs"
-        model.finishCreate(.notSaved)
+        model.finishCreate(.notSaved(channel: Data(repeating: 1, count: 32)))
         XCTAssertEqual(model.sheet, .create)
         XCTAssertEqual(model.nameText, "docs")
         XCTAssertEqual(model.problem, "Pardner could not save the new channel. Try again.")
@@ -85,7 +85,7 @@ final class ChannelsModelTests: XCTestCase {
         model.close()
         model.present = {}
         model.openNew()
-        model.finishCreate(.notSaved, for: asked)
+        model.finishCreate(.notSaved(channel: Data(repeating: 1, count: 32)), for: asked)
         XCTAssertNil(model.problem)
     }
 

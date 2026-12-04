@@ -64,18 +64,27 @@ export const TOO_LARGE_FOR_RELAY = "it is too large for the relay";
 export const NOT_TAKEN_BY_RELAY = "the relay did not take it";
 /** The bot's own failure: the copy could not be kept or the store did not write. */
 export const NOT_SENT = "the bot could not send it";
+const reasonOf = (code: number | undefined) =>
+  code === 8 ? TOO_LARGE_FOR_RELAY : code === undefined ? NOT_SENT : NOT_TAKEN_BY_RELAY;
 export const refusedText = (name: string, code: number | undefined) =>
-  fill(texts.SHARE_REFUSED, {
-    path: name,
-    error: code === 8 ? TOO_LARGE_FOR_RELAY : code === undefined ? NOT_SENT : NOT_TAKEN_BY_RELAY,
-  });
+  fill(texts.SHARE_REFUSED, { path: name, error: reasonOf(code) });
+/** `refusedText` for the Files panel's list, which has no file name the owner knows. */
+export const listRefusedText = (code: number | undefined) =>
+  fill(texts.PANEL_LIST_REFUSED, { error: reasonOf(code) });
+
+/** Why a message goes without its file: the copy is gone (`lost`, the file's name), or the relay refused it (`refused`). */
+type Without =
+  | { readonly lost: string }
+  | { readonly refused: { readonly name: string; readonly code: number } };
 
 /**
  * `item` as the owner gets it when its file cannot be sent (design G 3.5): the same message under its
  * name, with no file and `text` in `markdown`; a file row (`say: "file"`) is said as a `tell`. An image
- * text (`say: "image"`, step E2 3.1) is nothing without its images: it becomes nothing.
+ * text (`say: "image"`, step E2 3.1) is nothing without its images: it becomes nothing. A panel's answer
+ * becomes a refusal of a panel: no `panel`, and `session: false`, as `#finish` writes it. The text says
+ * why (`why`); for the Files panel's list it speaks of the list, as `#finish` does, never of `files.json`.
  */
-function withoutFile(item: OutboxItem, text: string): OutboxItem | undefined {
+function withoutFile(item: OutboxItem, why: Without): OutboxItem | undefined {
   let body: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(item.content);
@@ -83,10 +92,21 @@ function withoutFile(item: OutboxItem, text: string): OutboxItem | undefined {
       body = parsed as Record<string, unknown>;
   } catch {} // a body that is no JSON object is replaced by the text alone
   if (body.say === "image") return undefined;
+  const { panel, ...rest } = body;
+  const list = panel === "files";
+  const text =
+    "lost" in why
+      ? list
+        ? texts.PANEL_LIST_LOST
+        : lostText(why.lost)
+      : list
+        ? listRefusedText(why.refused.code)
+        : refusedText(why.refused.name, why.refused.code);
   const content = JSON.stringify({
-    ...body,
+    ...rest,
     ...(body.say === "file" ? { say: "tell" } : {}),
     markdown: text,
+    ...(panel === undefined ? {} : { session: false }),
   });
   return { ...item, files: [], content, built: undefined };
 }
@@ -295,8 +315,8 @@ export class Outbox {
   }
 
   /** `withoutFile`, logging an image text it drops (no content: the file's count says enough). */
-  #without(item: OutboxItem, text: string): OutboxItem | undefined {
-    const next = withoutFile(item, text);
+  #without(item: OutboxItem, why: Without): OutboxItem | undefined {
+    const next = withoutFile(item, why);
     if (!next) this.#o.log("relay: an image was dropped, its file is lost or was refused");
     return next;
   }
@@ -319,7 +339,7 @@ export class Outbox {
             key,
             list.flatMap((i) => {
               if (!lost.has(toHex(i.name))) return [i];
-              return this.#without(i, lostText(lost.get(toHex(i.name)) as string)) ?? [];
+              return this.#without(i, { lost: lost.get(toHex(i.name)) as string }) ?? [];
             }),
           );
       });
@@ -641,7 +661,7 @@ export class Outbox {
   ): Promise<boolean> {
     const bytes = this.#blobs.read(file.id);
     if (!bytes) {
-      await this.#put(key, item, this.#without(item, lostText(file.name))); // gone since the start
+      await this.#put(key, item, this.#without(item, { lost: file.name })); // gone since the start
       return true;
     }
     const code = await this.#o.put(file.id, bytes);
@@ -652,7 +672,7 @@ export class Outbox {
     if (code === 0) await this.#put(key, item, putAccepted(item, file.id));
     else {
       this.#o.log(`relay: the relay did not take a file (${code}), its message goes without it`);
-      await this.#put(key, item, this.#without(item, refusedText(file.name, code)));
+      await this.#put(key, item, this.#without(item, { refused: { name: file.name, code } }));
     }
     return true;
   }

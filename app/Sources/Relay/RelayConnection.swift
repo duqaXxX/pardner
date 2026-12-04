@@ -223,6 +223,8 @@ enum Event: Sendable {
     case enrol(Enrolment, CheckedContinuation<Bool, Never>)
     case hold(id: Data, receiving: String, CheckedContinuation<Bool, Never>)
     case reading(CheckedContinuation<RecoveryReading?, Never>)
+    case alone(channel: Data, CheckedContinuation<Bool, Never>)
+    case ownAlone(name: String, CheckedContinuation<[Data], Never>)
     case build(DeviceAct, CheckedContinuation<BuildOutcome, Error>)
     case createChannel(name: String, CheckedContinuation<CreateOutcome, Error>)
     case send(channel: Data, draft: OutboxDraft, CheckedContinuation<SendOutcome, Error>)
@@ -469,6 +471,22 @@ public final class RelayConnection: @unchecked Sendable {
         }
     }
 
+    /// Whether the person is the one member of `channel` as the link's member log folds it, or it is the channel being created (files and GitHub
+    /// panels design, section 4, R3-6); false for a channel not read, and when the connection ended.
+    public func aloneIn(channel: Data) async -> Bool {
+        await withCheckedContinuation { continuation in
+            if case .terminated = feed.yield(.alone(channel: channel, continuation)) { continuation.resume(returning: false) }
+        }
+    }
+
+    /// The channels the person is the one member of and that carry `name`, the one being created included (files and GitHub panels design, section 4): where the
+    /// app looks for the Panels channel before it makes another. Empty when the connection ended.
+    public func ownAloneNamed(name: String) async -> [Data] {
+        await withCheckedContinuation { continuation in
+            if case .terminated = feed.yield(.ownAlone(name: name, continuation)) { continuation.resume(returning: []) }
+        }
+    }
+
     /// Queues a message in a channel's outbox (new channel design 3.3); `.ended` when the connection has ended.
     public func send(channel: Data, draft: OutboxDraft) async throws -> SendOutcome {
         try await withCheckedThrowingContinuation { continuation in
@@ -633,6 +651,16 @@ public final class RelayConnection: @unchecked Sendable {
                 continuation.resume(returning: nil)
                 throw error
             }
+        case .alone(let channel, let continuation):
+            do { continuation.resume(returning: try await host.call(link!, "aloneIn", [.bytes(channel)]) == .bool(true)) } catch {
+                continuation.resume(returning: false)
+                throw error
+            }
+        case .ownAlone(let name, let continuation):
+            do { continuation.resume(returning: (try await host.call(link!, "ownAloneNamed", [.string(name)])).arrayValue?.compactMap(\.bytesValue) ?? []) } catch {
+                continuation.resume(returning: [])
+                throw error
+            }
         case .build(let act, let continuation):
             do { continuation.resume(returning: try await built(act)) } catch {
                 continuation.resume(throwing: error)
@@ -767,7 +795,7 @@ public final class RelayConnection: @unchecked Sendable {
         guard let (made, effects) = try answered(answer) else { return .refused(answer.stringValue ?? "") }
         guard let channel = made["channel"]?.bytesValue else { throw HostError.faulted("a new channel answered with no id") }
         // `notSaved` when the write this call made failed: the caller keeps what it typed (new channel design 9).
-        return try await saved(effects) ? .created(channel: channel) : .notSaved
+        return try await saved(effects) ? .created(channel: channel) : .notSaved(channel: channel)
     }
 
     /// Performs the effects of an outbox call and says whether its first write of the app outbox, the one that holds the call's own
@@ -1052,6 +1080,8 @@ public final class RelayConnection: @unchecked Sendable {
             case .enrol(_, let continuation): continuation.resume(returning: false)
             case .hold(_, _, let continuation): continuation.resume(returning: false)
             case .reading(let continuation): continuation.resume(returning: nil)
+            case .alone(_, let continuation): continuation.resume(returning: false)
+            case .ownAlone(_, let continuation): continuation.resume(returning: [])
             case .build(_, let continuation): continuation.resume(returning: .refused("ended"))
             case .createChannel(_, let continuation): continuation.resume(returning: .ended)
             case .send(_, _, let continuation): continuation.resume(returning: .ended)

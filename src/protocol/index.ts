@@ -27,7 +27,7 @@ import { EXPORTER_LABEL } from "./labels.ts";
 import { Latest } from "./latest.ts";
 import { type Effect, Link, type LinkOptions, type Persist } from "./link.ts";
 import type { RecoveryOutcome } from "./link-types.ts";
-import { encodeMemberEntry, spaceNonce } from "./member-log.ts";
+import { encodeMemberEntry, isOnlyMember, spaceNonce } from "./member-log.ts";
 import {
   answerName,
   botOnly,
@@ -77,6 +77,7 @@ import {
   type PersonWalk,
   type Profile,
   Profiles,
+  panelsOf,
   readArrangement,
   readableIcon,
   readName,
@@ -239,9 +240,10 @@ export interface SectionShown {
   parent: string | null;
 }
 
-/** What the arrangement effect tells (sections design 4.1): the tree shown, `current` (3.1), `behind` (3.1's condition 2 failing) and `notApplied` (the line of 3.2). */
+/** What the arrangement effect tells (sections design 4.1): the tree shown, the Panels channel it names (files panel design 4, `null` for none), `current` (3.1), `behind` (3.1's condition 2 failing) and `notApplied` (the line of 3.2). */
 interface ArrangementShown {
   sections: SectionShown[] | null;
+  panels: string | null;
   current: boolean;
   behind: boolean;
   notApplied: boolean;
@@ -285,7 +287,7 @@ type WalkKind = typeof KIND_ARRANGEMENT | typeof KIND_PERSON_NAME;
 /**
  * `Link`'s effects with `deliver` reduced to a `View` and `persist` to what the store writes, the shown profile of a bot when it changes (design 5), and `names` the names a device shows when one changes (names design 3).
  * Of the app's own outbox (new channel design 3): `write` ends its list as `persist` does, never in one with it, and the driver answers it with
- * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channel-fault` a channel stopped on a relay answer no check explains; `channel-fault-dropped` a stored fault on the person's space or a spare, dropped at the first rest (personal space design 2.6), or on a channel a deletion read took; `creating` the channel being created (at `start` for a stored one, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
+ * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channel-fault` a channel stopped on a relay answer no check explains; `channel-fault-dropped` a stored fault on the person's space or a spare, dropped at the first rest (personal space design 2.6), or on a channel a deletion read took; `creating` the channel being created (at `start` for a stored one, which carries its stored `name`, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
  */
 export type AppEffect =
   | Exclude<Effect, { do: "deliver" | "persist" | "recovery" }>
@@ -301,7 +303,7 @@ export type AppEffect =
   | { do: "channel-refused"; channel: Bytes; code: number }
   | { do: "channel-fault"; channel: Bytes }
   | { do: "channel-fault-dropped"; channel: Bytes }
-  | { do: "creating"; channel: Bytes | null }
+  | { do: "creating"; channel: Bytes | null; name?: string }
   | { do: "profile"; bot: Bytes; profile: Profile | null }
   | { do: "usage"; bot: Bytes; usage: Usage | null }
   | { do: "names"; names: NameShown[] }
@@ -503,6 +505,7 @@ export class AppLink {
   #judged = new Set<string>();
   #arrangementTold: ArrangementShown = {
     sections: null,
+    panels: null,
     current: false,
     behind: false,
     notApplied: false,
@@ -567,8 +570,11 @@ export class AppLink {
       }
     }
     const pending = this.#boxes.pending;
-    if (pending)
-      this.#notes.push({ do: "creating", channel: signedId(this.#platform, pending.signed) });
+    if (pending) {
+      const channel = signedId(this.#platform, pending.signed);
+      const name = this.#pendingName(channel);
+      this.#notes.push({ do: "creating", channel, ...(name !== undefined && { name }) });
+    }
     for (const channel of this.#boxes.snapshot().faults)
       this.#notes.push({ do: "channel-fault", channel });
     return this.#view(this.#link.start(now), now);
@@ -823,6 +829,48 @@ export class AppLink {
       );
       return { ...e, space, unopened: { count: held.length, ...range } };
     });
+  }
+
+  /** Whether this person is the one member of `channel` as the reading folds its member log (files panel design 4, R3-6), or the channel is the one this device is creating (its entry 0 is the person's own); `false` for a channel not read. */
+  aloneIn(channel: Bytes): boolean {
+    const view = this.#link.reading.channel(channel);
+    if (view) return isOnlyMember(view.members, this.#person);
+    const pending = this.#boxes.pending;
+    return !!pending && bytesEqual(signedId(this.#platform, pending.signed), channel);
+  }
+
+  /**
+   * The channels this person is the one member of and that carry `name`, in no set order: those read, by the name the names fold shows, and the
+   * one this device is creating, by the name stored with its entry 0. The reading takes a member entry of this person's alone (`Reading` refuses
+   * any other), so every channel it holds was made by them. How the app finds the Panels channel again once the arrangement lost its name
+   * (files panel design 4, D5); the shape's other conditions, no folder and no bot, are the app's.
+   */
+  ownAloneNamed(name: string): Bytes[] {
+    const reading = this.#link.reading;
+    const found = reading.channels().filter((id) => {
+      const view = reading.channel(id);
+      return (
+        view &&
+        !view.space &&
+        isOnlyMember(view.members, this.#person) &&
+        this.#names.channel(id) === name
+      );
+    });
+    const pending = this.#boxes.pending;
+    if (pending) {
+      const channel = signedId(this.#platform, pending.signed);
+      if (this.#pendingName(channel) === name) found.push(channel);
+    }
+    return found;
+  }
+
+  // The name stored with the entry 0 of the channel being created, or `undefined`.
+  #pendingName(channel: Bytes): string | undefined {
+    const stored = this.#boxes.names.find(
+      (n) => n.kind === KIND_CHANNEL_NAME && n.channel && bytesEqual(n.channel, channel),
+    );
+    const read = stored && readName(KIND_CHANNEL_NAME, stored.content);
+    return read?.ok ? read.value : undefined;
   }
 
   /** The id of the recovery key the device log names now (2.6, done reads it again): `undefined` before any log. */
@@ -2001,6 +2049,7 @@ export class AppLink {
                 parent,
               }))
             : null,
+          panels: shown ? panelsOf(shown) : null,
           current,
           behind,
           notApplied: this.#notApplied[KIND_ARRANGEMENT],
@@ -2096,7 +2145,8 @@ export class AppLink {
       { kind: KIND_ARRANGEMENT, name, content, setup: false },
     ];
     this.#dirty = true;
-    this.#notApplied[KIND_ARRANGEMENT] = false; // until the next change (sections design 3.2)
+    // Until the next change of the sections (sections design 3.2): the person never sees the `panels` act, so it leaves the line as it is.
+    if (act.type !== "panels") this.#notApplied[KIND_ARRANGEMENT] = false;
     return { answer: "queued", name, effects: this.#view([], now) };
   }
 

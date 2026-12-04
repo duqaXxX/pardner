@@ -1086,6 +1086,38 @@ export interface OpenedFile {
   readonly modified: number;
 }
 
+/**
+ * What a panel request is about (`ChatInbound.panelFiles`): a channel and, when the owner has one
+ * open, a thread of it. The core serves it from its own record of them, never from the channel the
+ * request came in.
+ */
+export interface PanelAbout {
+  readonly channel: string;
+  readonly thread?: string;
+}
+
+/** One file of the Files panel: its path from the folder, its size in bytes, and whether it changed. */
+export interface PanelFile {
+  readonly path: string;
+  readonly size: number;
+  readonly changed: boolean;
+}
+
+/** What the Files panel shows of a folder (`ChatInbound.panelFiles`). */
+export interface FilesPanel {
+  /** The folder the files are of: the thread's working folder, or the channel's. */
+  readonly folder: string;
+  /** The repository's name, `owner/name` from its `origin`; null outside a trusted repository. */
+  readonly repository: string | null;
+  /** The branch checked out; null outside a trusted repository and when HEAD is detached. */
+  readonly branch: string | null;
+  /** `thread`: `changed` is what the thread changed; `channel`: what is not committed. */
+  readonly scope: "thread" | "channel";
+  /** The list or its labels are not whole: the time budget ran out, git failed or ran over its time for part of it, or the entry cap or the chat's file limit was reached. */
+  readonly partial: boolean;
+  readonly entries: readonly PanelFile[];
+}
+
 /** What a deletion the owner made leaves the core to stop and forget (`ChatInbound.deleted`). */
 export interface Gone {
   /** Threads whose session works on what was deleted: closed, the turn in progress with it. */
@@ -1159,6 +1191,19 @@ export interface ChatInbound {
    * without `fileUpload`.
    */
   openFile?(ref: ThreadRef, path: string): Promise<OpenedFile | { readonly refusal: string }>;
+  /**
+   * The owner opened the Files panel of a channel, or of a thread of it: the files of the folder
+   * the thread works in now (the channel's with no thread), each with its size and whether it
+   * changed. No session or turn is reached. A refusal is the owner's sentence; the core refuses a
+   * channel or thread it keeps no record of.
+   */
+  panelFiles?(about: PanelAbout): Promise<FilesPanel | { readonly refusal: string }>;
+  /**
+   * The owner opened the file `path` from the Files panel of `about`: inside the folder that panel
+   * lists, or, with a thread, one a call of its session named (`openFile`'s rule). A refusal is
+   * the owner's sentence.
+   */
+  panelOpen?(about: PanelAbout, path: string): Promise<OpenedFile | { readonly refusal: string }>;
 }
 
 /**

@@ -486,6 +486,24 @@ final class DeletionModelTests: XCTestCase {
         XCTAssertEqual(MainWindow.afterDeletion(chosen: Data([9]), before: [b, c], after: [c], erased: [b]), c, "the choice is not in the list: the window shows the first")
     }
 
+    /// A chosen channel the arrangement then names as the Panels channel leaves the sidebar's order as an erased one does: the choice moves the same way.
+    func testTheChoiceMovesWhenTheChosenChannelBecomesThePanelsChannel() {
+        let (a, b, c) = (Data([1]), Data([2]), Data([3]))
+        XCTAssertEqual(MainWindow.afterDeletion(chosen: b, before: [a, b, c], after: [a, c], erased: [], hidden: b), a)
+        XCTAssertNil(MainWindow.afterDeletion(chosen: b, before: [a, b, c], after: [a, c], erased: [], hidden: c), "another channel became the Panels channel")
+        XCTAssertNil(MainWindow.afterDeletion(chosen: b, before: [a, b, c], after: [a, c], erased: [], hidden: nil), "no Panels channel: the choice stays")
+    }
+
+    /// The Panels channel was the only channel the model held and it is chosen: the window must not stay on it, so the choice goes (`shown` falls back to the sidebar's first).
+    func testTheChoiceClearsWhenThePanelsChannelWasTheLastOne() {
+        let (a, b) = (Data([1]), Data([2]))
+        XCTAssertTrue(MainWindow.leavesHidden(chosen: a, hidden: a, after: []))
+        XCTAssertFalse(MainWindow.leavesHidden(chosen: a, hidden: a, after: [b]), "another channel is left: `afterDeletion` moves the choice to it")
+        XCTAssertFalse(MainWindow.leavesHidden(chosen: b, hidden: a, after: []), "another channel is chosen: it is gone by a reset, and the choice stays")
+        XCTAssertFalse(MainWindow.leavesHidden(chosen: nil, hidden: a, after: []), "nothing is chosen")
+        XCTAssertFalse(MainWindow.leavesHidden(chosen: a, hidden: nil, after: []), "no Panels channel")
+    }
+
     func testTheChoiceMovesToTheChannelAboveTheOneDeleted() {
         let (a, b, c) = (Data([1]), Data([2]), Data([3]))
         XCTAssertEqual(MainWindow.above(b, before: [a, b, c], after: [a, c]), a, "the one above")

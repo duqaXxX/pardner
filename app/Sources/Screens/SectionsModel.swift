@@ -76,7 +76,7 @@ public final class SectionsModel {
     /// The tree the sidebar draws; with no arrangement it is every held channel under "Channels".
     public var tree: Tree {
         let reading = conversation.reading
-        let held = Set(reading.channels.keys)
+        let held = Set(MainWindow.ordered(reading))
         // The link has read the parents into a tree (nested sections design 2), so a walk from the top level reaches every section once.
         let shown = reading.arrangement.sections ?? []
         var sections: [Group] = []

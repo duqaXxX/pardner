@@ -13,11 +13,13 @@ import { decodeMessage, KIND_PROFILE } from "../../../src/protocol/messages.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
 
+const PANELS = ["files"];
 const ACCOUNT = { name: "alice@example.com", plan: "Max" };
 
 /** What a profile's content holds that the tests read beyond its name. */
 interface Body {
   name: string;
+  panels?: string[];
   models?: { value: string }[];
   folders?: string[];
 }
@@ -71,7 +73,11 @@ test(
       b.connection.start();
       await b.rested();
       await b.until(async () => (await profiles(r)).length === 1);
-      assert.deepEqual((await profiles(r))[0]?.body, { name: "mini" }, "no account known yet");
+      assert.deepEqual(
+        (await profiles(r))[0]?.body,
+        { name: "mini", panels: PANELS },
+        "no account known yet",
+      );
       b.profile?.account(ACCOUNT);
       await waiting();
       assert.equal((await profiles(r)).length, 1, "the run wrote one a moment ago: held");
@@ -81,7 +87,11 @@ test(
       assert.equal((await profiles(r)).length, 1, "a millisecond short");
       time.advance(1);
       await b.until(async () => (await profiles(r)).length === 2);
-      assert.deepEqual((await profiles(r))[1]?.body, { name: "mini", account: ACCOUNT });
+      assert.deepEqual((await profiles(r))[1]?.body, {
+        name: "mini",
+        panels: PANELS,
+        account: ACCOUNT,
+      });
       b.profile?.account(BOB); // another login within the run: written, a minute after the last
       b.profile?.account(ACCOUNT); // and back before the minute ends: nothing to write
       time.advance(INTERVAL);
@@ -105,7 +115,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
         (await profiles(r))[2]?.body,
-        { name: "studio", account: ACCOUNT },
+        { name: "studio", panels: PANELS, account: ACCOUNT },
         "the account of its newest profile, while this run does not know it",
       );
       assert.deepEqual(
@@ -131,11 +141,19 @@ test(
       b.connection.start();
       await b.rested();
       await b.until(async () => (await profiles(r)).length === 1);
-      assert.deepEqual((await profiles(r))[0]?.body, { name: "mini" }, "no session connected yet");
+      assert.deepEqual(
+        (await profiles(r))[0]?.body,
+        { name: "mini", panels: PANELS },
+        "no session connected yet",
+      );
       b.profile?.models(LIST);
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 2);
-      assert.deepEqual((await profiles(r))[1]?.body, { name: "mini", models: WIRE });
+      assert.deepEqual((await profiles(r))[1]?.body, {
+        name: "mini",
+        panels: PANELS,
+        models: WIRE,
+      });
       b.profile?.models(LIST.map((m) => ({ ...m }))); // another session connecting: the same list
       time.advance(INTERVAL);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
@@ -145,6 +163,7 @@ test(
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual((await profiles(r))[2]?.body, {
+        panels: PANELS,
         name: "mini",
         models: [...WIRE, { value: "opus", name: "OPUS" }],
       });
@@ -162,6 +181,7 @@ test(
       b.connection.start();
       await b.until(async () => (await profiles(r)).length === 4);
       assert.deepEqual((await profiles(r))[3]?.body, {
+        panels: PANELS,
         name: "studio",
         models: [...WIRE, { value: "opus", name: "OPUS" }],
       });
@@ -235,6 +255,7 @@ test(
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 2);
       assert.deepEqual((await profiles(r))[1]?.body, {
+        panels: PANELS,
         name: "mini",
         models: [{ value: "a", name: "A" }],
       });
@@ -315,7 +336,11 @@ test(
       await b.until(async () => (await profiles(r)).length === 2);
       const [first, second] = await profiles(r);
       assert.notEqual(first?.epoch, second?.epoch);
-      assert.deepEqual(second?.body, { name: "mini" }, "an agent that reports no account");
+      assert.deepEqual(
+        second?.body,
+        { name: "mini", panels: PANELS },
+        "an agent that reports no account",
+      );
 
       refuse = true;
       await r.epoch();
@@ -495,7 +520,10 @@ test(
       await waiting();
       assert.deepEqual(
         (await profiles(r)).map((p) => p.body),
-        [{ name: "mini" }, { name: "mini", account: ACCOUNT }],
+        [
+          { name: "mini", panels: PANELS },
+          { name: "mini", panels: PANELS, account: ACCOUNT },
+        ],
         "once, not twice",
       );
     } finally {
@@ -532,7 +560,7 @@ test(
       await waiting();
       assert.deepEqual(
         (await profiles(r)).map((p) => p.body),
-        [{ name: "studio" }],
+        [{ name: "studio", panels: PANELS }],
         "the earlier run's name never lands",
       );
     } finally {
@@ -567,6 +595,7 @@ test(
       provider.agentFolders?.(["app", "app/api"], "/work");
       await waitFor(async () => (await profiles(r)).length === 1);
       assert.deepEqual((await profiles(r))[0]?.body, {
+        panels: PANELS,
         name: "wired",
         account: ACCOUNT,
         models: WIRE,
@@ -622,7 +651,11 @@ test(
       b.connection.start();
       b.profile?.models([REFUSED]);
       await b.until(async () => (await profiles(r)).length === 3);
-      assert.deepEqual((await profiles(r))[2]?.body, { name: "studio", models: WIRE });
+      assert.deepEqual((await profiles(r))[2]?.body, {
+        name: "studio",
+        panels: PANELS,
+        models: WIRE,
+      });
     } finally {
       await b.stop();
       await r.stop();
@@ -644,7 +677,11 @@ test(
       b.profile?.models(LIST);
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 2);
-      assert.deepEqual((await profiles(r))[1]?.body, { name: "mini", models: WIRE });
+      assert.deepEqual((await profiles(r))[1]?.body, {
+        name: "mini",
+        panels: PANELS,
+        models: WIRE,
+      });
     } finally {
       await b.stop();
       await r.stop();
@@ -772,7 +809,12 @@ for (const order of ["account first", "models first"] as const) {
         }
         const held = await profiles(r);
         assert.equal(held.length, 2, "the start's, and one for the connect");
-        assert.deepEqual(held[1]?.body, { name: "mini", account: ACCOUNT, models: WIRE });
+        assert.deepEqual(held[1]?.body, {
+          name: "mini",
+          panels: PANELS,
+          account: ACCOUNT,
+          models: WIRE,
+        });
       } finally {
         await b.stop();
         await r.stop();

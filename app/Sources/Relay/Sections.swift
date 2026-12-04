@@ -10,6 +10,8 @@ public enum SectionAct: Sendable, Equatable {
     case moveSection(section: String, parent: String?, before: String?)
     case removeSection(section: String)
     case moveChannel(channel: Data, section: String?, before: Data?)
+    /// The channel the app asks the bots through, named in the arrangement beside the sections (files and GitHub panels design, section 4).
+    case panels(channel: Data)
 
     /// The act as the link reads it (`ArrangeAct`): ids in lowercase hex, `type` the design's word.
     var hostValue: HostValue {
@@ -28,6 +30,7 @@ public enum SectionAct: Sendable, Equatable {
         case .removeSection(let section): return .object(["type": .string("section-remove"), "section": .string(section)])
         case .moveChannel(let channel, let section, let before):
             return .object(["type": .string("channel-move"), "channel": hex(channel), "section": text(section), "before": before.map(hex) ?? .null])
+        case .panels(let channel): return .object(["type": .string("panels"), "channel": hex(channel)])
         }
     }
 }

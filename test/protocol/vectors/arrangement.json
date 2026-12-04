@@ -1710,6 +1710,211 @@
    "output": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"Uno\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}]}"
   },
   {
+   "name": "the Panels channel is set, the sections stay",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"id\":\"22222222222222222222222222222222\",\"name\":\"Two\",\"channels\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}]}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"id\":\"22222222222222222222222222222222\",\"name\":\"Two\",\"channels\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}"
+  },
+  {
+   "name": "the Panels channel is set on an empty tree, held is not asked",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[]}",
+     "held": [],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}"
+  },
+  {
+   "name": "the Panels channel is replaced where it stands",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[]}],\"panels\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"later\":1}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[]}],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"later\":1}"
+  },
+  {
+   "name": "a field carried beside it stays, the new one after it",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[],\"later\":{\"a\":[1]}}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[],\"later\":{\"a\":[1]},\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}"
+  },
+  {
+   "name": "a carried field named __proto__ stays",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[],\"__proto__\":{\"x\":1}}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[],\"__proto__\":{\"x\":1},\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}"
+  },
+  {
+   "name": "a section act keeps the Panels channel",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"section-rename\",\"section\":\"11111111111111111111111111111111\",\"name\":\"Uno\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[]}],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"Uno\",\"channels\":[]}],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}"
+  },
+  {
+   "name": "the Panels channel in capitals",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"id\":\"22222222222222222222222222222222\",\"name\":\"Two\",\"channels\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}]}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "error:bad-input"
+  },
+  {
+   "name": "the Panels channel of 63 digits",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":\"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"id\":\"22222222222222222222222222222222\",\"name\":\"Two\",\"channels\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}]}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "error:bad-input"
+  },
+  {
+   "name": "the Panels channel of 65 digits",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":\"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"id\":\"22222222222222222222222222222222\",\"name\":\"Two\",\"channels\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}]}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "error:bad-input"
+  },
+  {
+   "name": "the Panels channel not hex",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":\"gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"id\":\"22222222222222222222222222222222\",\"name\":\"Two\",\"channels\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}]}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "error:bad-input"
+  },
+  {
+   "name": "the Panels channel missing",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\"}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"id\":\"22222222222222222222222222222222\",\"name\":\"Two\",\"channels\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}]}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "error:bad-input"
+  },
+  {
+   "name": "the Panels channel null",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":null}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"id\":\"22222222222222222222222222222222\",\"name\":\"Two\",\"channels\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}]}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "error:bad-input"
+  },
+  {
+   "name": "the Panels channel a number",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"panels\",\"channel\":5}",
+   "values": [
+    {
+     "shown": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]},{\"id\":\"22222222222222222222222222222222\",\"name\":\"Two\",\"channels\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]}]}",
+     "held": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "id": "77777777777777777777777777777777"
+    }
+   ],
+   "output": "error:bad-input"
+  },
+  {
    "name": "an unknown type",
    "op": "arrangement-act",
    "text": "{\"type\":\"section-copy\",\"name\":\"x\"}",

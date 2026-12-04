@@ -77,6 +77,36 @@ same store write; a refusal is the sentence in `markdown` with no file. With no 
 `ThreadChat.share` writes a kind 1 `{say: "file", title}` in the thread with the file as its blob and resolves once the
 message is appended; a refusal rejects with a `ChatError` whose name is the sentence the owner reads.
 
+## A panel request
+
+A prompt whose content has `panel` (`"files"` or `"open"`, with `about: {channel, thread?}` as hex ids) is
+routed before the `open` branch, so a `/files` prompt that also carries `open: true` never reaches the
+click's `/open ` parsing, and it never reaches `message` or a session. It is handed to
+`ChatInbound.panelFiles` or `panelOpen` beside the inbound's chain, for the channel and thread `about` names:
+the core serves it from its own record of them, never from the channel the request came in. The relay
+answers a panel request only when the channel it came in has the owner alone as a member, as the module read
+the channel's member log (`ownerAlone`, the check of the usage in a work's end, a read of memory with no
+round trip): the app writes panel requests in a channel of its own that no other person can join, and this
+is the bot's second line of defence for a request in any other channel. Another person in the channel, or a
+channel not read yet, gets `PANEL_NOT_ALONE` (`Panels are served only in a channel where you are the one
+member.`), with `"session": false`, no `panel` and no blob, for every `panel` word, and the core is not asked.
+A malformed
+`about` (a channel that is not lowercase hex in whole bytes, a thread that is no message id) gets
+`PANEL_NO_FOLDER` without asking the core, and a panel the bot does not serve, a `panel` that is no known
+word, an `open` whose text is not `/open <path>` and a core that throws get `The bot did not run this
+prompt.` A channel the core knows whose folder `/unbind` removed gets `PANEL_NO_FOLDER` for its own list and its own open (its threads keep their folders, and theirs are served). The answer is the prompt's kind 5, `{markdown: "", panel}` (and `modified` for `open`; the thread is the header's, as for every message), with
+the result as its one blob: the JSON of the Files panel (`files.json`) or the file. The answer holds no session
+whatever it is, so it carries `"session": false`, as a refusal does: a refusal is the sentence in `markdown`, with
+no blob and no row, as the click's. A relay that refuses the blob gives a sentence in the same shape, with
+`"session": false` and no `panel`: `SHARE_REFUSED` for a file, `The list of files could not be shared: <reason>.`
+for the list (`PANEL_LIST_REFUSED`). The same holds for a panel answer whose blob is lost at a restart or refused
+at a re-put: it goes without its blob, with no `panel` and `"session": false`, and for the list it speaks of the
+list, never of `files.json`: `PANEL_LIST_REFUSED` at a refused re-put and `The list of files could not be sent: the
+bot lost its copy when it stopped.` (`PANEL_LIST_LOST`) at a lost blob; the open panel's file keeps its name
+(`SHARE_REFUSED`, `FILE_LOST`). The files list is one blob the chat
+takes up to its `fileLimit`, counted with the longer `partial: false` as its head: past it the list stops and the
+panel says it is partial.
+
 ## The files of a prompt
 
 A prompt with files is held until the bot has fetched every blob it names, then read as any prompt. `InboundMessage.literal` is true and `content` checks the files with the rules of `docs/limits.md`: an image becomes an image part of the prompt, any other file is saved to the instance's scratch folder and its path is listed under `Attached files:`. A refused file makes `content` answer null after the prompt's own answer (kind 5) says why, and which file when one file is refused.
@@ -151,6 +181,11 @@ owner's alone. The models are the profile's `models` field: for each entry of th
 agent's default entry, at most 64 entries in the agent's order; an entry the codec refuses (a value
 or a name over 128 code points, a hidden character, more than 16 levels) is left out, so one bad entry
 never makes the profile unreadable. Nothing is stored.
+
+The panels the bot serves are the profile's `panels` field, written last: `["files"]` (`PROFILE_PANELS` in
+`profile.ts`), 8 names at most of 1 to 32 code points, which the app checks before it sends a panel request. A
+reader skips a field it does not know, so an older app reads the profile as before, and a bot that learns a
+panel writes a new profile, since the newest one differs from what it would write.
 
 The folders are the profile's `folders` field, with `root` beside it (the resolved `ALLOWED_ROOT` the paths are relative to, 1 to 1,024 code points, written exactly when `folders` is, so a list carried over a failed scan keeps the root it was listed under; a bot older than the field writes none, and a reader refuses a `root` that comes without `folders`), for the app's folder list: the folders under
 `ALLOWED_ROOT` that Claude Code trusts, to three levels, never inside a git repository, as paths

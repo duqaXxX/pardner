@@ -62,10 +62,10 @@ final class SectionsModelTests: XCTestCase {
 
     /// `layout`: each section's id byte, name and channel bytes, in the content's order; `parents` gives a section's parent by id byte. The effect carries
     /// `parent` on every section, null at top level (`SectionShown`).
-    private func tell(_ rig: Rig, _ layout: [(UInt8, String, [UInt8])]?, parents: [UInt8: UInt8] = [:], current: Bool = true, behind: Bool = false, notApplied: Bool = false) {
+    private func tell(_ rig: Rig, _ layout: [(UInt8, String, [UInt8])]?, parents: [UInt8: UInt8] = [:], panels: UInt8? = nil, current: Bool = true, behind: Bool = false, notApplied: Bool = false) {
         let sections: HostValue = layout.map { .array($0.map { .object(["id": .string(Self.hex($0.0)), "name": .string($0.1), "channels": .array($0.2.map { .string(Self.hex($0)) }),
                                                                          "parent": parents[$0.0].map { .string(Self.hex($0)) } ?? .null]) }) } ?? .null
-        rig.conversation.apply(.arrangement(.object(["sections": sections, "current": .bool(current), "behind": .bool(behind), "notApplied": .bool(notApplied)])))
+        rig.conversation.apply(.arrangement(.object(["sections": sections, "panels": panels.map { .string(Self.hex($0)) } ?? .null, "current": .bool(current), "behind": .bool(behind), "notApplied": .bool(notApplied)])))
     }
 
     /// Waits until `condition` holds, polling for at most `timeout` seconds; false when it never did. A test that expects something waits for it,
@@ -190,6 +190,18 @@ final class SectionsModelTests: XCTestCase {
         XCTAssertEqual(tree.subtree(Self.hex(0xA2)).map(\.id), [0xA2, 0xA4].map(Self.hex))
         XCTAssertEqual(tree.subtree(Self.hex(0xA3)).map(\.id), [Self.hex(0xA3)], "a leaf: the next section is no deeper")
         XCTAssertEqual(tree.subtree("gone"), [])
+    }
+
+    func testTheHiddenPanelsChannelIsInNoSectionNestedOnesIncluded() {
+        let r = rig()
+        hold(r, 1, 2, 5)
+        // A content of another device may list the Panels channel (5) in any section, a nested one too: the tree holds it nowhere, and not under Channels either.
+        tell(r, [(0xA1, "W", [1, 5]), (0xA2, "C", [5, 2]), (0xA3, "Only", [5])], parents: [0xA2: 0xA1, 0xA3: 0xA2], panels: 5)
+        XCTAssertEqual(r.model.tree, .init(sections: [
+            .init(id: Self.hex(0xA1), name: "W", channels: [Self.id(1)]),
+            .init(id: Self.hex(0xA2), name: "C", channels: [Self.id(2)], parent: Self.hex(0xA1), depth: 1),
+            .init(id: Self.hex(0xA3), name: "Only", channels: [], parent: Self.hex(0xA2), depth: 2),
+        ], rest: []))
     }
 
     func testASectionWithNoParentFieldIsTopLevel() {

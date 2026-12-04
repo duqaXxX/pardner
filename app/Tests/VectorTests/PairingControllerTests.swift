@@ -61,9 +61,25 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
         if let submitError { throw submitError }
         return submitOutcomes.isEmpty ? submitOutcome : submitOutcomes.removeFirst()
     }
+    /// Runs as `createChannel` is called, before it answers: the link tells its `creating` effect then.
+    var onCreate: (() -> Void)?
+    /// Holds `createChannel` after `onCreate` until the test lets it go: the link's effects reach the controller while the call is open.
+    var createGate: Latch?
     func createChannel(name: String) async throws -> CreateOutcome {
         creations.append(name)
+        onCreate?()
+        await createGate?.wait()
         return createOutcome
+    }
+    /// What `aloneIn` answers per channel; a channel not listed is not alone.
+    var alone: Set<Data> = []
+    func aloneIn(channel: Data) async -> Bool { alone.contains(channel) }
+    /// What `ownAloneNamed` answers for each name, and the names asked.
+    var ownAlone: [String: [Data]] = [:]
+    var ownAloneAsked: [String] = []
+    func ownAloneNamed(name: String) async -> [Data] {
+        ownAloneAsked.append(name)
+        return ownAlone[name] ?? []
     }
     /// The pages, floors and drops the controller asked for (paged-history design 5), and what each is answered.
     var pagesAsked: [(channel: Data, root: MessageReference?)] = []
@@ -863,9 +879,12 @@ final class PairingControllerTests: XCTestCase {
         .outbox(.object(["do": .string("outbox"), "channel": .bytes(channel), "items": .array(items)]))
     }
 
-    private func creatingEffect(_ channel: Data?) -> RelayEvent {
+    /// The link's `creating` effect; `name` is the stored creation's name, which the link tells at its start only.
+    private func creatingEffect(_ channel: Data?, name: String? = nil) -> RelayEvent {
         guard let channel else { return .creating(.object(["do": .string("creating"), "channel": .null])) }
-        return .creating(.object(["do": .string("creating"), "channel": .bytes(channel)]))
+        var effect: [String: HostValue] = ["do": .string("creating"), "channel": .bytes(channel)]
+        if let name { effect["name"] = .string(name) }
+        return .creating(.object(effect))
     }
 
     private func outboxItem(_ n: UInt8, _ state: String, to: Data? = nil) -> HostValue {
@@ -930,6 +949,140 @@ final class PairingControllerTests: XCTestCase {
         XCTAssertEqual(created, .refused("busy"))
         let creating = await rig.controller.channels.creating
         XCTAssertNil(creating)
+    }
+
+    // The app's own creation (the Panels channel, files and GitHub panels design, section 4): the sidebar's creating row and refusal leave it out.
+
+    func testAQuietCreationShowsNeitherACreatingRowNorARefusal() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let link = rig.harness.link
+        link.onCreate = { link.emit(self.creatingEffect(self.channelID(0xC1))) } // before the call answers
+        let created = try await rig.controller.createChannel(name: "panels", quiet: true)
+        XCTAssertEqual(created, .created(channel: channelID(0xC1)))
+        link.emit(creatingEffect(nil))
+        link.emit(.channelRefused(.object(["do": .string("channel-refused"), "channel": .bytes(channelID(0xC1)), "code": .number(1)])))
+        link.emit(outboxEffect(channelID(0xC3), [outboxItem(1, "waiting")])) // the events are handled in order: once this shows, the earlier ones were
+        let state = await channelState(rig.controller, "no outbox") { $0.outboxes[self.channelID(0xC3)] != nil }
+        XCTAssertNil(state.creating, "no creating row")
+        XCTAssertNil(state.refusal, "the quiet channel's refusal is not shown")
+        link.emit(.channelRefused(.object(["do": .string("channel-refused"), "channel": .bytes(channelID(0xC2)), "code": .number(1)])))
+        let ordinary = await channelState(rig.controller, "no refusal") { $0.refusal != nil }
+        XCTAssertEqual(ordinary.refusal?.channel, channelID(0xC2), "an ordinary channel's refusal is shown")
+    }
+
+    func testAnOrdinaryCreationsRowAndRefusalShowDuringAQuietCreation() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let link = rig.harness.link
+        let gate = Latch()
+        link.createGate = gate
+        // The ordinary channel's effects arrive while the quiet call is open, before its answer names the quiet channel.
+        link.onCreate = {
+            link.emit(self.creatingEffect(self.channelID(0xC1)))
+            link.emit(self.creatingEffect(self.channelID(0xC2)))
+            link.emit(.channelRefused(.object(["do": .string("channel-refused"), "channel": .bytes(self.channelID(0xC2)), "code": .number(1)])))
+            link.emit(self.outboxEffect(self.channelID(0xC3), [self.outboxItem(1, "waiting")]))
+        }
+        let call = Task { try await rig.controller.createChannel(name: "panels", quiet: true) }
+        _ = await channelState(rig.controller, "the effects were handled") { $0.outboxes[self.channelID(0xC3)] != nil }
+        await gate.open()
+        let created = try await call.value
+        XCTAssertEqual(created, .created(channel: channelID(0xC1)))
+        link.emit(outboxEffect(channelID(0xC4), [outboxItem(2, "waiting")]))
+        let state = await channelState(rig.controller, "the later effect was handled") { $0.outboxes[self.channelID(0xC4)] != nil }
+        XCTAssertEqual(state.creating?.channel, channelID(0xC2), "the ordinary creation's row shows")
+        XCTAssertEqual(state.refusal?.channel, channelID(0xC2), "the ordinary creation's refusal shows")
+    }
+
+    func testAQuietCreationWhoseEffectIsHandledAfterTheCallStaysQuiet() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let link = rig.harness.link
+        let created = try await rig.controller.createChannel(name: "panels", quiet: true)
+        XCTAssertEqual(created, .created(channel: channelID(0xC1)))
+        link.emit(creatingEffect(channelID(0xC1)))
+        link.emit(creatingEffect(channelID(0xC2)))
+        let state = await channelState(rig.controller, "no creation") { $0.creating != nil }
+        XCTAssertEqual(state.creating?.channel, channelID(0xC2))
+    }
+
+    func testARefusedQuietCreationLeavesTheNextOrdinaryOneShown() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let link = rig.harness.link
+        link.createOutcome = .refused("busy")
+        let created = try await rig.controller.createChannel(name: "panels", quiet: true)
+        XCTAssertEqual(created, .refused("busy"))
+        link.emit(creatingEffect(channelID(0xC2)))
+        let state = await channelState(rig.controller, "no creation") { $0.creating != nil }
+        XCTAssertEqual(state.creating?.channel, channelID(0xC2), "nothing stays quiet after a creation that made no channel")
+    }
+
+    func testAQuietCreationAnsweredNotSavedStaysQuiet() async throws {
+        // The effects of a creation whose write failed come all the same (its creating row, the refusal of the channel): they stay quiet too.
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let link = rig.harness.link
+        link.createOutcome = .notSaved(channel: channelID(0xC1))
+        link.onCreate = { link.emit(self.creatingEffect(self.channelID(0xC1))) }
+        let created = try await rig.controller.createChannel(name: "panels", quiet: true)
+        XCTAssertEqual(created, .notSaved(channel: channelID(0xC1)))
+        link.emit(.channelRefused(.object(["do": .string("channel-refused"), "channel": .bytes(channelID(0xC1)), "code": .number(1)])))
+        link.emit(outboxEffect(channelID(0xC3), [outboxItem(1, "waiting")]))
+        let state = await channelState(rig.controller, "no outbox") { $0.outboxes[self.channelID(0xC3)] != nil }
+        XCTAssertNil(state.creating, "no creating row")
+        XCTAssertNil(state.refusal, "no refusal")
+    }
+
+    func testAPendingCreationNamedPanelsAfterARelaunchStaysQuiet() async throws {
+        // The stored creation of an earlier run: the link tells it at its start with its name, and the memory of what was made quietly is gone.
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        let link = rig.harness.link
+        link.emit(creatingEffect(channelID(0xC1), name: "panels"))
+        link.emit(.channelRefused(.object(["do": .string("channel-refused"), "channel": .bytes(channelID(0xC1)), "code": .number(1)])))
+        link.emit(outboxEffect(channelID(0xC3), [outboxItem(1, "waiting")]))
+        let quiet = await channelState(rig.controller, "no outbox") { $0.outboxes[self.channelID(0xC3)] != nil }
+        XCTAssertNil(quiet.creating, "no creating row for the Panels channel")
+        XCTAssertNil(quiet.refusal, "no refusal for it")
+        // Another name, or none, is an ordinary creation: its row and refusal show.
+        link.emit(creatingEffect(channelID(0xC2), name: "docs"))
+        link.emit(outboxEffect(channelID(0xC4), [outboxItem(2, "waiting")]))
+        let docs = await channelState(rig.controller, "no outbox") { $0.outboxes[self.channelID(0xC4)] != nil }
+        XCTAssertEqual(docs.creating?.channel, channelID(0xC2))
+        link.emit(creatingEffect(channelID(0xC5)))
+        link.emit(outboxEffect(channelID(0xC6), [outboxItem(3, "waiting")]))
+        let unnamed = await channelState(rig.controller, "no outbox") { $0.outboxes[self.channelID(0xC6)] != nil }
+        XCTAssertEqual(unnamed.creating?.channel, channelID(0xC5), "a creation made now carries no name: it shows")
+    }
+
+    func testOwnAloneNamedIsTheLinksAnswerAndEmptyWithNoConnection() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        rig.harness.link.ownAlone = ["panels": [channelID(0xC1)]]
+        let found = await rig.controller.ownAloneNamed(name: "panels")
+        let none = await rig.controller.ownAloneNamed(name: "docs")
+        XCTAssertEqual(found, [channelID(0xC1)])
+        XCTAssertEqual(none, [])
+        let unpaired = try self.rig()
+        await unpaired.controller.launch()
+        let nothing = await unpaired.controller.ownAloneNamed(name: "panels")
+        XCTAssertEqual(nothing, [], "with no connection nothing is known")
+    }
+
+    func testAloneInIsTheLinksAnswerAndFalseWithNoConnection() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        rig.harness.link.alone = [channelID(0xC1)]
+        let alone = await rig.controller.aloneIn(channel: channelID(0xC1))
+        let other = await rig.controller.aloneIn(channel: channelID(0xC2))
+        XCTAssertTrue(alone)
+        XCTAssertFalse(other)
+        let unpaired = try self.rig()
+        await unpaired.controller.launch()
+        let none = await unpaired.controller.aloneIn(channel: channelID(0xC1))
+        XCTAssertFalse(none, "with no connection nothing is known")
     }
 
     func testCreateChannelAndSendWithNoConnectionAreEnded() async throws {

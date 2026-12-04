@@ -89,11 +89,25 @@ final class FileOpenerTests: XCTestCase {
         XCTAssertEqual(FileKind.shownWords(name: "x", type: "x/\(stacked)\u{202E}"), "x/\(written)[U+202E]", "an unknown type sent is drawn by the prose rule")
     }
 
-    private func opener(outcome: SendOutcome = .queued(name: Data(repeating: 0xE1, count: 16)), reading: ReadingModel = ReadingModel()) -> FileOpener {
-        FileOpener(conversation: ConversationModel(reading: reading), devices: devices(), send: { [self] channel, draft in
+    /// `alone`: whether the person is the one member of the Panels channel the arrangement names (id 0x50); nil sets no guard at all. `panels`: what the bot's profile says
+    /// it serves (nil: a profile with no field, as an older bot's).
+    private func opener(outcome: SendOutcome = .queued(name: Data(repeating: 0xE1, count: 16)), reading: ReadingModel = ReadingModel(), alone: Bool? = true,
+                        panels names: [String]? = ["files"]) -> FileOpener {
+        var reading = reading
+        var profile: [String: HostValue] = ["name": .string("mini")]
+        if let names { profile["panels"] = .array(names.map(HostValue.string)) }
+        reading.take(profile: .object(["do": .string("profile"), "bot": .bytes(mini), "profile": .object(profile)]))
+        let conversation = ConversationModel(reading: reading)
+        let o = FileOpener(conversation: conversation, devices: devices(), send: { [self] channel, draft in
             sent.append((channel, draft))
             return outcome
         }, fetch: { _, _ in .gone })
+        if let alone {
+            let hex = String(repeating: "50", count: 32)
+            conversation.apply(.arrangement(.object(["sections": .null, "panels": .string(hex), "current": .bool(true), "behind": .bool(false), "notApplied": .bool(false)])))
+            o.panels = PanelsChannel(conversation: conversation, create: { _ in .ended }, write: { _ in .ended }, alone: { _ in alone }, found: { _ in [] })
+        }
+        return o
     }
 
     private func line(_ status: LineStatus, path: String? = "/work/notes.md") throws -> WorkLine {
@@ -133,6 +147,137 @@ final class FileOpenerTests: XCTestCase {
         XCTAssertTrue(o.hasSession(content))
         o.overlayGone(content)
         XCTAssertFalse(o.hasSession(content), "the last token given back ends it")
+    }
+
+    // The panel's open (files and GitHub panels design, section 5): the request goes through the Panels channel, about the channel the file is in.
+    private var panels: Data { Self.id(0x50) }
+    private var about: PanelAbout { PanelAbout(channel: channel, thread: "ab12") }
+    private func panelContent(_ about: PanelAbout?) -> FileWindowContent {
+        FileWindowContent(channel: panels, thread: "", bot: mini, source: .path("/work/notes.md"), about: about)
+    }
+
+    func testAPanelsOpenIsATopLevelPromptOfThePanelsChannelAboutTheThread() async throws {
+        let o = opener()
+        await o.open(panelContent(about)).value
+        let (to, draft) = try XCTUnwrap(sent.first)
+        XCTAssertEqual(to, panels, "the bytes never travel in the channel they are about")
+        XCTAssertEqual(draft.kind, 2)
+        XCTAssertEqual(draft.to, mini)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(draft.content.utf8)) as? [String: Any])
+        XCTAssertEqual(fields["text"] as? String, "/open /work/notes.md")
+        XCTAssertEqual(fields["open"] as? Bool, true)
+        XCTAssertEqual(fields["panel"] as? String, "open")
+        XCTAssertNil(fields["thread"], "no thread in the header: the Panels channel has none")
+        let about = try XCTUnwrap(fields["about"] as? [String: String])
+        XCTAssertEqual(about, ["channel": String(repeating: "3f", count: 32), "thread": "ab12"])
+    }
+
+    func testAPanelsOpenOfAChannelNamesNoThread() async throws {
+        let o = opener()
+        await o.open(panelContent(PanelAbout(channel: channel, thread: nil))).value
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try XCTUnwrap(sent.first).1.content.utf8)) as? [String: Any])
+        XCTAssertEqual(fields["about"] as? [String: String], ["channel": String(repeating: "3f", count: 32)])
+    }
+
+    // R3-6: nothing goes to the Panels channel unless the person is still its one member, and the channel is the one the arrangement names.
+    func testAPanelsOpenIsNotSentWhenAnotherPersonIsInTheChannel() async {
+        let o = opener(alone: false)
+        let panel = panelContent(about)
+        await o.open(panel).value
+        XCTAssertTrue(sent.isEmpty, "the request would be readable by that member")
+        guard case .message(let words) = o.state(of: panel) else { return XCTFail("no sentence") }
+        XCTAssertEqual(words, FileWords.notSent)
+    }
+
+    func testAPanelsOpenIsNotSentToAChannelTheArrangementDoesNotName() async {
+        let o = opener()
+        await o.open(FileWindowContent(channel: Self.id(0x51), thread: "", bot: mini, source: .path("/work/notes.md"), about: about)).value
+        XCTAssertTrue(sent.isEmpty, "the thread's own channel is no Panels channel")
+    }
+
+    func testAPanelsOpenWithNoGuardIsNotSent() async {
+        let o = opener(alone: nil)
+        await o.open(panelContent(about)).value
+        XCTAssertTrue(sent.isEmpty)
+    }
+
+    // CR2: a bot's panels are asked for only when its profile lists them.
+    func testAPanelsOpenIsNotSentToABotWhoseProfileDoesNotServeFiles() async {
+        for names in [nil, [], ["github"]] as [[String]?] {
+            sent = []
+            let o = opener(panels: names)
+            let panel = panelContent(about)
+            await o.open(panel).value
+            XCTAssertTrue(sent.isEmpty, "\(String(describing: names)): an older bot would refuse it or take it for a prompt")
+            guard case .message(let words) = o.state(of: panel) else { return XCTFail("no sentence") }
+            XCTAssertEqual(words, FileWords.notSent)
+        }
+    }
+
+    func testAPanelsOpenToABotWithNoProfileYetIsNotSent() async {
+        var reading = ReadingModel()
+        reading.take(profile: .object(["do": .string("profile"), "bot": .bytes(mini), "profile": .null]))
+        let conversation = ConversationModel(reading: reading)
+        let o = FileOpener(conversation: conversation, devices: devices(), send: { [self] channel, draft in sent.append((channel, draft)); return .queued(name: Data(repeating: 1, count: 16)) }, fetch: { _, _ in .gone })
+        o.panels = PanelsChannel(conversation: conversation, create: { _ in .ended }, write: { _ in .ended }, alone: { _ in true }, found: { _ in [] })
+        await o.open(panelContent(about)).value
+        XCTAssertTrue(sent.isEmpty)
+    }
+
+    func testAThreadsOwnOpenNeedsNeitherAGuardNorAProfile() async {
+        let o = opener(alone: nil, panels: nil)
+        await o.open(content).value
+        XCTAssertEqual(sent.count, 1, "a thread's own click is the bot's own; only the panel's request needs the field")
+    }
+
+    func testAThreadsOwnOpenNeedsNoGuard() async {
+        let o = opener(alone: nil)
+        await o.open(content).value
+        XCTAssertEqual(sent.count, 1)
+    }
+
+    func testAThreadsOwnOpenIsUnchanged() async throws {
+        let o = opener()
+        await o.open(content).value
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try XCTUnwrap(sent.first).1.content.utf8)) as? [String: Any])
+        XCTAssertNil(fields["panel"])
+        XCTAssertNil(fields["about"])
+        XCTAssertNil(fields["thread"], "the thread is the header's, not the body's")
+    }
+
+    func testAPanelsOpenReadsItsAnswerFromThePanelStore() async throws {
+        let name = Data(repeating: 0xE1, count: 16)
+        var reading = ReadingModel()
+        reading.setOwnDevices([app])
+        var position = 1
+        func put(kind: Int, from sender: Data, json: [String: Any], to: Data? = nil, re: MessageRef? = nil, files: [HostValue] = []) {
+            reading.take(view: .object([
+                "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(panels), "sender": .bytes(sender),
+                "name": .bytes(kind == 2 ? name : Data(repeating: UInt8(position), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)),
+                "time": .number(1_700_000_000_000), "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]),
+                "files": .array(files), "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
+                "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)), "again": .bool(false),
+            ]))
+            position += 1
+        }
+        let prompt = MessageRef(device: app, name: name)
+        put(kind: 2, from: app, json: ["text": "/open /work/notes.md", "open": true, "panel": "open"], to: mini)
+        put(kind: 5, from: mini, json: ["markdown": "", "panel": "open"], re: prompt, files: [.object(["blob": .bytes(info.blob), "size": .number(2048), "type": .string(info.type), "name": .string("notes.md")])])
+        let o = opener(reading: reading)
+        let panel = panelContent(about)
+        await o.open(panel).value
+        XCTAssertEqual(o.promptName(of: panel), name)
+        guard case .opening("notes.md") = o.state(of: panel) else { return XCTFail("the answer in the panel store is read: \(o.state(of: panel))") }
+        XCTAssertEqual(o.wanted(panel)?.blob, info.blob)
+    }
+
+    func testTheContentKeepsTheOldFormAndTheNewOne() throws {
+        let old = try JSONEncoder().encode(content)
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("about"), "a thread's content is as it was: a restored window decodes")
+        XCTAssertEqual(try JSONDecoder().decode(FileWindowContent.self, from: old), content)
+        let panel = panelContent(about)
+        XCTAssertEqual(try JSONDecoder().decode(FileWindowContent.self, from: JSONEncoder().encode(panel)), panel)
+        XCTAssertNotEqual(panel, panelContent(PanelAbout(channel: channel, thread: nil)), "two threads' files are two windows")
     }
 
     func testAClickThatCouldNotBeSentSaysSo() async {
@@ -377,4 +522,138 @@ final class FileOpenerTests: XCTestCase {
             guard case .quickLook = FileContent(name: name, data: Data(bytes), viewer: scratch) else { return XCTFail(name) }
         }
     }
+}
+
+// M1 and D4 of the Files panel (files and GitHub panels design, section 5 and decision D4): the window of a file the panel opens belongs to the channel and the
+// thread it is about, and what the request left in the Panels channel is deleted once the answer is read.
+@MainActor
+extension FileOpenerTests {
+    private var home: PanelAbout { PanelAbout(channel: Self.id(0x3F), thread: "ab12") }
+
+    func testAPanelsFileBelongsToTheChannelAndThreadItIsAboutNotToThePanelsChannel() {
+        let panel = FileWindowContent(channel: Self.id(0x50), thread: "", bot: Self.id(2), source: .path("/work/notes.md"), about: home)
+        XCTAssertEqual(panel.home.channel, Self.id(0x3F))
+        XCTAssertEqual(panel.home.thread, "ab12")
+        let channelOnly = FileWindowContent(channel: Self.id(0x50), thread: "", bot: Self.id(2), source: .path("/work/notes.md"), about: PanelAbout(channel: Self.id(0x3F), thread: nil))
+        XCTAssertEqual(channelOnly.home.thread, "", "no thread: the thread panel has nothing to show")
+        let own = FileWindowContent(channel: Self.id(0x3F), thread: "t", bot: Self.id(2), source: .path("/work/notes.md"))
+        XCTAssertEqual(own.home.channel, Self.id(0x3F))
+        XCTAssertEqual(own.home.thread, "t", "a thread's own content is its own place")
+    }
+
+    func testTheViewersHeaderNamesTheRealChannel() {
+        let o = FileOpener(conversation: ConversationModel(), devices: DevicesModel(), send: { _, _ in .ended }, fetch: { _, _ in .gone })
+        let panel = FileWindowContent(channel: Self.id(0x50), thread: "", bot: Self.id(2), source: .path("/work/notes.md"), about: home)
+        XCTAssertEqual(o.sender(of: panel).channel, Naming.channel(Self.id(0x3F), in: o.conversation.reading))
+        XCTAssertNotEqual(o.sender(of: panel).channel, Naming.channel(Self.id(0x50), in: o.conversation.reading))
+    }
+
+    /// An opener whose reading holds a panel's open of `/work/notes.md`, answered with a file when `file` and with a sentence otherwise; `deleted` collects what it deletes.
+    private func answeredOpen(file: Bool, fetch: FetchOutcome = .file(Data("hello".utf8)), deleted: Box<[(Data, [MessageRef])]>) -> (FileOpener, FileWindowContent, ConversationModel) {
+        let (app, mini, panels) = (Self.id(1), Self.id(2), Self.id(0x50))
+        var reading = ReadingModel()
+        reading.setOwnDevices([app])
+        reading.take(profile: .object(["do": .string("profile"), "bot": .bytes(mini), "profile": .object(["name": .string("mini"), "panels": .array([.string("files")])])]))
+        let conversation = ConversationModel(reading: reading)
+        let name = Data(repeating: 0xE1, count: 16)
+        var position = 1
+        func put(kind: Int, from sender: Data, json: [String: Any], to: Data? = nil, re: MessageRef? = nil, files: [HostValue] = []) {
+            conversation.apply(.delivered([.object([
+                "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(panels), "sender": .bytes(sender),
+                "name": .bytes(kind == 2 ? name : Data(repeating: UInt8(position), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)),
+                "time": .number(1_700_000_000_000), "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]),
+                "files": .array(files), "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
+                "text": .string(String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self)), "again": .bool(false),
+            ])]))
+            position += 1
+        }
+        let prompt = MessageRef(device: app, name: name)
+        put(kind: 2, from: app, json: ["text": "/open /work/notes.md", "open": true, "panel": "open"], to: mini)
+        put(kind: 3, from: mini, json: [:], re: prompt)
+        let blob: [HostValue] = file ? [.object(["blob": .bytes(Data(repeating: 7, count: 32)), "size": .number(5), "type": .string("text/plain"), "name": .string("notes.md")])] : []
+        put(kind: 5, from: mini, json: file ? ["markdown": "", "panel": "open"] : ["markdown": "That file is empty."], re: prompt, files: blob)
+        let o = FileOpener(conversation: conversation, devices: DevicesModel(state: {
+            var s = DevicesState()
+            s.rows = [DeviceRow(id: app, kind: .app, label: nil, shortForm: "", adder: .none, position: 1, active: true, isThisMac: true, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false),
+                      DeviceRow(id: mini, kind: .bot, label: nil, shortForm: "", adder: .none, position: 2, active: true, isThisMac: false, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false)]
+            return s
+        }()), send: { _, _ in .queued(name: name) }, fetch: { _, _ in fetch })
+        o.panels = PanelsChannel(conversation: conversation, create: { _ in .ended }, write: { _ in .ended }, alone: { _ in true }, found: { _ in [] })
+        conversation.apply(.arrangement(.object(["sections": .null, "panels": .string(String(repeating: "50", count: 32)), "current": .bool(true), "behind": .bool(false), "notApplied": .bool(false)])))
+        o.delete = { channel, refs in deleted.value.append((channel, refs)) }
+        return (o, FileWindowContent(channel: panels, thread: "", bot: mini, source: .path("/work/notes.md"), about: home), conversation)
+    }
+
+    /// Waits for the deletion, which runs on its own task, to be made.
+    private func until(_ what: String, line: UInt = #line, _ reached: () -> Bool) async {
+        for _ in 0..<400 where !reached() { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(reached(), what, line: line)
+    }
+
+    private func deleteView(_ refs: [MessageRef]) -> HostValue {
+        .object(["do": .string("deletion"), "channel": .bytes(Self.id(0x50)), "scope": .string("messages"),
+                 "covered": .array(refs.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) })])
+    }
+
+    func testAnOpenedFilesRequestAndAnswersAreDeletedOnceItsBytesAreRead() async throws {
+        let deleted = Box<[(Data, [MessageRef])]>([])
+        let (o, content, conversation) = answeredOpen(file: true, deleted: deleted)
+        await o.open(content).value
+        XCTAssertTrue(deleted.value.isEmpty, "nothing is deleted before the bytes are read")
+        await o.fetchWanted(content)
+        await until("the request is deleted") { !deleted.value.isEmpty }
+        let (channel, refs) = try XCTUnwrap(deleted.value.first)
+        XCTAssertEqual(channel, Self.id(0x50), "the Panels channel")
+        XCTAssertEqual(refs.count, 3, "the request, the bot's start and its answer")
+        XCTAssertEqual(refs.first, MessageRef(device: Self.id(1), name: Data(repeating: 0xE1, count: 16)), "the request first")
+        // The reading drops them: the window still shows the file it read.
+        conversation.apply(.delivered([deleteView(refs)]))
+        guard case .file(let shown) = o.state(of: content) else { return XCTFail("the window lost its file: \(o.state(of: content))") }
+        XCTAssertEqual(shown.content, .markdown("hello"))
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(deleted.value.count, 1, "once")
+    }
+
+    func testAFileTheBotLostIsDeletedToo() async {
+        let deleted = Box<[(Data, [MessageRef])]>([])
+        let (o, content, _) = answeredOpen(file: true, fetch: .gone, deleted: deleted)
+        await o.open(content).value
+        await o.fetchWanted(content)
+        await until("the request is deleted") { !deleted.value.isEmpty }
+        XCTAssertEqual(deleted.value.count, 1, "the answer is read whatever the blob came to")
+        guard case .unreadable = o.state(of: content) else { return XCTFail("\(o.state(of: content))") }
+    }
+
+    func testARefusedOpenIsDeletedOnceReadAndTheWindowKeepsTheSentence() async throws {
+        let deleted = Box<[(Data, [MessageRef])]>([])
+        let (o, content, conversation) = answeredOpen(file: false, deleted: deleted)
+        await o.open(content).value
+        XCTAssertTrue(o.closed(content))
+        o.settleClosed(content)
+        await until("the request is deleted") { !deleted.value.isEmpty }
+        let refs = try XCTUnwrap(deleted.value.first).1
+        XCTAssertEqual(refs.count, 3)
+        conversation.apply(.delivered([deleteView(refs)]))
+        guard case .message("That file is empty.") = o.state(of: content) else { return XCTFail("\(o.state(of: content))") }
+        o.settleClosed(content)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(deleted.value.count, 1, "asked twice, deleted once")
+    }
+
+    func testAThreadsOwnClickDeletesNothing() async {
+        let deleted = Box<[(Data, [MessageRef])]>([])
+        let (o, _, _) = answeredOpen(file: true, deleted: deleted)
+        let own = FileWindowContent(channel: Self.id(0x3F), thread: "t", bot: Self.id(2), source: .path("/work/notes.md"))
+        await o.open(own).value
+        XCTAssertFalse(o.closed(own))
+        o.settleClosed(own)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(deleted.value.isEmpty, "design D4: the thread's own /open is unchanged")
+    }
+}
+
+/// A value a `@MainActor` closure of a test writes and the test reads.
+@MainActor final class Box<Value> {
+    var value: Value
+    init(_ value: Value) { self.value = value }
 }

@@ -219,6 +219,25 @@ export interface ImageLimits {
   readonly total: number;
 }
 
+/** Where a session works now and when it began (`AgentBackend.sessionPlace`). */
+export interface SessionPlace {
+  /** The newest folder the agent's record names that is still a directory; null when it names none. */
+  readonly folder: string | null;
+  /** When the session began, in milliseconds since the epoch; null when the agent does not say. */
+  readonly startedAt: number | null;
+  /**
+   * False when the start was asked for and the agent's record could not be read, so a null
+   * `startedAt` there is not "this session has no start"; left out otherwise.
+   */
+  readonly startRead?: false;
+}
+
+/** What `AgentBackend.sessionPlace` is asked for besides the folder. */
+export interface PlaceOptions {
+  /** False when the start is not needed: the answer's `startedAt` is null and its source is not read. */
+  readonly startedAt?: boolean;
+}
+
 /** A process that holds a session open, as `AgentBackend.sessionHolders` lists it. */
 export interface SessionHolder {
   /**
@@ -1330,6 +1349,13 @@ export interface AgentBackend {
    * `path` and ended with no error; false with no record, rejects when it cannot be read.
    */
   touched?(folder: string, session: string, path: string): Promise<boolean>;
+  /**
+   * Where the session `session` of `folder` works now, from the agent's record, and when it
+   * began (`options.startedAt` false leaves that out). The record is found from `folder`, the
+   * folder the thread was opened in. Rejects when the agent cannot read the folder; a start it
+   * cannot read is null.
+   */
+  sessionPlace?(folder: string, session: string, options?: PlaceOptions): Promise<SessionPlace>;
   /** How a shell command the owner sends runs and reaches a session. Present with `shellCommands`. */
   readonly shell?: ShellMode;
   /** Ends what the back end keeps running besides its sessions. Safe to call again. */
