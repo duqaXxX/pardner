@@ -1,6 +1,7 @@
 // The drag in the sidebar (sidebar sections design 7, "The drag"): what a drop makes, from the shown order alone, and the drop zones that
 // ask it. The sidebar is a custom stack, not a `List`, so no row reports a position between two rows (design 13): each row is a zone that
-// reads `DropInfo.location` against its own height, its upper half meaning before this row and its lower half before the row below.
+// reads `DropInfo.location` against its own height, its upper half meaning before this row and its lower half before the row below. A section's
+// header has the bands of nested sections design 5: before it, inside it, and after it while it is folded.
 import DesignSystem
 import Foundation
 import Observation
@@ -29,47 +30,50 @@ enum SidebarDrag {
         }
     }
 
+    /// The part of a header the pointer is over: a section dragged there lands before the section, inside it (last among its subsections) or after it.
+    /// A channel dragged there goes into the section whichever it is.
+    enum Band: Equatable { case before, inside, after }
+
     /// What is hovered; `below` is the lower half of the zone.
     enum Place: Equatable {
-        case header(String, below: Bool)
+        case header(String, Band)
         case row(Data, below: Bool)
         case channels
         /// An empty section's `No channels` row.
         case empty(String)
 
-        var isBelow: Bool {
+        /// The edge the insertion line shows at, nil for an outline: where the dragged item lands relative to the zone, or inside it.
+        var edge: Bool? {
             switch self {
-            case .header(_, let below), .row(_, let below): below
-            case .channels, .empty: false
+            case .header(_, .before): false
+            case .header(_, .after): true
+            case .row(_, let below): below
+            case .header(_, .inside), .channels, .empty: nil
             }
         }
     }
 
     /// A drop zone's kind: what its place is, given where in it the pointer is.
     enum Zone: Equatable {
-        case header(String)
+        /// A section's header, folded or not: a dragged section meets three bands on a folded one and two on an open one, whose rows under it
+        /// make "after" a drop on what follows.
+        case header(String, folded: Bool)
         case row(Data)
         case channels
         /// An empty section's `No channels` row: a channel dropped on it goes into the section; a section is refused, as its line would
         /// show inside the section.
         case empty(String)
 
-        /// Whether the zone's two halves mean different places: a row's always (a channel goes before it or before the row below), a header's
-        /// only for a dragged section; a channel dropped on a header goes last, and "Channels" is one place.
-        func halves(_ item: Item) -> Bool {
-            switch self {
-            case .row: true
-            case .header: item.isSection
-            case .channels, .empty: false
-            }
-        }
-
-        /// The place the pointer at `y` in a zone `height` high stands for.
+        /// The place the pointer at `y` in a zone `height` high stands for. A row's two halves are before it and before the row below; a channel
+        /// dropped on a header goes last in the section, and "Channels" is one place.
         func place(_ item: Item, y: CGFloat, height: CGFloat) -> Place {
-            let below = halves(item) && y > height / 2
             switch self {
-            case .header(let id): return .header(id, below: below)
-            case .row(let id): return .row(id, below: below)
+            case .header(let id, let folded):
+                guard item.isSection else { return .header(id, .inside) }
+                let third = height / 3
+                if folded { return .header(id, y < third ? .before : y < 2 * third ? .inside : .after) }
+                return .header(id, y < height / 2 ? .before : .inside)
+            case .row(let id): return .row(id, below: y > height / 2)
             case .channels: return .channels
             case .empty(let id): return .empty(id)
             }
@@ -84,15 +88,21 @@ enum SidebarDrag {
         guard current else { return nil }
         switch item {
         case .section(let id):
-            let ids = tree.sections.map(\.id)
-            guard ids.contains(id) else { return nil }
-            let before: String?
+            guard tree.group(id) != nil else { return nil }
+            let parent: String?, before: String?
             switch place {
-            case .channels: before = nil
-            case .header(let header, let below): before = below ? next(after: header, in: ids) : header
+            case .channels: (parent, before) = (nil, nil)
+            case .header(let header, let band):
+                // Onto itself or a descendant is no drop: the section would sit in itself.
+                guard let target = tree.group(header), !tree.subtree(id).contains(where: { $0.id == header }) else { return nil }
+                switch band {
+                case .before: (parent, before) = (target.parent, header)
+                case .after: (parent, before) = (target.parent, next(after: header, in: tree.children(of: target.parent)))
+                case .inside: (parent, before) = (header, nil)
+                }
             case .row, .empty: return nil
             }
-            return changes(ids, id, before: before) ? .moveSection(section: id, before: before) : nil
+            return changes(tree.children(of: parent), id, before: before) ? .moveSection(section: id, parent: parent, before: before) : nil
         case .channel(let channel):
             guard (tree.sections.flatMap(\.channels) + tree.rest).contains(channel) else { return nil }
             let target: SectionsModel.Group?, before: Data?
@@ -138,6 +148,8 @@ struct DropZone: ViewModifier {
     let hover: SidebarDrag.Hover
     let id: String
     let zone: SidebarDrag.Zone
+    /// The nesting indent of the line the zone covers: inside the zone, so the gutter takes the same drop, while the mark stays on the line.
+    var indent: CGFloat = 0
     @State private var height: CGFloat = 0
 
     func body(content: Content) -> some View {
@@ -150,6 +162,7 @@ struct DropZone: ViewModifier {
                     else { Capsule().fill(PardnerColor.sideText).frame(height: 2) }
                 }
             }
+            .padding(.leading, indent)
             .onDrop(of: [SidebarDrag.type], delegate: Delegate(zone: self))
     }
 
@@ -165,7 +178,7 @@ struct DropZone: ViewModifier {
             guard let item = zone.hover.dragging else { return DropProposal(operation: .forbidden) }
             let place = zone.zone.place(item, y: info.location.y, height: zone.height)
             let act = SidebarDrag.act(dragging: item, onto: place, in: zone.sections.tree, current: open)
-            zone.hover.mark = act == nil ? nil : SidebarDrag.Mark(id: zone.id, below: zone.zone.halves(item) ? place.isBelow : nil)
+            zone.hover.mark = act == nil ? nil : SidebarDrag.Mark(id: zone.id, below: place.edge)
             return DropProposal(operation: act == nil ? .forbidden : .move)
         }
 

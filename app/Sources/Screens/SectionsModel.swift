@@ -7,17 +7,36 @@ import Relay
 
 @MainActor @Observable
 public final class SectionsModel {
-    /// A section as the sidebar draws it: only the channels this device holds, in the content's order. An empty one stays.
+    /// A section as the sidebar draws it: only the channels this device holds, in the content's order. An empty one stays. `parent` is the section
+    /// it sits in (nil at top level) and `depth` how many sections lie above it.
     public struct Group: Equatable, Identifiable {
         public let id: String
         public let name: String
         public let channels: [Data]
+        public let parent: String?
+        public let depth: Int
+
+        init(id: String, name: String, channels: [Data], parent: String? = nil, depth: Int = 0) {
+            (self.id, self.name, self.channels, self.parent, self.depth) = (id, name, channels, parent, depth)
+        }
     }
 
-    /// The sidebar's rows: the sections, then the "Channels" group (held channels no section lists, in today's order).
+    /// The sidebar's rows: the sections in the order they are drawn (each one, then its subsections: a section's channels come first, design 5), then
+    /// the "Channels" group (held channels no section lists, in today's order).
     public struct Tree: Equatable {
         public let sections: [Group]
         public let rest: [Data]
+
+        func group(_ id: String) -> Group? { sections.first { $0.id == id } }
+
+        /// The ids of the sections directly under `parent` (nil: top level), in order: the siblings of each.
+        func children(of parent: String?) -> [String] { sections.filter { $0.parent == parent }.map(\.id) }
+
+        /// `id` and every section under it: they follow it in the drawn order, one level deeper or more.
+        func subtree(_ id: String) -> [Group] {
+            guard let start = sections.firstIndex(where: { $0.id == id }) else { return [] }
+            return [sections[start]] + sections[(start + 1)...].prefix { $0.depth > sections[start].depth }
+        }
     }
 
     public enum Direction { case up, down }
@@ -58,7 +77,16 @@ public final class SectionsModel {
     public var tree: Tree {
         let reading = conversation.reading
         let held = Set(reading.channels.keys)
-        let sections = (reading.arrangement.sections ?? []).map { Group(id: $0.id, name: $0.name, channels: $0.channels.filter(held.contains)) }
+        // The link has read the parents into a tree (nested sections design 2), so a walk from the top level reaches every section once.
+        let shown = reading.arrangement.sections ?? []
+        var sections: [Group] = []
+        func walk(_ parent: String?, _ depth: Int) {
+            for section in shown where section.parent == parent {
+                sections.append(Group(id: section.id, name: section.name, channels: section.channels.filter(held.contains), parent: parent, depth: depth))
+                walk(section.id, depth + 1)
+            }
+        }
+        walk(nil, 0)
         let listed = Set(sections.flatMap(\.channels))
         return Tree(sections: sections, rest: MainWindow.ordered(reading).filter { !listed.contains($0) })
     }
@@ -70,7 +98,21 @@ public final class SectionsModel {
     /// The device's own tree took no part when read back: the line says why.
     public var notApplied: Bool { conversation.reading.arrangement.notApplied }
 
-    public func canMove(section: String, _ direction: Direction) -> Bool { canMove(tree.sections.map(\.id), section, direction) }
+    /// The sections the sidebar draws: those with no folded section above them.
+    public var visible: [Group] {
+        var hiddenBelow: Int?
+        return tree.sections.filter { group in
+            if let depth = hiddenBelow, group.depth > depth { return false }
+            hiddenBelow = isFolded(group.id) ? group.depth : nil
+            return true
+        }
+    }
+
+    /// A section moves up or down among its siblings, the sections under the same parent.
+    public func canMove(section: String, _ direction: Direction) -> Bool {
+        let tree = tree
+        return tree.group(section).map { canMove(tree.children(of: $0.parent), section, direction) } ?? false
+    }
 
     /// A channel moves up or down among the channels its section shows; "Channels" has no order of its own.
     public func canMove(channel: Data, _ direction: Direction) -> Bool {
@@ -81,15 +123,20 @@ public final class SectionsModel {
     // MARK: the acts
 
     /// Each act is refused here, with nothing called, while the device is not current or an act is in flight.
-    public func newSection(name: String, channel: Data? = nil) { run(.newSection(name: name, channel: channel)) }
+    public func newSection(name: String, channel: Data? = nil, parent: String? = nil) { run(.newSection(name: name, channel: channel, parent: parent)) }
     public func rename(section: String, to name: String) { run(.renameSection(section: section, name: name)) }
     public func remove(section: String) { run(.removeSection(section: section)) }
 
     public func move(section: String, _ direction: Direction) {
-        let ids = tree.sections.map(\.id)
+        let tree = tree
+        guard let group = tree.group(section) else { return }
+        let ids = tree.children(of: group.parent)
         guard canMove(ids, section, direction) else { return }
-        run(.moveSection(section: section, before: before(ids, section, direction)))
+        run(.moveSection(section: section, parent: group.parent, before: before(ids, section, direction)))
     }
+
+    /// Into `parent` as its last subsection, or out to the top level with nil.
+    public func move(section: String, into parent: String?) { run(.moveSection(section: section, parent: parent, before: nil)) }
 
     /// A drop's act, already computed from the shown order (`SidebarDrag.act`); refused like any other act while not current.
     func drop(_ act: SectionAct) { run(act) }

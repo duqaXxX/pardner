@@ -756,11 +756,14 @@ public struct ShownNames: Sendable, Equatable {
 
 /// The sections the link shows (sidebar sections design 4, 4.1), as its `arrangement` effect tells them.
 public struct ShownArrangement: Sendable, Equatable {
-    /// One section: its id (lowercase hex, as the acts name it), its name and its channels in the content's order, held or not.
+    /// One section: its id (lowercase hex, as the acts name it), its name, its channels in the content's order, held or not, and the section it sits
+    /// in, nil at top level (nested sections design 2: the link has already read a wrong or dangling parent as none). The array is the content's, so the
+    /// order of the sections under one parent is their order in it.
     public struct Section: Sendable, Equatable {
         public let id: String
         public let name: String
         public let channels: [Data]
+        public let parent: String?
     }
 
     /// Nil when no arrangement shows (before any is told, or none is held).
@@ -775,7 +778,7 @@ public struct ShownArrangement: Sendable, Equatable {
     mutating func take(_ effect: HostValue) {
         sections = effect["sections"]?.arrayValue?.compactMap { entry in
             guard let id = entry["id"]?.stringValue, let name = entry["name"]?.stringValue else { return nil }
-            return Section(id: id, name: name, channels: (entry["channels"]?.arrayValue ?? []).compactMap { $0.stringValue.flatMap(Self.bytes(hex:)) })
+            return Section(id: id, name: name, channels: (entry["channels"]?.arrayValue ?? []).compactMap { $0.stringValue.flatMap(Self.bytes(hex:)) }, parent: entry["parent"]?.stringValue)
         }
         (current, behind, notApplied) = (effect["current"] == .bool(true), effect["behind"] == .bool(true), effect["notApplied"] == .bool(true))
     }

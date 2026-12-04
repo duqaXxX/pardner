@@ -2841,17 +2841,18 @@ test("names 4.1, review V1: a refused creation leaves no pending name for the ch
 // Sidebar sections design 3 to 3.2 (PR P, unit 2a): `arrange`, its gate, the pending kind 17 entry and the order it goes out in.
 type Act = Parameters<Rig["link"]["arrange"]>[0];
 const SECTION = (n: number) => n.toString(16).padStart(2, "0").repeat(16);
-/** A tree's content: `sections` are `[id, name, channels]`; `base` the identity it was built over. */
+/** A tree's content: `sections` are `[id, name, channels, parent]` (the parent's id, left out for top level); `base` the identity it was built over. */
 const treeOf = (
   base: { sender: Bytes; name: Bytes } | null,
-  sections: [string, string, Bytes[]][],
+  sections: [string, string, Bytes[], string?][],
 ) =>
   encodeArrangement({
     base: base && { sender: toHex(base.sender), name: toHex(base.name) },
-    sections: sections.map(([id, name, channels]) => ({
+    sections: sections.map(([id, name, channels, parent]) => ({
       id,
       name,
       channels: channels.map(toHex),
+      parent: parent ?? null,
       carried: Object.create(null),
     })),
     carried: Object.create(null),
@@ -3013,8 +3014,11 @@ test("sections 3: arrange answers bad-input for a form, a name, a move before it
       { type: "section-new", name: "A", channel: SECTION(1).repeat(2) },
     ],
     ["rename of a section not there", { type: "section-rename", section: SECTION(9), name: "A" }],
-    ["move before itself", { type: "section-move", section: id, before: id }],
-    ["move before a section not there", { type: "section-move", section: id, before: SECTION(9) }],
+    ["move before itself", { type: "section-move", section: id, before: id, parent: null }],
+    [
+      "move before a section not there",
+      { type: "section-move", section: id, before: SECTION(9), parent: null },
+    ],
     ["remove of a section not there", { type: "section-remove", section: SECTION(9) }],
     [
       "channel move of a channel the sequence lacks",
@@ -3022,7 +3026,7 @@ test("sections 3: arrange answers bad-input for a form, a name, a move before it
     ],
     [
       "a section move with a stray channel field, before itself",
-      { type: "section-move", section: id, before: id, channel: toHex(talk.id) },
+      { type: "section-move", section: id, before: id, parent: null, channel: toHex(talk.id) },
     ],
     ["an act typed constructor", { type: "constructor" }],
     ["an act typed __proto__", { type: "__proto__" }],
@@ -3118,7 +3122,12 @@ test("sections 3: the five acts build the tree from the one shown, this device's
     ["A", [c(talk.id).slice(0, 2)]],
     ["B", [c(docs.id).slice(0, 2)]],
   ]);
-  queuedBy(r, { type: "section-move", section: ids[1] ?? "", before: ids[0] ?? null });
+  queuedBy(r, {
+    type: "section-move",
+    section: ids[1] ?? "",
+    before: ids[0] ?? null,
+    parent: null,
+  });
   assert.deepEqual(
     tree().map((x) => x[0]),
     ["B", "A"],
@@ -3317,6 +3326,46 @@ test("sections 4.1: the effect tells the shown tree, current and behind when any
   );
 });
 
+test("nested sections 2: the effect tells each section's parent, null for top level and for a parent that reads as absent", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const nested = pushTree(
+    s,
+    r,
+    treeIn(
+      s,
+      home,
+      other,
+      treeOf(null, [
+        [SECTION(1), "Work", []],
+        [SECTION(2), "Clients", [], SECTION(1)],
+      ]),
+      1,
+    ),
+    12,
+  );
+  assert.deepEqual(
+    lastArrangement(nested)?.sections?.map((x) => [x.name, x.parent]),
+    [
+      ["Work", null],
+      ["Clients", SECTION(1)],
+    ],
+  );
+  // A dangling parent on the wire, as an older app leaves it when it removes a section: the effect tells top level.
+  const dangling = JSON.stringify({
+    base: { sender: toHex(other.id), name: toHex(fill(121, 16)) },
+    sections: [
+      { id: SECTION(1), name: "Work", channels: [] },
+      { id: SECTION(2), name: "Clients", channels: [], parent: SECTION(9) },
+    ],
+  });
+  const later = pushTree(s, r, treeIn(s, home, other, dangling, 2), 13);
+  assert.deepEqual(
+    lastArrangement(later)?.sections?.map((x) => x.parent),
+    [null, null],
+  );
+});
+
 test("sections 4.1: behind tells a first copy of a kind 17 that waits for its key, and current turns back on when it opens", () => {
   const { s, r, late, other } = sectionsRig({ late: true });
   assert.ok(late);
@@ -3333,7 +3382,7 @@ test("sections 4.1: behind tells a first copy of a kind 17 that waits for its ke
   const again = r.connect(60_000);
   const { do: _, ...last } = lastArrangement(again) as Extract<AppEffect, { do: "arrangement" }>;
   assert.deepEqual(last, {
-    sections: [{ id: SECTION(1), name: "Old", channels: [] }],
+    sections: [{ id: SECTION(1), name: "Old", channels: [], parent: null }],
     current: true,
     behind: false,
     notApplied: false,
