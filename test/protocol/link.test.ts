@@ -530,7 +530,7 @@ test("2.1.10 an upload that is refused with a reason other than 6 waits ASK; one
   const ended = refused.give(3, [{ type: "refused", reason: 3 }], 633_000);
   assert.deepEqual(
     ended.find((e) => e.do === "close"),
-    { do: "close", conn: 3, why: "give-back refused, reason 3" },
+    { do: "close", conn: 3, refused: 3 },
   );
   assert.equal(refused.link.state, "waiting");
   assert.equal(

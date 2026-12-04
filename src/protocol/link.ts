@@ -658,11 +658,12 @@ export class Link {
   #end(now: number, fx: Effect[], close: boolean | string, outcome?: Outcome): void {
     // An upload connection ends with its answer: the Reading hears it before the wait is chosen.
     const { recovery } = outcome ?? {};
-    if (outcome?.slow)
-      [this.#slow, close] = [
-        true,
-        recovery ? "recovery refused" : `give-back refused, reason ${outcome.refusal}`,
-      ];
+    let refusal: number | undefined; // a give-back's refusal: the close effect carries the reason, the driver words it
+    if (outcome?.slow) {
+      this.#slow = true;
+      if (recovery) close = "recovery refused";
+      else [close, refusal] = [true, outcome.refusal];
+    }
     const outs = this.#up ? this.reading.gaveBack(outcome?.code, outcome?.refusal) : [];
     if (recovery) fx.push({ do: "recovery", outcome: recovery });
     // Retrying cannot change the log of a reading, a refusal 2 or 3 or a fault: the link ends. A refusal 6 puts the relay back, as on the active path.
@@ -670,14 +671,19 @@ export class Link {
     if (refused === 6) outs.push(...this.reading.take({ type: "refused", reason: 6 }));
     if (recovery && ("log" in recovery || "fault" in recovery || refused === 2 || refused === 3))
       fx.push(...this.stop(now));
-    else this.#perform(outs, now, fx, (later, at) => this.#drop(at, later, close));
+    else this.#perform(outs, now, fx, (later, at) => this.#drop(at, later, close, refusal));
   }
 
   /** Answers, tells the Reading, then dials the upload, stops, or waits. */
-  #drop(now: number, fx: Effect[], close: boolean | string): void {
+  #drop(now: number, fx: Effect[], close: boolean | string, refused?: number): void {
     const r = this.reading;
     if (close)
-      fx.push({ do: "close", conn: this.#conn, ...(close === true ? {} : { why: close }) });
+      fx.push({
+        do: "close",
+        conn: this.#conn,
+        ...(close === true ? {} : { why: close }),
+        ...(refused === undefined ? {} : { refused }),
+      });
     this.#teardown(fx);
     if (r.state !== "giving-back") r.dropped();
     if (r.state === "put-back" || r.state === "fault") [this.#s] = [r.state, this.#abandon(fx)];
