@@ -195,11 +195,23 @@ final class BotNamingTests: XCTestCase {
 
     // MARK: the Edit form
 
+    /// What the form asked the store to keep, in order.
+    private var kept: [(bot: Data, note: BotNote, avatar: AvatarChange)] = []
+    /// What the store answers, and what it does on each call.
+    private var answer = BotNoteOutcome.saved
+    private var onKeep: () -> Void = {}
+
+    /// A model whose store keeps every call and answers `answer`.
     private func channels(_ notes: [Data: BotNote] = [:]) -> ChannelsModel {
         var s = twoKinds()
         s.notes = notes
         let model = ChannelsModel(devices: DevicesModel(state: s))
         model.present = {}
+        model.keepBot = { [weak self] bot, note, avatar in
+            self?.kept.append((bot, note, avatar))
+            self?.onKeep()
+            return self?.answer ?? .saved
+        }
         return model
     }
 
@@ -210,30 +222,118 @@ final class BotNamingTests: XCTestCase {
         model.openEditBot(Self.id(2))
         XCTAssertEqual(model.sheet, .editBot(bot: Self.id(2)))
         XCTAssertEqual([model.nameText, model.descriptionText], ["Study", "In the study"])
-        XCTAssertFalse(model.canSaveBot, "nothing changed")
+        XCTAssertNil(model.commitBot(), "nothing changed: nothing is written")
         let unread = ChannelsModel(devices: DevicesModel(state: DevicesState()))
         unread.present = {}
         unread.openEditBot(Self.id(2))
         XCTAssertNil(unread.sheet)
     }
 
-    func testSaveIsOfferedForAGoodChangeAndAClearedFieldIsNone() throws {
+    func testACommitKeepsAGoodChangeOnceAndAClearedFieldIsNone() async throws {
         let model = channels([Self.id(2): BotNote(name: "Study", description: "In the study")])
         model.openEditBot(Self.id(2))
         model.nameText = "  Den \n"
-        XCTAssertTrue(model.canSaveBot)
-        XCTAssertEqual(try XCTUnwrap(model.botRequest()).note, BotNote(name: "Den", description: "In the study"), "the ends are trimmed")
+        await model.commitBot()?.value
+        XCTAssertEqual(kept.map(\.note), [BotNote(name: "Den", description: "In the study")], "the ends are trimmed")
+        XCTAssertEqual(kept.first?.avatar, .keep, "a commit of the fields leaves the avatar")
+        XCTAssertNil(model.commitBot(), "the same fields again write nothing")
         model.nameText = ""
         model.descriptionText = "  "
-        XCTAssertEqual(try XCTUnwrap(model.botRequest()).note, BotNote(), "cleared fields go back to the handle and to no description")
-        XCTAssertTrue(model.canSaveBot)
+        await model.commitBot()?.value
+        XCTAssertEqual(kept.last?.note, BotNote(), "cleared fields go back to the handle and to no description")
         model.nameText = "Claude Code"
         XCTAssertNotNil(model.botNameProblem)
-        XCTAssertFalse(model.canSaveBot, "a name that breaks the rule is not saved")
+        XCTAssertNil(model.commitBot(), "a name that breaks the rule is not saved")
         model.nameText = "Study"
         model.descriptionText = "two\nlines"
         XCTAssertNotNil(model.botDescriptionProblem)
-        XCTAssertFalse(model.canSaveBot)
+        XCTAssertNil(model.commitBot())
+        XCTAssertEqual(kept.count, 2)
+    }
+
+    /// Issue #304: closing the window commits the fields; one that breaks its rule is dropped with the window.
+    func testClosingCommitsGoodFieldsAndDropsABrokenOne() async throws {
+        let model = channels([Self.id(2): BotNote(name: "Study")])
+        let reached = expectation(description: "the store is asked")
+        reached.expectedFulfillmentCount = 2
+        onKeep = { reached.fulfill() }
+        model.openEditBot(Self.id(2))
+        model.nameText = "Den"
+        model.close() // the commit's task, started by close, has no handle: the store's call is awaited
+        XCTAssertNil(model.sheet)
+        model.openEditBot(Self.id(2))
+        model.nameText = "Claude Code"
+        model.close()
+        model.openEditBot(Self.id(2))
+        model.nameText = "Hall"
+        model.close()
+        await fulfillment(of: [reached], timeout: 10)
+        XCTAssertEqual(kept.map(\.note), [BotNote(name: "Den"), BotNote(name: "Hall")], "a broken name writes nothing")
+    }
+
+    /// A commit the store refused is asked again by the next trigger.
+    func testAFailedCommitSaysSoAndIsAskedAgain() async throws {
+        let model = channels()
+        model.openEditBot(Self.id(2))
+        answer = .notSaved
+        model.nameText = "Den"
+        await model.commitBot()?.value
+        XCTAssertEqual(model.problem, "Pardner could not save the changes. Try again.")
+        XCTAssertNotNil(model.sheet, "the form stays")
+        answer = .saved
+        await model.commitBot()?.value
+        XCTAssertNil(model.problem)
+        XCTAssertEqual(kept.count, 2, "the same fields are asked again after a failure")
+        XCTAssertNil(model.commitBot(), "and not a third time once kept")
+    }
+
+    /// Issue #304 review: a refused commit that a later one overtook must not make the model forget what the later one kept; the owner typing the
+    /// first name back is a change, and it is written.
+    func testARefusedCommitThatALaterOneOvertookLeavesTheLaterOnesState() async throws {
+        let model = channels([Self.id(2): BotNote(name: "Study")])
+        model.openEditBot(Self.id(2))
+        onKeep = { [unowned self] in answer = kept.count == 1 ? .notSaved : .saved }
+        model.nameText = "Den"
+        let first = model.commitBot() // Return
+        model.nameText = "Hall"
+        let second = model.commitBot() // focus loss
+        await first?.value
+        await second?.value
+        XCTAssertNil(model.problem, "the later call was kept: the earlier refusal is not told")
+        model.nameText = "Study"
+        let revert = model.commitBot()
+        XCTAssertNotNil(revert, "the store holds Hall: Study is a change")
+        await revert?.value
+        XCTAssertEqual(kept.map(\.note), [BotNote(name: "Den"), BotNote(name: "Hall"), BotNote(name: "Study")])
+    }
+
+    /// Issue #304 review: the store sees the calls in the order they were asked, each after the one before was answered.
+    func testTheCallsReachTheStoreOneAfterTheOtherInTheOrderAsked() async throws {
+        let model = channels([Self.id(2): BotNote(name: "Study")])
+        model.openEditBot(Self.id(2))
+        var events: [String] = []
+        var gate: CheckedContinuation<Void, Never>?
+        let entered = expectation(description: "the first call is in the store")
+        model.keepBot = { _, note, _ in
+            events.append("enter \(note.name ?? "-")")
+            if note.name == "Den" {
+                await withCheckedContinuation { continuation in
+                    gate = continuation
+                    entered.fulfill()
+                }
+            }
+            events.append("leave \(note.name ?? "-")")
+            return .saved
+        }
+        model.nameText = "Den"
+        let first = model.commitBot()
+        await fulfillment(of: [entered], timeout: 10)
+        model.nameText = "Hall"
+        let second = model.commitBot()
+        gate?.resume()
+        await first?.value
+        await second?.value
+        XCTAssertEqual(events, ["enter Den", "leave Den", "enter Hall", "leave Hall"])
     }
 
     /// Review round 1: a name pasted as "e" and a combining accent is the name it looks like; it is composed before the check and before it is kept.
@@ -249,19 +349,17 @@ final class BotNamingTests: XCTestCase {
         XCTAssertEqual(Array(try XCTUnwrap(note.description).unicodeScalars), Array("Caf\u{E9} au lait".unicodeScalars))
     }
 
-    func testTheEditOutcomesCloseOrSaySomethingPlain() {
+    func testTheEditOutcomesKeepTheFormOrSaySomethingPlain() {
         let model = channels()
         model.openEditBot(Self.id(2))
         model.finishBot(.notSaved)
         XCTAssertEqual(model.problem, "Pardner could not save the changes. Try again.")
         model.finishBot(.notABot)
         XCTAssertEqual(model.problem, "This bot is no longer in your devices.")
-        XCTAssertNotNil(model.sheet)
         model.finishBot(.saved)
-        XCTAssertNil(model.sheet)
-        model.openEditBot(Self.id(2))
+        XCTAssertNotNil(model.sheet, "a saved change leaves the form open: there is no Save to close it")
         let asked = 0
-        model.finishBot(.saved, for: asked)
-        XCTAssertNotNil(model.sheet, "an answer for an older opening leaves the new form alone")
+        model.finishBot(.notReady, for: asked)
+        XCTAssertEqual(model.problem, "This bot is no longer in your devices.", "an answer for an older opening leaves the form alone")
     }
 }
