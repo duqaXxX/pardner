@@ -60,10 +60,12 @@ final class SectionsModelTests: XCTestCase {
         }
     }
 
-    /// `layout`: each section's id byte, name and channel bytes.
-    private func tell(_ rig: Rig, _ layout: [(UInt8, String, [UInt8])]?, current: Bool = true, behind: Bool = false, notApplied: Bool = false) {
-        let sections: HostValue = layout.map { .array($0.map { .object(["id": .string(Self.hex($0.0)), "name": .string($0.1), "channels": .array($0.2.map { .string(Self.hex($0)) })]) }) } ?? .null
-        rig.conversation.apply(.arrangement(.object(["sections": sections, "current": .bool(current), "behind": .bool(behind), "notApplied": .bool(notApplied)])))
+    /// `layout`: each section's id byte, name and channel bytes, in the content's order; `parents` gives a section's parent by id byte. The effect carries
+    /// `parent` on every section, null at top level (`SectionShown`).
+    private func tell(_ rig: Rig, _ layout: [(UInt8, String, [UInt8])]?, parents: [UInt8: UInt8] = [:], panels: UInt8? = nil, current: Bool = true, behind: Bool = false, notApplied: Bool = false) {
+        let sections: HostValue = layout.map { .array($0.map { .object(["id": .string(Self.hex($0.0)), "name": .string($0.1), "channels": .array($0.2.map { .string(Self.hex($0)) }),
+                                                                         "parent": parents[$0.0].map { .string(Self.hex($0)) } ?? .null]) }) } ?? .null
+        rig.conversation.apply(.arrangement(.object(["sections": sections, "panels": panels.map { .string(Self.hex($0)) } ?? .null, "current": .bool(current), "behind": .bool(behind), "notApplied": .bool(notApplied)])))
     }
 
     /// Waits until `condition` holds, polling for at most `timeout` seconds; false when it never did. A test that expects something waits for it,
@@ -153,13 +155,104 @@ final class SectionsModelTests: XCTestCase {
         var made = await act(r, expecting: false) { r.model.move(section: a, .up) }
         XCTAssertNil(made, "up on the first is not offered")
         made = await act(r) { r.model.move(section: c, .up) }
-        XCTAssertEqual(made, .moveSection(section: c, before: b))
+        XCTAssertEqual(made, .moveSection(section: c, parent: nil, before: b))
         made = await act(r) { r.model.move(section: a, .down) }
-        XCTAssertEqual(made, .moveSection(section: a, before: c), "the id two below")
+        XCTAssertEqual(made, .moveSection(section: a, parent: nil, before: c), "the id two below")
         made = await act(r) { r.model.move(section: c, .down) }
-        XCTAssertEqual(made, .moveSection(section: c, before: nil), "one below is the last: nil is last")
+        XCTAssertEqual(made, .moveSection(section: c, parent: nil, before: nil), "one below is the last: nil is last")
         made = await act(r, expecting: false) { r.model.move(section: d, .down) }
         XCTAssertNil(made, "down on the last is not offered")
+    }
+
+    // MARK: nested sections
+
+    /// W (0xA1) holds C (0xA2) and D (0xA3), C holds E (0xA4); then H (0xA5). In the content's order E comes first, then H, W, D, C: the drawn order follows
+    /// the parents, and the siblings keep the content's relative order.
+    private func nest(_ r: Rig) {
+        hold(r, 1, 2, 3)
+        tell(r, [(0xA4, "E", [3]), (0xA5, "H", []), (0xA1, "W", [1]), (0xA3, "D", []), (0xA2, "C", [2])], parents: [0xA2: 0xA1, 0xA3: 0xA1, 0xA4: 0xA2])
+    }
+
+    func testTheTreeDrawsEachSectionThenItsSubsectionsWithTheirDepth() {
+        let r = rig()
+        nest(r)
+        XCTAssertEqual(r.model.tree, .init(sections: [
+            .init(id: Self.hex(0xA5), name: "H", channels: []),
+            .init(id: Self.hex(0xA1), name: "W", channels: [Self.id(1)]),
+            .init(id: Self.hex(0xA3), name: "D", channels: [], parent: Self.hex(0xA1), depth: 1),
+            .init(id: Self.hex(0xA2), name: "C", channels: [Self.id(2)], parent: Self.hex(0xA1), depth: 1),
+            .init(id: Self.hex(0xA4), name: "E", channels: [Self.id(3)], parent: Self.hex(0xA2), depth: 2),
+        ], rest: []), "a child may come before its parent in the content")
+        let tree = r.model.tree
+        XCTAssertEqual(tree.children(of: nil), [Self.hex(0xA5), Self.hex(0xA1)])
+        XCTAssertEqual(tree.children(of: Self.hex(0xA1)), [Self.hex(0xA3), Self.hex(0xA2)])
+        XCTAssertEqual(tree.subtree(Self.hex(0xA1)).map(\.id), [0xA1, 0xA3, 0xA2, 0xA4].map(Self.hex))
+        XCTAssertEqual(tree.subtree(Self.hex(0xA2)).map(\.id), [0xA2, 0xA4].map(Self.hex))
+        XCTAssertEqual(tree.subtree(Self.hex(0xA3)).map(\.id), [Self.hex(0xA3)], "a leaf: the next section is no deeper")
+        XCTAssertEqual(tree.subtree("gone"), [])
+    }
+
+    func testTheHiddenPanelsChannelIsInNoSectionNestedOnesIncluded() {
+        let r = rig()
+        hold(r, 1, 2, 5)
+        // A content of another device may list the Panels channel (5) in any section, a nested one too: the tree holds it nowhere, and not under Channels either.
+        tell(r, [(0xA1, "W", [1, 5]), (0xA2, "C", [5, 2]), (0xA3, "Only", [5])], parents: [0xA2: 0xA1, 0xA3: 0xA2], panels: 5)
+        XCTAssertEqual(r.model.tree, .init(sections: [
+            .init(id: Self.hex(0xA1), name: "W", channels: [Self.id(1)]),
+            .init(id: Self.hex(0xA2), name: "C", channels: [Self.id(2)], parent: Self.hex(0xA1), depth: 1),
+            .init(id: Self.hex(0xA3), name: "Only", channels: [], parent: Self.hex(0xA2), depth: 2),
+        ], rest: []))
+    }
+
+    func testASectionWithNoParentFieldIsTopLevel() {
+        let r = rig()
+        r.conversation.apply(.arrangement(.object(["sections": .array([.object(["id": .string(Self.hex(0xA1)), "name": .string("W"), "channels": .array([])])]),
+                                                   "current": .bool(true), "behind": .bool(false), "notApplied": .bool(false)])))
+        XCTAssertEqual(r.model.tree.sections.map(\.parent), [nil])
+    }
+
+    func testAFoldedSectionHidesEverythingUnderIt() {
+        let r = rig()
+        nest(r)
+        XCTAssertEqual(r.model.visible.map(\.id), r.model.tree.sections.map(\.id))
+        r.model.toggleFold(Self.hex(0xA2))
+        XCTAssertEqual(r.model.visible.map(\.id), [0xA5, 0xA1, 0xA3, 0xA2].map(Self.hex), "E is under the folded C")
+        r.model.toggleFold(Self.hex(0xA1))
+        XCTAssertEqual(r.model.visible.map(\.id), [0xA5, 0xA1].map(Self.hex), "a folded parent hides a folded child too")
+        r.model.toggleFold(Self.hex(0xA5))
+        XCTAssertEqual(r.model.visible.map(\.id), [0xA5, 0xA1].map(Self.hex), "a folded section with nothing under it hides nothing")
+        r.model.toggleFold(Self.hex(0xA1))
+        XCTAssertEqual(r.model.visible.map(\.id), [0xA5, 0xA1, 0xA3, 0xA2].map(Self.hex), "the fold of C is kept under an unfolded W")
+    }
+
+    func testMovesUpAndDownAreAmongSiblingsAndNameTheirParent() async {
+        let r = rig()
+        nest(r)
+        let (w, c, d, e, h) = (Self.hex(0xA1), Self.hex(0xA2), Self.hex(0xA3), Self.hex(0xA4), Self.hex(0xA5))
+        XCTAssertEqual([r.model.canMove(section: d, .up), r.model.canMove(section: d, .down), r.model.canMove(section: c, .up), r.model.canMove(section: c, .down)], [false, true, true, false])
+        XCTAssertEqual([r.model.canMove(section: e, .up), r.model.canMove(section: e, .down)], [false, false], "an only child has no sibling")
+        XCTAssertEqual([r.model.canMove(section: h, .up), r.model.canMove(section: h, .down), r.model.canMove(section: w, .up), r.model.canMove(section: w, .down)], [false, true, true, false])
+        var made = await act(r) { r.model.move(section: c, .up) }
+        XCTAssertEqual(made, .moveSection(section: c, parent: w, before: d))
+        made = await act(r) { r.model.move(section: d, .down) }
+        XCTAssertEqual(made, .moveSection(section: d, parent: w, before: nil), "the last of W's two")
+        made = await act(r) { r.model.move(section: w, .up) }
+        XCTAssertEqual(made, .moveSection(section: w, parent: nil, before: h), "at top level the parent is null")
+        made = await act(r, expecting: false) { r.model.move(section: e, .down) }
+        XCTAssertNil(made)
+        made = await act(r, expecting: false) { r.model.move(section: "gone", .up) }
+        XCTAssertNil(made)
+    }
+
+    func testMoveToASectionAndNewSectionInsideNameTheirParent() async {
+        let r = rig()
+        nest(r)
+        var made = await act(r) { r.model.move(section: Self.hex(0xA5), into: Self.hex(0xA3)) }
+        XCTAssertEqual(made, .moveSection(section: Self.hex(0xA5), parent: Self.hex(0xA3), before: nil))
+        made = await act(r) { r.model.move(section: Self.hex(0xA4), into: nil) }
+        XCTAssertEqual(made, .moveSection(section: Self.hex(0xA4), parent: nil, before: nil), "Top Level")
+        made = await act(r) { r.model.newSection(name: "In", parent: Self.hex(0xA2)) }
+        XCTAssertEqual(made, .newSection(name: "In", channel: nil, parent: Self.hex(0xA2)))
     }
 
     func testMoveChannelUpAndDownUseTheShownNeighbours() async {
@@ -232,7 +325,7 @@ final class SectionsModelTests: XCTestCase {
 
     func testOutcomesBecomeSentencesOrNothing() {
         let r = rig()
-        let named = SectionAct.newSection(name: "x"), moved = SectionAct.moveSection(section: "a", before: nil)
+        let named = SectionAct.newSection(name: "x"), moved = SectionAct.moveSection(section: "a", parent: nil, before: nil)
         r.model.finish(.queued(name: Data([1])), for: named)
         XCTAssertNil(r.model.problem)
         r.model.finish(.refused("not-ready"), for: named)

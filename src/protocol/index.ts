@@ -232,11 +232,12 @@ export type ArrangeAnswer =
   | "too-many"
   | { answer: "queued"; name: Bytes; effects: AppEffect[] };
 
-/** A section as a screen draws it: ids in lowercase hex, its channels in order (the ones the device does not hold are the screen's to leave out, sections design 4). */
+/** A section as a screen draws it: ids in lowercase hex, its channels in order (the ones the device does not hold are the screen's to leave out, sections design 4), and the section it sits in, `null` for top level (nested sections design 2). */
 export interface SectionShown {
   id: string;
   name: string;
   channels: string[];
+  parent: string | null;
 }
 
 /** What the arrangement effect tells (sections design 4.1): the tree shown, the Panels channel it names (files panel design 4, `null` for none), `current` (3.1), `behind` (3.1's condition 2 failing) and `notApplied` (the line of 3.2). */
@@ -2041,10 +2042,11 @@ export class AppLink {
       ? { ...this.#arrangementTold, current }
       : {
           sections: shown
-            ? shown.sections.map(({ id, name, channels }) => ({
+            ? shown.sections.map(({ id, name, channels, parent }) => ({
                 id,
                 name,
                 channels: [...channels],
+                parent,
               }))
             : null,
           panels: shown ? panelsOf(shown) : null,

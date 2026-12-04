@@ -7,8 +7,8 @@ import SwiftUI
 
 /// What the sidebar's name field is for.
 enum SectionEdit: Equatable {
-    /// A new section, with a channel to put in it when the field was opened from the channel's menu.
-    case new(channel: Data?)
+    /// A new section, with a channel to put in it when the field was opened from the channel's menu, and the section it sits in (nil: top level).
+    case new(channel: Data?, parent: String? = nil)
     case rename(section: String)
 }
 
@@ -29,16 +29,40 @@ enum SectionsMenu {
         return notApplied ? "A change to your sections was not applied: another device changed them first." : nil
     }
 
-    /// The field that stays open: a rename of a section that is no longer shown closes.
-    static func kept(_ edit: SectionEdit?, in tree: SectionsModel.Tree) -> SectionEdit? {
-        if case .rename(let id)? = edit, !tree.sections.contains(where: { $0.id == id }) { return nil }
-        return edit
+    /// The field that stays open: one inside a section that is no longer shown (gone, or folded under an ancestor) closes, so that it does not hide the
+    /// sidebar's error line.
+    static func kept(_ edit: SectionEdit?, in sections: SectionsModel) -> SectionEdit? {
+        switch edit {
+        case .rename(let id)?, .new(_, let id?)?: return sections.visible.contains { $0.id == id } ? edit : nil
+        default: return edit
+        }
     }
 
-    /// The sessions of a section's channels that wait for the person: the sum of what each row shows, nil while none does.
-    static func waiting(_ group: SectionsModel.Group, in model: ReadingModel) -> Int? {
-        let count = group.channels.compactMap { model.channels[$0].flatMap(Sidebar.waitingCount) }.reduce(0, +)
+    /// The shown section after which the field of New Section Inside… is drawn: the last line of `parent` and its subsections, where the new section lands
+    /// (after the channels and the subsections). Nil while `parent` is not shown.
+    static func lastShown(under parent: String, in visible: [SectionsModel.Group]) -> String? {
+        guard let start = visible.firstIndex(where: { $0.id == parent }) else { return nil }
+        return visible[start...].dropFirst().prefix { $0.depth > visible[start].depth }.last?.id ?? parent
+    }
+
+    /// The sessions of a section's channels and of its subsections' that wait for the person (what a folded section hides): the sum of what each row
+    /// shows, nil while none does.
+    static func waiting(_ group: SectionsModel.Group, in tree: SectionsModel.Tree, model: ReadingModel) -> Int? {
+        let count = tree.subtree(group.id).flatMap(\.channels).compactMap { model.channels[$0].flatMap(Sidebar.waitingCount) }.reduce(0, +)
         return count > 0 ? count : nil
+    }
+
+    /// A section's name in a menu, one em space deeper for each level, as the sidebar indents it.
+    static func indented(_ group: SectionsModel.Group) -> String { String(repeating: "\u{2003}", count: group.depth) + group.name }
+
+    /// One line of Move to Section: a section, or the top level (`id` nil). The place the section already is in is off.
+    struct Target: Equatable { let id: String?, label: String, enabled: Bool }
+
+    /// Every section but the one moved and its descendants (a section cannot sit in itself), in the sidebar's order, then Top Level.
+    static func targets(_ tree: SectionsModel.Tree, moving id: String) -> [Target] {
+        let home = tree.group(id)?.parent, inside = Set(tree.subtree(id).map(\.id))
+        return tree.sections.filter { !inside.contains($0.id) }.map { Target(id: $0.id, label: indented($0), enabled: $0.id != home) }
+            + [Target(id: nil, label: "Top Level", enabled: home != nil)]
     }
 }
 
@@ -68,9 +92,11 @@ struct EllipsisMenu<Items: View>: View {
 struct SectionHeader: View {
     let sections: SectionsModel
     let channels: ChannelsModel?
+    let tree: SectionsModel.Tree
     let group: SectionsModel.Group
     let waiting: Int?
     let rename: () -> Void
+    let newInside: () -> Void
     @State private var hovered = false
 
     var body: some View {
@@ -85,14 +111,14 @@ struct SectionHeader: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.clickable).accessibilityLabel(Text(verbatim: "\(folded ? "Unfold" : "Fold") \(group.name)"))
-            EllipsisMenu(label: "Section actions") { SectionActions(sections: sections, channels: channels, group: group, rename: rename) }
+            EllipsisMenu(label: "Section actions") { SectionActions(sections: sections, channels: channels, tree: tree, group: group, rename: rename, newInside: newInside) }
                 .opacity(hovered ? 1 : 0).allowsHitTesting(hovered)
             if folded, let waiting { WaitingBadge(count: waiting) }
         }
         .foregroundStyle(PardnerColor.sideMuted)
         .padding(.horizontal, PardnerMetrics.gap).padding(.bottom, 4)
         .onHover { hovered = $0 }
-        .contextMenu { SectionActions(sections: sections, channels: channels, group: group, rename: rename) }
+        .contextMenu { SectionActions(sections: sections, channels: channels, tree: tree, group: group, rename: rename, newInside: newInside) }
     }
 }
 
@@ -100,31 +126,40 @@ struct SectionHeader: View {
 struct SectionActions: View {
     let sections: SectionsModel
     let channels: ChannelsModel?
+    let tree: SectionsModel.Tree
     let group: SectionsModel.Group
     let rename: () -> Void
+    let newInside: () -> Void
 
     var body: some View {
         let on = SectionsMenu.entries(sections, channelsReady: channels?.ready ?? false, section: group.id)
         Button("New Channel…") { channels?.openNew(in: group.id) }.disabled(!on.newChannel)
+        Button("New Section Inside…", action: newInside).disabled(!on.enabled)
         Button("Rename…", action: rename).disabled(!on.enabled)
+        Menu("Move to Section") {
+            ForEach(SectionsMenu.targets(tree, moving: group.id), id: \.id) { target in
+                Button { sections.move(section: group.id, into: target.id) } label: { Text(verbatim: target.label) }.disabled(!target.enabled)
+            }
+        }
+        .disabled(!on.enabled)
         if on.up { Button("Move Up") { sections.move(section: group.id, .up) }.disabled(!on.enabled) }
         if on.down { Button("Move Down") { sections.move(section: group.id, .down) }.disabled(!on.enabled) }
         Button("Remove Section") { sections.remove(section: group.id) }.disabled(!on.enabled)
     }
 }
 
-/// The entries a channel's menu gains: Move to Section (each section, "Channels", New Section…) and, inside a section, Move Up and Move Down.
+/// The entries a channel's menu gains: Move to Section (each section, indented as in the sidebar, "Channels", New Section…) and, inside a section, Move Up and Move Down.
 struct ChannelSectionActions: View {
     let sections: SectionsModel
+    let tree: SectionsModel.Tree
     let channel: Data
     let newSection: () -> Void
 
     var body: some View {
-        let tree = sections.tree
         let home = tree.sections.first { $0.channels.contains(channel) }?.id
         Menu("Move to Section") {
             ForEach(tree.sections) { group in
-                Button { sections.move(channel: channel, into: group.id) } label: { Text(verbatim: group.name) }.disabled(group.id == home)
+                Button { sections.move(channel: channel, into: group.id) } label: { Text(verbatim: SectionsMenu.indented(group)) }.disabled(group.id == home)
             }
             Button("Channels") { sections.move(channel: channel, into: nil) }.disabled(home == nil)
             Divider()
@@ -177,7 +212,7 @@ struct SectionNameField: View {
         guard sections.current, !sections.working else { return }
         sent = true
         switch edit {
-        case .new(let channel): sections.newSection(name: text, channel: channel)
+        case .new(let channel, let parent): sections.newSection(name: text, channel: channel, parent: parent)
         case .rename(let section): sections.rename(section: section, to: text)
         }
     }

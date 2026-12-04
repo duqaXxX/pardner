@@ -3,13 +3,20 @@
  * device shows, built whole. The base, the encoding and the limits are the caller's.
  */
 import { KIND_DEVICE_NAME } from "./messages.ts";
-import { type Arrangement, isChannelId, MAX_CHANNELS, MAX_SECTIONS, readName } from "./profile.ts";
+import {
+  type Arrangement,
+  carriedFits,
+  isChannelId,
+  MAX_CHANNELS,
+  MAX_SECTIONS,
+  readName,
+} from "./profile.ts";
 
-/** An act of the person on the sections; ids are lowercase hex, `null` is "last" or "no section" as the design's table says. */
+/** An act of the person on the sections; ids are lowercase hex, `null` is "last", "no section" or "top level" as the designs' tables say. */
 export type ArrangeAct =
-  | { type: "section-new"; name: string; channel?: string }
+  | { type: "section-new"; name: string; channel?: string; parent?: string | null }
   | { type: "section-rename"; section: string; name: string }
-  | { type: "section-move"; section: string; before: string | null }
+  | { type: "section-move"; section: string; before: string | null; parent: string | null }
   | { type: "section-remove"; section: string }
   | { type: "channel-move"; channel: string; section: string | null; before: string | null }
   | { type: "panels"; channel: string };
@@ -21,6 +28,8 @@ const orNull = (x: unknown): x is string | null => x === null || isId(x);
  * The arrangement `act` makes of `shown`, `bad-input` when its form or name is refused, a move's `before` is the moved item
  * itself, or it names a section or channel `shown` or the sequence (`held`: its conversation channels) does not hold, and
  * `too-many` when the result passes a limit. Channels the sequence does not hold are dropped before the limits (design 3, round 1's finding 2).
+ * Nested sections design 3: a `parent` names a section `shown` holds, a move needs one and refuses the moved section or a descendant
+ * of it, its `before` is a child of that parent, and the carried bound counts `parent` as `readArrangement` does.
  */
 export function applyAct(
   shown: Arrangement,
@@ -29,11 +38,11 @@ export function applyAct(
   newId: () => string,
 ): Arrangement | "bad-input" | "too-many" {
   const a = (typeof act === "object" && act !== null ? act : {}) as Record<string, unknown>;
-  const { section, channel, before, name } = a;
+  const { section, channel, before, name, parent } = a;
   const forms: Record<string, boolean> = {
-    "section-new": channel == null || isId(channel), // a Swift nil may arrive as null
+    "section-new": (channel == null || isId(channel)) && (parent == null || isId(parent)), // a Swift nil may arrive as null
     "section-rename": isId(section),
-    "section-move": isId(section) && orNull(before),
+    "section-move": isId(section) && orNull(before) && orNull(parent), // `parent` is required: absent is no top level
     "section-remove": isId(section),
     "channel-move": isId(channel) && orNull(section) && orNull(before),
     panels: isChannelId(channel),
@@ -47,9 +56,16 @@ export function applyAct(
     (before != null && before === (a.type === "channel-move" ? channel : section))
   )
     return "bad-input";
-  // The Panels channel is carried beside the sections: a field the relay never reads, so it is no channel the sequence must hold.
-  if (a.type === "panels") return { ...shown, carried: { ...shown.carried, panels: channel } };
-  const sections = shown.sections.map((s) => ({ ...s, channels: [...s.channels] }));
+  // The Panels channel is carried beside the sections: a field the relay never reads, so it is no channel the sequence must hold. It counts in the carried bound like any carried field.
+  if (a.type === "panels") {
+    const made = { ...shown, carried: { ...shown.carried, panels: channel } };
+    return carriedFits(made) ? made : "too-many";
+  }
+  const sections = shown.sections.map((s) => ({
+    ...s,
+    channels: [...s.channels],
+    parent: s.parent ?? null,
+  }));
   const at = (id: unknown) => sections.findIndex((s) => s.id === id);
   const leave = (c: unknown) => {
     for (const s of sections) s.channels = s.channels.filter((x) => x !== c);
@@ -57,11 +73,13 @@ export function applyAct(
   const into = sections[at(section)];
   if (a.type === "section-new") {
     if (channel != null && !held.has(channel as string)) return "bad-input";
+    if (parent != null && at(parent) < 0) return "bad-input";
     leave(channel);
     sections.push({
       id: newId(),
       name: name as string,
       channels: channel == null ? [] : [channel as string],
+      parent: (parent as string | null | undefined) ?? null,
       carried: Object.create(null),
     });
   } else if (a.type === "section-rename") {
@@ -69,11 +87,25 @@ export function applyAct(
     into.name = name as string;
   } else if (a.type === "section-move") {
     if (!into || (before !== null && at(before) < 0)) return "bad-input";
+    const under = sections[at(parent)];
+    if (parent !== null && !under) return "bad-input";
+    if (before !== null && sections[at(before)]?.parent !== parent) return "bad-input";
+    // The moved section's own chain of parents may not pass through it: a section would sit in itself.
+    for (let up = under, steps = 0; up && steps <= sections.length; steps++) {
+      if (up === into) return "bad-input";
+      up = sections[at(up.parent)];
+    }
     sections.splice(at(section), 1);
+    into.parent = parent as string | null;
     sections.splice(before === null ? sections.length : at(before), 0, into);
   } else if (a.type === "section-remove") {
     if (!into) return "bad-input";
-    sections.splice(at(section), 1);
+    // The direct subsections take its place, in array order, and its parent.
+    const kids = sections.filter((s) => s.parent === into.id);
+    for (const k of kids) k.parent = into.parent;
+    const rest = sections.filter((s) => !kids.includes(s));
+    rest.splice(rest.indexOf(into), 1, ...kids);
+    sections.splice(0, sections.length, ...rest);
   } else {
     if (!held.has(channel as string) || (section !== null && !into)) return "bad-input";
     if (before !== null && !into?.channels.includes(before as string)) return "bad-input";
@@ -86,10 +118,12 @@ export function applyAct(
       );
   }
   for (const s of sections) s.channels = s.channels.filter((c) => held.has(c));
+  const made = { ...shown, sections };
   if (
     sections.length > MAX_SECTIONS ||
-    sections.reduce((n, s) => n + s.channels.length, 0) > MAX_CHANNELS
+    sections.reduce((n, s) => n + s.channels.length, 0) > MAX_CHANNELS ||
+    !carriedFits(made)
   )
     return "too-many";
-  return { ...shown, sections };
+  return made;
 }
