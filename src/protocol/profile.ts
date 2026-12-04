@@ -369,16 +369,17 @@ export function encodeName(kind: number, name: string): string {
 const MAX_ARRANGEMENT = 131_072; // bytes of content; above the sum of the limits below, so what is within them encodes
 export const MAX_SECTIONS = 64;
 export const MAX_CHANNELS = 1_024;
-const MAX_CARRIED = 8_192; // bytes of the carried fields as a writer emits them, in the whole content
+const MAX_CARRIED = 8_192; // bytes of the carried fields as a writer emits them, in the whole content; a section's `parent` counts, as it does for a reader that does not know it
 const MAX_DEPTH = 32;
 const HEX_ID = /^[0-9a-f]{32}$/; // a section id, a base's message name
 const HEX_CHANNEL = /^[0-9a-f]{64}$/; // a channel id, a base's sender
 
-/** One section of the sidebar: its id, its name, its channels in order, and the fields of a later version, carried. */
+/** One section of the sidebar: its id, its name, its channels in order, the section it sits in (`null` for top level, nested sections design 2), and the fields of a later version, carried. */
 export interface ArrangementSection {
   id: string;
   name: string;
   channels: string[];
+  parent: string | null;
   carried: Record<string, unknown>;
 }
 
@@ -434,6 +435,20 @@ function carry(from: Record<string, unknown>, known: readonly string[]): Record<
 const carriedBytes = (c: Record<string, unknown>): number =>
   Object.keys(c).length === 0 ? 0 : utf8Length(JSON.stringify(c));
 
+// What `parent` adds to a section's carried bytes when written: `{"parent":"<32 hex>"}` is 45 bytes alone, and 44 more beside other fields.
+const PARENT_ALONE = 45;
+const PARENT_BESIDE = 44;
+
+/** Whether the carried fields of `a`, a section's `parent` counted as `readArrangement` counts it, are within the bound: an act whose result is not answers `too-many`. */
+export function carriedFits(a: Arrangement): boolean {
+  let size = carriedBytes(a.carried);
+  for (const s of a.sections)
+    size +=
+      carriedBytes(s.carried) +
+      (s.parent ? (Object.keys(s.carried).length ? PARENT_BESIDE : PARENT_ALONE) : 0);
+  return size <= MAX_CARRIED;
+}
+
 const hexOf = (v: unknown, pattern: RegExp): v is string =>
   typeof v === "string" && pattern.test(v);
 
@@ -444,7 +459,8 @@ const baseFits = (b: unknown): b is { sender: string; name: string } | null =>
 /**
  * The arrangement of a message's content (sidebar sections design 2), or `bad-input`: whole, or not
  * at all (crypto.md 9). A field it does not know is carried, so that a later version's field
- * survives an older app's edit. The files of the body are the caller's to refuse, as `Names` does.
+ * survives an older app's edit; `parent` is known, so one that reads as absent or top level is not carried
+ * and the next write omits it (nested sections design 2). The files of the body are the caller's to refuse, as `Names` does.
  * Any exception inside is a refusal, so that no content can stop the caller.
  */
 export function readArrangement(content: string): Result<Arrangement> {
@@ -458,7 +474,9 @@ export function readArrangement(content: string): Result<Arrangement> {
     if (json.sections.length > MAX_SECTIONS) return fail("bad-input");
     const ids = new Set<string>();
     const channels = new Set<string>();
+    const parents = new Map<string, string | null>();
     const sections: ArrangementSection[] = [];
+    let size = 0;
     for (const raw of json.sections as unknown[]) {
       if (!record(raw) || !hexOf(raw.id, HEX_ID) || !Array.isArray(raw.channels))
         return fail("bad-input");
@@ -470,19 +488,28 @@ export function readArrangement(content: string): Result<Arrangement> {
         channels.add(c);
       }
       if (channels.size > MAX_CHANNELS) return fail("bad-input");
+      // The bound is the one a reader that does not know `parent` applies, so it counts the field however it is written (nested sections design 2).
+      size += carriedBytes(carry(raw, ["id", "name", "channels"]));
       sections.push({
         id: raw.id,
         name,
         channels: raw.channels as string[],
-        carried: carry(raw, ["id", "name", "channels"]),
+        parent: null,
+        carried: carry(raw, ["id", "name", "channels", "parent"]),
       });
+      parents.set(raw.id, hexOf(raw.parent, HEX_ID) && raw.parent !== raw.id ? raw.parent : null);
     }
     const carried = carry(json, ["base", "sections"]);
-    const size = [carried, ...sections.map((s) => s.carried)].reduce(
-      (n, c) => n + carriedBytes(c),
-      0,
-    );
-    if (size > MAX_CARRIED) return fail("bad-input");
+    if (size + carriedBytes(carried) > MAX_CARRIED) return fail("bad-input");
+    // Step 1 above: a `parent` of the wrong form, or the section's own, is absent; one that names no section is absent now. Step 2 judges every chain on these
+    // parents alone, never on ones it has already reset, so the array's order decides nothing.
+    for (const [id, parent] of parents)
+      if (parent !== null && !ids.has(parent)) parents.set(id, null);
+    for (const s of sections) {
+      let at: string | null = s.id;
+      for (let step = 0; step < MAX_SECTIONS && at !== null; step++) at = parents.get(at) ?? null;
+      s.parent = at === null ? (parents.get(s.id) ?? null) : null;
+    }
     return ok({
       base: b === null ? null : { sender: b.sender, name: b.name },
       sections,
@@ -499,7 +526,7 @@ export function encodeArrangement(a: Arrangement): string {
     Object.keys(carried).some((k) => known.includes(k));
   if (
     clashes(a.carried, ["base", "sections"]) ||
-    a.sections.some((s) => clashes(s.carried, ["id", "name", "channels"]))
+    a.sections.some((s) => clashes(s.carried, ["id", "name", "channels", "parent"]))
   )
     throw new RangeError("a carried field named as a known one");
   const content = JSON.stringify({
@@ -508,6 +535,7 @@ export function encodeArrangement(a: Arrangement): string {
       id: s.id,
       name: s.name,
       channels: s.channels,
+      ...(s.parent ? { parent: s.parent } : {}), // a top-level section writes none, so a tree with no nesting is today's bytes
       ...s.carried,
     })),
     ...a.carried,
