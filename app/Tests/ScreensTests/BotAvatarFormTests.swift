@@ -1,5 +1,5 @@
-// The avatar row of a bot's Edit form (bot avatar design 3, 4): what a chosen file does to the form, which answers are dropped, what Remove does, and the one
-// function that picks the image a bot's mark draws. Over fixed states; no controller runs. The files are synthetic images made here.
+// The avatar row of a bot's Edit form (bot avatar design 3, 4; issue #304): what a chosen file does to the form and asks of the store, which answers are
+// dropped, what Remove picture does. Over fixed states; no controller runs: the store is a recorder. The files are synthetic images made here.
 import AppKit
 import Conversation
 import CoreGraphics
@@ -19,13 +19,32 @@ final class BotAvatarFormTests: XCTestCase {
                   onlyHolderEpochs: 0, addedWhileRemoving: false)
     }
 
-    /// A model with two active bots (ids 2 and 3), and an avatar for the second when `avatar3`.
+    /// What the form asked the store to keep, in order.
+    private var kept: [(bot: Data, note: BotNote, avatar: AvatarChange)] = []
+    /// What the store answers to each call in turn (`.saved` once they are used), and the next call's wait when `hold` is set: the test ends it with `gate?.resume()`.
+    private var answers: [BotNoteOutcome] = []
+    private var hold: XCTestExpectation?
+    private var gate: CheckedContinuation<Void, Never>?
+
+    /// A model with two active bots (ids 2 and 3), and an avatar for the second when `avatar3`; its store keeps every call.
     private func model(avatar3: Bool = false) -> ChannelsModel {
         var state = DevicesState()
         state.rows = [row(3, kind: .bot, position: 3), row(2, kind: .bot, position: 2), row(1, kind: .app, position: 0)]
         if avatar3 { state.avatars[Self.id(3)] = Self.png(40, colour: 0) }
         let model = ChannelsModel(devices: DevicesModel(state: state))
         model.present = {}
+        model.keepBot = { [weak self] bot, note, avatar in
+            guard let self else { return .saved }
+            kept.append((bot, note, avatar))
+            if let waiting = hold {
+                hold = nil
+                await withCheckedContinuation { continuation in
+                    gate = continuation
+                    waiting.fulfill()
+                }
+            }
+            return answers.isEmpty ? .saved : answers.removeFirst()
+        }
         return model
     }
 
@@ -72,21 +91,36 @@ final class BotAvatarFormTests: XCTestCase {
 
     // MARK: the form
 
-    func testAChosenImageIsShownAndMakesSaveAvailableWithNothingElseChanged() async throws {
+    func testAChosenImageIsShownAndSavedAtOnceWithTheFieldsAsTheyWere() async throws {
         let model = model()
         model.openEditBot(Self.id(2))
         XCTAssertFalse(model.hasAvatar)
-        XCTAssertFalse(model.canSaveBot)
+        model.nameText = "Typed, not committed"
         let task = model.importAvatar(from: try file(Self.png(300, colour: 200)))
         XCTAssertTrue(model.importing)
-        XCTAssertFalse(model.canSaveBot, "Save waits for the import to end")
+        XCTAssertTrue(kept.isEmpty, "nothing is asked before the import ends")
         await task?.value
         XCTAssertFalse(model.importing)
-        guard case .set(let kept) = model.avatar else { return XCTFail("no avatar chosen: \(model.avatar)") }
-        XCTAssertEqual(pixels(NSImage(data: kept)), 256, "the 300 pixel square is kept at 256")
+        guard case .set(let png) = model.avatar else { return XCTFail("no avatar chosen: \(model.avatar)") }
+        XCTAssertEqual(pixels(NSImage(data: png)), 256, "the 300 pixel square is kept at 256")
         XCTAssertNotNil(model.avatarImage)
-        XCTAssertTrue(model.hasAvatar, "Remove is offered once one is chosen")
-        XCTAssertTrue(model.canSaveBot, "a changed avatar enables Save as a changed name does")
+        XCTAssertTrue(model.hasAvatar, "Remove picture is offered once one is chosen")
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertEqual(kept.first?.bot, Self.id(2))
+        XCTAssertEqual(kept.first?.avatar, .set(png))
+        XCTAssertEqual(kept.first?.note, BotNote(), "the avatar carries the fields last committed, not the ones being typed")
+    }
+
+    /// An avatar chosen while a name is in flight carries that name, so its later call never takes the name back; a name being typed is not carried.
+    func testAnAvatarCarriesTheFieldsLastAsked() async throws {
+        let model = model()
+        model.openEditBot(Self.id(2))
+        model.nameText = "Den"
+        let name = model.commitBot()
+        model.nameText = "Typing"
+        await model.importAvatar(from: try file(Self.png(64, colour: 3)))?.value
+        await name?.value
+        XCTAssertEqual(kept.map(\.note), [BotNote(name: "Den"), BotNote(name: "Den")])
     }
 
     func testARefusedFileSaysWhyAndKeepsTheLastChoice() async throws {
@@ -153,38 +187,35 @@ final class BotAvatarFormTests: XCTestCase {
         XCTAssertEqual(model.avatar, .keep, "no avatar before, none chosen: nothing to remove")
         XCTAssertNil(model.avatarImage)
         XCTAssertFalse(model.hasAvatar)
-        XCTAssertFalse(model.canSaveBot)
+        XCTAssertTrue(kept.isEmpty, "nothing to remove asks nothing of the store")
     }
 
-    func testRemoveOfTheAvatarTheBotHasIsASaveAndOfAChosenOneIsBackToWhatItWas() async throws {
+    func testRemoveTakesAwayTheAvatarTheBotHasOrTheOneJustChosenAtOnce() async throws {
         let model = model(avatar3: true)
         model.openEditBot(Self.id(3))
-        XCTAssertTrue(model.hasAvatar, "an avatar is set: Remove is offered")
-        model.removeAvatar()
+        XCTAssertTrue(model.hasAvatar, "an avatar is set: Remove picture is offered")
+        await model.removeAvatar()?.value
         XCTAssertEqual(model.avatar, .remove)
         XCTAssertFalse(model.hasAvatar)
-        XCTAssertTrue(model.canSaveBot)
+        XCTAssertEqual(kept.map(\.avatar), [.remove])
         await model.importAvatar(from: try file(Self.png(100, colour: 5)))?.value
-        guard case .set = model.avatar else { return XCTFail("not chosen") }
-        model.removeAvatar()
-        XCTAssertEqual(model.avatar, .remove, "removing a chosen image over a stored avatar removes the stored one")
+        guard case .set(let png) = model.avatar else { return XCTFail("not chosen") }
+        await model.removeAvatar()?.value
+        XCTAssertEqual(model.avatar, .remove, "removing a chosen image removes the stored one")
+        XCTAssertEqual(kept.map(\.avatar), [.remove, .set(png), .remove])
+        model.close()
+        model.openEditBot(Self.id(2))
+        await model.importAvatar(from: try file(Self.png(100, colour: 6)))?.value
+        await model.removeAvatar()?.value
+        XCTAssertEqual(kept.last?.avatar, .remove, "a bot with no avatar before loses the one just saved")
+        XCTAssertEqual(kept.last?.bot, Self.id(2))
+        kept.removeAll()
         model.openEditBot(Self.id(2))
         XCTAssertNotNil(model.sheet, "a second form does not open over the first")
         model.close()
         model.openEditBot(Self.id(2))
         XCTAssertEqual(model.avatar, .keep, "a new form starts with no change")
         XCTAssertFalse(model.hasAvatar, "bot 2 has none")
-    }
-
-    /// Round 1 E1: a Save in flight already took the avatar, so a choice or a Remove made meanwhile would be lost; both wait for its answer.
-    func testChooseAndRemoveDoNothingWhileSaveRuns() async throws {
-        let chosen = AvatarChange.set(Self.png(64, colour: 4))
-        let model = ChannelsModel(sheet: .editBot(bot: Self.id(2)), avatar: chosen, avatarImage: NSImage(data: Self.png(64, colour: 4)), working: true)
-        XCTAssertNil(model.importAvatar(from: try file(Self.png(100, colour: 1))), "no import starts while Save runs")
-        XCTAssertFalse(model.importing)
-        model.removeAvatar()
-        XCTAssertEqual(model.avatar, chosen, "Remove changes nothing while Save runs")
-        XCTAssertNotNil(model.avatarImage)
     }
 
     /// Round 1 E2: the ticket is taken when Choose… is clicked, so a panel opened by a form that is gone gives its file to no other form.
@@ -209,5 +240,69 @@ final class BotAvatarFormTests: XCTestCase {
         XCTAssertNil(model.importAvatar(from: try file(Self.png(100, colour: 1))))
         model.removeAvatar()
         XCTAssertEqual(model.avatar, .keep)
+    }
+
+    // MARK: a refused write puts the row back (issue #304 review, as Profile drops its picture)
+
+    func testARefusedChosenImageIsDroppedAndTheStoreIsNotToldTwice() async throws {
+        let model = model()
+        model.openEditBot(Self.id(2))
+        answers = [.notSaved]
+        await model.importAvatar(from: try file(Self.png(100, colour: 4)))?.value
+        XCTAssertEqual(model.avatar, .keep)
+        XCTAssertNil(model.avatarImage)
+        XCTAssertFalse(model.hasAvatar, "the bot has no picture: none is offered for removal")
+        XCTAssertEqual(model.problem, "Pardner could not save the changes. Try again.")
+    }
+
+    func testARefusedRemoveOfAStoredPictureOffersRemoveAgain() async throws {
+        let model = model(avatar3: true)
+        model.openEditBot(Self.id(3))
+        answers = [.notSaved]
+        await model.removeAvatar()?.value
+        XCTAssertEqual(model.avatar, .keep)
+        XCTAssertTrue(model.hasAvatar, "the file is still stored: Remove picture is offered again")
+        XCTAssertEqual(model.problem, "Pardner could not save the changes. Try again.")
+        await model.removeAvatar()?.value
+        XCTAssertEqual(kept.map(\.avatar), [.remove, .remove], "and asks the store again")
+        XCTAssertEqual(model.avatar, .remove)
+    }
+
+    /// A refused call puts back only what it sent: a Remove made while it was in flight stands.
+    func testARefusedChoiceDoesNotUndoALaterRemove() async throws {
+        let model = model()
+        model.openEditBot(Self.id(2))
+        let inStore = expectation(description: "the choice is in the store")
+        hold = inStore
+        answers = [.notSaved, .saved]
+        let choice = model.importAvatar(from: try file(Self.png(100, colour: 4)))
+        await fulfillment(of: [inStore], timeout: 10)
+        let removal = model.removeAvatar()
+        XCTAssertEqual(model.avatar, .remove)
+        gate?.resume()
+        await choice?.value
+        await removal?.value
+        XCTAssertEqual(model.avatar, .remove, "the later Remove is not undone by the refusal of the choice")
+        XCTAssertNil(model.avatarImage)
+        XCTAssertEqual(kept.map(\.avatar).count, 2)
+    }
+
+    /// Review round 2 M1: a refused Remove that a name commit overtook still says why the picture came back.
+    func testARefusedRemoveOvertakenByANameCommitSaysSo() async throws {
+        let model = model(avatar3: true)
+        model.openEditBot(Self.id(3))
+        let inStore = expectation(description: "the removal is in the store")
+        hold = inStore
+        answers = [.notSaved, .saved]
+        let removal = model.removeAvatar()
+        await fulfillment(of: [inStore], timeout: 10)
+        model.nameText = "Hall"
+        let name = model.commitBot()
+        gate?.resume()
+        await removal?.value
+        await name?.value
+        XCTAssertEqual(model.avatar, .keep, "the row is put back")
+        XCTAssertTrue(model.hasAvatar, "Remove picture shows again")
+        XCTAssertEqual(model.problem, "Pardner could not save the changes. Try again.", "the owner is told why the picture came back")
     }
 }

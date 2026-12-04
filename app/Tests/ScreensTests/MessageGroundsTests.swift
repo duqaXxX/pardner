@@ -151,6 +151,29 @@ final class MessageGroundsTests: XCTestCase {
         }
     }
 
+    /// With a prose width, a code card runs across the whole view and a rule only across the prose width, as the block path draws them in a 680 point text.
+    func testACodeCardRunsAcrossTheViewAndARuleStopsAtTheProseWidth() throws {
+        for theme in themes {
+            let (host, _) = shown(MessageText(text: "above\n\n---\n\n```\nlet x = 1\n```", proseWidth: 680, open: { _ in }), theme.name, size: CGSize(width: 1000, height: 200))
+            let rep = try bitmap(host)
+            // The rule's own row: the card's border is in the same colour, 17 points under it.
+            let view = try XCTUnwrap(textView(in: host))
+            let ruleAt = (view.string as NSString).range(of: " ")
+            let layout = try XCTUnwrap(view.textLayoutManager)
+            layout.ensureLayout(for: layout.documentRange)
+            var y = host.convert(NSPoint.zero, from: view).y + view.textContainerOrigin.y
+            layout.enumerateTextSegments(in: try XCTUnwrap(NSTextRange(location: try XCTUnwrap(layout.location(layout.documentRange.location, offsetBy: ruleAt.location)), end: layout.location(layout.documentRange.location, offsetBy: ruleAt.upperBound))), type: .standard, options: []) { _, rect, _, _ in
+                y += rect.minY
+                return false
+            }
+            let rule = try XCTUnwrap(found(rep, ["line"], dark: theme.dark, in: CGRect(x: 0, y: y - 2, width: 1000, height: 5), thin: true)["line"])
+            XCTAssertLessThanOrEqual(rule.box.maxX, 681, "the rule ends at the prose width (\(theme.name.rawValue))")
+            XCTAssertGreaterThan(rule.box.maxX, 600, "and runs to it")
+            let card = try XCTUnwrap(found(rep, ["code-bg"], dark: theme.dark)["code-bg"])
+            XCTAssertGreaterThan(card.box.maxX, 990, "the card reaches the view's right edge (\(theme.name.rawValue))")
+        }
+    }
+
     /// A quote in a quote has two bars, one step of a bar and its room apart: a sample in the middle of each is the line colour, one in the room between them is not.
     func testANestedQuoteHasABarForEachLevel() throws {
         let step = PardnerMetrics.quoteBar + PardnerMetrics.quotePad

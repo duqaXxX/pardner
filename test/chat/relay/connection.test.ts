@@ -283,7 +283,13 @@ test(
       b.connection.start();
       await b.until(() => b.count("rest") === 1);
       assert.deepEqual(b.delays.slice(0, 2), [1000, 2000]);
-      assert.equal(b.lines.filter((l) => l === "relay: refused, reason 2").length, 2);
+      const unknown =
+        "relay: refused: the relay does not know this bot; add it on your device with Add a bot";
+      assert.equal(b.lines.filter((l) => l === unknown).length, 2);
+      assert.ok(
+        b.lines.includes("relay: connection ended, dialing again in 2 s"),
+        "the wait in whole seconds",
+      );
       assert.ok(!b.lines.some((l) => /giving back/.test(l)), "it has no head to give");
       assert.equal(b.connection.reading.kept.head?.head.n, 2);
     } finally {
@@ -504,6 +510,32 @@ test("refused 5 and refused 1 ask again every 10 minutes, not at the back-off", 
     b.connection.start();
     await b.until(() => b.delays.length === 2);
     assert.deepEqual(b.delays, [600_000, 600_000]);
+    assert.ok(
+      b.lines.includes(
+        "relay: refused: the relay could not verify this bot's proof of its keys; if this goes on, set it up again with pardner setup and add it on your device with Add a bot",
+      ),
+    );
+  } finally {
+    await b.stop();
+    fake.close();
+  }
+});
+
+test("refused 1 is logged with what to do about it", async () => {
+  const fake = await fakeRelay(platform, (reply, count) => {
+    if (count === 1) reply({ type: "refused", reason: 1 });
+  });
+  const b = botOn(await paired(fake.key), at(fake.port), (n) => {
+    if (n === 1) void b.connection.stop();
+  });
+  try {
+    b.connection.start();
+    await b.until(() => b.delays.length === 1);
+    assert.ok(
+      b.lines.includes(
+        "relay: refused: this bot was removed from your devices; set it up again with pardner setup and add it on your device with Add a bot",
+      ),
+    );
   } finally {
     await b.stop();
     fake.close();
@@ -638,7 +670,11 @@ test("a refusal of the give-back other than 6 is logged and the bot asks again e
     b.connection.start();
     await b.until(() => b.delays.length === 1);
     assert.deepEqual(b.delays, [600_000]);
-    assert.ok(b.lines.includes("relay: give-back refused, reason 3"));
+    assert.ok(
+      b.lines.includes(
+        "relay: give-back refused: the recovery key is not the relay's current one; recover on your device with the current recovery key",
+      ),
+    );
   } finally {
     await b.stop();
     fake.close();
@@ -737,7 +773,11 @@ test("refused is logged and never passed to `on`", DARWIN, async () => {
   try {
     b.connection.start();
     await b.until(() => b.delays.length === 1);
-    assert.ok(b.lines.includes("relay: refused, reason 2"));
+    assert.ok(
+      b.lines.includes(
+        "relay: refused: the relay does not know this bot; add it on your device with Add a bot",
+      ),
+    );
     assert.ok(!b.outs.some((o) => o.do === "refused"));
   } finally {
     await b.stop();
@@ -883,7 +923,10 @@ test("a throw while the head is given back does not destroy the upload connectio
   try {
     b.connection.start();
     await eventually(
-      () => b.lines.includes("relay: give-back refused, reason 3"),
+      () =>
+        b.lines.includes(
+          "relay: give-back refused: the recovery key is not the relay's current one; recover on your device with the current recovery key",
+        ),
       "the upload's refusal",
     );
     assert.ok(connections >= 2, "the relay saw the upload connection");

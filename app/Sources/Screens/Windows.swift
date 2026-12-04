@@ -130,6 +130,8 @@ public struct LiveFormWindow: View {
         // The title bar is hidden and its traffic lights sit over the first line: the room is inside the background.
         .padding(.top, 14)
         .background(PardnerColor.bg)
+        // The form window stopped being key: the Edit bot form's fields are committed (issue #304, as person profile design 8.4's trigger 4).
+        .background(ResignKeyObserver { channels.commitBot() })
         .modifier(WindowRoot(id: WindowID.form, isOpen: channels.sheet != nil, title: title, escape: channels.close, epoch: { channels.epoch }, close: { channels.close(ifEpoch: $0) }))
     }
 }
