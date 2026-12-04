@@ -80,12 +80,62 @@ final class LinkModelTests: XCTestCase {
         XCTAssertEqual(LinkDot.word(.ended), "Not connected")
     }
 
+    // MARK: another relay's key (#309)
+
+    func testTheDotSaysOtherRelayKeyInTheRedOfTheOtherRedStates() {
+        XCTAssertEqual(LinkDot.word(.otherKey), "Other relay key")
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            XCTAssertEqual(resolved(LinkDot.colour(.otherKey), appearance), resolved(PardnerColor.sideLightOff, appearance))
+        }
+    }
+
+    func testPairAgainIsAskedOnlyWhileAnotherKeyAnswersAndNothingReachedTheRelay() {
+        XCTAssertTrue(LinkModel(light: .otherKey, reachable: false).asksPairAgain)
+        XCTAssertFalse(LinkModel(light: .otherKey, reachable: true).asksPairAgain, "the pinned key answered: the controller would refuse, so no button")
+        for light in [LinkLight.connected, .reconnecting, .unreached, .ended] {
+            XCTAssertFalse(LinkModel(light: light, reachable: false).asksPairAgain, "\(light)")
+        }
+    }
+
+    func testTheModelFollowsTheRelayStateAndKeepsTheRelayAfterAnErase() async {
+        let (changes, out) = AsyncStream.makeStream(of: LinkLight.self, bufferingPolicy: .bufferingNewest(1))
+        let (states, stateOut) = AsyncStream.makeStream(of: RelayState.self, bufferingPolicy: .bufferingNewest(1))
+        let carol = PairingRelay(host: "carol.example", port: 8443, key: Data(repeating: 4, count: 65))
+        let model = LinkModel(current: { .connected }, changes: changes, relayNow: { RelayState(reachable: true, relay: carol) }, relayStates: states)
+        XCTAssertTrue(model.reachable)
+        XCTAssertNil(model.relay, "nothing is read before start()")
+        model.start()
+        var read = await until { model.relay == carol }
+        XCTAssertTrue(read, "the first value is read at once")
+        stateOut.yield(RelayState(reachable: false, relay: carol))
+        read = await until { !model.reachable }
+        XCTAssertTrue(read)
+        stateOut.yield(RelayState(reachable: false, relay: nil)) // an erase: the controller keeps no relay
+        stateOut.yield(RelayState(reachable: true, relay: nil))
+        read = await until { model.reachable }
+        XCTAssertTrue(read)
+        XCTAssertEqual(model.relay, carol, "the last relay stays: the form that Cancel reopens is filled from it")
+        out.finish()
+        stateOut.finish()
+    }
+
+    func testPairAgainRunsTheControllersAndAFixedModelDoesNothing() async {
+        let (changes, out) = AsyncStream.makeStream(of: LinkLight.self, bufferingPolicy: .bufferingNewest(1))
+        let asked = Counter()
+        let model = LinkModel(current: { .otherKey }, changes: changes, pairAgain: { asked.add(); return true })
+        model.pairAgain()
+        let ran = await until { asked.count == 1 }
+        XCTAssertTrue(ran)
+        LinkModel(light: .otherKey, reachable: false).pairAgain()
+        out.finish()
+    }
+
     // MARK: the bots' lights (connection lights design 3.4, 7.3)
 
     private let bot = Data(repeating: 5, count: 32)
 
     func testABotIsUnknownUnlessTheRelayLightIsGreenAndASetHasCome() {
-        for light in [LinkLight.reconnecting, .unreached, .ended] {
+        for light in [LinkLight.reconnecting, .unreached, .ended, .otherKey] {
             XCTAssertEqual(LinkModel(light: light, present: [bot]).botLight(bot), .unknown, "\(light): the set is of a connection that is not proven")
         }
         XCTAssertEqual(LinkModel(light: .connected, present: nil).botLight(bot), .unknown, "no `present` yet on this connection")
@@ -188,7 +238,7 @@ final class LinkModelTests: XCTestCase {
 
     func testEachStateHasItsOwnSidebarColourInBothAppearances() {
         let want: [(LinkLight, Color)] = [(.connected, PardnerColor.sideLightOn), (.reconnecting, PardnerColor.sideLightWait),
-                                          (.unreached, PardnerColor.sideLightOff), (.ended, PardnerColor.sideLightOff)]
+                                          (.unreached, PardnerColor.sideLightOff), (.ended, PardnerColor.sideLightOff), (.otherKey, PardnerColor.sideLightOff)]
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             for (light, colour) in want { XCTAssertEqual(resolved(LinkDot.colour(light), appearance), resolved(colour, appearance), "\(light)") }
             let three = Set([LinkLight.connected, .reconnecting, .unreached].map { resolved(LinkDot.colour($0), appearance) })

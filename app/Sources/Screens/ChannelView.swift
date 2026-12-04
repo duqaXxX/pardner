@@ -19,6 +19,9 @@ struct ChannelView: View {
     @Binding var thread: String?
     /// Only makes the view draw again when the day, the time zone or the clock changes; the day words are computed from the moment of drawing.
     @State private var redraw = 0
+    /// The connection's lights and the person's active bots: a prompt its offline bot has not taken says so (connection notices design 4.4).
+    @Environment(\.link) private var link
+    @Environment(\.activeBotDevices) private var activeBots
 
     var body: some View {
         let _ = redraw // read, so that a change draws the day words again
@@ -104,7 +107,8 @@ struct ChannelView: View {
         let t = channel.threads[m.ref.hex]
         let tinted = isTinted(m)
         VStack(alignment: .leading, spacing: 0) {
-            MessageRow(model: model, icons: icons, message: m, queued: queued.contains(m.ref), tinted: tinted, place: FilePlace(channel: channel.id, thread: t?.key ?? m.ref.hex), joins: joins)
+            MessageRow(model: model, icons: icons, message: m, queued: queued.contains(m.ref), offline: link?.offlineLine(for: m, in: t, active: activeBots, reading: model), tinted: tinted,
+                       place: FilePlace(channel: channel.id, thread: t?.key ?? m.ref.hex), joins: joins)
             if let t {
                 if t.isWord {
                     // A word or a refused prompt: a message with the bot's lines under it, no session.
@@ -369,6 +373,8 @@ struct MessageRow: View {
     let message: Message
     /// A prompt behind one that still runs (`MessageThread.queued`).
     var queued = false
+    /// The line of a prompt its bot has not taken while the bot is offline (`LinkModel.offlineLine`); it stands in the place of `Queued`.
+    var offline: String?
     var mark = Mark.conversation
     /// The message stands on the selected band of the open thread: a person's mark and a code span are drawn on `surface` there, as the design does.
     var tinted = false
@@ -457,7 +463,8 @@ struct MessageRow: View {
                 // A bot's text keeps its reading width itself (`proseWidth`), so that its code blocks reach the row's edge as the cards do.
                 .modifier(MostWidth(most: mark.capsText && !(isBot && MarkdownView.reads(message.body)) ? PardnerMetrics.answerWidth : .infinity))
                 if Self.showsFiles(message.body, files: message.files, isBot: isBot) { MessageFiles(files: message.files, bot: message.sender, at: message.time, place: place, opener: opener) }
-                if queued { Text("Queued").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
+                if let offline { Text(verbatim: offline).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
+                else if queued { Text("Queued").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
             }
         }
         .rowMenu { MessageMenu(model: model, message: message) }
@@ -493,6 +500,8 @@ struct MessageMenu: View {
 extension EnvironmentValues {
     /// The devices the device log names bots, for a row that decides how its sender is drawn; empty where the window has no pairing.
     @Entry var botDevices: Set<Data> = []
+    /// The bots of the person's device log that are active: the offline line is drawn for these alone (`botLight` reads `offline` for any id not present).
+    @Entry var activeBotDevices: Set<Data> = []
 }
 
 /// The daemon's own line of an event (`Stopped.`, `Background command completed`): an icon and its words, compact, on the text's column with no avatar.

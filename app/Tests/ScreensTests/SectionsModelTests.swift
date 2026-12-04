@@ -1,5 +1,5 @@
 // What the sections model decides (sidebar sections design 4, 6, 7): the tree over the held channels, the act each command makes and its
-// `before`, the refusals, the outcome sentences, the folds and a channel made from a section. A fake arranger records the acts; no controller runs.
+// `before`, the refusals, the outcome sentences, the folds. A fake arranger records the acts; no controller runs.
 import Conversation
 import Foundation
 import ProtocolHost
@@ -22,6 +22,8 @@ final class SectionsModelTests: XCTestCase {
     private final class Calls {
         var acts: [SectionAct] = []
         var answer: SendOutcome = .queued(name: Data([1]))
+        /// What the next acts get, in order, before `answer` takes over: an outcome, or a failure the arranger throws.
+        var script: [Result<SendOutcome, Error>] = []
         /// While true the arranger does not answer until `release` is called.
         var holding = false
         var release: CheckedContinuation<Void, Never>?
@@ -29,26 +31,19 @@ final class SectionsModelTests: XCTestCase {
 
     private struct Rig {
         let conversation: ConversationModel
-        let channels: ChannelsModel
         let model: SectionsModel
         let calls: Calls
     }
 
-    private func readDevices() -> DevicesModel {
-        var state = DevicesState()
-        state.rows = [DeviceRow(id: Self.id(1), kind: .app, label: nil, shortForm: "", adder: .none, position: 0, active: true, isThisMac: true, seenAt: nil,
-                                onlyHolderEpochs: 0, addedWhileRemoving: false)]
-        return DevicesModel(state: state)
-    }
-
     private func rig(defaults: UserDefaults = MemoryDefaults()) -> Rig {
-        let conversation = ConversationModel(), channels = ChannelsModel(devices: readDevices()), calls = Calls()
-        let model = SectionsModel(conversation: conversation, channels: channels, defaults: defaults) { act in
+        let conversation = ConversationModel(), calls = Calls()
+        let model = SectionsModel(conversation: conversation, defaults: defaults) { act in
             calls.acts.append(act)
             if calls.holding { await withCheckedContinuation { calls.release = $0 } }
+            if !calls.script.isEmpty { return try calls.script.removeFirst().get() }
             return calls.answer
         }
-        return Rig(conversation: conversation, channels: channels, model: model, calls: calls)
+        return Rig(conversation: conversation, model: model, calls: calls)
     }
 
     private func hold(_ rig: Rig, _ bytes: UInt8...) {
@@ -144,26 +139,6 @@ final class SectionsModelTests: XCTestCase {
         XCTAssertEqual(made, .moveChannel(channel: Self.id(3), section: nil, before: nil))
     }
 
-    func testMoveSectionUpAndDownAreTurnedIntoBefore() async {
-        let r = rig()
-        tell(r, [(0xA1, "a", []), (0xA2, "b", []), (0xA3, "c", []), (0xA4, "d", [])])
-        let (a, b, c, d) = (Self.hex(0xA1), Self.hex(0xA2), Self.hex(0xA3), Self.hex(0xA4))
-        XCTAssertFalse(r.model.canMove(section: a, .up))
-        XCTAssertTrue(r.model.canMove(section: a, .down))
-        XCTAssertTrue(r.model.canMove(section: d, .up))
-        XCTAssertFalse(r.model.canMove(section: d, .down))
-        var made = await act(r, expecting: false) { r.model.move(section: a, .up) }
-        XCTAssertNil(made, "up on the first is not offered")
-        made = await act(r) { r.model.move(section: c, .up) }
-        XCTAssertEqual(made, .moveSection(section: c, parent: nil, before: b))
-        made = await act(r) { r.model.move(section: a, .down) }
-        XCTAssertEqual(made, .moveSection(section: a, parent: nil, before: c), "the id two below")
-        made = await act(r) { r.model.move(section: c, .down) }
-        XCTAssertEqual(made, .moveSection(section: c, parent: nil, before: nil), "one below is the last: nil is last")
-        made = await act(r, expecting: false) { r.model.move(section: d, .down) }
-        XCTAssertNil(made, "down on the last is not offered")
-    }
-
     // MARK: nested sections
 
     /// W (0xA1) holds C (0xA2) and D (0xA3), C holds E (0xA4); then H (0xA5). In the content's order E comes first, then H, W, D, C: the drawn order follows
@@ -225,36 +200,6 @@ final class SectionsModelTests: XCTestCase {
         XCTAssertEqual(r.model.visible.map(\.id), [0xA5, 0xA1, 0xA3, 0xA2].map(Self.hex), "the fold of C is kept under an unfolded W")
     }
 
-    func testMovesUpAndDownAreAmongSiblingsAndNameTheirParent() async {
-        let r = rig()
-        nest(r)
-        let (w, c, d, e, h) = (Self.hex(0xA1), Self.hex(0xA2), Self.hex(0xA3), Self.hex(0xA4), Self.hex(0xA5))
-        XCTAssertEqual([r.model.canMove(section: d, .up), r.model.canMove(section: d, .down), r.model.canMove(section: c, .up), r.model.canMove(section: c, .down)], [false, true, true, false])
-        XCTAssertEqual([r.model.canMove(section: e, .up), r.model.canMove(section: e, .down)], [false, false], "an only child has no sibling")
-        XCTAssertEqual([r.model.canMove(section: h, .up), r.model.canMove(section: h, .down), r.model.canMove(section: w, .up), r.model.canMove(section: w, .down)], [false, true, true, false])
-        var made = await act(r) { r.model.move(section: c, .up) }
-        XCTAssertEqual(made, .moveSection(section: c, parent: w, before: d))
-        made = await act(r) { r.model.move(section: d, .down) }
-        XCTAssertEqual(made, .moveSection(section: d, parent: w, before: nil), "the last of W's two")
-        made = await act(r) { r.model.move(section: w, .up) }
-        XCTAssertEqual(made, .moveSection(section: w, parent: nil, before: h), "at top level the parent is null")
-        made = await act(r, expecting: false) { r.model.move(section: e, .down) }
-        XCTAssertNil(made)
-        made = await act(r, expecting: false) { r.model.move(section: "gone", .up) }
-        XCTAssertNil(made)
-    }
-
-    func testMoveToASectionAndNewSectionInsideNameTheirParent() async {
-        let r = rig()
-        nest(r)
-        var made = await act(r) { r.model.move(section: Self.hex(0xA5), into: Self.hex(0xA3)) }
-        XCTAssertEqual(made, .moveSection(section: Self.hex(0xA5), parent: Self.hex(0xA3), before: nil))
-        made = await act(r) { r.model.move(section: Self.hex(0xA4), into: nil) }
-        XCTAssertEqual(made, .moveSection(section: Self.hex(0xA4), parent: nil, before: nil), "Top Level")
-        made = await act(r) { r.model.newSection(name: "In", parent: Self.hex(0xA2)) }
-        XCTAssertEqual(made, .newSection(name: "In", channel: nil, parent: Self.hex(0xA2)))
-    }
-
     func testMoveChannelUpAndDownUseTheShownNeighbours() async {
         let r = rig()
         hold(r, 3, 4, 5) // 7 is in the content and not held
@@ -287,32 +232,188 @@ final class SectionsModelTests: XCTestCase {
         r.model.newSection(name: "x")
         r.model.rename(section: Self.hex(0xA1), to: "y")
         r.model.remove(section: Self.hex(0xA1))
-        r.model.move(section: Self.hex(0xA1), .down)
+        r.model.drop(.moveSection(section: Self.hex(0xA1), parent: nil, before: nil))
         r.model.move(channel: Self.id(3), into: nil)
         await quiet(r)
         XCTAssertTrue(r.calls.acts.isEmpty)
         XCTAssertFalse(r.model.working)
     }
 
-    func testAnActInFlightTakesNoSecond() async {
+    // MARK: acts made while an act is in flight
+
+    private struct Broken: Error {}
+
+    private func drop(_ byte: UInt8) -> SectionAct { .moveSection(section: Self.hex(byte), parent: nil, before: nil) }
+    private let made = SectionAct.newSection(name: "n", channel: nil)
+
+    /// `first` starts an act, held in the arranger; `body` makes more acts meanwhile and nothing is sent; then the first is released and the queue runs to its
+    /// end, which is `total` acts.
+    private func overlapping(_ r: Rig, first: () -> Void, total: Int, _ body: () -> Void) async {
+        r.calls.holding = true
+        first()
+        await acts(r, 1)
+        XCTAssertTrue(r.model.working)
+        body()
+        await quiet(r)
+        XCTAssertEqual(r.calls.acts.count, 1, "nothing is sent while the first act is in flight")
+        r.calls.holding = false
+        r.calls.release?.resume()
+        await acts(r, total)
+        _ = await until { !r.model.working }
+        await quiet(r)
+    }
+
+    func testAnActMadeWhileAnotherIsInFlightIsRefusedByNothingAndSentInItsTurn() async {
+        let r = rig()
+        tell(r, [(0xA1, "a", []), (0xA2, "b", [])])
+        await overlapping(r, first: { r.model.newSection(name: "n") }, total: 2) { r.model.newSection(name: "b") }
+        XCTAssertEqual(r.calls.acts, [made, .newSection(name: "b", channel: nil)])
+    }
+
+    /// P3: the order is the order of the acts, whichever kind came first.
+    func testNameThenDropGoesInThatOrder() async {
+        let r = rig()
+        tell(r, [(0xA1, "a", []), (0xA2, "b", [])])
+        await overlapping(r, first: { r.model.drop(self.drop(0xA2)) }, total: 3) {
+            r.model.rename(section: Self.hex(0xA1), to: "x")
+            r.model.drop(self.drop(0xA1))
+        }
+        XCTAssertEqual(r.calls.acts, [drop(0xA2), .renameSection(section: Self.hex(0xA1), name: "x"), drop(0xA1)])
+    }
+
+    func testDropThenNameGoesInThatOrder() async {
+        let r = rig()
+        tell(r, [(0xA1, "a", [])])
+        await overlapping(r, first: { r.model.newSection(name: "n") }, total: 3) {
+            r.model.drop(self.drop(0xA1))
+            r.model.newSection(name: "after")
+        }
+        XCTAssertEqual(r.calls.acts, [made, drop(0xA1), .newSection(name: "after", channel: nil)])
+    }
+
+    /// P11: Remove and a channel's move are not dropped while a drop is in flight; every drop made is sent (no drop replaces another).
+    func testRemoveAndMovesMadeWhileADropIsInFlightAreSentInOrder() async {
+        let r = rig()
+        hold(r, 3, 4)
+        tell(r, [(0xA1, "a", [3, 4]), (0xA2, "b", [])])
+        await overlapping(r, first: { r.model.drop(self.drop(0xA1)) }, total: 5) {
+            r.model.remove(section: Self.hex(0xA2))
+            r.model.move(channel: Self.id(3), into: Self.hex(0xA2))
+            r.model.move(channel: Self.id(4), .up)
+            r.model.drop(self.drop(0xA2))
+        }
+        XCTAssertEqual(r.calls.acts, [drop(0xA1), .removeSection(section: Self.hex(0xA2)),
+                                      .moveChannel(channel: Self.id(3), section: Self.hex(0xA2), before: nil),
+                                      .moveChannel(channel: Self.id(4), section: Self.hex(0xA1), before: Self.id(3)), drop(0xA2)])
+    }
+
+    /// P1: each completion gets the end of its own act, two acts ending back to back included.
+    func testEachCompletionGetsItsOwnActsEnd() async {
         let r = rig()
         tell(r, [])
-        r.model.newSection(name: "a")
-        r.model.newSection(name: "b")
-        await acts(r, 1)
+        r.calls.script = [.success(.refused("bad-input")), .success(.queued(name: Data([1]))), .success(.refused("not-ready")), .success(.ended)]
+        var ends: [String: SectionsModel.End] = [:]
+        await overlapping(r, first: { r.model.newSection(name: "a") { ends["a"] = $0 } }, total: 4) {
+            r.model.newSection(name: "b") { ends["b"] = $0 }
+            r.model.rename(section: "x", to: "c") { ends["c"] = $0 }
+            r.model.newSection(name: "d") { ends["d"] = $0 }
+        }
+        XCTAssertEqual(ends, ["a": .notMade("Use up to 64 characters, with no hidden characters."), "b": .made, "c": .notMade(nil),
+                              "d": .notMade("Pardner is not connected. Try again in a moment.")])
+        XCTAssertNil(r.model.problem, "an act with a completion leaves its sentence to it")
+    }
+
+    func testACompletionIsCalledOnce() async {
+        let r = rig()
+        tell(r, [])
+        var calls = 0
+        r.model.newSection(name: "a") { _ in calls += 1 }
+        _ = await until { calls > 0 }
         await quiet(r)
-        XCTAssertEqual(r.calls.acts, [.newSection(name: "a", channel: nil)])
+        XCTAssertEqual(calls, 1)
+    }
+
+    /// P2/P5: not current, a new act ends at once as not made; queued acts are dropped, each ending as not made, and nothing is called.
+    func testNotCurrentTheQueueIsDroppedAndEveryCompletionEnds() async {
+        let r = rig()
+        tell(r, [(0xA1, "a", [])])
+        var ends: [SectionsModel.End] = []
+        await overlapping(r, first: { r.model.newSection(name: "n") }, total: 1) {
+            r.model.newSection(name: "b") { ends.append($0) }
+            r.model.drop(self.drop(0xA1))
+            r.model.rename(section: Self.hex(0xA1), to: "c") { ends.append($0) }
+            self.tell(r, [(0xA1, "a", [])], current: false)
+        }
+        XCTAssertEqual(r.calls.acts, [made])
+        XCTAssertEqual(ends, [.notMade(nil), .notMade(nil)])
+        XCTAssertFalse(r.model.working)
+        XCTAssertNil(r.model.problem, "the sidebar's line says the sections are being read")
+        r.model.newSection(name: "late") { ends.append($0) }
+        XCTAssertEqual(ends.last, .notMade(nil), "refused at once, kept for no later")
+        self.tell(r, [(0xA1, "a", [])])
+        await quiet(r)
+        XCTAssertEqual(r.calls.acts.count, 1)
+    }
+
+    /// P9: a failure is the arranger throwing; the acts behind it still go.
+    func testAFailedActStillLetsTheNextGoAndEndsAsNotMade() async {
+        let r = rig()
+        tell(r, [(0xA1, "a", [])])
+        r.calls.script = [.failure(Broken())]
+        var end: SectionsModel.End?
+        await overlapping(r, first: { r.model.newSection(name: "n") { end = $0 } }, total: 2) { r.model.drop(self.drop(0xA1)) }
+        XCTAssertEqual(r.calls.acts, [made, drop(0xA1)])
+        guard case .notMade(let sentence?)? = end else { return XCTFail("the failure is the act's own end: \(String(describing: end))") }
+        XCTAssertTrue(sentence.hasPrefix("Pardner could not do this"))
+        XCTAssertNil(r.model.problem, "the drop made after the failure succeeded, which clears the line")
+    }
+
+    /// An act with no completion puts its refusal on the line, and the next act's success takes it away (P7); with no success after, it stays.
+    func testARefusedActLeavesItsLineUntilAnotherActSucceeds() async {
+        let r = rig()
+        tell(r, [(0xA1, "a", []), (0xA2, "b", [])])
+        r.calls.script = [.success(.refused("too-many")), .success(.refused("not-ready"))]
+        await overlapping(r, first: { r.model.drop(self.drop(0xA1)) }, total: 2) { r.model.drop(self.drop(0xA2)) }
+        XCTAssertEqual(r.model.problem, "There are too many sections, or too many channels in sections. Remove some and try again.", "not-ready adds no line and takes none away")
+        r.calls.script = [.success(.queued(name: Data([1])))]
+        r.model.drop(drop(0xA1))
+        XCTAssertNil(r.model.problem, "the next act clears the line")
+        _ = await until { !r.model.working }
+    }
+
+    func testAnActsOwnSuccessClearsTheLineOfARefusalBeforeIt() async {
+        let r = rig()
+        tell(r, [(0xA1, "a", []), (0xA2, "b", [])])
+        r.calls.script = [.success(.refused("too-many")), .success(.queued(name: Data([1])))]
+        await overlapping(r, first: { r.model.drop(self.drop(0xA1)) }, total: 2) { r.model.drop(self.drop(0xA2)) }
+        XCTAssertNil(r.model.problem)
+    }
+
+    func testTheSidebarLineCanBeSetAndCleared() {
+        let r = rig()
+        r.model.show("A line")
+        XCTAssertEqual(r.model.problem, "A line")
+        r.model.clearProblem()
+        XCTAssertNil(r.model.problem)
+    }
+
+    func testADropWithNoActInFlightIsSentAtOnce() async {
+        let r = rig()
+        tell(r, [(0xA1, "a", [])])
+        let made = await act(r) { r.model.drop(drop(0xA1)) }
+        XCTAssertEqual(made, drop(0xA1))
     }
 
     // MARK: the outcomes
 
     func testOnlyAQueuedAnswerCountsAsMade() {
         let r = rig()
+        var ends: [SectionsModel.End] = []
         let named = SectionAct.newSection(name: "x")
-        r.model.finish(.queued(name: Data([1])), for: named)
-        XCTAssertTrue(r.model.queued)
-        r.model.finish(.refused("not-ready"), for: named)
-        XCTAssertFalse(r.model.queued, "a name field keeps its text on not-ready")
+        r.model.finish(.queued(name: Data([1])), for: named) { ends.append($0) }
+        r.model.finish(.refused("not-ready"), for: named) { ends.append($0) }
+        r.model.finish(.refused("too-many"), for: named) { ends.append($0) }
+        XCTAssertEqual(ends, [.made, .notMade(nil), .notMade("There are too many sections, or too many channels in sections. Remove some and try again.")])
     }
 
     func testAProblemCanBeCleared() {
@@ -377,128 +478,5 @@ final class SectionsModelTests: XCTestCase {
         r.model.toggleFold(Self.hex(0xA1))
         await quiet(r)
         XCTAssertTrue(r.calls.acts.isEmpty)
-    }
-
-    // MARK: a channel made from a section
-
-    func testNewChannelInASectionOpensTheSheetWithItAndOnlyThenMovesIt() async {
-        let r = rig()
-        tell(r, [(0xA1, "Work", [])])
-        r.channels.present = {}
-        r.channels.openNew(in: Self.hex(0xA1))
-        r.channels.finishCreate(.created(channel: Self.id(3)))
-        await quiet(r)
-        XCTAssertTrue(r.calls.acts.isEmpty, "the channel is not in the reading yet")
-        hold(r, 3)
-        await acts(r, 1)
-        XCTAssertEqual(r.calls.acts, [.moveChannel(channel: Self.id(3), section: Self.hex(0xA1), before: nil)])
-        hold(r, 3)
-        tell(r, [(0xA1, "Work", [3])])
-        await quiet(r)
-        XCTAssertEqual(r.calls.acts.count, 1, "once")
-    }
-
-    func testAChannelMadeWhileNotCurrentIsMovedOnceCurrent() async {
-        let r = rig()
-        tell(r, [(0xA1, "Work", [])], current: false)
-        r.channels.present = {}
-        r.channels.openNew(in: Self.hex(0xA1))
-        r.channels.finishCreate(.created(channel: Self.id(3)))
-        hold(r, 3)
-        await quiet(r)
-        XCTAssertTrue(r.calls.acts.isEmpty)
-        tell(r, [(0xA1, "Work", [])], current: true)
-        await acts(r, 1)
-        XCTAssertEqual(r.calls.acts, [.moveChannel(channel: Self.id(3), section: Self.hex(0xA1), before: nil)])
-    }
-
-    func testAMoveThatIsNotFinalIsTriedAgainAtTheNextSettle() async {
-        for answer in [SendOutcome.refused("not-ready"), .notSaved, .ended] {
-            let r = rig()
-            tell(r, [(0xA1, "Work", [])])
-            r.calls.answer = answer
-            r.channels.present = {}
-            r.channels.openNew(in: Self.hex(0xA1))
-            r.channels.finishCreate(.created(channel: Self.id(3)))
-            hold(r, 3)
-            await acts(r, 1)
-            await quiet(r)
-            XCTAssertEqual(r.calls.acts.count, 1, "\(answer): no loop of its own")
-            r.calls.answer = .queued(name: Data([1]))
-            tell(r, [(0xA1, "Work", [])]) // current again
-            await acts(r, 2)
-            await quiet(r)
-            XCTAssertEqual(r.calls.acts.count, 2, "\(answer): exactly one more, then forgotten")
-            tell(r, [(0xA1, "Work", [3])])
-            await quiet(r)
-            XCTAssertEqual(r.calls.acts.count, 2)
-        }
-    }
-
-    func testARefusalThatIsFinalForgetsTheChannel() async {
-        for reason in ["bad-input", "too-many"] {
-            let r = rig()
-            tell(r, [(0xA1, "Work", [])])
-            r.calls.answer = .refused(reason)
-            r.channels.present = {}
-            r.channels.openNew(in: Self.hex(0xA1))
-            r.channels.finishCreate(.created(channel: Self.id(3)))
-            hold(r, 3)
-            await acts(r, 1)
-            await quiet(r)
-            tell(r, [(0xA1, "Work", [])])
-            await quiet(r)
-            XCTAssertEqual(r.calls.acts.count, 1, reason)
-        }
-    }
-
-    func testASettleWhileAMoveIsInFlightMakesNoSecondMove() async {
-        let r = rig()
-        tell(r, [(0xA1, "Work", [])])
-        r.calls.holding = true
-        r.channels.present = {}
-        r.channels.openNew(in: Self.hex(0xA1))
-        r.channels.finishCreate(.created(channel: Self.id(3)))
-        hold(r, 3)
-        await acts(r, 1)
-        tell(r, [(0xA1, "Work", [])]) // events before the move's answer
-        tell(r, [(0xA1, "Work", [])])
-        await quiet(r)
-        XCTAssertEqual(r.calls.acts.count, 1)
-        r.calls.holding = false
-        r.calls.release?.resume()
-        await quiet(r)
-        tell(r, [(0xA1, "Work", [3])])
-        await quiet(r)
-        XCTAssertEqual(r.calls.acts.count, 1, "answered queued: done")
-    }
-
-    func testASectionGoneBeforeTheChannelShowsLeavesItUnderChannels() async {
-        let r = rig()
-        tell(r, [(0xA1, "Work", [])])
-        r.channels.present = {}
-        r.channels.openNew(in: Self.hex(0xA1))
-        r.channels.finishCreate(.created(channel: Self.id(3)))
-        tell(r, [])
-        hold(r, 3)
-        await quiet(r)
-        XCTAssertTrue(r.calls.acts.isEmpty)
-        tell(r, [(0xA1, "Work", [])]) // forgotten: a section by that id coming back does not claim it
-        await quiet(r)
-        XCTAssertTrue(r.calls.acts.isEmpty)
-    }
-
-    func testAChannelMadeOutsideASectionIsNotMoved() async {
-        let r = rig()
-        tell(r, [(0xA1, "Work", [])])
-        r.channels.present = {}
-        r.channels.openNew(in: Self.hex(0xA1))
-        r.channels.close()
-        r.channels.present = {}
-        r.channels.openNew()
-        r.channels.finishCreate(.created(channel: Self.id(3)))
-        hold(r, 3)
-        await quiet(r)
-        XCTAssertTrue(r.calls.acts.isEmpty, "the section of a closed sheet is not carried to the next")
     }
 }

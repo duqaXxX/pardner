@@ -28,7 +28,7 @@ public enum ReadingEvent: Sendable, Equatable {
     case page(HostValue)
     /// What a drop took from the link, as `RelayEvent.dropped` carries it: the screens drop the same.
     case dropped(HostValue)
-    /// A dial ended without reaching the relay: the start may never read (design 5.1 point 4).
+    /// A dial ended without reaching the relay (or reached one with another key): the start may never read (design 5.1 point 4).
     case unreached
     /// The model starts again empty: a new connection reads the sequence from its start, or the pairing's keys and stores were erased.
     case reset
@@ -91,8 +91,19 @@ public enum LinkLight: Sendable, Equatable {
     case reconnecting
     /// The relay cannot be reached, or answers and serves nothing; the link dials again after its back-off.
     case unreached
+    /// A relay answered with a key other than the pinned one (a relay made again, or a stranger on the network); held red through the back-off, as `unreached` is, until a rest.
+    case otherKey
     /// The connection ended for good (put back, a fault, a removal, a stop): nothing dials until a new connection starts.
     case ended
+}
+
+/// What the link knows of the relay beside its light (#310): whether a dial reached it since the last answer, and the relay the pairing stores.
+public struct RelayState: Sendable, Equatable {
+    public var reachable = true
+    /// Nil while no pairing is stored (before launch, after an erase).
+    public var relay: PairingRelay?
+
+    public init(reachable: Bool = true, relay: PairingRelay? = nil) { (self.reachable, self.relay) = (reachable, relay) }
 }
 
 public enum PairingPhase: Sendable, Equatable {
@@ -221,7 +232,7 @@ public actor PairingController {
     private var eventTask: Task<Void, Never>?
     var connectionID = 0
     /// Every change publishes the names the store holds (`publishNames`): they show at launch, before the log is read.
-    var stored: PairingState? { didSet { publishNames() } }
+    var stored: PairingState? { didSet { publishNames(); publishRelay() } }
     /// The avatars the owner set, by bot id: read from the store at launch of a paired pairing, changed by each Save, emptied by `eraseAll`, so that nothing of an
     /// earlier pairing is published within one run (bot avatar design 2).
     var avatars: [Data: Data] = [:] { didSet { publishNames() } }
@@ -241,8 +252,9 @@ public actor PairingController {
     // "Asked the person" and "may cancel at once" are one fact, so one flag.
     private var refused = false
     private var secretRetyped = false
-    // Whether a connection reached the relay since the last answer (design 3.5: wait while it can be reached).
-    private var reachable = true
+    /// Whether a connection reached the relay since the last answer (design 3.5: wait while it can be reached); published beside the light, since a refusal sets
+    /// the light red while the relay answers and `dialed()` keeps it red through `reached`.
+    public internal(set) var reachable = true { didSet { if reachable != oldValue { publishRelay() } } }
     // The join's screen, kept to say a refusal 2 on it (design 3.7).
     var joiningScreen: JoiningInfo?
     // The devices of the person (design 3.6, 3.9), in PairingController+Devices.swift.
@@ -280,6 +292,10 @@ public actor PairingController {
     public internal(set) var present: Set<Data>? { didSet { if present != oldValue { presentOut.yield(present) } } }
     public nonisolated let presents: AsyncStream<Set<Data>?>
     private let presentOut: AsyncStream<Set<Data>?>.Continuation
+    /// `reachable` and the stored relay, newest only (#310): the first pairing's wait names the relay, and Cancel reopens the form with it.
+    public var relayState: RelayState { RelayState(reachable: reachable, relay: stored?.relay) }
+    public nonisolated let relayStates: AsyncStream<RelayState>
+    private let relayOut: AsyncStream<RelayState>.Continuation
 
     public init(keys: any KeyStore & Sendable, pairing: PairingStore, linkFolder: URL,
                 makeHost: @escaping MakeHost = PairingController.bundledHost, connect: @escaping Connect = PairingController.relayConnection,
@@ -289,6 +305,7 @@ public actor PairingController {
         (channelStates, channelOut) = AsyncStream.makeStream(of: ChannelsState.self, bufferingPolicy: .bufferingNewest(1))
         (lights, lightOut) = AsyncStream.makeStream(of: LinkLight.self, bufferingPolicy: .bufferingNewest(1))
         (presents, presentOut) = AsyncStream.makeStream(of: Set<Data>?.self, bufferingPolicy: .bufferingNewest(1))
+        (relayStates, relayOut) = AsyncStream.makeStream(of: RelayState.self, bufferingPolicy: .bufferingNewest(1))
         (phases, phaseOut) = AsyncStream.makeStream(of: PairingPhase.self, bufferingPolicy: .bufferingNewest(1))
         (readings, readingOut) = AsyncStream.makeStream(of: ReadingEvent.self)
     }
@@ -459,17 +476,20 @@ public actor PairingController {
     // MARK: removed, and pairing again (design 3.10, 4.1)
 
     /// Erases the keys, the link's state and the pairing, in that order, and returns to the first screen. Only from `removed`,
-    /// `keysMissing`, a put-back relay (security design 5.11), a link fault, a pairing file that does not read (not one of a newer app), keys with no pairing and a join whose log did not hold this Mac (design 4.1); false otherwise, and false with the fault shown
+    /// `keysMissing`, a put-back relay (security design 5.11), a link fault, a pairing file that does not read (not one of a newer app), keys with no pairing and a join whose log did not hold this Mac (design 4.1),
+    /// and from `paired` while the light is `otherKey` and no dial has reached the relay since (#309: a relay made again); false otherwise, and false with the fault shown
     /// when an erase failed. A transient fault never offers it (the relay may hold the device): it offers `retry()`.
-    /// Nothing is erased without this call.
+    /// Nothing is erased without this call. From `paired` the check is made again once the gate is taken: a relay that answered with the pinned key meanwhile erases nothing.
     @discardableResult
     public func pairAgain() async -> Bool {
+        var needsOtherKey = false
         switch phase {
         case .removed, .keysMissing, .putBack, .linkFaulted, .fault(.malformedStore, _), .fault(.keysWithoutStore, _), .fault(.joinMismatch, _), .fault(.joinUnmade, _): break
+        case .paired where light == .otherKey && !reachable: needsOtherKey = true
         default: return false
         }
         do {
-            try await eraseAll()
+            guard try await eraseAll(onlyWhileOtherKey: needsOtherKey) else { return false }
             phase = .unpaired(nil)
             return true
         } catch {
@@ -635,6 +655,7 @@ public actor PairingController {
         channelOut.finish()
         lightOut.finish()
         presentOut.finish()
+        relayOut.finish()
     }
 
     // MARK: the connection's events
@@ -676,9 +697,9 @@ public actor PairingController {
         case .reached:
             reachable = true
             dialed() // TLS is up and nothing is proven yet
-        case .unreached:
+        case .unreached(let otherKey):
             reachable = false
-            light = .unreached
+            light = otherKey ? .otherKey : .unreached
         case .enrolled: await becomePaired()
         // The link gives `enrol-refused` and then the delivered `refused 2`: the person is asked once (the app-link ledger, "For P3").
         case .enrolRefused: askForSecret()
@@ -725,8 +746,10 @@ public actor PairingController {
 
     /// A dial or a connection that reached the relay shows amber, except while the light is red: it stays red until a rest, so a relay that keeps failing does not blink.
     private func dialed() {
-        if light != .unreached { light = .reconnecting }
+        if light != .unreached, light != .otherKey { light = .reconnecting }
     }
+
+    private func publishRelay() { relayOut.yield(relayState) }
 
     /// The device names a `names` effect tells (kind 16), and the list drawn again with them.
     private func deviceNamesTold(_ effect: HostValue) {
@@ -926,8 +949,12 @@ public actor PairingController {
 
     /// Keys first, the link's state, the pairing last: a stop between leaves a store that the next launch reads again. It takes its turn
     /// on the devices queue, so an act that copied the store and waits on the link cannot write it back after the erase.
-    func eraseAll(keepingPairing: Bool = false) async throws {
+    /// `onlyWhileOtherKey` is a guard evaluated inside that turn, since the gate is not reentrant (a check wrapping this in `serially` would wait on itself):
+    /// false, and nothing erased, when the light is no longer `otherKey` or a dial reached the relay while this waited. True when it erased.
+    @discardableResult
+    func eraseAll(keepingPairing: Bool = false, onlyWhileOtherKey: Bool = false) async throws -> Bool {
         try await serially {
+            if onlyWhileOtherKey, !(light == .otherKey && !reachable) { return false }
             await stopConnection()
             await dropRecoveryKeys()
             // Once the connection is stopped nothing of it is yielded again; the next pairing may read another person's sequence, so
@@ -939,6 +966,7 @@ public actor PairingController {
             if !keepingPairing { try pairing.erase() }
             (stored, avatars) = (nil, [:])
             (snapshot, joiningScreen, deviceList, channels) = (nil, nil, DevicesState(), ChannelsState())
+            return true
         }
     }
 
@@ -952,7 +980,7 @@ public actor PairingController {
     }
 
     /// `host:port` with a host name or an IPv4 address, or `[IPv6]:port`; the port 1 to 65535. Nothing else: no scheme, no path.
-    private static func hostAndPort(_ text: String) -> (String, UInt16)? {
+    static func hostAndPort(_ text: String) -> (String, UInt16)? {
         let host: Substring, portText: Substring
         if text.hasPrefix("[") {
             guard let close = text.firstIndex(of: "]"), text.index(after: close) < text.endIndex, text[text.index(after: close)] == ":" else { return nil }

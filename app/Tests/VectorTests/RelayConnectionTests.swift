@@ -45,6 +45,12 @@ private final class Log: @unchecked Sendable {
     func at(_ index: Int) -> ContinuousClock.Instant { entries(from: index).first!.at }
 }
 
+/// Whether `event` is a dial that ended unreached with `otherKey` as told: a first certificate that read and was not the pin.
+private func isUnreached(_ event: RelayEvent, otherKey: Bool) -> Bool {
+    if case .unreached(let other) = event { return other == otherKey }
+    return false
+}
+
 /// The first view of kind `kind` in a delivered batch, or nil when the event is no batch or holds none.
 private func deliveredView(_ event: RelayEvent, _ kind: String) -> HostValue? {
     if case .delivered(let views) = event { return views.first { $0["do"]?.stringValue == kind } }
@@ -179,6 +185,9 @@ final class RelayConnectionTests: XCTestCase {
         XCTAssertNotNil(sixth, "the link dials again and again")
         let held = await connection.socketCount()
         XCTAssertLessThanOrEqual(held, 1, "only the dial in progress holds a socket")
+        let unreached = log.entries(from: 0).map(\.event).filter { if case .unreached = $0 { return true } else { return false } }
+        XCTAssertFalse(unreached.isEmpty)
+        XCTAssertTrue(unreached.allSatisfy { isUnreached($0, otherKey: false) }, "nothing answered: no certificate read, so no other key")
         await connection.stop()
     }
 
@@ -206,8 +215,8 @@ final class RelayConnectionTests: XCTestCase {
         connection.start()
         let dialed = await log.wait(from: 0, seconds: 10) { isDialing($0) }
         XCTAssertNotNil(dialed)
-        let unreached = await log.wait(from: 0, seconds: 10) { if case .unreached = $0 { return true } else { return false } }
-        XCTAssertNotNil(unreached, "the dial the patience cancelled while preparing is told as unreached")
+        let unreached = await log.wait(from: 0, seconds: 10) { isUnreached($0, otherKey: false) }
+        XCTAssertNotNil(unreached, "the dial the patience cancelled while preparing is told as unreached, with no other key: no certificate was read")
         let sockets = await connection.socketCount()
         XCTAssertLessThanOrEqual(sockets, 1)
         await connection.stop()
@@ -288,6 +297,10 @@ final class RelayConnectionTests: XCTestCase {
         XCTAssertNotNil(second, "a refused pin is a dropped connection: the link dials again")
         let delivered = log.entries(from: 0).filter { if case .delivered = $0.event { return true } else { return false } }
         XCTAssertTrue(delivered.isEmpty, "nothing reaches the link from a relay whose key is not the pinned one")
+        let told = await log.wait(from: 0, seconds: 10) { isUnreached($0, otherKey: true) }
+        XCTAssertNotNil(told, "the refused dial says a certificate read and its key was not the pin (#309)")
+        let reached = log.entries(from: 0).filter { if case .reached = $0.event { return true } else { return false } }
+        XCTAssertTrue(reached.isEmpty, "the connection is refused as before: it never becomes ready")
         await connection.stop()
     }
 

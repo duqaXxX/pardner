@@ -612,6 +612,41 @@ final class BotSetupModelTests: XCTestCase {
         first.stop()
     }
 
+    /// D5: a bot whose light is offline is said so at once, without the patience, and the line follows the light.
+    func testAnOfflineBotIsSaidAtOnceWhileAStepWaitsAndTheLineFollowsTheLight() async throws {
+        let w = world()
+        let link = LinkModel(light: .connected, present: [])
+        w.channels.link = link // weak: the test holds it, as the pairing model does
+        mention(w.composer)
+        w.composer.submit()
+        let model = BotSetupModel(channel: channel, bot: mini, mode: .first, composer: w.composer, channels: w.channels, patience: .seconds(60))
+        XCTAssertNil(model.waitingLine, "editing: nothing waits")
+        model.folder = "/srv/code/work/api"
+        model.submit()
+        await until("waiting") { model.progress == .waiting }
+        XCTAssertEqual(model.waitingLine, "mini is offline. Close this window to keep your message in the composer.", "at once, with 60 seconds of patience left")
+        let online = LinkModel(light: .connected, present: [mini]), unknown = LinkModel(light: .reconnecting, present: [])
+        w.channels.link = online
+        XCTAssertEqual(model.waitingLine, "Waiting for mini\u{2026}", "online keeps today's line")
+        w.channels.link = unknown
+        XCTAssertEqual(model.waitingLine, "Waiting for mini\u{2026}", "unknown keeps today's line")
+        w.channels.link = nil
+        XCTAssertEqual(model.waitingLine, "Waiting for mini\u{2026}", "no pairing, no light")
+        model.stop()
+    }
+
+    func testTheOfflineLineOfAChangePromisesNothingAndReplacesTheSilentLine() async throws {
+        let w = world(bound: ("/srv/code/work/api", "usable", true), defaults: ["model": "opus", "effort": "high", "mode": "normal"])
+        let link = LinkModel(light: .connected, present: [])
+        w.channels.link = link
+        let change = BotSetupModel(channel: channel, bot: mini, mode: .change, composer: w.composer, channels: w.channels, patience: .milliseconds(30))
+        change.pick(folder: "/srv/code/work/zeta")
+        change.submit()
+        await until("silent") { change.progress == .silent }
+        XCTAssertEqual(change.waitingLine, "mini is offline.", "a change holds no message")
+        change.stop()
+    }
+
     // MARK: models unknown
 
     func testWithNoModelsTheValuesAreOffWithTheirReasonAndOnlyTheBindGoes() async throws {

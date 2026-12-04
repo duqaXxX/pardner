@@ -203,7 +203,18 @@ stops the job and removes its plist. It leaves the relay's folder, and prints it
 To recreate a relay (the machine changed, or the folder was lost or put back by hand), uninstall the
 service, move the old folder away, run `pardner relay init` and install the service again. A
 recreated relay has a new key and a new enrolment secret, so every device is paired again; the old
-history stays readable on the devices that hold it.
+history stays readable on the devices that hold it. A Mac that was paired to the old relay shows a bar
+at the top of its main window, `Your relay answered with another key`, and its light says `Other relay
+key`. `Pair again…` on the bar asks first: pairing again erases that Mac's keys, its pairing and the
+messages it has not sent, and the first screen then takes the new relay's address, key and enrolment
+secret. Do it only when you made the relay again: a network that answers in its place shows the same bar.
+
+A relay that moves to another address with the same key (another host or port) needs no pairing again:
+on each Mac, Settings, Relay, Change takes the new `host:port`, and the app connects again on it with
+the same pinned key. Each Mac keeps its own address, so every Mac and every bot is changed on its own. A
+bot reads `RELAY_ADDRESS` from its settings when it starts: change it there and restart the bot. The
+recovery sheet shows the address it was printed with. A wrong address reaches no relay this Mac does
+not trust: the pane's state says `Not connected` (or `Other relay key`), and Change takes the right one.
 
 The person id (`RELAY_OWNER`) comes from a device, not from the relay. No device can pair until the
 app does, and the app is not released, so today a relay started here has no one to serve.

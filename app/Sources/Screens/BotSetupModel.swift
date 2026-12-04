@@ -86,11 +86,11 @@ public final class BotSetupModel {
 
     /// The line under the button and the bot's name while a step waits; nil while the form is editable.
     public var waitingLine: String? {
-        switch progress {
-        case .editing: nil
-        case .waiting: "Waiting for \(botName)\u{2026}"
-        case .silent: "\(botName) has not answered yet. It may be offline." + (holdsMessage ? " Close this window to keep your message in the composer." : "")
-        }
+        guard progress != .editing else { return nil }
+        // An offline bot is said at once, without the patience; `unknown` and `online` keep today's lines (D5).
+        let keep = holdsMessage ? " Close this window to keep your message in the composer." : ""
+        if channels?.link?.botLight(bot) == .offline { return "\(botName) is offline." + keep }
+        return progress == .waiting ? "Waiting for \(botName)\u{2026}" : "\(botName) has not answered yet. It may be offline." + keep
     }
 
     // MARK: the folder

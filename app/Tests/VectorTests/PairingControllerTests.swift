@@ -411,7 +411,7 @@ final class PairingControllerTests: XCTestCase {
         rig.harness.link.emit(.page(page))
         rig.harness.link.emit(.loaded)
         rig.harness.link.emit(.dropped(dropped))
-        rig.harness.link.emit(.unreached)
+        rig.harness.link.emit(.unreached(otherKey: false))
         let given = await readings(rig.controller, 6)
         XCTAssertEqual(given, [.reset, .delivered([message]), .page(page), .loaded, .dropped(dropped), .unreached])
         await rig.controller.shutdown()
@@ -791,7 +791,7 @@ final class PairingControllerTests: XCTestCase {
     func testADialInFlightAndAConnectionThatReachedTheRelayAreReachable() async throws {
         let rig = try rig(keys: true, state: stored(.enrolling))
         await rig.controller.launch()
-        for events in [[RelayEvent.dialing], [.dialing, .unreached, .dialing, .reached]] {
+        for events in [[RelayEvent.dialing], [.dialing, .unreached(otherKey: false), .dialing, .reached]] {
             events.forEach(rig.harness.link.emit)
             try await Task.sleep(for: .milliseconds(150))
             let outcome = await rig.controller.cancel()
@@ -803,7 +803,7 @@ final class PairingControllerTests: XCTestCase {
         let rig = try rig(keys: true, state: stored(.enrolling))
         await rig.controller.launch()
         rig.harness.link.emit(.dialing)
-        rig.harness.link.emit(.unreached)
+        rig.harness.link.emit(.unreached(otherKey: false))
         rig.harness.link.emit(.dialing) // the second dial is in flight: the first one ended without reaching the relay
         try await Task.sleep(for: .milliseconds(200))
         let first = await rig.controller.cancel()
@@ -820,7 +820,7 @@ final class PairingControllerTests: XCTestCase {
         let rig = try rig(keys: true, state: stored(.enrolling))
         await rig.controller.launch()
         rig.harness.link.emit(.dialing)
-        rig.harness.link.emit(.unreached)
+        rig.harness.link.emit(.unreached(otherKey: false))
         rig.harness.link.emit(.delivered([.object(["do": .string("incarnation")])]))
         rig.harness.link.emit(.dialing)
         try await Task.sleep(for: .milliseconds(200))
@@ -1342,9 +1342,9 @@ final class PairingControllerTests: XCTestCase {
     func testAnUnreachedConnectionIsRedFromAnyState() async throws {
         let rig = try rig(keys: true, state: stored(.paired))
         await rig.controller.launch()
-        let first = await lightAfter(rig, .dialing, .unreached)
+        let first = await lightAfter(rig, .dialing, .unreached(otherKey: false))
         XCTAssertEqual(first, .unreached)
-        let fromRest = await lightAfter(rig, rest, .unreached)
+        let fromRest = await lightAfter(rig, rest, .unreached(otherKey: false))
         XCTAssertEqual(fromRest, .unreached, "a socket that closes before it was ever ready")
     }
 
@@ -1353,7 +1353,7 @@ final class PairingControllerTests: XCTestCase {
         let rig = try rig(keys: true, state: stored(.paired))
         await rig.controller.launch()
         var seen: [LinkLight] = []
-        for event in [RelayEvent.dialing, .unreached, .dialing, .unreached, .dialing, .reached, .unreached] {
+        for event in [RelayEvent.dialing, .unreached(otherKey: false), .dialing, .unreached(otherKey: false), .dialing, .reached, .unreached(otherKey: false)] {
             seen.append(await lightAfter(rig, event))
         }
         XCTAssertEqual(seen, [.reconnecting, .unreached, .unreached, .unreached, .unreached, .unreached, .unreached])
@@ -1386,6 +1386,112 @@ final class PairingControllerTests: XCTestCase {
         XCTAssertEqual(served, .connected)
         let refused = await lightAfter(rig, deliveredRefused(3))
         XCTAssertEqual(refused, .unreached, "a refusal after a rest too")
+        await rig.controller.shutdown()
+    }
+
+    // MARK: a relay that answers with another key (#309, #310)
+
+    /// The state a recreated relay leaves: the light is red with its own word, and no dial has reached the relay since.
+    private func otherKeyRig() async throws -> Rig {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        _ = await lightAfter(rig, .dialing, .unreached(otherKey: true))
+        return rig
+    }
+
+    func testAnotherKeyIsRedWithItsOwnStateHeldThroughTheBackOffAndClearedAtTheRest() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        var seen: [LinkLight] = []
+        for event in [RelayEvent.dialing, .unreached(otherKey: true), .dialing, .unreached(otherKey: true), .dialing] {
+            seen.append(await lightAfter(rig, event))
+        }
+        XCTAssertEqual(seen, [.reconnecting, .otherKey, .otherKey, .otherKey, .otherKey], "held red through the back-off, as `unreached` is")
+        let served = await lightAfter(rig, rest)
+        XCTAssertEqual(served, .connected, "a delivered rest clears it")
+        let again = await lightAfter(rig, .unreached(otherKey: true))
+        XCTAssertEqual(again, .otherKey, "from a rest too")
+        let corrected = await lightAfter(rig, .dialing, .unreached(otherKey: false))
+        XCTAssertEqual(corrected, .unreached, "the next dial that answers nothing corrects it")
+        await rig.controller.shutdown()
+    }
+
+    func testAnUnreachedWithAnotherKeyRunsEveryPathOfAnUnreached() async throws {
+        let rig = try rig(keys: true, state: stored(.enrolling))
+        await rig.controller.launch()
+        _ = await lightAfter(rig, .dialing, .unreached(otherKey: true))
+        let reachable = await rig.controller.reachable
+        XCTAssertFalse(reachable, "a first pairing's Cancel answers confirmUnreachable, not waitForAnswer")
+        let outcome = await rig.controller.cancel()
+        XCTAssertEqual(outcome, .confirmUnreachable)
+        let given = await readings(rig.controller, 2)
+        XCTAssertEqual(given, [.reset, .unreached], "the reading model lifts the start cover for it, as for any unreached dial")
+        await rig.controller.shutdown()
+    }
+
+    func testReachableIsPublishedBesideTheLightWithTheStoredRelay() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        let states = rig.controller.relayStates
+        await rig.controller.launch()
+        let first = await rig.controller.relayState
+        XCTAssertEqual(first, RelayState(reachable: true, relay: relay), "the relay the store holds, from launch")
+        _ = await lightAfter(rig, .dialing, .unreached(otherKey: true))
+        let down = await rig.controller.relayState
+        XCTAssertEqual(down, RelayState(reachable: false, relay: relay))
+        var newest: RelayState?
+        for await state in states where !state.reachable { newest = state; break }
+        XCTAssertEqual(newest, down, "yielded on the stream, newest only")
+        _ = await lightAfter(rig, .reached)
+        let up = await rig.controller.relayState
+        XCTAssertTrue(up.reachable)
+        await rig.controller.shutdown()
+    }
+
+    func testPairAgainFromPairedErasesWhileAnotherKeyAnswers() async throws {
+        let rig = try await otherKeyRig()
+        let done = await rig.controller.pairAgain()
+        XCTAssertTrue(done)
+        let phase = await rig.controller.phase
+        XCTAssertEqual(phase, .unpaired(nil))
+        XCTAssertFalse(rig.keys.has("device.sign"))
+        XCTAssertFalse(rig.keys.has("device.receive"))
+        XCTAssertNil(try rig.pairing.load())
+    }
+
+    func testPairAgainFromPairedIsRefusedWhenNoOtherKeyAnswers() async throws {
+        let rig = try rig(keys: true, state: stored(.paired))
+        await rig.controller.launch()
+        // Each run goes on from the state the one before left: reconnecting, red with nothing answering, connected, and another key that a pinned dial then follows.
+        let runs: [[RelayEvent]] = [[.dialing], [.dialing, .unreached(otherKey: false)], [rest], [.dialing, .unreached(otherKey: true), .dialing, .reached]]
+        for events in runs {
+            for event in events { _ = await lightAfter(rig, event) }
+            let done = await rig.controller.pairAgain()
+            XCTAssertFalse(done, "\(events)")
+            let phase = await rig.controller.phase
+            XCTAssertEqual(phase, .paired, "the phase is left alone")
+            XCTAssertTrue(rig.keys.has("device.sign"), "\(events)")
+            XCTAssertNotNil(try rig.pairing.load(), "\(events)")
+        }
+        await rig.controller.shutdown()
+    }
+
+    /// A pair again that waits for the gate while the real relay answers erases nothing: the check is made again inside the gate.
+    func testPairAgainThatWaitedForTheGateErasesNothingWhenTheRelayAnsweredMeanwhile() async throws {
+        let rig = try await otherKeyRig()
+        let latch = Latch()
+        let holder = Task { await rig.controller.serially { await latch.wait() } }
+        try await Task.sleep(for: .milliseconds(100))
+        let waiting = Task { await rig.controller.pairAgain() }
+        try await Task.sleep(for: .milliseconds(100))
+        _ = await lightAfter(rig, .dialing, .reached) // the pinned key answered: reachable, the light still red until a rest
+        await latch.open()
+        await holder.value
+        let done = await waiting.value
+        XCTAssertFalse(done)
+        let phase = await rig.controller.phase
+        XCTAssertEqual(phase, .paired)
+        XCTAssertTrue(rig.keys.has("device.sign"), "the good pairing is kept")
+        XCTAssertNotNil(try rig.pairing.load())
         await rig.controller.shutdown()
     }
 
@@ -1469,7 +1575,7 @@ final class PairingControllerTests: XCTestCase {
     func testTheLightsStreamGivesTheNewestValueOnly() async throws {
         let rig = try rig(keys: true, state: stored(.paired))
         await rig.controller.launch()
-        _ = await lightAfter(rig, rest, .dialing, .unreached)
+        _ = await lightAfter(rig, rest, .dialing, .unreached(otherKey: false))
         var newest: LinkLight?
         for await light in rig.controller.lights { newest = light; break }
         XCTAssertEqual(newest, .unreached, "a stream read late gives the light now, not the road to it")
@@ -1550,7 +1656,7 @@ final class PairingControllerTests: XCTestCase {
         _ = await lightAfter(rig, .reached)
         let reached = await rig.controller.present
         XCTAssertEqual(reached, ids(2), "TLS up is not a new connection's start")
-        _ = await lightAfter(rig, .unreached)
+        _ = await lightAfter(rig, .unreached(otherKey: false))
         let unreached = await rig.controller.present
         XCTAssertEqual(unreached, ids(2), "the next dial clears it, the unreached event does not")
         await rig.controller.shutdown()

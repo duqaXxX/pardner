@@ -95,8 +95,8 @@ public enum RelayEvent: Sendable {
     case recovered
     /// A connection became ready: the relay was reached over TLS with its pinned key, before anything it answered.
     case reached
-    /// A dial ended without ever becoming ready: nothing reached the relay on it.
-    case unreached
+    /// A dial ended without ever becoming ready: nothing reached the relay on it. `otherKey`: a certificate read first and its key was not the pin, so a relay did answer, with another key.
+    case unreached(otherKey: Bool)
     /// The items of a channel's outbox changed: the link's `outbox` effect, with `channel` and `items` (new channel design 3.3).
     case outbox(HostValue)
     /// The relay refused the channel being created: the link's `channel-refused` effect, with `channel` and `code`.
@@ -213,7 +213,8 @@ public struct RecoveryReading: Sendable, Equatable {
 enum Event: Sendable {
     case opened(Int, Data)
     case received(Int, Data)
-    case closed(Int)
+    /// The connection's one end; `otherKey` says its verify block read a first certificate whose key was not the pin (set before the end, on the same queue).
+    case closed(Int, otherKey: Bool)
     /// The stack took the bytes of a `paced` send of this connection: a put's chunk.
     case written(Int)
     case timer(Double)
@@ -240,6 +241,11 @@ enum Event: Sendable {
     case stop
 }
 
+/// Whether a connection's verify block read a first certificate whose key was not the pinned one. Set by the block and read by the socket's `finish()`, both on the connection's queue.
+private final class KeyCheck: @unchecked Sendable {
+    var differs = false
+}
+
 /// One `NWConnection` and its token. Every handler runs on the connection's queue, which is why the
 /// flags need no lock.
 private final class Socket: @unchecked Sendable {
@@ -247,11 +253,12 @@ private final class Socket: @unchecked Sendable {
     let connection: NWConnection
     private let events: AsyncStream<Event>.Continuation
     private let label: String
+    private let check: KeyCheck
     private var ready = false
     private var ended = false
 
-    init(id: Int, connection: NWConnection, label: String, events: AsyncStream<Event>.Continuation) {
-        (self.id, self.connection, self.label, self.events) = (id, connection, label, events)
+    init(id: Int, connection: NWConnection, label: String, check: KeyCheck, events: AsyncStream<Event>.Continuation) {
+        (self.id, self.connection, self.label, self.check, self.events) = (id, connection, label, check, events)
     }
 
     func start(on queue: DispatchQueue) {
@@ -291,7 +298,7 @@ private final class Socket: @unchecked Sendable {
     private func finish() {
         if !ended {
             ended = true
-            events.yield(.closed(id))
+            events.yield(.closed(id, otherKey: check.differs))
         }
         connection.cancel()
     }
@@ -614,10 +621,10 @@ public final class RelayConnection: @unchecked Sendable {
             try await perform(try await call("opened", [.number(Double(conn)), .bytes(binding)]))
         case .received(let conn, let bytes): try await perform(try await call("received", [.number(Double(conn)), .bytes(bytes)]))
         case .written(let conn): try await perform(try await call("sent", [.number(Double(conn))]))
-        case .closed(let conn):
+        case .closed(let conn, let otherKey):
             // The dial is over, whoever ended it: a failed one leaves nothing behind. One that the `close` effect already ended was told then.
             let known = sockets.removeValue(forKey: conn) != nil
-            if readyConnections.remove(conn) == nil, known { out.yield(.unreached) }
+            if readyConnections.remove(conn) == nil, known { out.yield(.unreached(otherKey: otherKey)) }
             try await perform(try await call("closed", [.number(Double(conn))]))
         case .count(let continuation): continuation.resume(returning: sockets.count)
         case .enrol(let enrolment, let continuation):
@@ -899,7 +906,7 @@ public final class RelayConnection: @unchecked Sendable {
                     socket.connection.cancel()
                     // A cancel before `.ready` goes preparing to cancelled, which the socket's handler ignores: no `closed` ever
                     // comes for it, so the dial that never reached the relay is told here (a relay that drops packets).
-                    if !readyConnections.contains(Int(conn)) { out.yield(.unreached) }
+                    if !readyConnections.contains(Int(conn)) { out.yield(.unreached(otherKey: false)) }
                 }
             case "wake": if let at = fx["at"]?.numberValue { arm(at) }
             case "deliver":
@@ -1042,16 +1049,19 @@ public final class RelayConnection: @unchecked Sendable {
         sec_protocol_options_set_min_tls_protocol_version(security, .TLSv13)
         sec_protocol_options_set_max_tls_protocol_version(security, .TLSv13)
         let pin = endpoint.pin
+        let check = KeyCheck()
         sec_protocol_options_set_verify_block(security, { _, trust, complete in
             let chain = SecTrustCopyCertificateChain(sec_trust_copy_ref(trust).takeRetainedValue()) as? [SecCertificate] ?? []
             guard let first = chain.first, let key = SecCertificateCopyKey(first), let raw = SecKeyCopyExternalRepresentation(key, nil) as Data? else { return complete(false) }
+            // A chain that does not read says nothing of the key; one that reads and differs is a relay that answered with another key (#309).
+            if raw != pin { check.differs = true }
             complete(raw == pin)
         }, queue)
         let tcp = NWProtocolTCP.Options()
         tcp.enableKeepalive = true
         tcp.keepaliveIdle = 30
         let connection = NWConnection(host: NWEndpoint.Host(endpoint.host), port: NWEndpoint.Port(rawValue: endpoint.port)!, using: NWParameters(tls: tls, tcp: tcp))
-        let socket = Socket(id: conn, connection: connection, label: label, events: feed)
+        let socket = Socket(id: conn, connection: connection, label: label, check: check, events: feed)
         sockets[conn] = socket
         socket.start(on: queue)
     }
