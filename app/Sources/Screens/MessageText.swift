@@ -18,6 +18,8 @@ struct MessageText: NSViewRepresentable {
     var blocks: OpenBlocks = .shared
     /// The ground of an inline code span: `surface` on the selected band, where `codeInline` would blend with it. The view reads it when it draws.
     var codeGround = PardnerColor.codeInline
+    /// The width the text is read at when the row offers more: a code card alone, and with it the view, takes the whole width offered (a call's card does). Nil: all of it.
+    var proseWidth: CGFloat?
     /// Called with the `pardner-link:<n>` url of a clicked link.
     let open: (URL) -> Void
     /// Called with the piece index of a table whose preview was clicked.
@@ -57,19 +59,22 @@ struct MessageText: NSViewRepresentable {
         view.codeGround = NSColor(codeGround)
         coordinator.blocks = blocks
         let opened = foldKey.map { key in Set(blocks.keys.filter { $0.hasPrefix(key + "#") }) } ?? []
-        let source = Coordinator.Source(text: text, mention: mention, size: size, foldKey: foldKey, opened: opened)
+        let source = Coordinator.Source(text: text, mention: mention, size: size, proseWidth: proseWidth, foldKey: foldKey, opened: opened)
         guard coordinator.source != source else { return }
         let was = coordinator.source
         coordinator.source = source
+        view.proseWidth = proseWidth
         guard case .read(let pieces, _) = MarkdownBlocks.read(text), !(pieces.isEmpty && mention != nil) else {
             coordinator.pieces = nil
             view.fillsWidth = false
+            view.holdsCode = false
             view.room = (0, 0)
             view.replace(from: 0, with: MessageString.plain(text, mention: mention, size: size))
             return
         }
-        let built = MessageString.build(pieces, mention: mention, size: size, foldKey: foldKey, blocks: blocks)
+        let built = MessageString.build(pieces, mention: mention, size: size, foldKey: foldKey, blocks: blocks, proseWidth: proseWidth)
         view.fillsWidth = built.fillsWidth
+        view.holdsCode = built.hasCode
         view.room = (built.top, built.bottom)
         let first = coordinator.firstChange(to: pieces, source: source, was: was)
         let old = coordinator.starts
@@ -98,6 +103,7 @@ struct MessageText: NSViewRepresentable {
             let text: String
             let mention: String?
             let size: CGFloat
+            let proseWidth: CGFloat?
             /// Without it, a block has no footer to open.
             let foldKey: String?
             /// The keys of this message's code blocks that are open.
@@ -123,7 +129,7 @@ struct MessageText: NSViewRepresentable {
         /// message changed, or the text got shorter), nil when no piece changed. Pieces are compared, never attributes, which differ between two builds
         /// of the same text (design R1); a code block whose open state changed is a changed piece.
         func firstChange(to pieces: [MarkdownBlocks.Piece], source: Source, was old: Source?) -> Int? {
-            guard let old, let before = self.pieces, old.mention == source.mention, old.size == source.size, old.foldKey == source.foldKey, pieces.count >= before.count else { return 0 }
+            guard let old, let before = self.pieces, old.mention == source.mention, old.size == source.size, old.proseWidth == source.proseWidth, old.foldKey == source.foldKey, pieces.count >= before.count else { return 0 }
             func isOpen(_ source: Source, _ i: Int) -> Bool { source.foldKey.map { source.opened.contains(LongBlock.key(message: $0, block: i)) } ?? false }
             for i in before.indices {
                 if case .code = pieces[i].body, isOpen(old, i) != isOpen(source, i) { return i }
@@ -206,6 +212,10 @@ final class MessageTextView: NSTextView, @preconcurrency NSTextLayoutManagerDele
     private var copyButtons: [CopyButton] = []
     /// Whether the message holds a code block or a rule, which take the whole width it is given, as on the block path.
     var fillsWidth = false
+    /// Whether the message holds a code block, and the width the other text is read at (`MessageText.proseWidth`): a message with no code block is laid out no wider
+    /// than that, so that it is measured as it was before a card could be wider, and a rule runs no further.
+    var holdsCode = false
+    var proseWidth: CGFloat?
     /// The room above the first line and under the last (a code card's padding), which TextKit 2 does not lay out as paragraph spacing.
     var room: (top: CGFloat, bottom: CGFloat) = (0, 0) {
         didSet { textContainerInset = NSSize(width: 0, height: room.top) }
@@ -336,7 +346,9 @@ final class MessageTextView: NSTextView, @preconcurrency NSTextLayoutManagerDele
     /// has no place yet is laid out when it gets one.
     func fit(width: CGFloat?) -> CGSize? {
         guard let layout = textLayoutManager, let container = textContainer else { return nil }
-        let limit = min(width ?? 100_000, 100_000)
+        // A card takes a bounded width whole. An unbounded proposal (no width, an infinite one) is answered at the prose width: no layout at a huge width, which on
+        // every streamed part is a whole document laid out one more time (#276).
+        let limit = min(width ?? 100_000, 100_000, holdsCode && width?.isFinite == true ? .infinity : proseWidth ?? .infinity)
         if fitted.epoch != textEpoch { fitted = (textEpoch, [:]) }
         if let size = fitted.sizes[width] { return size }
         let own = container.size, placed = bounds.width > 0
@@ -356,6 +368,19 @@ final class MessageTextView: NSTextView, @preconcurrency NSTextLayoutManagerDele
         let size = CGSize(width: ceil(fillsWidth && width != nil ? limit : min(widest, limit)), height: ceil(room.top + layout.usageBoundsForTextContainer.height + room.bottom))
         fitted.sizes[width] = size
         return size
+    }
+
+    /// The area right of the prose width is the view's only where a code card's line is: a message with a card is as wide as the row, and the empty area right of a
+    /// prose line would otherwise take the I-beam and a click (AppKit's cursor follows the hit test). A subview (a copy button, a table) is still hit.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        guard hit === self, holdsCode, let reading = proseWidth, let layout = textLayoutManager, let storage = textStorage else { return hit }
+        let local = convert(point, from: superview)
+        guard local.x > reading else { return hit }
+        let origin = textContainerOrigin
+        guard let fragment = layout.textLayoutFragment(for: CGPoint(x: local.x - origin.x, y: local.y - origin.y)) else { return nil }
+        let offset = layout.offset(from: layout.documentRange.location, to: fragment.rangeInElement.location)
+        return offset < storage.length && storage.attribute(MessageString.codeCard, at: offset, effectiveRange: nil) != nil ? hit : nil
     }
 
     /// Cmd-C and Edit > Copy: the selection as text, RTF and the plain string. `copy:` asks for RTFD, RTF and the legacy string type, so an
@@ -473,7 +498,7 @@ final class MessageTextView: NSTextView, @preconcurrency NSTextLayoutManagerDele
             guard value != nil, let line = segments(range).first?.rect else { return }
             NSColor(PardnerColor.line).setFill()
             let left = indent(at: range.location)
-            NSRect(x: left, y: line.minY, width: bounds.width - left, height: 1).fill()
+            NSRect(x: left, y: line.minY, width: min(bounds.width, proseWidth ?? .infinity) - left, height: 1).fill()
         }
         storage.enumerateAttribute(MessageString.codeSpan, in: all) { value, range, _ in
             let lines = segments(range)

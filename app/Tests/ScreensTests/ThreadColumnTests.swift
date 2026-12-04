@@ -189,6 +189,31 @@ final class ThreadColumnTests: XCTestCase {
         XCTAssertLessThan(height(row(.conversation), width: 1400), atCap - 40, "the conversation's rows keep the column's width")
     }
 
+    /// A bot's text in a row carries its code block to the row's edge, in the thread panel too, while its prose keeps 680; a person's text is capped as a whole.
+    @MainActor
+    func testABotsCodeBlockInAMessageRowReachesTheRowsEdgeAndItsProseKeeps680() throws {
+        var s = Session()
+        let prose = (0..<80).map { "word\($0)" }.joined(separator: " ")
+        s.botText("\(prose)\n\n```\nlet x = 1\n```")
+        s.typed("\(prose)\n\n```\nlet x = 1\n```")
+        let messages = s.model.channels[s.channel]?.threads[s.prompt.hex]?.items.compactMap { item -> Message? in if case .message(let m) = item { m } else { nil } } ?? []
+        let bots = try XCTUnwrap(messages.last { $0.sender == bot }), person = try XCTUnwrap(messages.last { $0.sender == alice })
+        func textView(in view: NSView) -> MessageTextView? { (view as? MessageTextView) ?? view.subviews.lazy.compactMap(textView).first }
+        func laid(_ message: Message, _ mark: MessageRow.Mark, width: CGFloat) throws -> (width: CGFloat, height: CGFloat) {
+            _ = NSApplication.shared
+            _ = PardnerFonts.register()
+            let hosting = NSHostingView(rootView: MessageRow(model: s.model, icons: [:], message: message, mark: mark).environment(\.botDevices, [bot]).frame(width: width))
+            hosting.layoutSubtreeIfNeeded()
+            return (try XCTUnwrap(textView(in: hosting)).frame.width, hosting.fittingSize.height)
+        }
+        for mark in [MessageRow.Mark.thread, .conversation] {
+            let wide = try laid(bots, mark, width: 1400), cap = try laid(bots, mark, width: mark.indent + 680)
+            XCTAssertGreaterThan(wide.width, 1000, "a bot's code block takes the row")
+            XCTAssertEqual(wide.height, cap.height, accuracy: sameLines, "its prose wraps at 680")
+        }
+        XCTAssertLessThanOrEqual(try laid(person, .thread, width: 1400).width, 680, "a person's text in the thread panel is capped as a whole")
+    }
+
     private let notice = "Prompt:\n> run the tests\n\nSee [the notes](https://example.com/notes)."
 
     @MainActor
