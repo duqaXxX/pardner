@@ -51,6 +51,8 @@ export interface ChannelState {
   working: WorkingRoot[];
   /** The bot removed the channel's folder (`/unbind`): `folder` is the last one. Written only when true; a reader that does not know the field shows the channel as bound. */
   unbound?: boolean;
+  /** The channel's folder has a GitHub remote, for the app's GitHub tab. Written only when true; a reader that does not know the field shows no tab. */
+  github?: boolean;
 }
 
 /** The most roots a state names; a bot with more at work names the first of the sorted list. */
@@ -156,7 +158,8 @@ export function readState(content: string): Result<ChannelState> {
   if (!defaults || !word || !Array.isArray(list) || list.length > MAX_WORKING)
     return fail("bad-input");
   // An optional JSON boolean: `1` and `0` are no boolean here, whatever a platform's reader makes of them (crypto.md 9).
-  if (json.unbound !== undefined && typeof json.unbound !== "boolean") return fail("bad-input");
+  for (const flag of [json.unbound, json.github])
+    if (flag !== undefined && typeof flag !== "boolean") return fail("bad-input");
   const roots = list.map(readRoot);
   if (!roots.every((r) => r !== undefined)) return fail("bad-input");
   return ok({
@@ -165,6 +168,7 @@ export function readState(content: string): Result<ChannelState> {
     defaults,
     working: readableWorking(roots),
     ...(json.unbound === true && { unbound: true }),
+    ...(json.github === true && { github: true }),
   });
 }
 
@@ -177,6 +181,7 @@ export function encodeState(s: ChannelState): string {
     defaults: { model: d.model, effort: d.effort, mode: d.mode },
     working: readableWorking(s.working).map((r) => ({ sender: r.sender, name: r.name })),
     ...(s.unbound === true && { unbound: true }),
+    ...(s.github === true && { github: true }),
   });
   if (!readState(content).ok) throw new RangeError("a state readState refuses");
   return content;

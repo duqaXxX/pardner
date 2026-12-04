@@ -36,6 +36,7 @@ const STATE: BotChannelState = {
   state: "usable",
   defaults: { model: "default", effort: "default", mode: "normal" },
   working: [],
+  github: false,
 };
 
 /** What the core would give: the usage, and the state of each channel by its hex id; every call of `channel` is kept. */
@@ -328,6 +329,46 @@ test(
       time.advance(INTERVAL);
       await b.until(async () => (await states(r)).length === 3);
       assert.equal("unbound" in (stateBody((await states(r))[2]) as object), false);
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a change of github alone is written again, within the minute's rule, as the flag when true and without it when false",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const { o, source } = fakeSource();
+    const b = botOn(r, { botState: true, stateClock: time.clock });
+    try {
+      const talk = hex(r.talk.channel);
+      o.channels.set(talk, STATE);
+      b.botState?.source(source);
+      b.connection.start();
+      await b.until(async () => (await states(r)).length === 1);
+      assert.equal("github" in (stateBody((await states(r))[0]) as object), false);
+
+      o.channels.set(talk, { ...STATE, github: true });
+      b.botState?.channelChanged(talk, false);
+      time.advance(INTERVAL);
+      await b.until(async () => (await states(r)).length === 2);
+      assert.deepEqual((await states(r))[1]?.body, {
+        folder: "/work/docs",
+        state: "usable",
+        defaults: STATE.defaults,
+        working: [],
+        github: true,
+      });
+
+      o.channels.set(talk, STATE);
+      b.botState?.channelChanged(talk, false);
+      time.advance(INTERVAL);
+      await b.until(async () => (await states(r)).length === 3);
+      assert.equal("github" in (stateBody((await states(r))[2]) as object), false);
     } finally {
       await b.stop();
       await r.stop();

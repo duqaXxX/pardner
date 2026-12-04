@@ -923,6 +923,8 @@ export interface BotChannelState {
   readonly unbound: boolean;
   /** What the bind check said of `folder`. */
   readonly state: ChannelBind["state"];
+  /** `folder` is in a repository the agent trusts whose `origin` names a GitHub repository, as the GitHub panel asks it: the app shows the tab only then. False for a removed folder. */
+  readonly github: boolean;
   /** What the channel's next thread starts with. */
   readonly defaults: ChannelDefaults;
   /** The threads (`ThreadRef.thread`) the agent works in with no prompt of the owner open: a background task or a scheduled run goes on. */
@@ -1118,6 +1120,69 @@ export interface FilesPanel {
   readonly entries: readonly PanelFile[];
 }
 
+/** A pull request of the GitHub panel, as `gh pr list` tells it with the checks reduced to a short state. */
+export interface GithubPull {
+  readonly number: number;
+  readonly title: string;
+  /** The author's login; empty when GitHub names none. */
+  readonly author: string;
+  readonly updatedAt: string;
+  readonly isDraft: boolean;
+  readonly headRefName: string;
+  readonly baseRefName: string;
+  /** `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED` or empty, as GitHub gives it. */
+  readonly reviewDecision: string;
+  /** `passed`, `failing <n>`, `pending <done>/<total>` or `none`. */
+  readonly checks: string;
+  readonly url: string;
+}
+
+/** An issue of the GitHub panel, open or closed; its comments reduced to their count. */
+export interface GithubIssue {
+  readonly number: number;
+  readonly title: string;
+  readonly state: string;
+  readonly labels: readonly { readonly name: string; readonly color: string }[];
+  readonly author: string;
+  readonly comments: number;
+  readonly updatedAt: string;
+  readonly body: string;
+  readonly url: string;
+}
+
+/** A commit of the default branch, read from the local repository. */
+export interface GithubCommit {
+  readonly sha: string;
+  readonly author: string;
+  /** The author date, ISO 8601. */
+  readonly date: string;
+  readonly subject: string;
+}
+
+/** What the GitHub panel shows of a channel's repository (`ChatInbound.panelGithub`). */
+export interface GithubPanel {
+  /** `owner/name` from the `origin` remote; null when it names none. */
+  readonly repository: string | null;
+  /** The branch the commits are of; null when the repository names none. */
+  readonly defaultBranch: string | null;
+  /** When the lists were read, in epoch milliseconds. */
+  readonly readAt: number;
+  readonly prs: readonly GithubPull[];
+  readonly issues: readonly GithubIssue[];
+  readonly commits: readonly GithubCommit[];
+  /** One entry for each run that failed while the others answered. */
+  readonly errors: readonly {
+    readonly source: "prs" | "issues" | "commits";
+    readonly message: string;
+  }[];
+}
+
+/** What `/issue` made: the new issue's number and its address. */
+export interface CreatedIssue {
+  readonly number: number;
+  readonly url: string;
+}
+
 /** What a deletion the owner made leaves the core to stop and forget (`ChatInbound.deleted`). */
 export interface Gone {
   /** Threads whose session works on what was deleted: closed, the turn in progress with it. */
@@ -1204,6 +1269,22 @@ export interface ChatInbound {
    * the owner's sentence.
    */
   panelOpen?(about: PanelAbout, path: string): Promise<OpenedFile | { readonly refusal: string }>;
+  /**
+   * The owner opened the GitHub panel of a channel: its pull requests, issues and commits, read with
+   * `gh` and git on the bot's machine in the channel's folder, only in a repository the agent
+   * trusts. No session or turn is reached. A refusal is the owner's sentence; a run that fails while
+   * the others answer is in `errors`.
+   */
+  panelGithub?(about: PanelAbout): Promise<GithubPanel | { readonly refusal: string }>;
+  /**
+   * The owner sent a new issue from the GitHub panel: `title` and `body` become an issue of the
+   * channel's repository, the body ending with a line that names `by`, the owner's person. A
+   * refusal is the owner's sentence.
+   */
+  panelIssue?(
+    about: PanelAbout,
+    issue: { readonly title: string; readonly body: string; readonly by?: string },
+  ): Promise<CreatedIssue | { readonly refusal: string }>;
 }
 
 /**

@@ -1493,6 +1493,8 @@ export class ThreadSession {
       await this.failQueued(texts.named(texts.SESSION_GONE, this.names));
       throw new SessionGone(this.names, { cause: error });
     }
+    // A process started: the owner may have trusted the repository since the channel's folder was checked.
+    this.deps.chat.botState?.channelChanged(this.channelId, true);
     let choice: boolean | null;
     let mode: string;
     try {

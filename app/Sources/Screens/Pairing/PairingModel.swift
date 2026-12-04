@@ -79,6 +79,8 @@ public final class PairingModel {
     public let filesPanel: FilesPanelModel
     /// The state of the link to the relay, which the sidebar's light draws.
     public let link: LinkModel
+    /// The GitHub panel's model, over the same opener: the request, the lists and the New issue form.
+    public let githubPanel: GithubPanelModel
 
     public init(controller: PairingController) {
         let devices = DevicesModel(controller: controller)
@@ -98,6 +100,7 @@ public final class PairingModel {
         // The device that made a panel's request deletes it and the bot's answers once it has read them (design, D4); a failed deletion leaves them to the relay's own pruning.
         files.delete = { channel, refs in _ = try? await controller.deleteMessages(channel: channel, targets: refs.map { MessageReference(device: $0.device, name: $0.name) }) }
         filesPanel = FilesPanelModel(opener: files)
+        githubPanel = GithubPanelModel(opener: files)
         let settings = SettingsModel(devices: devices, controller: controller)
         // The Profile pane clears the edits and the values in flight that a `profile-write` effect shows saved (person profile design 8.2, 8.4).
         conversation.onProfileWrite = { [weak settings] in settings?.profile.written($0) }
@@ -146,6 +149,7 @@ public final class PairingModel {
         panels = PanelsChannel(conversation: conversation, create: { _ in .ended }, write: { _ in .ended }, alone: { _ in false }, found: { _ in [] })
         files.panels = panels
         filesPanel = FilesPanelModel(opener: files)
+        githubPanel = GithubPanelModel(opener: files)
         (controller, self.phase, showForm, showJoin, self.refused, cancelNote, self.storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers) =
             (nil, phase, form, join, refused, note, storesOpen, devices, SettingsModel(devices: devices), channels, conversation, composers)
         self.link = link

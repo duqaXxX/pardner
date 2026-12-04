@@ -6,6 +6,7 @@ import { defaultsFlow } from "./defaults.ts";
 import { deleted } from "./deleted.ts";
 import { diffFlow } from "./diff.ts";
 import { panelFiles, panelOpen } from "./files-panel.ts";
+import { panelGithub, panelIssue } from "./github-panel.ts";
 import { rootGone } from "./gone.ts";
 import { InFlight } from "./in-flight.ts";
 import { Inbound } from "./inbound.ts";
@@ -79,6 +80,8 @@ export function buildFlows(deps: FlowDeps): Built {
       openFile: openFile(deps),
       panelFiles: panelFiles(deps),
       panelOpen: panelOpen(deps),
+      panelGithub: panelGithub(deps),
+      panelIssue: panelIssue(deps),
     }),
   };
 }

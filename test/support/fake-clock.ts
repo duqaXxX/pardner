@@ -39,6 +39,11 @@ export class FakeClock implements Clock {
   now = 0;
   #sleepers: Sleeper[] = [];
 
+  /** How many sleeps are waiting: one ends when its time comes or its signal aborts, so a test can wait for a run's limit to be gone. */
+  get sleeping(): number {
+    return this.#sleepers.length;
+  }
+
   sleep(seconds: number, signal?: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {

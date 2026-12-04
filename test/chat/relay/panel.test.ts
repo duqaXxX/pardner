@@ -6,9 +6,11 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { idOf, toHex } from "../../../src/chat/relay/hex.ts";
 import type { FilesPanel } from "../../../src/chat/seam.ts";
 import { texts } from "../../../src/core/port.ts";
-import { OWNER_ALONE, OWNER_AND_ANOTHER, rig, wait } from "./inbound-rig.ts";
+import { Party } from "../../protocol/sequence.ts";
+import { E1, inc, OWNER_ALONE, OWNER_AND_ANOTHER, rig, wait } from "./inbound-rig.ts";
 
 const ABOUT = { channel: "ab".repeat(16), thread: "cd".repeat(32) + "ef".repeat(8) };
 const PANEL: FilesPanel = {
@@ -125,7 +127,7 @@ test("an about that is no channel, or names a thread that is no message, is refu
 
 test("a panel the bot does not serve, a bad word and a core that throws are refusals", async () => {
   for (const content of [
-    { text: "/github", panel: "github", about: ABOUT },
+    { text: "/zip", panel: "zip", about: ABOUT },
     { text: "/files", panel: 5, about: ABOUT },
     { text: "/files", panel: "", about: ABOUT },
     { text: "/files", panel: null, about: ABOUT },
@@ -198,13 +200,14 @@ test("a panel request is answered in a channel of the owner's alone, and refused
     { text: "/files", open: true, panel: "files", about: ABOUT },
     { text: "/open src/a.ts", open: true, panel: "open", about: ABOUT },
     { text: "/github", open: true, panel: "github", about: ABOUT },
+    { text: "/issue", open: true, panel: "issue", about: ABOUT, title: "T", body: "B", by: "A" },
   ];
   for (const [log, served] of [
     [OWNER_ALONE, true],
     [OWNER_AND_ANOTHER, false],
     [undefined, false],
   ] as const) {
-    for (const content of requests.slice(0, 2)) {
+    for (const content of requests) {
       const r = rig();
       r.members.log = log ? [...log] : undefined;
       r.panels.run = async () => PANEL;
@@ -235,9 +238,214 @@ test("a panel request is answered in a channel of the owner's alone, and refused
   // A panel the bot does not serve is refused for the same reason in a shared channel.
   const r = rig();
   r.members.log = [...OWNER_AND_ANOTHER];
-  r.prompt(requests[2] as object);
+  r.prompt({ text: "/zip", open: true, panel: "zip", about: ABOUT });
   await r.feed();
   await r.echo();
   await wait();
   assert.equal(said(r).markdown, texts.PANEL_NOT_ALONE);
+});
+
+test("a github request is served for about and answered with its JSON as github.json, no row, no session", async () => {
+  const r = rig();
+  r.panels.run = async () => ({ repository: "o/r", prs: [], issues: [], commits: [], errors: [] });
+  r.prompt({ text: "/github", open: true, panel: "github", about: ABOUT });
+  await r.feed();
+  await r.echo();
+  await wait();
+  assert.deepEqual(r.panels.asked, [["github", ABOUT]]);
+  assert.deepEqual([r.opening.asked, r.messages.length], [[], 0]);
+  const [a] = answers(r);
+  assert.ok(a);
+  const content = JSON.parse(a.draft.content);
+  assert.deepEqual([content.markdown, content.panel, content.session], ["", "github", false]);
+  assert.equal(a.draft.name, undefined);
+  assert.equal(a.draft.files?.[0]?.name, "github.json");
+  assert.equal(
+    JSON.parse(Buffer.from(a.draft.files?.[0]?.bytes ?? []).toString()).repository,
+    "o/r",
+  );
+});
+
+test("an issue request hands its title, text and the owner's name to the core and answers the number and address", async () => {
+  const r = rig();
+  r.panels.run = async () => ({ number: 4, url: "https://github.com/o/r/issues/4" });
+  r.prompt({
+    text: "/issue",
+    open: true,
+    panel: "issue",
+    about: ABOUT,
+    title: "--web",
+    body: "line one\nline two",
+    by: "Alice Example",
+  });
+  await r.feed();
+  await r.echo();
+  await wait();
+  assert.deepEqual(r.panels.asked, [
+    ["issue", ABOUT, { title: "--web", body: "line one\nline two", by: "Alice Example" }],
+  ]);
+  const [a] = answers(r);
+  assert.ok(a);
+  const content = JSON.parse(a.draft.content);
+  assert.deepEqual([content.markdown, content.panel, content.session], ["", "issue", false]);
+  assert.equal(a.draft.files?.[0]?.name, "issue.json");
+  assert.deepEqual(JSON.parse(Buffer.from(a.draft.files?.[0]?.bytes ?? []).toString()), {
+    number: 4,
+    url: "https://github.com/o/r/issues/4",
+  });
+});
+
+test("an issue request without a name is passed without one; a title, text or name that is no string is never passed on", async () => {
+  const r = rig();
+  r.panels.run = async () => ({ number: 4, url: "u" });
+  r.prompt({ text: "/issue", open: true, panel: "issue", about: ABOUT, title: "T", body: "" });
+  await r.feed();
+  await r.echo();
+  await wait();
+  assert.deepEqual(r.panels.asked, [["issue", ABOUT, { title: "T", body: "" }]]);
+  for (const fields of [
+    {},
+    { title: "T" },
+    { body: "B" },
+    { title: 5, body: "B" },
+    { title: "T", body: ["B"] },
+    { title: "T", body: "B", by: 7 },
+    { title: null, body: "B" },
+  ]) {
+    const bad = await asked({ text: "/issue", panel: "issue", about: ABOUT, ...fields });
+    assert.deepEqual(bad.panels.asked, [], JSON.stringify(fields));
+    assert.equal(said(bad).markdown, "The bot did not run this prompt.", JSON.stringify(fields));
+  }
+});
+
+test("a refusal of the core's for github or issue is a sentence, no blob", async () => {
+  for (const content of [
+    { text: "/github", open: true, panel: "github", about: ABOUT },
+    { text: "/issue", open: true, panel: "issue", about: ABOUT, title: "T", body: "B" },
+  ]) {
+    const r = rig();
+    r.panels.run = async () => ({ refusal: texts.GITHUB_NO_GH });
+    r.prompt(content);
+    await r.feed();
+    await r.echo();
+    await wait();
+    const [a] = answers(r);
+    const body = JSON.parse(a?.draft.content ?? "{}");
+    assert.deepEqual(
+      [body.markdown, body.panel, body.session],
+      [texts.GITHUB_NO_GH, undefined, false],
+    );
+    assert.equal(a?.draft.files, undefined);
+  }
+});
+
+test("a relay that takes no blob answers a github or an issue request with its own sentence", async () => {
+  for (const [content, pattern] of [
+    [
+      { text: "/github", open: true, panel: "github", about: ABOUT },
+      /^The GitHub lists could not be shared: .+\.$/,
+    ],
+    [
+      { text: "/issue", open: true, panel: "issue", about: ABOUT, title: "T", body: "B" },
+      /^The issue was created, but its address could not be shared: .+\. Check the repository/,
+    ],
+  ] as const) {
+    const r = rig();
+    r.files.says = "refused";
+    r.panels.run = async () => ({ number: 1, url: "u" });
+    r.prompt(content);
+    await r.feed();
+    await r.echo();
+    await wait();
+    const body = JSON.parse(answers(r)[0]?.draft.content ?? "{}");
+    assert.match(body.markdown, pattern);
+    assert.deepEqual([body.session, body.panel], [false, undefined]);
+  }
+});
+
+test("a github or issue request from a device that is not the owner's never reaches the core and gets no answer; the owner's own, after it, does", async () => {
+  for (const request of [
+    { text: "/github", open: true, panel: "github", about: ABOUT },
+    { text: "/issue", open: true, panel: "issue", about: ABOUT, title: "T", body: "B" },
+  ]) {
+    const r = rig();
+    r.panels.run = async () => ({ number: 4, url: "u" });
+    const stranger = new Party();
+    stranger.say({
+      kind: 2,
+      to: r.bot.id,
+      content: JSON.stringify({ ...request, about: { channel: "cd".repeat(16) } }),
+    });
+    stranger.flush(r.seq, E1, inc);
+    r.prompt(request);
+    await r.feed();
+    await r.echo();
+    await wait();
+    assert.deepEqual(
+      r.panels.asked.map(([word, about]) => [word, about]),
+      [[request.panel, ABOUT]],
+      "the owner's request alone is asked of the core",
+    );
+    assert.equal(answers(r).length, 1, "one answer, the owner's: none for the stranger's");
+  }
+});
+
+test("a github or issue answer, a refusal and a failure carry their thread in the header and none in the body", async () => {
+  const requests = [
+    { text: "/github", open: true, panel: "github", about: ABOUT },
+    { text: "/issue", open: true, panel: "issue", about: ABOUT, title: "T", body: "B" },
+  ];
+  // Each request's success has its own shape: the panel's lists for github, the new issue for issue.
+  const success = (panel: string) =>
+    panel === "github"
+      ? {
+          repository: "o/r",
+          defaultBranch: "main",
+          readAt: 0,
+          prs: [],
+          issues: [],
+          commits: [],
+          errors: [],
+        }
+      : { number: 4, url: "u" };
+  const cores = [
+    async (panel: string) => success(panel),
+    async () => ({ refusal: texts.GITHUB_NO_GH }),
+    async () => {
+      throw new Error("down");
+    },
+  ];
+  for (const request of requests) {
+    for (const core of cores) {
+      // In a thread: the header's, as the app wrote it. A top-level request: its own id, the thread it starts.
+      for (const inThread of [true, false]) {
+        const r = rig();
+        let thread: string | undefined;
+        if (inThread) {
+          r.prompt({ text: "hello" });
+          await r.feed();
+          await r.echo();
+          thread = r.messages[0]?.ref.thread;
+          assert.ok(thread, "the first prompt reached the core and opened a thread");
+          r.queued.length = 0;
+        }
+        r.panels.run = () => core(request.panel);
+        r.prompt(thread === undefined ? request : { ...request, thread });
+        await r.feed();
+        await r.echo();
+        await wait();
+        const [a] = answers(r);
+        assert.ok(a);
+        const own =
+          toHex(a.draft.re?.device ?? new Uint8Array()) +
+          toHex(a.draft.re?.name ?? new Uint8Array());
+        assert.equal(
+          a.draft.thread && idOf(a.draft.thread),
+          thread ?? own,
+          JSON.stringify(request),
+        );
+        assert.equal(Object.hasOwn(JSON.parse(a.draft.content), "thread"), false);
+      }
+    }
+  }
 });

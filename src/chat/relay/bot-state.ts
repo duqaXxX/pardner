@@ -379,6 +379,7 @@ function stateContent(state: BotChannelState): string | undefined {
     defaults: { model: word("model", model), effort: word("effort", effort), mode },
     working: state.working.map(rootOf),
     ...(state.unbound && { unbound: true }),
+    ...(state.github && { github: true }),
   });
 }
 

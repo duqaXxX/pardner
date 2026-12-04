@@ -18,6 +18,8 @@ struct ThreadPanel: View {
     var channel: Data?
     /// What asks for older pages of the thread; nil where the window holds all it shows.
     var history: HistoryModel?
+    /// The side panel's selector, which the panel's header holds, as the Files and GitHub panels' do; nil in the viewer, whose header is the title row.
+    var selector: (options: [SidePanel.Pick], selection: Binding<SidePanel.Pick>)?
     /// The card that has the keyboard, by its request's reference: only a click or Tab gives it, and a card that ends leaves it to no other.
     @FocusState private var focus: MessageRef?
     /// Only makes the view draw again when the day, the time zone or the clock changes; the day words are computed from the moment of drawing.
@@ -42,90 +44,115 @@ struct ThreadPanel: View {
         // The day word before the root and each later entry that opens a day, a bot's answer by the time of its first part.
         let rows = ThreadRows.build(thread, isSystem: { model.isSystemEvent($0, bots: botDevices) }, isOpen: OpenBlocks.shared.isOpen)
         let days = Naming.dayLabels([thread.root?.time] + rows.map(\.time), now: Date(), calendar: .current)
-        VStack(spacing: 0) {
-            // The title row and the session's data, one block on the panel's ground with one line under it.
-            VStack(spacing: 0) {
-                HStack(spacing: PardnerMetrics.gap) {
-                    Text(verbatim: thread.shownSessionTitle ?? "Thread").font(PardnerFont.title).lineLimit(1)
-                    Spacer()
+        // The side panel's frame (one header for the three panels), or, where the viewer draws the thread beside a file, the title row and the session's data with one line under them.
+        let scroll = list(rows: rows, days: days, queued: queued)
+        Group {
+            if let selector {
+                SidePanelFrame(options: selector.options, selection: selector.selection, close: close, closeLabel: closeLabel, actions: {
                     if let composer { SessionControls(composer: composer, state: thread.state, deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
-                    Button(action: close) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30).contentShape(Rectangle()) }
-                        .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted)
-                        .help(closeLabel).accessibilityLabel(closeLabel)
-                }
-                .padding(.leading, PardnerMetrics.margin).padding(.trailing, 12).frame(height: PardnerMetrics.threadTitleRow)
-                .movesWindow()
-                SessionRow(model: model, thread: thread)
-            }
-            .overlay(alignment: .bottom) { Rectangle().fill(PardnerColor.line).frame(height: 1) }
-            ScrollView {
-                // Lazy, as the conversation is: a turn of hundreds of lines and a diff of thousands build the rows on screen alone.
-                LazyVStack(alignment: .leading, spacing: ThreadRow.stack) {
-                    if let history, let channel { OlderRow(history: history, key: HistoryModel.Key(channel: channel, thread: thread.key), rows: rows.count) }
-                    if let day = days[0] { DaySeparator(label: day) }
-                    if let root = thread.root {
-                        MessageRow(model: model, icons: icons, message: root, queued: queued.contains(root.ref), offline: link?.offlineLine(for: root, in: thread, active: activeBots, reading: model), mark: .thread, place: place)
-                        // The count of replies between the opening message and the replies, as the conversation's summary says it; none while
-                        // nothing has answered.
-                        if !rows.isEmpty, let words = Naming.dividerWords(thread.replies) {
-                            Text(words).font(PardnerFont.ui(size: 12, weight: .semibold)).foregroundStyle(PardnerColor.muted)
+                }, meta: {
+                    // The selector already says Thread: the session's title only when it has one.
+                    if let title = thread.shownSessionTitle {
+                        Text(verbatim: title).font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.text).lineLimit(1).panelMetaLine()
+                    }
+                    SessionRow(model: model, thread: thread, height: SidePanelMeta.line)
+                }, content: { scroll }, foot: { foot })
+            } else {
+                VStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        HStack(spacing: PardnerMetrics.gap) {
+                            Text(verbatim: thread.shownSessionTitle ?? "Thread").font(PardnerFont.title).lineLimit(1)
+                            Spacer()
+                            if let composer { SessionControls(composer: composer, state: thread.state, deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
+                            Button(action: close) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30).contentShape(Rectangle()) }
+                                .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted)
+                                .help(closeLabel).accessibilityLabel(closeLabel)
                         }
+                        .padding(.leading, PardnerMetrics.margin).padding(.trailing, 12).frame(height: PardnerMetrics.threadTitleRow)
+                        .movesWindow()
+                        SessionRow(model: model, thread: thread).padding(.horizontal, PardnerMetrics.margin)
                     }
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        if let day = days[index + 1] { DaySeparator(label: day) }
-                        Group {
-                            switch row.content {
-                            case .message(let m): entry(m, row: row, queued: queued)
-                            case .unreadable(let count, let first): UnreadableRow(model: model, icons: icons, message: first, count: count, joins: row.joins, duration: row.duration)
-                            case .segment(let a): AnswerRow(model: model, icons: icons, answer: a, whole: thread.text(of: a), joins: row.joins, duration: row.duration, thread: thread)
-                            case .line(let l) where row.showsHead:
-                                HeadedLine(model: model, icons: icons, line: l, duration: row.duration) {
-                                    LineRow(line: l, state: thread.state(of: l), indent: 0, place: place, folder: folder, images: thread.images[l.ref] ?? [])
-                                }
-                                .exchangeMenu(of: l.prompt, in: thread, model: model)
-                            case .line(let l):
-                                LineRow(line: l, state: thread.state(of: l), place: place, folder: folder, images: thread.images[l.ref] ?? [])
-                                    .exchangeMenu(of: l.prompt, in: thread, model: model)
-                            case .fold(let f) where row.showsHead:
-                                HeadedLine(model: model, icons: icons, line: f.lines[0], duration: row.duration) {
-                                    foldRow(f, indent: 0)
-                                }
-                                .exchangeMenu(of: f.lines[0].prompt, in: thread, model: model)
-                            case .fold(let f): foldRow(f)
-                            case .body(let l, let i): LineBodyRow(line: l, index: i, stack: ThreadRow.stack, place: place).exchangeMenu(of: l.prompt, in: thread, model: model)
-                            }
-                        }
-                        .padding(.top, row.offset)
-                    }
-                    if let composer { PendingRows(model: composer, mark: .thread, icon: Naming.personIcon(model)) }
-                    // The end of the thread, the row the scroll position names while the view follows it; its spacing is the room under the last row.
-                    Color.clear.frame(height: 1).id(Self.end)
+                    .overlay(alignment: .bottom) { Rectangle().fill(PardnerColor.line).frame(height: 1) }
+                    scroll
+                    foot
                 }
-                .scrollTargetLayout()
-                .padding(.horizontal, PardnerMetrics.margin).padding(.top, PardnerMetrics.listEnd)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // One identity per thread: the anchor is read when the scroll view is made, so a thread opened after another would keep its offset.
-            .id(thread.key)
-            .scrollPosition(id: $scrolledID, anchor: .bottom)
-            .onChange(of: thread.key) { scrolledID = Self.end }
-            // The newest entry in view, and a short thread starting under its header.
-            .defaultScrollAnchor(.bottom)
-            .defaultScrollAnchor(.top, for: .alignment)
-            if let composer {
-                if let bot = thread.bot {
-                    // A click on a task of the list brings its line into view through the scroll position, which stops following the end.
-                    ActivityRow(model: model, icons: icons, bot: bot, state: thread.state, tasks: thread.openLines.filter(\.fields.task), composer: composer) {
-                        scrolledID = ThreadRows.id(of: $0)
-                    }
-                }
-                ComposerView(model: composer, icons: icons)
+                .background(PardnerColor.panel)
             }
         }
-        .background(PardnerColor.panel)
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in redraw += 1 }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in redraw += 1 }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in redraw += 1 }
+    }
+
+    /// The thread's entries in a scroll view that follows the end.
+    @ViewBuilder private func list(rows: [ThreadRow], days: [String?], queued: Set<MessageRef>) -> some View {
+        ScrollView {
+            // Lazy, as the conversation is: a turn of hundreds of lines and a diff of thousands build the rows on screen alone.
+            LazyVStack(alignment: .leading, spacing: ThreadRow.stack) {
+                if let history, let channel { OlderRow(history: history, key: HistoryModel.Key(channel: channel, thread: thread.key), rows: rows.count) }
+                if let day = days[0] { DaySeparator(label: day) }
+                if let root = thread.root {
+                    MessageRow(model: model, icons: icons, message: root, queued: queued.contains(root.ref), offline: link?.offlineLine(for: root, in: thread, active: activeBots, reading: model), mark: .thread, place: place)
+                    // The count of replies between the opening message and the replies, as the conversation's summary says it; none while
+                    // nothing has answered.
+                    if !rows.isEmpty, let words = Naming.dividerWords(thread.replies) {
+                        Text(words).font(PardnerFont.ui(size: 12, weight: .semibold)).foregroundStyle(PardnerColor.muted)
+                    }
+                }
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    if let day = days[index + 1] { DaySeparator(label: day) }
+                    Group {
+                        switch row.content {
+                        case .message(let m): entry(m, row: row, queued: queued)
+                        case .unreadable(let count, let first): UnreadableRow(model: model, icons: icons, message: first, count: count, joins: row.joins, duration: row.duration)
+                        case .segment(let a): AnswerRow(model: model, icons: icons, answer: a, whole: thread.text(of: a), joins: row.joins, duration: row.duration, thread: thread)
+                        case .line(let l) where row.showsHead:
+                            HeadedLine(model: model, icons: icons, line: l, duration: row.duration) {
+                                LineRow(line: l, state: thread.state(of: l), indent: 0, place: place, folder: folder, images: thread.images[l.ref] ?? [])
+                            }
+                            .exchangeMenu(of: l.prompt, in: thread, model: model)
+                        case .line(let l):
+                            LineRow(line: l, state: thread.state(of: l), place: place, folder: folder, images: thread.images[l.ref] ?? [])
+                                .exchangeMenu(of: l.prompt, in: thread, model: model)
+                        case .fold(let f) where row.showsHead:
+                            HeadedLine(model: model, icons: icons, line: f.lines[0], duration: row.duration) {
+                                foldRow(f, indent: 0)
+                            }
+                            .exchangeMenu(of: f.lines[0].prompt, in: thread, model: model)
+                        case .fold(let f): foldRow(f)
+                        case .body(let l, let i): LineBodyRow(line: l, index: i, stack: ThreadRow.stack, place: place).exchangeMenu(of: l.prompt, in: thread, model: model)
+                        }
+                    }
+                    .padding(.top, row.offset)
+                }
+                if let composer { PendingRows(model: composer, mark: .thread, icon: Naming.personIcon(model)) }
+                // The end of the thread, the row the scroll position names while the view follows it; its spacing is the room under the last row.
+                Color.clear.frame(height: 1).id(Self.end)
+            }
+            .scrollTargetLayout()
+            .padding(.horizontal, PardnerMetrics.margin).padding(.top, PardnerMetrics.listEnd)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        // One identity per thread: the anchor is read when the scroll view is made, so a thread opened after another would keep its offset.
+        .id(thread.key)
+        .scrollPosition(id: $scrolledID, anchor: .bottom)
+        .onChange(of: thread.key) { scrolledID = Self.end }
+        // The newest entry in view, and a short thread starting under its header.
+        .defaultScrollAnchor(.bottom)
+        .defaultScrollAnchor(.top, for: .alignment)
+    }
+
+    /// The session's activity and the composer, pinned at the panel's foot.
+    @ViewBuilder private var foot: some View {
+        if let composer {
+            if let bot = thread.bot {
+                // A click on a task of the list brings its line into view through the scroll position, which stops following the end.
+                ActivityRow(model: model, icons: icons, bot: bot, state: thread.state, tasks: thread.openLines.filter(\.fields.task), composer: composer) {
+                    scrolledID = ThreadRows.id(of: $0)
+                }
+            }
+            ComposerView(model: composer, icons: icons)
+        }
     }
 
     /// A fold's row: its calls drawn as the thread draws a call, indented under it while the owner has it open.
@@ -309,12 +336,14 @@ struct StopButton: View {
     }
 }
 
-/// The session's data under the thread's title, in a row of its own: the values at its newest work's end, and the
+/// The session's data under the thread's title, in a row of its own (the caller sets its horizontal inset): the values at its newest work's end, and the
 /// session's cost when its account has no plan. The model and effort first, the branch with its diff in monospace, then the context with its
 /// bar and the tokens, set apart on the right; one line, the branch cut first. The whole text is the help tag.
 struct SessionRow: View {
     let model: ReadingModel
     let thread: MessageThread
+    /// The row's height: the data row of the viewer's header, or a muted line of the side panel's.
+    var height = PardnerMetrics.threadDataRow
 
     var body: some View {
         // The cost line reads no time: it has no window, so no reset to count down.
@@ -347,7 +376,7 @@ struct SessionRow: View {
         }
         .font(PardnerFont.secondary).foregroundStyle(PardnerColor.muted).help(facts.text)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, PardnerMetrics.margin).frame(height: PardnerMetrics.threadDataRow).clipped()
+        .frame(height: height).clipped()
     }
 }
 

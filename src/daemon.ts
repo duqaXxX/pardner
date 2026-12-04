@@ -458,6 +458,8 @@ export async function run(options: RunOptions = {}): Promise<number> {
       botStateSource({
         state,
         sessions,
+        agent: backend,
+        clock: steady,
         usage: () => (backend.capabilities.usageLimits ? usage : null),
       }),
     );

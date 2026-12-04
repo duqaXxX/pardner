@@ -339,6 +339,9 @@ public struct Channel: Sendable, Equatable {
     /// What new threads start with, by bot, from whichever is placed later: the bot's newest state (kind 8, of the person's own bots, design 4.8) or its newest
     /// `defaults` in an answer to a word of the owner's (session settings design 3.3). A bot with neither has no entry.
     public internal(set) var defaults: [Data: SessionChoice] = [:]
+    /// Whether each bot's folder has a GitHub remote, from the bot's newest state (kind 8, of the person's own bots) alone: no answer to a `/bind` carries it, and one placed
+    /// after a state must not reset it, so it is kept apart from `bound`, each word on its own. A bot with no state has no entry.
+    public internal(set) var github: [Data: Bool] = [:]
 
     /// The sessions, by their last reply, newest first (first-screens decision 8); the key breaks a tie.
     public var sessions: [MessageThread] {
@@ -372,6 +375,7 @@ public struct Channel: Sendable, Equatable {
             if let state = m.channelState, ownBots.contains(m.sender) {
                 bound[m.sender] = BindAnswer(bot: m.sender, bind: state.bind, text: "", unbound: state.unbound)
                 defaults[m.sender] = state.defaults
+                github[m.sender] = state.github
             }
             return
         }

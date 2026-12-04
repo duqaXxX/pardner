@@ -2,6 +2,8 @@
 import AppKit
 import Conversation
 import ProtocolHost
+@testable import Relay
+@testable import Screens
 import SwiftUI
 import XCTest
 
@@ -30,6 +32,16 @@ struct ScrollFixture {
         model.take(view: view)
         lastView = view
         return MessageRef(device: sender, name: messageName)
+    }
+
+    /// The person's devices as the composer needs them: this Mac, and the bot active.
+    @MainActor func devices() -> DevicesModel {
+        func row(_ id: Data, _ kind: DeviceKind, _ position: Int) -> DeviceRow {
+            DeviceRow(id: id, kind: kind, label: nil, shortForm: "", adder: .none, position: position, active: true, isThisMac: kind == .app, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false)
+        }
+        var state = DevicesState()
+        state.rows = [row(alice, .app, 1), row(bot, .bot, 2)]
+        return DevicesModel(state: state)
     }
 
     /// About 3,600 characters of Markdown: headings, links, lists, a code block and a table.

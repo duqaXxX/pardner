@@ -88,6 +88,7 @@ struct PardnerApp: App {
                 .environment(delegate.pairing.files)
                 .environment(delegate.pairing.filesPanel)
                 .environment(\.link, delegate.pairing.link)
+                .environment(delegate.pairing.githubPanel)
                 .task { delegate.pairing.start() }
                 // No size: for the cursor AppKit takes the view under the mouse from the subviews, front to back, and SwiftUI had put
                 // this background's view in front of the columns, so the root answered for them and no column showed the hand (#133).
@@ -96,6 +97,7 @@ struct PardnerApp: App {
                     delegate.showWindow = { openWindow(id: "main") }
                     delegate.pairing.settings.present = { openWindow(id: WindowID.settings) }
                     delegate.pairing.channels.present = { openWindow(id: WindowID.form) }
+                    delegate.pairing.githubPanel.present = { openWindow(id: WindowID.issue) }
                     delegate.pairing.onLeftPaired = { [weak delegate] in delegate?.showMainWindowIfHidden() }
                 }
                 .onChange(of: theme) { _, value in (Theme(rawValue: value) ?? Theme.fallback).apply() }
@@ -134,6 +136,11 @@ struct PardnerApp: App {
         Window("Settings", id: WindowID.settings) {
             LiveSettingsWindow(conversation: delegate.pairing.conversation, settings: delegate.pairing.settings, channels: delegate.pairing.channels)
                 .environment(\.link, delegate.pairing.link)
+        }
+        .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved()
+        // The GitHub panel's New issue form: a window of its own beside the other forms.
+        Window("New issue", id: WindowID.issue) {
+            LiveIssueWindow(panel: delegate.pairing.githubPanel)
         }
         .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved()
         Window("Form", id: WindowID.form) {

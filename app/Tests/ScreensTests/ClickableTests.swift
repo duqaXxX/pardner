@@ -51,10 +51,42 @@ final class ClickableTests: XCTestCase {
                 // A control's name standing alone (not `contextMenu {` or `showsBotPicker(`); `Menu("…")` is a submenu inside a menu, drawn by the system.
                 guard let range = line.range(of: #"(?<![A-Za-z0-9_.])(Menu \{|Picker\(|Toggle\()"#, options: .regularExpression) else { continue }
                 seen += 1
+                // An inline picker inside a menu is drawn by the system as the menu's items, which take no pointer style: the menu's own `.clickable(...)` is its hand.
+                if line[range].hasPrefix("Picker("), try insideClickableMenu(lines, line: n) { continue }
                 XCTAssertTrue(Self.statement(lines, from: n, at: range.lowerBound).contains(".clickable("), "\(name):\(n + 1): \(line[range]) without .clickable(...)")
             }
         }
         XCTAssertGreaterThan(seen, 8, "the controls are found")
+    }
+
+    /// Whether the line `n` is inside the braces of a `Menu {` whose statement carries `.clickable(...)`.
+    private func insideClickableMenu(_ lines: [String], line n: Int) throws -> Bool {
+        for m in 0..<n {
+            guard let range = lines[m].range(of: #"(?<![A-Za-z0-9_.])Menu \{"#, options: .regularExpression) else { continue }
+            let text = Self.statement(lines, from: m, at: range.lowerBound)
+            if m + text.components(separatedBy: "\n").count - 1 > n, text.contains(".clickable(") { return true }
+        }
+        return false
+    }
+
+    func testAPickerInsideAMenuIsCoveredByTheMenusHandAndNoOtherIsNot() throws {
+        let inside = ["Menu {", "    Picker(\"A\", selection: x) {}", "} label: { Text(\"x\") }", "    .clickable()", "Picker(\"B\", selection: x) {}", "Menu {", "    Picker(\"C\", selection: x) {}", "} label: { Text(\"y\") }"]
+        XCTAssertTrue(try insideClickableMenu(inside, line: 1), "a picker in a menu that has the hand")
+        XCTAssertFalse(try insideClickableMenu(inside, line: 4), "a picker after the menu")
+        XCTAssertFalse(try insideClickableMenu(inside, line: 6), "a picker in a menu with no hand")
+    }
+
+    /// The composer's `Send to` menu: the hand is set on the menu once (the button style takes none, since a second one on its label is a second pointer style), and the menu says its
+    /// chosen target to VoiceOver, which the chip's label alone does not give once the system's pop-up button is replaced.
+    func testTheSendToMenuHasOneHandAndSaysItsTarget() throws {
+        let (_, lines) = try XCTUnwrap(try screens().first { $0.name == "PanelComposer.swift" })
+        let code = lines.filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
+        XCTAssertEqual(code.components(separatedBy: ".clickable(").count - 1, 1, "one pointing hand in the composer")
+        let start = try XCTUnwrap(lines.firstIndex { $0.contains("Menu {") })
+        let menu = Self.statement(lines, from: start, at: try XCTUnwrap(lines[start].range(of: "Menu {")).lowerBound)
+        XCTAssertTrue(menu.contains(".clickable()"), "on the menu")
+        XCTAssertTrue(menu.contains(#".accessibilityLabel("Send to").accessibilityValue(title(of: pick.wrappedValue))"#), "the menu names its current target")
+        XCTAssertTrue(menu.contains(".pickerStyle(.inline)"), "the choices are an inline picker, so that the system draws the checkmark")
     }
 
     /// The person's row is a button again (person profile design 8.4): a click opens Profile, it keeps the pointing hand while it is enabled and the arrow while `openSettings` is nil,

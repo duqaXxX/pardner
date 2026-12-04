@@ -59,7 +59,14 @@ final class FilesTreeTests: XCTestCase {
 
     func testFoldersComeFirstAndStartClosed() {
         let t = tree("README.md", "src/b.ts", "src/a.ts", "docs/guide.md", "a.txt")
-        XCTAssertEqual(shape(t.rows(expanded: [], filter: "")), [">docs", ">src", "-README.md", "-a.txt"])
+        XCTAssertEqual(shape(t.rows(expanded: [], filter: "")), [">docs", ">src", "-a.txt", "-README.md"])
+    }
+
+    /// Finder's order, not code-point order: `README.md` and `AI-News.pptx` do not come before `big.txt`, and `file2` comes before `file10`.
+    func testFoldersAndFilesAreEachInFindersOrder() {
+        let t = tree("README.md", "big.txt", "AI-News.pptx", "test/a.txt", "Viewer/a.txt", "file10.txt", "file2.txt", "Zeta/a.txt", "alpha/a.txt")
+        XCTAssertEqual(shape(t.rows(expanded: [], filter: "")), [">alpha", ">test", ">Viewer", ">Zeta", "-AI-News.pptx", "-big.txt", "-file2.txt", "-file10.txt", "-README.md"])
+        XCTAssertEqual(shape(tree("b", "B", "a", "A").rows(expanded: [], filter: "")), ["-a", "-A", "-b", "-B"], "names that differ in case alone keep a fixed order")
     }
 
     func testAnOpenFolderShowsItsChildrenInPlaceAndAFolderInsideIt() {

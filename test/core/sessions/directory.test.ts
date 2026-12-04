@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { AgentBackend, Repository } from "../../../src/agent/seam.ts";
 import { parseCommand } from "../../../src/core/commands.ts";
-import { resolveDirectory, trustedBy, verdictBy } from "../../../src/core/sessions/directory.ts";
+import {
+  resolveDirectory,
+  strictVerdictBy,
+  trustedBy,
+  verdictBy,
+} from "../../../src/core/sessions/directory.ts";
 
 /** Only what `trustedBy` reads of a back end. */
 function agent(folderTrust: boolean, folderTrusted?: (folder: string) => Promise<boolean>) {
@@ -60,6 +65,25 @@ test("a trust lookup that throws reads as no verdict", async () => {
     throw new Error("lookup failed");
   });
   assert.equal(await verdictBy(failing)("/work"), null);
+});
+
+test("the strict verdict gives the same answers and rejects where the lookup throws", async () => {
+  const failing = trusting(async () => {
+    throw new Error("lookup failed");
+  });
+  await assert.rejects(strictVerdictBy(failing)("/work"), /lookup failed/);
+  assert.deepEqual(await strictVerdictBy(trusting(async () => REPOSITORY))("/work"), {
+    untrusted: REPOSITORY,
+  });
+  assert.deepEqual(
+    await strictVerdictBy(
+      trusting(
+        async () => null,
+        async () => REPOSITORY,
+      ),
+    )("/work"),
+    { trusted: REPOSITORY },
+  );
 });
 
 test("an agent with no record of trust never gives a verdict", async () => {

@@ -10,10 +10,12 @@ struct ChannelHeader: View {
     /// The channel acts; nil where the window has no pairing.
     var channels: ChannelsModel?
     @Binding var tab: MainWindow.Tab
-    /// Whether the Files panel shows: the folder button is pressed.
-    var filesPressed = false
+    /// The panel the column shows; the buttons look the same whatever it is, and tell VoiceOver which one is selected.
+    var shown: SidePanel?
     /// Opens or closes the Files panel; nil where the window has no pairing, which has no bot to ask.
     var toggleFiles: (() -> Void)?
+    /// The button that opens or closes the GitHub panel; nil where the window has no pairing or the setting is off.
+    var toggleGithub: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,7 +23,8 @@ struct ChannelHeader: View {
             HStack(spacing: 10) {
                 Text(Naming.channel(channel.id, in: model)).font(PardnerFont.title).lineLimit(1).layoutPriority(1)
                 Spacer(minLength: 0)
-                if let toggleFiles { PanelIconButton(symbol: "folder", label: "Files on the bot machine", pressed: filesPressed, action: toggleFiles) }
+                if let toggleFiles { PanelIconButton(symbol: "folder", label: "Files on the bot machine", selected: shown == .files, action: toggleFiles) }
+                if let toggleGithub { PanelIconButton(symbol: "arrow.triangle.pull", label: "GitHub pull requests, issues and commits", selected: shown == .github, action: toggleGithub) }
                 if let channels {
                     Menu { ChannelActions(model: model, channels: channels, channel: channel) } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).clickable().fixedSize().accessibilityLabel("Channel actions")

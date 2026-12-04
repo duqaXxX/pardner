@@ -1,5 +1,5 @@
-// The Files panel's content (files and GitHub panels design, section 5, "App"; decision D3): the filter and the tree over what `FilesPanelModel` holds, the composer
-// at the panel's foot with the picker of where the message goes. The rules are in `FilesTree.swift` and the model; these views only draw and pass clicks on.
+// The Files panel's content (files and GitHub panels design, section 5, "App"; decision D3): the filter and the tree over what `FilesPanelModel` holds; the composer
+// at the panel's foot, with the picker of where the message goes, is the host's `foot`. The rules are in `FilesTree.swift` and the model; these views only draw and pass clicks on.
 import Conversation
 import DesignSystem
 import SwiftUI
@@ -24,7 +24,7 @@ struct FilesPanelHost: View {
         let folder = bot.flatMap { channel.bound[$0]?.bind.folder }
         FilesPanel(bot: bot.map { Naming.sender($0, in: model) }, folder: files?.list?.folder ?? folder, repository: files?.list?.repository, branch: files?.list?.branch,
                    updated: files?.readAt, options: options, selection: $selection, refresh: place == nil || files == nil ? nil : { files?.refresh() }, close: close,
-                   content: files.map { AnyView(FilesContent(files: $0, composer: composer(files: $0, bot: bot), composers: composers, targets: FilesPanel.targets(in: channel, ownBots: ownBots, bot: bot), bot: bot, icons: icons, personIcon: Naming.personIcon(model))) })
+                   content: files.map { AnyView(FilesContent(files: $0, composer: composer(files: $0, bot: bot))) }, foot: files.flatMap { foot(files: $0, bot: bot) })
             .onAppear { files?.follow(place, reload: true) }
             .onChange(of: place) { files?.follow(place) }
             .onChange(of: files?.served) { files?.follow(place) }
@@ -36,32 +36,23 @@ struct FilesPanelHost: View {
     private func composer(files: FilesPanelModel, bot: Data?) -> ComposerModel? {
         composers?.composer(channel: channel.id, thread: FilesPanel.target(files.target, in: FilesPanel.targets(in: channel, ownBots: ownBots, bot: bot)), panel: true)
     }
+
+    private func foot(files: FilesPanelModel, bot: Data?) -> AnyView? {
+        guard let composer = composer(files: files, bot: bot), let bot else { return nil }
+        return AnyView(PanelComposer(composer: composer, composers: composers, targets: FilesPanel.targets(in: channel, ownBots: ownBots, bot: bot), bot: bot, folder: files.list?.folder,
+                                     target: Bindable(files).target, icons: icons, personIcon: Naming.personIcon(model)))
+    }
 }
 
-/// What the panel's composer is addressed from: it is addressed again when any of these changes.
-private struct Addressing: Equatable {
-    let bot: Data
-    let folder: String?
-    let label: Data?
-    let thread: String?
-}
-
-/// The filter, the tree and the composer.
+/// The filter and the tree; the composer ticks add to is the panel's foot.
 struct FilesContent: View {
     @Bindable var files: FilesPanelModel
     let composer: ComposerModel?
-    let composers: Composers?
-    let targets: [FilesPanel.Target]
-    let bot: Data?
-    var icons: [Data: NSImage] = [:]
-    /// The person's picture, the mark of a message on its way (`Naming.personIcon`).
-    var personIcon: NSImage?
 
     var body: some View {
         VStack(spacing: 0) {
             if files.list != nil { filter }
             list
-            if let composer, let bot { send(composer, bot: bot) }
         }
     }
 
@@ -73,11 +64,14 @@ struct FilesContent: View {
             }
             .foregroundStyle(PardnerColor.muted).padding(.horizontal, 10).frame(height: 34)
             .background(PardnerColor.bg, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(PardnerColor.line))
+            // 12 points between the field and the hint, 4 more than the prototype's 8, and the rows 6 points lower under the lines (16, it was 10) and 4 apart (it was 1): the owner's
+            // word after the hand test. The lines of text keep their 8 between them.
+            .padding(.bottom, 4)
             Text(FilesWords.hint).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
             if let list = files.list, list.partial { Text(FilesWords.partial(count: files.count)).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.agentText) }
             if let status = files.status { Text(verbatim: status).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
         }
-        .padding(EdgeInsets(top: 14, leading: 20, bottom: 10, trailing: 20))
+        .padding(EdgeInsets(top: 14, leading: 20, bottom: 16, trailing: 20))
     }
 
     @ViewBuilder private var list: some View {
@@ -87,7 +81,7 @@ struct FilesContent: View {
                 words(files.count == 0 ? FilesWords.empty : FilesWords.noMatch)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 1) {
+                    LazyVStack(spacing: 4) {
                         ForEach(rows) { row in
                             FilesRowView(row: row, label: FilesWords.changed(scope: list.scope), ticked: ticked(row), tickable: composer != nil,
                                          toggle: { files.toggle(folder: row.path) }, open: { files.open(row.path) }, tick: { tick(row, $0) })
@@ -101,47 +95,13 @@ struct FilesContent: View {
         }
     }
 
-    private func words(_ text: String) -> some View {
-        Text(verbatim: text).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).multilineTextAlignment(.center).padding(20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
+    private func words(_ text: String) -> some View { PanelNote(text: text) }
 
     private func ticked(_ row: FileTree.Row) -> Bool { files.reference(row.path).map { composer?.references.contains($0) ?? false } ?? false }
 
     private func tick(_ row: FileTree.Row, _ on: Bool) {
         guard let reference = files.reference(row.path) else { return }
         if on { composer?.add(reference: reference, source: files.source) } else { composer?.remove(reference: reference) }
-    }
-
-    /// What the panel's composer sent and the relay has not taken yet or refused, then "Send to", the picker, and the composer: the ticked files are its chips.
-    /// The main composers draw none of these (the panel's own messages are claimed by its composer), so a message that fails is shown here or nowhere.
-    private func send(_ composer: ComposerModel, bot: Data) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !composer.rows().isEmpty { VStack(alignment: .leading, spacing: 10) { PendingRows(model: composer, mark: .thread, icon: personIcon) }.padding(.horizontal, 20) }
-            HStack(spacing: 6) {
-                Text("Send to").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
-                Picker("Send to", selection: pick(from: composer)) {
-                    Text("New thread").tag(String?.none)
-                    ForEach(targets) { Text(verbatim: $0.title).tag(Optional($0.key)) }
-                }
-                .pickerStyle(.menu).labelsHidden().fixedSize().clickable()
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 20)
-            ComposerView(model: composer, icons: icons)
-        }
-        .padding(.top, 8)
-        // Whenever the label is gone (a send takes it, Backspace removes it), or is another bot's, or the panel is about another bot or folder, the composer is
-        // addressed to the panel's bot again: the panel never sends text to the channel's people, and its ticks stay with the bot and folder they came from.
-        .onChange(of: Addressing(bot: bot, folder: files.list?.folder, label: composer.label, thread: composer.thread), initial: true) { composer.address(to: bot, folder: files.list?.folder) }
-    }
-
-    /// The picker's choice: the ticked files go with the owner to the composer of the thread chosen.
-    private func pick(from composer: ComposerModel) -> Binding<String?> {
-        Binding(get: { FilesPanel.target(files.target, in: targets) }, set: { key in
-            if let composers { composer.hand(over: composers.composer(channel: composer.channel, thread: key, panel: true)) }
-            files.target = key
-        })
     }
 }
 

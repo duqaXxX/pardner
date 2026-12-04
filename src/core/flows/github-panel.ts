@@ -1,0 +1,513 @@
+/**
+ * `ChatInbound.panelGithub` and `panelIssue`: the GitHub panel of a channel's folder and a new issue
+ * from it. gh and git run only in a repository the agent trusts (`strictVerdictBy`), in the channel's
+ * own folder, never above it, and gh always for the repository `origin` names. Nothing of an issue's
+ * text or of what gh printed is logged.
+ */
+import type { Repository } from "../../agent/seam.ts";
+import type {
+  CreatedIssue,
+  GithubCommit,
+  GithubIssue,
+  GithubPanel,
+  GithubPull,
+  PanelAbout,
+} from "../../chat/seam.ts";
+import { monotonicClock } from "../../clock.ts";
+import type { Logger } from "../../log.ts";
+import { strip } from "../../text.ts";
+import { errorName } from "../../values.ts";
+import { usable } from "../files/listing.ts";
+import { TIMED_OUT, within } from "../files/waiting.ts";
+import { runGit } from "../footer.ts";
+import { GH_MAX_OUTPUT, type GhResult, runGh } from "../github/gh.ts";
+import { strictVerdictBy } from "../sessions/directory.ts";
+import * as texts from "../texts.ts";
+import { fill, type Named, named } from "../texts.ts";
+import { placeOf, remoteOf, repositoryName } from "./files-panel.ts";
+import { type FlowDeps, logger } from "./talk.ts";
+
+/** The most rows one gh list asks for, and the most commits the panel shows. */
+const LIST_LIMIT = 50;
+const COMMIT_LIMIT = 30;
+/** The time each run has, gh's and git's. */
+const RUN_SECONDS = 20;
+const LOG_BYTES = 1024 * 1024;
+/** What GitHub takes as an issue's title. */
+const TITLE_LIMIT = 256;
+/** The longest name of the owner that goes into an issue's last line. */
+const NAME_LIMIT = 100;
+const MIB = 1024 * 1024;
+const PULL_FIELDS =
+  "number,title,author,updatedAt,isDraft,headRefName,baseRefName,reviewDecision,statusCheckRollup,url";
+const ISSUE_FIELDS = "number,title,state,labels,author,comments,updatedAt,body,url";
+// Fields of the commit's line: sha, author name, author date, subject, apart by the unit separator.
+const LOG_FORMAT = "--format=%H%x1f%an%x1f%aI%x1f%s";
+const FAILED = new Set([
+  "FAILURE",
+  "ERROR",
+  "TIMED_OUT",
+  "CANCELLED",
+  "STARTUP_FAILURE",
+  "ACTION_REQUIRED",
+]);
+const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+// The address `gh issue create` prints last: the host, owner, name and the issue's number.
+const ISSUE_URL = /^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/issues\/(\d+)$/;
+const CONTROL = /\p{Cc}/u;
+
+type Refusal = { readonly refusal: string };
+/** One run: its rows, the sentence of its failure (the others still answer), or a refusal of the whole panel. */
+type Listed<T> = { readonly rows: readonly T[] } | { readonly error: string } | Refusal;
+
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const object = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+const exit = (code: number | null): string => (code === null ? "unknown" : String(code));
+
+/**
+ * The newest run of each check, as `gh pr checks` keeps them (cli/cli `pkg/cmd/pr/checks/aggregate.go`,
+ * `eliminateDuplicates`, trunk 9171e63e, 2026-12-03): a status context by its `context`, a check run
+ * by its name and workflow; the latest `startedAt` wins, a run with none is the oldest, and of equal
+ * starts the first in the list stays. The rollup carries no event, which gh's key also holds.
+ */
+function newestRuns(rollup: readonly unknown[]): Record<string, unknown>[] {
+  const started = (check: Record<string, unknown>) => Date.parse(text(check.startedAt)) || 0;
+  const seen = new Set<string>();
+  const kept: Record<string, unknown>[] = [];
+  for (const check of rollup.map(object).sort((a, b) => started(b) - started(a))) {
+    const context = text(check.context);
+    const key =
+      context === "" ? `run:${text(check.name)}/${text(check.workflowName)}` : `status:${context}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(check);
+  }
+  return kept;
+}
+
+/**
+ * The state of a pull request's checks as a short state, from gh's `statusCheckRollup`: `none`,
+ * `passed`, `failing <n>`, or `pending <done>/<total>` over the newest run of each check (a failure
+ * wins over the pending ones, so a pending count has no failed run in it).
+ */
+export function checksOf(rollup: unknown): string {
+  if (!Array.isArray(rollup) || rollup.length === 0) return "none";
+  let failing = 0;
+  let pending = 0;
+  const runs = newestRuns(rollup);
+  for (const check of runs) {
+    // A status context has a `state`; a check run is done when it has a `conclusion`.
+    const state =
+      check.__typename === "StatusContext"
+        ? text(check.state)
+        : text(check.status) === "COMPLETED"
+          ? text(check.conclusion)
+          : "PENDING";
+    if (FAILED.has(state)) failing += 1;
+    else if (!PASSED.has(state)) pending += 1;
+  }
+  if (failing > 0) return `failing ${failing}`;
+  return pending > 0 ? `pending ${runs.length - pending}/${runs.length}` : "passed";
+}
+
+const pullOf = (entry: unknown): GithubPull => {
+  const pull = object(entry);
+  return {
+    number: Number(pull.number) || 0,
+    title: text(pull.title),
+    author: text(object(pull.author).login),
+    updatedAt: text(pull.updatedAt),
+    isDraft: pull.isDraft === true,
+    headRefName: text(pull.headRefName),
+    baseRefName: text(pull.baseRefName),
+    reviewDecision: text(pull.reviewDecision),
+    checks: checksOf(pull.statusCheckRollup),
+    url: text(pull.url),
+  };
+};
+
+const issueOf = (entry: unknown): GithubIssue => {
+  const issue = object(entry);
+  const labels = Array.isArray(issue.labels) ? issue.labels : [];
+  return {
+    number: Number(issue.number) || 0,
+    title: text(issue.title),
+    state: text(issue.state),
+    labels: labels.map((label) => ({
+      name: text(object(label).name),
+      color: text(object(label).color),
+    })),
+    author: text(object(issue.author).login),
+    comments: Array.isArray(issue.comments) ? issue.comments.length : 0,
+    updatedAt: text(issue.updatedAt),
+    body: text(issue.body),
+    url: text(issue.url),
+  };
+};
+
+/** What a gh run that did not answer means: a refusal of the whole panel, or a sentence for one list. */
+function failure(result: GhResult | typeof TIMED_OUT): Refusal | { readonly error: string } {
+  if (result === TIMED_OUT) {
+    return { error: fill(texts.GITHUB_RUN_TIMED_OUT, { seconds: RUN_SECONDS }) };
+  }
+  switch (result.kind) {
+    case "missing":
+      return { refusal: texts.GITHUB_NO_GH };
+    case "no-remote":
+      return { refusal: texts.GITHUB_NO_REMOTE };
+    case "signed-out":
+      return {
+        refusal: fill(texts.GITHUB_SIGNED_OUT, { code: exit(result.code), line: result.line }),
+      };
+    case "too-large":
+      return { error: fill(texts.GITHUB_RUN_TOO_LARGE, { size: GH_MAX_OUTPUT / MIB }) };
+    case "failed":
+      return {
+        error: fill(texts.GITHUB_RUN_FAILED, { code: exit(result.code), line: result.line }),
+      };
+    case "ok":
+      return { error: texts.GITHUB_RUN_UNREADABLE };
+  }
+}
+
+/** gh in `folder` with the time limit the clock gives; a failure to run it at all is an error line. */
+async function ghIn(
+  deps: FlowDeps,
+  folder: string,
+  args: readonly string[],
+  input?: string,
+): Promise<GhResult | typeof TIMED_OUT | { readonly error: string }> {
+  try {
+    return await within(deps.clock ?? monotonicClock, RUN_SECONDS, (signal) =>
+      runGh(args, { cwd: folder, signal, ...(input === undefined ? {} : { input }) }),
+    );
+  } catch (error) {
+    logger.warning(`gh could not be run: ${errorName(error)}`);
+    return { error: fill(texts.GITHUB_RUN_FAILED, { code: "unknown", line: "" }) };
+  }
+}
+
+async function listed<T>(
+  deps: FlowDeps,
+  folder: string,
+  args: readonly string[],
+  read: (entry: unknown) => T,
+): Promise<Listed<T>> {
+  const result = await ghIn(deps, folder, args);
+  if (result === TIMED_OUT) return failure(result);
+  if ("error" in result) return result;
+  if (result.kind !== "ok") return failure(result);
+  try {
+    const rows: unknown = JSON.parse(result.stdout);
+    if (Array.isArray(rows)) return { rows: rows.map(read) };
+  } catch {} // the text of gh's output is never logged: its length and shape are not the point
+  return { error: texts.GITHUB_RUN_UNREADABLE };
+}
+
+/** The branch the repository publishes, from `origin`'s own HEAD and else a local `main` or `master`. */
+async function defaultBranch(
+  repository: Repository,
+  signal: AbortSignal,
+): Promise<{ name: string; ref: string } | null> {
+  const head = strip(
+    (await runGit(repository, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], signal)) ??
+      "",
+  );
+  const remote = /^refs\/remotes\/origin\/(.+)$/.exec(head);
+  if (remote?.[1] !== undefined) return { name: remote[1], ref: head };
+  for (const name of ["main", "master"]) {
+    const ref = `refs/heads/${name}`;
+    if ((await runGit(repository, ["rev-parse", "--verify", "--quiet", ref], signal)) !== null) {
+      return { name, ref };
+    }
+  }
+  return null;
+}
+
+/**
+ * The default branch and its commits, read locally through `runGit` in one `RUN_SECONDS` between
+ * them (the log has what the branch read left), so that a log that takes too long leaves the
+ * branch and `name`, the repository's, in the answer.
+ */
+async function readLocal(deps: FlowDeps, repository: Repository, name: string | null) {
+  const clock = deps.clock ?? monotonicClock;
+  const failed = (branch: string | null) => ({
+    repository: name,
+    branch,
+    commits: { error: texts.GITHUB_COMMITS_FAILED } as Listed<GithubCommit>,
+  });
+  try {
+    const started = clock.time();
+    const branch = await within(clock, RUN_SECONDS, (signal) => defaultBranch(repository, signal));
+    if (branch === TIMED_OUT) return failed(null);
+    if (branch === null) {
+      return {
+        repository: name,
+        branch: null,
+        commits: { error: texts.GITHUB_NO_BRANCH } as Listed<GithubCommit>,
+      };
+    }
+    // `ref` begins with `refs/`, so it is never taken for an option; `--` ends the revisions.
+    const log = await within(clock, RUN_SECONDS - (clock.time() - started), (signal) =>
+      runGit(
+        repository,
+        ["log", "--no-show-signature", "-n", String(COMMIT_LIMIT), LOG_FORMAT, branch.ref, "--"],
+        signal,
+        LOG_BYTES,
+      ),
+    );
+    if (log === TIMED_OUT || log === null) return failed(branch.name);
+    // A log cut at the cap ends inside a commit's line: that line is dropped, never listed cut. A cut
+    // before the first newline leaves no whole line: that is an error, not an empty history.
+    const capped = Buffer.byteLength(log) > LOG_BYTES;
+    const whole = capped ? log.slice(0, log.lastIndexOf("\n") + 1) : log;
+    if (capped && whole === "") return failed(branch.name);
+    const commits: GithubCommit[] = [];
+    for (const line of whole.split("\n")) {
+      const [sha, author, date, subject, ...extra] = line.split("\u001f");
+      if (
+        sha !== undefined &&
+        /^[0-9a-f]{40,64}$/.test(sha) &&
+        subject !== undefined &&
+        extra.length === 0
+      ) {
+        commits.push({ sha, author: author ?? "", date: date ?? "", subject });
+      }
+    }
+    return {
+      repository: name,
+      branch: branch.name,
+      commits: { rows: commits } as Listed<GithubCommit>,
+    };
+  } catch (error) {
+    logger.warning(`could not read the commits: ${errorName(error)}`);
+    return failed(null);
+  }
+}
+
+// What gh's `--repo` takes of a name, once the host is github.com: an owner of letters, digits,
+// hyphens and underscores (Enterprise Managed Users logins carry one, `mona_octocorp`), a repository
+// of those and dots. Neither begins with a hyphen (the owner with a letter or digit) and the
+// repository is no dot path, so no part can be read as an option or climb a path.
+const GITHUB_HOST = "github.com";
+const OWNER = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const NAME = /^[A-Za-z0-9._][A-Za-z0-9._-]*$/;
+
+/**
+ * The `github.com/owner/name` gh is told with `--repo` for `origin`'s URL, or null when the URL
+ * names no such repository: a host other than github.com (gh would take it as another host and
+ * answer with a GraphQL error; GitHub Enterprise hosts are refused too), a deeper path (another
+ * host's groups), a character outside the sets above, or a credential (`repositoryName`'s own check
+ * on the parts).
+ */
+export function targetOf(url: string): string | null {
+  const remote = remoteOf(url);
+  const name = repositoryName(url);
+  if (remote === null || name === null || remote.parts.length !== 2) return null;
+  const host = remote.host.toLowerCase();
+  const [owner = "", repository = ""] = remote.parts;
+  const fine =
+    host === GITHUB_HOST && OWNER.test(owner) && NAME.test(repository) && !/^\.+$/.test(repository);
+  return fine ? `${host}/${owner}/${repository}` : null;
+}
+
+/** A refusal as the sentences hold it: a text that names the agent is still to be filled (`named`). */
+type Reason = { readonly refusal: string | Named };
+type Origin = { repository: Repository; target: string; name: string | null };
+
+/**
+ * The trusted repository that holds `folder` and the GitHub repository its `origin` names, or why
+ * not. A repository the agent has not trusted is never run in (design 4, Trust); gh is told the
+ * repository of `origin`, the one the header and the commits name, never the one it would pick by
+ * itself (a fork's `upstream`). The panel and the channel's state (`hasGithubRemote`) both read it
+ * here, so that the tab shows exactly when the panel would list.
+ */
+async function originOf(
+  deps: Pick<FlowDeps, "agent" | "clock">,
+  folder: string,
+  log: Logger,
+): Promise<Origin | Reason> {
+  if (!deps.agent.capabilities.folderTrust || deps.agent.trustedRepository === undefined) {
+    return { refusal: texts.GITHUB_NO_TRUST_RECORD };
+  }
+  let verdict: Awaited<ReturnType<ReturnType<typeof strictVerdictBy>>>;
+  try {
+    verdict = await strictVerdictBy(deps.agent)(folder);
+  } catch (error) {
+    log.warning(`could not tell whether the folder is trusted: ${errorName(error)}`);
+    return { refusal: texts.GITHUB_TRUST_UNREAD };
+  }
+  if (verdict !== null && "untrusted" in verdict) {
+    return { refusal: texts.GITHUB_UNTRUSTED };
+  }
+  const repository = verdict === null ? null : usable(verdict.trusted);
+  if (repository === null) return { refusal: texts.GITHUB_NO_REMOTE };
+  let url: string | null | typeof TIMED_OUT;
+  try {
+    url = await within(deps.clock ?? monotonicClock, RUN_SECONDS, (signal) =>
+      // `remote get-url` applies `url.<base>.insteadOf`, as git does when it connects.
+      runGit(repository, ["remote", "get-url", "origin"], signal),
+    );
+  } catch (error) {
+    log.warning(`could not read the origin: ${errorName(error)}`);
+    return { refusal: texts.GITHUB_ORIGIN_UNREAD };
+  }
+  if (url === TIMED_OUT) {
+    log.warning("could not read the origin: timed out");
+    return { refusal: texts.GITHUB_ORIGIN_UNREAD };
+  }
+  const target = url === null ? null : targetOf(url);
+  if (url === null || target === null) return { refusal: texts.GITHUB_NO_REMOTE };
+  return { repository, target, name: repositoryName(url) };
+}
+
+/**
+ * Whether `folder` is in a repository the agent trusts whose `origin` names a GitHub repository, as
+ * the panel asks it; false for any refusal and for an error, which it logs by its class alone, through
+ * the caller's `log`. It never runs gh, and it never throws.
+ */
+export async function hasGithubRemote(
+  deps: Pick<FlowDeps, "agent" | "clock">,
+  folder: string,
+  log: Logger,
+): Promise<boolean> {
+  try {
+    return !("refusal" in (await originOf(deps, folder, log)));
+  } catch (error) {
+    log.warning(`could not tell whether the folder has a GitHub remote: ${errorName(error)}`);
+    return false;
+  }
+}
+
+/**
+ * The folder gh and git run in: the channel's own, the trusted repository that holds it and the
+ * repository `origin` names, or the sentence that says why not.
+ */
+async function located(
+  deps: FlowDeps,
+  about: PanelAbout,
+): Promise<({ folder: string } & Origin) | Refusal> {
+  // The channel alone: a thread's own folder is no part of the GitHub panel.
+  const place = await placeOf(deps, { channel: about.channel }, false);
+  if ("refusal" in place) return place;
+  const origin = await originOf(deps, place.folder, logger);
+  if ("refusal" in origin) {
+    const { refusal } = origin;
+    return { refusal: typeof refusal === "string" ? refusal : named(refusal, deps.names) };
+  }
+  return { folder: place.folder, ...origin };
+}
+
+/** `ChatInbound.panelGithub`: the open pull requests, the issues and the latest commits of the channel's repository. */
+export function panelGithub(deps: FlowDeps) {
+  return async (about: PanelAbout): Promise<GithubPanel | Refusal> => {
+    const found = await located(deps, about);
+    if ("refusal" in found) return found;
+    const { folder, repository, target, name } = found;
+    const [prs, issues, local] = await Promise.all([
+      listed(
+        deps,
+        folder,
+        [
+          "pr",
+          "list",
+          "--repo",
+          target,
+          "--state",
+          "open",
+          "--limit",
+          String(LIST_LIMIT),
+          "--json",
+          PULL_FIELDS,
+        ],
+        pullOf,
+      ),
+      listed(
+        deps,
+        folder,
+        [
+          "issue",
+          "list",
+          "--repo",
+          target,
+          "--state",
+          "all",
+          "--limit",
+          String(LIST_LIMIT),
+          "--json",
+          ISSUE_FIELDS,
+        ],
+        issueOf,
+      ),
+      readLocal(deps, repository, name),
+    ]);
+    // The same cause stops both gh runs: its refusal is the panel's.
+    for (const run of [prs, issues]) if ("refusal" in run) return run;
+    const errors: { source: "prs" | "issues" | "commits"; message: string }[] = [];
+    for (const [source, run] of [
+      ["prs", prs],
+      ["issues", issues],
+      ["commits", local.commits],
+    ] as const) {
+      if ("error" in run) errors.push({ source, message: run.error });
+    }
+    return {
+      repository: local.repository,
+      defaultBranch: local.branch,
+      readAt: Math.floor(deps.now() * 1000),
+      prs: "rows" in prs ? prs.rows : [],
+      issues: "rows" in issues ? issues.rows : [],
+      commits: "rows" in local.commits ? local.commits.rows : [],
+      errors,
+    };
+  };
+}
+
+/** The last line of an issue made from Pardner: the owner's name on one line, or none. */
+function openedBy(by: string | undefined): string {
+  const name = Array.from((by ?? "").replace(/[\p{Cc}\s]+/gu, " ").trim())
+    .slice(0, NAME_LIMIT)
+    .join("")
+    .trim();
+  return name === "" ? "Opened from Pardner" : `Opened from Pardner by ${name}`;
+}
+
+/** `ChatInbound.panelIssue`: `gh issue create` in the channel's folder for `origin`'s repository; the title one argument, the body on stdin. */
+export function panelIssue(deps: FlowDeps) {
+  return async (
+    about: PanelAbout,
+    issue: { readonly title: string; readonly body: string; readonly by?: string },
+  ): Promise<CreatedIssue | Refusal> => {
+    const title = issue.title.trim();
+    if (title === "" || Array.from(title).length > TITLE_LIMIT || CONTROL.test(title)) {
+      return { refusal: fill(texts.ISSUE_BAD_TITLE, { limit: TITLE_LIMIT }) };
+    }
+    const found = await located(deps, about);
+    if ("refusal" in found) return found;
+    const body = issue.body.trimEnd();
+    const input = `${body === "" ? "" : `${body}\n\n`}${openedBy(issue.by)}\n`;
+    // `--title` and its value are two arguments: a value that begins with `-` is still the title.
+    const result = await ghIn(
+      deps,
+      found.folder,
+      ["issue", "create", "--repo", found.target, "--title", title, "--body-file", "-"],
+      input,
+    );
+    if (result === TIMED_OUT) return { refusal: texts.ISSUE_UNCONFIRMED };
+    // gh never started: nothing was sent, unlike a timeout, after which the issue may exist.
+    if ("error" in result) return { refusal: texts.ISSUE_NOT_STARTED };
+    if (result.kind === "failed") {
+      return { refusal: fill(texts.ISSUE_FAILED, { code: exit(result.code), line: result.line }) };
+    }
+    if (result.kind !== "ok") {
+      const other = failure(result);
+      return "refusal" in other ? other : { refusal: texts.ISSUE_UNCONFIRMED };
+    }
+    const last = result.stdout.trimEnd().split("\n").at(-1)?.trim() ?? "";
+    const number = ISSUE_URL.exec(last)?.[1];
+    return number === undefined
+      ? { refusal: texts.ISSUE_UNCONFIRMED }
+      : { number: Number(number), url: last };
+  };
+}

@@ -9,6 +9,8 @@ import SwiftUI
 public enum WindowID {
     public static let settings = "settings"
     public static let form = "form"
+    /// The New issue form of the GitHub panel.
+    public static let issue = "issue"
     /// One window per reply opened, by value (`ReplyContent`).
     public static let reply = "reply"
     /// One window per file opened, by value (`FileWindowContent`).

@@ -84,6 +84,8 @@ public struct MainWindow: View {
     @State private var side: SidePanel?
     @State private var tab: Tab = .conversation
     @Environment(FileOpener.self) private var opener: FileOpener?
+    /// The General pane's switch: off leaves the GitHub panel with no icon, no selector entry and no request; on, the panel still waits for the bot to say the folder has a GitHub remote.
+    @AppStorage(GithubPanelSetting.storageKey) private var githubOn = true
     /// Whether the viewer's thread panel was hidden by the bar's toggle, until the viewer closes.
     @State private var viewerPanelHidden = false
 
@@ -112,7 +114,10 @@ public struct MainWindow: View {
 
     // The panel shows a thread only while the channel shown holds it.
     private var openThread: MessageThread? { Self.openThread(in: shown, key: thread) }
-    private var shownSide: SidePanel? { SidePanel.shown(side, openThread: openThread?.key) }
+    /// The side panel shown, given `github` (`githubOffered`, read once by the caller: a body asks it once and hands it down).
+    private func sideShown(github: Bool) -> SidePanel? { SidePanel.shown(side, openThread: openThread?.key, github: github) }
+    /// Whether the GitHub panel is offered in the channel shown: its setting is on and the bot the panel asks says the folder has a GitHub remote.
+    private var githubOffered: Bool { shown.map { SidePanel.githubOffered(setting: githubOn, channel: $0, openThread: openThread, in: model) } ?? false }
     /// The thread a channel's list opens: its panel replaces the Files panel.
     private var threadBinding: Binding<String?> { Binding(get: { thread }, set: { thread = $0; side = SidePanel.afterThread($0, was: side) }) }
     private func closePanel() { (thread, side) = (nil, nil) }
@@ -177,8 +182,11 @@ public struct MainWindow: View {
         // Each bot's mark image decoded once per drawing, not once per row (`Naming.botIcons`).
         let icons = Naming.botIcons(model)
         let bots = Self.listedBots(devices: devices, reading: model)
+        // Whether the GitHub panel is offered is read once for the drawing, and what depends on it is handed down.
+        let github = githubOffered
+        let shownSide = sideShown(github: github)
         let panelOpen = shownSide != nil
-        columns(icons: icons, bots: bots, panelOpen: panelOpen)
+        columns(icons: icons, bots: bots, panelOpen: panelOpen, shownSide: shownSide, github: github)
         // The controls under the viewer are out of reach of VoiceOver as they are out of the pointer's (as `StartCover`'s `covered`).
         .accessibilityHidden(opener?.shown != nil)
         // The file viewer is a card over a scrim that covers the whole window, the file's thread beside it, as Slack's does (file-viewer design, 3.4, revisions 5 and 6).
@@ -208,15 +216,15 @@ public struct MainWindow: View {
     }
 
     /// The columns under D1's bar, which is drawn only while a relay answers with another key (connection notices design 4.1).
-    private func columns(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool) -> some View {
+    private func columns(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool, shownSide: SidePanel?, github: Bool) -> some View {
         VStack(spacing: 0) {
             OtherKeyBar(link: link)
-            panes(icons: icons, bots: bots, panelOpen: panelOpen)
+            panes(icons: icons, bots: bots, panelOpen: panelOpen, shownSide: shownSide, github: github)
         }
     }
 
     /// The window's columns. Kept apart from `body` so the Xcode 26 compiler of the CI runners type-checks `body` in time.
-    private func panes(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool) -> some View {
+    private func panes(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool, shownSide: SidePanel?, github: Bool) -> some View {
         // The panes are hosted apart, so each one carries the window's font, colour and background itself.
         PaneSplit(
             panelOpen: panelOpen,
@@ -235,12 +243,16 @@ public struct MainWindow: View {
             // With no channel the pane has no header to move the window by, so it keeps the title bar's inset.
             underTitleBar: shown != nil),
             panel: pane(Group {
-                if let c = shown, let side = shownSide { sidePanel(side, channel: c, icons: icons) }
+                if let c = shown, let side = shownSide { sidePanel(side, channel: c, icons: icons, github: github) }
             }),
             // One header over the conversation and the panel; it goes through `pane` for the font, the environment (`deletions`) and Escape.
             header: pane(Group {
-                if let c = shown { ChannelHeader(model: model, channel: c, channels: channels, tab: $tab, filesPressed: shownSide == .files,
-                                 toggleFiles: channels == nil ? nil : { side = SidePanel.afterFilesButton(shownSide, openThread: openThread?.key) }) }
+                if let c = shown {
+                    let buttons = SidePanel.headerButtons(paired: channels != nil, github: github)
+                    ChannelHeader(model: model, channel: c, channels: channels, tab: $tab, shown: shownSide,
+                                  toggleFiles: buttons.files ? { side = SidePanel.afterFilesButton(shownSide, openThread: openThread?.key) } : nil,
+                                  toggleGithub: buttons.github ? { side = SidePanel.afterGithubButton(shownSide, openThread: openThread?.key) } : nil)
+                }
             }, underTitleBar: true),
             showsHeader: shown != nil)
     }
@@ -249,25 +261,26 @@ public struct MainWindow: View {
     /// which keeps its scroll position and folds; while the viewer shows a file of this thread it draws the thread's composer itself, so the composer is drawn once
     /// (file-viewer design, 3.4).
     @ViewBuilder
-    private func sidePanel(_ side: SidePanel, channel c: Channel, icons: [Data: NSImage]) -> some View {
+    private func sidePanel(_ side: SidePanel, channel c: Channel, icons: [Data: NSImage], github: Bool) -> some View {
         let open = openThread?.key
         let pick = Binding(get: { side.pick }, set: { if let next = $0.panel(openThread: open) { self.side = next } })
-        let options = SidePanel.Pick.options(openThread: open)
-        let filesShow = side == .files
+        let options = SidePanel.Pick.options(openThread: open, github: github)
+        let overThread = side == .files || side == .github
         ZStack {
             if let t = openThread {
                 let viewerHasIt = opener?.shown.map { $0.home.channel == c.id && $0.home.thread == t.key } ?? false
-                VStack(spacing: 0) {
-                    HStack { SidePanelSelector(options: options, selection: pick); Spacer(minLength: 0) }
-                        .padding(EdgeInsets(top: 8, leading: PardnerMetrics.margin, bottom: 8, trailing: 12)).background(PardnerColor.panel)
-                    ThreadPanel(model: model, icons: icons, thread: t, close: closePanel, composer: viewerHasIt ? nil : composers?.composer(channel: c.id, thread: t.key), channel: c.id, history: history)
-                }
+                ThreadPanel(model: model, icons: icons, thread: t, close: closePanel, composer: viewerHasIt ? nil : composers?.composer(channel: c.id, thread: t.key), channel: c.id, history: history,
+                            selector: (options, pick))
                 .padding(.top, Columns.headerHeight)
                 // Disabled too: a view at opacity 0 still has its composer in the responder chain and the key view loop, so Return would send into a thread nobody sees.
-                .opacity(filesShow ? 0 : 1).allowsHitTesting(!filesShow).accessibilityHidden(filesShow).disabled(filesShow)
+                .opacity(overThread ? 0 : 1).allowsHitTesting(!overThread).accessibilityHidden(overThread).disabled(overThread)
             }
-            if filesShow {
+            if side == .files {
                 FilesPanelHost(model: model, channel: c, openThread: openThread, composers: composers, ownBots: Set(devices?.activeBots(reading: model).map(\.id) ?? []), icons: icons, options: options, selection: pick, close: closePanel)
+                    .padding(.top, Columns.headerHeight)
+            }
+            if side == .github {
+                GithubPanelHost(model: model, channel: c, openThread: openThread, composers: composers, ownBots: Set(devices?.activeBots(reading: model).map(\.id) ?? []), icons: icons, options: options, selection: pick, close: closePanel)
                     .padding(.top, Columns.headerHeight)
             }
         }
@@ -331,7 +344,7 @@ public struct MainWindow: View {
     /// field take Escape first; a request card's `onKeyPress` runs before the chain and returns `.handled` when it takes the key. Each pane
     /// carries it because the panes are hosted apart.
     private func closePanelOnEscape() {
-        guard shownSide != nil else { return }
+        guard sideShown(github: githubOffered) != nil else { return }
         closePanel()
     }
 }

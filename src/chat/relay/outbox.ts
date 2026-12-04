@@ -68,9 +68,23 @@ const reasonOf = (code: number | undefined) =>
   code === 8 ? TOO_LARGE_FOR_RELAY : code === undefined ? NOT_SENT : NOT_TAKEN_BY_RELAY;
 export const refusedText = (name: string, code: number | undefined) =>
   fill(texts.SHARE_REFUSED, { path: name, error: reasonOf(code) });
-/** `refusedText` for the Files panel's list, which has no file name the owner knows. */
-export const listRefusedText = (code: number | undefined) =>
-  fill(texts.PANEL_LIST_REFUSED, { error: reasonOf(code) });
+/** The panels whose answer is a list or a result, not a file the owner knows by name. */
+type ListPanel = "files" | "github" | "issue";
+const LIST_REFUSED = {
+  files: texts.PANEL_LIST_REFUSED,
+  github: texts.GITHUB_LIST_REFUSED,
+  issue: texts.ISSUE_ANSWER_REFUSED,
+} as const;
+const LIST_LOST = {
+  files: texts.PANEL_LIST_LOST,
+  github: texts.GITHUB_LIST_LOST,
+  issue: texts.ISSUE_ANSWER_LOST,
+} as const;
+const isListPanel = (panel: unknown): panel is ListPanel =>
+  panel === "files" || panel === "github" || panel === "issue";
+/** `refusedText` for a panel's answer, which has no file name the owner knows. */
+export const listRefusedText = (code: number | undefined, panel: ListPanel = "files") =>
+  fill(LIST_REFUSED[panel], { error: reasonOf(code) });
 
 /** Why a message goes without its file: the copy is gone (`lost`, the file's name), or the relay refused it (`refused`). */
 type Without =
@@ -82,7 +96,7 @@ type Without =
  * name, with no file and `text` in `markdown`; a file row (`say: "file"`) is said as a `tell`. An image
  * text (`say: "image"`, step E2 3.1) is nothing without its images: it becomes nothing. A panel's answer
  * becomes a refusal of a panel: no `panel`, and `session: false`, as `#finish` writes it. The text says
- * why (`why`); for the Files panel's list it speaks of the list, as `#finish` does, never of `files.json`.
+ * why (`why`); for a panel's list or result it speaks of that, as `#finish` does, never of `files.json`.
  */
 function withoutFile(item: OutboxItem, why: Without): OutboxItem | undefined {
   let body: Record<string, unknown> = {};
@@ -93,14 +107,13 @@ function withoutFile(item: OutboxItem, why: Without): OutboxItem | undefined {
   } catch {} // a body that is no JSON object is replaced by the text alone
   if (body.say === "image") return undefined;
   const { panel, ...rest } = body;
-  const list = panel === "files";
   const text =
     "lost" in why
-      ? list
-        ? texts.PANEL_LIST_LOST
+      ? isListPanel(panel)
+        ? LIST_LOST[panel]
         : lostText(why.lost)
-      : list
-        ? listRefusedText(why.refused.code)
+      : isListPanel(panel)
+        ? listRefusedText(why.refused.code, panel)
         : refusedText(why.refused.name, why.refused.code);
   const content = JSON.stringify({
     ...rest,

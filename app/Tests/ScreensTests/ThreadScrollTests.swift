@@ -1,6 +1,7 @@
 // The thread panel after a send, while the answer grows and when another thread opens: a lazy stack counts the rows it has not built with an estimated height, so rows added at the bottom of a
 // long thread must not leave the view over a region with no row built.
 import Conversation
+import DesignSystem
 import Foundation
 import ProtocolHost
 @testable import Relay
@@ -9,7 +10,16 @@ import SwiftUI
 import XCTest
 
 @MainActor
-final class ThreadScrollTests: XCTestCase {
+class ThreadScrollTests: XCTestCase {
+    /// Whether the panel is built as the main window builds it, with the selector in its header (`ThreadScrollMainWindowTests`), or as the file viewer does, with the title row.
+    var mainWindow: Bool { false }
+
+    /// The thread's panel, with its composer when given, in the branch under test.
+    private func build(_ s: ScrollFixture, _ root: MessageRef, composer: ComposerModel? = nil) -> ThreadPanel {
+        let selector: (options: [SidePanel.Pick], selection: Binding<SidePanel.Pick>)? = mainWindow ? ([.thread, .files, .github], .constant(.thread)) : nil
+        return ThreadPanel(model: s.model, icons: [:], thread: s.model.channels[s.channel]!.threads[root.hex]!, close: {}, composer: composer, channel: composer == nil ? nil : s.channel, selector: selector)
+    }
+
     /// A thread of ten questions with long answers, the last one still running; `tag` makes its names differ from another thread's.
     /// With `task`, an agent's line that stays open sits under the first question.
     private func longThread(_ s: inout ScrollFixture, tag: UInt8 = 0, task: Bool = false) -> MessageRef {
@@ -28,9 +38,7 @@ final class ThreadScrollTests: XCTestCase {
         return root
     }
 
-    private func panel(_ s: ScrollFixture, _ root: MessageRef) -> ThreadPanel {
-        ThreadPanel(model: s.model, icons: [:], thread: s.model.channels[s.channel]!.threads[root.hex]!, close: {})
-    }
+    private func panel(_ s: ScrollFixture, _ root: MessageRef) -> ThreadPanel { build(s, root) }
 
     private func send(_ s: inout ScrollFixture, _ root: MessageRef, _ text: String, answer: UInt8) -> MessageRef {
         let prompt = s.put(2, s.alice, ["text": text, "thread": root.hex], to: s.bot)
@@ -100,16 +108,6 @@ final class ThreadScrollTests: XCTestCase {
         }
     }
 
-    /// The person's devices as the composer needs them: this Mac, and the thread's bot active.
-    private func devices(_ s: ScrollFixture) -> DevicesModel {
-        func row(_ id: Data, _ kind: DeviceKind, _ position: Int) -> DeviceRow {
-            DeviceRow(id: id, kind: kind, label: nil, shortForm: "", adder: .none, position: position, active: true, isThisMac: kind == .app, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false)
-        }
-        var state = DevicesState()
-        state.rows = [row(s.alice, .app, 1), row(s.bot, .bot, 2)]
-        return DevicesModel(state: state)
-    }
-
     /// The owner sends from the composer, a message of Markdown that holds a list and a table: the pending row stands at the end, and when the relay
     /// delivers the message the row is swapped for the sent message's. The end of the thread holds at each step (the swap is where #179's fix failed on CI),
     /// and again when the bot's answer begins.
@@ -118,10 +116,8 @@ final class ThreadScrollTests: XCTestCase {
         let root = longThread(&s)
         let conversation = ConversationModel(reading: s.model)
         let sentName = Data(repeating: 0xD1, count: 16)
-        let composer = ComposerModel(channel: s.channel, thread: root.hex, conversation: conversation, devices: devices(s)) { _, _ in .queued(name: sentName) }
-        func panel(_ s: ScrollFixture) -> ThreadPanel {
-            ThreadPanel(model: s.model, icons: [:], thread: s.model.channels[s.channel]!.threads[root.hex]!, close: {}, composer: composer, channel: s.channel)
-        }
+        let composer = ComposerModel(channel: s.channel, thread: root.hex, conversation: conversation, devices: s.devices()) { _, _ in .queued(name: sentName) }
+        func panel(_ s: ScrollFixture) -> ThreadPanel { build(s, root, composer: composer) }
         let hosting = ScrollHost.host(panel(s))
         defer { hosting.window?.orderOut(nil) }
         ScrollHost.spin(1.0)
@@ -176,12 +172,10 @@ final class ThreadScrollTests: XCTestCase {
     }
 
     /// The panel with the thread's own composer, as the window builds it.
-    private func composed(_ s: ScrollFixture, _ root: MessageRef, _ composer: ComposerModel) -> ThreadPanel {
-        ThreadPanel(model: s.model, icons: [:], thread: s.model.channels[s.channel]!.threads[root.hex]!, close: {}, composer: composer, channel: s.channel)
-    }
+    private func composed(_ s: ScrollFixture, _ root: MessageRef, _ composer: ComposerModel) -> ThreadPanel { build(s, root, composer: composer) }
 
     private func composer(_ s: ScrollFixture, _ root: MessageRef) -> ComposerModel {
-        ComposerModel(channel: s.channel, thread: root.hex, conversation: ConversationModel(reading: s.model), devices: devices(s)) { _, _ in .queued(name: Data(repeating: 0xD1, count: 16)) }
+        ComposerModel(channel: s.channel, thread: root.hex, conversation: ConversationModel(reading: s.model), devices: s.devices()) { _, _ in .queued(name: Data(repeating: 0xD1, count: 16)) }
     }
 
     /// An owner who scrolled up to read, in a thread with its composer, stays in place when a reply arrives.
@@ -254,6 +248,45 @@ final class ThreadScrollTests: XCTestCase {
         try assertAtEnd(hosting, "the other thread", newest: "Section 99")
     }
 
+    /// The frame of the composer's field in the hosting view's own coordinates, from the top.
+    private func composerField(_ hosting: NSView) -> CGRect? {
+        func found(_ view: NSView) -> ComposerTextView? { view as? ComposerTextView ?? view.subviews.lazy.compactMap(found).first }
+        guard let field = found(hosting) else { return nil }
+        var frame = field.convert(field.bounds, to: hosting)
+        if !hosting.isFlipped { frame.origin.y = hosting.bounds.height - frame.maxY }
+        return frame
+    }
+
+    /// The composer stays pinned at the panel's bottom, under the thread's scroll view, whole in view: when the thread opens, while it grows and after the owner scrolled up.
+    func testTheComposerStaysPinnedAtTheBottom() throws {
+        var s = ScrollFixture()
+        let root = longThread(&s)
+        let model = composer(s, root)
+        let hosting = ScrollHost.host(composed(s, root, model))
+        defer { hosting.window?.orderOut(nil) }
+        ScrollHost.spin(1.0)
+        func assertPinned(_ step: String, file: StaticString = #filePath, line: UInt = #line) throws {
+            let field = try XCTUnwrap(composerField(hosting), "\(step): the field is in the window", file: file, line: line)
+            let scroll = try XCTUnwrap(ScrollHost.scrollView(in: hosting), file: file, line: line)
+            var area = scroll.convert(scroll.bounds, to: hosting)
+            if !hosting.isFlipped { area.origin.y = hosting.bounds.height - area.maxY }
+            let note = "\(step): field \(field), thread's scroll view \(area), window \(hosting.bounds)"
+            XCTAssertGreaterThanOrEqual(field.minY, area.maxY - 1, "the field is under the thread's scroll view, \(note)", file: file, line: line)
+            XCTAssertLessThanOrEqual(field.maxY, hosting.bounds.height - PardnerMetrics.margin + 1, "the field ends above the panel's bottom margin, \(note)", file: file, line: line)
+            XCTAssertGreaterThan(field.maxY, hosting.bounds.height - 120, "the field is at the bottom, not floating over the thread, \(note)", file: file, line: line)
+        }
+        try assertPinned("the opening")
+        let running = MessageRef(device: s.bot, name: Data(repeating: 0xEE, count: 16))
+        try wheelUp(try XCTUnwrap(ScrollHost.scrollView(in: hosting)), turns: 5)
+        try assertPinned("scrolled up")
+        for part in 1...2 {
+            s.put(4, s.bot, ["thread": root.hex, "markdown": String(repeating: "More words arrive in the answer. ", count: 30 * part)], re: running)
+            hosting.rootView = composed(s, root, model)
+            ScrollHost.spin(0.5)
+            try assertPinned("after part \(part)")
+        }
+    }
+
     /// The id a click on a task of the list gives the scroll position (C2 3.3) is the id of that line's row, early in a long thread. The click
     /// itself is not driven (a popover of an offscreen window takes no event here); the position's reaction to a later change of `scrolledID` was
     /// measured once with a delayed assignment (the view went from the end to the top of a 10,750-point thread).
@@ -270,4 +303,10 @@ final class ThreadScrollTests: XCTestCase {
         XCTAssertLessThan(index, 5, "early in the thread: the first question's line")
         XCTAssertEqual(Set(rows.map(\.id)).count, rows.count, "one row each")
     }
+}
+
+/// The same cases with the thread's panel built as the main window builds it (the selector in its header, one frame with the Files and GitHub panels).
+@MainActor
+final class ThreadScrollMainWindowTests: ThreadScrollTests {
+    override var mainWindow: Bool { true }
 }

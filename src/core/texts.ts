@@ -162,6 +162,47 @@ export const PANEL_LIST_REFUSED = "The list of files could not be shared: {error
 // The list whose copy the bot lost when it stopped, as `FILE_LOST` says for a file.
 export const PANEL_LIST_LOST =
   "The list of files could not be sent: the bot lost its copy when it stopped.";
+// The GitHub panel (`gh` on the bot's machine). The app names the bot where the sentences say "the bot's".
+export const GITHUB_NO_GH = "gh is not installed on the bot's machine.";
+// `{code}` is gh's exit code and `{line}` the first line of its stderr, never anything it printed on stdout.
+export const GITHUB_SIGNED_OUT =
+  "gh on the bot's machine is not signed in to GitHub (exit {code}): {line}";
+export const GITHUB_NO_REMOTE = "This folder has no GitHub remote.";
+// No trust verdict to act on: the agent has no record of trusted repositories, or none pardner can look up.
+export const GITHUB_NO_TRUST_RECORD = naming(
+  "pardner cannot tell which repositories {agent} trusts, so it runs no git or gh for it.",
+);
+export const GITHUB_TRUST_UNREAD =
+  "pardner could not tell whether this repository is trusted, so it ran no git or gh in it. Try again.";
+export const GITHUB_ORIGIN_UNREAD =
+  "git could not read this repository's origin, or took too long. Try again.";
+export const GITHUB_UNTRUSTED = naming(
+  "{agent} has not trusted this repository yet, so pardner runs no git or gh in it. Open " +
+    "`{cli}` in its folder in the terminal once and accept the trust dialog, then refresh.",
+);
+// One run of the panel that failed while the others answered: `{code}` and `{line}` as above.
+export const GITHUB_RUN_FAILED = "gh failed (exit {code}): {line}";
+export const GITHUB_RUN_TIMED_OUT = "gh did not answer in {seconds} seconds.";
+export const GITHUB_RUN_UNREADABLE = "gh printed something that is not the list it was asked for.";
+export const GITHUB_RUN_TOO_LARGE = "gh printed more than {size} MiB and was stopped.";
+export const GITHUB_COMMITS_FAILED = "git could not read the commits, or took too long.";
+export const GITHUB_NO_BRANCH = "The repository has no default branch to read the commits of.";
+export const GITHUB_LIST_REFUSED = "The GitHub lists could not be shared: {error}.";
+export const GITHUB_LIST_LOST =
+  "The GitHub lists could not be sent: the bot lost its copy when it stopped.";
+export const ISSUE_BAD_TITLE = "An issue needs a title of 1 to {limit} characters.";
+export const ISSUE_FAILED = "The issue was not created. gh failed (exit {code}): {line}";
+export const ISSUE_NOT_STARTED =
+  "The issue was not created. gh could not be started on the bot's machine.";
+// After a timeout or an unreadable answer the issue may exist (accepted, design D6).
+export const ISSUE_UNCONFIRMED =
+  "gh did not confirm the issue. Check the repository before creating it again.";
+export const ISSUE_ANSWER_REFUSED =
+  "The issue was created, but its address could not be shared: {error}. " +
+  "Check the repository before creating it again.";
+export const ISSUE_ANSWER_LOST =
+  "The issue was created, but the bot lost its answer when it stopped. " +
+  "Check the repository before creating it again.";
 // What the model reads when it asks the daemon to share a file into the thread. `{path}` is the
 // path it sent (`SHARE_DONE`: the file's path from the folder); `{size}` the most the chat takes as one file; `{error}` the chat's own code.
 export const SHARE_DONE = "`{path}` was shared into the thread.";

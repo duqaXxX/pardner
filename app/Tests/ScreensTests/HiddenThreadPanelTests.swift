@@ -18,14 +18,6 @@ final class HiddenThreadPanelTests: XCTestCase {
         ((view as? V).map { [$0] } ?? []) + view.subviews.flatMap { find(type, in: $0) }
     }
 
-    private func select(_ index: Int, in hosting: NSView) throws {
-        let control = try XCTUnwrap(find(NSSegmentedControl.self, in: hosting).last)
-        control.selectedSegment = index
-        XCTAssertTrue(control.sendAction(control.action, to: control.target))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        hosting.layoutSubtreeIfNeeded()
-    }
-
     private func key(_ chars: String, code: UInt16, in window: NSWindow) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
@@ -68,8 +60,8 @@ final class HiddenThreadPanelTests: XCTestCase {
         defer { window.close() }
         let field = try XCTUnwrap(threadField(hosting), "the thread composer's field is drawn and editable")
         XCTAssertTrue(window.makeFirstResponder(field))
-        try select(1, in: hosting) // Files
-        XCTAssertTrue(find(NSSegmentedControl.self, in: hosting).last?.selectedSegment == 1, "the Files panel shows")
+        try PanelSelectorDriver(hosting: hosting, options: [.thread, .files]).click(.files)
+        XCTAssertEqual(try PanelSelectorDriver(hosting: hosting, options: [.thread, .files]).chosen(), .files, "the Files panel shows")
         XCTAssertFalse(window.firstResponder === field, "the hidden thread composer still has the keyboard")
         key("y", code: 16, in: window)
         XCTAssertEqual(threadComposer.text, "", "typing went into the hidden thread composer: \(threadComposer.text)")
@@ -81,7 +73,7 @@ final class HiddenThreadPanelTests: XCTestCase {
         let (window, hosting, _, _) = try setUp()
         defer { window.close() }
         let field = try XCTUnwrap(threadField(hosting))
-        try select(1, in: hosting) // Files
+        try PanelSelectorDriver(hosting: hosting, options: [.thread, .files]).click(.files)
         window.makeFirstResponder(nil)
         var reached = false
         for _ in 0..<40 {
@@ -95,9 +87,9 @@ final class HiddenThreadPanelTests: XCTestCase {
         let (window, hosting, threadComposer, _) = try setUp()
         defer { window.close() }
         let field = try XCTUnwrap(threadField(hosting))
-        try select(1, in: hosting) // Files
+        try PanelSelectorDriver(hosting: hosting, options: [.thread, .files]).click(.files)
         XCTAssertFalse(field.acceptsFirstResponder, "hidden: no keyboard")
-        try select(0, in: hosting) // Thread
+        try PanelSelectorDriver(hosting: hosting, options: [.thread, .files]).click(.thread)
         XCTAssertTrue(field.acceptsFirstResponder, "back: the same field takes the keyboard")
         XCTAssertTrue(window.makeFirstResponder(field))
         key("y", code: 16, in: window)
