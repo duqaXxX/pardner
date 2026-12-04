@@ -79,7 +79,7 @@ final class SelectedMessageTests: XCTestCase {
             XCTAssertTrue(isBand(rep, x: 150, y: 77), "8 points below the block (it ends at 70)")
             XCTAssertFalse(isBand(rep, x: 150, y: 79), "and no more")
             XCTAssertFalse(isBand(render(band(selected: false, dark: dark), size: size, dark: dark), x: 0, y: 55), "no band unselected")
-            if !dark { XCTAssertEqual(rgb(rep, 0, 55).map { $0.rounded() }, [228, 236, 249], "the light band is #E4ECF9") }
+            if !dark { XCTAssertEqual(rgb(rep, 0, 55).map { $0.rounded() }, [195, 206, 226], "the light band is #C3CEE2") }
         }
     }
 
@@ -148,7 +148,7 @@ final class SelectedMessageTests: XCTestCase {
         for y in 0..<rep.pixelsHigh {
             for x in 0..<rep.pixelsWide {
                 guard let p = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                if abs(p.redComponent - 0x2F / 255) + abs(p.greenComponent - 0x5F / 255) + abs(p.blueComponent - 0xB3 / 255) < 0.03 { count += 1 }
+                if abs(p.redComponent - 0x2A / 255) + abs(p.greenComponent - 0x56 / 255) + abs(p.blueComponent - 0xA6 / 255) < 0.03 { count += 1 }
             }
         }
         return count
