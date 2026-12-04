@@ -20,7 +20,7 @@ export type RecoveryOutcome =
 export type Effect =
   | { do: "dial"; conn: number; purpose: "active" | "upload" | "recover" }
   | { do: "send"; conn: number; bytes: Bytes; paced?: true } // `paced`: a chunk of a put, whose write the driver reports with `written`
-  | { do: "close"; conn: number; why?: string } // `why`: the error or the deadline that made the link close it
+  | { do: "close"; conn: number; why?: string; refused?: number } // `why`: the error or the deadline that made the link close it; `refused`: the reason of the `refused` that ended a give-back, for the driver to word
   | { do: "wake"; at: number } // the one timer: it replaces any earlier wake
   | { do: "persist"; what: Persist }
   | { do: "deliver"; out: Out }

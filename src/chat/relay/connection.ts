@@ -20,6 +20,20 @@ import type { Store } from "./store.ts";
 
 const SPKI = Buffer.from("3059301306072a8648ce3d020106082a8648ce3d030107034200", "hex");
 
+// What each reason of `refused` means (the relay's `Reason` in `src/relay/proofs.ts`) and what the
+// owner does about it; 6 is not here, since the reading turns it into a put-back. 1, 2 and 5 reach
+// the log through the reading's `refused`; 3 only through the type, since the bot's `Connection`
+// builds its `Link` with no recovery, and through a give-back that the relay refuses with it.
+const REFUSED: Record<number, string> = {
+  1: "this bot was removed from your devices; set it up again with pardner setup and add it on your device with Add a bot",
+  2: "the relay does not know this bot; add it on your device with Add a bot",
+  3: "the recovery key is not the relay's current one; recover on your device with the current recovery key",
+  5: "the relay could not verify this bot's proof of its keys; if this goes on, set it up again with pardner setup and add it on your device with Add a bot",
+};
+
+/** The words for a refusal's reason; a reason with no text still names its number. */
+const refusedWords = (reason: number): string => REFUSED[reason] ?? `reason ${reason}`;
+
 /** Time, for a test to drive: `wait` is a back-off, `idle` a limit on silence. True when the time passed, false when `signal` ended it. */
 export interface Clock {
   now(): number;
@@ -259,6 +273,8 @@ export class Connection {
       }
       case "close":
         if (fx.why) this.#o.log(`relay: ${fx.why}`);
+        if (fx.refused !== undefined)
+          this.#o.log(`relay: give-back refused: ${refusedWords(fx.refused)}`);
         this.#sockets.get(fx.conn)?.destroy();
         this.#sockets.delete(fx.conn);
         break;
@@ -291,7 +307,7 @@ export class Connection {
     const ms = Math.max(at - this.#now, 0); // the time the link was last given, as its deadlines are
     if (waiting && at !== this.#waitAt) {
       this.#waitAt = at;
-      this.#o.log(`relay: connection ended, dialing again in ${ms / 1000} s`);
+      this.#o.log(`relay: connection ended, dialing again in ${Math.round(ms / 1000)} s`);
     }
     const timer = waiting ? this.#clock.wait(ms, signal) : this.#clock.idle(ms, signal);
     void timer.then((passed) => {
@@ -334,7 +350,7 @@ export class Connection {
         log("relay: read to rest");
         break;
       case "refused":
-        log(`relay: refused, reason ${out.reason}`);
+        log(`relay: refused: ${refusedWords(out.reason)}`);
         return;
       case "put-back":
         log("relay: it must be recreated, the bot dials no more");
