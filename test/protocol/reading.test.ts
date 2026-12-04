@@ -687,3 +687,25 @@ test("a history seal to a recovery key opens an epoch that its entry sealed to n
   play(without, [s.wire.served(), ...s.wire.read()]);
   assert.equal(without.channel(s.channel)?.key, undefined);
 });
+
+test("bot lights 3.4: a present of a served reading is the set as the relay gave it, and changes nothing the reading holds", () => {
+  const { r } = read();
+  const [cursor, head, state] = [r.cursor, r.kept.head, r.state];
+  const bots = [fill(0x31), fill(0x32)];
+  assert.deepEqual(r.take({ type: "present", bots }), [{ do: "present", bots }]);
+  assert.deepEqual(r.take({ type: "present", bots: [] }), [{ do: "present", bots: [] }]);
+  assert.equal(r.cursor, cursor);
+  assert.equal(r.kept.head, head);
+  assert.equal(r.state, state, "still at rest");
+});
+
+test("bot lights 3.4: a present before the relay served the connection, or after a fault, is no output", () => {
+  const s = scene();
+  const r = new Reading(s.who);
+  assert.deepEqual(r.take({ type: "present", bots: [fill(0x31)] }), [], "before served");
+  const t = scene();
+  const faulted = new Reading(t.who);
+  play(faulted, [t.wire.served(), { type: "head", n: 1, chain: fill(1), sig: fill(1, 64) }]);
+  assert.equal(faulted.state, "fault");
+  assert.deepEqual(faulted.take({ type: "present", bots: [] }), [], "a final state takes nothing");
+});

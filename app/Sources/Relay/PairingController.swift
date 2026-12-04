@@ -81,6 +81,18 @@ public enum PairingFaultKind: Sendable, Equatable {
     case failed
 }
 
+/// The link to the relay as the sidebar's light shows it (connection lights design 2.1).
+public enum LinkLight: Sendable, Equatable {
+    /// The link is proven and read to the end (a `rest`).
+    case connected
+    /// A dial, or TLS up and nothing proven yet, or the link dropped: it dials again.
+    case reconnecting
+    /// The relay cannot be reached, or answers and serves nothing; the link dials again after its back-off.
+    case unreached
+    /// The connection ended for good (put back, a fault, a removal, a stop): nothing dials until a new connection starts.
+    case ended
+}
+
 public enum PairingPhase: Sendable, Equatable {
     /// `launch()` has not run.
     case starting
@@ -250,6 +262,15 @@ public actor PairingController {
     public internal(set) var channels = ChannelsState() { didSet { channelOut.yield(channels) } }
     public nonisolated let channelStates: AsyncStream<ChannelsState>
     private let channelOut: AsyncStream<ChannelsState>.Continuation
+    /// The state of the link to the relay, as the sidebar's light shows it (connection lights design 2.1); every change is also yielded on `lights`, newest only.
+    public internal(set) var light = LinkLight.reconnecting { didSet { if light != oldValue { lightOut.yield(light) } } }
+    public nonisolated let lights: AsyncStream<LinkLight>
+    private let lightOut: AsyncStream<LinkLight>.Continuation
+    /// The ids of the person's bots the relay says are connected, the newest `present` of this connection, raw (connection lights design 3.4); nil is no `present` yet on this connection.
+    /// Memory only; the device log's filter is applied where a bot's light is drawn, since a `present` can arrive before the entry that adds the bot it names.
+    public internal(set) var present: Set<Data>? { didSet { if present != oldValue { presentOut.yield(present) } } }
+    public nonisolated let presents: AsyncStream<Set<Data>?>
+    private let presentOut: AsyncStream<Set<Data>?>.Continuation
 
     public init(keys: any KeyStore & Sendable, pairing: PairingStore, linkFolder: URL,
                 makeHost: @escaping MakeHost = PairingController.bundledHost, connect: @escaping Connect = PairingController.relayConnection,
@@ -257,6 +278,8 @@ public actor PairingController {
         (self.keys, self.pairing, self.linkFolder, self.makeHost, self.connect, self.clock) = (keys, pairing, linkFolder, makeHost, connect, clock)
         (deviceStates, deviceOut) = AsyncStream.makeStream(of: DevicesState.self, bufferingPolicy: .bufferingNewest(1))
         (channelStates, channelOut) = AsyncStream.makeStream(of: ChannelsState.self, bufferingPolicy: .bufferingNewest(1))
+        (lights, lightOut) = AsyncStream.makeStream(of: LinkLight.self, bufferingPolicy: .bufferingNewest(1))
+        (presents, presentOut) = AsyncStream.makeStream(of: Set<Data>?.self, bufferingPolicy: .bufferingNewest(1))
         (phases, phaseOut) = AsyncStream.makeStream(of: PairingPhase.self, bufferingPolicy: .bufferingNewest(1))
         (readings, readingOut) = AsyncStream.makeStream(of: ReadingEvent.self)
     }
@@ -561,6 +584,8 @@ public actor PairingController {
         readingOut.finish()
         deviceOut.finish()
         channelOut.finish()
+        lightOut.finish()
+        presentOut.finish()
     }
 
     // MARK: the connection's events
@@ -597,8 +622,14 @@ public actor PairingController {
         case .dialing:
             atRest = false // a new dial reads again from the cursor: nothing is declared from the partial read before the next rest
             secretRetyped = false // `refused` stays until the person types the secret again: no later dial carries `enrol`
-        case .reached: reachable = true
-        case .unreached: reachable = false
+            dialed()
+            present = nil // a new connection asks again (`watch` at its rest): what the last one said is not this one's
+        case .reached:
+            reachable = true
+            dialed() // TLS is up and nothing is proven yet
+        case .unreached:
+            reachable = false
+            light = .unreached
         case .enrolled: await becomePaired()
         // The link gives `enrol-refused` and then the delivered `refused 2`: the person is asked once (the app-link ledger, "For P3").
         case .enrolRefused: askForSecret()
@@ -615,12 +646,17 @@ public actor PairingController {
                 // pairing state. The model already holds the whole batch; the reset that follows a stop clears it.
                 guard id == connectionID else { break }
                 reachable = true
-                switch (view["do"]?.stringValue, view["reason"]?.numberValue.map(Int.init)) {
+                let (word, reason) = (view["do"]?.stringValue, view["reason"]?.numberValue.map(Int.init))
+                // The relay answered and serves nothing (reason 6 arrives as `put-back`, never as `refused`); a removal below ends the light, which is set after this.
+                if word == "refused" { light = .unreached }
+                switch (word, reason) {
                 case ("rest", _):
+                    light = .connected
                     await becomePaired()
                     atRest = true
                     await evaluateRecovery()
                     await settle() // every rest: a pending entry is read back, sent again or rebuilt (design 3.6)
+                case ("present", _): if let bots = view["bots"]?.arrayValue { present = Set(bots.compactMap(\.bytesValue)) }
                 case ("refused", 2?) where stored?.stage == .enrolling: askForSecret()
                 case ("refused", 2?) where stored?.stage == .joining: waitForAdd()
                 case ("refused", 1?) where removable: await markRemoved()
@@ -636,6 +672,11 @@ public actor PairingController {
         case .faulted(let message): await hostFaulted(message)
         case .profile, .usage, .names, .arrangement, .profileWrite, .outbox, .creating, .channelRefused, .channelFault, .channelFaultDropped, .loaded, .page, .dropped: break
         }
+    }
+
+    /// A dial or a connection that reached the relay shows amber, except while the light is red: it stays red until a rest, so a relay that keeps failing does not blink.
+    private func dialed() {
+        if light != .unreached { light = .reconnecting }
     }
 
     /// The device names a `names` effect tells (kind 16), and the list drawn again with them.
@@ -776,6 +817,7 @@ public actor PairingController {
         let connection = try connect(host, keys, person, RelayEndpoint(host: state.relay.host, port: state.relay.port, pin: state.relay.key), linkStore, enrolment, recover, state.name) // the name typed at setup or at a join (names design 4.2, 4.3)
         connectionID += 1
         atRest = false
+        light = .reconnecting
         forgetHeldKeys() // a new link holds no recovery key
         let id = connectionID
         // The new link reads the sequence from position 0: the model starts empty and is rebuilt in order, rather than patched one
@@ -794,6 +836,8 @@ public actor PairingController {
     func stopConnection() async {
         connectionID += 1
         atRest = false
+        present = nil
+        light = .ended // every caller leaves no connection running; a new one is `startConnection`'s, which sets the light again
         // What an ended connection told is not the next one's, except the refusals the screen has not taken: a stop must not lose them (`eraseAll` does).
         let untaken = channels.undelivered
         channels = ChannelsState()

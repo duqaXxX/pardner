@@ -92,6 +92,10 @@ public enum PardnerColor {
     public static let sideBrandText = Tokens.color("side-brand-text")
     /// An error line on the sidebar: the window's red does not read on dark blue.
     public static let sideDelText = Tokens.color("side-del-text")
+    /// The connection light on the sidebar's ground (the same value in both themes): connected, reconnecting, not connected. Not the agent's amber, which means a mention or a bot.
+    public static let sideLightOn = Tokens.color("side-light-on")
+    public static let sideLightWait = Tokens.color("side-light-wait")
+    public static let sideLightOff = Tokens.color("side-light-off")
     /// The right-hand panel.
     public static let panel = Tokens.color("panel")
     /// The frame around the reading surface: the headers, the tabs, the session's data and the composer's zone. Grey in the light theme, the

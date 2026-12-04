@@ -213,6 +213,8 @@ const TYPES: [string, number, Frame, Bytes][] = [
     { type: "upload-done", request: 9, head, sig: sig(1) },
     cat(u(9, 4), headBytes, sig(1)),
   ],
+  ["watch", 0x10, { type: "watch" }, new Uint8Array()],
+  ["present", 0x4c, { type: "present", bots: [fill(3), fill(5)] }, cat(u(2, 4), fill(3), fill(5))],
   [
     "enrol",
     0x0d,
@@ -288,6 +290,38 @@ test("a get names its positions as a list and the frame carries them as they com
     false,
     "a count past the bytes",
   );
+});
+
+test("a present is a set of device ids: ascending as unsigned bytes, none twice, none short, nothing left over, and it encodes as it decodes (6.7, crypto 3)", () => {
+  const [low, mid, high] = [fill(0), Uint8Array.of(...fill(0, 31), 1), fill(255)];
+  const frame = (...bots: Bytes[]): Bytes => framed(0x4c, cat(u(bots.length, 4), ...bots));
+  for (const bots of [[], [mid], [low, mid, high]]) {
+    const bytes = frame(...bots);
+    assert.deepEqual(encodeFrame({ type: "present", bots }, true), bytes);
+    assert.deepEqual(readFrame(bytes, true), { ok: true, value: { type: "present", bots } });
+  }
+  for (const [what, bytes] of [
+    ["out of order", frame(mid, low)],
+    ["the last one first", frame(low, high, mid)],
+    ["an id twice", frame(mid, mid)],
+    ["a count past the bytes", framed(0x4c, u(0xffffff, 4))],
+    ["a count of 2 over one id", framed(0x4c, cat(u(2, 4), low))],
+    ["an id of 31 bytes", framed(0x4c, cat(u(1, 4), low.subarray(1)))],
+    ["a byte left over", framed(0x4c, cat(u(1, 4), low, Uint8Array.of(0)))],
+    ["no count", framed(0x4c, new Uint8Array())],
+  ] as const)
+    assert.equal(readFrame(bytes, true).ok, false, what);
+  assert.throws(() => encodeFrame({ type: "present", bots: [mid, mid] }, true), RangeError);
+  assert.deepEqual(
+    encodeFrame({ type: "present", bots: [high, low] }, true),
+    frame(low, high),
+    "the writer sorts, as the package's every set does",
+  );
+});
+
+test("a watch has no field: a byte after its type is refused (6.7)", () => {
+  assert.equal(readFrame(framed(0x10, Uint8Array.of(0)), true).ok, false);
+  assert.deepEqual(encodeFrame({ type: "watch" }, true), framed(0x10, new Uint8Array()));
 });
 
 test("the type 0x0b stays unused and 0x09 retired", () => {

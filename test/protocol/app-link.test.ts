@@ -5278,3 +5278,22 @@ test("paged history U3 row 1: a relay restart after a deletion erased a held mes
     "the message the owner sends after the restart goes out",
   );
 });
+
+test("bot lights: the app's link asks which bots are connected at its first rest, again with a probe after a network change, and tells each set the relay sends as a view", () => {
+  const s = scene();
+  s.epoch();
+  const r = rig(s);
+  const connected = r.connect(0);
+  assert.equal(only(connected, "watch").length, 1, "one watch, at the first rest");
+  assert.deepEqual(
+    only(r.link.networkUp(5), "watch"),
+    [{ type: "watch" }],
+    "and again with the probe that follows a network change",
+  );
+  const bots = [fill(0x31), fill(0x32)];
+  const told = r.give([{ type: "present", bots }], 6);
+  assert.deepEqual(
+    told.filter((e) => e.do === "deliver"),
+    [{ do: "deliver", out: { do: "present", bots } }],
+  );
+});

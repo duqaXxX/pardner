@@ -1097,4 +1097,113 @@ final class ComposerFieldTests: XCTestCase {
         XCTAssertEqual(model.text, tower(31))
         XCTAssertNil(model.notice)
     }
+
+    // MARK: the bot's light (connection lights design 3.4, 7.3)
+
+    /// The pixels of `view`, drawn at its size, that are the relay light's green (`side-light-on`) or red (`side-light-off`).
+    private func lightPixels(_ view: NSView) throws -> (green: Int, red: Int) {
+        view.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        var (green, red) = (0, 0)
+        for x in 0..<rep.pixelsWide { for y in 0..<rep.pixelsHigh {
+            guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if abs(c.redComponent - 0x4F / 255) + abs(c.greenComponent - 0xD1 / 255) + abs(c.blueComponent - 0x8B / 255) < 0.05 { green += 1 }
+            if abs(c.redComponent - 0xF7 / 255) + abs(c.greenComponent - 0x7F / 255) + abs(c.blueComponent - 0x7C / 255) < 0.05 { red += 1 }
+        } }
+        return (green, red)
+    }
+
+    private func hosted<V: View>(_ view: V, width: CGFloat = 360, height: CGFloat = 240) -> NSView {
+        _ = NSApplication.shared
+        _ = PardnerFonts.register()
+        let host = NSHostingView(rootView: view)
+        host.appearance = NSAppearance(named: .aqua)
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        return host
+    }
+
+    func testTheAtListDrawsEachBotsLightOnItsAvatar() throws {
+        let model = model(label: false)
+        model.edited("@")
+        XCTAssertTrue(model.picking)
+        func drawn(_ link: LinkModel?) throws -> (green: Int, red: Int) { try lightPixels(hosted(BotList(model: model, icons: [:]).environment(\.link, link), height: 60)) }
+        let online = try drawn(LinkModel(light: .connected, present: [mini]))
+        XCTAssertGreaterThan(online.green, 20)
+        XCTAssertEqual(online.red, 0)
+        let offline = try drawn(LinkModel(light: .connected, present: []))
+        XCTAssertEqual(offline.green, 0)
+        XCTAssertGreaterThan(offline.red, 20)
+        let unknown = try drawn(LinkModel(light: .connected, present: nil))
+        XCTAssertEqual(unknown.green + unknown.red, 0, "grey")
+        let none = try drawn(nil)
+        XCTAssertEqual(none.green + none.red, 0, "a list with no pairing has no light")
+    }
+
+    func testTheChosenBotsChipCarriesItsLight() throws {
+        let model = model()
+        XCTAssertNotNil(model.label)
+        func drawn(_ link: LinkModel?) throws -> (green: Int, red: Int) { try lightPixels(hosted(ComposerView(model: model).environment(\.link, link))) }
+        let online = try drawn(LinkModel(light: .connected, present: [mini]))
+        XCTAssertGreaterThan(online.green, 20)
+        let offline = try drawn(LinkModel(light: .connected, present: []))
+        XCTAssertGreaterThan(offline.red, 20)
+        let none = try drawn(nil)
+        XCTAssertEqual(none.green + none.red, 0)
+    }
+
+    /// A label outlives the bot's removal from the devices; a bot the log no longer lists as active has no light, though the chip still names it.
+    func testTheChipOfARemovedBotCarriesNoLight() throws {
+        var state = DevicesState()
+        func row(active: Bool) -> DeviceRow {
+            DeviceRow(id: mini, kind: .bot, label: nil, shortForm: "", adder: .none, position: 2, active: active, isThisMac: false, seenAt: nil,
+                      onlyHolderEpochs: 0, addedWhileRemoving: false)
+        }
+        state.rows = [row(active: true)]
+        let devices = DevicesModel(state: state)
+        let model = ComposerModel(channel: channel, thread: nil, conversation: ConversationModel(reading: ReadingModel()), devices: devices) { [self] _, _ in outcome }
+        model.edited("@")
+        model.pick(mini)
+        XCTAssertEqual(model.label, mini)
+        func drawn() throws -> (green: Int, red: Int) { try lightPixels(hosted(ComposerView(model: model).environment(\.link, LinkModel(light: .connected, present: [mini])))) }
+        XCTAssertGreaterThan(try drawn().green, 20, "while the bot is active its chip has the light")
+        state.rows = [row(active: false)]
+        devices.apply(state)
+        XCTAssertEqual(model.label, mini, "the label stays")
+        let removed = try drawn()
+        XCTAssertEqual(removed.green + removed.red, 0, "a removed bot has no light, online or not")
+    }
+
+    /// The dot's ring is in the ground of the row it is on: the raised one for the row the keys are on, the list's surface for any other.
+    func testTheAtListRingsTheLightInItsRowsGround() throws {
+        var state = DevicesState()
+        let other = Data(repeating: 3, count: 32)
+        state.rows = [mini, other].enumerated().map { DeviceRow(id: $1, kind: .bot, label: "bot-\($0)", shortForm: "", adder: .none, position: 2 + $0, active: true, isThisMac: false, seenAt: nil,
+                                                                  onlyHolderEpochs: 0, addedWhileRemoving: false) }
+        let model = ComposerModel(channel: channel, thread: nil, conversation: ConversationModel(reading: ReadingModel()), devices: DevicesModel(state: state)) { [self] _, _ in outcome }
+        model.edited("@")
+        XCTAssertEqual(model.matches().count, 2)
+        XCTAssertEqual(model.pickIndex, 0)
+        let view = hosted(BotList(model: model, icons: [:]).environment(\.link, LinkModel(light: .connected, present: [mini, other])), height: 80)
+        view.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        func isGreen(_ c: NSColor) -> Bool { abs(c.redComponent - 0x4F / 255) + abs(c.greenComponent - 0xD1 / 255) + abs(c.blueComponent - 0x8B / 255) < 0.05 }
+        func colour(_ x: Int, _ y: Int) throws -> NSColor { try XCTUnwrap(rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)) }
+        // Each row's dot: the green pixels in its half of the list. The ring is the pixel past the dot's right edge, on the dot's middle line.
+        var rings: [NSColor] = [], grounds: [NSColor] = []
+        for half in [0 ..< rep.pixelsHigh / 2, rep.pixelsHigh / 2 ..< rep.pixelsHigh] {
+            var greens: [(x: Int, y: Int)] = []
+            for x in 0 ..< rep.pixelsWide { for y in half where isGreen(try colour(x, y)) { greens.append((x, y)) } }
+            let right = try XCTUnwrap(greens.map(\.x).max()), mid = greens.map(\.y).sorted()[greens.count / 2]
+            rings.append(try colour(right + 2, mid))
+            grounds.append(try colour(rep.pixelsWide - 4, mid))
+        }
+        for (ring, ground) in zip(rings, grounds) {
+            XCTAssertEqual(ring.redComponent, ground.redComponent, accuracy: 0.02)
+            XCTAssertEqual(ring.greenComponent, ground.greenComponent, accuracy: 0.02)
+            XCTAssertEqual(ring.blueComponent, ground.blueComponent, accuracy: 0.02)
+        }
+        XCTAssertNotEqual(grounds[0], grounds[1], "the highlighted row's ground differs from the other's")
+    }
 }
