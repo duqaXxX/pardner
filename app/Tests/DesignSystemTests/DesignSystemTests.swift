@@ -79,7 +79,7 @@ final class DesignSystemTests: XCTestCase {
     /// The connection light's three colours are made for the sidebar's ground, which is dark blue in the light theme and near black in the dark one:
     /// one value for both themes, as the sidebar's error line has, and not the amber of a mention or a bot.
     func testTheConnectionLightsColoursAreOneValueInBothThemes() throws {
-        let want = ["side-light-on": "#4FD18B", "side-light-wait": "#F0B33C", "side-light-off": "#F77F7C"]
+        let want = ["side-light-on": "#4FD18B", "side-light-wait": "#F0B33C", "side-light-off": "#FF6B63"]
         for (name, hex) in want {
             let pair = try XCTUnwrap(Tokens.pairs[name], name)
             XCTAssertEqual(pair.light, RGBA(hex), name)
