@@ -18,7 +18,8 @@ final class SidebarSectionsTests: XCTestCase {
         override func stringArray(forKey key: String) -> [String]? { nil }
     }
 
-    private func rig(_ layout: [(UInt8, [UInt8])], current: Bool = true) -> SectionsModel {
+    /// `parents` gives a section's parent by id byte; the sections are named `s` and their byte, in the content's order.
+    private func rig(_ layout: [(UInt8, [UInt8])], parents: [UInt8: UInt8] = [:], current: Bool = true) -> SectionsModel {
         let conversation = ConversationModel()
         let model = SectionsModel(conversation: conversation, channels: ChannelsModel(devices: DevicesModel()), defaults: MemoryDefaults()) { _ in .ended }
         for (position, byte) in Set(layout.flatMap(\.1)).sorted().enumerated() {
@@ -27,7 +28,8 @@ final class SidebarSectionsTests: XCTestCase {
                 "name": .bytes(Data([byte])), "time": .number(0), "kind": .number(2),
             ])]))
         }
-        let sections: [HostValue] = layout.map { .object(["id": .string(Self.hex($0.0)), "name": .string("s\($0.0)"), "channels": .array($0.1.map { .string(Self.hex($0)) })]) }
+        let sections: [HostValue] = layout.map { .object(["id": .string(Self.hex($0.0)), "name": .string("s\($0.0)"), "channels": .array($0.1.map { .string(Self.hex($0)) }),
+                                                                  "parent": parents[$0.0].map { .string(Self.hex($0)) } ?? .null]) }
         conversation.apply(.arrangement(.object(["sections": .array(sections), "current": .bool(current), "behind": .bool(false), "notApplied": .bool(false)])))
         return model
     }
@@ -59,11 +61,39 @@ final class SidebarSectionsTests: XCTestCase {
     }
 
     func testARenameOfASectionThatIsGoneCloses() {
-        let tree = rig([(0xA1, [])]).tree
-        XCTAssertEqual(SectionsMenu.kept(.rename(section: Self.hex(0xA1)), in: tree), .rename(section: Self.hex(0xA1)))
-        XCTAssertNil(SectionsMenu.kept(.rename(section: Self.hex(0xA2)), in: tree))
-        XCTAssertEqual(SectionsMenu.kept(.new(channel: nil), in: tree), .new(channel: nil))
-        XCTAssertNil(SectionsMenu.kept(nil, in: tree))
+        let model = rig([(0xA1, [])])
+        XCTAssertEqual(SectionsMenu.kept(.rename(section: Self.hex(0xA1)), in: model), .rename(section: Self.hex(0xA1)))
+        XCTAssertNil(SectionsMenu.kept(.rename(section: Self.hex(0xA2)), in: model))
+        XCTAssertEqual(SectionsMenu.kept(.new(channel: nil), in: model), .new(channel: nil))
+        XCTAssertEqual(SectionsMenu.kept(.new(channel: nil, parent: Self.hex(0xA1)), in: model), .new(channel: nil, parent: Self.hex(0xA1)))
+        XCTAssertNil(SectionsMenu.kept(.new(channel: nil, parent: Self.hex(0xA2)), in: model), "the field of a new section inside a section that is gone closes")
+        XCTAssertNil(SectionsMenu.kept(nil, in: model))
+    }
+
+    /// A field hidden under a folded ancestor would keep `edit` set, which hides the sidebar's error line (gated on no edit open).
+    func testAFieldOfASectionFoldedUnderItsAncestorCloses() {
+        let model = rig([(0xA1, []), (0xA2, []), (0xA3, [])], parents: [0xA2: 0xA1])
+        model.toggleFold(Self.hex(0xA1))
+        XCTAssertNil(SectionsMenu.kept(.rename(section: Self.hex(0xA2)), in: model), "a rename of a section the fold hides closes")
+        XCTAssertNil(SectionsMenu.kept(.new(channel: nil, parent: Self.hex(0xA2)), in: model), "so does a new section inside it")
+        XCTAssertEqual(SectionsMenu.kept(.rename(section: Self.hex(0xA1)), in: model), .rename(section: Self.hex(0xA1)), "the folded section itself is shown")
+        XCTAssertEqual(SectionsMenu.kept(.new(channel: nil, parent: Self.hex(0xA1)), in: model), .new(channel: nil, parent: Self.hex(0xA1)))
+        XCTAssertEqual(SectionsMenu.kept(.rename(section: Self.hex(0xA3)), in: model), .rename(section: Self.hex(0xA3)), "a section outside the fold stays")
+        model.toggleFold(Self.hex(0xA1))
+        XCTAssertEqual(SectionsMenu.kept(.rename(section: Self.hex(0xA2)), in: model), .rename(section: Self.hex(0xA2)), "unfolded, it is shown again")
+    }
+
+    func testTheFieldOfANewSectionInsideSitsAfterTheLastSubsectionShown() {
+        // A1 holds A2 (which holds A3) and A4; A5 is a second top-level section.
+        let model = rig([(0xA1, []), (0xA2, []), (0xA3, []), (0xA4, []), (0xA5, [])], parents: [0xA2: 0xA1, 0xA3: 0xA2, 0xA4: 0xA1])
+        XCTAssertEqual(SectionsMenu.lastShown(under: Self.hex(0xA1), in: model.visible), Self.hex(0xA4), "after the subsections, the deepest last line included")
+        XCTAssertEqual(SectionsMenu.lastShown(under: Self.hex(0xA2), in: model.visible), Self.hex(0xA3))
+        XCTAssertEqual(SectionsMenu.lastShown(under: Self.hex(0xA4), in: model.visible), Self.hex(0xA4), "a section with no subsection: its own lines")
+        XCTAssertEqual(SectionsMenu.lastShown(under: Self.hex(0xA5), in: model.visible), Self.hex(0xA5), "the last section of the list")
+        model.toggleFold(Self.hex(0xA2))
+        XCTAssertEqual(SectionsMenu.lastShown(under: Self.hex(0xA2), in: model.visible), Self.hex(0xA2), "folded, its subsections are not shown")
+        XCTAssertEqual(SectionsMenu.lastShown(under: Self.hex(0xA1), in: model.visible), Self.hex(0xA4))
+        XCTAssertNil(SectionsMenu.lastShown(under: Self.hex(0xA3), in: model.visible), "a parent that is not shown has no place")
     }
 
     func testAFoldedSectionCountsTheSessionsWaitingInItsChannels() throws {
@@ -77,8 +107,38 @@ final class SidebarSectionsTests: XCTestCase {
         ]))
         let waiting = try XCTUnwrap(Sidebar.waitingCount(try XCTUnwrap(model.channels[sample.channel])))
         let both = SectionsModel.Group(id: "a", name: "Work", channels: [sample.channel, quiet])
-        XCTAssertEqual(SectionsMenu.waiting(both, in: model), waiting)
-        XCTAssertNil(SectionsMenu.waiting(SectionsModel.Group(id: "b", name: "Quiet", channels: [quiet]), in: model))
-        XCTAssertNil(SectionsMenu.waiting(SectionsModel.Group(id: "c", name: "Empty", channels: []), in: model))
+        let quiets = SectionsModel.Group(id: "b", name: "Quiet", channels: [quiet]), empty = SectionsModel.Group(id: "c", name: "Empty", channels: [])
+        let tree = SectionsModel.Tree(sections: [both, quiets, empty], rest: [])
+        XCTAssertEqual(SectionsMenu.waiting(both, in: tree, model: model), waiting)
+        XCTAssertNil(SectionsMenu.waiting(quiets, in: tree, model: model))
+        XCTAssertNil(SectionsMenu.waiting(empty, in: tree, model: model))
+        // A folded section hides its subsections too: their sessions count in its pill, and a sibling's or a parent's do not.
+        let nested = SectionsModel.Tree(sections: [quiets, SectionsModel.Group(id: "d", name: "Inside", channels: [sample.channel], parent: "b", depth: 1), empty], rest: [])
+        XCTAssertEqual(SectionsMenu.waiting(quiets, in: nested, model: model), waiting, "the subsection's session")
+        XCTAssertEqual(SectionsMenu.waiting(nested.sections[1], in: nested, model: model), waiting)
+        XCTAssertNil(SectionsMenu.waiting(empty, in: nested, model: model), "the next top-level section is no subsection")
+    }
+
+    func testASectionMenuAmongSiblings() {
+        // 0xA1 holds 0xA2 and 0xA3; 0xA4 is a top-level sibling.
+        let model = rig([(0xA1, []), (0xA2, []), (0xA3, []), (0xA4, [])], parents: [0xA2: 0xA1, 0xA3: 0xA1])
+        XCTAssertEqual(SectionsMenu.entries(model, channelsReady: true, section: Self.hex(0xA2)), .init(enabled: true, newChannel: true, up: false, down: true))
+        XCTAssertEqual(SectionsMenu.entries(model, channelsReady: true, section: Self.hex(0xA3)), .init(enabled: true, newChannel: true, up: true, down: false))
+        XCTAssertEqual(SectionsMenu.entries(model, channelsReady: true, section: Self.hex(0xA1)), .init(enabled: true, newChannel: true, up: false, down: true), "the sections inside it are no siblings")
+    }
+
+    /// Move to Section lists every section but the one moved and those inside it, indented as the sidebar draws them, then Top Level; the place the section
+    /// already sits in is off.
+    func testMoveToSectionListsNoSectionInsideTheOneMoved() {
+        // Drawn: 0xA1, its 0xA2 (with 0xA3 inside) and 0xA4, then 0xA5.
+        let model = rig([(0xA1, []), (0xA2, []), (0xA3, []), (0xA4, []), (0xA5, [])], parents: [0xA2: 0xA1, 0xA3: 0xA2, 0xA4: 0xA1])
+        let tree = model.tree
+        func target(_ id: UInt8?, _ label: String, _ enabled: Bool = true) -> SectionsMenu.Target { .init(id: id.map(Self.hex), label: label, enabled: enabled) }
+        XCTAssertEqual(SectionsMenu.targets(tree, moving: Self.hex(0xA2)),
+                       [target(0xA1, "s161", false), target(0xA4, "\u{2003}s164"), target(0xA5, "s165"), target(nil, "Top Level")], "A2 and A3 are out; A1 is its own parent")
+        XCTAssertEqual(SectionsMenu.targets(tree, moving: Self.hex(0xA5)).map(\.label), ["s161", "\u{2003}s162", "\u{2003}\u{2003}s163", "\u{2003}s164", "Top Level"])
+        XCTAssertEqual(SectionsMenu.targets(tree, moving: Self.hex(0xA5)).last, target(nil, "Top Level", false), "already at the top level")
+        XCTAssertEqual(SectionsMenu.targets(tree, moving: Self.hex(0xA1)), [target(0xA5, "s165"), target(nil, "Top Level", false)], "everything under A1 is out")
+        XCTAssertEqual(SectionsMenu.targets(tree, moving: Self.hex(0xA3)).first(where: { $0.id == Self.hex(0xA2) })?.enabled, false, "A3's own parent")
     }
 }

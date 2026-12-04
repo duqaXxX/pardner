@@ -428,9 +428,12 @@ MainActor.assumeIsolated {
             reading.take(names: .object(["do": .string("names"), "names": .array(named.map { .object(["kind": .number(14), "target": .bytes(Data(repeating: $0.0, count: 32)), "name": .string($0.1)]) }
                 + [.object(["kind": .number(14), "target": .bytes(base.channel), "name": .string("docs")])])]))
             let layout: HostValue = .array([
-                .object(["id": .string(hex(0xA1)), "name": .string("Work"), "channels": .array([.string(hex(0x61)), .string(hex(0x62))])]),
-                .object(["id": .string(hex(0xA2)), "name": .string("Writing"), "channels": .array([.string(hex(base.channel[0]))])]),
-                .object(["id": .string(hex(0xA3)), "name": .string("Ideas"), "channels": .array([])]),
+                .object(["id": .string(hex(0xA1)), "name": .string("Work"), "channels": .array([.string(hex(0x61)), .string(hex(0x62))]), "parent": .null]),
+                .object(["id": .string(hex(0xA2)), "name": .string("Writing"), "channels": .array([.string(hex(base.channel[0]))]), "parent": .null]),
+                .object(["id": .string(hex(0xA3)), "name": .string("Ideas"), "channels": .array([]), "parent": .null]),
+                // Nested sections (design 5): Clients sits in Work with a channel, Archive in Clients is empty, and Work's own channels come first.
+                .object(["id": .string(hex(0xA4)), "name": .string("Clients"), "channels": .array([.string(hex(0x63))]), "parent": .string(hex(0xA1))]),
+                .object(["id": .string(hex(0xA5)), "name": .string("Archive"), "channels": .array([]), "parent": .string(hex(0xA4))]),
             ])
             for (appearance, theme) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 for (name, current, behind, notApplied, fold) in [("grouped", true, false, false, false), ("folded", true, false, false, true), ("reading", false, false, false, false),

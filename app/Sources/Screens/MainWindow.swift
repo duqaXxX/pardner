@@ -391,21 +391,25 @@ struct Sidebar: View {
         if sections != nil { view.onDrag { hover.dragging = item; return item.provider } } else { view }
     }
 
-    private func row(_ id: Data) -> some View {
+    private func row(_ id: Data, in tree: SectionsModel.Tree) -> some View {
         draggable(ChannelRow(name: Naming.bareChannel(id, in: model), chosen: selected == id, waiting: model.channels[id].flatMap(Self.waitingCount)) { choose(id) }
             .contextMenu {
                 if let channels, let channel = model.channels[id] { ChannelActions(model: model, channels: channels, channel: channel) }
-                if let sections { Divider(); ChannelSectionActions(sections: sections, channel: id) { edit = .new(channel: id) } }
+                if let sections { Divider(); ChannelSectionActions(sections: sections, tree: tree, channel: id) { edit = .new(channel: id) } }
             }, .channel(id))
     }
 
-    private func zone(_ sections: SectionsModel, _ id: String, _ zone: SidebarDrag.Zone) -> DropZone {
-        DropZone(sections: sections, hover: hover, id: id, zone: zone)
+    /// How far each level of nested sections steps in (nested sections design 5).
+    static let indent: CGFloat = 12
+
+    /// A zone at `depth` levels of nesting: the indent is inside it, so the gutter left of the line takes the drop too.
+    private func zone(_ sections: SectionsModel, _ id: String, _ zone: SidebarDrag.Zone, depth: Int = 0) -> DropZone {
+        DropZone(sections: sections, hover: hover, id: id, zone: zone, indent: CGFloat(depth) * Self.indent)
     }
 
     /// A channel's row in a section: a drop zone of its own, whose halves say before it or before the row below.
-    private func sectionRow(_ id: Data, in sections: SectionsModel) -> some View {
-        row(id).modifier(zone(sections, "row-\(id.base64EncodedString())", .row(id)))
+    private func sectionRow(_ id: Data, in sections: SectionsModel, tree: SectionsModel.Tree, depth: Int) -> some View {
+        row(id, in: tree).modifier(zone(sections, "row-\(id.base64EncodedString())", .row(id), depth: depth))
     }
 
     /// The room the window's three buttons take at the left of a header drawn from the window's top edge: the sidebar's, which the hidden title bar leaves them
@@ -417,7 +421,7 @@ struct Sidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             SidebarHeader(link: link)
-            ScrollView { list.padding(PardnerMetrics.gap * 1.5) }
+            ScrollView { list(tree).padding(PardnerMetrics.gap * 1.5) }
             VStack(spacing: PardnerMetrics.gap * 1.5) {
                 UsageBoxes(model: model, bots: usageBots, now: now)
                 userRow
@@ -425,11 +429,12 @@ struct Sidebar: View {
             .padding(.horizontal, PardnerMetrics.gap * 1.5).padding(.bottom, PardnerMetrics.margin)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .onChange(of: tree) { edit = SectionsMenu.kept(edit, in: tree) }
+        .onChange(of: sections?.visible) { if let sections { edit = SectionsMenu.kept(edit, in: sections) } }
         .background(PardnerColor.side)
     }
 
-    private var list: some View {
+    /// The list over one reading of the tree: every row, menu and zone of a render takes the same `tree`.
+    private func list(_ tree: SectionsModel.Tree) -> some View {
         VStack(alignment: .leading, spacing: PardnerMetrics.gap * 1.5) {
             if let sections {
                 if let line = SectionsMenu.line(current: sections.current, behind: sections.behind, notApplied: sections.notApplied) {
@@ -440,24 +445,32 @@ struct Sidebar: View {
                     Text(problem).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.sideDelText)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PardnerMetrics.gap)
                 }
-                if case .new? = edit, let edit { SectionNameField(sections: sections, edit: edit) { self.edit = nil } }
-                ForEach(tree.sections) { group in
+                if case .new(_, nil)? = edit, let edit { SectionNameField(sections: sections, edit: edit) { self.edit = nil } }
+                let visible = sections.visible
+                ForEach(visible) { group in
                     VStack(alignment: .leading, spacing: 2) {
                         if case .rename(let id)? = edit, id == group.id {
                             SectionNameField(sections: sections, edit: .rename(section: id), current: group.name) { edit = nil }
+                                .padding(.leading, CGFloat(group.depth) * Self.indent)
                         } else {
-                            draggable(SectionHeader(sections: sections, channels: channels, group: group, waiting: SectionsMenu.waiting(group, in: model)) { edit = .rename(section: group.id) }
-                                .modifier(zone(sections, "header-\(group.id)", .header(group.id))), .section(group.id))
+                            draggable(SectionHeader(sections: sections, channels: channels, tree: tree, group: group, waiting: SectionsMenu.waiting(group, in: tree, model: model),
+                                                    rename: { edit = .rename(section: group.id) }, newInside: { edit = .new(channel: nil, parent: group.id) }), .section(group.id))
+                                .modifier(zone(sections, "header-\(group.id)", .header(group.id, folded: sections.isFolded(group.id)), depth: group.depth))
                         }
                         if !sections.isFolded(group.id) {
-                            ForEach(group.channels, id: \.self) { sectionRow($0, in: sections) }
-                            if group.channels.isEmpty {
+                            ForEach(group.channels, id: \.self) { sectionRow($0, in: sections, tree: tree, depth: group.depth) }
+                            // "No channels" says the section holds nothing: a section with subsections shows them instead.
+                            if group.channels.isEmpty, tree.children(of: group.id).isEmpty {
                                 // The empty section's row takes a drop as its header does: a channel dropped on it goes into the section.
                                 Text("No channels").font(PardnerFont.ui(size: 14, weight: .regular)).foregroundStyle(PardnerColor.sideMuted)
                                     .padding(.horizontal, PardnerMetrics.gap + 2).frame(maxWidth: .infinity, minHeight: PardnerMetrics.rowHeight, alignment: .leading)
                                     .contentShape(Rectangle())
-                                    .modifier(zone(sections, "empty-\(group.id)", .empty(group.id)))
+                                    .modifier(zone(sections, "empty-\(group.id)", .empty(group.id), depth: group.depth))
                             }
+                        }
+                        // The field of New Section Inside… opens where the new section lands: after its parent's channels and subsections, one level deeper.
+                        if case .new(_, let parent?)? = edit, let edit, SectionsMenu.lastShown(under: parent, in: visible) == group.id, let inside = tree.group(parent) {
+                            SectionNameField(sections: sections, edit: edit) { self.edit = nil }.padding(.leading, CGFloat(inside.depth + 1) * Self.indent)
                         }
                     }
                 }
@@ -481,7 +494,7 @@ struct Sidebar: View {
                     Text(line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.sideDelText)
                         .fixedSize(horizontal: false, vertical: true).padding(.horizontal, PardnerMetrics.gap).padding(.vertical, 4)
                 }
-                ForEach(tree.rest, id: \.self) { row($0) }
+                ForEach(tree.rest, id: \.self) { row($0, in: tree) }
             }
             // The whole group is the zone: a drop on its header or its rows takes a channel out of its section.
             .zoned(sections.map { zone($0, "channels", .channels) })
