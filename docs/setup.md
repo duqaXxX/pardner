@@ -444,7 +444,9 @@ Part 4.
 pardner drives Claude Code through the Claude Agent SDK, with the login already on the
 machine. Your own Claude Code settings apply: `~/.claude/settings.json`, the project's
 `.claude/settings.json`, and `.claude/settings.local.json`. Whatever Claude Code asks your
-approval for reaches the chat as an approval request, with the tool's whole input.
+approval for reaches the chat as an approval request, with the tool's whole input. The terminal's
+question about a project's MCP server does not come: a server of the project's `.mcp.json` that
+you have neither approved nor rejected starts with the session ([limits.md](limits.md)).
 
 5. Trust the project folder in Claude Code. A session starts only in a folder you have trusted in
    Claude Code. Claude Code shows its trust dialog only in the terminal, and a session started
@@ -619,8 +621,11 @@ The bot obeys one person, and the rest of this list protects what that person ow
   Claude Code's permission rules and its sandbox, as the terminal's `!` does. The confirmation
   passes the same owner check as the message, so it guards against your own mistakes and not
   against someone holding your device. `PARDNER_SHELL=off` turns it off for the instance.
-- Trust a folder in Claude Code only after reading its `.claude/` settings and hooks: trusting it
-  is what lets a session from the chat start there.
+- Trust a folder in Claude Code only after reading its `.claude/` settings and hooks and its
+  `.mcp.json`: trusting it is what lets a session from the chat start there. Such a session starts
+  the servers of `.mcp.json` without asking, one added by a later pull or branch switch too.
+  `disabledMcpjsonServers` in your settings keeps off only the servers it names, so read the file
+  again after a pull or a branch switch.
 - With Chrome enabled by default in Claude Code, a session from the chat acts in your browser with
   your sign-ins, and a thread in bypass may do so without asking. Leave it off in `/chrome` if
   you do not want that reachable from the chat.
