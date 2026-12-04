@@ -136,7 +136,7 @@ final class SettingsModelTests: XCTestCase {
     }
 
     /// The panel as it draws in `appearance`, 600 by 640 points offscreen.
-    private func picture(_ panel: SettingsPanel, _ appearance: NSAppearance.Name = .aqua) throws -> Data {
+    private func picture(_ panel: some View, _ appearance: NSAppearance.Name = .aqua) throws -> Data {
         _ = NSApplication.shared
         _ = PardnerFonts.register()
         let view = NSHostingView(rootView: panel)
@@ -173,6 +173,41 @@ final class SettingsModelTests: XCTestCase {
         let seen = try picture(SettingsPanel(model: settings, bots: devices.listedBots(reading: reading)))
         let unseen = try picture(SettingsPanel(model: settings, bots: devices.listedBots(reading: ReadingModel())))
         XCTAssertNotEqual(seen, unseen, "the profile's name and account, or the label and Not seen yet")
+    }
+
+    /// Connection lights design 7.3: each bot's avatar carries its light in the Bots pane, and there is none where the window has no pairing.
+    func testTheBotsPaneDrawsEachBotsLight() throws {
+        var state = DevicesState()
+        let botId = Data(repeating: 1, count: 32)
+        state.rows = [DeviceRow(id: botId, kind: .bot, label: "studio-dev", shortForm: "", adder: .none, position: 1, active: true, isThisMac: false, seenAt: nil,
+                                onlyHolderEpochs: 0, addedWhileRemoving: false)]
+        let devices = DevicesModel(state: state)
+        let settings = SettingsModel(devices: devices)
+        settings.present = {}
+        settings.open(.bots)
+        func drawn(_ link: LinkModel?) throws -> Data { try picture(SettingsPanel(model: settings, bots: devices.listedBots(reading: ReadingModel())).environment(\.link, link)) }
+        let online = try drawn(LinkModel(light: .connected, present: [botId]))
+        let offline = try drawn(LinkModel(light: .connected, present: []))
+        let unknown = try drawn(LinkModel(light: .connected, present: nil))
+        let none = try drawn(nil)
+        XCTAssertEqual(Set([online, offline, unknown, none]).count, 4, "online, offline, unknown and no light are four drawings")
+    }
+
+    /// A bot listed from a channel's profile before the device list is read has no log row: no light, since the log does not yet say it is active.
+    func testTheBotsPaneDrawsNoLightForABotWithoutALogRow() throws {
+        let botId = Data(repeating: 1, count: 32)
+        let devices = DevicesModel(state: DevicesState())
+        let settings = SettingsModel(devices: devices)
+        settings.present = {}
+        settings.open(.bots)
+        var reading = ReadingModel()
+        reading.take(profile: .object(["do": .string("profile"), "bot": .bytes(botId), "profile": .object(["name": .string("mini")])]))
+        let listed = MainWindow.listedBots(devices: devices, reading: reading)
+        XCTAssertEqual(listed.map(\.id), [botId])
+        XCTAssertNil(listed.first?.row)
+        func drawn(_ link: LinkModel?) throws -> Data { try picture(SettingsPanel(model: settings, bots: listed).environment(\.link, link)) }
+        XCTAssertEqual(try drawn(LinkModel(light: .connected, present: [botId])), try drawn(nil), "online or not, the bot has no light")
+        XCTAssertEqual(try drawn(LinkModel(light: .connected, present: [])), try drawn(nil))
     }
 
     func testTheBotsPaneSaysNothingAboutNoBotsUntilTheListIsRead() throws {

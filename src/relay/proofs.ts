@@ -18,6 +18,7 @@ import { giveBack } from "./giveback.ts";
 import { DirectoryChanged, type Journal } from "./journal.ts";
 import type { Limits } from "./limits.ts";
 import { errorFields, type Log } from "./log.ts";
+import { Presence } from "./presence.ts";
 import { type Handler, Requests } from "./requests.ts";
 import type { Rounds, Seam } from "./round.ts";
 import type { Seals } from "./seals.ts";
@@ -64,13 +65,24 @@ export class Proofs {
   #peers = new Set<Peer>();
   /** Per device id, its served connections in the order they were served. */
   #served = new Map<string, Set<Peer>>();
+  /** Which bots are connected, from `#served` and the kinds recorded at `prove active` (connection lights design 3.3). */
+  #presence: Presence | null;
 
   constructor(deps: ProofsDeps) {
     this.#d = deps;
     this.#failed = deps.serving === null;
+    this.#presence = deps.serving
+      ? new Presence(
+          this.#served,
+          deps.serving.rounds,
+          () => this.#unchanged(),
+          () => this.#requests?.removalsDue() ?? false,
+        )
+      : null;
     this.#requests = deps.serving
       ? new Requests({
           serving: deps.serving,
+          presence: this.#presence as Presence,
           silent: () => this.#silent,
           removed: (devices) => this.removed(devices),
           unchanged: () => this.#unchanged(),
@@ -109,7 +121,10 @@ export class Proofs {
         this.#peers.delete(peer);
         const set = device === undefined ? undefined : this.#served.get(device);
         set?.delete(peer);
-        if (set?.size === 0) this.#served.delete(device as string);
+        if (set?.size === 0) {
+          this.#served.delete(device as string);
+          this.#presence?.closed(device as string);
+        }
       },
       frame: (f) => {
         // A frame read before the connection was paused: answered nothing, its connection is refused 6 below.
@@ -182,6 +197,7 @@ export class Proofs {
         peer.end({ type: "refused", reason: Reason.removed });
       }
       this.#served.delete(idKey(id));
+      this.#presence?.removed(idKey(id));
     }
   }
 
@@ -258,6 +274,7 @@ export class Proofs {
       oldest.close();
     }
     set.add(peer);
+    this.#presence?.connected(proof.device, found.device.kind, proof.person);
     // Served once what the proof depends on, a genesis just placed, is on disk (6.6).
     void s.rounds.wait(s.rounds.written).then(() => {
       if (!this.#silent) peer.send({ type: "served", incarnation: s.incarnation });

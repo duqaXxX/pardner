@@ -14,16 +14,17 @@ public struct LiveMainWindow: View {
     let channels: ChannelsModel
     let sections: SectionsModel
     let composers: Composers
+    let link: LinkModel
 
-    public init(conversation: ConversationModel, devices: DevicesModel, settings: SettingsModel, channels: ChannelsModel, sections: SectionsModel, composers: Composers) {
-        (self.conversation, self.devices, self.settings, self.channels, self.sections, self.composers) = (conversation, devices, settings, channels, sections, composers)
+    public init(conversation: ConversationModel, devices: DevicesModel, settings: SettingsModel, channels: ChannelsModel, sections: SectionsModel, composers: Composers, link: LinkModel) {
+        (self.conversation, self.devices, self.settings, self.channels, self.sections, self.composers, self.link) = (conversation, devices, settings, channels, sections, composers, link)
     }
 
     @State private var covered = !StartCover.done
 
     public var body: some View {
         ZStack {
-            MainWindow(model: conversation.reading, devices: devices, settings: settings, channels: channels, sections: sections, composers: composers, history: conversation.history)
+            MainWindow(model: conversation.reading, devices: devices, settings: settings, channels: channels, sections: sections, composers: composers, history: conversation.history, link: link)
                 .accessibilityHidden(covered)
             if covered { StartCover().transition(.opacity) }
         }
@@ -71,6 +72,8 @@ public struct MainWindow: View {
     let sections: SectionsModel?
     /// The composers; nil in the samples.
     let composers: Composers?
+    /// The sidebar's connection light; nil in the samples, which have no connection and draw no dot.
+    let link: LinkModel?
     /// What asks for older pages and shows their progress; nil in the samples, which hold all they show.
     let history: HistoryModel?
     /// The clock the usage boxes count from; nil is the real one (the screenshots fix it).
@@ -85,7 +88,7 @@ public struct MainWindow: View {
     enum Tab: String, CaseIterable { case conversation = "Conversation", sessions = "Sessions" }
 
     /// The window over `model`, with a channel and a thread open when given.
-    public init(model: ReadingModel, devices: DevicesModel? = nil, settings: SettingsModel? = nil, channels: ChannelsModel? = nil, sections: SectionsModel? = nil, composers: Composers? = nil, history: HistoryModel? = nil, channel: Data? = nil, thread: String? = nil, now: Date? = nil) {
+    public init(model: ReadingModel, devices: DevicesModel? = nil, settings: SettingsModel? = nil, channels: ChannelsModel? = nil, sections: SectionsModel? = nil, composers: Composers? = nil, history: HistoryModel? = nil, link: LinkModel? = nil, channel: Data? = nil, thread: String? = nil, now: Date? = nil) {
         self.model = model
         self.history = history
         self.now = now
@@ -94,6 +97,7 @@ public struct MainWindow: View {
         self.channels = channels
         self.sections = sections
         self.composers = composers
+        self.link = link
         _channel = State(initialValue: channel)
         _thread = State(initialValue: thread)
     }
@@ -190,7 +194,7 @@ public struct MainWindow: View {
         PaneSplit(
             threadOpen: threadOpen,
             sidebar: pane(Sidebar(model: model, selected: shown?.id, choose: { channel = $0 }, openSettings: settings.map { settings in { settings.open($0) } },
-                                  channels: channels, sections: sections, usageBots: bots.map { ($0.id, $0.name, $0.profile) }, now: now), background: PardnerColor.side, foreground: PardnerColor.sideText, underTitleBar: true),
+                                  channels: channels, sections: sections, link: link, usageBots: bots.map { ($0.id, $0.name, $0.profile) }, now: now), background: PardnerColor.side, foreground: PardnerColor.sideText, underTitleBar: true),
             conversation: pane(Group {
                 if let c = shown {
                     // The header stands over this column from the top: the list starts under it.
@@ -340,6 +344,26 @@ struct Avatar: View {
     }
 }
 
+/// The sidebar's one 56 point header row, drawn from the window's top edge: the logo, the title and, where there is a connection, its light.
+struct SidebarHeader: View {
+    var link: LinkModel?
+
+    var body: some View {
+        HStack(spacing: PardnerMetrics.gap) {
+            Logo(size: 32, bubble: PardnerColor.sideBrand, cut: PardnerColor.side)
+            Text("Pardner").font(PardnerFont.title).lineLimit(1).minimumScaleFactor(Sidebar.titleLeastScale)
+            if let link { LinkDot(light: link.light) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The trailing room is one gap: at the sidebar's least width (200) the title takes what the inset, the logo, the dot and the gaps between them leave,
+        // which is 9 points less than it needs there, so it is drawn smaller (down to `titleLeastScale`) rather than cut. The row fills the width with its
+        // content at the left, not with a `Spacer`, whose gap `HStack` would also count.
+        .padding(.leading, Sidebar.trafficLights).padding(.trailing, PardnerMetrics.gap).frame(height: PardnerMetrics.headerHeight)
+        .movesWindow()
+        .overlay(alignment: .bottom) { Rectangle().fill(PardnerColor.sideLine).frame(height: 1) }
+    }
+}
+
 struct Sidebar: View {
     let model: ReadingModel
     let selected: Data?
@@ -350,6 +374,8 @@ struct Sidebar: View {
     var channels: ChannelsModel?
     /// The sections; nil where the window has no pairing, which draws today's list under "Channels".
     var sections: SectionsModel?
+    /// The light of the link to the relay, drawn in the header; nil where the window has no pairing.
+    var link: LinkModel?
     /// The listed bots whose usage the boxes at the foot of the list draw, one box per account; none where no bot's usage is known.
     var usageBots: [(id: Data, name: String, profile: BotProfile?)] = []
     /// The clock the boxes count from; nil is the real one.
@@ -389,19 +415,12 @@ struct Sidebar: View {
     /// The room the window's three buttons take at the left of a header drawn from the window's top edge: the sidebar's, which the hidden title bar leaves them
     /// over, and the viewer's, which covers the sidebar.
     static let trafficLights: CGFloat = 80
+    /// How far the title may shrink to leave the connection dot its room at the sidebar's least width.
+    static let titleLeastScale: CGFloat = 0.8
 
     var body: some View {
         VStack(spacing: 0) {
-            // The one 56 point header row of the three columns, drawn from the window's top edge.
-            HStack(spacing: PardnerMetrics.gap) {
-                Logo(size: 32, bubble: PardnerColor.sideBrand, cut: PardnerColor.side)
-                Text("Pardner").font(PardnerFont.title).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            // The trailing room is one gap: at the sidebar's least width (200) the title takes what the inset, the logo and the gap leave.
-            .padding(.leading, Self.trafficLights).padding(.trailing, PardnerMetrics.gap).frame(height: PardnerMetrics.headerHeight)
-            .movesWindow()
-            .overlay(alignment: .bottom) { Rectangle().fill(PardnerColor.sideLine).frame(height: 1) }
+            SidebarHeader(link: link)
             ScrollView { list(tree).padding(PardnerMetrics.gap * 1.5) }
             VStack(spacing: PardnerMetrics.gap * 1.5) {
                 UsageBoxes(model: model, bots: usageBots, now: now)

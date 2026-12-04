@@ -257,6 +257,8 @@ struct BotsPane: View {
         ForEach(bots) { bot in
             HStack(alignment: .top, spacing: PardnerMetrics.gap * 1.5) {
                 Avatar(name: bot.name, isBot: true, icon: icons[bot.id], size: 32).accessibilityHidden(true)
+                    // A bot with no log row is listed from a profile before the device list is read: the log does not yet say it is active.
+                    .botLight(bot.id, ground: PardnerColor.bg, shown: bot.row != nil)
                 details(bot)
                 Spacer(minLength: PardnerMetrics.gap)
                 if let row = bot.row {

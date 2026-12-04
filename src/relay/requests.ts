@@ -15,6 +15,7 @@ import type { Bytes } from "../protocol/platform.ts";
 import { erase } from "./erase.ts";
 import type { Placed } from "./journal.ts";
 import { Outbox } from "./outbox.ts";
+import type { Presence, Watching } from "./presence.ts";
 import type { Serving } from "./proofs.ts";
 import { Code, type Conn } from "./sequence.ts";
 import type { Peer } from "./server.ts";
@@ -40,6 +41,8 @@ export interface Handler {
 
 export interface RequestsDeps {
   serving: Serving;
+  /** Which bots are connected: what `watch` asks (connection lights design 3.3). */
+  presence: Presence;
   /** The relay says nothing more: it is deciding to fail closed, has failed closed, or stopped. */
   silent: () => boolean;
   /** The devices a completed round removed: their connections are told and closed (6.1). */
@@ -114,6 +117,7 @@ export class Requests {
     let resetPlaced = false;
     let logged = false;
     let follow: Follow | undefined;
+    let watching: Watching | undefined;
     // An answer is built once its ticket is on disk and the socket has room, after rule 11 looked at
     // the directory again; the outbox builds none once the relay went silent (6.5) or the connection closed.
     const answer = <T>(ready: Promise<T>, build: (value: T) => void) => {
@@ -245,8 +249,18 @@ export class Requests {
           this.#follows.add(follow);
           // The removals this round covers are told first (C4): its settle, a microtask away, then
           // gives every follower its pass, this one included. Else this follow alone is given its.
-          if (!this.#removalsDue()) this.#kick(follow);
+          if (!this.removalsDue()) this.#kick(follow);
         });
+      } else if (kind === "active" && f.type === "watch") {
+        // A device removed in memory is told at its removal's round, as a read is: no set and no refusal here (6.3, 3.3).
+        if (removed()) return true;
+        watching ??= this.#d.presence.watch(conn, out, removed);
+        // A bot's `watch` is no frame its proof allows (7.2): closed with no answer.
+        if (!watching) {
+          peer.close();
+          return false;
+        }
+        watching.ask();
       } else if (kind === "active" && f.type === "get") {
         const get = f;
         // As a read waits (6.3): what a page is read from is what the disk holds.
@@ -288,6 +302,7 @@ export class Requests {
       closed: () => {
         out.close();
         s.blobs.closeSession(blobs);
+        watching?.stop();
         stop();
       },
       frame: evaluate,
@@ -314,11 +329,13 @@ export class Requests {
       blobs.dropRemoved(devices);
     }
     blobs.sweep();
+    // After the removals: a set built here cannot list a bot that this round removed, nor reach a watcher it removed (3.3).
+    this.#d.presence.round();
     for (const f of this.#follows) this.#kick(f);
   }
 
   /** Whether a round has completed that covers a removal not yet told. */
-  #removalsDue(): boolean {
+  removalsDue(): boolean {
     const [next] = this.#removals;
     return next !== undefined && next.ticket <= this.#d.serving.rounds.synced;
   }

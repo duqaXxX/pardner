@@ -465,7 +465,12 @@ struct ComposerView: View {
                     }
                     ComposerField(model: model, height: $height, scroll: $scroll, indent: indent).id("\(model.channel.base64EncodedString())/\(model.thread ?? "")").frame(height: height)
                     if let label = model.label {
-                        Text("@" + model.name(of: label))
+                        // Not hit-tested, so no hover word here: the chip lets the click through to the field; VoiceOver says the dot's word.
+                        HStack(spacing: 4) {
+                            // A label outlives the bot's removal (and `putBack` restores one): no light for a bot the log does not list as active.
+                            if model.choices().contains(where: { $0.id == label }) { BotLightDot(id: label) }
+                            Text("@" + model.name(of: label))
+                        }
                             .font(PardnerFont.ui(size: 12, weight: .medium)).foregroundStyle(PardnerColor.agentText)
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(PardnerColor.mentionBg, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
@@ -706,6 +711,7 @@ struct BotList: View {
                 Button { model.pick(choice.id) } label: {
                     HStack(spacing: PardnerMetrics.gap) {
                         Avatar(name: choice.name, isBot: true, icon: icons[choice.id], size: 18).accessibilityHidden(true)
+                            .botLight(choice.id, ground: index == model.pickIndex ? PardnerColor.raised : PardnerColor.surface)
                         Text(verbatim: choice.shown)
                         // The handle beside a display name tells two bots with alike names apart.
                         if let handle = choice.handle { Text(verbatim: handle).foregroundStyle(PardnerColor.muted) }

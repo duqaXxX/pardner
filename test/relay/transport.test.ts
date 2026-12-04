@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { type Socket, connect as tcp } from "node:net";
+import { Socket, connect as tcp } from "node:net";
 import { mock, test } from "node:test";
 import { TLSSocket, Server as TlsServer, connect as tls } from "node:tls";
 import { decodeFrame, encodeFrame, type Frame } from "../../src/protocol/frames.ts";
@@ -384,6 +384,30 @@ test("the TLS exporter is asked once, and only when a session reads the binding 
   await wait(100);
   assert.equal(asked.mock.callCount(), 1, "read twice, computed once");
   idle.socket.destroy();
+});
+
+test("a socket gets TCP keepalive when its proof is allowed, and not before: 30 s idle, probes every 10 s, three unanswered close it (bot lights 3.3)", async (t) => {
+  const keepalive = mock.method(Socket.prototype, "setKeepAlive");
+  t.after(() => keepalive.mock.restore());
+  const { port, server } = await relay({
+    session: (peer) => ({
+      frame: () => {
+        peer.allow();
+        return false;
+      },
+      closed: () => {},
+    }),
+  });
+  t.after(() => server.close());
+  const device = client(port);
+  await new Promise((resolve) => device.socket.once("secureConnect", resolve));
+  await wait(100);
+  assert.equal(keepalive.mock.callCount(), 0, "an unproven connection is not kept alive");
+  device.socket.write(encodeFrame(enrolOf(8), false));
+  await wait(100);
+  assert.equal(keepalive.mock.callCount(), 1);
+  assert.deepEqual(keepalive.mock.calls[0]?.arguments, [true, 30_000, 10_000, 3]);
+  device.socket.destroy();
 });
 
 const BIG: Frame = {

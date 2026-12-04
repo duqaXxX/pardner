@@ -25,7 +25,8 @@ const codesOf = (type: string): readonly number[] | undefined =>
 
 /**
  * Every frame of design 6.7 by name: its code, then its fields after the type byte as `name:type`.
- * `name[]` opens a list, whose row is the fields after it.
+ * `name[]` opens a list, whose row is the fields after it; `ids` is a set of 32-byte ids, ascending, none twice;
+ * an empty string is a frame with no field.
  */
 const SPEC = {
   hello: [0x40, "relayNonce:b32"],
@@ -54,22 +55,30 @@ const SPEC = {
   // 0x09 was `upload-items`: retired, never reused.
   "upload-done": [0x0c, "request:u32 head:head sig:sig"],
   enrol: [0x0d, "secret:b32 signed:var sig:sig"],
+  watch: [0x10, ""],
+  present: [0x4c, "bots:ids"],
 } as const;
 type Name = keyof typeof SPEC;
 
 type Values = Record<"u32" | "u64", number> & {
   [K in keyof typeof ALLOWED]: (typeof ALLOWED)[K][number];
-} & Record<"b16" | "b32" | "var" | "sig", Bytes> & { seal: HistorySeal; head: RelayHead } & {
+} & Record<"b16" | "b32" | "var" | "sig", Bytes> & {
+    seal: HistorySeal;
+    head: RelayHead;
+    ids: Bytes[];
+  } & {
     [K in ProofKind as `proof-${K}`]: Extract<Proof, { kind: K }>;
   };
 type One<F> = F extends `${infer N}:${infer T}`
   ? { [K in N]: T extends keyof Values ? Values[T] : never }
   : never;
-type Fields<S extends string> = S extends `${infer F} ${infer R}`
-  ? F extends `${infer N}[]`
-    ? { [K in N]: Fields<R>[] }
-    : One<F> & Fields<R>
-  : One<S>;
+type Fields<S extends string> = S extends ""
+  ? unknown
+  : S extends `${infer F} ${infer R}`
+    ? F extends `${infer N}[]`
+      ? { [K in N]: Fields<R>[] }
+      : One<F> & Fields<R>
+    : One<S>;
 
 export type Frame =
   | { [N in Name]: { type: N } & Fields<(typeof SPEC)[N][1]> }[Name]
@@ -82,6 +91,7 @@ const atomOf = (type: string) => (codesOf(type) ? "u8" : type) as Atom;
 const ATOMS = ["u8", "u32", "u64", "b16", "b32", "var", "sig", "seal", "head"];
 const known = (type: string) =>
   ATOMS.includes(type) ||
+  type === "ids" ||
   Object.hasOwn(ALLOWED, type) ||
   /^proof-(active|recovery|upload)$/.test(type);
 const parse = (tokens: string[]): Field[] => {
@@ -96,7 +106,7 @@ const parse = (tokens: string[]): Field[] => {
     : [...plain, [(tokens[list] as string).slice(0, -2), parse(tokens.slice(list + 1))]];
 };
 const FIELDS = Object.fromEntries(
-  Object.entries(SPEC).map(([n, [, s]]) => [n, parse(s.split(" "))]),
+  Object.entries(SPEC).map(([n, [, s]]) => [n, s === "" ? [] : parse(s.split(" "))]),
 );
 /** An `item` or a `got` of item-kind 5 holds a tombstone in place of `signed ‖ sig` (deletion design 4): the head, up to the item-kind, is read first to tell. */
 const ITEM_HEADS = {
@@ -138,6 +148,12 @@ const putAll = (w: Writer, fields: readonly Field[], row: Row): Writer => {
     else if (codesOf(type) && !codesOf(type)?.includes(v as number))
       throw new RangeError(`not a ${type} of the protocol`);
     else if (type === "seal") writeHistorySeal(w, v as HistorySeal);
+    else if (type === "ids")
+      w.set(
+        v as Bytes[],
+        (id) => id,
+        (x, id) => x.b32(id),
+      );
     else if (type === "head") writeHead(w, v as RelayHead);
     else if (type.startsWith("proof-")) {
       if ((v as Proof).kind !== type.slice(6)) throw new RangeError("a proof of another kind");
@@ -152,6 +168,11 @@ function takeAll(r: Reader, fields: readonly Field[]): Row {
   for (const [name, type] of fields) {
     if (typeof type !== "string") row[name] = r.list((x) => takeAll(x, type));
     else if (type === "seal") row[name] = readHistorySeal(r);
+    else if (type === "ids")
+      row[name] = r.set(
+        (x) => x.b32(),
+        (id) => id,
+      );
     else if (type === "head") row[name] = readHead(r);
     else if (type.startsWith("proof-")) row[name] = readProof(r, type.slice(6) as ProofKind);
     else {

@@ -2017,3 +2017,144 @@ test("design 4.2 a get is busy while the link is not reading or at rest and befo
     [{ do: "answer", request: ok.request, code: "unanswered" }],
   );
 });
+
+/** A link whose device is an app: the scene's keys, named as an app's (the bot lights design 3.4: only an app's link watches). */
+function appRig() {
+  const s = scene();
+  return rig({ keys: { ...s.bot.device, kind: "app" } }, 0, { s, epoch: s.epoch() });
+}
+const watches = (fx: Effect[]) => sends(fx).filter((f) => f.type === "watch");
+const A_BOT = fill(0x31);
+const ANOTHER_BOT = fill(0x32);
+
+test("bot lights 3.4: an app's link sends watch once, after its first rest of the connection, and never before", () => {
+  const a = appRig();
+  a.link.start(0);
+  a.hello(0);
+  const served = a.give(1, [a.s.wire.served()], 1);
+  assert.deepEqual(watches(served), [], "not before the read is answered");
+  const rested = a.give(1, a.read(), 2);
+  assert.equal(a.link.state, "rest");
+  assert.deepEqual(sends(rested).at(-1), { type: "watch" }, "the last frame sent at the rest");
+  assert.equal(watches(rested).length, 1);
+  const at = (what: (e: Effect) => boolean) => rested.findIndex(what);
+  assert.ok(
+    at((e) => e.do === "send" && sent(e.bytes).type === "watch") >
+      at((e) => e.do === "deliver" && e.out.do === "rest"),
+    "after the rest is delivered",
+  );
+});
+
+test("bot lights 3.4: a later rest of the same connection sends no second watch", () => {
+  const a = appRig();
+  a.toRest(0);
+  const from = a.s.wire.items.length;
+  a.s.wire.put(4, prompt(a.s, a.epoch, fill(30, 16), 1));
+  const again = a.give(1, a.s.wire.push(from), 100);
+  assert.equal(a.link.state, "rest");
+  assert.deepEqual(watches(again), []);
+});
+
+test("bot lights 3.4: the probe of a network change or a wake sends watch again, the timed probe and a probe before rest do not", () => {
+  const a = appRig();
+  a.link.start(0);
+  a.hello(0);
+  a.give(1, [a.s.wire.served()], 1);
+  assert.deepEqual(sends(a.link.networkUp(2)), [], "its read is outstanding, and no rest yet");
+  a.give(1, a.read(), 3);
+  assert.deepEqual(
+    sends(a.link.networkUp(4)),
+    [{ type: "read", from: a.link.reading.cursor }, { type: "watch" }],
+    "at rest: the probe, then watch",
+  );
+  assert.deepEqual(sends(a.link.networkUp(5)), [], "one probe at a time");
+  a.give(1, [{ type: "position", from: a.link.reading.cursor, incarnation: fill(7, 16) }], 6);
+  const timed = a.link.tick(6 + 600_000);
+  assert.deepEqual(
+    sends(timed),
+    [{ type: "read", from: a.link.reading.cursor }],
+    "the timed probe asks for no set",
+  );
+});
+
+test("bot lights 3.4: a probe at rest after a frame that left it sends watch with the read; a link before its first rest sends none", () => {
+  const a = appRig();
+  a.toRest(0);
+  const from = a.s.wire.items.length;
+  a.s.wire.put(4, prompt(a.s, a.epoch, fill(30, 16), 1));
+  a.give(1, a.s.wire.push(from).slice(0, 1), 100);
+  assert.equal(a.link.state, "reading");
+  assert.deepEqual(
+    sends(a.link.networkUp(200)),
+    [{ type: "read", from: a.link.reading.cursor }, { type: "watch" }],
+    "this connection did watch, so it watches again with the probe",
+  );
+});
+
+test("bot lights 3.4: each connection watches at its own first rest", () => {
+  const a = appRig();
+  a.toRest(0);
+  a.link.closed(1, 10);
+  a.link.tick(10 + 1000);
+  a.hello(1011, 2);
+  const rested = a.give(2, [a.s.wire.served(), ...a.read()], 1012);
+  assert.equal(watches(rested).length, 1);
+});
+
+test("bot lights 3.4: a present reaches an app's link that watched as a delivered view of the bots it names", () => {
+  const a = appRig();
+  a.toRest(0);
+  const fx = a.give(1, [{ type: "present", bots: [A_BOT, ANOTHER_BOT] }], 5);
+  assert.deepEqual(
+    fx.filter((e) => e.do === "deliver"),
+    [{ do: "deliver", out: { do: "present", bots: [A_BOT, ANOTHER_BOT] } }],
+  );
+  assert.equal(a.link.state, "rest", "the link stays at rest");
+  const none = a.give(1, [{ type: "present", bots: [] }], 6);
+  assert.deepEqual(
+    none.filter((e) => e.do === "deliver"),
+    [{ do: "deliver", out: { do: "present", bots: [] } }],
+    "an empty set is every bot off, and it is told",
+  );
+});
+
+test("bot lights 3.4: an app's link that has not watched on this connection drops it on a present, and dials again", () => {
+  const a = appRig();
+  a.toRest(0);
+  a.link.closed(1, 10);
+  a.link.tick(10 + 1000);
+  a.hello(1011, 2);
+  const served = a.give(2, [a.s.wire.served()], 1012); // reading, not yet at rest: no watch sent on this connection
+  assert.deepEqual(watches(served), []);
+  const fx = a.give(2, [{ type: "present", bots: [A_BOT] }], 1013);
+  assert.deepEqual(
+    fx.filter((e) => e.do === "close" || e.do === "deliver"),
+    [{ do: "close", conn: 2 }],
+  );
+  assert.equal(a.link.state, "waiting");
+});
+
+test("bot lights 3.4: a bot's link drops the connection on a present nobody asked for, never faults, stores nothing and dials again", () => {
+  const a = rig();
+  a.toRest(0);
+  assert.deepEqual(watches(a.log), [], "a bot never sends watch");
+  const fx = a.give(1, [{ type: "present", bots: [A_BOT] }], 50);
+  assert.deepEqual(
+    fx.filter((e) => e.do !== "wake"),
+    [{ do: "close", conn: 1 }],
+    "the connection closed, nothing delivered, nothing persisted",
+  );
+  assert.equal(a.link.state, "waiting", "not the final fault");
+  assert.notEqual(a.link.reading.state, "fault");
+  assert.equal(a.link.reading.kept.putBack, false);
+  assert.deepEqual(wake(fx), { do: "wake", at: 50 + 1000 });
+  assert.deepEqual(dials(a.link.tick(50 + 1000)), [{ do: "dial", conn: 2, purpose: "active" }]);
+});
+
+test("bot lights 3.4: a bot's link sends no watch at rest, after a network change or after a probe", () => {
+  const a = rig();
+  const rested = a.toRest(0);
+  assert.deepEqual(watches(rested), []);
+  assert.deepEqual(watches(a.link.networkUp(5)), []);
+  assert.deepEqual(watches(a.link.tick(600_000)), []);
+});
