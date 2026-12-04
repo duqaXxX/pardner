@@ -86,6 +86,7 @@ struct PardnerApp: App {
             PairingRoot(model: delegate.pairing) { LiveMainWindow(conversation: delegate.pairing.conversation, devices: delegate.pairing.devices, settings: delegate.pairing.settings, channels: delegate.pairing.channels, sections: delegate.pairing.sections, composers: delegate.pairing.composers) }
                 .frame(minHeight: MainWindow.leastHeight)
                 .environment(delegate.pairing.files)
+                .environment(delegate.pairing.filesPanel)
                 .task { delegate.pairing.start() }
                 // No size: for the cursor AppKit takes the view under the mouse from the subviews, front to back, and SwiftUI had put
                 // this background's view in front of the columns, so the root answered for them and no column showed the hand (#133).

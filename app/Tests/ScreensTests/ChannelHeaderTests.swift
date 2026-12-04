@@ -60,4 +60,32 @@ final class ChannelHeaderTests: XCTestCase {
             XCTAssertNotEqual(pixel(row: 4), hex("brand"), "and no more, dark \(dark)")
         }
     }
+
+    @MainActor
+    private func picture(_ header: ChannelHeader) throws -> Data {
+        let size = CGSize(width: 600, height: PardnerMetrics.channelHeaderHeight)
+        let hosting = NSHostingView(rootView: header.frame(width: size.width, height: size.height))
+        hosting.appearance = NSAppearance(named: .aqua)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        hosting.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+    }
+
+    /// The folder button is drawn only where the window can ask a bot (`toggleFiles`), and is drawn on `raised` while the Files panel shows.
+    @MainActor
+    func testTheFolderButtonIsDrawnWhereTheWindowCanAskAndPressedWhileThePanelShows() throws {
+        _ = NSApplication.shared
+        _ = PardnerFonts.register()
+        let sample = Samples.model()
+        let channel = try XCTUnwrap(sample.model.channels[sample.channel])
+        func header(pressed: Bool, ask: Bool) -> ChannelHeader {
+            ChannelHeader(model: sample.model, channel: channel, tab: .constant(.conversation), filesPressed: pressed, toggleFiles: ask ? {} : nil)
+        }
+        let without = try picture(header(pressed: false, ask: false)), idle = try picture(header(pressed: false, ask: true)), pressed = try picture(header(pressed: true, ask: true))
+        XCTAssertNotEqual(without, idle, "the button is there")
+        XCTAssertNotEqual(idle, pressed, "and it shows the panel is open")
+        XCTAssertEqual(without, try picture(header(pressed: true, ask: false)), "no button, no pressed state")
+    }
 }

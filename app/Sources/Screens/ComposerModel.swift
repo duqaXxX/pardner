@@ -102,6 +102,12 @@ public final class ComposerModel {
 
     /// The files the field holds, sent with the text.
     public private(set) var attachments: [Attachment] = []
+    /// What the Files panel's ticks add to the message: written into its text when it is sent (files and GitHub panels design, section 7).
+    public private(set) var references: [Reference] = []
+    /// Where `references` were ticked: a bot's machine and the folder of its list. Ticks of another source do not go along (a path means nothing on another machine).
+    private var source: Reference.Source?
+    /// Whether this is the Files panel's own composer (design, D3): it draws the outbox items its own calls queued and no other.
+    private let panel: Bool
     /// The images that had no name, counted for the names they are given.
     private var unnamed = 0
     /// The calls of `attach` that have not ended: Send is off while a file may still join the message.
@@ -121,8 +127,8 @@ public final class ComposerModel {
     private let devices: DevicesModel
     private let send: ComposerSender
 
-    public init(channel: Data, thread: String?, conversation: ConversationModel, devices: DevicesModel, send: @escaping ComposerSender) {
-        (self.channel, self.thread, self.conversation, self.devices, self.send) = (channel, thread, conversation, devices, send)
+    public init(channel: Data, thread: String?, panel: Bool = false, conversation: ConversationModel, devices: DevicesModel, send: @escaping ComposerSender) {
+        (self.channel, self.thread, self.panel, self.conversation, self.devices, self.send) = (channel, thread, panel, conversation, devices, send)
     }
 
     /// The relay's frame is 1,048,576 bytes with its header, its seal and the files' list: a body past this is not sent.
@@ -272,6 +278,7 @@ public final class ComposerModel {
     /// What the empty field says: in a channel, its name, and how to reach a bot while no bot is named and one can be; in a session's thread,
     /// the bot a reply goes to, named as the bot list names it, while a reply can go.
     public var placeholder: String {
+        if !references.isEmpty { return "Write your request about the selected items" }
         guard thread != nil else {
             let message = "Message \(Naming.channel(channel, in: reading))"
             return label == nil && !choices().isEmpty ? message + ", or type @ to hand a task to a bot" : message
@@ -366,12 +373,52 @@ public final class ComposerModel {
     /// The notice's close button.
     public func closeNotice() { notice = nil }
 
+    // MARK: references
+
+    /// A tick of the Files panel: the reference joins the message once. A tick from another `source` than the chips held takes their place.
+    public func add(reference: Reference) { add(reference: reference, source: nil) }
+
+    func add(reference: Reference, source: Reference.Source?) {
+        if let source, self.source != source { (references, self.source) = ([], source) }
+        if !references.contains(reference) { references.append(reference) }
+    }
+
+    /// An untick, or a chip's remove button.
+    public func remove(reference: Reference) { references.removeAll { $0 == reference } }
+
+    /// The references move to `other`, which the panel's picker chose: the ticks follow the owner to the composer the message will go from.
+    func hand(over other: ComposerModel) {
+        guard other !== self else { return }
+        references.forEach { other.add(reference: $0, source: source) }
+        (references, source) = ([], nil)
+        // The typed text and the files follow too, so that none stays in a composer the owner no longer sees; what the other holds is never written over.
+        if other.text.isEmpty, !text.isEmpty {
+            other.edited(text)
+            edited("")
+        }
+        if other.attachments.isEmpty, !attachments.isEmpty { (other.attachments, attachments) = (attachments, []) }
+    }
+
+    /// The panel's composer is about `bot`, and its list is of `folder` (nil: not read yet): the ticks of another bot or folder go, and a new thread's message is a
+    /// prompt to `bot`, not a text to the channel's people. A label of an earlier bot is replaced, since the panel sends to its own.
+    func address(to bot: Data, folder: String? = nil) {
+        if let source, source.bot != bot || (folder != nil && source.folder != folder) { (references, self.source) = ([], nil) }
+        guard thread == nil, label != bot, choices().contains(where: { $0.id == bot }) else { return }
+        label = bot
+    }
+
+    /// The message as it is sent: the text, then the references' lines after a blank line.
+    static func composed(_ text: String, _ references: [Reference]) -> String {
+        guard let lines = Reference.lines(of: references) else { return text }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? lines : text + "\n\n" + lines
+    }
+
     // MARK: sending
 
     /// Whether Return sends: the composer is ready, no file is being read, the field holds text beyond blanks (a label alone has none) or a file, and the bot list is closed (Return picks there). Return gets the
     /// field's live marked state itself (`returnPressed`), so `submit` never reads `hasMarkedText`.
     public var canSend: Bool {
-        availability == .ready && attaching == 0 && !picking && (!attachments.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        availability == .ready && attaching == 0 && !picking && (!attachments.isEmpty || !references.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     /// Sends the field as one message and leaves the field empty. Nothing is sent for an empty text, a composer that is not ready, a command with no
@@ -390,7 +437,12 @@ public final class ComposerModel {
                 : "Commands go to a bot: use a session's thread."
             return nil
         }
-        let content = Self.body(prompt: bot != nil, text: text)
+        if !references.isEmpty, let first = text.first, first == "/" || first == "!" {
+            notice = "A command takes no files. Remove the ticked files to send it."
+            return nil
+        }
+        let message = Self.composed(text, references)
+        let content = Self.body(prompt: bot != nil, text: message)
         if content.utf8.count > Self.sizeLimit {
             notice = "This message is too long to send."
             return nil
@@ -400,11 +452,11 @@ public final class ComposerModel {
         // A text that starts with `/` goes through to a bot whose folder was removed: it answers `/status`, `/bind` and the others itself, and
         // `UNBOUND` to a word it does not take (issue #118). While its first-setup window is open the notice comes first, as for any bot.
         if thread == nil, let label, settingUp?(channel, label) == true || (needsSetup(label) && !(text.first == "/" && removedFolder(label))) {
-            if let line = setup?(channel, label) { notice = line }
+            if let line = setup?(self, label) { notice = line }
             return nil
         }
-        let task = queue(text: text, to: bot, attachments: attachments)
-        (text, label, notice, pickerClosed, attachments) = ("", nil, nil, false, [])
+        let task = queue(text: message, to: bot, attachments: attachments)
+        (text, label, notice, pickerClosed, attachments, references) = ("", nil, nil, false, [], [])
         return task
     }
 
@@ -425,8 +477,9 @@ public final class ComposerModel {
     /// to as before (design 1, "A bot older than this release").
     func needsSetup(_ bot: Data) -> Bool { reading.profiles[bot]?.root != nil && !isSetUp(bot) }
 
-    /// Opens the setup window of a bot in this channel (set by `Composers`); the notice to show when it did not open or is already showing.
-    @ObservationIgnored var setup: ((Data, Data) -> String?)?
+    /// Opens the setup window of a bot in this channel, over this composer, whose message it holds (set by `Composers`); the notice to show when it did not open or
+    /// is already showing.
+    @ObservationIgnored var setup: ((ComposerModel, Data) -> String?)?
 
     /// Whether the first-setup window of a bot in this channel is open (set by `Composers`).
     @ObservationIgnored var settingUp: ((Data, Data) -> Bool)?
@@ -446,12 +499,13 @@ public final class ComposerModel {
             notice = "This bot was removed from your devices."
             return nil
         }
-        if Self.body(prompt: true, text: text).utf8.count > Self.sizeLimit {
+        let message = Self.composed(text, references)
+        if Self.body(prompt: true, text: message).utf8.count > Self.sizeLimit {
             notice = "This message is too long to send."
             return nil
         }
-        let held = Held(text: text, label: bot, attachments: attachments)
-        (text, label, notice, pickerClosed, attachments) = ("", nil, nil, false, [])
+        let held = Held(text: message, label: bot, attachments: attachments)
+        (text, label, notice, pickerClosed, attachments, references) = ("", nil, nil, false, [], [])
         return held
     }
 
@@ -627,10 +681,13 @@ public final class ComposerModel {
     private var root: MessageReference? { thread.flatMap(MessageRef.init(id:)).map { MessageReference(device: $0.device, name: $0.name) } }
 
     /// The body's JSON as the relay chat module reads it: a prompt is `{text}`, a text `{markdown}` (its design 3.7 and 3.8); the thread is the header's.
-    static func body(prompt: Bool, text: String, control: Bool = false, open: Bool = false) -> String {
+    /// A panel's request adds its `panel` word and the `about` it asks of.
+    static func body(prompt: Bool, text: String, control: Bool = false, open: Bool = false, panel: String? = nil, about: PanelAbout? = nil) -> String {
         var fields: [String: Any] = [prompt ? "text" : "markdown": text]
         if control { fields["control"] = true }
         if open { fields["open"] = true }
+        if let panel { fields["panel"] = panel }
+        if let about { fields["about"] = about.fields }
         let json = try? JSONSerialization.data(withJSONObject: fields, options: [.withoutEscapingSlashes, .sortedKeys])
         return String(decoding: json ?? Data(), as: UTF8.self)
     }
@@ -689,7 +746,8 @@ public final class ComposerModel {
         var entry = entry
         entry.phase = .failed(line)
         replace(entry)
-        if entry.restores, text.isEmpty, label == nil {
+        // The panel's view addresses its composer again as soon as a send empties the label, so a label that is the entry's bot is no later choice of the owner.
+        if entry.restores, text.isEmpty, label == nil || (panel && thread == nil && label == entry.to) {
             // A text that starts with `@` comes back as the text it was, the bot list closed; any other leaves the list free, so that an
             // `@` typed over it opens the list as in an empty field (#107).
             (text, textRestored, pickerClosed) = (entry.text, true, entry.text.first == "@")
@@ -729,10 +787,25 @@ public final class ComposerModel {
         return (fields?["text"] as? String) ?? (fields?["markdown"] as? String) ?? ""
     }
 
+    /// Whether another composer of the channel holds the item `name` in a row of its own (set by `Composers`).
+    @ObservationIgnored var heldElsewhere: ((Data) -> Bool)?
+
+    /// Whether a row of this composer, a dismissed one included, holds the item `name`.
+    func holds(_ name: Data) -> Bool {
+        dismissed.contains(name) || entries.contains { $0.name == name } || refusedPending.contains { $0.name == name }
+    }
+
+    /// Whether a call of this composer queued `item`: its name once the call answered, its content while the call is in flight (the outbox effect may come first),
+    /// and then only an item no other composer of the channel holds by name: one that has the same body is that composer's. A row dismissed keeps its name here:
+    /// the refused item stays in `Composers` until the pairing ends, and no other composer takes it over.
+    func queued(_ item: OutboxItemRow) -> Bool {
+        dismissed.contains(item.name) || entries.contains { !$0.fromOutbox && ($0.name == item.name || $0.phase == .calling && $0.content == item.content && heldElsewhere?(item.name) != true) }
+    }
+
     /// Whether an outbox item is this composer's: a prompt or a text with its thread's key, or a reply to a request of this thread. A reply to a request
-    /// the reading has not read yet (a restart) is claimed too: the one that reads it back drops it, and only a card of its thread draws it.
+    /// the reading has not read yet (a restart) is claimed too: the one that reads it back drops it, and only a card of its thread draws it. The Files panel's composer claims only what `queued` says its own calls made.
     private func isMine(_ item: OutboxItemRow) -> Bool {
-        guard !dismissed.contains(item.name) else { return false }
+        guard !dismissed.contains(item.name), !panel || queued(item) else { return false }
         if item.kind == 2, Self.isOpenClick(item.content) { return false }
         if item.kind == 10, let re = item.re, let thread {
             let ref = MessageRef(device: re.device, name: re.name)
@@ -825,6 +898,8 @@ public final class Composers {
     private struct Place: Hashable {
         let channel: Data
         let thread: String?
+        /// The Files panel's own composer: a draft apart from the channel's and the thread's (design, D3).
+        let panel: Bool
     }
 
     private let conversation: ConversationModel
@@ -842,19 +917,30 @@ public final class Composers {
         (self.conversation, self.devices, self.send) = (conversation, devices, send)
     }
 
-    /// The composer of a channel, or of one of its threads.
-    public func composer(channel: Data, thread: String? = nil) -> ComposerModel {
-        let place = Place(channel: channel, thread: thread)
+    /// The composer of a channel, or of one of its threads; with `panel`, the Files panel's own for that place.
+    public func composer(channel: Data, thread: String? = nil, panel: Bool = false) -> ComposerModel {
+        let place = Place(channel: channel, thread: thread, panel: panel)
         if let existing = made[place] { return existing }
-        let model = ComposerModel(channel: channel, thread: thread, conversation: conversation, devices: devices, send: send)
-        model.take(items: items(of: channel))
-        model.setup = { [weak self] channel, bot in self?.channels?.setupAsked(channel: channel, bot: bot) }
-        model.settingUp = { [weak self] channel, bot in self?.channels?.isSettingUp(channel: channel, bot: bot) ?? false }
+        let model = ComposerModel(channel: channel, thread: thread, panel: panel, conversation: conversation, devices: devices, send: send)
         made[place] = model
+        model.take(items: items(for: place))
+        model.heldElsewhere = { [weak self, weak model] name in
+            self?.made.values.contains { $0 !== model && $0.channel == channel && $0.holds(name) } ?? false
+        }
+        model.setup = { [weak self] composer, bot in self?.channels?.setupAsked(channel: composer.channel, bot: bot, composer: composer) }
+        model.settingUp = { [weak self] channel, bot in self?.channels?.isSettingUp(channel: channel, bot: bot) ?? false }
         return model
     }
 
     private func items(of channel: Data) -> [OutboxItemRow] { (refused[channel] ?? []) + (outboxes[channel] ?? []) }
+
+    /// What a composer is given to draw: the channel's items, less what a panel's composer of the channel queued, which only that composer draws.
+    private func items(for place: Place) -> [OutboxItemRow] {
+        let all = items(of: place.channel)
+        if place.panel { return all }
+        let panels = made.filter { $0.key.panel && $0.key.channel == place.channel }.values
+        return all.filter { item in !panels.contains { $0.queued(item) } }
+    }
 
     /// Each channel's outbox as the controller holds it, with its refused items, which are kept here; a channel it no longer lists has none.
     public func take(_ state: ChannelsState) {
@@ -863,7 +949,7 @@ public final class Composers {
             let have = Set((refused[channel] ?? []).map(\.name))
             refused[channel, default: []] += rows.filter { !have.contains($0.name) }
         }
-        for (place, model) in made { model.take(items: items(of: place.channel)) }
+        for (place, model) in made { model.take(items: items(for: place)) }
     }
 
     /// The pairing ended: drafts and rows go.

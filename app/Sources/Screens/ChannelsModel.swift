@@ -183,12 +183,12 @@ public final class ChannelsModel {
         present?()
     }
 
-    /// Opens the setup window of `bot` in `channel`, from the composer's first mention (`first`) or the channel's panel (`change`, in its window); false
-    /// where nothing opens: another form is open (it comes forward), the channel is faulted or the log is not read.
+    /// Opens the setup window of `bot` in `channel`, from the composer's first mention (`first`, over the composer that asked: the Files panel's has its own message)
+    /// or the channel's panel (`change`, in its window); false where nothing opens: another form is open (it comes forward), the channel is faulted or the log is not read.
     @discardableResult
-    public func openSetup(channel: Data, bot: Data, mode: BotSetupModel.Mode) -> Bool {
+    public func openSetup(channel: Data, bot: Data, mode: BotSetupModel.Mode, composer asking: ComposerModel? = nil) -> Bool {
         let fromPanel: Bool = if case .settings(let shown)? = sheet { shown == channel } else { false }
-        guard fromPanel ? present != nil : admitsRequest(), canBind(channel), let composer = composers?.composer(channel: channel) else { return false }
+        guard fromPanel ? present != nil : admitsRequest(), canBind(channel), let composer = asking ?? composers?.composer(channel: channel) else { return false }
         open(.setup(channel: channel, bot: bot, mode: mode))
         setup = BotSetupModel(channel: channel, bot: bot, mode: mode, composer: composer, channels: self)
         present?()
@@ -207,13 +207,13 @@ public final class ChannelsModel {
 
     /// A composer's mention of a bot that needs its setup: opens the window, or brings forward the one showing, and gives the composer's notice when
     /// nothing new opened. A faulted channel gives none: its header says why.
-    func setupAsked(channel: Data, bot: Data) -> String? {
-        guard let name = composers?.composer(channel: channel).name(of: bot) else { return nil }
+    func setupAsked(channel: Data, bot: Data, composer: ComposerModel? = nil) -> String? {
+        guard let name = (composer ?? composers?.composer(channel: channel))?.name(of: bot) else { return nil }
         if isSettingUp(channel: channel, bot: bot) {
             present?()
             return "\(name) is being set up in this channel."
         }
-        if openSetup(channel: channel, bot: bot, mode: .first) || sheet == nil { return nil }
+        if openSetup(channel: channel, bot: bot, mode: .first, composer: composer) || sheet == nil { return nil }
         return "Close the open window to set up \(name)."
     }
 

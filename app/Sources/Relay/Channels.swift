@@ -75,8 +75,9 @@ public enum CreateOutcome: Sendable, Equatable {
     case refused(String)
     /// The connection was stopped, or is final: nothing was made.
     case ended
-    /// The write that keeps the channel failed: nothing is sent, and the caller keeps what it typed. The connection reports `storeFailed`.
-    case notSaved
+    /// The write that keeps the channel failed: nothing is sent, and the caller keeps what it typed. The connection reports `storeFailed` and stops, so the
+    /// pending entry 0 is lost. The channel's id is told for the effects of this call, which a quiet creation (the Panels channel) must also keep quiet.
+    case notSaved(channel: Data)
 }
 
 /// What `page` came to.

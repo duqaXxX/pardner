@@ -1,6 +1,6 @@
 /** `ChatInbound.openFile`, answered from the thread's entry in `state.json`: never a live session or a turn. */
 import { posix } from "node:path";
-import type { ChatInbound } from "../../chat/seam.ts";
+import type { ChatInbound, OpenedFile } from "../../chat/seam.ts";
 import { errorName } from "../../values.ts";
 import { openPath, titleIn } from "../files/openable.ts";
 import { NotAFile, TooLarge } from "../files/read.ts";
@@ -20,6 +20,35 @@ export function touchedBy(deps: FlowDeps, folder: string, session: string | null
     }) ?? Promise.resolve(false);
 }
 
+/**
+ * The file `path` of `folder` as the owner opened it, or the sentence that says why not: a regular
+ * file inside the folder, or one `touched` says a call of the session named (`openPath`).
+ */
+export async function readForOwner(
+  folder: string,
+  path: string,
+  limit: number,
+  touched?: (resolved: string) => Promise<boolean>,
+): Promise<OpenedFile | { readonly refusal: string }> {
+  try {
+    const opened = await openPath(folder, folder, path, limit, touched);
+    if (opened.content.length === 0) return { refusal: fill(texts.SHARE_EMPTY, { path }) };
+    const title = await titleIn(folder, opened.target, path);
+    return {
+      name: posix.basename(title),
+      title,
+      content: opened.content,
+      modified: opened.modified,
+    };
+  } catch (error) {
+    if (error instanceof NotAFile) return { refusal: fill(texts.OPEN_NOT_OPENABLE, { path }) };
+    if (error instanceof TooLarge) {
+      return { refusal: fill(texts.SHARE_TOO_LARGE, { path, size: sizeText(limit) }) };
+    }
+    throw error;
+  }
+}
+
 export function openFile(deps: FlowDeps): NonNullable<ChatInbound["openFile"]> {
   return async (ref, path) => {
     const stored = deps.state.thread(ref.channel, ref.thread);
@@ -29,28 +58,6 @@ export function openFile(deps: FlowDeps): NonNullable<ChatInbound["openFile"]> {
       return { refusal: named(texts.OPEN_UNAVAILABLE, deps.names) };
     }
     const { directory } = stored;
-    try {
-      const opened = await openPath(
-        directory,
-        directory,
-        path,
-        limit,
-        touchedBy(deps, directory, stored.sessionId),
-      );
-      if (opened.content.length === 0) return { refusal: fill(texts.SHARE_EMPTY, { path }) };
-      const title = await titleIn(directory, opened.target, path);
-      return {
-        name: posix.basename(title),
-        title,
-        content: opened.content,
-        modified: opened.modified,
-      };
-    } catch (error) {
-      if (error instanceof NotAFile) return { refusal: fill(texts.OPEN_NOT_OPENABLE, { path }) };
-      if (error instanceof TooLarge) {
-        return { refusal: fill(texts.SHARE_TOO_LARGE, { path, size: sizeText(limit) }) };
-      }
-      throw error;
-    }
+    return readForOwner(directory, path, limit, touchedBy(deps, directory, stored.sessionId));
   };
 }

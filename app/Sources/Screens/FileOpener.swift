@@ -17,10 +17,30 @@ public struct FileWindowContent: Codable, Hashable, Sendable {
         case sent(blob: Data, name: String, size: Int, type: String, at: Date)
     }
 
+    /// The channel the blob is fetched from: the thread's channel, or the Panels channel when `about` is set.
     let channel: Data
+    /// The thread's key; empty when `about` is set, as the Panels channel has no threads.
     let thread: String
     let bot: Data
     let source: Source
+    /// Set for a file the Files panel opens: what the request is about, sent through the Panels channel (files and GitHub panels design, section 5).
+    var about: PanelAbout?
+
+    /// The channel and the thread key the file belongs to as the owner sees it: the ones `about` names, not the Panels channel the bytes travel in.
+    var home: (channel: Data, thread: String) { about.map { ($0.channel, $0.thread ?? "") } ?? (channel, thread) }
+}
+
+/// What a panel request is about: a channel, and a thread of it when one is open. The bot serves it only for a channel it holds a record of.
+public struct PanelAbout: Codable, Hashable, Sendable {
+    let channel: Data
+    let thread: String?
+
+    /// The `about` field of the request's content: ids in lowercase hex.
+    var fields: [String: String] {
+        var fields = ["channel": channel.map { String(format: "%02x", $0) }.joined()]
+        if let thread { fields["thread"] = thread }
+        return fields
+    }
 }
 
 /// What the file window says, from the bot's answer and the fetch (design 3.7).
@@ -148,11 +168,17 @@ public final class FileOpener {
         var fetch = FileFetch.idle
         /// The fetched bytes while the file is shown, which Save writes (one copy, beside the drawn form).
         var bytes: Data?
+        /// A panel's answer once the messages that held it are deleted (design, D4): the window keeps what it read.
+        var kept: OpenAnswer?
     }
 
-    private let conversation: ConversationModel
-    private let devices: DevicesModel
-    private let send: ComposerSender
+    let conversation: ConversationModel
+    let devices: DevicesModel
+    let send: ComposerSender
+    /// The Panels channel's guard: a request about a channel goes to it only while the person is its one member (R3-6). Nil sends none.
+    var panels: PanelsChannel?
+    /// Deletes messages of a channel: the device that made a panel's request deletes it, and the bot's answers to it, once it has read them (design, D4). Deletes none by default.
+    var delete: @MainActor (Data, [MessageRef]) async -> Void = { _, _ in }
     /// How long a fetch the connection could not make waits before it asks again.
     var retryAfter = Duration.seconds(3)
     /// Where Quick Look's temporary files go (`ViewerFile`); the tests use a folder of their own.
@@ -172,6 +198,11 @@ public final class FileOpener {
     /// The names the relay refused while a click's send was in flight, by channel: an item may be refused before its send returns its name.
     private var refused: [Data: Set<Data>] = [:]
     private var sendsInFlight = 0
+    /// The panel requests a newer one replaced (a second click, a Refresh, a place left) that the reading does not hold yet: each goes with its answers once it does
+    /// (design, section 4 and D4). A request the relay refuses is never read and stays here, which costs one entry.
+    private var superseded: [(channel: Data, prompt: MessageRef)] = []
+    /// The Files panel, which the relay's refusals are told to as well.
+    @ObservationIgnored weak var panel: FilesPanelModel?
 
     /// An opener over the reading, the devices, the composers' sender and the connection's fetch.
     public init(conversation: ConversationModel, devices: DevicesModel, send: @escaping ComposerSender, fetch: @escaping @Sendable (Data, Data) async -> FetchOutcome) {
@@ -201,22 +232,33 @@ public final class FileOpener {
             }
             return Task {}
         }
+        if content.about != nil, let old = sessions[content], old.kept == nil, let prompt = old.prompt { supersede(channel: content.channel, prompt: prompt) }
         sessions[content] = Session(generation: generation, lineEnd: lineEnd)
         guard let device = devices.state.rows.first(where: \.isThisMac)?.id else {
             sessions[content]?.notSent = true
             return Task {}
         }
-        let body = ComposerModel.body(prompt: true, text: "/open " + path, open: true)
-        let root = MessageRef(id: content.thread).map { MessageReference(device: $0.device, name: $0.name) }
+        // A panel's request has no thread header: the place it asks about is in its `about`. A click on a call's path is the thread's.
+        let body = content.about.map { ComposerModel.body(prompt: true, text: "/open " + path, open: true, panel: "open", about: $0) }
+            ?? ComposerModel.body(prompt: true, text: "/open " + path, open: true)
+        let root = content.about == nil ? MessageRef(id: content.thread).map { MessageReference(device: $0.device, name: $0.name) } : nil
         let draft = OutboxDraft(kind: 2, to: content.bot, thread: root, content: body)
-        let (channel, send) = (content.channel, send)
+        let (channel, send, panels, asked) = (content.channel, send, panels, content.about != nil)
+        // A bot of today serves the panel only when its profile says so (CR2): any other gets nothing that it would refuse or take for a prompt.
+        let serves = !asked || conversation.reading.profiles[content.bot]?.serves("files") == true
         sendsInFlight += 1
         return Task { [weak self] in
-            let outcome = try? await send(channel, draft)
+            var allowed = serves
+            if asked, serves { allowed = await panels?.allows(channel) ?? false }
+            let outcome = allowed ? try? await send(channel, draft) : nil
             guard let self else { return }
             sendsInFlight -= 1
             defer { if sendsInFlight == 0 { refused = [:] } } // a name matters only to a send that has not checked it yet
-            guard sessions[content]?.generation == generation else { return }
+            guard sessions[content]?.generation == generation else {
+                // A newer click took the session while this send was in flight: its request is no one's now.
+                if asked, sessions[content] != nil, case .queued(let name)? = outcome, refused[channel]?.contains(name) != true { supersede(channel: channel, prompt: MessageRef(device: device, name: name)) }
+                return
+            }
             if case .queued(let name)? = outcome, refused[channel]?.contains(name) != true {
                 sessions[content]?.prompt = MessageRef(device: device, name: name)
             } else {
@@ -234,6 +276,17 @@ public final class FileOpener {
                 if let prompt = session.prompt, names.contains(prompt.name) { sessions[content]?.notSent = true }
             }
         }
+        panel?.take(undelivered: undelivered)
+    }
+
+    /// Sends a request of the Files panel and gives its outbox name; nil when the call queued nothing or the relay refused the item before the call returned its name.
+    func queue(_ channel: Data, _ draft: OutboxDraft) async -> Data? {
+        sendsInFlight += 1
+        let outcome = try? await send(channel, draft)
+        sendsInFlight -= 1
+        defer { if sendsInFlight == 0 { refused = [:] } }
+        guard case .queued(let name)? = outcome, refused[channel]?.contains(name) != true else { return nil }
+        return name
     }
 
     /// The viewer shows `content` over the main window, or closes (Close, `Esc`, a change of channel).
@@ -287,9 +340,53 @@ public final class FileOpener {
     public static func sweepViewerFiles() { ViewerFile.sweep(ViewerFile.root()) }
 
     private func answer(of content: FileWindowContent) -> OpenAnswer? {
+        if let kept = sessions[content]?.kept { return kept }
         guard let prompt = sessions[content]?.prompt else { return nil }
-        return conversation.reading.channels[content.channel]?.opens[prompt]?.answer
+        let channel = conversation.reading.channels[content.channel]
+        return (content.about == nil ? channel?.opens[prompt] : channel?.panels[prompt])?.answer
     }
+
+    /// The device that asked deletes the panel request `prompt` of `channel` and what its bot sent to it (design, D4): the answer is read, with its bytes when it had any.
+    func discard(channel: Data, prompt: MessageRef) {
+        guard let request = conversation.reading.channels[channel]?.panels[prompt] else { return }
+        let (refs, delete) = ([prompt] + request.replies, delete)
+        Task { await delete(channel, refs) }
+    }
+
+    /// A panel request nobody waits for any more: it and the bot's answers to it are deleted as soon as the reading holds it, when the answer need not be read.
+    func supersede(channel: Data, prompt: MessageRef) {
+        superseded.append((channel, prompt))
+        sweep()
+    }
+
+    /// Deletes the superseded requests the reading holds now.
+    func sweep() {
+        let held = superseded.filter { conversation.reading.channels[$0.channel]?.panels[$0.prompt] != nil }
+        guard !held.isEmpty else { return }
+        superseded.removeAll { entry in held.contains { $0.channel == entry.channel && $0.prompt == entry.prompt } }
+        for entry in held { discard(channel: entry.channel, prompt: entry.prompt) }
+    }
+
+    /// How many superseded requests the reading holds: a view sweeps again when it changes.
+    var supersededRead: Int { superseded.filter { conversation.reading.channels[$0.channel]?.panels[$0.prompt] != nil }.count }
+
+    /// A panel's open that has been read: the window keeps the answer, and the request and the bot's messages go.
+    private func settle(_ content: FileWindowContent) {
+        sweep()
+        guard content.about != nil, let prompt = sessions[content]?.prompt, sessions[content]?.kept == nil, let answer = answer(of: content) else { return }
+        sessions[content]?.kept = answer
+        discard(channel: content.channel, prompt: prompt)
+    }
+
+    /// Whether a panel's open was answered with no file, a sentence or a restart: nothing more comes, and the window settles it.
+    func closed(_ content: FileWindowContent) -> Bool {
+        switch answer(of: content) {
+        case .refused?, .cut?, .notRead?: content.about != nil
+        default: false
+        }
+    }
+
+    func settleClosed(_ content: FileWindowContent) { if closed(content) { settle(content) } }
 
     /// The window's state now.
     func state(of content: FileWindowContent) -> FileState {
@@ -357,7 +454,10 @@ public final class FileOpener {
                 guard loading(want) else { return abandon(want) }
                 sessions[content]?.fetch = .done(stamp: stamp, drawn)
                 sessions[content]?.bytes = data
-            case .gone: sessions[content]?.fetch = .failed(stamp: want.stamp)
+                settle(content)
+            case .gone:
+                sessions[content]?.fetch = .failed(stamp: want.stamp)
+                settle(content)
             case .ended:
                 sessions[content]?.fetch = .idle
                 try? await Task.sleep(for: retryAfter)
@@ -404,6 +504,6 @@ extension FileOpener {
     func sender(of content: FileWindowContent) -> (name: String, isBot: Bool, icon: NSImage?, channel: String) {
         let reading = conversation.reading
         return (Naming.sender(content.bot, in: reading), reading.isBot(content.bot, bots: devices.botIDs), Naming.botIcon(content.bot, in: reading),
-                Naming.channel(content.channel, in: reading))
+                Naming.channel(content.home.channel, in: reading))
     }
 }

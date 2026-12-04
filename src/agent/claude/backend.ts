@@ -21,11 +21,13 @@ import type {
   ForeignTurn,
   ForeignTurns,
   ListedSession,
+  PlaceOptions,
   Repository,
   RequestHandler,
   RewindPoint,
   SavedMessage,
   SessionHolder,
+  SessionPlace,
   ShellMode,
   StartOptions,
   UsageLimits,
@@ -38,6 +40,7 @@ import { GOAL_CLEAR } from "./goals.ts";
 import { type RunOutput, sessionHolders } from "./holders.ts";
 import { byLastActivity, directorySessions, projectsDir } from "./listing.ts";
 import { ModelProbe } from "./model-probe.ts";
+import { newestFolder } from "./place.ts";
 import { recordPath } from "./record.ts";
 import { type RewindStart, rewindPoints, rewindStart } from "./rewind.ts";
 import { ClaudeSession, type QueryFunction, THREAD_SETTINGS_SOURCES } from "./session.ts";
@@ -175,6 +178,8 @@ export interface ClaudeBackendOptions {
   readonly runOutput?: RunOutput;
   /** The SDK's `getSessionMessages`; a test passes a fake. */
   readonly getSessionMessages?: GetSessionMessages;
+  /** The SDK's `getSessionInfo`, which `sessionTitle` and `sessionPlace` read; a test passes a fake. */
+  readonly getSessionInfo?: typeof sdkGetSessionInfo;
   /** The SDK's `resolveSettings`, which reads the advisor; a test passes a fake. */
   readonly resolveSettings?: ResolveSettings;
 }
@@ -201,6 +206,7 @@ export class ClaudeBackend implements AgentBackend {
   readonly #modelProbe: ModelProbe;
   readonly #runOutput: RunOutput | undefined;
   readonly #getSessionMessages: GetSessionMessages | undefined;
+  readonly #getSessionInfo: typeof sdkGetSessionInfo;
   readonly #resolveSettings: ResolveSettings | undefined;
   readonly shell: ShellMode;
 
@@ -215,6 +221,7 @@ export class ClaudeBackend implements AgentBackend {
     this.shell = shellMode(this.#variables);
     this.#runOutput = options.runOutput;
     this.#getSessionMessages = options.getSessionMessages;
+    this.#getSessionInfo = options.getSessionInfo ?? sdkGetSessionInfo;
     this.#resolveSettings = options.resolveSettings;
     const bare =
       options.bareStart ??
@@ -411,7 +418,7 @@ export class ClaudeBackend implements AgentBackend {
    * through `getSessionInfo` alone, since it runs after every turn.
    */
   async sessionTitle(folder: string, session: string): Promise<string | null> {
-    const info = await sdkGetSessionInfo(session, { dir: folder });
+    const info = await this.#getSessionInfo(session, { dir: folder });
     return info?.customTitle?.trim() || null;
   }
 
@@ -449,6 +456,37 @@ export class ClaudeBackend implements AgentBackend {
   /** `touched.touched`. */
   touched(folder: string, session: string, path: string): Promise<boolean> {
     return touched(this.#projects, TOOLS.files, folder, session, path);
+  }
+
+  /**
+   * Where the session works now (`place.newestFolder`) and when it began: `createdAt` of
+   * `getSessionInfo`, "creation time in integer milliseconds since epoch, extracted from the first
+   * entry's timestamp" (`sdk.d.ts`, SDK 0.3.334; the transcript's first record carries no
+   * `timestamp` of its own: 0 of the 20 newest on the owner's machine, 2026-12-03). A start the SDK
+   * rejects is `startRead: false`, not the null of a session with no start.
+   */
+  async sessionPlace(
+    folder: string,
+    session: string,
+    options?: PlaceOptions,
+  ): Promise<SessionPlace> {
+    let startRead = true;
+    const [where, info] = await Promise.all([
+      newestFolder(this.#projects, folder, session),
+      // A start the SDK cannot read must not drop the folder found: it is null, and `startRead` says it was not told.
+      options?.startedAt === false
+        ? undefined
+        : this.#getSessionInfo(session, { dir: folder }).catch(() => {
+            startRead = false;
+            return undefined;
+          }),
+    ]);
+    const created = info?.createdAt;
+    return {
+      folder: where,
+      startedAt: typeof created === "number" && Number.isSafeInteger(created) ? created : null,
+      ...(startRead ? {} : { startRead: false as const }),
+    };
   }
 
   /** Stops the probes: their sessions are closed and no read starts another. */

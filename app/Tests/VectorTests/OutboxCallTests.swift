@@ -74,6 +74,46 @@ final class OutboxCallTests: XCTestCase {
         await connection.stop()
     }
 
+    func testAloneInReachesTheLinkWithTheChannelsBytesAndIsItsAnswer() async throws {
+        let (connection, _, _) = try await connection(link: "aloneIn: function (channel) { protocol.sawAlone = Array.prototype.join.call(channel, '.'); return channel[0] === 1; }")
+        connection.start()
+        let alone = await connection.aloneIn(channel: Data([1, 2]))
+        let other = await connection.aloneIn(channel: Data([2, 2]))
+        XCTAssertEqual([alone, other], [true, false])
+        let seen = try await XCTUnwrap(hostUsed).perform { state in state.context!.evaluateScript("protocol.sawAlone")!.toString() ?? "" }
+        XCTAssertEqual(seen, "2.2", "the channel crosses as bytes")
+        await connection.stop()
+        let ended = await connection.aloneIn(channel: Data([1]))
+        XCTAssertFalse(ended, "an ended connection knows no channel")
+    }
+
+    func testOwnAloneNamedReachesTheLinkWithTheNameAndIsItsAnswer() async throws {
+        let (connection, _, _) = try await connection(link: "ownAloneNamed: function (name) { protocol.sawNamed = name; return name === 'panels' ? [new Uint8Array([1, 2]), new Uint8Array([3])] : []; }")
+        connection.start()
+        let found = await connection.ownAloneNamed(name: "panels")
+        let none = await connection.ownAloneNamed(name: "docs")
+        XCTAssertEqual(found, [Data([1, 2]), Data([3])], "the channels cross as bytes")
+        XCTAssertEqual(none, [])
+        let seen = try await XCTUnwrap(hostUsed).perform { state in state.context!.evaluateScript("protocol.sawNamed")!.toString() ?? "" }
+        XCTAssertEqual(seen, "docs")
+        await connection.stop()
+        let ended = await connection.ownAloneNamed(name: "panels")
+        XCTAssertEqual(ended, [], "an ended connection knows no channel")
+    }
+
+    func testACreationWhoseFirstWriteFailsIsNotSavedAndNamesItsChannel() async throws {
+        let write = "{ do: 'write', outbox: { pending: { signed: new Uint8Array(70), sig: new Uint8Array(64) }, channels: [], faults: [] } }"
+        let (connection, store, _) = try await connection(link: """
+            createChannel: function () { return { channel: new Uint8Array(32).fill(7), effects: [\(write)] }; },
+            written: function () { return []; }
+            """)
+        store.beforeOutboxWrite = { throw StoreError(description: "the disk is full") }
+        connection.start()
+        let outcome = try await connection.createChannel(name: "panels")
+        XCTAssertEqual(outcome, .notSaved(channel: Data(repeating: 7, count: 32)), "the channel's id is told, for the effects of the call")
+        await connection.stop()
+    }
+
     func testASetNameCallReachesTheLinkWithItsKindTargetAndText() async throws {
         let (connection, _, _) = try await connection(link: "setName: function (kind, target, text, now) { protocol.sawName = [kind, target, text, arguments.length].join('|'); return { name: new Uint8Array(16), effects: [] }; }")
         connection.start()
@@ -186,6 +226,7 @@ final class OutboxCallTests: XCTestCase {
             (.removeSection(section: "ab12"), #"{"type":"section-remove","section":"ab12"}"#),
             (.moveChannel(channel: channel, section: nil, before: nil), #"{"type":"channel-move","channel":"0aff001b","section":null,"before":null}"#),
             (.moveChannel(channel: channel, section: "ab12", before: Data([1, 2])), #"{"type":"channel-move","channel":"0aff001b","section":"ab12","before":"0102"}"#),
+            (.panels(channel: channel), #"{"type":"panels","channel":"0aff001b"}"#),
         ]
         for (act, _) in acts {
             let outcome = try await connection.arrange(act)

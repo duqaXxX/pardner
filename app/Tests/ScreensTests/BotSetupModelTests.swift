@@ -239,6 +239,26 @@ final class BotSetupModelTests: XCTestCase {
         XCTAssertEqual(d.channels.sheet, .setup(channel: channel, bot: pico, mode: .first), "mini is set up, pico is not: pico has its own window")
     }
 
+    // The panel's "New thread" composer (Files panel, D3) is the one the window holds and sends from, not the channel's.
+    func testAMentionFromThePanelsComposerHoldsThePanelsMessageNotTheChannels() throws {
+        let w = world()
+        let panel = w.composers.composer(channel: channel, panel: true)
+        panel.address(to: mini)
+        panel.edited("fix it")
+        XCTAssertNil(panel.submit())
+        let model = try XCTUnwrap(w.channels.setup)
+        XCTAssertTrue(model.holdsMessage, "the window's promise is about the panel's draft")
+        XCTAssertEqual(panel.text, "fix it", "the text stays for the window")
+        model.folder = "/srv/code/work/api"
+        XCTAssertNotNil(model.submit())
+        XCTAssertEqual(panel.text, "", "held: the message left the panel's field")
+        XCTAssertEqual(w.composer.text, "")
+        w.channels.close()
+        XCTAssertEqual(panel.text, "fix it", "a closed window gives it back to the panel's field")
+        XCTAssertEqual(panel.label, mini)
+        XCTAssertEqual(w.composer.text, "", "the channel's composer never held it")
+    }
+
     func testClosingTheWindowWithNoSetupLeavesTheMessageAndTheNextSendOpensItAgain() throws {
         let w = world()
         let c = w.composer

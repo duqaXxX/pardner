@@ -36,6 +36,11 @@ const DECIMAL = /^\p{Nd}+$/u;
  * - `hash-object -t tree /dev/null` is the empty tree of the repository's hash algorithm.
  *
  * A log that git cannot be asked this about keeps the answer `HEAD@{<time>}` gave.
+ *
+ * A linked worktree (`key` names the main checkout, not its own root) made after the thread began
+ * has such a log too: its first entry is `worktree add`, whose old value is null. Its new value,
+ * the commit the worktree was made at, is the start (`HEAD@{<time>}` answers it); the empty tree
+ * would label every file of the worktree as the thread's work.
  */
 export async function startCommit(
   repository: Repository,
@@ -64,23 +69,31 @@ export async function startCommit(
     ["rev-parse", "--verify", "--quiet", `HEAD@{${strip(entries)}}`],
     signal,
   );
-  if (oldest) return start;
+  if (oldest || repository.key !== repository.root) return start;
   const emptied = await runGit(repository, ["hash-object", "-t", "tree", "/dev/null"], signal);
   return strip(emptied ?? "") || start;
 }
 
+/** What `changedParts` found, as paths from `folder`. */
+export interface ChangedParts {
+  /** Not committed: modified, staged or untracked and not ignored. */
+  readonly uncommitted: string[];
+  /** Committed since `start`; empty with no `start`. */
+  readonly committed: string[];
+}
+
 /**
  * The files in the part of the repository that is `folder` or inside it, added or modified since
- * `start`, committed or not, and the untracked ones that are not ignored, as paths from `folder`.
- * Not checked for existence: a deleted file may be named (`newestFirst` drops it). With no `start`,
- * only what is not committed. Null when git fails.
+ * `start`, committed or not, and the untracked ones that are not ignored, as paths from `folder`,
+ * told apart by whether they are committed. Not checked for existence: a deleted file may be named
+ * (`newestFirst` drops it). With no `start`, only what is not committed. Null when git fails.
  */
-export async function changedSince(
+export async function changedParts(
   repository: Repository,
   folder: string,
   start: string | null,
   signal?: AbortSignal,
-): Promise<string[] | null> {
+): Promise<ChangedParts | null> {
   const found = await relation(repository, folder);
   if (found === null) return null;
   const [stripped, add] = found;
@@ -106,8 +119,9 @@ export async function changedSince(
     .split("\0")
     .filter((entry) => len(entry) > 3)
     .map((entry) => entry.slice(3));
+  let committed = "";
   if (start !== null) {
-    const committed = await runGit(
+    const diff = await runGit(
       repository,
       [
         "--literal-pathspecs",
@@ -124,47 +138,87 @@ export async function changedSince(
       signal,
     );
     // A start that no longer resolves (rewritten history): the uncommitted files alone.
-    names.push(...(committed ?? "").split("\0"));
+    committed = diff ?? "";
   }
-  return under(names.join("\0"), stripped, add);
+  return {
+    uncommitted: under(names.join("\0"), stripped, add),
+    committed: under(committed, stripped, add),
+  };
+}
+
+/** `changedParts` as one list: the uncommitted files, then the committed ones, each once. Null when git fails. */
+export async function changedSince(
+  repository: Repository,
+  folder: string,
+  start: string | null,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  const found = await changedParts(repository, folder, start, signal);
+  return found === null ? null : [...new Set([...found.uncommitted, ...found.committed])];
 }
 
 export interface ChangedInOptions {
   readonly clock?: Clock;
   /** How many repositories git runs in at once. */
   readonly chains?: number;
-  /** `startCommit` and `changedSince`, unless a test says otherwise. */
+  /** `startCommit` and `changedParts`, unless a test says otherwise. */
   readonly start?: typeof startCommit;
-  readonly since?: typeof changedSince;
+  readonly parts?: typeof changedParts;
+}
+
+/** What `changedAcross` found. */
+export interface ChangedAcross {
+  /** The changed files, each once. */
+  readonly paths: string[];
+  /** Those of `paths` committed since the start (see `ChangedParts`). */
+  readonly committed: string[];
+  /** Every repository answered: none had a git that failed or ran over `GIT_TIMEOUT`. */
+  readonly complete: boolean;
 }
 
 /**
- * The changed files of every repository of `repositories` (see `changedSince`), each from where
+ * The changed files of every repository of `repositories` (see `changedParts`), each from where
  * its own HEAD was when the thread started, at `startedAt` seconds since the epoch
  * (`startCommit`; null when the chat cannot tell, which counts from no start), as paths from `folder`,
- * each once. A repository whose git fails or runs over `GIT_TIMEOUT` adds none.
+ * each once. A repository whose git fails or runs over `GIT_TIMEOUT` adds none and makes the answer
+ * incomplete, so that "nothing changed" can be told from "git did not say".
  */
+export async function changedAcross(
+  folder: string,
+  repositories: readonly Repository[],
+  startedAt: number | null,
+  options: ChangedInOptions = {},
+): Promise<ChangedAcross> {
+  const clock = options.clock ?? monotonicClock;
+  const start = options.start ?? startCommit;
+  const parts = options.parts ?? changedParts;
+  const gate = new Semaphore(options.chains ?? GIT_CHAINS);
+
+  // The turn is waited for outside the time limit: that is git's own.
+  const changed = (repository: Repository): Promise<ChangedParts | null> =>
+    gate.run(async () => {
+      const found = await within(clock, GIT_TIMEOUT / 1000, async (signal) => {
+        const from = startedAt === null ? null : await start(repository, startedAt, signal);
+        return parts(repository, folder, from, signal);
+      });
+      return found === TIMED_OUT ? null : found;
+    });
+
+  const answers = await Promise.all(repositories.map(changed));
+  const found = answers.filter((answer) => answer !== null);
+  return {
+    paths: [...new Set(found.flatMap((answer) => [...answer.uncommitted, ...answer.committed]))],
+    committed: [...new Set(found.flatMap((answer) => answer.committed))],
+    complete: found.length === answers.length,
+  };
+}
+
+/** The changed files of every repository (`changedAcross`), whether or not each one answered. */
 export async function changedIn(
   folder: string,
   repositories: readonly Repository[],
   startedAt: number | null,
   options: ChangedInOptions = {},
 ): Promise<string[]> {
-  const clock = options.clock ?? monotonicClock;
-  const start = options.start ?? startCommit;
-  const since = options.since ?? changedSince;
-  const gate = new Semaphore(options.chains ?? GIT_CHAINS);
-
-  // The turn is waited for outside the time limit: that is git's own.
-  const changed = (repository: Repository): Promise<string[]> =>
-    gate.run(async () => {
-      const found = await within(clock, GIT_TIMEOUT / 1000, async (signal) => {
-        const from = startedAt === null ? null : await start(repository, startedAt, signal);
-        return (await since(repository, folder, from, signal)) ?? [];
-      });
-      return found === TIMED_OUT ? [] : found;
-    });
-
-  const parts = await Promise.all(repositories.map(changed));
-  return [...new Set(parts.flat())];
+  return (await changedAcross(folder, repositories, startedAt, options)).paths;
 }

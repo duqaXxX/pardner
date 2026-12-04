@@ -139,6 +139,14 @@ export class SessionManager {
   }
 
   /**
+   * The folder the live session of a thread works in, as its hooks last reported it; null with no
+   * live session or before the first report. Asked with no effect: nothing is touched or rebuilt.
+   */
+  workingFolder(channelId: string, threadId: string): string | null {
+    return this.sessions.get(keyOf(channelId, threadId))?.workingDirectory ?? null;
+  }
+
+  /**
    * Whether `get` would give the thread a session, asked with no effect: nothing is touched,
    * rebuilt or registered, so a closed session stays closed and its idle timer runs on.
    */

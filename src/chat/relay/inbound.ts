@@ -21,12 +21,13 @@ import {
 import type { Draft, Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out } from "../../protocol/reading.ts";
-import type { ChatInbound, InboundMessage, OpenedFile, OwnerAnswer, ThreadRef } from "../seam.ts";
+import type { ChatInbound, FilesPanel, InboundMessage, OwnerAnswer, ThreadRef } from "../seam.ts";
 import { attach } from "./attachments.ts";
+import { type Owner, ownerAlone } from "./footer.ts";
 import { idOf, referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import type { Order } from "./order.ts";
-import { type FileSent, type Outbox, refusedText } from "./outbox.ts";
+import { type FileSent, listRefusedText, type Outbox, refusedText } from "./outbox.ts";
 import type { Store } from "./store.ts";
 
 /** A request the bot wrote and waits on: the core's id for it, its thread and the type its answer must have. */
@@ -63,6 +64,8 @@ export interface InboundOptions {
   /** What the agent reads as images (`Capabilities.images`), asked per message: the agent is known once the daemon runs. */
   images: () => ImageLimits | undefined;
   log: (line: string) => void;
+  /** The owner and what the module read of the channels: a panel is served in a channel of the owner's alone. */
+  owner?: Owner;
 }
 
 type MessageOut = Extract<Out, { do: "message" }>;
@@ -75,6 +78,17 @@ interface Wait {
 
 /** What the app writes before the path in the text of a click (design G 3.3). */
 const OPEN_WORD = "/open ";
+
+/** What a panel's answer holds: a file's name and bytes, and its change time when it is a file the owner opens. */
+interface Blob {
+  readonly name: string;
+  readonly title: string;
+  readonly content: Buffer;
+  readonly modified?: number;
+}
+
+/** A channel id as a panel request writes it: hex, in whole bytes. */
+const ASKED = /^(?:[0-9a-f]{2})+$/;
 
 /** What the app reads on a line the bot closed after its own restart. */
 const STOPPED = "Stopped: the bot restarted";
@@ -558,6 +572,11 @@ export class Inbound {
       return;
     }
     const text = body.text;
+    // Before `open`: a panel request carries it too, and `#openFile` would not know the word.
+    if (body.panel !== undefined) {
+      void this.#panel(run, channel, thread ?? id, body.panel, text, body.about);
+      return;
+    }
     if (body.open === true) {
       // Beside the chain and never awaited in it: a 30 MB read and put holds no later prompt or `/stop` (G 3.3).
       void this.#openFile(run, channel, text, thread);
@@ -639,6 +658,70 @@ export class Inbound {
   }
 
   /**
+   * A panel request (design 4): the files of a folder, or one file to open, of the channel and thread
+   * `about` names, which the core serves from its own record of them, never from the channel the request
+   * came in. The answer is the request's kind 5 with the result as one blob, or a sentence and no blob.
+   * It reaches no session or turn, and a panel the bot does not serve is a refusal.
+   */
+  async #panel(
+    run: Prompt,
+    channel: Bytes,
+    thread: string,
+    panel: unknown,
+    text: string,
+    about: unknown,
+  ) {
+    const target = this.#target;
+    const named = record(about);
+    // A second line of defence beside the app's own check of the Panels channel (design 4, R3-6): the
+    // list and the files are read in a channel of the owner's alone, whatever the app asked.
+    if (!ownerAlone(this.#o.owner, channel)) {
+      await this.#finish(run, channel, thread, texts.PANEL_NOT_ALONE, undefined, false);
+      return;
+    }
+    const asked =
+      typeof named?.channel === "string" && ASKED.test(named.channel)
+        ? {
+            channel: named.channel,
+            ...(typeof named.thread === "string" && referenceOf(named.thread)
+              ? { thread: named.thread }
+              : {}),
+          }
+        : undefined;
+    let answer: Awaited<ReturnType<NonNullable<ChatInbound["panelOpen"]>>> | FilesPanel | undefined;
+    try {
+      if (!asked || (named?.thread !== undefined && asked.thread === undefined)) {
+        answer = { refusal: texts.PANEL_NO_FOLDER };
+      } else if (panel === "files" && target?.panelFiles) {
+        answer = await target.panelFiles(asked);
+      } else if (panel === "open" && target?.panelOpen && text.startsWith(OPEN_WORD)) {
+        answer = await target.panelOpen(asked, text.slice(OPEN_WORD.length));
+      }
+    } catch {
+      this.#o.log("relay: the core did not serve a panel");
+    }
+    if (answer === undefined) {
+      await this.#finish(
+        run,
+        channel,
+        thread,
+        "The bot did not run this prompt.",
+        undefined,
+        false,
+      );
+    } else if ("refusal" in answer) {
+      await this.#finish(run, channel, thread, answer.refusal, undefined, false);
+    } else {
+      const blob: Blob =
+        "content" in answer
+          ? answer
+          : { name: "files.json", title: "files", content: Buffer.from(JSON.stringify(answer)) };
+      // The Panels channel holds no session, whatever the answer: the app draws a message.
+      await this.#finish(run, channel, thread, "", undefined, false, blob, String(panel));
+    }
+  }
+
+  /**
    * The answer of a message the bot handed on (kind 5, `re` it): once queued, the message is done.
    * `session`: false writes `"session": false`, for a top-level prompt whose thread holds no session
    * (a word, a refusal, a prompt the bot did not run), which the app draws as a message.
@@ -652,7 +735,8 @@ export class Inbound {
     markdown: string,
     name?: Bytes,
     session = true,
-    file?: OpenedFile,
+    file?: Blob,
+    panel?: string,
   ): Promise<void> {
     // One answer per prompt (3.8): the first of the core's done, a refusal and a failure wins.
     const key = refKey(run.ref);
@@ -660,8 +744,14 @@ export class Inbound {
     this.#answered.add(key);
     this.#turns.delete(key);
     // An answer with text and no part is drawn as a row of the thread (the click's and a request reply's are not): it is named, so the tracker finds it read back.
+    const request = parse(run.body.content);
     const row =
-      !file && !name && markdown !== "" && !run.answers && parse(run.body.content)?.open !== true
+      !file &&
+      !name &&
+      markdown !== "" &&
+      !run.answers &&
+      request?.open !== true &&
+      request?.panel === undefined
         ? this.#o.platform.random(16)
         : undefined;
     const at = { channel: toHex(channel), thread };
@@ -671,12 +761,21 @@ export class Inbound {
       saved.decided = new Map(this.#reader.decided);
       if (row) this.#o.order.queued(at, row);
     };
-    const answer = (text: string, extra: object = {}, files?: Draft["files"]): Draft => ({
+    const answer = (
+      text: string,
+      extra: object = {},
+      files?: Draft["files"],
+      withSession = session,
+    ): Draft => ({
       kind: 5,
       re: run.ref,
       name: name ?? row,
       thread: referenceOf(thread),
-      content: JSON.stringify({ markdown: text, ...extra, ...(session ? {} : { session: false }) }),
+      content: JSON.stringify({
+        markdown: text,
+        ...extra,
+        ...(withSession ? {} : { session: false }),
+      }),
       files,
     });
     const failed = (e: Error) => {
@@ -685,18 +784,24 @@ export class Inbound {
     };
     let sent: FileSent = "not-queued";
     if (file) {
-      const draft = answer("", { modified: file.modified }, [
-        { bytes: file.content, type: "application/octet-stream", name: file.name },
-      ]);
+      const draft = answer(
+        "",
+        {
+          ...(panel === undefined ? {} : { panel }),
+          ...(file.modified === undefined ? {} : { modified: file.modified }),
+        },
+        [{ bytes: file.content, type: "application/octet-stream", name: file.name }],
+      );
       sent = await this.#o.outbox
         .queueFile(channel, draft, also)
         .catch((e: Error) => (failed(e), "not-queued" as const));
       if (sent !== "queued") {
-        const text = refusedText(
-          file.title,
-          sent === "too-large" ? 8 : sent === "refused" ? 0 : undefined,
-        );
-        sent = (await this.#o.outbox.queue(channel, answer(text), also).catch(failed))
+        const code = sent === "too-large" ? 8 : sent === "refused" ? 0 : undefined;
+        const text = panel === "files" ? listRefusedText(code) : refusedText(file.title, code);
+        // A panel's refusal holds no session, as the others do; a click's holds the thread's.
+        sent = (await this.#o.outbox
+          .queue(channel, answer(text, {}, undefined, session && panel === undefined), also)
+          .catch(failed))
           ? "queued"
           : "not-queued";
       }

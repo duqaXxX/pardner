@@ -9,6 +9,8 @@ struct RequestCardView: View {
     var focus: FocusState<MessageRef?>.Binding
     /// The Other field that has the keyboard, if any: its Return and Escape are the field's own.
     @FocusState private var field: Int?
+    /// False while an ancestor disables the card, as the thread panel is under the Files panel: it stays mounted there, and a card that had the keyboard keeps it as a responder.
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         let phase = card.phase
@@ -34,15 +36,16 @@ struct RequestCardView: View {
             }
         }
         .requestFrame(open: !isEnded(phase))
-        // An ended card has no key to take, and the focus ring would stay round it (#170).
+        // An ended card has no key to take, and the focus ring would stay round it (#170). A card nobody can see answers no key: the handlers below return `.ignored` while the view is disabled.
         .focusable(!isEnded(phase))
         .focused(focus, equals: card.request.ref)
         // The card that had the focus when it ended keeps it as a responder otherwise: `focusable(false)` leaves the window's first responder where it was (#170).
         .onChange(of: isEnded(phase)) { _, ended in if ended, focus.wrappedValue == card.request.ref { focus.wrappedValue = nil } }
         .onTapGesture { if field == nil, !isEnded(phase) { focus.wrappedValue = card.request.ref } }
-        .onKeyPress(.return) { focus.wrappedValue == card.request.ref && card.returnPressed(fieldFocused: field != nil) ? .handled : .ignored }
+        .onKeyPress(.return) { enabled && focus.wrappedValue == card.request.ref && card.returnPressed(fieldFocused: field != nil) ? .handled : .ignored }
         .onKeyPress(.escape) {
             // Escape in the Other field is the field's: it leaves the field, and the key goes no further (the window would close the thread).
+            if !enabled { return .ignored }
             if field != nil { field = nil; return .handled }
             return focus.wrappedValue == card.request.ref && card.escapePressed() ? .handled : .ignored
         }

@@ -2395,6 +2395,235 @@
    "error": "RangeError"
   },
   {
+   "name": "a panel list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"files\"]}",
+   "output": "{\"name\":\"mini\",\"panels\":[\"files\"]}"
+  },
+  {
+   "name": "panels written before the name are written back after the folders and the root",
+   "op": "profile-read",
+   "text": "{\"panels\":[\"files\"],\"root\":\"/work\",\"folders\":[\"a\"],\"name\":\"mini\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work\",\"panels\":[\"files\"]}"
+  },
+  {
+   "name": "every field with panels last",
+   "op": "profile-read",
+   "text": "{\"panels\":[\"files\"],\"models\":[{\"value\":\"opus\",\"name\":\"Opus\"}],\"account\":{\"name\":\"owner@example.com\",\"plan\":null},\"name\":\"mini\"}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":null},\"models\":[{\"value\":\"opus\",\"name\":\"Opus\"}],\"panels\":[\"files\"]}"
+  },
+  {
+   "name": "panel names this version does not know are read and carried",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"files\",\"github\",\"x y\"]}",
+   "output": "{\"name\":\"mini\",\"panels\":[\"files\",\"github\",\"x y\"]}"
+  },
+  {
+   "name": "an empty panel list reads",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[]}",
+   "output": "{\"name\":\"mini\",\"panels\":[]}"
+  },
+  {
+   "name": "a profile with no panels has none written",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\"}",
+   "output": "{\"name\":\"mini\"}"
+  },
+  {
+   "name": "8 panels",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"p0\",\"p1\",\"p2\",\"p3\",\"p4\",\"p5\",\"p6\",\"p7\"]}",
+   "output": "{\"name\":\"mini\",\"panels\":[\"p0\",\"p1\",\"p2\",\"p3\",\"p4\",\"p5\",\"p6\",\"p7\"]}"
+  },
+  {
+   "name": "9 panels",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"p0\",\"p1\",\"p2\",\"p3\",\"p4\",\"p5\",\"p6\",\"p7\",\"p8\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a panel name of 32 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"pppppppppppppppppppppppppppppppp\"]}",
+   "output": "{\"name\":\"mini\",\"panels\":[\"pppppppppppppppppppppppppppppppp\"]}"
+  },
+  {
+   "name": "a panel name of 33 code points",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"ppppppppppppppppppppppppppppppppp\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a panel name of 32 code points outside the BMP (64 units)",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"]}",
+   "output": "{\"name\":\"mini\",\"panels\":[\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"]}"
+  },
+  {
+   "name": "a panel name of 33 code points outside the BMP (66 units, refused before it is split)",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an empty panel name",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a panel name that is a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[5]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a panel name that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[null]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a panel name with U+202E",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"fi‮les\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a panel name with U+200B",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"fi​les\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a panel name with a line feed",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"fi\\nles\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a panel name with a lone surrogate",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"fi\\ud800les\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "panels that are a string",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":\"files\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "panels that are null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "panels that are an object",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":{\"files\":true}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "panels that are true",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":true}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a panel list",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "panels": [
+     "files"
+    ]
+   },
+   "output": "{\"name\":\"mini\",\"panels\":[\"files\"]}"
+  },
+  {
+   "name": "panels after the root",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "a"
+    ],
+    "root": "/work",
+    "panels": [
+     "files"
+    ]
+   },
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work\",\"panels\":[\"files\"]}"
+  },
+  {
+   "name": "an empty panel list",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "panels": []
+   },
+   "output": "{\"name\":\"mini\",\"panels\":[]}"
+  },
+  {
+   "name": "9 panels throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "panels": [
+     "p0",
+     "p1",
+     "p2",
+     "p3",
+     "p4",
+     "p5",
+     "p6",
+     "p7",
+     "p8"
+    ]
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "an empty panel name throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "panels": [
+     ""
+    ]
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a panel name of 33 code points throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "panels": [
+     "ppppppppppppppppppppppppppppppppp"
+    ]
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a panel name with a control character throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "panels": [
+     "a\u0001"
+    ]
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
    "name": "one profile",
    "op": "profile-shown",
    "values": [

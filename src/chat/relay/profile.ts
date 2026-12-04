@@ -46,6 +46,9 @@ export interface ProfileOptions {
   log: (line: string) => void;
 }
 
+/** The panels this bot serves (`Profile.panels`): the app asks for one only when it is named here. */
+export const PROFILE_PANELS = ["files"];
+
 /** The most often a run writes a profile into one epoch (session settings design 3.9). */
 export const PROFILE_INTERVAL_MS = 60_000;
 
@@ -246,6 +249,7 @@ export class ProfileWriter {
     // An empty list of folders is one: the root holds none (design 3.8).
     const named = {
       ...this.#o.configured,
+      panels: PROFILE_PANELS,
       ...(models?.length ? { models } : {}),
       ...(folders ? { folders, ...(root === undefined ? {} : { root }) } : {}),
     };

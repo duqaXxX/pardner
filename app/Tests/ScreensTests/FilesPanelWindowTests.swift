@@ -1,0 +1,203 @@
+// What the owner sees and does in the Files panel's content (files and GitHub panels design, section 5; D3): the tree drawn from the bot's list, the filter that
+// narrows it, a click on a name that opens the file, a ticked file that reaches the composer's message. A real window over the stand-in link of
+// `FilesPanelFixture`; the rules themselves are in FilesTreeTests and FilesPanelModelTests.
+import AppKit
+@testable import Conversation
+import DesignSystem
+import Foundation
+@testable import Relay
+@testable import Screens
+import SwiftUI
+import XCTest
+
+@MainActor
+final class FilesPanelWindowTests: XCTestCase {
+    private static let size = CGSize(width: 560, height: 900)
+    /// Where the list's rows are: under the filter, over the composer. Nothing there but rows is clicked.
+    private static let rows = CGRect(x: 0, y: 70, width: 560, height: 400)
+
+    private func make(_ r: FilesPanelFixture, composer: ComposerModel, composers: Composers) -> (NSHostingView<AnyView>, NSWindow) {
+        _ = NSApplication.shared
+        PardnerFonts.register()
+        let content = FilesContent(files: r.model, composer: composer, composers: composers, targets: [], bot: r.mini)
+        let hosting = NSHostingView(rootView: AnyView(content.frame(width: Self.size.width, height: Self.size.height).background(PardnerColor.panel)
+            .font(PardnerFont.ui(size: 14, weight: .regular)).foregroundStyle(PardnerColor.text)))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = hosting
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        addTeardownBlock { window.close() }
+        hosting.layoutSubtreeIfNeeded()
+        return (hosting, window)
+    }
+
+    /// The panel's list read, on the run loop the window turns: a test that is not `async` lets the main actor's tasks run while it waits.
+    private func rig(entries: String = #"{"path":"README.md","size":412,"changed":true},{"path":"cli.js","size":187,"changed":false}"#) throws -> (FilesPanelFixture, ComposerModel, Composers) {
+        let r = FilesPanelFixture()
+        r.model.follow(r.place())
+        r.log.blobs = [FilesPanelFixture.blob(entries)]
+        r.answer()
+        XCTAssertTrue(wait { r.model.answered != nil }, "the answer is read from the panel's store")
+        Task { await r.model.settleAnswered() }
+        XCTAssertTrue(wait { r.model.list != nil }, "and its list is fetched")
+        let composers = Composers(conversation: r.conversation, devices: r.opener.devices) { [log = r.log] to, draft in
+            log.sent.append((to, draft))
+            return .queued(name: Data(repeating: 0xC0, count: 16))
+        }
+        return (r, composers.composer(channel: r.channel, panel: true), composers)
+    }
+
+    private func picture(_ hosting: NSView) throws -> Data {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        hosting.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        return try XCTUnwrap(rep.tiffRepresentation)
+    }
+
+    private var events = 0
+
+    /// A real click at `point` (the view's own coordinates, y down) through the window's event path; no run loop turns.
+    private func click(_ hosting: NSView, at point: CGPoint) throws {
+        let window = try XCTUnwrap(hosting.window)
+        let location = hosting.convert(NSPoint(x: point.x, y: hosting.isFlipped ? point.y : hosting.bounds.height - point.y), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            events += 1
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                         windowNumber: window.windowNumber, context: nil, eventNumber: events, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+    }
+
+    /// Runs the main loop until `done`, for at most `seconds`; true when it held.
+    @discardableResult
+    private func wait(_ seconds: Double = 5, until done: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while !done() {
+            if Date() >= end { return false }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        return true
+    }
+
+    func testTheListIsDrawnAndTheFilterNarrowsIt() throws {
+        let (r, composer, composers) = try rig()
+        let (hosting, _) = make(r, composer: composer, composers: composers)
+        let all = try picture(hosting)
+        XCTAssertEqual(r.model.rows.count, 2, "the tree the panel draws: two files")
+        r.model.filter = "readme"
+        let narrowed = try picture(hosting)
+        XCTAssertEqual(r.model.rows.count, 1)
+        XCTAssertNotEqual(all, narrowed, "the filter takes a row off the screen")
+        r.model.filter = ""
+        XCTAssertEqual(all, try picture(hosting), "and clearing it brings the same rows back")
+    }
+
+    func testAListIsDrawnWhereNothingWasRead() throws {
+        let (r, composer, composers) = try rig()
+        let (hosting, _) = make(r, composer: composer, composers: composers)
+        let listed = try picture(hosting)
+        let empty = FilesPanelFixture()
+        let (blank, _) = make(empty, composer: composers.composer(channel: r.channel, thread: "x", panel: true), composers: composers)
+        XCTAssertNotEqual(listed, try picture(blank), "no list: the empty line, no filter field and no rows")
+    }
+
+    func testAClickOnANameOpensTheFileInItsWindowAboutTheThread() throws {
+        let (r, composer, composers) = try rig(entries: #"{"path":"README.md","size":412,"changed":false}"#)
+        let (hosting, _) = make(r, composer: composer, composers: composers)
+        _ = try picture(hosting)
+        for y in stride(from: Self.rows.minY, to: Self.rows.maxY, by: 8) { try click(hosting, at: CGPoint(x: 200, y: y)) }
+        XCTAssertTrue(wait { r.opener.shown != nil }, "a click on the name opens the viewer")
+        let shown = try XCTUnwrap(r.opener.shown)
+        XCTAssertEqual(shown.source, .path("/work/demo/README.md"))
+        XCTAssertEqual(shown.about, PanelAbout(channel: r.channel, thread: "ab12"))
+        XCTAssertEqual(shown.channel, r.panels, "through the Panels channel")
+        XCTAssertTrue(wait { r.log.sent.contains { $0.1.content.contains("/open /work/demo/README.md") } }, "and the request for the file goes to the bot")
+    }
+
+    func testATickedFileReachesTheComposersMessageWithItsAbsolutePath() throws {
+        let (r, composer, composers) = try rig(entries: #"{"path":"README.md","size":412,"changed":false}"#)
+        let (hosting, _) = make(r, composer: composer, composers: composers)
+        let unticked = try picture(hosting)
+        // The checkbox of the one row.
+        var ticked: CGPoint?
+        for y in stride(from: Self.rows.minY, to: Self.rows.maxY, by: 4) where composer.references.isEmpty {
+            try click(hosting, at: CGPoint(x: 28, y: y))
+            if !composer.references.isEmpty { ticked = CGPoint(x: 28, y: y) }
+        }
+        let point = try XCTUnwrap(ticked, "a click on a checkbox ticks the file")
+        XCTAssertEqual(composer.references.count, 1)
+        XCTAssertEqual(composer.references.first.map { if case .path(let path) = $0 { path.hasPrefix("/work/demo/") } else { false } }, true, "the absolute path, not the one the list shows")
+        let withTick = try picture(hosting)
+        XCTAssertNotEqual(unticked, withTick, "a ticked row is drawn apart")
+        // The scan went down in steps of 4 and stopped at the row's top: 8 points lower is still in the same row and its box.
+        let again = CGPoint(x: point.x, y: point.y + 8)
+        try click(hosting, at: again)
+        XCTAssertTrue(composer.references.isEmpty, "the same box unticks it")
+        XCTAssertEqual(unticked, try picture(hosting), "and the row is drawn as it was")
+        try click(hosting, at: point)
+        XCTAssertEqual(composer.references.count, 1, "ticked again")
+        composer.address(to: r.mini)
+        composer.edited("Review this")
+        composer.submit()
+        XCTAssertTrue(wait { r.log.sent.last?.1.content.contains("Review this") == true }, "the message is queued")
+        let (to, draft) = try XCTUnwrap(r.log.sent.last)
+        XCTAssertEqual(to, r.channel, "the panel's composer sends in the channel")
+        let text = try XCTUnwrap((JSONSerialization.jsonObject(with: Data(draft.content.utf8)) as? [String: Any])?["text"] as? String)
+        XCTAssertTrue(text.hasPrefix("Review this\n\nFiles: /work/demo/"), text)
+    }
+
+    // MARK: what the panel's composer sent and has not yet delivered
+
+    private func textViews(in view: NSView) -> [MessageTextView] {
+        (view as? MessageTextView).map { [$0] } ?? view.subviews.flatMap(textViews)
+    }
+
+    /// The outbox as the controller tells it for the one message the rig's sender queued, in `state`.
+    private func outbox(_ r: FilesPanelFixture, state: OutboxItemState) throws -> ChannelsState {
+        var outbox = ChannelsState()
+        let item = OutboxItemRow(name: Data(repeating: 0xC0, count: 16), kind: 2, to: r.mini, re: nil, content: try XCTUnwrap(r.log.sent.last { $0.1.content.contains("Review") }).1.content, state: state)
+        outbox.outboxes[r.channel] = [item]
+        if state == .refused { outbox.undelivered[r.channel] = [item] }
+        return outbox
+    }
+
+    /// The panel's composer sends "Review"; the outbox is told until the composer's row shows `status` (the call that queued it answers on the run loop).
+    private func sentFromThePanel(_ r: FilesPanelFixture, _ composer: ComposerModel, _ composers: Composers, state: OutboxItemState, shows status: ComposerModel.Status) throws {
+        composer.address(to: r.mini)
+        composer.edited("Review")
+        composer.submit()
+        XCTAssertTrue(wait { r.log.sent.contains { $0.1.content.contains("Review") } }, "the message is queued")
+        let told = try outbox(r, state: state)
+        XCTAssertTrue(wait { composers.take(told); return composer.rows().map(\.status) == [status] }, "the composer's row: \(composer.rows().map(\.status))")
+    }
+
+    func testAPanelMessageTheRelayRefusedShowsNotDeliveredInThePanelAndNotInTheChannel() throws {
+        let (r, composer, composers) = try rig()
+        let (hosting, _) = make(r, composer: composer, composers: composers)
+        let before = try picture(hosting)
+        let views = textViews(in: hosting).count
+        try sentFromThePanel(r, composer, composers, state: .refused, shows: .notDelivered)
+        XCTAssertEqual(composer.rows().map(\.status), [.notDelivered])
+        XCTAssertTrue(composers.composer(channel: r.channel).rows().isEmpty, "the channel's composer draws none of the panel's messages")
+        let after = try picture(hosting)
+        XCTAssertNotEqual(before, after, "the panel draws the row")
+        XCTAssertEqual(textViews(in: hosting).count, views + 1, "with the message's own text")
+    }
+
+    func testAPendingPanelMessageShowsAsSendingInThePanelAndAnotherStateDrawsApart() throws {
+        let (r, composer, composers) = try rig()
+        let (hosting, _) = make(r, composer: composer, composers: composers)
+        let before = try picture(hosting)
+        let views = textViews(in: hosting).count
+        try sentFromThePanel(r, composer, composers, state: .waiting, shows: .sending)
+        XCTAssertEqual(composer.rows().map(\.status), [.sending])
+        XCTAssertTrue(composers.composer(channel: r.channel).rows().isEmpty)
+        let sending = try picture(hosting)
+        XCTAssertNotEqual(before, sending, "the panel draws the pending message")
+        XCTAssertEqual(textViews(in: hosting).count, views + 1)
+        composers.take(try outbox(r, state: .refused))
+        XCTAssertEqual(composer.rows().map(\.status), [.notDelivered])
+        XCTAssertNotEqual(sending, try picture(hosting), "and says Not delivered when the relay refuses it")
+    }
+}

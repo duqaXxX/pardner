@@ -14,9 +14,16 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Repository } from "../../../src/agent/seam.ts";
-import { changedIn, changedSince, startCommit } from "../../../src/core/files/changed.ts";
+import {
+  changedAcross,
+  changedIn,
+  type changedParts,
+  changedSince,
+  startCommit,
+} from "../../../src/core/files/changed.ts";
 import { projectFiles } from "../../../src/core/files/listing.ts";
 import { newestFirst } from "../../../src/core/files/read.ts";
+import { GIT_TIMEOUT } from "../../../src/core/footer.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
 import {
   commitAll,
@@ -99,6 +106,46 @@ test("a clone made after the thread began counts every file", async () => {
   const found = await repository(clone);
   assert.equal(await startCommit(found, started(T0 + 400)), emptyTree(clone));
   assert.equal(await startCommit(found, started(T0 + 600)), commitOf(clone, 0));
+});
+
+/** A repository with one commit at `T0`, and a linked worktree of branch `feat` added at `madeAt`. */
+function withWorktree(name: string, madeAt: number) {
+  const main = gitInit(join(tmp.dir, name));
+  for (const file of ["a.txt", "b.txt", "c.txt"]) write(main, file);
+  gitAt(main, T0, "add", "-A");
+  gitAt(main, T0, "commit", "-q", "-m", "base");
+  const folder = join(main, ".claude", "worktrees", "feat");
+  gitAt(main, madeAt, "worktree", "add", "-q", "-b", "feat", folder, "main");
+  const found: Repository = {
+    root: folder,
+    key: main,
+    gitDir: join(main, ".git", "worktrees", "feat"),
+    insideGitDir: false,
+  };
+  return { main, folder, found };
+}
+
+test("a linked worktree made after the thread began counts from the commit it was made at", async () => {
+  // Its own HEAD log begins at `worktree add` with a null old value: the empty tree would label
+  // every file the thread never touched.
+  const { main, folder, found } = withWorktree("linked-after", T0 + 200);
+  write(folder, "new.txt", "work");
+  assert.equal(await startCommit(found, started(T0 + 100)), commitOf(main, 0));
+  assert.notEqual(await startCommit(found, started(T0 + 100)), emptyTree(main));
+  assert.deepEqual(await changedIn(folder, [found], started(T0 + 100)), ["new.txt"]);
+});
+
+test("a linked worktree made before the thread began counts from where its head was", async () => {
+  const { folder, found } = withWorktree("linked-before", T0 + 50);
+  write(folder, "d.txt");
+  gitAt(folder, T0 + 150, "add", "-A");
+  gitAt(folder, T0 + 150, "commit", "-q", "-m", "d");
+  assert.deepEqual(await changedIn(folder, [found], started(T0 + 100)), ["d.txt"]);
+});
+
+test("a repository that is no linked worktree keeps the empty tree for a thread that began first", async () => {
+  const repo = datedRepo(join(tmp.dir, "plain-after"));
+  assert.equal(await startCommit(await repository(repo), started(T0 + 10)), emptyTree(repo));
 });
 
 test("the empty tree is the one of the repository s hash algorithm", async () => {
@@ -321,10 +368,10 @@ test("git runs in at most a few repositories at once", async () => {
     await nextTurn();
     return null;
   };
-  const since: typeof changedSince = async (found) => {
+  const parts: typeof changedParts = async (found) => {
     active -= 1;
     done += 1;
-    return [`${basename(found.root)}.py`];
+    return { uncommitted: [`${basename(found.root)}.py`], committed: [] };
   };
   const repositories = Array.from({ length: 12 }, (_, i) =>
     fakeRepository(join(folder, `r${String(i).padStart(2, "0")}`)),
@@ -332,7 +379,7 @@ test("git runs in at most a few repositories at once", async () => {
   const found = await changedIn(folder, repositories, started(T0), {
     chains: 3,
     start,
-    since,
+    parts,
     clock: new FakeClock(),
   });
   assert.equal(done, 12);
@@ -383,4 +430,54 @@ test("a repository whose git fails adds no changes", async () => {
 
 test("no repository has no changes", async () => {
   assert.deepEqual(await changedIn(work(), [], started(T0)), []);
+});
+
+// --- whether every repository answered, and what was committed since the start ---
+
+test("every repository answering makes the changes complete, told apart by what was committed", async () => {
+  const folder = work();
+  const one = datedRepo(join(folder, "one"));
+  commitAt(one, "during.py", T0 + 400);
+  write(one, "dirty.py");
+  const found = await changedAcross(folder, [await repository(one)], started(T0 + 300));
+  assert.equal(found.complete, true);
+  assert.deepEqual(found.paths.toSorted(), ["one/dirty.py", "one/during.py"]);
+  assert.deepEqual(found.committed, ["one/during.py"]);
+  assert.deepEqual(
+    await changedIn(folder, [await repository(one)], started(T0 + 300)),
+    found.paths,
+  );
+});
+
+test("a repository whose git fails makes the changes incomplete, the others still answer", async () => {
+  const folder = work();
+  const one = datedRepo(join(folder, "one"));
+  const two = datedRepo(join(folder, "two"));
+  write(one, "a.py");
+  write(two, "b.py");
+  const broken = { ...(await repository(one)), gitDir: join(folder, "no-such-git-dir") };
+  const found = await changedAcross(folder, [broken, await repository(two)], started(T0 + 150));
+  assert.equal(found.complete, false);
+  assert.deepEqual(found.paths, ["two/b.py"]);
+});
+
+test("a repository that runs over the time limit makes the changes incomplete", async () => {
+  const folder = work();
+  const clock = new FakeClock();
+  const parts: typeof changedParts = () => new Promise(() => {});
+  const pending = changedAcross(folder, [fakeRepository(join(folder, "one"))], started(T0), {
+    clock,
+    parts,
+  });
+  await nextTurn();
+  await clock.advance(GIT_TIMEOUT / 1000);
+  assert.deepEqual(await pending, { paths: [], committed: [], complete: false });
+});
+
+test("no repository is complete with no changes", async () => {
+  assert.deepEqual(await changedAcross(work(), [], started(T0)), {
+    paths: [],
+    committed: [],
+    complete: true,
+  });
 });

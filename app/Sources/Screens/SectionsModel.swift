@@ -57,7 +57,7 @@ public final class SectionsModel {
     /// The tree the sidebar draws; with no arrangement it is every held channel under "Channels".
     public var tree: Tree {
         let reading = conversation.reading
-        let held = Set(reading.channels.keys)
+        let held = Set(MainWindow.ordered(reading))
         let sections = (reading.arrangement.sections ?? []).map { Group(id: $0.id, name: $0.name, channels: $0.channels.filter(held.contains)) }
         let listed = Set(sections.flatMap(\.channels))
         return Tree(sections: sections, rest: MainWindow.ordered(reading).filter { !listed.contains($0) })

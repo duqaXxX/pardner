@@ -52,6 +52,7 @@ import type {
   PermissionAnswer,
   PermissionMode,
   PermissionRequest,
+  PlaceOptions,
   Prompt,
   Question,
   QuestionAnswer,
@@ -63,6 +64,7 @@ import type {
   ScheduledJob,
   SessionEvent,
   SessionHolder,
+  SessionPlace,
   ShellMode,
   ShellRun,
   StartOptions,
@@ -1228,6 +1230,7 @@ export class PlainAgent implements AgentBackend {
   turnsAfter?: (folder: string, session: string, after: SavedMessage) => Promise<ForeignTurns>;
   lastTurn?: (folder: string, session: string) => Promise<ForeignTurn | null>;
   touched?: (folder: string, session: string, path: string) => Promise<boolean>;
+  sessionPlace?: (folder: string, session: string, options?: PlaceOptions) => Promise<SessionPlace>;
   prompts?: (folder: string, session: string) => Promise<readonly RewindPoint[]>;
   /** What each live session answers to `loaded`, with `loadedContext`. */
   readonly loaded: LoadedContext | null;

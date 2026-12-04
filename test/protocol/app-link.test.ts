@@ -26,7 +26,12 @@ import {
   appLink,
   type MessageView,
 } from "../../src/protocol/index.ts";
-import { decodeMemberEntry, spaceNonce } from "../../src/protocol/member-log.ts";
+import {
+  checkMemberEntry,
+  decodeMemberEntry,
+  type LoggedMember,
+  spaceNonce,
+} from "../../src/protocol/member-log.ts";
 import {
   decodeMessage,
   KIND_PROFILE,
@@ -49,7 +54,16 @@ import {
   readPersonProfile,
 } from "../../src/protocol/profile.ts";
 import { platform } from "../relay/support.ts";
-import { epochEntry, fill, type Keyed, keyed, message, signedBy } from "../relay/world.ts";
+import {
+  epochEntry,
+  fill,
+  type Keyed,
+  keyed,
+  memberEntry,
+  message,
+  person,
+  signedBy,
+} from "../relay/world.ts";
 import { BINDING, deviceOf, rig } from "./app-link-rig.ts";
 import { makeProof } from "./proof.ts";
 import {
@@ -1829,8 +1843,8 @@ test("new channel 5 start tells the stored outbox: an outbox effect for each cha
   const start = t.connect();
   assert.deepEqual(
     fxOf(start, "creating").flatMap((e) => (e.channel ? [e] : [])),
-    [{ do: "creating", channel: made.channel }],
-    "a restart tells the stored creation, read from the pending entry 0 alone",
+    [{ do: "creating", channel: made.channel, name: "y" }],
+    "a restart tells the stored creation, read from the pending entry 0, with the name stored beside it",
   );
   assert.equal(fxOf(appRig(s).connect(), "creating").length, 0, "nothing stored, nothing told");
 });
@@ -3063,6 +3077,183 @@ test("sections 3: section-new takes a null channel as none", () => {
   );
 });
 
+// The Panels channel (files panel design 4, D5, U2c): the arrangement's carried field `panels`, written by one act and told with the tree.
+const PANELS = "ab".repeat(32);
+test("panels: aloneIn tells whether this person is the channel's one member, from its member log", () => {
+  const { s, r } = sectionsRig();
+  const create = memberEntry(s.alice, [], { kind: "create", nonce: fill(12, 16) });
+  const id = signedId(platform, create.signed);
+  const first = checkMemberEntry(platform, [], create.signed, create.sig, s.log);
+  assert.ok(first.ok);
+  const members: LoggedMember[] = [first.value];
+  s.wire.put(2, create);
+  r.connect();
+  assert.equal(r.link.aloneIn(id), true, "a channel of this person's alone");
+  assert.equal(r.link.aloneIn(fill(77, 32)), false, "a channel not read");
+  const push = (body: Record<string, unknown>) => {
+    const entry = memberEntry(s.alice, members, body);
+    const checked = checkMemberEntry(platform, members, entry.signed, entry.sig, s.log);
+    assert.ok(checked.ok);
+    members.push(checked.value);
+    const from = s.wire.items.length;
+    s.wire.put(2, entry);
+    r.give(s.wire.push(from), 20);
+  };
+  const bob = person();
+  push({ kind: "add", person: bob.id, role: "member" });
+  assert.equal(r.link.aloneIn(id), true, "an invited person holds no key until the accept");
+  push({ kind: "remove", person: bob.id });
+  assert.equal(r.link.aloneIn(id), true, "the invitation withdrawn");
+});
+
+test("panels: a channel this device is creating has its person alone, until the relay refuses it", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const made = r.link.createChannel({ name: "panels" }, 10);
+  assert.ok(typeof made === "object", `made: ${String(made)}`);
+  assert.equal(r.link.aloneIn(made.channel), true, "entry 0 is the person's own and no one else's");
+  const fx = r.settle(made.effects, 10);
+  r.give(results(fx, 1), 12);
+  assert.equal(r.link.aloneIn(made.channel), false, "refused: no channel");
+});
+
+test("panels: ownAloneNamed lists the channels this person is the one member of and that carry the name", () => {
+  const { s, r, talk, docs } = sectionsRig();
+  const talkEpoch = talk.epoch();
+  const docsEpoch = docs.epoch();
+  s.wire.put(4, nameIn(s, talk.id, talkEpoch, 14, encodeName(14, "panels"), 1));
+  s.wire.put(4, nameIn(s, docs.id, docsEpoch, 14, encodeName(14, "docs"), 2));
+  // A channel with an invited person only: the invited holds no key, so this person is still alone in it.
+  const create = memberEntry(s.alice, [], { kind: "create", nonce: fill(21, 16) });
+  const invited = signedId(platform, create.signed);
+  const first = checkMemberEntry(platform, [], create.signed, create.sig, s.log);
+  assert.ok(first.ok);
+  const members: LoggedMember[] = [first.value];
+  s.wire.put(2, create);
+  const add = memberEntry(s.alice, members, { kind: "add", person: person().id, role: "member" });
+  const checked = checkMemberEntry(platform, members, add.signed, add.sig, s.log);
+  assert.ok(checked.ok);
+  members.push(checked.value);
+  s.wire.put(2, add);
+  const seq = {
+    channels: new Map([[idKey(invited), { members, epochs: [] }]]),
+    devices: new Map([[idKey(s.alice.id), s.log]]),
+  } as unknown as Parameters<typeof epochEntry>[0];
+  const e = epochEntry(seq, invited, { person: s.alice, device: s.alice.first }, [s.alice]);
+  s.wire.put(3, e);
+  s.wire.put(
+    4,
+    nameIn(
+      s,
+      invited,
+      { id: signedId(platform, e.signed), key: e.key },
+      14,
+      encodeName(14, "panels"),
+      3,
+    ),
+  );
+  r.connect();
+  assert.deepEqual(
+    r.link.ownAloneNamed("panels").map(toHex).sort(),
+    [toHex(talk.id), toHex(invited)].sort(),
+    "named so, an invited person being no member; the channel named docs is left",
+  );
+  assert.deepEqual(r.link.ownAloneNamed("docs").map(toHex), [toHex(docs.id)]);
+  assert.deepEqual(r.link.ownAloneNamed("none"), []);
+  const home = r.link.ownAloneNamed("panels").map(toHex);
+  assert.ok(!home.includes(toHex(s.channel)), "the person's space is no conversation");
+});
+
+test("panels: ownAloneNamed tells the one being created by its stored name", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  assert.deepEqual(r.link.ownAloneNamed("panels"), []);
+  const made = create(r, s, 10, "panels");
+  assert.deepEqual(r.link.ownAloneNamed("panels").map(toHex), [toHex(made.channel)]);
+  assert.deepEqual(r.link.ownAloneNamed("docs"), [], "its name is another");
+  const start = appRig(s, { outbox: r.outWrites.at(-1) });
+  const told = fxOf(start.connect(), "creating").flatMap((e) => (e.channel ? [e] : []));
+  assert.deepEqual(
+    told,
+    [{ do: "creating", channel: made.channel, name: "panels" }],
+    "a restart tells the stored creation with its name",
+  );
+  assert.deepEqual(
+    start.link.ownAloneNamed("panels").map(toHex),
+    [toHex(made.channel)],
+    "found again after a restart",
+  );
+});
+
+test("panels: the act writes the carried field beside the sections and the effect tells it", () => {
+  const { r, talk } = sectionsRig();
+  r.connect();
+  const none = queuedBy(r, NEW("Work"));
+  assert.equal(lastArrangement(none.effects)?.panels, null, "no field: none told");
+  const set = queuedBy(r, { type: "panels", channel: PANELS });
+  assert.equal(lastArrangement(set.effects)?.panels, PANELS);
+  const tree = pendingTrees(r).at(-1)?.tree;
+  assert.equal(tree?.carried.panels, PANELS);
+  assert.deepEqual(
+    tree?.sections.map((x) => x.name),
+    ["Work"],
+    "the sections stay",
+  );
+  const edit = queuedBy(r, { type: "section-new", name: "More", channel: toHex(talk.id) });
+  assert.equal(lastArrangement(edit.effects)?.panels, PANELS, "a sections act keeps the field");
+  const again = queuedBy(r, { type: "panels", channel: "cd".repeat(32) });
+  assert.equal(lastArrangement(again.effects)?.panels, "cd".repeat(32), "the field is replaced");
+});
+
+test("panels: the act is refused unless the channel is 64 lowercase hex digits, and stores nothing", () => {
+  const { r } = sectionsRig();
+  r.connect();
+  const before = JSON.stringify(storedNames(r));
+  for (const channel of [
+    "",
+    "ab".repeat(31),
+    "ab".repeat(33),
+    "AB".repeat(32),
+    "zz".repeat(32),
+    null,
+    7,
+    undefined,
+  ])
+    assert.equal(
+      r.link.arrange({ type: "panels", channel } as unknown as Act, 11),
+      "bad-input",
+      String(channel),
+    );
+  assert.equal(JSON.stringify(storedNames(r)), before, "nothing stored");
+});
+
+test("panels: an act that would pass the carried limit of the tree is refused, and stores nothing", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const full = `{"base":null,"sections":[],"pad":"${"x".repeat(8_150)}"}`;
+  pushTree(s, r, treeIn(s, home, other, full, 1), 12);
+  const before = JSON.stringify(storedNames(r));
+  assert.equal(r.link.arrange({ type: "panels", channel: PANELS }, 13), "bad-input");
+  assert.equal(JSON.stringify(storedNames(r)), before);
+});
+
+test("panels: a field another device wrote is told, and one that is not a channel id is not", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const mine = (field: string) =>
+    `{"base":null,"sections":[{"id":"${SECTION(1)}","name":"Theirs","channels":[]}],"panels":${field}}`;
+  const theirs = pushTree(s, r, treeIn(s, home, other, mine(JSON.stringify(PANELS)), 1), 12);
+  assert.equal(lastArrangement(theirs)?.panels, PANELS);
+  const { s: s2, r: r2, home: home2, other: other2 } = sectionsRig();
+  r2.connect();
+  const odd = pushTree(s2, r2, treeIn(s2, home2, other2, mine('{"x":1}'), 1), 12);
+  assert.equal(lastArrangement(odd)?.panels, null, "an object is carried and not shown");
+});
+
 test("sections 3.1: a connection the link ends itself (a deadline) clears the gate before the driver says closed, and a late closed of an earlier connection clears nothing", () => {
   const { r } = sectionsRig();
   const first = r.connect();
@@ -3294,7 +3485,7 @@ test("sections 4.1: the effect tells the shown tree, current and behind when any
   const first = r.connect();
   assert.deepEqual(
     arrangementsOf(first).map(({ do: _, ...e }) => e),
-    [{ sections: null, current: true, behind: false, notApplied: false }],
+    [{ sections: null, panels: null, current: true, behind: false, notApplied: false }],
     "at the first rest: none shown, current",
   );
   const theirs = pushTree(
@@ -3324,7 +3515,7 @@ test("sections 4.1: behind tells a first copy of a kind 17 that waits for its ke
   const fx = r.connect();
   assert.deepEqual(
     arrangementsOf(fx).map(({ do: _, ...e }) => e),
-    [{ sections: null, current: false, behind: true, notApplied: false }],
+    [{ sections: null, panels: null, current: false, behind: true, notApplied: false }],
   );
   const held = s.epochs[0];
   assert.ok(held);
@@ -3334,6 +3525,7 @@ test("sections 4.1: behind tells a first copy of a kind 17 that waits for its ke
   const { do: _, ...last } = lastArrangement(again) as Extract<AppEffect, { do: "arrangement" }>;
   assert.deepEqual(last, {
     sections: [{ id: SECTION(1), name: "Old", channels: [] }],
+    panels: null,
     current: true,
     behind: false,
     notApplied: false,
@@ -3353,6 +3545,22 @@ test("sections 3.2: an own tree that took no part, read back in this run, raises
   );
   const next = queuedBy(r, NEW("Again"), 20);
   assert.equal(lastArrangement(next.effects)?.notApplied, false, "cleared at the next act");
+});
+
+test("sections 3.2: the panels act, which the person never sees, leaves notApplied as it is; the next sections act clears it", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const mine = queuedBy(r, NEW("Mine"), 11);
+  pushTree(s, r, treeIn(s, home, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1), 12);
+  assert.equal(lastArrangement(drive(s, r, mine.effects, 13))?.notApplied, true);
+  const panels = queuedBy(r, { type: "panels", channel: PANELS }, 20);
+  assert.equal(
+    lastArrangement(panels.effects)?.notApplied,
+    true,
+    "the line stays: the person has not seen their change dropped",
+  );
+  const next = queuedBy(r, NEW("Again"), 21);
+  assert.equal(lastArrangement(next.effects)?.notApplied, false, "a sections act clears it");
 });
 
 test("sections 3.2: an own tree of an earlier run that took no part raises no line: only read-backs of this run are judged", () => {

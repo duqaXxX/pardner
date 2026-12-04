@@ -77,6 +77,8 @@ public struct MainWindow: View {
     let now: Date?
     @State private var channel: Data?
     @State private var thread: String?
+    /// What the right column shows (files and GitHub panels design, section 5); nil is a closed column. `thread` stays the thread the owner opened, which the Files panel follows.
+    @State private var side: SidePanel?
     @State private var tab: Tab = .conversation
     @Environment(FileOpener.self) private var opener: FileOpener?
     /// Whether the viewer's thread panel was hidden by the bar's toggle, until the viewer closes.
@@ -96,15 +98,20 @@ public struct MainWindow: View {
         self.composers = composers
         _channel = State(initialValue: channel)
         _thread = State(initialValue: thread)
+        _side = State(initialValue: thread.map(SidePanel.thread))
     }
 
-    /// The window's least width: the columns' least widths and their dividers, the thread panel's too while a thread is open.
-    static func leastWidth(threadOpen: Bool) -> CGFloat { Columns.leastWidth(threadOpen: threadOpen) }
+    /// The window's least width: the columns' least widths and their dividers, the side panel's too while one shows.
+    static func leastWidth(panelOpen: Bool) -> CGFloat { Columns.leastWidth(panelOpen: panelOpen) }
     /// The window's least height, which the app's window sets and the columns' split answers SwiftUI's smallest-size probe with.
     public static let leastHeight = Columns.leastHeight
 
     // The panel shows a thread only while the channel shown holds it.
     private var openThread: MessageThread? { Self.openThread(in: shown, key: thread) }
+    private var shownSide: SidePanel? { SidePanel.shown(side, openThread: openThread?.key) }
+    /// The thread a channel's list opens: its panel replaces the Files panel.
+    private var threadBinding: Binding<String?> { Binding(get: { thread }, set: { thread = $0; side = SidePanel.afterThread($0, was: side) }) }
+    private func closePanel() { (thread, side) = (nil, nil) }
 
     /// The thread the panel shows: `key` while `channel` holds it, else nil (the panel stays closed). A thread that settles as a word or
     /// as never run closes the panel: it has no composer to keep.
@@ -118,7 +125,8 @@ public struct MainWindow: View {
         channel.flatMap { model.channels[$0] } ?? Self.ordered(model).first.flatMap { model.channels[$0] }
     }
 
-    static func ordered(_ model: ReadingModel) -> [Data] { model.channels.keys.sorted { $0.lexicographicallyPrecedes($1) } }
+    /// The channels the sidebar lists: every one the model holds but the hidden Panels channel.
+    static func ordered(_ model: ReadingModel) -> [Data] { model.channels.keys.filter { $0 != model.arrangement.panels }.sorted { $0.lexicographicallyPrecedes($1) } }
 
     /// The channels the model holds, in the order the sidebar draws them: those in sections, then the rest.
     private var order: [Data] {
@@ -134,11 +142,16 @@ public struct MainWindow: View {
 
     /// The channel to choose after the sidebar's order went from `before` to `after`: the one above the channel on screen when a deletion took it, else nil. The channel on
     /// screen is the one chosen, or the first of the model's when none is (`shown`); a channel that left by a reset or a reconnection is no deletion (`erased`).
-    static func afterDeletion(chosen: Data?, before: [Data], after: [Data], erased: Set<Data>) -> Data? {
+    /// The channel the arrangement names as the Panels channel (`hidden`) leaves the order as an erased one does: the window must not stay on it.
+    static func afterDeletion(chosen: Data?, before: [Data], after: [Data], erased: Set<Data>, hidden: Data? = nil) -> Data? {
         let onScreen = chosen.flatMap { before.contains($0) ? $0 : nil } ?? before.min { $0.lexicographicallyPrecedes($1) }
-        guard let onScreen, erased.contains(onScreen) else { return nil }
+        guard let onScreen, erased.contains(onScreen) || onScreen == hidden else { return nil }
         return above(onScreen, before: before, after: after)
     }
+
+    /// Whether the choice is the Panels channel (`hidden`) and no channel is left in the order (`after`): the window then shows none, since the channel it is chosen on
+    /// would stay on screen, which no other channel left to move to would take it off.
+    static func leavesHidden(chosen: Data?, hidden: Data?, after: [Data]) -> Bool { chosen != nil && chosen == hidden && after.isEmpty }
 
     /// The bots the Bots pane lists and the empty window's hint counts: the person's active bots from the device list. Until that list is
     /// read (and in the samples, which have no pairing), the bots whose profile a channel carries.
@@ -160,17 +173,17 @@ public struct MainWindow: View {
         // Each bot's mark image decoded once per drawing, not once per row (`Naming.botIcons`).
         let icons = Naming.botIcons(model)
         let bots = Self.listedBots(devices: devices, reading: model)
-        let threadOpen = openThread != nil
-        panes(icons: icons, bots: bots, threadOpen: threadOpen)
+        let panelOpen = shownSide != nil
+        panes(icons: icons, bots: bots, panelOpen: panelOpen)
         // The controls under the viewer are out of reach of VoiceOver as they are out of the pointer's (as `StartCover`'s `covered`).
         .accessibilityHidden(opener?.shown != nil)
         // The file viewer is a card over a scrim that covers the whole window, the file's thread beside it, as Slack's does (file-viewer design, 3.4, revisions 5 and 6).
         .overlay { if let opener, let content = opener.shown { viewer(content, opener: opener, icons: icons) } }
-        .frame(minWidth: Self.leastWidth(threadOpen: threadOpen))
+        .frame(minWidth: Self.leastWidth(panelOpen: panelOpen))
         // The window's top edge is the window's own, under the hidden title bar. Each pane's host has a 32 point inset there (measured, macOS 27):
         // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
         .ignoresSafeArea(.container, edges: .top)
-        .onChange(of: shown?.id) { thread = nil; opener?.hide() }
+        .onChange(of: shown?.id) { closePanel(); opener?.hide() }
         // The channel on screen and the thread open ask their pages and let go of what they leave (paged-history design 5.2 to 5.4).
         .onChange(of: shown?.id, initial: true) { history?.show($1) }
         .onChange(of: openThread?.key, initial: true) { history?.open(thread: $1) }
@@ -179,22 +192,28 @@ public struct MainWindow: View {
         // A file shown after the viewer closed draws its thread's panel again.
         .onChange(of: opener?.shown == nil) { if opener?.shown == nil { viewerPanelHidden = false } }
         // A channel deleted, here or on another device, moves the choice to the one above it (deletion design 3.8).
-        .onChange(of: order) { old, new in if let next = Self.afterDeletion(chosen: channel, before: old, after: new, erased: model.erasedChannels) { channel = next } }
+        .onChange(of: order) { old, new in
+            if let next = Self.afterDeletion(chosen: channel, before: old, after: new, erased: model.erasedChannels, hidden: model.arrangement.panels) {
+                channel = next
+            } else if Self.leavesHidden(chosen: channel, hidden: model.arrangement.panels, after: new) {
+                channel = nil
+            }
+        }
         .modifier(DeletionAlerts(deletions: channels?.deletions))
         .background(PardnerColor.bg)
     }
 
     /// The window's columns. Kept apart from `body` so the Xcode 26 compiler of the CI runners type-checks `body` in time.
-    private func panes(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], threadOpen: Bool) -> some View {
+    private func panes(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool) -> some View {
         // The panes are hosted apart, so each one carries the window's font, colour and background itself.
         PaneSplit(
-            threadOpen: threadOpen,
+            panelOpen: panelOpen,
             sidebar: pane(Sidebar(model: model, selected: shown?.id, choose: { channel = $0 }, openSettings: settings.map { settings in { settings.open($0) } },
                                   channels: channels, sections: sections, usageBots: bots.map { ($0.id, $0.name, $0.profile) }, now: now), background: PardnerColor.side, foreground: PardnerColor.sideText, underTitleBar: true),
             conversation: pane(Group {
                 if let c = shown {
                     // The header stands over this column from the top: the list starts under it.
-                    ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, history: history, tab: $tab, thread: $thread)
+                    ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, history: history, tab: $tab, thread: threadBinding)
                         .padding(.top, Columns.headerHeight)
                 } else {
                     Empty(hint: Self.emptyHint(devicesRead: devices?.ready ?? false, hasBot: !bots.isEmpty,
@@ -204,19 +223,42 @@ public struct MainWindow: View {
             // With no channel the pane has no header to move the window by, so it keeps the title bar's inset.
             underTitleBar: shown != nil),
             panel: pane(Group {
-                // The panel stays mounted under the viewer, which keeps its scroll position and folds; while the viewer shows a file of this thread it draws
-                // the thread's composer itself, so the composer is drawn once (file-viewer design, 3.4).
-                if let c = shown, let key = thread, let t = openThread {
-                    let viewerHasIt = opener?.shown.map { $0.channel == c.id && $0.thread == key } ?? false
-                    ThreadPanel(model: model, icons: icons, thread: t, close: { thread = nil }, composer: viewerHasIt ? nil : composers?.composer(channel: c.id, thread: key), channel: c.id, history: history)
-                        .padding(.top, Columns.headerHeight)
-                }
+                if let c = shown, let side = shownSide { sidePanel(side, channel: c, icons: icons) }
             }),
             // One header over the conversation and the panel; it goes through `pane` for the font, the environment (`deletions`) and Escape.
             header: pane(Group {
-                if let c = shown { ChannelHeader(model: model, channel: c, channels: channels, tab: $tab) }
+                if let c = shown { ChannelHeader(model: model, channel: c, channels: channels, tab: $tab, filesPressed: shownSide == .files,
+                                 toggleFiles: channels == nil ? nil : { side = SidePanel.afterFilesButton(shownSide, openThread: openThread?.key) }) }
             }, underTitleBar: true),
             showsHeader: shown != nil)
+    }
+
+    /// The side panel's content under the channel's header. The thread's panel stays mounted under the viewer and under the Files panel (hidden while that shows),
+    /// which keeps its scroll position and folds; while the viewer shows a file of this thread it draws the thread's composer itself, so the composer is drawn once
+    /// (file-viewer design, 3.4).
+    @ViewBuilder
+    private func sidePanel(_ side: SidePanel, channel c: Channel, icons: [Data: NSImage]) -> some View {
+        let open = openThread?.key
+        let pick = Binding(get: { side.pick }, set: { if let next = $0.panel(openThread: open) { self.side = next } })
+        let options = SidePanel.Pick.options(openThread: open)
+        let filesShow = side == .files
+        ZStack {
+            if let t = openThread {
+                let viewerHasIt = opener?.shown.map { $0.home.channel == c.id && $0.home.thread == t.key } ?? false
+                VStack(spacing: 0) {
+                    HStack { SidePanelSelector(options: options, selection: pick); Spacer(minLength: 0) }
+                        .padding(EdgeInsets(top: 8, leading: PardnerMetrics.margin, bottom: 8, trailing: 12)).background(PardnerColor.panel)
+                    ThreadPanel(model: model, icons: icons, thread: t, close: closePanel, composer: viewerHasIt ? nil : composers?.composer(channel: c.id, thread: t.key), channel: c.id, history: history)
+                }
+                .padding(.top, Columns.headerHeight)
+                // Disabled too: a view at opacity 0 still has its composer in the responder chain and the key view loop, so Return would send into a thread nobody sees.
+                .opacity(filesShow ? 0 : 1).allowsHitTesting(!filesShow).accessibilityHidden(filesShow).disabled(filesShow)
+            }
+            if filesShow {
+                FilesPanelHost(model: model, channel: c, openThread: openThread, composers: composers, ownBots: Set(devices?.activeBots(reading: model).map(\.id) ?? []), icons: icons, options: options, selection: pick, close: closePanel)
+                    .padding(.top, Columns.headerHeight)
+            }
+        }
     }
 
     /// The viewer: a card over a scrim that covers the window (the title bar strip too, which still moves it), the file with the thread of `content` on its right when the
@@ -227,7 +269,7 @@ public struct MainWindow: View {
         GeometryReader { proxy in
             let card = CGSize(width: max(0, proxy.size.width - 2 * Self.cardInset), height: max(0, proxy.size.height - Self.cardTopInset - Self.cardInset))
             let holds = Columns.viewerHoldsPanel(width: card.width)
-            let open = Self.openThread(in: model.channels[content.channel], key: content.thread)
+            let open = Self.openThread(in: model.channels[content.home.channel], key: content.home.thread)
             let thread = holds && !viewerPanelHidden ? open : nil
             ZStack(alignment: .topLeading) {
                 Self.scrim.movesWindow()
@@ -236,7 +278,7 @@ public struct MainWindow: View {
                     if let t = thread {
                         Divider()
                         ThreadPanel(model: model, icons: icons, thread: t, close: { opener.hide() }, closeLabel: "Close the viewer",
-                                    composer: composers?.composer(channel: content.channel, thread: content.thread), channel: content.channel)
+                                    composer: composers?.composer(channel: content.home.channel, thread: content.home.thread), channel: content.home.channel)
                             .frame(width: Columns.viewerPanel)
                     }
                 }
@@ -268,15 +310,15 @@ public struct MainWindow: View {
             .environment(\.botDevices, devices?.botIDs ?? [])
             .environment(\.deletions, channels?.deletions)
             .environment(\.personDevices, devices?.loggedIDs ?? [])
-            .onExitCommand { closeThreadOnEscape() })
+            .onExitCommand { closePanelOnEscape() })
     }
 
     /// `onExitCommand` runs when `cancelOperation:` has travelled up the responder chain unanswered, so the composer's `@` list and a text
     /// field take Escape first; a request card's `onKeyPress` runs before the chain and returns `.handled` when it takes the key. Each pane
     /// carries it because the panes are hosted apart.
-    private func closeThreadOnEscape() {
-        guard openThread != nil else { return }
-        thread = nil
+    private func closePanelOnEscape() {
+        guard shownSide != nil else { return }
+        closePanel()
     }
 }
 

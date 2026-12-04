@@ -25,8 +25,8 @@ enum Columns {
     static let divider: CGFloat = 1
 
     /// The window's least width: every column at its least, and a divider between two columns.
-    static func leastWidth(threadOpen: Bool) -> CGFloat {
-        sidebarLeast + divider + conversationLeast + (threadOpen ? divider + panelLeast : 0)
+    static func leastWidth(panelOpen: Bool) -> CGFloat {
+        sidebarLeast + divider + conversationLeast + (panelOpen ? divider + panelLeast : 0)
     }
 
     /// Whether a card `width` wide holds the viewer's thread panel beside the file; narrower, the file takes the whole width. The width is the card's, not the window's.
@@ -129,7 +129,7 @@ final class ColumnsController: NSSplitViewController {
     private let hosts = (0..<3).map { _ in NSHostingController(rootView: AnyView(EmptyView())) }
     private let firstLaunch: FirstLaunch
     private let autosaveName: String
-    private var threadOpen = false
+    private var panelOpen = false
     private var applying = false
     private var panel: NSSplitViewItem { splitViewItems[2] }
 
@@ -161,7 +161,7 @@ final class ColumnsController: NSSplitViewController {
         conversation.holdingPriority = NSLayoutConstraint.Priority(249) // the lowest: it gives way first
         let panel = NSSplitViewItem(viewController: hosts[2])
         panel.minimumThickness = Columns.panelLeast
-        panel.canCollapse = false // the person cannot collapse it; the code does, when no thread is open
+        panel.canCollapse = false // the person cannot collapse it; the code does, when the window's side panel is nil
         panel.holdingPriority = NSLayoutConstraint.Priority(260)
         for item in [sidebar, conversation, panel] { addSplitViewItem(item) }
         super.viewDidLoad()
@@ -188,20 +188,20 @@ final class ColumnsController: NSSplitViewController {
         super.viewDidLayout()
         boundPanel()
         // An autosave restored after the first update can open a panel no thread asked for.
-        if !threadOpen, !panel.isCollapsed { panel.isCollapsed = true }
+        if !panelOpen, !panel.isCollapsed { panel.isCollapsed = true }
         applyFirstLaunch()
     }
 
     /// Hands the panes their views and opens or closes the panel. Writes no model state: a write here loops.
-    func update(sidebar: AnyView, conversation: AnyView, panel content: AnyView, threadOpen: Bool) {
+    func update(sidebar: AnyView, conversation: AnyView, panel content: AnyView, panelOpen: Bool) {
         loadViewIfNeeded() // SwiftUI may update before the view is loaded
-        self.threadOpen = threadOpen
+        self.panelOpen = panelOpen
         hosts[0].rootView = sidebar
         hosts[1].rootView = conversation
         hosts[2].rootView = content
-        if panel.isCollapsed == threadOpen {
+        if panel.isCollapsed == panelOpen {
             boundPanel() // before the panel comes back at the width it had
-            panel.isCollapsed = !threadOpen
+            panel.isCollapsed = !panelOpen
             applyFirstLaunch()
         }
     }
@@ -286,17 +286,17 @@ final class WindowColumnsController: NSViewController {
     }
 
     /// Hands the panes and the header their views; the header is hidden while `showsHeader` is false (no channel).
-    func update(sidebar: AnyView, conversation: AnyView, panel: AnyView, header content: AnyView, showsHeader: Bool, threadOpen: Bool) {
+    func update(sidebar: AnyView, conversation: AnyView, panel: AnyView, header content: AnyView, showsHeader: Bool, panelOpen: Bool) {
         loadViewIfNeeded()
         header.rootView = content
         header.view.isHidden = !showsHeader
-        columns.update(sidebar: sidebar, conversation: conversation, panel: panel, threadOpen: threadOpen)
+        columns.update(sidebar: sidebar, conversation: conversation, panel: panel, panelOpen: panelOpen)
     }
 }
 
-/// The three columns of the main window under the channel's header; the panel is shown while `threadOpen`, the header while `showsHeader`.
+/// The three columns of the main window under the channel's header; the panel is shown while `panelOpen` (a thread's or the Files panel), the header while `showsHeader`.
 struct PaneSplit: NSViewControllerRepresentable {
-    let threadOpen: Bool
+    let panelOpen: Bool
     let sidebar: AnyView
     let conversation: AnyView
     let panel: AnyView
@@ -309,10 +309,10 @@ struct PaneSplit: NSViewControllerRepresentable {
     /// widths now) as the window's, and a drag of the panel's divider shrank the window instead of growing the panel (measured, #98). The
     /// clamp keeps SwiftUI's smallest-size probe (it proposes 0) at the real least size, which bounds the window.
     func sizeThatFits(_ proposal: ProposedViewSize, nsViewController: WindowColumnsController, context: Context) -> CGSize? {
-        CGSize(width: max(proposal.width ?? 0, Columns.leastWidth(threadOpen: threadOpen)), height: max(proposal.height ?? 0, Columns.leastHeight))
+        CGSize(width: max(proposal.width ?? 0, Columns.leastWidth(panelOpen: panelOpen)), height: max(proposal.height ?? 0, Columns.leastHeight))
     }
 
     func updateNSViewController(_ controller: WindowColumnsController, context: Context) {
-        controller.update(sidebar: sidebar, conversation: conversation, panel: panel, header: header, showsHeader: showsHeader, threadOpen: threadOpen)
+        controller.update(sidebar: sidebar, conversation: conversation, panel: panel, header: header, showsHeader: showsHeader, panelOpen: panelOpen)
     }
 }

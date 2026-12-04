@@ -375,6 +375,7 @@ export function relayChat(): ChatEntry {
           uploads,
           images: () => context.core().agent.capabilities.images,
           log,
+          owner: { person: pairing.person, reading: connection.reading },
         });
         const profile = new ProfileWriter({
           platform,

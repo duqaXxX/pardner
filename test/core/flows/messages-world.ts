@@ -27,6 +27,7 @@ import {
   type Markup,
   type ThreadRef,
 } from "../../../src/chat/seam.ts";
+import type { Clock } from "../../../src/clock.ts";
 import { buildFlows } from "../../../src/core/flows/flows.ts";
 import type { FlowDeps } from "../../../src/core/flows/talk.ts";
 import { Holds } from "../../../src/core/hold.ts";
@@ -629,6 +630,11 @@ export class MessagesWorld {
       ...(this.updates === undefined ? {} : { updates: this.updates }),
     };
     this.inbound = buildFlows(this.#deps).inbound;
+  }
+
+  /** The flows over the same record with `clock` as theirs, for a wait a test cuts short. */
+  inboundWith(clock: Clock): ChatInbound {
+    return buildFlows({ ...this.#deps, clock }).inbound;
   }
 
   /** A world over the memory chat, with the plain agent unless `options.agent` names another. */

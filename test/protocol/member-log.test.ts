@@ -19,6 +19,7 @@ import {
   checkMemberEntry,
   decodeMemberEntry,
   encodeMemberEntry,
+  isOnlyMember,
   type LoggedMember,
   type MemberEntry,
   type MemberRole,
@@ -530,4 +531,23 @@ test("section 4: only an accept and a remove of a member change the set of membe
   assert.equal(flag(), false);
   log.push(log.admin, log.next(log.admin, { kind: "remove", person: bob.person }));
   assert.equal(flag(), true);
+});
+
+test("files panel 4, R3-6: a person is the only member until another accepts, and again once that one is removed", () => {
+  const log = new Log();
+  const bob = party();
+  assert.equal(isOnlyMember(log.entries, log.admin.person), true, "the creator alone");
+  assert.equal(
+    isOnlyMember(log.entries, bob.person),
+    false,
+    "another person is not the one member",
+  );
+  log.add(log.admin, bob);
+  assert.equal(isOnlyMember(log.entries, log.admin.person), true, "invited: no member, no key");
+  log.accept(bob);
+  assert.equal(isOnlyMember(log.entries, log.admin.person), false, "bob accepted");
+  assert.equal(isOnlyMember(log.entries, bob.person), false);
+  log.push(log.admin, log.next(log.admin, { kind: "remove", person: bob.person }));
+  assert.equal(isOnlyMember(log.entries, log.admin.person), true, "bob removed");
+  assert.equal(isOnlyMember([], log.admin.person), false, "no log, no member");
 });

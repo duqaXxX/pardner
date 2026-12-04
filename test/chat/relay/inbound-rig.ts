@@ -5,12 +5,14 @@
  */
 import { join } from "node:path";
 import type { ImageLimits } from "../../../src/agent/seam.ts";
+import type { Owner } from "../../../src/chat/relay/footer.ts";
 import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import type { Store } from "../../../src/chat/relay/store.ts";
 import type { ChatInbound, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
+import type { LoggedMember } from "../../../src/protocol/member-log.ts";
 import type { Message } from "../../../src/protocol/messages.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
@@ -28,6 +30,22 @@ import { inertOrder } from "./inert-order.ts";
 
 export const inc = fill(9, 16);
 export const E1 = epochOf(1);
+const OWNER = fill(1, 32);
+const STRANGER = fill(2, 32);
+const member = (body: object, by: Bytes, seq: number) =>
+  ({
+    entry: { seq, signerPerson: by, signerDevice: by, ...body },
+    id: fill(seq, 32),
+    changesMembers: true,
+    space: false,
+  }) as unknown as LoggedMember;
+/** A channel's member log as the module read it: the owner alone, or the owner with one more person. */
+export const OWNER_ALONE = [member({ kind: "create" }, OWNER, 0)];
+export const OWNER_AND_ANOTHER = [
+  ...OWNER_ALONE,
+  member({ kind: "add", person: STRANGER, role: "member" }, OWNER, 1),
+  member({ kind: "accept" }, STRANGER, 2),
+];
 export const wait = () => new Promise((r) => setTimeout(r, 20));
 
 export function rig() {
@@ -74,7 +92,14 @@ export function rig() {
   const uploads = join(tempDirSync("pardner-uploads-"), "uploads");
   /** What the agent reads as images: the attachment rules' figures, until a test sets another agent's. */
   const images = { limits: IMAGE_LIMITS as ImageLimits | undefined };
+  /** The members of every channel the module read, which `Owner` is asked: `undefined` is a channel not read yet. */
+  const members = { log: OWNER_ALONE as LoggedMember[] | undefined };
+  const owner: Owner = {
+    person: OWNER,
+    reading: { channel: () => (members.log ? ({ members: members.log } as never) : undefined) },
+  };
   const options = {
+    owner,
     platform: bot.platform,
     self: bot.id,
     store,
@@ -96,7 +121,20 @@ export function rig() {
     asked: [] as string[],
     run: (async () => ({ refusal: "no" })) as (path: string) => Promise<unknown>,
   };
+  /** The panel requests the core was asked for, and what it answers. */
+  const panels = {
+    asked: [] as [string, unknown, string?][],
+    run: (async () => ({ refusal: "no" })) as (...given: unknown[]) => Promise<unknown>,
+  };
   const target = {
+    panelFiles: (about: unknown) => {
+      panels.asked.push(["files", about]);
+      return panels.run(about);
+    },
+    panelOpen: (about: unknown, path: string) => {
+      panels.asked.push(["open", about, path]);
+      return panels.run(about, path);
+    },
     message: (m: InboundMessage) => {
       messages.push(m);
       return hold;
@@ -148,12 +186,14 @@ export function rig() {
     inbound.take({ do: "incarnation", incarnation: inc, first: false, changed: false });
   return {
     covering,
+    members,
     uploads,
     images,
     throwing,
     files,
     fetching,
     opening,
+    panels,
     reconnect,
     restart,
     app,

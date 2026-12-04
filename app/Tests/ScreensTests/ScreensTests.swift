@@ -54,8 +54,8 @@ final class ScreensTests: XCTestCase {
     }
 
     func testTheWindowsLeastWidthFollowsTheColumns() {
-        XCTAssertEqual(MainWindow.leastWidth(threadOpen: true), 942, "200 + 420 + 320 and two dividers")
-        XCTAssertEqual(MainWindow.leastWidth(threadOpen: false), 621, "200 + 420 and one divider")
+        XCTAssertEqual(MainWindow.leastWidth(panelOpen: true), 942, "200 + 420 + 320 and two dividers")
+        XCTAssertEqual(MainWindow.leastWidth(panelOpen: false), 621, "200 + 420 and one divider")
     }
 
     @MainActor
@@ -70,7 +70,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(items[2].maximumThickness, 320, "never under the panel's least")
         XCTAssertTrue(controller.splitView.autosaveName?.hasPrefix("ScreensTests.limits.") ?? false)
         XCTAssertEqual(controller.splitView.dividerThickness, Columns.divider, "the thin divider")
-        XCTAssertEqual(items[1].minimumThickness + items[0].minimumThickness + controller.splitView.dividerThickness, MainWindow.leastWidth(threadOpen: false))
+        XCTAssertEqual(items[1].minimumThickness + items[0].minimumThickness + controller.splitView.dividerThickness, MainWindow.leastWidth(panelOpen: false))
     }
 
     func testThePanelShowsOnlyAThreadTheChannelHolds() {
@@ -128,7 +128,7 @@ final class ScreensTests: XCTestCase {
         init(name: String, defaults: UserDefaults, width: CGFloat, thread: Bool) {
             controller = ColumnsController(defaults: defaults, autosaveName: name)
             _ = controller.view
-            controller.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), threadOpen: thread)
+            controller.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), panelOpen: thread)
             window = UnconstrainedWindow(contentViewController: controller)
             window.styleMask = [.titled, .resizable]
             window.setContentSize(NSSize(width: width, height: 800))
@@ -144,7 +144,7 @@ final class ScreensTests: XCTestCase {
             window.contentView?.layoutSubtreeIfNeeded()
         }
         func show(thread: Bool) {
-            controller.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), threadOpen: thread)
+            controller.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), panelOpen: thread)
             settle()
         }
         var widths: [Int] { controller.splitView.arrangedSubviews.map { Int($0.frame.width) } }
@@ -204,7 +204,7 @@ final class ScreensTests: XCTestCase {
     @MainActor
     func testTheRealWindowKeepsTheColumnsLeastSize() throws {
         try withRealWindow { window, _, _ in
-            XCTAssertGreaterThanOrEqual(window.contentMinSize.width, MainWindow.leastWidth(threadOpen: true))
+            XCTAssertGreaterThanOrEqual(window.contentMinSize.width, MainWindow.leastWidth(panelOpen: true))
             XCTAssertGreaterThanOrEqual(window.contentMinSize.height, MainWindow.leastHeight)
         }
     }
@@ -240,7 +240,7 @@ final class ScreensTests: XCTestCase {
             _ = NSApplication.shared
             let parent = WindowColumnsController(defaults: defaults, autosaveName: name)
             _ = parent.view
-            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(Color.yellow), showsHeader: true, threadOpen: true)
+            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(Color.yellow), showsHeader: true, panelOpen: true)
             let window = UnconstrainedWindow(contentViewController: parent)
             window.styleMask = [.titled, .resizable]
             window.setContentSize(NSSize(width: 1400, height: 800))
@@ -260,7 +260,7 @@ final class ScreensTests: XCTestCase {
                 XCTAssertEqual(header.frame.minX, split.arrangedSubviews[0].frame.maxX + split.dividerThickness, accuracy: 0.5, "the header starts after the sidebar's divider at \(x)")
             }
             XCTAssertFalse(header.isHidden)
-            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(EmptyView()), showsHeader: false, threadOpen: false)
+            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(EmptyView()), showsHeader: false, panelOpen: false)
             XCTAssertTrue(header.isHidden, "no channel, no header")
         }
     }
@@ -273,7 +273,7 @@ final class ScreensTests: XCTestCase {
             _ = NSApplication.shared
             let parent = WindowColumnsController(defaults: defaults, autosaveName: name)
             _ = parent.view
-            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(Color.yellow), showsHeader: true, threadOpen: true)
+            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(Color.yellow), showsHeader: true, panelOpen: true)
             let window = UnconstrainedWindow(contentViewController: parent)
             window.styleMask = [.titled, .resizable]
             window.setContentSize(NSSize(width: 1400, height: 800))
@@ -295,7 +295,7 @@ final class ScreensTests: XCTestCase {
             XCTAssertEqual(order(), ["sidebar", "splitter", "header", "conversation", "splitter", "panel"])
             XCTAssertEqual((parent.view.accessibilityChildren() ?? []).count, 1, "the window's column holds the split alone: the header is read inside it")
             XCTAssertTrue((header.accessibilityParent() as AnyObject) === split, "and its parent is the split")
-            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(EmptyView()), showsHeader: false, threadOpen: false)
+            parent.update(sidebar: AnyView(Color.red), conversation: AnyView(Color.green), panel: AnyView(Color.blue), header: AnyView(EmptyView()), showsHeader: false, panelOpen: false)
             XCTAssertFalse(order().contains("header"), "no channel, no header")
         }
     }
