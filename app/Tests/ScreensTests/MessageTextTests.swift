@@ -42,9 +42,9 @@ final class MessageTextTests: XCTestCase {
     }
 
     /// The message in a window, laid out at `width`, and the view that draws it.
-    private func shown(_ text: String, width: CGFloat = 400, mention: String? = nil, foldKey: String? = nil, blocks: OpenBlocks = OpenBlocks()) throws -> (MessageTextView, NSWindow) {
+    private func shown(_ text: String, width: CGFloat = 400, mention: String? = nil, foldKey: String? = nil, blocks: OpenBlocks = OpenBlocks(), proseWidth: CGFloat? = nil) throws -> (MessageTextView, NSWindow) {
         PardnerFonts.register()
-        let root = MessageText(text: text, mention: mention, foldKey: foldKey, blocks: blocks, open: { _ in }).frame(width: width)
+        let root = MessageText(text: text, mention: mention, foldKey: foldKey, blocks: blocks, proseWidth: proseWidth, open: { _ in }).frame(width: width)
         let host = NSHostingView(rootView: root)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = host
@@ -164,6 +164,164 @@ final class MessageTextTests: XCTestCase {
         XCTAssertGreaterThan(wrapped.height, one.height * 3)
         let (code, _) = try shown("```\nx\n```")
         XCTAssertEqual(try XCTUnwrap(code.fit(width: 400)).width, 400, "a code card takes the width it is given")
+    }
+
+    // MARK: the prose width (a code card as wide as the call cards)
+
+    private let reading: CGFloat = 680
+    private let paragraph = (0..<60).map { "word\($0)" }.joined(separator: " ")
+
+    func testACodeCardTakesTheWholeWidthWhileTheProseIsHeldAtTheProseWidth() throws {
+        let (view, _) = try shown("\(paragraph)\n\n```\nlet x = 1\n```", width: 1400, proseWidth: reading)
+        XCTAssertEqual(try XCTUnwrap(view.fit(width: 1400)).width, 1400, "the card, and with it the view, takes what the row offers")
+        XCTAssertEqual(view.frame.width, 1400)
+        let layout = try XCTUnwrap(view.textLayoutManager)
+        layout.ensureLayout(for: layout.documentRange)
+        var widest: CGFloat = 0
+        let prose = NSRange(location: 0, length: (paragraph as NSString).length)
+        layout.enumerateTextSegments(in: try XCTUnwrap(NSTextRange(location: layout.documentRange.location, end: layout.location(layout.documentRange.location, offsetBy: prose.length))), type: .standard, options: []) { _, rect, _, _ in
+            widest = max(widest, rect.maxX)
+            return true
+        }
+        XCTAssertLessThanOrEqual(widest, reading + 1, "the lines of the paragraph end by 680")
+        XCTAssertGreaterThan(widest, reading - 120, "and fill it")
+        let (open, _) = try shown("\(paragraph)\n\n```\nlet x = 1\n```", width: 1400)
+        XCTAssertLessThan(try XCTUnwrap(open.fit(width: 1400)).height, try XCTUnwrap(view.fit(width: 1400)).height - 40, "with no prose width the paragraph runs the 1400: fewer lines than at 680")
+    }
+
+    /// The x extent of the lines of the first `length` characters of the text, from the view's left edge.
+    private func extent(of view: MessageTextView, first length: Int) throws -> (min: CGFloat, max: CGFloat) {
+        let layout = try XCTUnwrap(view.textLayoutManager)
+        layout.ensureLayout(for: layout.documentRange)
+        var out: (min: CGFloat, max: CGFloat) = (.infinity, 0)
+        layout.enumerateTextSegments(in: try XCTUnwrap(NSTextRange(location: layout.documentRange.location, end: layout.location(layout.documentRange.location, offsetBy: length))), type: .standard, options: []) { _, rect, _, _ in
+            out = (min(out.min, rect.minX), max(out.max, rect.maxX))
+            return true
+        }
+        return out
+    }
+
+    /// Guard (measured on macOS 27.2.1: it passes): a positive tail indent is laid out from the left edge in a right-to-left paragraph too, so its prose stays in 0 to 680 as the 680 point column placed it.
+    func testARightToLeftParagraphStaysWithinTheProseWidthBesideACodeCard() throws {
+        let hebrew = (0..<60).map { _ in "שלום עולם" }.joined(separator: " ")
+        let length = (hebrew as NSString).length
+        let (view, _) = try shown("\(hebrew)\n\n```swift\nlet x = 1\n```", width: 1400, proseWidth: reading)
+        let with = try extent(of: view, first: length)
+        XCTAssertGreaterThanOrEqual(with.min, 0)
+        XCTAssertLessThanOrEqual(with.max, reading + 1, "the lines of the Hebrew paragraph end by 680 (got \(with))")
+        let (plain, _) = try shown(hebrew, width: reading)
+        let alone = try extent(of: plain, first: length)
+        XCTAssertEqual(with.min, alone.min, accuracy: 1, "as placed in the 680 point column")
+        XCTAssertEqual(with.max, alone.max, accuracy: 1)
+    }
+
+    /// An unbounded proposal (`MostWidth` and a stack's probe offer one) reaches the view now that no frame caps it at 680: it is answered at the prose width, never laid out
+    /// at a huge one (the width it reports would be that one) and then again at the real one, on every streamed part (#276).
+    func testAnUnboundedProbeOfAMessageWithACodeCardIsAnsweredAtTheProseWidth() throws {
+        let (view, _) = try shown("\(paragraph)\n\n```\nlet x = 1\n```", width: 1400, proseWidth: reading)
+        let frame = view.frame
+        for probe in [nil, .infinity] as [CGFloat?] {
+            view.textEpoch += 1
+            let size = try XCTUnwrap(view.fit(width: probe))
+            XCTAssertLessThanOrEqual(size.width, reading, "a probe at \(String(describing: probe))")
+            XCTAssertEqual(try XCTUnwrap(view.textContainer).size.width, frame.width, "the container is the frame's again")
+        }
+        XCTAssertEqual(try XCTUnwrap(view.fit(width: 1400)).width, 1400, "a bounded one still gets the card the whole width")
+    }
+
+    /// Right of `reading` a point is on the view only where a code card's line is: the empty area right of a prose line is given up, so that it takes neither the I-beam nor
+    /// a click (`fit`'s contract), and a card's own area and its copy button are still the view's.
+    func testThePointsRightOfTheProseWidthAreTheViewsOnlyOnACodeCard() throws {
+        let (view, window) = try shown("\(paragraph)\n\n```swift\nlet x = 1\n```\n\nlast words", width: 1400, proseWidth: reading)
+        defer { withExtendedLifetime(window) {} }
+        let layout = try XCTUnwrap(view.textLayoutManager)
+        layout.ensureLayout(for: layout.documentRange)
+        func lineY(at offset: Int) throws -> CGFloat {
+            var y: CGFloat?
+            let start = try XCTUnwrap(layout.location(layout.documentRange.location, offsetBy: offset))
+            layout.enumerateTextSegments(in: try XCTUnwrap(NSTextRange(location: start, end: layout.location(start, offsetBy: 1))), type: .standard, options: []) { _, rect, _, _ in
+                y = rect.midY + view.textContainerOrigin.y
+                return false
+            }
+            return try XCTUnwrap(y)
+        }
+        let text = view.string as NSString
+        let parent = try XCTUnwrap(view.superview)
+        func hit(_ x: CGFloat, _ y: CGFloat) -> NSView? { view.hitTest(parent.convert(NSPoint(x: x, y: y), from: view)) }
+        let prose = try lineY(at: 3), code = try lineY(at: text.range(of: "let x").location), last = try lineY(at: text.range(of: "last").location)
+        XCTAssertTrue(hit(300, prose) === view, "a prose line is the view's")
+        XCTAssertNil(hit(1000, prose), "right of a prose line")
+        XCTAssertNil(hit(1000, last), "right of the last paragraph")
+        XCTAssertTrue(hit(1000, code) === view, "right of a code line, in the card")
+        XCTAssertTrue(hit(300, code) === view)
+        XCTAssertTrue(hit(1000, try lineY(at: text.range(of: "swift").location)) === view, "right of the header's language")
+        let button = try XCTUnwrap(view.subviews.compactMap { $0 as? CopyButton }.first)
+        XCTAssertTrue(hit(button.frame.midX, button.frame.midY) === button, "the copy button, in the header's right end")
+    }
+
+    func testAMessageWithNoCodeCardIsMeasuredAsAtTheProseWidth() throws {
+        for text in [paragraph, "\(paragraph)\n\n---\n\n\(paragraph)", "- \(paragraph)\n- two\n\n> \(paragraph)", "# Title\n\n\(paragraph)"] {
+            let (capped, _) = try shown(text, width: 1400, proseWidth: reading)
+            let (plain, _) = try shown(text, width: reading)
+            XCTAssertEqual(try XCTUnwrap(capped.fit(width: 1400)), try XCTUnwrap(plain.fit(width: reading)), "\(text.prefix(12).debugDescription): as the 680 point column made it")
+            XCTAssertLessThanOrEqual(try XCTUnwrap(capped.fit(width: nil)).width, reading, "\(text.prefix(12).debugDescription): on its own lines, as the 680 point frame it was in made it")
+            XCTAssertEqual(try XCTUnwrap(capped.fit(width: 400)), try XCTUnwrap(shown(text, width: 400).0.fit(width: 400)), "\(text.prefix(12).debugDescription): a row narrower than 680 is as it was")
+        }
+    }
+
+    func testATextTheBoundsRefuseIsHeldAtTheProseWidthToo() throws {
+        let (view, _) = try shown("<!-- \(paragraph) -->", width: 1400, proseWidth: reading)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(view.fit(width: 1400)).width, reading)
+    }
+
+    func testATableAndAnotherCardKeepTheProseWidthBesideACodeCard() throws {
+        func card(in view: NSView) -> NSView? { view.subviews.lazy.compactMap { String(describing: type(of: $0)).contains("NSHostingView") ? $0 : card(in: $0) }.first }
+        let head = "| " + (0..<20).map { "h\($0)" }.joined(separator: " | ") + " |"
+        let rule = "|" + String(repeating: "---|", count: 20)
+        let row = "| " + Array(repeating: "abcdefghijklmnopqrst", count: 20).joined(separator: " | ") + " |"
+        let table = head + "\n" + rule + "\n" + row
+        let (view, window) = try shown("\(table)\n\n```\nlet x = 1\n```", width: 1400, proseWidth: reading)
+        defer { withExtendedLifetime(window) {} }
+        let hosted = try XCTUnwrap(card(in: view))
+        XCTAssertLessThanOrEqual(hosted.frame.width, reading + 1, "the table is as wide as it was, not as the code card")
+        XCTAssertGreaterThan(hosted.frame.width, 300)
+    }
+
+    func testTheCopyButtonStaysAtTheCardsRightEdge() throws {
+        for fence in ["```swift", "```"] {
+            let (view, window) = try shown("\(paragraph)\n\n\(fence)\nlet x = 1\n```", width: 1400, proseWidth: reading)
+            defer { withExtendedLifetime(window) {} }
+            let button = try XCTUnwrap(view.subviews.compactMap { $0 as? CopyButton }.first)
+            XCTAssertGreaterThan(button.frame.minX, 1400 - 50, "\(fence): at the right of the 1400 point card, not of the 680 point text")
+            XCTAssertLessThanOrEqual(button.frame.maxX, 1400)
+        }
+    }
+
+    /// The paragraphs that came before a code block carry the prose width, so that the first lines do not move when the block arrives.
+    func testAStreamedMessageHoldsItsProseAtTheProseWidthBeforeAndAfterTheCodeBlockArrives() throws {
+        PardnerFonts.register()
+        struct Row: View {
+            let text: String
+            var body: some View { MessageText(text: text, proseWidth: 680, open: { _ in }).frame(width: 1400) }
+        }
+        let host = NSHostingView(rootView: Row(text: paragraph))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let view = try XCTUnwrap(textViews(in: host).first)
+        func tail() throws -> CGFloat { try XCTUnwrap((view.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.tailIndent) }
+        XCTAssertEqual(try tail(), 680)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(view.fit(width: 1400)).width, 680, "no code block yet: as wide as the prose")
+        let before = try XCTUnwrap(view.fit(width: 1400)).height
+        host.rootView = Row(text: paragraph + "\n\n```")
+        host.layoutSubtreeIfNeeded()
+        host.rootView = Row(text: paragraph + "\n\n```\nlet x = 1\n```")
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(try tail(), 680, "the first paragraph is as it was")
+        XCTAssertEqual(try XCTUnwrap(view.fit(width: 1400)).width, 1400, "the block takes the row")
+        let fresh = try XCTUnwrap(try shown(paragraph + "\n\n```\nlet x = 1\n```", width: 1400, proseWidth: 680).0.fit(width: 1400))
+        XCTAssertEqual(try XCTUnwrap(view.fit(width: 1400)), fresh, "as a fresh build of the whole text")
+        XCTAssertGreaterThan(try XCTUnwrap(view.fit(width: 1400)).height, before)
     }
 
     func testAMessageThatLosesFocusClearsItsSelection() throws {

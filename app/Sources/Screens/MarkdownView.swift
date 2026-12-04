@@ -70,6 +70,8 @@ struct MarkdownView: View {
     /// Draws the whole text in one text view, so that one selection runs across its blocks (#194): the rows of a message and of an answer. The other views of
     /// a text (a system event's, the windows') keep the block path.
     var wholeSelection = false
+    /// With `wholeSelection`: the width the text is read at, where the row offers more and a code block takes all of it (`MessageText.proseWidth`).
+    var proseWidth: CGFloat?
 
     @State private var confirming: LinkConfirmation?
     @Environment(\.openWindow) private var openWindow
@@ -95,7 +97,7 @@ struct MarkdownView: View {
 
     @ViewBuilder private var content: some View {
         if wholeSelection {
-            MessageText(text: text, mention: mention, size: size, foldKey: foldKey, blocks: blocks, codeGround: codeGround, open: { open($0) },
+            MessageText(text: text, mention: mention, size: size, foldKey: foldKey, blocks: blocks, codeGround: codeGround, proseWidth: proseWidth, open: { open($0) },
                         openTable: { openWindow(id: WindowID.table, value: TableContent(text: text, piece: $0, size: size)) }, copy: copy, extra: extra)
         } else {
             blockContent

@@ -81,8 +81,10 @@ final class TableViewProvider: NSTextAttachmentViewProvider {
         let descent = (attributes[.font] as? NSFont)?.descender ?? 0
         return MainActor.assumeIsolated {
             guard let root = provider.root else { return .zero }
-            // A table in a list item or a quote stands at the paragraph's indent (`position.x`), which the fragment's width does not leave out.
-            let size = NSHostingController(rootView: root).sizeThatFits(in: CGSize(width: proposedLineFragment.width - position.x, height: .greatestFiniteMagnitude))
+            // A table in a list item or a quote stands at the paragraph's indent (`position.x`), which the fragment's width does not leave out. The fragment's width
+            // is the container's, which a code card may make wider than the text is read at: the paragraph's tail indent bounds the text lines only (measured).
+            let reading = (provider.textLayoutManager?.textContainer?.textView as? MessageTextView)?.proseWidth ?? .infinity
+            let size = NSHostingController(rootView: root).sizeThatFits(in: CGSize(width: min(proposedLineFragment.width, reading) - position.x, height: .greatestFiniteMagnitude))
             return CGRect(x: 0, y: descent, width: size.width, height: size.height)
         }
     }
