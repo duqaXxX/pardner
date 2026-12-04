@@ -97,6 +97,13 @@ final class SectionNameClickTests: XCTestCase {
         return editor.isFieldEditor && editor.delegate is NSTextField
     }
 
+    /// The field's `ClickOutsideView`, the one in the window.
+    private static func monitorView(in view: NSView) -> ClickOutsideView? {
+        if let found = view as? ClickOutsideView { return found }
+        for sub in view.subviews { if let found = monitorView(in: sub) { return found } }
+        return nil
+    }
+
     /// `at`: the press, in the content's own coordinates (y down).
     private func scenario(at point: CGPoint, _ what: String, right: Bool = false, expectedActs: Int = 1, after: ((NSWindow, Calls, SectionsModel) -> Void)? = nil) throws {
         _ = NSApplication.shared
@@ -123,11 +130,20 @@ final class SectionNameClickTests: XCTestCase {
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         editor.insertText("Work", replacementRange: NSRange(location: NSNotFound, length: 0))
 
+        // The monitor is installed by the SwiftUI update that follows the focus, which can come turns after the editor is first responder (#348, a slow
+        // runner): a press before it reaches no monitor, as no person's press can. `active` is set by that update and installs the monitor in the same call.
+        // Looked up inside the wait, since the view itself may come late too.
+        XCTAssertTrue(wait { Self.monitorView(in: hosting)?.active == true }, "the field's click monitor stands before the press")
+        // The state at the press, for the failure message: a commit removes the monitor and moves the focus.
+        let monitor = Self.monitorView(in: hosting)
+        let before = "monitor \(monitor?.active == true), in window \(monitor?.window === window), first responder \(String(describing: window.firstResponder))"
+
         let location = hosting.convert(NSPoint(x: point.x, y: hosting.isFlipped ? point.y : 400 - point.y), to: nil)
         try press(window, at: location, right: right)
         // The act is queued in the press and sent on a later turn: awaited on its condition. A press that sends nothing has nothing to await (`after`).
         if expectedActs > 0 { wait { calls.acts.count >= expectedActs } }
-        XCTAssertEqual(calls.acts.count, expectedActs, "the typed name is sent by a press on \(what)")
+        XCTAssertEqual(calls.acts.count, expectedActs, "the typed name is sent by a press on \(what); at the press: \(before); after: pressed \(calls.pressed), "
+            + "working \(sections.working), first responder \(String(describing: window.firstResponder))")
         after?(window, calls, sections)
     }
 }
