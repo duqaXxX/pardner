@@ -1,5 +1,5 @@
 // What the sidebar's sections read and do (sidebar sections design 4, 6, 7): the shown tree over the reading model, the acts through the
-// controller, the folds kept on this Mac, and a channel made from a section moved there once it shows. No view lives here.
+// controller, and the folds kept on this Mac. No view lives here.
 import Conversation
 import Foundation
 import Observation
@@ -44,31 +44,29 @@ public final class SectionsModel {
     /// Makes one act through the controller; the answer lands in `finish`.
     public typealias Arranger = @MainActor (SectionAct) async throws -> SendOutcome
 
+    /// How one act ended: made (queued for the relay), or not, with the sentence that says why (nil when nothing is to be said: the reading moved, or the device
+    /// stopped being current and the sidebar's line says so).
+    public enum End: Equatable { case made, notMade(String?) }
+
+    /// Called on the main actor with the end of the act it was given with, and of no other: a name field reacts to its own act.
+    public typealias Completion = @MainActor (End) -> Void
+
     static let foldedKey = "sections.folded"
 
     /// The sections whose rows are folded, by id; kept in the defaults of this Mac and never sent.
     public private(set) var folded: Set<String>
     public private(set) var problem: String?
     public private(set) var working = false
-    /// Whether the last act was queued: a name field closes on it and stays open, with its text, on any other answer.
-    public private(set) var queued = false
+    /// The acts made and not yet sent, in the order the person made them: one is in flight at a time, and the next goes when it ends.
+    private var queue: [(act: SectionAct, completion: Completion?)] = []
 
     private let conversation: ConversationModel
     private let arrange: Arranger
     private let defaults: UserDefaults
-    /// Channels made from a section and not yet moved there: kept in memory only (design 7), so a quit leaves them under "Channels".
-    private var waiting: [Data: String] = [:]
-    /// The waiting channels whose move is asked and not answered: a settle in between makes no second move.
-    private var moving: Set<Data> = []
 
-    public init(conversation: ConversationModel, channels: ChannelsModel, defaults: UserDefaults = .standard, arrange: @escaping Arranger) {
+    public init(conversation: ConversationModel, defaults: UserDefaults = .standard, arrange: @escaping Arranger) {
         (self.conversation, self.arrange, self.defaults) = (conversation, arrange, defaults)
         folded = Set(defaults.stringArray(forKey: Self.foldedKey) ?? [])
-        conversation.onReading = { [weak self] in self?.settle() }
-        channels.onCreated = { [weak self] channel, section in
-            self?.waiting[channel] = section
-            self?.settle()
-        }
     }
 
     // MARK: what the sidebar draws
@@ -108,12 +106,6 @@ public final class SectionsModel {
         }
     }
 
-    /// A section moves up or down among its siblings, the sections under the same parent.
-    public func canMove(section: String, _ direction: Direction) -> Bool {
-        let tree = tree
-        return tree.group(section).map { canMove(tree.children(of: $0.parent), section, direction) } ?? false
-    }
-
     /// A channel moves up or down among the channels its section shows; "Channels" has no order of its own.
     public func canMove(channel: Data, _ direction: Direction) -> Bool {
         guard let siblings = siblings(of: channel) else { return false }
@@ -122,63 +114,84 @@ public final class SectionsModel {
 
     // MARK: the acts
 
-    /// Each act is refused here, with nothing called, while the device is not current or an act is in flight.
-    public func newSection(name: String, channel: Data? = nil, parent: String? = nil) { run(.newSection(name: name, channel: channel, parent: parent)) }
-    public func rename(section: String, to name: String) { run(.renameSection(section: section, name: name)) }
-    public func remove(section: String) { run(.removeSection(section: section)) }
+    /// Each act joins the queue, in the order the person made them, and is sent when the ones before it have ended. Nothing is queued while the device is not
+    /// current (design 4.1): the act is refused with nothing called, and `completion` ends as not made.
+    public func newSection(name: String, channel: Data? = nil, then completion: Completion? = nil) { enqueue(.newSection(name: name, channel: channel), completion) }
+    public func rename(section: String, to name: String, then completion: Completion? = nil) { enqueue(.renameSection(section: section, name: name), completion) }
+    public func remove(section: String) { enqueue(.removeSection(section: section)) }
 
-    public func move(section: String, _ direction: Direction) {
-        let tree = tree
-        guard let group = tree.group(section) else { return }
-        let ids = tree.children(of: group.parent)
-        guard canMove(ids, section, direction) else { return }
-        run(.moveSection(section: section, parent: group.parent, before: before(ids, section, direction)))
-    }
-
-    /// Into `parent` as its last subsection, or out to the top level with nil.
-    public func move(section: String, into parent: String?) { run(.moveSection(section: section, parent: parent, before: nil)) }
-
-    /// A drop's act, already computed from the shown order (`SidebarDrag.act`); refused like any other act while not current.
-    func drop(_ act: SectionAct) { run(act) }
+    /// A drop's act, already computed from the shown order (`SidebarDrag.act`). The protocol judges it against the tree of the moment it is sent and refuses
+    /// it with the usual line when it no longer fits.
+    func drop(_ act: SectionAct) { enqueue(act) }
 
     /// Into `section` as its last channel, or out to "Channels" with nil.
-    public func move(channel: Data, into section: String?) { run(.moveChannel(channel: channel, section: section, before: nil)) }
+    public func move(channel: Data, into section: String?) { enqueue(.moveChannel(channel: channel, section: section, before: nil)) }
 
     public func move(channel: Data, _ direction: Direction) {
         guard let siblings = siblings(of: channel), canMove(siblings, channel, direction), let section = section(of: channel) else { return }
-        run(.moveChannel(channel: channel, section: section, before: before(siblings, channel, direction)))
+        enqueue(.moveChannel(channel: channel, section: section, before: before(siblings, channel, direction)))
     }
 
-    private func run(_ act: SectionAct) {
-        guard current, !working else { return }
-        (working, queued, problem) = (true, false, nil)
+    private func enqueue(_ act: SectionAct, _ completion: Completion? = nil) {
+        guard current else { completion?(.notMade(nil)); return }
+        problem = nil
+        queue.append((act, completion))
+        sendNext()
+    }
+
+    /// Sends the act at the head of the queue unless one is in flight. The device may have stopped being current since the acts were made: they are all dropped
+    /// then, each ending as not made with no sentence of its own, and the sidebar's line says that the sections are being read.
+    private func sendNext() {
+        guard !working, !queue.isEmpty else { return }
+        guard current else {
+            let dropped = queue
+            queue = []
+            for entry in dropped { entry.completion?(.notMade(nil)) }
+            return
+        }
+        let (act, completion) = queue.removeFirst()
+        working = true
         Task {
-            do { finish(try await arrange(act), for: act) } catch { finishFailure(error) }
+            do { finish(try await arrange(act), for: act, then: completion) } catch { finishFailure(error, then: completion) }
         }
     }
 
     /// Drops the line of the last refusal, as a name field opening does.
     public func clearProblem() { problem = nil }
 
-    func finish(_ outcome: SendOutcome, for act: SectionAct) {
-        (working, queued) = (false, false)
+    /// Puts a sentence on the sidebar's line: the end of an act whose name field is no longer there to show it.
+    public func show(_ sentence: String) { problem = sentence }
+
+    func finish(_ outcome: SendOutcome, for act: SectionAct, then completion: Completion? = nil) {
         switch outcome {
-        case .queued: queued = true
-        case .notSaved: problem = "Pardner could not save the change. Try again."
-        case .ended: problem = "Pardner is not connected. Try again in a moment."
+        case .queued: ended(.made, completion)
+        case .notSaved: ended(.notMade("Pardner could not save the change. Try again."), completion)
+        case .ended: ended(.notMade("Pardner is not connected. Try again in a moment."), completion)
         case .refused(let reason):
             switch (reason, act) {
-            case ("not-ready", _): break // the reading moved between the check and the call: the act is not made, and the person acts again
-            case ("too-many", _): problem = "There are too many sections, or too many channels in sections. Remove some and try again."
-            case ("bad-input", .newSection), ("bad-input", .renameSection): problem = ChannelsModel.deviceNameRule
-            case ("bad-input", _): problem = "This section or channel changed on another device. Try again."
-            default: problem = "Pardner could not make this change. Try again in a moment."
+            case ("not-ready", _): ended(.notMade(nil), completion) // the reading moved between the check and the call: the act is not made, and the person acts again
+            case ("too-many", _): ended(.notMade("There are too many sections, or too many channels in sections. Remove some and try again."), completion)
+            case ("bad-input", .newSection), ("bad-input", .renameSection): ended(.notMade(ChannelsModel.deviceNameRule), completion)
+            case ("bad-input", _): ended(.notMade("This section or channel changed on another device. Try again."), completion)
+            default: ended(.notMade("Pardner could not make this change. Try again in a moment."), completion)
             }
         }
     }
 
-    func finishFailure(_ error: Error) {
-        (working, problem) = (false, Problem.sentence("Pardner could not do this", error, next: "Try again."))
+    func finishFailure(_ error: Error, then completion: Completion? = nil) {
+        ended(.notMade(Problem.sentence("Pardner could not do this", error, next: "Try again.")), completion)
+    }
+
+    /// An act's own success clears the line, as the person's next act does. An act with a completion leaves its sentence to it; one with none puts it on the line.
+    private func ended(_ result: End, _ completion: Completion?) {
+        working = false
+        if case .made = result { problem = nil }
+        if let completion {
+            completion(result)
+        } else if case .notMade(let sentence?) = result {
+            problem = sentence
+        }
+        sendNext()
     }
 
     // MARK: Move Up and Move Down
@@ -209,31 +222,5 @@ public final class SectionsModel {
     public func toggleFold(_ section: String) {
         if !folded.insert(section).inserted { folded.remove(section) }
         defaults.set(folded.sorted(), forKey: Self.foldedKey)
-    }
-
-    // MARK: a channel made from a section
-
-    /// Asks the move of each waiting channel that the reading now holds, while the device is current. A section gone forgets the channel; an answer
-    /// that is not final (`not-ready`, not saved, ended, a throw) keeps it for the next settle, as design 7 moves it once the device is current.
-    func settle() {
-        guard current else { return }
-        let reading = conversation.reading
-        for (channel, section) in waiting where reading.channels[channel] != nil && !moving.contains(channel) {
-            guard reading.arrangement.sections?.contains(where: { $0.id == section }) == true else {
-                waiting[channel] = nil
-                continue
-            }
-            moving.insert(channel)
-            Task { await move(channel, into: section) }
-        }
-    }
-
-    private func move(_ channel: Data, into section: String) async {
-        let outcome = try? await arrange(.moveChannel(channel: channel, section: section, before: nil))
-        moving.remove(channel)
-        switch outcome {
-        case .queued, .refused("bad-input"), .refused("too-many"): waiting[channel] = nil // moved, or it no longer fits: it stays under "Channels"
-        default: break
-        }
     }
 }

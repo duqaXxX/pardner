@@ -423,6 +423,8 @@ struct Sidebar: View {
     /// The clock the boxes count from; nil is the real one.
     var now: Date?
     @State private var edit: SectionEdit?
+    /// The New Section… requests made so far: each opens a field of its own (`SectionEdit.new`).
+    @State private var openings = 0
     @State private var hover = SidebarDrag.Hover()
 
     /// The tree drawn: the model's, or every channel under "Channels" while there is no model.
@@ -433,23 +435,46 @@ struct Sidebar: View {
         if sections != nil { view.onDrag { hover.dragging = item; return item.provider } } else { view }
     }
 
+    /// A channel's menu, the row's context menu and its `…` button alike.
+    @ViewBuilder private func rowMenu(_ id: Data, in tree: SectionsModel.Tree) -> some View {
+        if let channels, let channel = model.channels[id] { ChannelActions(model: model, channels: channels, channel: channel) }
+        if let sections { Divider(); ChannelSectionActions(sections: sections, tree: tree, channel: id) { openNewSection(channel: id) } }
+    }
+
     private func row(_ id: Data, in tree: SectionsModel.Tree) -> some View {
-        draggable(ChannelRow(name: Naming.bareChannel(id, in: model), chosen: selected == id, waiting: model.channels[id].flatMap(Self.waitingCount)) { choose(id) }
-            .contextMenu {
-                if let channels, let channel = model.channels[id] { ChannelActions(model: model, channels: channels, channel: channel) }
-                if let sections { Divider(); ChannelSectionActions(sections: sections, tree: tree, channel: id) { edit = .new(channel: id) } }
-            }, .channel(id))
+        let hasMenu = SectionsMenu.hasRowMenu(channelActions: channels != nil && model.channels[id] != nil, sections: sections != nil)
+        return draggable(ChannelRow(name: Naming.bareChannel(id, in: model), chosen: selected == id, waiting: model.channels[id].flatMap(Self.waitingCount), hasMenu: hasMenu,
+                                    choose: { choose(id) }) { rowMenu(id, in: tree) }
+            .contextMenu { rowMenu(id, in: tree) }, .channel(id))
+    }
+
+    private func openNewSection(channel: Data?) {
+        openings += 1
+        edit = .new(channel: channel, opening: openings)
+    }
+
+    private static func isNew(_ edit: SectionEdit?) -> Bool {
+        if case .new? = edit { return true }
+        return false
     }
 
     /// How far each level of nested sections steps in (nested sections design 5).
     static let indent: CGFloat = 12
+
+    /// The extra space above the Channels group when something of the sections is drawn above it, a section or the New Section field: one more `gap * 1.5`,
+    /// so the two gaps are twice the list's.
+    static func channelsTopPadding(sectionsShown: Bool, newSectionField: Bool) -> CGFloat { sectionsShown || newSectionField ? PardnerMetrics.gap * 1.5 : 0 }
+
+    /// The extra space between the header and the list's first block (the first section, the sections line or the New Section field): one more `gap * 1.5`.
+    static let listTopPadding: CGFloat = PardnerMetrics.gap * 1.5
 
     /// A zone at `depth` levels of nesting: the indent is inside it, so the gutter left of the line takes the drop too.
     private func zone(_ sections: SectionsModel, _ id: String, _ zone: SidebarDrag.Zone, depth: Int = 0) -> DropZone {
         DropZone(sections: sections, hover: hover, id: id, zone: zone, indent: CGFloat(depth) * Self.indent)
     }
 
-    /// A channel's row in a section: a drop zone of its own, whose halves say before it or before the row below.
+    /// A channel's row in a section: a drop zone of its own, whose halves say before it or before the row below. `depth` is the row's own, one step
+    /// deeper than its section's header.
     private func sectionRow(_ id: Data, in sections: SectionsModel, tree: SectionsModel.Tree, depth: Int) -> some View {
         row(id, in: tree).modifier(zone(sections, "row-\(id.base64EncodedString())", .row(id), depth: depth))
     }
@@ -463,7 +488,7 @@ struct Sidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             SidebarHeader(link: link)
-            ScrollView { list(tree).padding(PardnerMetrics.gap * 1.5) }
+            ScrollView { list(tree).padding(PardnerMetrics.gap * 1.5).padding(.top, Self.listTopPadding) }
             VStack(spacing: PardnerMetrics.gap * 1.5) {
                 UsageBoxes(model: model, bots: usageBots, now: now)
                 userRow
@@ -483,36 +508,36 @@ struct Sidebar: View {
                     Text(line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.sideMuted)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PardnerMetrics.gap)
                 }
-                if edit == nil, let problem = sections.problem {
+                if let problem = sections.problem {
                     Text(problem).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.sideDelText)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PardnerMetrics.gap)
                 }
-                if case .new(_, nil)? = edit, let edit { SectionNameField(sections: sections, edit: edit) { self.edit = nil } }
-                let visible = sections.visible
-                ForEach(visible) { group in
+                // One identity per edit: New Section… from another channel replaces the field, so its text, its focus and the line of the last refusal start again.
+                if case .new? = edit, let edit {
+                    SectionNameField(sections: sections, edit: edit, live: { SectionsMenu.live(edit, edit: self.edit, in: sections) }) { self.edit = SectionsMenu.afterDone(edit, edit: self.edit) }
+                        .id(edit)
+                }
+                ForEach(sections.visible) { group in
                     VStack(alignment: .leading, spacing: 2) {
                         if case .rename(let id)? = edit, id == group.id {
-                            SectionNameField(sections: sections, edit: .rename(section: id), current: group.name) { edit = nil }
+                            let field = SectionEdit.rename(section: id)
+                            SectionNameField(sections: sections, edit: field, current: group.name, live: { SectionsMenu.live(field, edit: edit, in: sections) }) { edit = SectionsMenu.afterDone(field, edit: edit) }
                                 .padding(.leading, CGFloat(group.depth) * Self.indent)
                         } else {
-                            draggable(SectionHeader(sections: sections, channels: channels, tree: tree, group: group, waiting: SectionsMenu.waiting(group, in: tree, model: model),
-                                                    rename: { edit = .rename(section: group.id) }, newInside: { edit = .new(channel: nil, parent: group.id) }), .section(group.id))
+                            draggable(SectionHeader(sections: sections, group: group, waiting: SectionsMenu.waiting(group, in: tree, model: model),
+                                                    rename: { edit = .rename(section: group.id) }), .section(group.id))
                                 .modifier(zone(sections, "header-\(group.id)", .header(group.id, folded: sections.isFolded(group.id)), depth: group.depth))
                         }
                         if !sections.isFolded(group.id) {
-                            ForEach(group.channels, id: \.self) { sectionRow($0, in: sections, tree: tree, depth: group.depth) }
+                            ForEach(group.channels, id: \.self) { sectionRow($0, in: sections, tree: tree, depth: group.depth + 1) }
                             // "No channels" says the section holds nothing: a section with subsections shows them instead.
                             if group.channels.isEmpty, tree.children(of: group.id).isEmpty {
-                                // The empty section's row takes a drop as its header does: a channel dropped on it goes into the section.
+                                // The empty section's row takes a drop as its header does: a channel or a section dropped on it goes into the section. It sits where a channel would.
                                 Text("No channels").font(PardnerFont.ui(size: 14, weight: .regular)).foregroundStyle(PardnerColor.sideMuted)
                                     .padding(.horizontal, PardnerMetrics.gap + 2).frame(maxWidth: .infinity, minHeight: PardnerMetrics.rowHeight, alignment: .leading)
                                     .contentShape(Rectangle())
-                                    .modifier(zone(sections, "empty-\(group.id)", .empty(group.id), depth: group.depth))
+                                    .modifier(zone(sections, "empty-\(group.id)", .empty(group.id), depth: group.depth + 1))
                             }
-                        }
-                        // The field of New Section Inside… opens where the new section lands: after its parent's channels and subsections, one level deeper.
-                        if case .new(_, let parent?)? = edit, let edit, SectionsMenu.lastShown(under: parent, in: visible) == group.id, let inside = tree.group(parent) {
-                            SectionNameField(sections: sections, edit: edit) { self.edit = nil }.padding(.leading, CGFloat(inside.depth + 1) * Self.indent)
                         }
                     }
                 }
@@ -520,7 +545,7 @@ struct Sidebar: View {
             Section("Channels", trailing: channels.map { channels in
                 AnyView(Menu {
                     Button("New Channel…") { channels.openNew() }.disabled(!channels.ready)
-                    if let sections { Button("New Section…") { edit = .new(channel: nil) }.disabled(!sections.current) }
+                    if let sections { Button("New Section…") { openNewSection(channel: nil) }.disabled(!sections.current) }
                 } label: { Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).frame(width: 22, height: 22) }
                     .menuStyle(.button).buttonStyle(.clickable).menuIndicator(.hidden).fixedSize()
                     .disabled(!channels.ready && !(sections?.current ?? false)).clickable(channels.ready || sections?.current == true)
@@ -540,6 +565,8 @@ struct Sidebar: View {
             }
             // The whole group is the zone: a drop on its header or its rows takes a channel out of its section.
             .zoned(sections.map { zone($0, "channels", .channels) })
+            // Outside the zone: the extra space is no drop target, as the list's own gaps are not.
+            .padding(.top, Self.channelsTopPadding(sectionsShown: sections != nil && !tree.sections.isEmpty, newSectionField: sections != nil && Self.isNew(edit)))
         }
     }
 
@@ -600,30 +627,45 @@ struct Sidebar: View {
 }
 
 /// A channel's row: `#` and the bare name, the chosen row on `raised` and semibold, a row under the pointer on `raised` at half strength,
-/// and the count of threads waiting for the person in a pill.
-struct ChannelRow: View {
+/// the count of threads waiting for the person in a pill, and under the pointer the `…` button with the channel's menu.
+struct ChannelRow<Items: View>: View {
     let name: String
     let chosen: Bool
     let waiting: Int?
+    /// Whether the menu has an entry: without one there is no `…` and the row keeps its room.
+    let hasMenu: Bool
     let choose: () -> Void
+    @ViewBuilder let items: Items
     @State private var hovered = false
 
+    /// The button's width: the row's text and badge step aside for it while it shows, so it never covers the count.
+    private static var buttonRoom: CGFloat { 22 }
+
     var body: some View {
-        Button(action: choose) {
-            HStack(spacing: PardnerMetrics.gap) {
-                // `#` in a column of its own, so that the names line up.
-                Text("#").foregroundStyle(chosen ? PardnerColor.sideBrandText : PardnerColor.sideMuted).frame(width: 12, alignment: .leading).accessibilityHidden(true)
-                Text(verbatim: name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                if let waiting {
-                    WaitingBadge(count: waiting)
+        // The button is a sibling of the row's own button, not inside it: a menu in a button's label would take no click of its own.
+        ZStack(alignment: .trailing) {
+            Button(action: choose) {
+                HStack(spacing: PardnerMetrics.gap) {
+                    // `#` in a column of its own, so that the names line up.
+                    Text("#").foregroundStyle(chosen ? PardnerColor.sideBrandText : PardnerColor.sideMuted).frame(width: 12, alignment: .leading).accessibilityHidden(true)
+                    Text(verbatim: name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    if let waiting {
+                        WaitingBadge(count: waiting)
+                    }
                 }
+                .font(PardnerFont.ui(size: 14, weight: chosen ? .semibold : .regular))
+                .padding(.leading, PardnerMetrics.gap + 2).padding(.trailing, PardnerMetrics.gap + 2 + (hovered && hasMenu ? Self.buttonRoom : 0)).frame(height: PardnerMetrics.rowHeight)
+                .background(chosen ? PardnerColor.sideRaised : hovered ? PardnerColor.sideRaised.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
+                .contentShape(Rectangle())
             }
-            .font(PardnerFont.ui(size: 14, weight: chosen ? .semibold : .regular))
-            .padding(.horizontal, PardnerMetrics.gap + 2).frame(height: PardnerMetrics.rowHeight)
-            .background(chosen ? PardnerColor.sideRaised : hovered ? PardnerColor.sideRaised.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
-            .contentShape(Rectangle())
+            .buttonStyle(.clickable)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+            if hasMenu {
+                EllipsisMenu(label: "Channel actions") { items }
+                    .foregroundStyle(PardnerColor.sideMuted).padding(.trailing, 4)
+                    .opacity(hovered ? 1 : 0).allowsHitTesting(hovered)
+            }
         }
-        .buttonStyle(.clickable).onHover { hovered = $0 }
-        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .onHover { hovered = $0 }
     }
 }

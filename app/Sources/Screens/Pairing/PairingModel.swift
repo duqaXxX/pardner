@@ -88,7 +88,7 @@ public final class PairingModel {
         channels.deletions.loadThread = { [weak conversation] channel, root in await conversation?.history.load(thread: root, in: channel) ?? false }
         let composers = Composers(conversation: conversation, devices: devices) { channel, draft in try await controller.send(channel: channel, draft: draft) }
         channels.composers = composers
-        sections = SectionsModel(conversation: conversation, channels: channels) { try await controller.arrange($0) }
+        sections = SectionsModel(conversation: conversation) { try await controller.arrange($0) }
         files = FileOpener(conversation: conversation, devices: devices, send: { channel, draft in try await controller.send(channel: channel, draft: draft) }) { await controller.fetchFile(channel: $0, blob: $1) }
         channels.files = files
         panels = PanelsChannel(conversation: conversation, create: { try await controller.createChannel(name: $0, quiet: true) }, write: { try await controller.arrange(.panels(channel: $0)) },
@@ -140,7 +140,7 @@ public final class PairingModel {
         let channels = ChannelsModel(devices: devices)
         let composers = Composers(conversation: conversation, devices: devices) { _, _ in .ended }
         channels.composers = composers
-        sections = SectionsModel(conversation: conversation, channels: channels) { _ in .ended }
+        sections = SectionsModel(conversation: conversation) { _ in .ended }
         files = FileOpener(conversation: conversation, devices: devices, send: { _, _ in .ended }) { _, _ in .ended }
         channels.files = files
         panels = PanelsChannel(conversation: conversation, create: { _ in .ended }, write: { _ in .ended }, alone: { _ in false }, found: { _ in [] })

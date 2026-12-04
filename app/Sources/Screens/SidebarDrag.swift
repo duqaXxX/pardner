@@ -60,8 +60,7 @@ enum SidebarDrag {
         case header(String, folded: Bool)
         case row(Data)
         case channels
-        /// An empty section's `No channels` row: a channel dropped on it goes into the section; a section is refused, as its line would
-        /// show inside the section.
+        /// An empty section's `No channels` row: a channel or a section dropped on it goes into the section.
         case empty(String)
 
         /// The place the pointer at `y` in a zone `height` high stands for. A row's two halves are before it and before the row below; a channel
@@ -100,7 +99,11 @@ enum SidebarDrag {
                 case .after: (parent, before) = (target.parent, next(after: header, in: tree.children(of: target.parent)))
                 case .inside: (parent, before) = (header, nil)
                 }
-            case .row, .empty: return nil
+            case .empty(let header):
+                // The empty section's row is inside the section, as the header's inside band: the same refusal of itself and its descendants.
+                guard tree.group(header) != nil, !tree.subtree(id).contains(where: { $0.id == header }) else { return nil }
+                (parent, before) = (header, nil)
+            case .row: return nil
             }
             return changes(tree.children(of: parent), id, before: before) ? .moveSection(section: id, parent: parent, before: before) : nil
         case .channel(let channel):
@@ -169,8 +172,9 @@ struct DropZone: ViewModifier {
     private struct Delegate: DropDelegate {
         let zone: DropZone
 
-        /// Every drop is refused while the device is not current and while an act is in flight, like the menus.
-        private var open: Bool { zone.sections.current && !zone.sections.working }
+        /// Every drop is refused while the device is not current. While an act is in flight the zones stay open: the mark shows and the drop waits for the
+        /// act's end (`SectionsModel.drop`), so a drag begun right after the click that committed a name is not lost.
+        private var open: Bool { zone.sections.current }
 
         func validateDrop(info: DropInfo) -> Bool { open && info.hasItemsConforming(to: [SidebarDrag.type]) }
 
@@ -195,7 +199,7 @@ struct DropZone: ViewModifier {
                 Task { @MainActor in
                     guard let data, let item = try? SidebarDrag.Item(data: data) else { return }
                     let place = zone.zone.place(item, y: y, height: zone.height)
-                    if let act = SidebarDrag.act(dragging: item, onto: place, in: zone.sections.tree, current: zone.sections.current && !zone.sections.working) { zone.sections.drop(act) }
+                    if let act = SidebarDrag.act(dragging: item, onto: place, in: zone.sections.tree, current: zone.sections.current) { zone.sections.drop(act) }
                 }
             }
             return true

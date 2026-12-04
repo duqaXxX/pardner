@@ -289,12 +289,12 @@ final class ChannelsModelTests: XCTestCase {
         let model = ChannelsModel(devices: devices())
         var shown = 0
         model.present = { shown += 1 }
-        model.openNew(in: "first")
+        model.openNew()
         model.nameText = "typed"
         XCTAssertEqual(shown, 1)
         model.openRename(.channel(Self.id(9)), current: "docs")
         model.openSettings(channel: Self.id(9))
-        model.openNew(in: "second")
+        model.openNew()
         XCTAssertEqual(shown, 4, "each request brings the open form forward")
         XCTAssertEqual(model.sheet, .create)
         XCTAssertEqual(model.nameText, "typed")

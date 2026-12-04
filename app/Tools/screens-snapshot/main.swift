@@ -442,7 +442,7 @@ MainActor.assumeIsolated {
                     shown.take(arrangement: .object(["sections": layout, "current": .bool(current), "behind": .bool(behind), "notApplied": .bool(notApplied)]))
                     let devices = DevicesModel()
                     let channels = ChannelsModel(devices: devices)
-                    let sections = SectionsModel(conversation: ConversationModel(reading: shown), channels: channels, defaults: NoDefaults()) { _ in .ended }
+                    let sections = SectionsModel(conversation: ConversationModel(reading: shown), defaults: NoDefaults()) { _ in .ended }
                     if fold { sections.toggleFold(hex(0xA2)) }
                     try render(appearance, MainWindow(model: shown, devices: devices, channels: channels, sections: sections, channel: base.channel),
                                size: NSSize(width: 1280, height: 800), to: "sections-\(name)-\(theme).png")

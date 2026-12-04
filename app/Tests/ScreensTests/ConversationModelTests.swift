@@ -46,9 +46,9 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertEqual(model.reading.channels[channel]?.messages.map(\.position), [0])
     }
 
-    /// A batch is the same views delivered one by one (an `incarnation` that changed, messages, a `rest`), asked about once: `onReading` is the window's work.
+    /// A batch is the same views delivered one by one (an `incarnation` that changed, messages, a `rest`), folded in alike.
     /// The new incarnation empties nothing (paged-history design 5.5): the link asks again what is held, and tells what differs.
-    func testABatchFoldsAsTheSameViewsOneByOneAndAsksOncePerBatch() {
+    func testABatchFoldsAsTheSameViewsOneByOne() {
         let incarnation = HostValue.object(["do": .string("incarnation"), "changed": .bool(true), "first": .bool(false)])
         let rest = HostValue.object(["do": .string("rest")])
         let views = [incarnation, text("new", at: 0), text("newer", at: 1), rest]
@@ -57,15 +57,11 @@ final class ConversationModelTests: XCTestCase {
             model.apply(.delivered([text("old", at: 0), text("older", at: 1), text("oldest", at: 2)])) // read under the relay's last incarnation
             return model
         }
-        var batchAsked = 0, singleAsked = 0
         let batched = seeded(), single = seeded()
-        batched.onReading = { batchAsked += 1 }
-        single.onReading = { singleAsked += 1 }
         batched.apply(.delivered(views))
         for view in views { single.apply(.delivered([view])) }
         XCTAssertEqual(batched.reading, single.reading)
         XCTAssertEqual(batched.reading.channels[channel]?.messages.map(\.position), [0, 1, 2], "the new incarnation emptied nothing: the messages it tells replace those at their places")
-        XCTAssertEqual([batchAsked, singleAsked], [1, 4])
     }
 
     /// A message of `kind` at `place`, named by its place, as `AppLink` delivers it.
