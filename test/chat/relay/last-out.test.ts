@@ -283,6 +283,8 @@ test(
       const { message, reply } = await started(r, b);
       const thread = message.ref.thread;
       const text = async (body: object) => {
+        // The bot's own row is read back first, so another sender's row lands below it.
+        await settled(b);
         const sent = await r.send({ kind: 1 }, { thread, ...body });
         await seen(b, sent.name);
       };
@@ -302,6 +304,7 @@ test(
       await text({ markdown: "a text with no say" });
       assert.equal(reply.last, false, "a text with no say is drawn too");
       await writes(reply);
+      await settled(b);
       await says(r, b, thread);
       assert.equal(reply.last, false, "a prompt is");
     } finally {
@@ -353,6 +356,9 @@ test(
       assert.equal(again.last, false, "no row of this process yet");
       await writes(again);
       assert.equal(again.last, true);
+      // Its row is read back before alice writes: a row of hers read while the bot's is still on
+      // its way lands above it, and leaves the reply last.
+      await settled(next);
       await says(r, next, message.ref.thread);
       assert.equal(again.last, false);
     } finally {

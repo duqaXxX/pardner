@@ -318,12 +318,20 @@ test("the three runs go at once, each with 20 seconds, and a run that is out of 
   const gh = fakeGh(t, { pr: { hang: true }, issue: { hang: true } });
   const { world, agent, work, about, inbound } = await githubWorld(t);
   trustedRepo(agent, work);
+  const idle = world.clock.sleeping;
   const pending = inbound.panelGithub?.(about);
   const deadline = Date.now() + 10 * SECOND;
   while (gh.calls().length < 2) {
     assert.ok(Date.now() < deadline, "both gh runs started before either ended");
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
+  // Each run has its own limit on the clock: the commits' ends when the real git has answered, so
+  // only the two gh limits are left. Advancing before that would time git out on a slow machine.
+  while (world.clock.sleeping > idle + 2) {
+    assert.ok(Date.now() < deadline, "the commits run ended before the clock moved");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(world.clock.sleeping, idle + 2, "only the two gh limits are left to run out");
   await world.clock.advance(20);
   const panel = (await pending) as GithubPanel;
   const timedOut = fill(texts.GITHUB_RUN_TIMED_OUT, { seconds: 20 });
