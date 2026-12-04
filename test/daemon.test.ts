@@ -23,7 +23,6 @@ import fs, {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -861,13 +860,14 @@ test("a rewrite of the agent's record that leaves its fingerprint as it was star
 });
 
 test("the agent's record of trust is watched through the seam: a folder trusted later is told", async (t) => {
+  // A real watch's event comes on the operating system's time, which `until`'s steps do not wait
+  // for: under load the steps ran out before it came (#296).
+  const watches = fakeWatches(t);
   const d = new Daemon(t, { folders: true });
   mkdirSync(join(d.dir, "alpha"));
   mkdirSync(join(d.dir, "beta"));
   const home = join(d.dir, "agent-home");
-  mkdirSync(home);
   const record = join(home, ".claude.json");
-  writeFileSync(record, "{}");
   const root = realpathSync(d.dir); // the allowed root is read with its links resolved
   const trusted = new Set([join(root, "alpha")]);
   d.backend.trusted = async (folder) => trusted.has(folder);
@@ -876,9 +876,10 @@ test("the agent's record of trust is watched through the seam: a folder trusted 
   d.start();
   await d.booted();
   await d.until(() => told().some((list) => list?.join() === "alpha"));
+  const watch = watches.find((open) => open.path === home);
+  assert.ok(watch, "the directory of the record is watched");
   trusted.add(join(root, "beta"));
-  writeFileSync(`${record}.tmp`, "{}");
-  renameSync(`${record}.tmp`, record);
+  watch.emit(".claude.json");
   await d.until(() => told().at(-1)?.join() === "alpha,beta");
   await d.stop();
 });
