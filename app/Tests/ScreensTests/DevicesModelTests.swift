@@ -192,6 +192,18 @@ final class DevicesModelTests: XCTestCase {
         XCTAssertEqual(quiet.page, .add)
     }
 
+    /// Issue #303: the add page says where the string comes from by the pane that opened it.
+    func testThePairingStringHintFollowsThePaneThatOpenedThePage() {
+        let fromBots = DevicesModel(state: state())
+        fromBots.showAdd(from: .bots)
+        let fromDevices = DevicesModel(state: state())
+        fromDevices.showAdd(from: .devices)
+        let bots = AddDevice.pairingHint(for: fromBots.owner), devices = AddDevice.pairingHint(for: fromDevices.owner)
+        XCTAssertEqual(bots, "Run pardner setup on the bot's machine. It prints this string at its end. Paste it here.")
+        XCTAssertEqual(devices, "The new device shows it when its values are set. Paste it here.")
+        XCTAssertNotEqual(bots, devices)
+    }
+
     // MARK: the removal
 
     func testRemovalChoicesAreTheControllersRuleWithTheClickedOneChosen() {

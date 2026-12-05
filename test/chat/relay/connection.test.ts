@@ -284,7 +284,7 @@ test(
       await b.until(() => b.count("rest") === 1);
       assert.deepEqual(b.delays.slice(0, 2), [1000, 2000]);
       const unknown =
-        "relay: refused: the relay does not know this bot; add it on your device with Add a bot";
+        "relay: refused: the relay does not know this bot; add it in the app, under Settings, Bots, Add a bot";
       assert.equal(b.lines.filter((l) => l === unknown).length, 2);
       assert.ok(
         b.lines.includes("relay: connection ended, dialing again in 2 s"),
@@ -512,7 +512,7 @@ test("refused 5 and refused 1 ask again every 10 minutes, not at the back-off", 
     assert.deepEqual(b.delays, [600_000, 600_000]);
     assert.ok(
       b.lines.includes(
-        "relay: refused: the relay could not verify this bot's proof of its keys; if this goes on, set it up again with pardner setup and add it on your device with Add a bot",
+        "relay: refused: the relay could not verify this bot's proof of its keys; if this goes on, set it up again with pardner setup and add it in the app, under Settings, Bots, Add a bot",
       ),
     );
   } finally {
@@ -533,7 +533,7 @@ test("refused 1 is logged with what to do about it", async () => {
     await b.until(() => b.delays.length === 1);
     assert.ok(
       b.lines.includes(
-        "relay: refused: this bot was removed from your devices; set it up again with pardner setup and add it on your device with Add a bot",
+        "relay: refused: this bot was removed from your devices; set it up again with pardner setup and add it in the app, under Settings, Bots, Add a bot",
       ),
     );
   } finally {
@@ -775,7 +775,7 @@ test("refused is logged and never passed to `on`", DARWIN, async () => {
     await b.until(() => b.delays.length === 1);
     assert.ok(
       b.lines.includes(
-        "relay: refused: the relay does not know this bot; add it on your device with Add a bot",
+        "relay: refused: the relay does not know this bot; add it in the app, under Settings, Bots, Add a bot",
       ),
     );
     assert.ok(!b.outs.some((o) => o.do === "refused"));
