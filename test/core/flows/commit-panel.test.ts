@@ -181,7 +181,7 @@ test("a root commit shows every file as added, with its head, and a later one on
   assert.equal(root.message, "the root");
   assert.equal(root.messageCut, false);
   assert.deepEqual([root.author, root.committer], ["alice", "alice"]);
-  assert.match(root.authorDate, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-Z]/);
+  assert.match(root.authorDate, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[-+Z]/);
   assert.deepEqual(root.files, [
     {
       path: "a.txt",

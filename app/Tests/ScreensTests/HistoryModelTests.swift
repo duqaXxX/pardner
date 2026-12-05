@@ -120,7 +120,7 @@ final class HistoryModelTests: XCTestCase {
         return (model, source)
     }
 
-    /// Lets the tasks the model started run until `condition` holds. The model and the stand-in run on the main actor alone, so the tasks advance by turns, not by time.
+    /// Lets the tasks the model started run until `condition` holds. The model and the stand-in run on the main actor, so their tasks advance by turns, not by time; only a deletion's act runs off it (see `Tally`), so a condition on its effect can hold a turn late.
     private func until(_ what: String, _ condition: () -> Bool) async {
         for _ in 0..<5000 where !condition() { await Task.yield() }
         XCTAssertTrue(condition(), what)

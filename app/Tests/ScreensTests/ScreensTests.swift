@@ -158,7 +158,8 @@ final class ScreensTests: XCTestCase {
     @MainActor
     private func withLaunches(_ test: String = #function, _ body: (_ name: String, _ defaults: UserDefaults) -> Void) {
         _ = NSApplication.shared
-        let name = "ScreensTests.split.\(test.dropLast(2))"
+        // A name of its own per call: two suites on one Mac share the standard defaults. Both launches of one call use it.
+        let name = "ScreensTests.split.\(test.dropLast(2)).\(UUID().uuidString)"
         let defaults = MemoryDefaults()
         UserDefaults.standard.removeObject(forKey: "NSSplitView Subview Frames \(name)")
         defer {

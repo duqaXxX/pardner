@@ -109,7 +109,7 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
     );
     // Printed before any assert, so a failed or timed-out run reports its split too (issue #230). Nothing is asserted on it.
     t.diagnostic(
-      `swift test: build ${buildSeconds} s, tests ${((Date.now() - swiftStart) / 1000).toFixed(1)} s`,
+      `swift test: build ${buildSeconds} s, tests ${((Date.now() - swiftStart) / 1000).toFixed(1)} s, ${workers} workers on ${availableParallelism()} cores`,
     );
     assert.equal(tests.status, 0, tests.stdout + tests.stderr);
     // Never zero, and never fewer than the package defines: a run that executes nothing is no pass.

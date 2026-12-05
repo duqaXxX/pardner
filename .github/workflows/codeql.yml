@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   analyze:
-    name: Analyze (${{ matrix.language }})
+    name: Analyze (${{ matrix.language }}${{ matrix.trial && format(', trial {0}', matrix.trial) || '' }})
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -43,6 +43,24 @@ jobs:
             # Pinned: the Xcode of the image decides the Swift version, which the CodeQL bundle must
             # support (GitHub changelog, 2026-10-19: no traced Swift extraction with Xcode 27).
             runner: macos-26
+          # TRIAL, not to stay (2026-12-05): where the traced Swift build's 25 minutes go. Each
+          # entry runs the same analysis with one thing changed and uploads nothing, so the pull
+          # request's own Swift analysis and the CodeQL check are the entry above alone.
+          # `resolved`: the package graph is resolved before tracing starts (it took 477 s of
+          # the traced build). `native`: the traced build is started under `arch -arm64` (the
+          # system requirements page says a traced build needs Rosetta 2). `both`: the two.
+          - language: swift
+            build-mode: manual
+            runner: macos-26
+            trial: resolved
+          - language: swift
+            build-mode: manual
+            runner: macos-26
+            trial: native
+          - language: swift
+            build-mode: manual
+            runner: macos-26
+            trial: both
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,6 +74,11 @@ jobs:
           package-manager-cache: false
       - if: matrix.language == 'swift'
         run: npm ci
+      # TRIAL: before `init`, so not traced.
+      - if: matrix.trial == 'resolved' || matrix.trial == 'both'
+        run: >-
+          xcodebuild -resolvePackageDependencies -project app/Pardner.xcodeproj -scheme Pardner
+          -derivedDataPath "$RUNNER_TEMP/derived"
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
@@ -68,10 +91,29 @@ jobs:
       # are the ones CodeQL's own Swift autobuilder passes (github/codeql, swift/swift-autobuilder).
       # The package's two developer tools are not in the scheme and are not analysed.
       - if: matrix.language == 'swift'
-        run: >-
-          xcodebuild -project app/Pardner.xcodeproj -scheme Pardner -configuration Release
-          -arch arm64 -derivedDataPath "$RUNNER_TEMP/derived"
-          CODE_SIGNING_ALLOWED=NO SWIFT_USE_INTEGRATED_DRIVER=NO build
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        env:
+          # TRIAL: `arch -arm64` in front of the build for two of the entries.
+          UNDER: ${{ (matrix.trial == 'native' || matrix.trial == 'both') && 'arch -arm64' || '' }}
+        run: |
+          echo "trial: the step's shell is $(uname -m), translated: $(sysctl -n sysctl.proc_translated 2>/dev/null || echo unknown)"
+          $UNDER xcodebuild -project app/Pardner.xcodeproj -scheme Pardner -configuration Release \
+            -arch arm64 -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO SWIFT_USE_INTEGRATED_DRIVER=NO build
+      - id: analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
+          # TRIAL: a trial entry uploads nothing.
+          upload: ${{ matrix.trial && 'never' || 'always' }}
+      # TRIAL: what each entry extracted and found, to compare with the entry that stays: the
+      # Swift files of the repository in the database's source archive, and the results.
+      - if: matrix.language == 'swift'
+        env:
+          DATABASES: ${{ steps.analyze.outputs.db-locations }}
+          SARIF: ${{ steps.analyze.outputs.sarif-output }}
+        run: |
+          database=$(echo "$DATABASES" | jq -r .swift)
+          unzip -Z1 "$database/src.zip" | grep '\.swift$' | sed "s|.*/$(basename "$GITHUB_WORKSPACE")/app/|app/|" | grep '^app/' | sort > "$RUNNER_TEMP/extracted.txt"
+          echo "trial: extracted Swift files under app/: $(wc -l < "$RUNNER_TEMP/extracted.txt"), list sha256 $(shasum -a 256 < "$RUNNER_TEMP/extracted.txt" | cut -c1-16)"
+          echo "trial: Swift files under app/Sources and app/Shell in the checkout: $(find app/Sources app/Shell -name '*.swift' | wc -l)"
+          echo "trial: results in the SARIF: $(cat "$SARIF"/*.sarif | jq -s '[.[].runs[].results[]] | length')"

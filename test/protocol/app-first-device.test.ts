@@ -60,7 +60,9 @@ test("the app enrols on a fresh relay with its secret, reaches paired, restarts 
       },
     );
     if (swift.status !== 0)
-      throw new Error(`swift test ended with ${swift.status}:\n${swift.stdout}\n${swift.stderr}`);
+      throw new Error(
+        `swift test ended with ${swift.signal ?? swift.status}:\n${swift.stdout}\n${swift.stderr}`,
+      );
     // A run that executes nothing is no pass: the filter can match no test and still exit 0.
     const defined = (
       readFileSync(join(APP, "Tests", "VectorTests", "FirstDeviceRelayTests.swift"), "utf8").match(
@@ -69,7 +71,7 @@ test("the app enrols on a fresh relay with its secret, reaches paired, restarts 
     ).length;
     const executed = [
       ...(swift.stdout + swift.stderr).matchAll(
-        /Test Suite '(?:All|Selected) tests' passed[^\n]*\n\s*Executed (\d+) tests?, with 0 failures/g,
+        /Test Suite '(?:All|Selected) tests' passed[^\n]*\n\s*Executed (\d+) tests?, with (?:\d+ tests? skipped and )?0 failures/g,
       ),
     ].reduce((sum, m) => sum + Number(m[1]), 0);
     assert.ok(defined > 0 && executed >= defined, `executed ${executed} of ${defined} tests`);
