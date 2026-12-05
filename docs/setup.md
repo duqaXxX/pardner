@@ -455,10 +455,16 @@ Part 4.
 
 pardner drives Claude Code through the Claude Agent SDK, with the login already on the
 machine. Your own Claude Code settings apply: `~/.claude/settings.json`, the project's
-`.claude/settings.json`, and `.claude/settings.local.json`. Whatever Claude Code asks your
-approval for reaches the chat as an approval request, with the tool's whole input. The terminal's
-question about a project's MCP server does not come: a server of the project's `.mcp.json` that
-you have neither approved nor rejected starts with the session ([limits.md](limits.md)).
+`.claude/settings.json`, and `.claude/settings.local.json`. What Claude Code asks your approval
+for before it uses a tool reaches the chat as an approval request, with the tool's whole input.
+Some things do not come to the chat: the trust dialog of step 5, the dialog of `/mcp`
+([limits.md](limits.md)), and these three. The terminal's question about a project's MCP server: a
+server of the project's `.mcp.json`, or of the `.mcp.json` of a folder above it, that you have
+neither approved nor rejected starts with the session ([limits.md](limits.md)). The approval of a
+message another session sent and Claude Code holds, which cannot be approved from the chat
+([Continuing a session in the terminal](#continuing-a-session-in-the-terminal)). And an MCP
+server's request for input during a call, a form or a link to sign in, which is declined at once
+with nothing shown unless an `Elicitation` hook of yours answers it first ([limits.md](limits.md)).
 
 5. Trust the project folder in Claude Code. A session starts only in a folder you have trusted in
    Claude Code. Claude Code shows its trust dialog only in the terminal, and a session started
@@ -634,10 +640,14 @@ The bot obeys one person, and the rest of this list protects what that person ow
   passes the same owner check as the message, so it guards against your own mistakes and not
   against someone holding your device. `PARDNER_SHELL=off` turns it off for the instance.
 - Trust a folder in Claude Code only after reading its `.claude/` settings and hooks and its
-  `.mcp.json`: trusting it is what lets a session from the chat start there. Such a session starts
-  the servers of `.mcp.json` without asking, one added by a later pull or branch switch too.
-  `disabledMcpjsonServers` in your settings keeps off only the servers it names, so read the file
-  again after a pull or a branch switch.
+  `.mcp.json`, and the `.mcp.json` of the folders above it: trusting it is what lets a session
+  from the chat start there. Such a session starts the servers of those `.mcp.json` files without
+  asking, one added by a later pull or branch switch too (measured with the folder's own file and
+  its parent's, outside a git repository; how far up Claude Code reads, and what it reads inside a
+  git repository, was not measured).
+  `disabledMcpjsonServers` in your settings keeps off only the servers it names (measured for the
+  folder's own `.mcp.json`, not for a parent's), so read the
+  `.claude/` settings and hooks and the `.mcp.json` files again after a pull or a branch switch.
 - With Chrome enabled by default in Claude Code, a session from the chat acts in your browser with
   your sign-ins, and a thread in bypass may do so without asking. Leave it off in `/chrome` if
   you do not want that reachable from the chat.
