@@ -4,6 +4,10 @@
 // The folder is made for this run and handed to the tests as TMPDIR, TMP and TEMP, so what another
 // process puts in the machine's shared temp folder (a second suite from another worktree, a tool)
 // is not counted as ours. The run removes it at the end, whatever the outcome.
+// The tests that build the app's Swift package share one build folder in it, `PARDNER_APP_BUILD`
+// (`<folder>/app-build`): the first `swift` call builds, the later ones find the build current,
+// and SwiftPM's lock, a file in this folder's TMPDIR, keeps them in line. The folder's name does
+// not start with `pardner-`: no test owns it, this run removes it with the rest.
 // Its path stays short: some tests put a Unix socket under it (the CLI's identity lock, in a
 // scenario's home), and a socket path holds 103 usable bytes on macOS, 107 on Linux
 // (src/core/lock.ts). On macOS and Linux it is `/tmp/pt-XXXXXX`, since macOS's own temp folder is
@@ -131,7 +135,16 @@ function finish(code) {
 const child = spawn(
   process.execPath,
   ["--test", "--test-timeout=300000", ...process.argv.slice(2), "test/**/*.test.ts"],
-  { stdio: "inherit", env: { ...process.env, TMPDIR: folder, TMP: folder, TEMP: folder } },
+  {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      TMPDIR: folder,
+      TMP: folder,
+      TEMP: folder,
+      PARDNER_APP_BUILD: join(folder, "app-build"),
+    },
+  },
 );
 
 // A stop (Ctrl-C, a timeout's SIGTERM or SIGALRM, a closed terminal's SIGHUP) reaches the tests; the

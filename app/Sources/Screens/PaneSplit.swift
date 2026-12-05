@@ -133,8 +133,8 @@ final class ColumnsController: NSSplitViewController {
     private var applying = false
     private var panel: NSSplitViewItem { splitViewItems[2] }
 
-    /// A controller whose first-launch flags live in `defaults`; `autosaveName` is the window's, and tests pass their own.
-    init(defaults: UserDefaults, autosaveName: String = "MainWindow.columns") {
+    /// A controller whose first-launch flags live in `defaults`; `autosaveName` is the window's (`ColumnsStore` names it), and tests pass their own.
+    init(defaults: UserDefaults, autosaveName: String) {
         firstLaunch = FirstLaunch(defaults: defaults)
         self.autosaveName = autosaveName
         super.init(nibName: nil, bundle: nil)
@@ -253,7 +253,7 @@ final class WindowColumnsController: NSViewController {
     let columns: ColumnsController
     private let header = NSHostingController(rootView: AnyView(EmptyView()))
 
-    init(defaults: UserDefaults, autosaveName: String = "MainWindow.columns") {
+    init(defaults: UserDefaults, autosaveName: String) {
         columns = ColumnsController(defaults: defaults, autosaveName: autosaveName)
         super.init(nibName: nil, bundle: nil)
     }
@@ -294,6 +294,16 @@ final class WindowColumnsController: NSViewController {
     }
 }
 
+/// Where the main window's columns keep their first-launch flags and their autosaved widths; the app passes nothing, and a test passes its own.
+struct ColumnsStore {
+    var defaults: UserDefaults = .standard
+    var autosaveName = "MainWindow.columns"
+}
+
+extension EnvironmentValues {
+    @Entry var columnsStore: ColumnsStore = ColumnsStore()
+}
+
 /// The three columns of the main window under the channel's header; the panel is shown while `panelOpen` (a thread's or the Files panel), the header while `showsHeader`.
 struct PaneSplit: NSViewControllerRepresentable {
     let panelOpen: Bool
@@ -303,7 +313,9 @@ struct PaneSplit: NSViewControllerRepresentable {
     let header: AnyView
     let showsHeader: Bool
 
-    func makeNSViewController(context: Context) -> WindowColumnsController { WindowColumnsController(defaults: .standard) }
+    func makeNSViewController(context: Context) -> WindowColumnsController {
+        WindowColumnsController(defaults: context.environment.columnsStore.defaults, autosaveName: context.environment.columnsStore.autosaveName)
+    }
 
     /// The split takes the size it is offered, never below the window's least. Without this SwiftUI reads its fitting size (the columns'
     /// widths now) as the window's, and a drag of the panel's divider shrank the window instead of growing the panel (measured, #98). The

@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { appScratch } from "../support/app-scratch.ts";
 import { RelayProcess } from "../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../support/temp.ts";
 
@@ -24,7 +25,7 @@ function skipReason(): string | false {
 
 test("the app enrols on a fresh relay with its secret, reaches paired, restarts and stays paired", {
   skip: skipReason(),
-  timeout: 900_000, // the build of the package from nothing, and the run
+  timeout: 1_000_000, // the sum of the steps below: the join 120 s, `swift test` 840 s and the Node checks 10 s
 }, async () => {
   const folder = tempDirSync("pardner-app-first-device-");
   const relay = new RelayProcess();
@@ -39,13 +40,16 @@ test("the app enrols on a fresh relay with its secret, reaches paired, restarts 
     if (!target.secret) throw new Error("the fresh relay gave no enrolment secret");
     const swift = spawnSync(
       "swift",
-      ["test", "--filter", "FirstDeviceRelayTests", "--scratch-path", join(folder, "build")],
+      ["test", "--filter", "FirstDeviceRelayTests", "--scratch-path", appScratch(folder)],
       {
         cwd: APP,
         encoding: "utf8",
         // A build of the whole package from nothing prints megabytes of warnings: spawnSync kills a child past its 1 MiB default.
         maxBuffer: 64 * 1024 * 1024,
-        timeout: 800_000,
+        // Behind the lock, in any order, of the build (52 s alone), the main run of the JavaScriptCore test (182 s) and two other
+        // relay runs (10 to 40 s each): about 315 s at worst, then this run. 840 s covers a main run three times slower, and stays under
+        // the 15 minutes after which the relay cuts an idle connection (`activeIdleMs`).
+        timeout: 840_000,
         env: {
           ...process.env,
           PARDNER_APP_SCRIPT: script,

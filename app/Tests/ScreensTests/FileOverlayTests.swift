@@ -373,7 +373,7 @@ final class FileOverlayTests: XCTestCase {
                             composers: Composers? = nil, thread: String? = nil) -> NSHostingView<some View> {
         _ = NSApplication.shared
         PardnerFonts.register()
-        let hosting = NSHostingView(rootView: MainWindow(model: sample.model, devices: composers == nil ? nil : devices(), composers: composers, channel: sample.channel, thread: thread).environment(o))
+        let hosting = NSHostingView(rootView: MainWindow(model: sample.model, devices: composers == nil ? nil : devices(), composers: composers, channel: sample.channel, thread: thread).environment(o).environment(\.columnsStore, .own()))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false

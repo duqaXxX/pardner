@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
@@ -16,7 +17,9 @@ import {
   type LoggedEpoch,
   openEpochSeal,
 } from "../../src/protocol/epochs.ts";
+import { appScratch } from "../support/app-scratch.ts";
 import { tempDirSync } from "../support/temp.ts";
+import { assertRanAll } from "../support/xunit.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const APP = join(ROOT, "app");
@@ -30,7 +33,9 @@ function skipReason(): string | false {
 
 test("every vector file passes in JavaScriptCore on CryptoKit", {
   skip: skipReason(),
-  timeout: 1_560_000, // the sum of the steps below: 120 + 300 + 750 + 240 + 60 + 30 s, and the Node checks,
+  // The sum of the steps below, each with its own bound: the two joins 120 + 120 s, the build 480, the tests 750, the
+  // vector tool's build 240, `--show-bin-path` 300 and the seal 30 s = 2 040 s, and the Node checks.
+  timeout: 2_040_000,
 }, (t) => {
   const folder = tempDirSync("pardner-jsc-");
   try {
@@ -49,9 +54,9 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
       cwd: ROOT,
       timeout: 120_000,
     });
-    // The build output stays in the temporary folder: none lands in the repository, and two runs
-    // never share a build lock.
-    const scratch = ["--scratch-path", join(folder, "build")];
+    // The build output stays in a temporary folder: none lands in the repository. Under the suite's runner it is the
+    // run's own folder shared by the four app tests (one build instead of four), and two runs never share a build lock.
+    const scratch = ["--scratch-path", appScratch(folder)];
     const swift = (args: string[], timeout: number, env?: NodeJS.ProcessEnv) =>
       spawnSync("swift", [...args, ...scratch], {
         cwd: APP,
@@ -59,20 +64,33 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
         // A build of the whole package from nothing prints megabytes of warnings: spawnSync kills a child past its 1 MiB default.
         maxBuffer: 64 * 1024 * 1024,
         timeout,
+        // The test's own TMPDIR stays: SwiftPM's lock on the shared build is a file there (see appScratch).
         env: { ...process.env, ...env },
       });
     // The build has a budget of its own, so that a slow runner's build (43 to 168 s on CI, 2026-12-04) does not eat the
-    // tests' budget (issue #230).
+    // tests' budget (issue #230). Under the suite's runner the three relay tests share the build and its lock: this call can
+    // wait for one that builds (52 s alone) and two that do not (10 to 40 s each), about 170 s at worst on a quiet
+    // machine. 480 s leaves this wait the margin the other calls have, for a Mac that runs two suites at once.
     const buildStart = Date.now();
-    const compiled = swift(["build", "--build-tests"], 300_000);
+    const compiled = swift(["build", "--build-tests"], 480_000);
     const buildSeconds = ((Date.now() - buildStart) / 1000).toFixed(1);
     assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
     // RelayConnectionTests, FirstDeviceRelayTests and DevicesRelayTests need a relay: app-relay.test.ts, app-first-device.test.ts and app-devices.test.ts run them.
     const swiftStart = Date.now();
+    // Each test runs in an `xctest` process of its own, `workers` at a time: 4 on a Mac of 5 cores or more (182 s of tests
+    // on the Mac mini with a load of 5 to 6, against 599 s in series, 2026-12-05), one fewer than the cores below that (2 on
+    // the hosted runner's 3). The xUnit file gives the count: a parallel run prints no "Executed N tests" line.
+    const workers = Math.max(1, Math.min(4, availableParallelism() - 1));
+    const xunit = join(folder, "xunit.xml");
     const tests = swift(
       [
         "test",
         "--skip-build",
+        "--parallel",
+        "--num-workers",
+        String(workers),
+        "--xunit-output",
+        xunit,
         "--skip",
         "RelayConnectionTests",
         "--skip",
@@ -81,7 +99,8 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
         "DevicesRelayTests",
       ],
       // The app's tests took 284 s here (Mac mini M4, 2026-11-28) and passed 450 s on the macos-latest runner with the
-      // message selection's offscreen bitmap tests (#194); the build was then inside this budget, and is now not.
+      // message selection's offscreen bitmap tests (#194); the build was then inside this budget, and is now not. In series
+      // that was 599 s; 4 workers take 182 s, after up to three relay runs of 40 s (120 s) that can hold the lock first.
       750_000,
       {
         PARDNER_JOINED_SCRIPT: script,
@@ -94,7 +113,7 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
     );
     assert.equal(tests.status, 0, tests.stdout + tests.stderr);
     // Never zero, and never fewer than the package defines: a run that executes nothing is no pass.
-    // Every test file of every bundle counts, since `executed` below is the total over all of them.
+    // Every test file of every bundle counts, since the xUnit file's `tests` is the total over all of them.
     const testsDir = join(APP, "Tests");
     const defined = readdirSync(testsDir, { recursive: true, encoding: "utf8" })
       .filter(
@@ -109,17 +128,16 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
           sum + (readFileSync(join(testsDir, file), "utf8").match(/func test\w+\(/g) ?? []).length,
         0,
       );
-    // Each test bundle runs on its own and ends with its own "All tests" line ("Selected tests" under `--skip`): the total is their sum.
-    const executed = [
-      ...(tests.stdout + tests.stderr).matchAll(
-        // XCTest adds "with N test(s) skipped and" when a test throws XCTSkip (the copy test does on a runner whose SwiftUI lacks the view it reads).
-        /Test Suite '(?:All|Selected) tests' passed[^\n]*\n\s*Executed (\d+) tests?, with (?:\d+ tests? skipped and )?0 failures/g,
-      ),
-    ].reduce((sum, m) => sum + Number(m[1]), 0);
-    assert.ok(defined > 0 && executed >= defined, `executed ${executed} of ${defined} tests`);
+    // The xUnit file counts every test of every bundle, a test that throws XCTSkip included (the copy test does on a runner whose
+    // SwiftUI lacks the view it reads), and fails the run on a failure or an error.
+    assertRanAll(readFileSync(xunit, "utf8"), defined);
     const built = swift(["build", "--product", "vector-tool"], 240_000);
     assert.equal(built.status, 0, built.stdout + built.stderr);
-    const program = join(swift(["build", "--show-bin-path"], 60_000).stdout.trim(), "vector-tool");
+    // Behind the lock like every call here: the three relay runs that share the build (10 to 40 s each) can hold it
+    // for about 120 s, which a bound of 60 s would not cover. A timeout leaves no path and a failure with no reason, hence the status.
+    const binPath = swift(["build", "--show-bin-path"], 300_000);
+    assert.equal(binPath.status, 0, binPath.stdout + binPath.stderr);
+    const program = join(binPath.stdout.trim(), "vector-tool");
     // The other direction: a seal CryptoKit makes, under the package's `info`, opens on Node. The
     // vector files hold the first: seals Node made, which the run above opened in JavaScriptCore.
     const node = createNodePlatform();

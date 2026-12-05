@@ -59,6 +59,8 @@ final class SessionsBoardWindowTests: XCTestCase {
     private var conversation = ConversationModel()
     private var link: StubLink?
     private var composers: Composers?
+    /// The columns' own store: each `host` starts a new one, so that a window opens as a first launch, whose widths the clicks below are aimed by.
+    private var columns = ColumnsStore.own()
 
     override func tearDown() {
         windows.forEach { $0.close() }
@@ -72,11 +74,10 @@ final class SessionsBoardWindowTests: XCTestCase {
     }
 
     /// The window over the board's sample, the bots among the person's devices so that composers can send and answer, and the link stood in. `onBoard`: it opens on the board.
-    private func host(channel: Data?, thread: String? = nil, onBoard: Bool, loaded: Bool = true, model: ReadingModel? = nil) -> NSHostingView<MainWindow> {
+    private func host(channel: Data?, thread: String? = nil, onBoard: Bool, loaded: Bool = true, model: ReadingModel? = nil) -> NSHostingView<AnyView> {
         _ = NSApplication.shared
         PardnerFonts.register()
-        // The columns' saved widths are the test process's own: forgotten, the window opens as a first launch, whose widths the clicks below are aimed by.
-        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName)
+        columns = .own()
         var state = DevicesState()
         state.rows = [DeviceRow(id: Samples.alice, kind: .app, label: nil, shortForm: "", adder: .none, position: 0, active: true, isThisMac: true, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false)]
             + board.bots.enumerated().map { DeviceRow(id: $1, kind: .bot, label: nil, shortForm: "", adder: .none, position: $0 + 1, active: true, isThisMac: false, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false) }
@@ -89,7 +90,7 @@ final class SessionsBoardWindowTests: XCTestCase {
             return .queued(name: Data(repeating: 0xE1, count: 16))
         }
         if loaded { conversation.apply(.loaded) }
-        let hosting = NSHostingView(rootView: MainWindow(model: reading, composers: composers, history: conversation.history, channel: channel, thread: thread, onBoard: onBoard))
+        let hosting = NSHostingView(rootView: AnyView(MainWindow(model: reading, composers: composers, history: conversation.history, channel: channel, thread: thread, onBoard: onBoard).environment(\.columnsStore, columns)))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
         // The light appearance, whatever the machine's: the colours read below are the tokens' light values.
         window.appearance = NSAppearance(named: .aqua)
@@ -383,7 +384,7 @@ final class SessionsBoardWindowTests: XCTestCase {
         let start = message(3, 201, in: Self.late, from: Samples.mini, [:], re: first.ref)
         let answer = message(5, 202, in: Self.late, from: Samples.mini, ["thread": first.ref.hex, "markdown": "Done."], re: first.ref)
         conversation.apply(.delivered([first.view, start.view, answer.view]))
-        hosting.rootView = MainWindow(model: conversation.reading, composers: composers, history: conversation.history, channel: nil, thread: nil, onBoard: true)
+        hosting.rootView = AnyView(MainWindow(model: conversation.reading, composers: composers, history: conversation.history, channel: nil, thread: nil, onBoard: true).environment(\.columnsStore, columns))
         settle(hosting, 0.3)
         let key = HistoryModel.Key(channel: Self.late)
         wait { self.history.holdsFirst(key) && shownEnded() == 6 }
@@ -400,7 +401,7 @@ final class SessionsBoardWindowTests: XCTestCase {
         XCTAssertFalse(hasBoardSpinner(hosting), "precondition: the empty board shows its words")
         let hello = message(1, 300, in: Self.late, from: Samples.alice, ["text": "hi"])
         conversation.apply(.delivered([hello.view]))
-        hosting.rootView = MainWindow(model: conversation.reading, composers: composers, history: conversation.history, channel: nil, thread: nil, onBoard: true)
+        hosting.rootView = AnyView(MainWindow(model: conversation.reading, composers: composers, history: conversation.history, channel: nil, thread: nil, onBoard: true).environment(\.columnsStore, columns))
         settle(hosting, 0.3)
         XCTAssertTrue(MainWindow.ordered(conversation.reading).contains(Self.late), "the new channel is listed")
         let ended = wait(5) { !self.hasBoardSpinner(hosting) }
