@@ -267,7 +267,12 @@ struct SessionRowView: View {
 
     /// The row's width from which its time column is drawn: the fixed parts (padding 24, the icon, four gaps), the longest chip, the time and the buttons, and 100 points left for the title.
     /// Narrower, as with the thread panel open at the window's least width, the time gives way, so that the chip and the buttons stay whole inside the column.
-    static func timeLeast(compact: Bool) -> CGFloat { 24 + 16 + 4 * 12 + 120 + (compact ? 130 + 156 : 150 + 206) + 100 }
+    /// Typed in parts: the whole sum of literals in one expression is past the type checker's time on the macOS 15 runner's Xcode 26.3.
+    static func timeLeast(compact: Bool) -> CGFloat {
+        let fixed: CGFloat = 24 + 16 + 4 * 12 + 120 + 100
+        let timeAndButtons: CGFloat = compact ? 130 + 156 : 150 + 206
+        return fixed + timeAndButtons
+    }
 
     var body: some View {
         HStack(spacing: 12) {
