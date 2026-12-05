@@ -44,6 +44,23 @@ final class ClickableTests: XCTestCase {
         return text
     }
 
+    /// A system button (`Button("…") { … }.fixedSize()`) has no style of ours to take the hand from: these ones carry `.clickable()` or `.buttonStyle(.clickable)` in their statement.
+    func testTheCardsAndTheViewersSystemButtonsShowThePointingHand() throws {
+        let names = [#"Button("Open on GitHub")"#, #"Button(ItemWords.readAgain)"#, #"Button(CommitWords.readAgain)"#, #"Button("Open in a window")"#, #"Button("Save\u{2026}")"#]
+        var seen = 0
+        for (name, lines) in try screens() {
+            for (n, line) in lines.enumerated() {
+                for button in names {
+                    guard let range = line.range(of: button) else { continue }
+                    seen += 1
+                    let text = Self.statement(lines, from: n, at: range.lowerBound)
+                    XCTAssertTrue(text.contains(".clickable(") || text.contains(".buttonStyle(.clickable)"), "\(name):\(n + 1): \(button) without the pointing hand")
+                }
+            }
+        }
+        XCTAssertEqual(seen, 8, "Open on GitHub (3 in the item card, 1 in the commit card), the two Read again, Open in a window and Save")
+    }
+
     func testEveryMenuPickerAndToggleCarriesTheHand() throws {
         var seen = 0
         for (name, lines) in try screens() {

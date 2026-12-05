@@ -120,10 +120,30 @@ final class GithubPanelModelTests: XCTestCase {
         XCTAssertEqual(r.github.list?.repository, "o/demo")
         XCTAssertEqual(r.github.readAt, Date(timeIntervalSince1970: 1_700_000_000), "when the bot read them (its readAt), not when its answer was stored")
         XCTAssertEqual([r.github.count(.pulls), r.github.count(.issues), r.github.count(.commits)], [1, 1, 1], "the open issues are the tab's count")
-        XCTAssertEqual(r.github.issues.map(\.number), [4])
-        r.github.showsClosed = true
-        XCTAssertEqual(r.github.issues.map(\.number), [3])
-        XCTAssertEqual(r.github.count(.issues), 1, "the filter changes the rows, not the tab's count")
+        XCTAssertEqual(r.github.issues.map(\.number), [4], "the closed issue of a bot of before the open list is not listed")
+        XCTAssertNil(r.github.issuesEnd, "a bot with no count says nothing of more issues")
+    }
+
+    func testTheIssuesTabCountsWhatGitHubSaysAndEndsWithTheLineOfWhatIsNotShown() async throws {
+        func read(_ blob: FetchOutcome) async -> FilesPanelFixture {
+            let r = FilesPanelFixture(panelsServed: Self.served)
+            await self.read(r, blob)
+            return r
+        }
+        let more = await read(FilesPanelFixture.githubBlob(openIssues: 412))
+        XCTAssertEqual(more.github.count(.issues), 412, "GitHub's count, not the one open issue received")
+        XCTAssertEqual(more.github.count(.pulls), 1)
+        XCTAssertEqual(more.github.issuesEnd, "Showing the 1 newest of 412 open issues.")
+        // The count of what was sent, or less (a race between the bot's two reads), says nothing more.
+        let same = await read(FilesPanelFixture.githubBlob(openIssues: 1))
+        XCTAssertNil(same.github.issuesEnd)
+        let zero = await read(FilesPanelFixture.githubBlob(openIssues: 0))
+        XCTAssertNil(zero.github.issuesEnd)
+        XCTAssertEqual(zero.github.count(.issues), 0, "a count of zero is a count")
+        // A list with no open issue has no line to end.
+        let closed = #"{"number":3,"title":"Old one","state":"CLOSED","labels":[],"author":"bob","comments":0,"updatedAt":"2026-11-01T09:00:00Z","body":"","url":"https://github.com/o/demo/issues/3"}"#
+        let none = await read(FilesPanelFixture.githubBlob(issues: closed, openIssues: 9))
+        XCTAssertNil(none.github.issuesEnd)
     }
 
     // MARK: the issue's card
@@ -153,21 +173,6 @@ final class GithubPanelModelTests: XCTestCase {
         r.github.viewer.close()
         XCTAssertNil(r.github.viewer.shown)
         XCTAssertNil(r.github.viewer.position)
-    }
-
-    func testTheClosedFilterGivesTheClosedListToTheViewer() async {
-        let r = FilesPanelFixture(panelsServed: Self.served)
-        // The fixture's own closed issue, 3, follows the two given.
-        await read(r, FilesPanelFixture.githubBlob(issues: Self.issues([9, 8], closed: [5, 4])))
-        r.github.showsClosed = true
-        r.github.open(issue: r.github.issues[0])
-        XCTAssertEqual(r.github.viewer.shown?.number, 5)
-        XCTAssertEqual(r.github.viewer.position, "1 of 3")
-        r.github.viewer.move(1)
-        r.github.viewer.move(1)
-        XCTAssertEqual(r.github.viewer.shown?.number, 3)
-        r.github.viewer.move(1)
-        XCTAssertEqual(r.github.viewer.shown?.number, 3, "the closed list ends at 3: the open ones are not behind it")
     }
 
     func testTheArrowsStopAtBothEnds() async {

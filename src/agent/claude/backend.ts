@@ -46,7 +46,7 @@ import { type RewindStart, rewindPoints, rewindStart } from "./rewind.ts";
 import { ClaudeSession, type QueryFunction, THREAD_SETTINGS_SOURCES } from "./session.ts";
 import { shellMode } from "./shell.ts";
 import { TOOLS } from "./tools.ts";
-import { touched } from "./touched.ts";
+import { type ChangedCache, changedBy, touched } from "./touched.ts";
 import { Transcript } from "./transcript.ts";
 import {
   trustedFingerprint,
@@ -202,6 +202,7 @@ export class ClaudeBackend implements AgentBackend {
   readonly #variables: Readonly<Record<string, string>>;
   readonly #configDir: string | undefined;
   readonly #projects: string;
+  readonly #changed: ChangedCache = new Map();
   readonly #probe: UsageProbe;
   readonly #modelProbe: ModelProbe;
   readonly #runOutput: RunOutput | undefined;
@@ -456,6 +457,11 @@ export class ClaudeBackend implements AgentBackend {
   /** `touched.touched`. */
   touched(folder: string, session: string, path: string): Promise<boolean> {
     return touched(this.#projects, TOOLS.files, folder, session, path);
+  }
+
+  /** `touched.changedBy`. */
+  changedBy(folder: string, session: string): Promise<ReadonlySet<string> | null> {
+    return changedBy(this.#projects, TOOLS.writes, folder, session, this.#changed);
   }
 
   /**

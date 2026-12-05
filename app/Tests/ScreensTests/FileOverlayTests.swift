@@ -326,14 +326,14 @@ final class FileOverlayTests: XCTestCase {
         return result
     }
 
-    func testCloseEscAndOpenInAWindowClearShown() async throws {
+    func testTheXEscAndOpenInAWindowClearShown() async throws {
         let o = opener()
         let content = sent(info(7, "a.txt"))
         var (hosting, window) = try await shownOverlay(o, content)
         XCTAssertEqual(o.shown, content)
-        // The bar's buttons stand at its right end, Close last.
-        try clickAround(hosting, area: CGRect(x: 400, y: 260, width: 200, height: 40), reversed: true) { o.shown == nil }
-        XCTAssertNil(o.shown, "Close")
+        // The X at the header's top right, the viewer's one button for it (no panel is drawn here): 12 points from the edge, in the middle of the 44 point title row.
+        try click(hosting, at: CGPoint(x: 600 - 12 - 15, y: 22))
+        XCTAssertNil(o.shown, "the X")
         wait { !o.hasSession(content) }
         XCTAssertFalse(o.hasSession(content), "closing the viewer gave back the last token")
 
@@ -344,8 +344,8 @@ final class FileOverlayTests: XCTestCase {
 
         o.hide()
         (hosting, window) = try await shownOverlay(o, content)
-        // Open in a window stands left of Close; `openWindow` has no scene here, so what shows the click was its own is the pending token.
-        try clickAround(hosting, area: CGRect(x: 380, y: 260, width: 140, height: 40), reversed: true) { o.shown == nil }
+        // Open in a window stands at the bar's right end; `openWindow` has no scene here, so what shows the click was its own is the pending token.
+        try clickAround(hosting, area: CGRect(x: 400, y: 260, width: 200, height: 40), reversed: true) { o.shown == nil }
         XCTAssertNil(o.shown, "Open in a window")
         XCTAssertTrue(o.hasSession(content), "a pending token holds the session for the window that would appear")
     }
@@ -395,12 +395,12 @@ final class FileOverlayTests: XCTestCase {
         NSHostingView(rootView: Button(title) {}.fixedSize().font(PardnerFont.ui(size: 14, weight: .regular))).fittingSize.width
     }
 
-    /// One click on the bar's panel toggle, at the point the bar's layout gives: the bar (`FileViewer.bar`) lays its right end out as the toggle, Open in a window and
-    /// Close, `PardnerMetrics.gap` apart, with a padding of 1.5 gaps after Close; the file ends at `fileRight` (the window's own coordinates) and the bar's 40 points are
+    /// One click on the bar's panel toggle, at the point the bar's layout gives: the bar (`FileViewer.bar`) lays its right end out as the toggle and Open in a
+    /// window, `PardnerMetrics.gap` apart, with a padding of 1.5 gaps after Open in a window; the file ends at `fileRight` (the window's own coordinates) and the bar's 40 points are
     /// the card's last, 8 above the window's bottom. The click is 6 points inside the toggle's right side, which the gap left of Open in a window gives. A click that missed
     /// would show as a panel that did not change, which the caller asserts; the toggle is not idempotent, so no other point is tried.
     private func clickToggle(_ hosting: NSView, fileRight: CGFloat) throws {
-        let toggleRight = fileRight - PardnerMetrics.gap * 1.5 - width(ofButton: "Close") - PardnerMetrics.gap - width(ofButton: "Open in a window") - PardnerMetrics.gap
+        let toggleRight = fileRight - PardnerMetrics.gap * 1.5 - width(ofButton: "Open in a window") - PardnerMetrics.gap
         try click(hosting, at: CGPoint(x: toggleRight - 6, y: hosting.bounds.height - 8 - 20))
     }
 

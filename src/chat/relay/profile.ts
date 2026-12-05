@@ -51,8 +51,9 @@ export interface ProfileOptions {
  * `github` stands for `/issue` as well: the two ship together and the app makes no request of one without the other.
  * `issue-templates` is the New issue window's read of the repository's templates (#356): an app asks for it only when it is named here.
  * `commit` is a commit opened from the GitHub panel's list: a bot without it is never asked.
+ * `github-item` is an issue or a pull request opened from the panel (`item` and `number`): a bot without it is never asked.
  */
-export const PROFILE_PANELS = ["files", "github", "issue-templates", "commit"];
+export const PROFILE_PANELS = ["files", "github", "issue-templates", "commit", "github-item"];
 
 /** The most often a run writes a profile into one epoch (session settings design 3.9). */
 export const PROFILE_INTERVAL_MS = 60_000;

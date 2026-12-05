@@ -2425,6 +2425,12 @@
    "output": "{\"name\":\"mini\",\"panels\":[\"files\",\"github\",\"issue-templates\"]}"
   },
   {
+   "name": "the panel list of a bot that serves the commit and GitHub item cards",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"files\",\"github\",\"issue-templates\",\"commit\",\"github-item\"]}",
+   "output": "{\"name\":\"mini\",\"panels\":[\"files\",\"github\",\"issue-templates\",\"commit\",\"github-item\"]}"
+  },
+  {
    "name": "an empty panel list reads",
    "op": "profile-read",
    "text": "{\"name\":\"mini\",\"panels\":[]}",

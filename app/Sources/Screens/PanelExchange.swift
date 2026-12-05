@@ -105,12 +105,12 @@ final class PanelExchange<Value: Sendable>: UndeliveredListener {
         counter += 1
     }
 
-    /// `use`, and ask once it can (the bot's profile came) when nothing was read yet; with `reload` (the panel was opened) a value or a sentence already held is asked again:
-    /// the panel is a copy of the bot's folder, refreshed on open.
+    /// `use`, and ask once it can (the bot's profile came) when nothing was read yet; with `reload` a value or a sentence already held is asked again. With `retrying` (the
+    /// panel appears) a sentence that is no list's and not the bot's own refusal is asked again too: the Panels channel may be read by now, or the link back.
     @discardableResult
-    func follow(_ place: PanelPlace?, reload: Bool = false) -> Task<Void, Never> {
+    func follow(_ place: PanelPlace?, reload: Bool = false, retrying: Bool = false) -> Task<Void, Never> {
         use(place)
-        guard place != nil, served == true, allowed(), pending == nil, reload || (value == nil && sentence == nil) else { return Task {} }
+        guard place != nil, served == true, allowed(), pending == nil, reload || (value == nil && (sentence == nil || (retrying && !refused))) else { return Task {} }
         return refresh()
     }
 

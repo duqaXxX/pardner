@@ -97,7 +97,7 @@ struct FileOverlay: View {
 }
 
 /// The viewer (design 3.4): the header, the file on its ground, and the bar. Over the main window (`overlay`) an image or a Quick Look file stands on a darker ground (`ground`) and the arrows,
-/// Open in a window and Close are drawn, the header's close button where the thread's `panel` is not drawn (the panel's own closes the viewer), and the bar's
+/// Open in a window and the header's close button (where the thread's `panel` is not drawn: the panel's own closes the viewer) are drawn, and the bar's
 /// toggle of the panel where `panelHidden` is given.
 struct FileViewer: View {
     let content: FileWindowContent
@@ -167,20 +167,13 @@ struct FileViewer: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.leading, PardnerMetrics.gap * 1.5).padding(.trailing, closeBesideHeader ? Self.closeInset + Self.closeSize : PardnerMetrics.gap * 1.5).padding(.vertical, PardnerMetrics.gap)
+        .padding(.leading, PardnerMetrics.gap * 1.5).padding(.trailing, closeBesideHeader ? CardClose.room : PardnerMetrics.gap * 1.5).padding(.vertical, PardnerMetrics.gap)
         .frame(minHeight: PardnerMetrics.headerHeight).movesWindow()
         .overlay(alignment: .topTrailing) {
             // Where the panel's own close button would be (its title row, its trailing inset), so that it stays put as the panel comes and goes.
-            if closeBesideHeader {
-                Button { opener.hide() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: Self.closeSize, height: Self.closeSize).contentShape(Rectangle()) }
-                    .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted).help("Close the viewer").accessibilityLabel("Close the viewer")
-                    .frame(height: PardnerMetrics.threadTitleRow).padding(.trailing, Self.closeInset)
-            }
+            if closeBesideHeader { CardClose(label: "Close the viewer") { opener.hide() } }
         }
     }
-
-    /// The panel's close button (`ThreadPanel`): 30 points square, 12 from the trailing edge.
-    private static let closeSize: CGFloat = 30, closeInset: CGFloat = 12
 
     /// Over the main window and with no panel, the header draws the close button the panel would.
     private var closeBesideHeader: Bool { overlay && !panel }
@@ -191,7 +184,7 @@ struct FileViewer: View {
                      next: opener.neighbour(of: content, step: 1) != nil ? { opener.move(1) } : nil)
     }
 
-    /// The zoom (the image view only), Save, and over the main window the panel's toggle, Open in a window and Close.
+    /// The zoom (the image view only), Save, and over the main window the panel's toggle and Open in a window.
     private func bar(_ state: FileState) -> some View {
         HStack(spacing: PardnerMetrics.gap) {
             if case .file(let shown) = state {
@@ -200,7 +193,7 @@ struct FileViewer: View {
                     Slider(value: $zoom, in: 0.1...8).frame(maxWidth: 160).accessibilityLabel("Zoom")
                     Button { zoom = min(8, zoom * 1.25) } label: { Image(systemName: "plus") }.buttonStyle(.clickable).help("Zoom in").accessibilityLabel("Zoom in")
                 }
-                if let bytes = opener.bytes(of: content) { Button("Save\u{2026}") { FileSave.present(name: shown.name, data: bytes) }.keyboardShortcut("s").fixedSize() }
+                if let bytes = opener.bytes(of: content) { Button("Save\u{2026}") { FileSave.present(name: shown.name, data: bytes) }.keyboardShortcut("s").fixedSize().clickable() }
             }
             Spacer(minLength: 0)
             if overlay {
@@ -208,8 +201,7 @@ struct FileViewer: View {
                     let label = panelHidden.wrappedValue ? "Show thread" : "Hide thread"
                     Button { panelHidden.wrappedValue.toggle() } label: { Image(systemName: "sidebar.right") }.buttonStyle(.clickable).help(label).accessibilityLabel(label)
                 }
-                Button("Open in a window") { opener.openInWindow(content) { openWindow(id: WindowID.file, value: content) } }.fixedSize()
-                Button("Close") { opener.hide() }.fixedSize()
+                Button("Open in a window") { opener.openInWindow(content) { openWindow(id: WindowID.file, value: content) } }.fixedSize().clickable()
             }
         }
         .padding(.horizontal, PardnerMetrics.gap * 1.5).frame(height: Self.barHeight)
@@ -218,6 +210,23 @@ struct FileViewer: View {
     /// The bar's height, the issue card's too: the 40 points of the channel's subheader the viewer was designed on, which #220 removed; #220's thread data row (28) and tab row
     /// (34) leave no room for the slider and the buttons.
     static let barHeight: CGFloat = 40
+}
+
+/// The X at the top right of a card over the main window, the one way to close it (with `Esc`; a real window closes with its traffic lights): 30 points square, 12 from the
+/// trailing edge, level with the thread panel's own close button (`ThreadPanel`), so that it stays put as the panel comes and goes.
+struct CardClose: View {
+    let label: String
+    let action: () -> Void
+
+    static let size: CGFloat = 30, inset: CGFloat = 12
+    /// What a header keeps free at its trailing edge for the X.
+    static let room = size + inset
+
+    var body: some View {
+        Button(action: action) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: Self.size, height: Self.size).contentShape(Rectangle()) }
+            .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted).help(label).accessibilityLabel(label)
+            .frame(height: PardnerMetrics.threadTitleRow).padding(.trailing, Self.inset)
+    }
 }
 
 /// A file's type in words (file-viewer design, 3.6; #169).

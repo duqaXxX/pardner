@@ -395,6 +395,8 @@ export interface ToolVocabulary {
   readonly described: Readonly<Record<string, string>>;
   /** The tools whose call names a file, by the input key that holds its path. */
   readonly files: Readonly<Record<string, string>>;
+  /** The tools whose call writes a file, by the input key that holds its path (a read is not one). */
+  readonly writes: Readonly<Record<string, string>>;
   /** The tools whose running call lists one input under its title, by its key: the command. */
   readonly commanded: Readonly<Record<string, string>>;
   /**
@@ -424,6 +426,7 @@ export const NO_TOOL_WORDS: ToolVocabulary = Object.freeze({
   failsCounted: Object.freeze([]),
   described: Object.freeze({}),
   files: Object.freeze({}),
+  writes: Object.freeze({}),
   commanded: Object.freeze({}),
   continuers: Object.freeze({}),
   plan: null,
@@ -1349,6 +1352,13 @@ export interface AgentBackend {
    * `path` and ended with no error; false with no record, rejects when it cannot be read.
    */
   touched?(folder: string, session: string, path: string): Promise<boolean>;
+  /**
+   * The absolute paths a call of the session `session` of `folder`, or of its subagents, wrote
+   * and ended with no error, as the calls named them. `folder` is the one the thread was opened
+   * in, which finds the record. Null when the record cannot be read (none, or no project for the
+   * folder); rejects on any other failure.
+   */
+  changedBy?(folder: string, session: string): Promise<ReadonlySet<string> | null>;
   /**
    * Where the session `session` of `folder` works now, from the agent's record, and when it
    * began (`options.startedAt` false leaves that out). The record is found from `folder`, the

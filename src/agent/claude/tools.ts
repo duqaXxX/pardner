@@ -91,6 +91,12 @@ export const TOOLS: ToolVocabulary = Object.freeze({
     Write: "file_path",
     NotebookEdit: "notebook_path",
   }),
+  // The tools of `files` that write one: the same keys, with no `Read`.
+  writes: Object.freeze({
+    Edit: "file_path",
+    Write: "file_path",
+    NotebookEdit: "notebook_path",
+  }),
   // A running command's line in the terminal reads `$ <command> (5s)` (captured on Claude Code
   // 2.1.301, 2026-10-16).
   commanded: Object.freeze({ Bash: "command" }),

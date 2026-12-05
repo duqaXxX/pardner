@@ -6,8 +6,8 @@ import XCTest
 
 @MainActor
 final class GithubListTests: XCTestCase {
-    private func list(prs: String = "", issues: String = "", commits: String = "", errors: String = "[]") -> Data {
-        Data(#"{"repository":"o/demo","defaultBranch":"main","readAt":1700000000000,"prs":[\#(prs)],"issues":[\#(issues)],"commits":[\#(commits)],"errors":\#(errors)}"#.utf8)
+    private func list(prs: String = "", issues: String = "", commits: String = "", errors: String = "[]", openIssues: Int? = nil) -> Data {
+        Data(#"{"repository":"o/demo","defaultBranch":"main","readAt":1700000000000,"prs":[\#(prs)],"issues":[\#(issues)],"commits":[\#(commits)],"errors":\#(errors)\#(openIssues.map { #","openIssues":\#($0)"# } ?? "")}"#.utf8)
     }
 
     private func pull(checks: String = "none", review: String = "", draft: Bool = false) -> GithubList.Pull {
@@ -30,8 +30,25 @@ final class GithubListTests: XCTestCase {
         XCTAssertEqual(read.issues.first?.comments, 3)
         XCTAssertEqual(read.commits.first?.sha.count, 40)
         XCTAssertEqual(read.commits.first?.short, "0123456")
-        XCTAssertEqual(read.openIssues.map(\.number), [4])
-        XCTAssertEqual(read.closedIssues.map(\.number), [3])
+        XCTAssertEqual(read.openIssues.map(\.number), [4], "a closed issue, which a bot of before the open list sends, is not listed")
+        XCTAssertNil(read.totalOpen, "a bot of before the count sends none")
+        XCTAssertNil(read.issues.first?.status)
+    }
+
+    /// The blob as `github-panel.test.ts` asserts it for the open list: an issue's planning status and GitHub's count of the open issues.
+    func testAnIssueCarriesItsStatusAndTheBlobTheCountOfOpenIssues() throws {
+        let data = list(issues: #"""
+        {"number":7,"title":"Crash","state":"OPEN","labels":[{"name":"bug","color":"d73a4a"}],"author":"bob","comments":0,"updatedAt":"2026-12-01T09:00:00Z","body":"","url":"https://github.com/o/demo/issues/7","status":"In progress"},
+        {"number":6,"title":"Later","state":"OPEN","labels":[],"author":"bob","comments":0,"updatedAt":"2026-12-01T09:00:00Z","body":"","url":"https://github.com/o/demo/issues/6","status":"Backlog"},
+        {"number":5,"title":"Plain","state":"OPEN","labels":[],"author":"bob","comments":0,"updatedAt":"2026-12-01T09:00:00Z","body":"","url":"https://github.com/o/demo/issues/5"}
+        """#, openIssues: 412)
+        let read = try XCTUnwrap(GithubList.read(data))
+        XCTAssertEqual(read.totalOpen, 412)
+        XCTAssertEqual(read.issues.map(\.status), ["In progress", "Backlog", nil])
+        XCTAssertEqual(read.issues.map(\.isInProgress), [true, false, false])
+        XCTAssertEqual(read.issues[0].pills, [GithubPill(text: "In progress", tone: .waiting), GithubPill(text: "bug", tone: .neutral)], "the status first, then the labels")
+        XCTAssertEqual(read.issues[1].pills, [], "no other status is shown")
+        XCTAssertEqual(read.issues[2].pills, [])
     }
 
     /// The blob as `github-panel.test.ts` asserts it (`panel.prs`, `panel.issues`, `panel.commits`): an author is a plain login, a bot's included.
@@ -153,16 +170,8 @@ final class GithubListTests: XCTestCase {
         XCTAssertEqual(read.issues.map(\.closedAt), ["2026-12-02T10:00:00Z", nil, ""], "the bot's empty string is a closedAt of an open issue")
     }
 
-    func testTheCardsLineNamesTheOpenedDateAndTheClosedDateOfAClosedIssueOnly() throws {
-        let now = GithubList.date("2026-12-04T10:00:00Z")!
-        let opened = Naming.dateTime(GithubList.date("2026-11-30T08:30:00Z")!), closed = Naming.dateTime(GithubList.date("2026-12-02T10:00:00Z")!)
-        XCTAssertEqual(issue().cardLine(now: now), "#355 \u{00B7} opened by bob \u{00B7} \(opened) \u{00B7} updated 1 h ago")
-        XCTAssertEqual(issue(state: "CLOSED", closed: "2026-12-02T10:00:00Z").cardLine(now: now), "#355 \u{00B7} opened by bob \u{00B7} \(opened) \u{00B7} closed \(closed) \u{00B7} updated 1 h ago")
-        XCTAssertEqual(issue(closed: "2026-12-02T10:00:00Z").cardLine(now: now), issue().cardLine(now: now), "an open issue says nothing of a closedAt it should not have")
-        XCTAssertEqual(issue(state: "CLOSED", closed: "").cardLine(now: now), issue().cardLine(now: now), "an empty closedAt is left out")
-        XCTAssertEqual(issue(state: "CLOSED", closed: nil).cardLine(now: now), issue().cardLine(now: now), "an older bot sends none: the date is left out, not guessed")
-        XCTAssertEqual(issue(created: nil, author: "").cardLine(now: now), "#355 \u{00B7} updated 1 h ago", "no author and no opened date: those parts are left out")
-        XCTAssertEqual(issue(created: "not a date").cardLine(now: now), "#355 \u{00B7} opened by bob \u{00B7} updated 1 h ago", "a date that does not read is left out")
+    func testTheFooterSentenceSaysWhatTheCardsDo() {
+        XCTAssertEqual(GithubWords.readOnly, "Pull requests and commits open read-only. Change them on GitHub.")
     }
 
     func testTheCommentsAreWordedAsTheRowWritesThemAndZeroSaysNothing() {

@@ -820,6 +820,8 @@ const SDK_ALLOWED: Readonly<Record<string, string>> = {
   "core/state.ts:session_id": "the key of `state.json` (invariant 3), the core's own file format",
   "chat/seam.ts:createdAt":
     "gh's name for when an issue was opened, in the GitHub panel's blob (issue window design, 3)",
+  "core/flows/github-item.ts:createdAt":
+    "gh's `--json createdAt` and `submittedAt` fields, copied into a card's blob (cards design, 4.2)",
   "core/flows/github-panel.ts:createdAt":
     "gh's `--json createdAt` field, copied into the GitHub panel's blob (issue window design, 3)",
   "relay/blobs.ts:ENOSPC":

@@ -35,12 +35,13 @@ public final class FilesPanelModel {
     /// Whether the bot serves the panel; nil while its profile is not read.
     var served: Bool? { exchange.served }
 
-    /// The panel is about `place` now. A new place forgets what the old one read and asks; the same place asks once it can (the bot's profile came), and no more.
-    /// With `reload` (the panel was opened) a list or a sentence already held is asked again: the panel is a copy of the bot's folder, refreshed on open.
+    /// The panel is about `place` now. A new place forgets what the old one read and asks; the same place asks once it can (the bot's profile came), and no more: a list or a
+    /// sentence already held stays until Refresh. The panel `appearing` asks again only for a sentence of the request's own failure (the Panels channel not read, a send
+    /// that failed), never for a list or the bot's refusal.
     @discardableResult
-    func follow(_ place: Place?, reload: Bool = false) -> Task<Void, Never> {
+    func follow(_ place: Place?, appearing: Bool = false) -> Task<Void, Never> {
         if place != exchange.place { (filter, expanded, target) = ("", [], place?.thread) }
-        return exchange.follow(place, reload: reload)
+        return exchange.follow(place, retrying: appearing)
     }
 
     /// Asks the bot again: the request goes to the Panels channel the guard names now, and its answer replaces the list whenever it comes (a newer request wins).

@@ -143,6 +143,14 @@ struct PardnerApp: App {
             LiveIssueWindow(panel: delegate.pairing.githubPanel)
         }
         .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved()
+        .defaultWindowPlacement { content, context in
+            // It opens short (`Waiting for <bot>…`) and grows downward as the templates and the form's fields come, so it starts near the top of the visible area: centred at its first
+            // height, the form ran off the bottom edge. A size over the visible area is cut to it, the 40 points of the top margin taken off the height, so the window ends inside.
+            let screen = context.defaultDisplay.visibleRect
+            let fit = content.sizeThatFits(.unspecified)
+            let size = CGSize(width: min(fit.width, screen.width), height: min(fit.height, screen.height - 40))
+            return WindowPlacement(CGPoint(x: max(screen.minX, screen.midX - size.width / 2), y: screen.minY + 40), size: size)
+        }
         Window("Form", id: WindowID.form) {
             LiveFormWindow(conversation: delegate.pairing.conversation, channels: delegate.pairing.channels)
         }

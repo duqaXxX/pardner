@@ -48,7 +48,7 @@ struct GithubPanelHost: View {
     }
 }
 
-/// The tabs and the list of the tab; the composer the ticks add to is the panel's foot. One template for the three lists and every state that shows them (tabs, hint, the issues' filter,
+/// The tabs and the list of the tab; the composer the ticks add to is the panel's foot. One template for the three lists and every state that shows them (tabs, hint, the New issue row,
 /// list, footer note): only the list and the note change with the tab, so that the tabs row never moves.
 struct GithubContent: View {
     @Bindable var github: GithubPanelModel
@@ -59,7 +59,7 @@ struct GithubContent: View {
             if github.list != nil, github.alert == nil {
                 tabs
                 hint
-                if github.tab == .issues { issueFilter }
+                if github.tab == .issues { newIssueRow }
             }
             fill(github.list)
             if let list = github.list, github.alert == nil { footer(list) }
@@ -107,9 +107,8 @@ struct GithubContent: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(EdgeInsets(top: 10, leading: 20, bottom: 6, trailing: 20))
     }
 
-    private var issueFilter: some View {
+    private var newIssueRow: some View {
         HStack(spacing: 8) {
-            SidePanelSelector(options: [false, true], selection: $github.showsClosed, label: "Issues shown", title: { $0 ? "Closed" : "Open" })
             Spacer(minLength: 0)
             Button("New issue") { github.newIssue() }.buttonStyle(PardnerButton(prominent: false)).disabled(github.served != true).accessibilityLabel("New issue")
         }
@@ -131,14 +130,18 @@ struct GithubContent: View {
         case .pulls:
             if list.prs.isEmpty { empty(GithubWords.noPulls, failed: github.failure(of: .pulls) != nil) }
             ForEach(list.prs) { pull in
-                GithubRow(title: pull.title, line: pull.line(now: now), pills: pull.pills, number: pull.number, url: GithubList.address(pull.url), reference: pull.reference, composer: composer, source: github.source)
+                GithubRow(title: pull.title, line: pull.line(now: now), pills: pull.pills, number: pull.number, url: GithubList.address(pull.url), reference: pull.reference, composer: composer, source: github.source,
+                          open: github.opensPulls ? { github.open(pull: pull) } : nil)
             }
         case .issues:
             let issues = github.issues
             if issues.isEmpty { empty(GithubWords.noIssues, failed: github.failure(of: .issues) != nil) }
             ForEach(issues) { issue in
-                GithubRow(title: issue.title, line: issue.line(now: now), pills: issue.labels.map { GithubPill(text: $0.name, tone: .neutral) }, number: issue.number, url: GithubList.address(issue.url),
+                GithubRow(title: issue.title, line: issue.line(now: now), pills: issue.pills, number: issue.number, url: GithubList.address(issue.url),
                           reference: issue.reference, composer: composer, source: github.source, titleSize: 12, open: { github.open(issue: issue) })
+            }
+            if let end = github.issuesEnd {
+                Text(verbatim: end).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).padding(12)
             }
         case .commits:
             if list.commits.isEmpty { empty(GithubWords.noCommits, failed: github.failure(of: .commits) != nil) }
@@ -231,7 +234,7 @@ struct GithubPillView: View {
     }
 }
 
-/// A pull request or an issue: the checkbox, the title and its pills, and under them the line whose number opens the address in the browser. An issue's title opens its card.
+/// A pull request or an issue: the checkbox, the title and its pills, and under them the line whose number opens the address in the browser. The title opens the card.
 struct GithubRow: View {
     let title: String
     let line: String
@@ -243,7 +246,7 @@ struct GithubRow: View {
     let source: Reference.Source?
     /// The title's size: an issue's is 12, level with the line under it; a pull request's is 13.
     var titleSize: CGFloat = 13
-    /// Opens an issue's card; nil for a pull request, whose title opens nothing.
+    /// Opens the card of an issue or a pull request; nil for a pull request of a bot of before the cards, whose title opens nothing.
     var open: (() -> Void)?
     @Environment(\.openURL) private var openURL
 

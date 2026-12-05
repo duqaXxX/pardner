@@ -158,6 +158,20 @@ test(
   },
 );
 
+test("a raw U+2028 or U+2029 inside a line does not end it", LIMIT, async () => {
+  const w = await workspace();
+  // JSON.stringify leaves both characters raw, and Claude Code's transcripts hold them.
+  const answer = JSON.stringify({
+    type: "user",
+    message: {
+      content: [{ type: "tool_result", tool_use_id: "a", content: "one\u2028two\u2029three" }],
+    },
+  });
+  assert.ok(answer.includes("\u2028") && answer.includes("\u2029"));
+  await w.write([call("a", "Read", { file_path: FILE }), answer], `${SESSION}.jsonl`);
+  assert.equal(await ask(w), true);
+});
+
 test("the back end answers through its projects directory and the vocabulary", LIMIT, async () => {
   const w = await workspace();
   await w.write([call("a", "Read", { file_path: FILE }), result("a")], `${SESSION}.jsonl`);

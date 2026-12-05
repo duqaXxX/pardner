@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import type { FilesPanel, PanelAbout } from "../../../src/chat/seam.ts";
 import type { Clock } from "../../../src/clock.ts";
-import { remoteOf, repositoryName } from "../../../src/core/flows/files-panel.ts";
+import { remoteOf, repositoryName, WRITES_BUDGET } from "../../../src/core/flows/files-panel.ts";
 import { GIT_TIMEOUT } from "../../../src/core/footer.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
@@ -363,35 +363,178 @@ test("a lookup that fails lists the thread's own folder", async (t) => {
   assert.deepEqual(paths(await listed()), ["bound.txt"]);
 });
 
-test("a thread labels what changed since its session began, committed or not, and the files git does not see by their time", async (t) => {
+/** What the thread's session wrote, as the agent answers it: the paths of the transcript's calls. */
+const wrote = (agent: WithFolderTrust, ...paths: string[]) => {
+  agent.changedBy = async () => new Set(paths);
+};
+
+test("a thread labels what its session wrote, and what was committed since its start", async (t) => {
   const { work, agent, listed } = await panelWorld(t);
   const repo = gitInit(work);
   commitAt(repo, "before.py", START - 500); // before the thread
   commitAt(repo, "during.py", START + 100); // the thread's commit
-  writeFileSync(join(repo, "dirty.py"), "d"); // not committed
+  writeFileSync(join(repo, "mine.py"), "m"); // written by the session, not committed
+  writeFileSync(join(repo, "theirs.py"), "t"); // written by someone else after the start
+  touch(join(repo, "theirs.py"), START + 50);
+  writeFileSync(join(repo, "restored.py"), "r"); // written by the session, then put back by hand
   agent.trusted.add(repo);
   agent.sessionPlace = async () => ({ folder: null, startedAt: START * SECOND });
+  wrote(agent, join(repo, "mine.py"), join(repo, "restored.py"));
   const panel = await listed();
-  assert.deepEqual(changedOf(panel).toSorted(), ["dirty.py", "during.py"]);
+  assert.deepEqual(changedOf(panel).toSorted(), ["during.py", "mine.py", "restored.py"]);
   assert.equal(panel.scope, "thread");
 });
 
-test("outside a trusted repository a thread labels a file by its modification time after the start", async (t) => {
+test("a file someone else wrote after the thread's start is not the thread's change", async (t) => {
   const { work, agent, listed } = await panelWorld(t);
-  const old = join(work, "old.txt");
+  const repo = gitInit(work);
+  commitAt(repo, "base.py", START - 500);
+  writeFileSync(join(repo, "base.py"), "edited by another process, after the start");
+  touch(join(repo, "base.py"), START + 10);
+  writeFileSync(join(repo, "new.py"), "n");
+  touch(join(repo, "new.py"), START + 20);
+  agent.trusted.add(repo);
+  agent.sessionPlace = async () => ({ folder: null, startedAt: START * SECOND });
+  wrote(agent);
+  assert.deepEqual(changedOf(await listed()), []);
+});
+
+test("outside a trusted repository a thread labels only the files its session wrote", async (t) => {
+  const { work, agent, listed } = await panelWorld(t);
+  const mine = join(work, "mine.txt");
   const fresh = join(work, "fresh.txt");
-  const same = join(work, "same.txt");
-  for (const file of [old, fresh, same]) writeFileSync(file, "x");
-  touch(old, START - 10);
-  touch(same, START);
+  for (const file of [mine, fresh]) writeFileSync(file, "x");
+  touch(mine, START - 10); // the time says nothing, in either direction
   touch(fresh, START + 10);
   agent.sessionPlace = async () => ({ folder: null, startedAt: START * SECOND });
-  assert.deepEqual(changedOf(await listed()), ["fresh.txt"]);
-  // A repository not trusted is the same: its files are walked and read by time.
+  wrote(agent, mine);
+  assert.deepEqual(changedOf(await listed()), ["mine.txt"]);
+  // A repository not trusted is the same: its files are walked and the set decides.
   const repo = gitInit(join(work, "inner"));
   writeFileSync(join(repo, "late.py"), "x");
   touch(join(repo, "late.py"), START + 20);
-  assert.deepEqual(changedOf(await listed()).toSorted(), ["fresh.txt", "inner/late.py"]);
+  assert.deepEqual(changedOf(await listed()), ["mine.txt"]);
+  wrote(agent, mine, join(repo, "late.py"));
+  assert.deepEqual(changedOf(await listed()).toSorted(), ["inner/late.py", "mine.txt"]);
+});
+
+test("a path of the set reached through a link is compared by its real path, and one gone is skipped", async (t) => {
+  const { work, agent, listed, elsewhere } = await panelWorld(t);
+  writeFileSync(join(work, "real.txt"), "x");
+  writeFileSync(join(work, "other.txt"), "x");
+  const link = join(elsewhere, "link");
+  symlinkSync(work, link);
+  agent.sessionPlace = async () => ({ folder: null, startedAt: START * SECOND });
+  wrote(agent, join(link, "real.txt"), join(link, "removed.txt"), "/pardner-no-such-folder/a.txt");
+  assert.deepEqual(changedOf(await listed()), ["real.txt"]);
+});
+
+test("a back end with no record of the session's writes, or that cannot read it, labels by git alone", async (t) => {
+  const { work, agent, listed } = await panelWorld(t);
+  const repo = gitInit(work);
+  commitAt(repo, "during.py", START + 100);
+  writeFileSync(join(repo, "dirty.py"), "d");
+  agent.trusted.add(repo);
+  agent.sessionPlace = async () => ({ folder: null, startedAt: START * SECOND });
+  assert.deepEqual(changedOf(await listed()), ["during.py"]); // no changedBy
+  agent.changedBy = async () => null;
+  assert.deepEqual(changedOf(await listed()), ["during.py"]);
+  agent.changedBy = async () => {
+    throw new Error("unreadable");
+  };
+  assert.deepEqual(changedOf(await listed()), ["during.py"]);
+});
+
+test("a record of the session's writes that fails, or runs over its time, makes the answer partial with no label from it", async (t) => {
+  const { work, world, agent, about, listed } = await panelWorld(t);
+  const repo = gitInit(work);
+  commitAt(repo, "during.py", START + 100);
+  writeFileSync(join(repo, "mine.py"), "m");
+  agent.trusted.add(repo);
+  agent.sessionPlace = async () => ({ folder: null, startedAt: START * SECOND });
+  wrote(agent, join(repo, "mine.py"));
+  const whole = await listed();
+  assert.deepEqual([whole.partial, changedOf(whole).toSorted()], [false, ["during.py", "mine.py"]]);
+  agent.changedBy = async () => {
+    throw new Error("unreadable");
+  };
+  const failed = await listed();
+  assert.deepEqual([failed.partial, changedOf(failed)], [true, ["during.py"]]);
+  // A read that never answers: only its own time limit ends, at once; every other wait is the fake clock's.
+  agent.changedBy = () => new Promise(() => {});
+  const overTime: Clock = {
+    sleep: (seconds, signal) =>
+      seconds === WRITES_BUDGET ? Promise.resolve() : world.clock.sleep(seconds, signal),
+    time: () => world.clock.time(),
+  };
+  const slow = (await world.inboundWith(overTime).panelFiles?.(about)) as FilesPanel;
+  assert.deepEqual([slow.partial, changedOf(slow)], [true, ["during.py"]]);
+});
+
+test("the real-path pass over the written paths is inside the same time limit", async (t) => {
+  const { work, world, agent, about } = await panelWorld(t);
+  const repo = gitInit(work);
+  commitAt(repo, "during.py", START + 100);
+  writeFileSync(join(repo, "mine.py"), "m");
+  agent.trusted.add(repo);
+  agent.sessionPlace = async () => ({ folder: null, startedAt: START * SECOND });
+  // The read answers at once; the file system call after it takes a real turn of the loop, and by
+  // then the limit, which the clock ends at once, has passed.
+  wrote(agent, join(repo, "mine.py"));
+  const overTime: Clock = {
+    sleep: (seconds, signal) =>
+      seconds === WRITES_BUDGET ? Promise.resolve() : world.clock.sleep(seconds, signal),
+    time: () => world.clock.time(),
+  };
+  const slow = (await world.inboundWith(overTime).panelFiles?.(about)) as FilesPanel;
+  assert.deepEqual([slow.partial, changedOf(slow)], [true, ["during.py"]]);
+});
+
+test("no record of the session's writes is no failure: a thread with no session, a back end without the member, or a session it has no record of", async (t) => {
+  const { work, world, agent, ref, listed } = await panelWorld(t);
+  writeFileSync(join(work, "a.txt"), "a");
+  agent.sessionPlace = async () => ({ folder: null, startedAt: START * SECOND });
+  assert.equal((await listed()).partial, false); // no changedBy
+  agent.changedBy = async () => null;
+  assert.equal((await listed()).partial, false);
+  agent.changedBy = async () => {
+    throw new Error("must not be asked");
+  };
+  world.state.setSession(ref.channel, ref.thread, null);
+  assert.equal((await listed()).partial, false);
+});
+
+test("the session's writes are asked from the thread's own folder, and not for a thread with no session", async (t) => {
+  const { work, world, agent, ref, listed, elsewhere } = await panelWorld(t);
+  writeFileSync(join(work, "a.txt"), "a");
+  const asked: string[] = [];
+  agent.changedBy = async (folder, session) => {
+    asked.push(`${folder} ${session}`);
+    return new Set();
+  };
+  const live = world.sessions.get(ref.channel, ref.thread);
+  assert.ok(live);
+  live.workingDirectory = elsewhere; // a `cd`: the record is still found from the thread's folder
+  agent.sessionPlace = async () => ({ folder: null, startedAt: START * SECOND });
+  await listed();
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0]?.startsWith(`${work} `), asked[0]);
+  assert.ok(world.state.thread(ref.channel, ref.thread)?.sessionId);
+  world.state.setSession(ref.channel, ref.thread, null);
+  await listed();
+  assert.equal(asked.length, 1);
+});
+
+test("a thread whose start is unknown still labels what its session wrote, and nothing else", async (t) => {
+  const { work, agent, listed } = await panelWorld(t);
+  const repo = gitInit(work);
+  commitAt(repo, "a.py", START);
+  writeFileSync(join(repo, "dirty.py"), "d");
+  writeFileSync(join(repo, "mine.py"), "m");
+  agent.trusted.add(repo);
+  agent.sessionPlace = async () => ({ folder: null, startedAt: null });
+  wrote(agent, join(repo, "mine.py"));
+  assert.deepEqual(changedOf(await listed()), ["mine.py"]);
 });
 
 test("a thread with no session start labels nothing, and a thread whose session is unknown has no start", async (t) => {
@@ -419,7 +562,7 @@ test("a start the agent could not read makes the list partial; a session with no
   assert.equal((await listed()).partial, true);
 });
 
-test("a file dirty before the thread began is not its change, unless it was committed in the thread or written after the start", async (t) => {
+test("a file dirty before the thread began is not its change, unless it was committed in the thread or its session wrote it", async (t) => {
   const { work, world, agent, listed } = await panelWorld(t);
   const repo = gitInit(work);
   commitAt(repo, "before.py", START - 500);
@@ -436,6 +579,8 @@ test("a file dirty before the thread began is not its change, unless it was comm
   touch(join(repo, "rewound.py"), START - 5);
   agent.trusted.add(repo);
   agent.sessionPlace = async () => ({ folder: null, startedAt: START * SECOND });
+  // The time of a file decides nothing: `dirty-at-start.py` and `dirty-old.py` are as dirty as `dirty-new.py`.
+  wrote(agent, join(repo, "dirty-new.py"));
   const panel = await listed();
   assert.deepEqual(changedOf(panel).toSorted(), ["dirty-new.py", "during.py", "rewound.py"]);
   assert.equal(panel.partial, false);
@@ -609,6 +754,7 @@ test("a linked worktree made after the thread began labels only the thread's wor
         }
       : null;
   agent.sessionPlace = async () => ({ folder: tree, startedAt: START * SECOND });
+  wrote(agent, join(tree, "new.txt"));
   const live = world.sessions.get(ref.channel, ref.thread);
   assert.ok(live);
   const panel = await listed();

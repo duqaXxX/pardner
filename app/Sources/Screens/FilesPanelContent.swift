@@ -25,7 +25,7 @@ struct FilesPanelHost: View {
         FilesPanel(bot: bot.map { Naming.sender($0, in: model) }, folder: files?.list?.folder ?? folder, repository: files?.list?.repository, branch: files?.list?.branch,
                    updated: files?.readAt, options: options, selection: $selection, refresh: place == nil || files == nil ? nil : { files?.refresh() }, close: close,
                    content: files.map { AnyView(FilesContent(files: $0, composer: composer(files: $0, bot: bot))) }, foot: files.flatMap { foot(files: $0, bot: bot) })
-            .onAppear { files?.follow(place, reload: true) }
+            .onAppear { files?.follow(place, appearing: true) }
             .onChange(of: place) { files?.follow(place) }
             .onChange(of: files?.served) { files?.follow(place) }
             .task(id: files?.answered) { await files?.settleAnswered() }
@@ -68,7 +68,6 @@ struct FilesContent: View {
             // word after the hand test. The lines of text keep their 8 between them.
             .padding(.bottom, 4)
             Text(FilesWords.hint).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
-            if let list = files.list, list.partial { Text(FilesWords.partial(count: files.count)).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.agentText) }
             if let status = files.status { Text(verbatim: status).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
         }
         .padding(EdgeInsets(top: 14, leading: 20, bottom: 16, trailing: 20))
@@ -78,7 +77,10 @@ struct FilesContent: View {
         if let list = files.list {
             let rows = files.rows
             if rows.isEmpty {
-                words(files.count == 0 ? FilesWords.empty : FilesWords.noMatch)
+                VStack(spacing: 0) {
+                    words(files.count == 0 ? FilesWords.empty : FilesWords.noMatch)
+                    partial(list)
+                }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 4) {
@@ -88,6 +90,7 @@ struct FilesContent: View {
                         }
                     }
                     .padding(.horizontal, 8)
+                    partial(list)
                 }
             }
         } else {
@@ -96,6 +99,14 @@ struct FilesContent: View {
     }
 
     private func words(_ text: String) -> some View { PanelNote(text: text) }
+
+    /// The list is cut: said once, under the last row, small and muted so that it does not compete with the files.
+    @ViewBuilder private func partial(_ list: FilesList) -> some View {
+        if list.partial {
+            Text(FilesWords.partial(count: files.count)).font(PardnerFont.ui(size: 11, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20))
+        }
+    }
 
     private func ticked(_ row: FileTree.Row) -> Bool { files.reference(row.path).map { composer?.references.contains($0) ?? false } ?? false }
 
