@@ -4,11 +4,21 @@
  * script on `PATH` (`test/support/fake-gh.ts`).
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { GithubPanel, PanelAbout } from "../../../src/chat/seam.ts";
-import { commitAt, git, gitInit } from "../../support/git-layouts.ts";
+import { commitAt, git, gitEnv, gitInit } from "../../support/git-layouts.ts";
 import { MessagesWorld, WithFolderTrust } from "./messages-world.ts";
 
 export const START = 1_790_000_000;
@@ -83,4 +93,33 @@ export function trustedRepo(
   git(work, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
   agent.trusted.add(work);
   return { first, second };
+}
+
+/**
+ * `git <args>` in `work` with `input` on its standard input, read from a file: `execFileSync`'s own
+ * `input` is a pipe that Node's synchronous spawn feeds in pieces once it passes the pipe's size, and
+ * under load it stopped feeding, leaving git asleep on its stdin for ever (seen on 2026-12-05, 4 of 4
+ * runs of a 100 KiB input hung within 410 tries with 12 busy loops running; none of 12,000 from a file).
+ */
+export function gitReading(
+  work: string,
+  args: string[],
+  input: string | Buffer,
+  env: Record<string, string> = {},
+): string {
+  const dir = mkdtempSync(join(tmpdir(), "pardner-stdin-"));
+  const file = join(dir, "input");
+  writeFileSync(file, input);
+  const fd = openSync(file, "r");
+  try {
+    return execFileSync("git", args, {
+      cwd: work,
+      env: gitEnv(env),
+      stdio: [fd, "pipe", "pipe"],
+      encoding: "utf8",
+    }).trim();
+  } finally {
+    closeSync(fd);
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
