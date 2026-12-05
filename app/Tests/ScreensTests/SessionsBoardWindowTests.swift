@@ -589,9 +589,9 @@ final class SessionsBoardWindowTests: XCTestCase {
         XCTAssertTrue(wait { history.isBoardAsking && link?.asked.isEmpty == false }, "the board go runs, a page being held")
         XCTAssertTrue(wait { showMoreLink(hosting) != nil }, "the group is folded, with its link")
         XCTAssertEqual(history.boardAtEnd, 0, "so that no end row stands to show the go")
-        let link = try XCTUnwrap(showMoreLink(hosting))
-        XCTAssertTrue(wait { find(NSProgressIndicator.self, in: hosting).contains { let f = hosting.convert($0.bounds, from: $0); let y = hosting.isFlipped ? f.midY : hosting.bounds.height - f.midY; return abs(y - link.midY) < 8 } }, "a progress stands on the link's line while the go runs")
-        self.link?.holdFrom = nil
+        let more = try XCTUnwrap(showMoreLink(hosting))
+        XCTAssertTrue(wait { find(NSProgressIndicator.self, in: hosting).contains { let f = hosting.convert($0.bounds, from: $0); let y = hosting.isFlipped ? f.midY : hosting.bounds.height - f.midY; return abs(y - more.midY) < 8 } }, "a progress stands on the link's line while the go runs")
+        link?.holdFrom = nil
         XCTAssertTrue(wait { !history.isBoardAsking }, "the go ends")
         XCTAssertTrue(wait { find(NSProgressIndicator.self, in: hosting).isEmpty }, "and the progress with it")
         XCTAssertNotNil(showMoreLink(hosting), "the link stays")
