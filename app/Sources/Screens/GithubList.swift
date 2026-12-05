@@ -38,6 +38,9 @@ struct GithubList: Decodable, Equatable, Sendable {
         let updatedAt: String
         let body: String
         let url: String
+        /// When the issue was opened and when it closed, as gh writes them. A bot of before the card does not send them (nil); an open issue's `closedAt` is the bot's empty string.
+        var createdAt: String? = nil
+        var closedAt: String? = nil
         var id: Int { number }
         var isOpen: Bool { state.uppercased() == "OPEN" }
     }
@@ -159,7 +162,20 @@ extension GithubList.Issue {
         var parts = ["#\(number)"]
         if !author.isEmpty { parts.append("opened by \(author)") }
         if let updated = GithubList.date(updatedAt) { parts.append("updated " + PanelAge.words(updated, now: now)) }
-        if comments > 0 { parts.append(comments == 1 ? "1 comment" : "\(comments) comments") }
+        if let words = commentsWords { parts.append(words) }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// `1 comment` or `N comments`; nil for none.
+    var commentsWords: String? { comments == 0 ? nil : comments == 1 ? "1 comment" : "\(comments) comments" }
+
+    /// The card's line: `#n · opened by <login> · <opened date> · closed <date> · updated <relative>`. The closed date only for a closed issue; a part the bot left empty or that does not read is left out.
+    func cardLine(now: Date) -> String {
+        var parts = ["#\(number)"]
+        if !author.isEmpty { parts.append("opened by \(author)") }
+        if let opened = createdAt.flatMap(GithubList.date) { parts.append(Naming.dateTime(opened)) }
+        if !isOpen, let closed = closedAt.flatMap(GithubList.date) { parts.append("closed " + Naming.dateTime(closed)) }
+        if let updated = GithubList.date(updatedAt) { parts.append("updated " + PanelAge.words(updated, now: now)) }
         return parts.joined(separator: " \u{00B7} ")
     }
 

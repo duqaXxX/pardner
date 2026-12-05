@@ -2419,6 +2419,12 @@
    "output": "{\"name\":\"mini\",\"panels\":[\"files\",\"github\",\"x y\"]}"
   },
   {
+   "name": "the panel list of a bot that serves the issue templates",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"panels\":[\"files\",\"github\",\"issue-templates\"]}",
+   "output": "{\"name\":\"mini\",\"panels\":[\"files\",\"github\",\"issue-templates\"]}"
+  },
+  {
    "name": "an empty panel list reads",
    "op": "profile-read",
    "text": "{\"name\":\"mini\",\"panels\":[]}",

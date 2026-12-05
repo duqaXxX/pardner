@@ -17,23 +17,19 @@ import {
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
-import type { CreatedIssue, GithubPanel, PanelAbout } from "../../../src/chat/seam.ts";
+import type { CreatedIssue, GithubPanel } from "../../../src/chat/seam.ts";
 import { checksOf } from "../../../src/core/flows/github-panel.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill, named } from "../../../src/core/texts.ts";
 import { setLevel, setWriter } from "../../../src/log.ts";
 import { type Behavior, fakeGh, withoutGh } from "../../support/fake-gh.ts";
-import { commitAt, git, gitEnv, gitInit } from "../../support/git-layouts.ts";
-import { MessagesWorld, PLAIN_NAMES, WithFolderTrust } from "./messages-world.ts";
+import { git, gitEnv } from "../../support/git-layouts.ts";
+import { githubWorld, REPO, refused, trustedRepo } from "./github-world.ts";
+import { PLAIN_NAMES } from "./messages-world.ts";
 
-const START = 1_790_000_000;
 const SECOND = 1000;
-const refused = (answer: unknown): string | null =>
-  typeof answer === "object" && answer !== null && "refusal" in answer
-    ? String(answer.refusal)
-    : null;
 
 // What `gh pr list --json` and `gh issue list --json` print (gh 2.92.0, read on 2026-12-04): the
 // fields of the design, with synthetic values.
@@ -77,7 +73,9 @@ const ISSUES = JSON.stringify([
   {
     author: { id: "U_2", is_bot: false, login: "bob", name: "Bob Example" },
     body: "It crashes.\n\nSteps: run it.",
+    closedAt: null,
     comments: [{ id: "c1" }, { id: "c2" }, { id: "c3" }],
+    createdAt: "2026-11-30T08:30:00Z",
     labels: [{ id: "L_1", name: "bug", description: "Something is wrong", color: "d73a4a" }],
     number: 7,
     state: "OPEN",
@@ -87,75 +85,7 @@ const ISSUES = JSON.stringify([
   },
 ]);
 
-// The repository the tests' `origin` names, as gh's `--repo` takes it.
-const REPO = "github.com/alice/demo";
 const OK: Record<string, Behavior> = { pr: { stdout: PULLS }, issue: { stdout: ISSUES } };
-
-/** `agent`'s `trustedRepository` as the real one answers: the nearest folder at or above the asked one with a `.git`. */
-function locatingUp(agent: WithFolderTrust): void {
-  agent.trustedRepository = async (folder) => {
-    for (let root = folder; ; root = dirname(root)) {
-      const entry = join(root, ".git");
-      if (existsSync(entry)) {
-        return agent.trusted.has(root)
-          ? { root, key: root, gitDir: entry, insideGitDir: false }
-          : null;
-      }
-      if (dirname(root) === root) return null;
-    }
-  };
-}
-
-/** A channel bound to `folder` (inside the world's, or `bound` of a scratch one), the agent trusting what `trusted` names. */
-async function githubWorld(t: Parameters<typeof MessagesWorld.make>[0], bound?: string) {
-  const agent = new WithFolderTrust();
-  locatingUp(agent);
-  const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: 10_000_000 });
-  const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-github-")));
-  t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
-  const work = join(bound ?? world.folder, "work");
-  mkdirSync(work, { recursive: true });
-  world.state.bind(world.channel, work);
-  const about: PanelAbout = { channel: world.channel };
-  // The flows on the world's fake clock: a run's 20 seconds pass when a test advances it.
-  const inbound = world.inboundWith(world.clock);
-  const panel = async () => {
-    const answer = await inbound.panelGithub?.(about);
-    assert.ok(answer);
-    return answer;
-  };
-  const listed = async (): Promise<GithubPanel> => {
-    const answer = await panel();
-    assert.equal(refused(answer), null);
-    return answer as GithubPanel;
-  };
-  const issue = async (title: string, body = "text", by?: string) => {
-    const answer = await inbound.panelIssue?.(about, {
-      title,
-      body,
-      ...(by === undefined ? {} : { by }),
-    });
-    assert.ok(answer);
-    return answer;
-  };
-  return { world, agent, work, about, elsewhere, inbound, panel, listed, issue };
-}
-
-/** The channel's folder as a trusted repository on `main` with two commits, an `origin` and its HEAD. */
-function trustedRepo(
-  agent: WithFolderTrust,
-  work: string,
-  remote = "https://github.com/alice/demo.git",
-) {
-  gitInit(work);
-  git(work, "remote", "add", "origin", remote);
-  const first = commitAt(work, "a.txt", START);
-  const second = commitAt(work, "b.txt", START + 60);
-  git(work, "update-ref", "refs/remotes/origin/main", "HEAD");
-  git(work, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-  agent.trusted.add(work);
-  return { first, second };
-}
 
 test("the panel holds the open pull requests, the issues and the commits, reduced as the design says", async (t) => {
   const gh = fakeGh(t, OK);
@@ -199,7 +129,9 @@ test("the panel holds the open pull requests, the issues and the commits, reduce
       labels: [{ name: "bug", color: "d73a4a" }],
       author: "bob",
       comments: 3,
+      createdAt: "2026-11-30T08:30:00Z",
       updatedAt: "2026-12-01T00:00:00Z",
+      closedAt: "",
       body: "It crashes.\n\nSteps: run it.",
       url: "https://github.com/alice/demo/issues/7",
     },
@@ -227,7 +159,7 @@ test("the panel holds the open pull requests, the issues and the commits, reduce
         "--limit",
         "50",
         "--json",
-        "number,title,state,labels,author,comments,updatedAt,body,url",
+        "number,title,state,labels,author,comments,createdAt,updatedAt,closedAt,body,url",
       ],
       [
         "pr",
@@ -244,6 +176,32 @@ test("the panel holds the open pull requests, the issues and the commits, reduce
     ],
   );
   for (const call of calls) assert.equal(call.cwd, realpathSync(work));
+});
+
+test("a closed issue carries the time it closed, an open one an empty string", async (t) => {
+  const closed = JSON.stringify([
+    {
+      number: 5,
+      state: "CLOSED",
+      createdAt: "2026-11-01T00:00:00Z",
+      closedAt: "2026-11-02T10:00:00Z",
+    },
+    { number: 6, state: "OPEN", createdAt: "2026-11-03T00:00:00Z", closedAt: null },
+    { number: 8, state: "OPEN" },
+  ]);
+  fakeGh(t, { ...OK, issue: { stdout: closed } });
+  const { agent, work, listed } = await githubWorld(t);
+  trustedRepo(agent, work);
+  const panel = await listed();
+  assert.deepEqual(
+    panel.issues.map((i) => [i.number, i.createdAt, i.closedAt]),
+    [
+      [5, "2026-11-01T00:00:00Z", "2026-11-02T10:00:00Z"],
+      [6, "2026-11-03T00:00:00Z", ""],
+      [8, "", ""],
+    ],
+    "null and absent are empty strings, as every other text field",
+  );
 });
 
 test("the commits are those of the default branch, 30 at most, whatever HEAD is", async (t) => {

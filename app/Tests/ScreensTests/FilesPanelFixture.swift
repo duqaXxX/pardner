@@ -84,6 +84,16 @@ final class FilesPanelFixture {
         tell(panels: names)
     }
 
+    /// A deletion reaches the reading as the relay's `deletion` view does: the channel is read again without the messages, so its `panels` and `panelPrompts` lose the request.
+    func deleteForReal() {
+        let (log, conversation) = (log, conversation)
+        opener.delete = { to, refs in
+            log.deleted.append((to, refs))
+            conversation.apply(.delivered([.object(["do": .string("deletion"), "channel": .bytes(to), "scope": .string("messages"),
+                                                    "covered": .array(refs.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) })])]))
+        }
+    }
+
     func tell(panels names: [String]?) {
         var profile: [String: HostValue] = ["name": .string("mini")]
         if let names { profile["panels"] = .array(names.map(HostValue.string)) }
@@ -107,10 +117,18 @@ final class FilesPanelFixture {
         let prompt = MessageRef(device: app, name: name)
         deliver(kind: 2, from: app, json: ["text": "/" + panel, "open": true, "panel": panel], name: name, to: mini)
         guard started else { return prompt }
-        deliver(kind: 3, from: mini, json: [:], name: Data(repeating: UInt8(0x10 + n), count: 16), re: prompt)
-        let blob: [HostValue] = list ? [.object(["blob": .bytes(Data(repeating: UInt8(0x70 + n), count: 32)), "size": .number(100), "type": .string("application/json"), "name": .string(panel + ".json")])] : []
-        deliver(kind: 5, from: mini, json: ["markdown": sentence ?? "", "panel": panel], name: Data(repeating: UInt8(0x20 + n), count: 16), re: prompt, files: blob)
+        botAnswers(request: n, to: prompt, list: list, sentence: sentence, panel: panel)
         return prompt
+    }
+
+    /// The bot's start and its answer to the `n`th request, whose echo is read already: what a bot that is slow gives after the request was replaced. Their names.
+    @discardableResult
+    func botAnswers(request n: Int, to prompt: MessageRef, list: Bool = true, sentence: String? = nil, panel: String = "files") -> [Data] {
+        let (start, answer) = (Data(repeating: UInt8(0x10 + n), count: 16), Data(repeating: UInt8(0x20 + n), count: 16))
+        deliver(kind: 3, from: mini, json: [:], name: start, re: prompt)
+        let blob: [HostValue] = list ? [.object(["blob": .bytes(Data(repeating: UInt8(0x70 + n), count: 32)), "size": .number(100), "type": .string("application/json"), "name": .string(panel + ".json")])] : []
+        deliver(kind: 5, from: mini, json: ["markdown": sentence ?? "", "panel": panel], name: answer, re: prompt, files: blob)
+        return [start, answer]
     }
 
     /// The bot restarted before it answered the `n`th request: the echo of the request, then the cut.

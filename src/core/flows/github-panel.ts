@@ -8,9 +8,12 @@ import type { Repository } from "../../agent/seam.ts";
 import type {
   CreatedIssue,
   GithubCommit,
+  GithubCommitDetail,
   GithubIssue,
   GithubPanel,
   GithubPull,
+  IssueAnswers,
+  IssueTemplates,
   PanelAbout,
 } from "../../chat/seam.ts";
 import { monotonicClock } from "../../clock.ts";
@@ -19,11 +22,14 @@ import { strip } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import { usable } from "../files/listing.ts";
 import { TIMED_OUT, within } from "../files/waiting.ts";
-import { runGit } from "../footer.ts";
+import { type GitRead, readGit, runGit } from "../footer.ts";
 import { GH_MAX_OUTPUT, type GhResult, runGh } from "../github/gh.ts";
+import { buildBody } from "../github/issue-body.ts";
+import { type Folder, offered, readFolder, TEMPLATE_QUERY } from "../github/issue-templates.ts";
 import { strictVerdictBy } from "../sessions/directory.ts";
 import * as texts from "../texts.ts";
 import { fill, type Named, named } from "../texts.ts";
+import { commitDetail, HEAD_BYTES, LIST_BYTES, PATCH_BYTES, type Read } from "./commit-detail.ts";
 import { placeOf, remoteOf, repositoryName } from "./files-panel.ts";
 import { type FlowDeps, logger } from "./talk.ts";
 
@@ -40,7 +46,8 @@ const NAME_LIMIT = 100;
 const MIB = 1024 * 1024;
 const PULL_FIELDS =
   "number,title,author,updatedAt,isDraft,headRefName,baseRefName,reviewDecision,statusCheckRollup,url";
-const ISSUE_FIELDS = "number,title,state,labels,author,comments,updatedAt,body,url";
+const ISSUE_FIELDS =
+  "number,title,state,labels,author,comments,createdAt,updatedAt,closedAt,body,url";
 // Fields of the commit's line: sha, author name, author date, subject, apart by the unit separator.
 const LOG_FORMAT = "--format=%H%x1f%an%x1f%aI%x1f%s";
 const FAILED = new Set([
@@ -140,7 +147,9 @@ const issueOf = (entry: unknown): GithubIssue => {
     })),
     author: text(object(issue.author).login),
     comments: Array.isArray(issue.comments) ? issue.comments.length : 0,
+    createdAt: text(issue.createdAt),
     updatedAt: text(issue.updatedAt),
+    closedAt: text(issue.closedAt),
     body: text(issue.body),
     url: text(issue.url),
   };
@@ -464,6 +473,109 @@ export function panelGithub(deps: FlowDeps) {
   };
 }
 
+// A full hash, as `readLocal` accepts one from the log.
+const COMMIT_HASH = /^[0-9a-f]{40,64}$/;
+// The runs of a commit, as the design of 2026-12-04 gives them (section 3); the revision and `--` follow.
+const COMMIT_VERIFY = ["rev-parse", "--verify", "--quiet"];
+const COMMIT_HEAD = [
+  "show",
+  "-s",
+  "--no-show-signature",
+  "--encoding=UTF-8",
+  "--format=%H%x00%P%x00%an%x00%aI%x00%cn%x00%cI%x00%B",
+];
+const COMMIT_FILES = [
+  "-z",
+  "--root",
+  "-M",
+  "--format=",
+  "--diff-merges=first-parent",
+  "--submodule=short",
+  "--no-show-signature",
+];
+const COMMIT_RAW = ["show", "--raw", ...COMMIT_FILES];
+const COMMIT_NUMSTAT = ["show", "--numstat", ...COMMIT_FILES];
+const COMMIT_PATCH = [
+  "show",
+  "--patch",
+  "--root",
+  "-M",
+  "--format=",
+  "--diff-merges=first-parent",
+  "--submodule=short",
+  "--no-color",
+  "--no-textconv",
+  "--no-ext-diff",
+  "--no-show-signature",
+  "--unified=3",
+];
+
+/** git's exit code for a usage error, such as an option it does not know (an older git refusing `--no-lazy-fetch`). */
+const GIT_USAGE_ERROR = 129;
+
+/** A run that finished or was cut at its cap, as `commitDetail` reads it; null for one that failed. */
+const finished = (read: GitRead | null): Read | null =>
+  read !== null && (read.code === 0 || read.capped) ? read : null;
+
+/**
+ * `ChatInbound.panelCommit`: one commit of the channel's repository read with git alone (never a
+ * remote: `--no-lazy-fetch` keeps a partial clone from fetching a blob). Five runs at once, in one
+ * `RUN_SECONDS`: whether the commit exists, its head, the raw and the numstat file lists (apart, each
+ * with its own cap) and the patch. Every revision ends with `--`, so a file of the work tree named
+ * like it is never taken for it, and the hash, which cannot begin with `-`, is no option.
+ */
+export function panelCommit(deps: FlowDeps) {
+  return async (about: PanelAbout, sha: string): Promise<GithubCommitDetail | Refusal> => {
+    if (!COMMIT_HASH.test(sha)) return { refusal: texts.COMMIT_NOT_A_COMMIT };
+    const found = await located(deps, about);
+    if ("refusal" in found) return found;
+    const { repository } = found;
+    const revision = `${sha}^{commit}`;
+    const run = (args: readonly string[], signal: AbortSignal, cap?: number) =>
+      readGit(repository, ["--no-lazy-fetch", ...args, revision, "--"], signal, cap);
+    // The class of what went wrong, never a word of the commit (invariant 3).
+    let why: string;
+    try {
+      const reads = await within(deps.clock ?? monotonicClock, RUN_SECONDS, (signal) =>
+        Promise.all([
+          run(COMMIT_VERIFY, signal),
+          run(COMMIT_HEAD, signal, HEAD_BYTES),
+          run(COMMIT_RAW, signal, LIST_BYTES),
+          run(COMMIT_NUMSTAT, signal, LIST_BYTES),
+          run(COMMIT_PATCH, signal, PATCH_BYTES),
+        ]),
+      );
+      if (reads === TIMED_OUT) {
+        why = "timed out";
+      } else {
+        const [verify, head, raw, numstat, patch] = reads;
+        // An absent hash, a blob's, a tag's (verify names the commit it points at) and a git that did
+        // not start all end here; a git that refused its arguments (older than 2.45) does not.
+        if (verify?.code === GIT_USAGE_ERROR) {
+          why = "git refused its arguments";
+        } else if (verify === null || verify.code !== 0 || verify.text.trim() !== sha) {
+          return { refusal: texts.COMMIT_NOT_FOUND };
+        } else {
+          const read = {
+            head: finished(head),
+            raw: finished(raw),
+            numstat: finished(numstat),
+            patch: finished(patch),
+          };
+          const detail = commitDetail(sha, read);
+          if (detail !== null) return detail;
+          const failed = Object.entries(read).find(([, one]) => one === null);
+          why = failed === undefined ? "unpairable" : `${failed[0]} failed`;
+        }
+      }
+    } catch (error) {
+      why = errorName(error);
+    }
+    logger.warning(`could not read a commit: ${why}`);
+    return { refusal: texts.COMMIT_UNREAD };
+  };
+}
+
 /** The last line of an issue made from Pardner: the owner's name on one line, or none. */
 function openedBy(by: string | undefined): string {
   const name = Array.from((by ?? "").replace(/[\p{Cc}\s]+/gu, " ").trim())
@@ -473,25 +585,159 @@ function openedBy(by: string | undefined): string {
   return name === "" ? "Opened from Pardner" : `Opened from Pardner by ${name}`;
 }
 
-/** `ChatInbound.panelIssue`: `gh issue create` in the channel's folder for `origin`'s repository; the title one argument, the body on stdin. */
+/** The most labels a repository's list asks gh for (`gh label list --limit`). */
+const LABEL_LIMIT = 1000;
+
+/**
+ * The templates of the repository `found` names, from the default branch, in one gh run; or the sentence of
+ * why gh did not answer. Nothing of the files is logged.
+ */
+async function templatesOf(
+  deps: FlowDeps,
+  found: { readonly folder: string; readonly target: string },
+): Promise<Folder | Refusal> {
+  // `target` is `github.com/<owner>/<name>`, already checked by `OWNER` and `NAME`; `-f` keeps a raw string.
+  const [, owner = "", name = ""] = found.target.split("/");
+  const result = await ghIn(deps, found.folder, [
+    "api",
+    "graphql",
+    "-f",
+    `owner=${owner}`,
+    "-f",
+    `name=${name}`,
+    "-f",
+    `query=${TEMPLATE_QUERY}`,
+  ]);
+  if (result === TIMED_OUT || (!("error" in result) && result.kind !== "ok")) {
+    const why = failure(result);
+    return "refusal" in why ? why : { refusal: why.error };
+  }
+  if ("error" in result) return { refusal: result.error };
+  return readFolder(result.stdout) ?? { refusal: texts.GITHUB_RUN_UNREADABLE };
+}
+
+/**
+ * `ChatInbound.panelIssueTemplates`: the repository's issue templates, its blank issue and its
+ * contact links for the New issue window, from one gh run in the channel's folder.
+ */
+export function panelIssueTemplates(deps: FlowDeps) {
+  return async (about: PanelAbout): Promise<IssueTemplates | Refusal> => {
+    const found = await located(deps, about);
+    if ("refusal" in found) return found;
+    const folder = await templatesOf(deps, found);
+    return "refusal" in folder ? folder : offered(folder, found.name);
+  };
+}
+
+/** `wanted`, the labels a template names, as the repository spells those it has (GitHub compares them in any case); or a refusal when the list cannot be read. */
+async function existingLabels(
+  deps: FlowDeps,
+  found: { readonly folder: string; readonly target: string },
+  wanted: readonly string[],
+): Promise<string[] | Refusal> {
+  if (wanted.length === 0) return [];
+  const listed = await ghIn(deps, found.folder, [
+    "label",
+    "list",
+    "--repo",
+    found.target,
+    "--limit",
+    String(LABEL_LIMIT),
+    "--json",
+    "name",
+  ]);
+  const unread = { refusal: texts.ISSUE_LABELS_FAILED };
+  if (listed === TIMED_OUT || "error" in listed || listed.kind !== "ok") return unread;
+  let rows: unknown;
+  try {
+    rows = JSON.parse(listed.stdout);
+  } catch {} // the text of gh's output is never logged
+  if (!Array.isArray(rows)) return unread;
+  const spelled = new Map(
+    rows.map((row) => text(object(row).name)).map((name) => [name.toLowerCase(), name]),
+  );
+  return [...new Set(wanted.flatMap((label) => spelled.get(label.toLowerCase()) ?? []))];
+}
+
+/** Whether `answers` holds any answer: an app that sends none for a Markdown template may send `{}`. */
+const answered = (answers: IssueAnswers | undefined): boolean =>
+  answers !== undefined && Object.keys(answers).length > 0;
+
+/**
+ * `ChatInbound.panelIssue`: `gh issue create` in the channel's folder for `origin`'s repository; the
+ * title one argument, the body on stdin. From a template (read again, refused when its `oid` is not
+ * the one the owner chose) the body of a form is built from the answers, and the template's labels
+ * the repository has and its assignees are applied.
+ */
 export function panelIssue(deps: FlowDeps) {
   return async (
     about: PanelAbout,
-    issue: { readonly title: string; readonly body: string; readonly by?: string },
+    issue: {
+      readonly title: string;
+      readonly body: string;
+      readonly by?: string;
+      readonly template?: { readonly file: string; readonly oid: string };
+      readonly answers?: IssueAnswers;
+    },
   ): Promise<CreatedIssue | Refusal> => {
     const title = issue.title.trim();
     if (title === "" || Array.from(title).length > TITLE_LIMIT || CONTROL.test(title)) {
       return { refusal: fill(texts.ISSUE_BAD_TITLE, { limit: TITLE_LIMIT }) };
     }
+    const { template } = issue;
+    if (template === undefined && answered(issue.answers)) {
+      return { refusal: texts.ISSUE_ANSWERS_MISMATCH };
+    }
     const found = await located(deps, about);
     if ("refusal" in found) return found;
-    const body = issue.body.trimEnd();
+    let content = issue.body;
+    let labels: string[] = [];
+    let assignees: readonly string[] = [];
+    if (template !== undefined) {
+      const read = await templatesOf(deps, found);
+      if ("refusal" in read) return read;
+      const chosen = read.templates.find((candidate) => candidate.wire.file === template.file);
+      if (chosen === undefined || chosen.wire.oid !== template.oid) {
+        return { refusal: texts.ISSUE_TEMPLATE_CHANGED };
+      }
+      if (chosen.wire.locked !== undefined) return { refusal: texts.ISSUE_TEMPLATE_UNREADABLE };
+      if (chosen.wire.kind === "form") {
+        const built = buildBody(chosen.elements, issue.answers);
+        if ("refusal" in built) {
+          return {
+            refusal:
+              built.refusal === "required"
+                ? texts.ISSUE_ANSWER_REQUIRED
+                : texts.ISSUE_ANSWERS_MISMATCH,
+          };
+        }
+        content = built.body;
+      } else if (answered(issue.answers)) {
+        return { refusal: texts.ISSUE_ANSWERS_MISMATCH };
+      }
+      const existing = await existingLabels(deps, found, chosen.labels);
+      if ("refusal" in existing) return existing;
+      labels = existing;
+      assignees = chosen.assignees;
+    }
+    const body = content.trimEnd();
     const input = `${body === "" ? "" : `${body}\n\n`}${openedBy(issue.by)}\n`;
-    // `--title` and its value are two arguments: a value that begins with `-` is still the title.
+    // `--title` and its value are two arguments: a value that begins with `-` is still the title; so is each label and assignee.
     const result = await ghIn(
       deps,
       found.folder,
-      ["issue", "create", "--repo", found.target, "--title", title, "--body-file", "-"],
+      [
+        "issue",
+        "create",
+        "--repo",
+        found.target,
+        "--title",
+        title,
+        ...labels.flatMap((label) => ["--label", label]),
+        ...assignees.flatMap((assignee) => ["--assignee", assignee]),
+        "--body-file",
+        "-",
+      ],
       input,
     );
     if (result === TIMED_OUT) return { refusal: texts.ISSUE_UNCONFIRMED };

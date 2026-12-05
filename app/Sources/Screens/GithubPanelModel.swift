@@ -1,5 +1,5 @@
 // What the GitHub panel holds (files and GitHub panels design, sections 6 and 7): the request to the bot through the Panels channel, its answer read from the panel's
-// store, the lists decoded, the tab and the filter, the issues opened in place, and the New issue form. The ticked items are the composer's references, not held here.
+// store, the lists decoded, the tab and the filter, the issue shown in the card, and the New issue form. The ticked items are the composer's references, not held here.
 // The views draw what this says.
 import Conversation
 import Foundation
@@ -33,8 +33,8 @@ public final class GithubPanelModel {
     var tab = Tab.pulls
     /// The issues' filter: the open ones, or the closed.
     var showsClosed = false
-    /// The issues whose text is open in place, by number.
-    private(set) var opened: Set<Int> = []
+    /// The issue shown in the card over the main window, a copy of the list it was opened from (`GithubViewer`).
+    let viewer = GithubViewer()
     /// The thread the panel's composer sends to: the open thread, and what the owner picks after it; nil is a new thread.
     var target: String?
     /// The New issue form while its window is open.
@@ -62,10 +62,10 @@ public final class GithubPanelModel {
     var served: Bool? { exchange.served }
 
     /// The panel is about `place` now (`PanelExchange.follow`), a channel's: the thread open is the picker's start, and moving to another thread asks nothing. A new
-    /// place forgets the issues opened and the tab.
+    /// place closes the card and forgets the tab.
     @discardableResult
     func follow(_ place: Place?, thread: String? = nil, reload: Bool = false) -> Task<Void, Never> {
-        if place != exchange.place { (opened, tab, showsClosed) = ([], .pulls, false) }
+        if place != exchange.place { (tab, showsClosed) = (.pulls, false); viewer.close() }
         if place != exchange.place || thread != self.thread { (self.thread, target) = (thread, thread) }
         return exchange.follow(place, reload: reload)
     }
@@ -114,8 +114,13 @@ public final class GithubPanelModel {
     /// The issues the filter shows.
     var issues: [GithubList.Issue] { showsClosed ? list?.closedIssues ?? [] : list?.openIssues ?? [] }
 
-    func toggle(issue number: Int) {
-        if opened.contains(number) { opened.remove(number) } else { opened.insert(number) }
+    /// A click on an issue's title: the card opens on it, among the issues the tab shows now and with the time the list was read; nothing is asked of the bot.
+    func open(issue: GithubList.Issue) { viewer.open(issue, among: issues, readAt: readAt) }
+
+    /// A click on a commit: the card opens on it, among the commits the tab shows now, and reads it from the bot (`GithubCommitWindow`); an old bot is told to update.
+    func open(commit: GithubList.Commit) {
+        guard let place = exchange.place, let list, let at = list.commits.firstIndex(where: { $0.sha == commit.sha }) else { return }
+        viewer.open(commit: GithubCommitWindow(commits: list.commits, index: at, page: list.page, place: place, opener: opener, setting: setting))
     }
 
     /// Where a tick comes from: the bot asked and the repository its lists are of.
@@ -131,7 +136,7 @@ public final class GithubPanelModel {
         if form == nil {
             epoch += 1
             let made = IssueForm(place: place, repository: list?.repository, opener: opener)
-            made.exchange.allowed = setting
+            made.begin(allowed: setting)
             made.created = { [weak self] in self?.refreshed(for: place) }
             form = made
         }

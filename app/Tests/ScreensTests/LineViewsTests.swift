@@ -145,7 +145,7 @@ final class LineViewsTests: XCTestCase {
     }
 
     func testACarriageReturnBeforeTheLineEndKeepsEachLineTinted() {
-        let lines = "+a\r\n-b\r\n c".components(separatedBy: "\n").map(DiffLine.init)
+        let lines = "+a\r\n-b\r\n c".components(separatedBy: "\n").map { DiffLine($0) }
         XCTAssertEqual(lines.map(\.tint), [.added, .removed, .plain])
     }
 
@@ -474,7 +474,7 @@ final class LineViewsTests: XCTestCase {
 
     func testADiffRowIsOneAttributedTextOfAllItsLines() {
         PardnerFonts.register()
-        let lines = ["    5 node cli.js", "-\u{1F7E5} 6 old line", "+\u{1F7E9} 6 new line", "..."].map(DiffLine.init)
+        let lines = ["    5 node cli.js", "-\u{1F7E5} 6 old line", "+\u{1F7E9} 6 new line", "..."].map { DiffLine($0) }
         let pieces = DiffRowText.pieces(lines)
         XCTAssertEqual(pieces.count, lines.count, "one piece per source line (the row tags each with its index, which the grounds tests read back)")
         var text = AttributedString()

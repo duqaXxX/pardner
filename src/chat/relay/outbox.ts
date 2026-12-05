@@ -69,19 +69,29 @@ const reasonOf = (code: number | undefined) =>
 export const refusedText = (name: string, code: number | undefined) =>
   fill(texts.SHARE_REFUSED, { path: name, error: reasonOf(code) });
 /** The panels whose answer is a list or a result, not a file the owner knows by name. */
-type ListPanel = "files" | "github" | "issue";
+type ListPanel = "files" | "github" | "issue-templates" | "issue" | "commit";
 const LIST_REFUSED = {
   files: texts.PANEL_LIST_REFUSED,
   github: texts.GITHUB_LIST_REFUSED,
+  commit: texts.COMMIT_ANSWER_REFUSED,
   issue: texts.ISSUE_ANSWER_REFUSED,
+  // Nothing was created, so the issue's texts would be false.
+  "issue-templates": texts.GITHUB_LIST_REFUSED,
 } as const;
 const LIST_LOST = {
   files: texts.PANEL_LIST_LOST,
   github: texts.GITHUB_LIST_LOST,
+  commit: texts.COMMIT_ANSWER_LOST,
   issue: texts.ISSUE_ANSWER_LOST,
+  "issue-templates": texts.GITHUB_LIST_LOST,
 } as const;
-const isListPanel = (panel: unknown): panel is ListPanel =>
-  panel === "files" || panel === "github" || panel === "issue";
+/** Whether `panel` (the `panel` of an answer's body) is one whose answer is a list or a result, with its own refusal texts. */
+export const isListPanel = (panel: unknown): panel is ListPanel =>
+  panel === "files" ||
+  panel === "github" ||
+  panel === "issue-templates" ||
+  panel === "issue" ||
+  panel === "commit";
 /** `refusedText` for a panel's answer, which has no file name the owner knows. */
 export const listRefusedText = (code: number | undefined, panel: ListPanel = "files") =>
   fill(LIST_REFUSED[panel], { error: reasonOf(code) });

@@ -84,6 +84,8 @@ public struct MainWindow: View {
     @State private var side: SidePanel?
     @State private var tab: Tab = .conversation
     @Environment(FileOpener.self) private var opener: FileOpener?
+    /// Holds the issue card (`GithubViewer`); its name is not `github`, which the body's local of that name would hide.
+    @Environment(GithubPanelModel.self) private var githubPanel: GithubPanelModel?
     /// The General pane's switch: off leaves the GitHub panel with no icon, no selector entry and no request; on, the panel still waits for the bot to say the folder has a GitHub remote.
     @AppStorage(GithubPanelSetting.storageKey) private var githubOn = true
     /// Whether the viewer's thread panel was hidden by the bar's toggle, until the viewer closes.
@@ -111,6 +113,10 @@ public struct MainWindow: View {
     static func leastWidth(panelOpen: Bool) -> CGFloat { Columns.leastWidth(panelOpen: panelOpen) }
     /// The window's least height, which the app's window sets and the columns' split answers SwiftUI's smallest-size probe with.
     public static let leastHeight = Columns.leastHeight
+
+    /// Whether a viewer's card (a file's, an issue's or a commit's) is over the window: what the panes under it hide from VoiceOver, as the scrim hides them from the pointer.
+    static func cardShown(file: Bool, issue: Bool) -> Bool { file || issue }
+    private var cardShown: Bool { Self.cardShown(file: opener?.shown != nil, issue: githubPanel?.viewer.isOpen == true) }
 
     // The panel shows a thread only while the channel shown holds it.
     private var openThread: MessageThread? { Self.openThread(in: shown, key: thread) }
@@ -188,19 +194,23 @@ public struct MainWindow: View {
         let panelOpen = shownSide != nil
         columns(icons: icons, bots: bots, panelOpen: panelOpen, shownSide: shownSide, github: github)
         // The controls under the viewer are out of reach of VoiceOver as they are out of the pointer's (as `StartCover`'s `covered`).
-        .accessibilityHidden(opener?.shown != nil)
+        .accessibilityHidden(cardShown)
         // The file viewer is a card over a scrim that covers the whole window, the file's thread beside it, as Slack's does (file-viewer design, 3.4, revisions 5 and 6).
-        .overlay { if let opener, let content = opener.shown { viewer(content, opener: opener, icons: icons) } }
+        // An issue's card is the same card without a thread. One card is drawn: a file wins where both are shown (a file clicked just before an issue opens), and the issue's
+        // card is there when the file's closes.
+        .overlay {
+            if let opener, let content = opener.shown { viewer(content, opener: opener, icons: icons) } else if let issues = githubPanel?.viewer, issues.isOpen { issueCard(issues) }
+        }
         .frame(minWidth: Self.leastWidth(panelOpen: panelOpen))
         // The window's top edge is the window's own, under the hidden title bar. Each pane's host has a 32 point inset there (measured, macOS 27):
         // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
         .ignoresSafeArea(.container, edges: .top)
-        .onChange(of: shown?.id) { closePanel(); opener?.hide() }
+        .onChange(of: shown?.id) { closePanel(); opener?.hide(); githubPanel?.viewer.close() }
         // The channel on screen and the thread open ask their pages and let go of what they leave (paged-history design 5.2 to 5.4).
         .onChange(of: shown?.id, initial: true) { history?.show($1) }
         .onChange(of: openThread?.key, initial: true) { history?.open(thread: $1) }
         // A main window that appears again (the Dock) opens on a channel of its own: a file shown before it closed is not drawn over it.
-        .onAppear { opener?.hide() }
+        .onAppear { opener?.hide(); githubPanel?.viewer.close() }
         // A file shown after the viewer closed draws its thread's panel again.
         .onChange(of: opener?.shown == nil) { if opener?.shown == nil { viewerPanelHidden = false } }
         // A channel deleted, here or on another device, moves the choice to the one above it (deletion design 3.8).
@@ -291,27 +301,40 @@ public struct MainWindow: View {
     /// viewer, as it closes the thread panel in the window. The file is the first child whatever the panel does, so a resize across the fit keeps it mounted. Hosted with
     /// the window, so it carries the panes' font, colour and environment itself.
     private func viewer(_ content: FileWindowContent, opener: FileOpener, icons: [Data: NSImage]) -> some View {
-        GeometryReader { proxy in
-            let card = CGSize(width: max(0, proxy.size.width - 2 * Self.cardInset), height: max(0, proxy.size.height - Self.cardTopInset - Self.cardInset))
+        card(close: { opener.hide() }) { card in
             let holds = Columns.viewerHoldsPanel(width: card.width)
             let open = Self.openThread(in: model.channels[content.home.channel], key: content.home.thread)
             let thread = holds && !viewerPanelHidden ? open : nil
+            HStack(spacing: 0) {
+                FileOverlayHost(panel: thread != nil, panelHidden: holds && open != nil ? $viewerPanelHidden : nil)
+                if let t = thread {
+                    Divider()
+                    ThreadPanel(model: model, icons: icons, thread: t, close: { opener.hide() }, closeLabel: "Close the viewer",
+                                composer: composers?.composer(channel: content.home.channel, thread: content.home.thread), channel: content.home.channel)
+                        .frame(width: Columns.viewerPanel)
+                }
+            }
+        }
+    }
+
+    /// The issue's card (issue window design): the same card as the viewer's, with the issue alone.
+    private func issueCard(_ viewer: GithubViewer) -> some View {
+        card(close: { viewer.close() }) { _ in GithubOverlay(viewer: viewer) }
+    }
+
+    /// A card over a scrim that covers the window (the title bar strip too, which still moves it): `content` is given the card's size. Hosted with the window, so it carries the
+    /// panes' font, colour and environment itself; `Esc` closes it through `close`.
+    private func card<Content: View>(close: @escaping () -> Void, @ViewBuilder content: @escaping (CGSize) -> Content) -> some View {
+        GeometryReader { proxy in
+            let card = CGSize(width: max(0, proxy.size.width - 2 * Self.cardInset), height: max(0, proxy.size.height - Self.cardTopInset - Self.cardInset))
             ZStack(alignment: .topLeading) {
                 Self.scrim.movesWindow()
-                HStack(spacing: 0) {
-                    FileOverlayHost(panel: thread != nil, panelHidden: holds && open != nil ? $viewerPanelHidden : nil)
-                    if let t = thread {
-                        Divider()
-                        ThreadPanel(model: model, icons: icons, thread: t, close: { opener.hide() }, closeLabel: "Close the viewer",
-                                    composer: composers?.composer(channel: content.home.channel, thread: content.home.thread), channel: content.home.channel)
-                            .frame(width: Columns.viewerPanel)
-                    }
-                }
-                .frame(width: card.width, height: card.height)
-                .background(PardnerColor.bg)
-                .clipShape(RoundedRectangle(cornerRadius: Self.cardRadius))
-                .overlay(RoundedRectangle(cornerRadius: Self.cardRadius).stroke(PardnerColor.line))
-                .padding(EdgeInsets(top: Self.cardTopInset, leading: Self.cardInset, bottom: Self.cardInset, trailing: Self.cardInset))
+                content(card)
+                    .frame(width: card.width, height: card.height)
+                    .background(PardnerColor.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: Self.cardRadius))
+                    .overlay(RoundedRectangle(cornerRadius: Self.cardRadius).stroke(PardnerColor.line))
+                    .padding(EdgeInsets(top: Self.cardTopInset, leading: Self.cardInset, bottom: Self.cardInset, trailing: Self.cardInset))
             }
         }
         .font(PardnerFont.ui(size: 14, weight: .regular)).foregroundStyle(PardnerColor.text)
@@ -319,7 +342,7 @@ public struct MainWindow: View {
         .environment(\.activeBotDevices, devices?.activeBotIDs ?? [])
         .environment(\.deletions, channels?.deletions)
         .environment(\.personDevices, devices?.loggedIDs ?? [])
-        .onExitCommand { opener.hide() }
+        .onExitCommand { close() }
     }
 
     /// The dimming over the window. It takes no click itself: the window-moving gesture `movesWindow()` puts behind it must see the click, and that

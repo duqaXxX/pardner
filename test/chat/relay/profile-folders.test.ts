@@ -14,7 +14,7 @@ import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
 const INTERVAL = 60_000;
 const FOLDERS = ["app", "app/api", "notes"];
 const ROOT = "/work/projects";
-const PANELS = ["files", "github"];
+const PANELS = ["files", "github", "issue-templates", "commit"];
 
 async function profiles(r: Awaited<ReturnType<typeof rig>>) {
   const held = await r.held();

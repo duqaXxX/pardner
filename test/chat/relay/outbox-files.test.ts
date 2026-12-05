@@ -261,6 +261,8 @@ test(
 for (const [panel, lost, refused] of [
   ["github", texts.GITHUB_LIST_LOST, texts.GITHUB_LIST_REFUSED],
   ["issue", texts.ISSUE_ANSWER_LOST, texts.ISSUE_ANSWER_REFUSED],
+  // Never the issue's texts: nothing was created.
+  ["issue-templates", texts.GITHUB_LIST_LOST, texts.GITHUB_LIST_REFUSED],
 ] as const) {
   const answer = JSON.stringify({ markdown: "", panel });
   test(

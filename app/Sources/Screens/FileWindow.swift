@@ -187,20 +187,8 @@ struct FileViewer: View {
 
     /// Previous and next at the centre's edges; none where the file has no neighbour, and none for a path.
     private var arrows: some View {
-        HStack {
-            ForEach([-1, 1], id: \.self) { step in
-                if step > 0 { Spacer() }
-                if opener.neighbour(of: content, step: step) != nil {
-                    let label = step < 0 ? "Previous file" : "Next file"
-                    Button { opener.move(step) } label: {
-                        Image(systemName: step < 0 ? "chevron.left" : "chevron.right").font(.system(size: 14, weight: .semibold)).frame(width: 36, height: 36)
-                            .background(PardnerColor.surface, in: Circle()).overlay(Circle().stroke(PardnerColor.line))
-                    }
-                    .buttonStyle(.clickable).help(label).accessibilityLabel(label)
-                }
-            }
-        }
-        .padding(.horizontal, PardnerMetrics.gap * 1.5)
+        ViewerArrows(noun: "file", previous: opener.neighbour(of: content, step: -1) != nil ? { opener.move(-1) } : nil,
+                     next: opener.neighbour(of: content, step: 1) != nil ? { opener.move(1) } : nil)
     }
 
     /// The zoom (the image view only), Save, and over the main window the panel's toggle, Open in a window and Close.
@@ -227,9 +215,9 @@ struct FileViewer: View {
         .padding(.horizontal, PardnerMetrics.gap * 1.5).frame(height: Self.barHeight)
     }
 
-    /// The bar's height: the 40 points of the channel's subheader the viewer was designed on, which #220 removed; #220's thread data row (28) and tab row
+    /// The bar's height, the issue card's too: the 40 points of the channel's subheader the viewer was designed on, which #220 removed; #220's thread data row (28) and tab row
     /// (34) leave no room for the slider and the buttons.
-    private static let barHeight: CGFloat = 40
+    static let barHeight: CGFloat = 40
 }
 
 /// A file's type in words (file-viewer design, 3.6; #169).

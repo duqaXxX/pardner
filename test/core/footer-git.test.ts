@@ -19,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { gitReading, gitState } from "../../src/core/footer.ts";
+import { gitReading, gitState, readGit, runGit } from "../../src/core/footer.ts";
 import { committed, git, gitEnv } from "../support/git-layouts.ts";
 import { repositoryAt } from "../support/repositories.ts";
 
@@ -65,6 +65,27 @@ test("the branch and the changes of a plain repository", async () => {
   mkdirSync(join(app, "src"));
   assert.deepEqual(await gitState(join(app, "src"), repositoryAt), ["main", [1, 0]]);
   assert.deepEqual(await gitState(join(tmp, "nowhere"), repositoryAt), [null, null]);
+});
+
+test("readGit tells a run killed at its cap, counted in bytes, from one that ended on its own, and runGit keeps its text", async () => {
+  const repository = await repositoryAt(app);
+  assert.ok(repository);
+  // 200 bytes of 0xE9 are 600 once decoded: over a cap of 300 as text, under it as bytes.
+  writeFileSync(join(app, "latin"), Buffer.alloc(200, 0xe9));
+  git(app, "add", "latin");
+  const args = ["cat-file", "blob", ":latin"];
+  const whole = await readGit(repository, args, undefined, 300);
+  assert.equal(whole?.capped, false);
+  assert.equal(whole?.code, 0);
+  assert.equal(whole?.text.length, 200);
+  const cut = await readGit(repository, args, undefined, 100);
+  assert.equal(cut?.capped, true);
+  assert.ok((cut?.text.length ?? 0) > 0);
+  assert.equal(await runGit(repository, args, undefined, 100), cut?.text);
+  const refused = await readGit(repository, ["cat-file", "blob", "0".repeat(40)]);
+  assert.equal(refused?.capped, false);
+  assert.equal(refused?.code, 128);
+  assert.equal(await runGit(repository, ["cat-file", "blob", "0".repeat(40)]), null);
 });
 
 test("a nested repository staged as a gitlink is not entered", async () => {

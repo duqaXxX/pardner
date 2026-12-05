@@ -354,11 +354,12 @@ public struct Channel: Sendable, Equatable {
     init(id: Data, own: Set<Data> = [], bots: Set<Data> = []) { (self.id, self.own, ownBots) = (id, own, bots) }
 
     /// Whether every message read is a panel's request or an answer to one, by the rule `fold` hides them by (a channel with none is such too). A message with no
-    /// body yet, or any other, makes it false: what is not known to be panel traffic counts as an ordinary message.
-    public var holdsOnlyPanelMessages: Bool {
+    /// body yet, or any other, makes it false: what is not known to be panel traffic counts as an ordinary message. `prompts` are requests the person's device deleted:
+    /// the reading forgot them, and a bot's late reply to one (kinds 3 to 7) is panel traffic still.
+    public func holdsOnlyPanelMessages(lateRepliesTo prompts: Set<MessageRef> = []) -> Bool {
         messages.allSatisfy { m in
             if m.panel != nil, case .prompt = m.body { return true }
-            if let re = m.re, (3...7).contains(m.kind), panelPrompts.contains(re) { return true }
+            if let re = m.re, (3...7).contains(m.kind), panelPrompts.contains(re) || prompts.contains(re) { return true }
             return false
         }
     }
