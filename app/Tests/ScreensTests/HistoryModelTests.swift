@@ -120,10 +120,16 @@ final class HistoryModelTests: XCTestCase {
         return (model, source)
     }
 
-    /// Lets the tasks the model started run until `condition` holds. The model and the stand-in run on the main actor alone, so the tasks advance by turns, not by time.
+    /// Lets the tasks the model started run until `condition` holds, for at most 5 seconds. Most of them advance by main-actor turns, which the yields give; a
+    /// deletion's act runs on another thread, whose turn comes by time, so after the first yields each turn waits a millisecond.
     private func until(_ what: String, _ condition: () -> Bool) async {
-        for _ in 0..<5000 where !condition() { await Task.yield() }
-        XCTAssertTrue(condition(), what)
+        let end = ContinuousClock.now + .seconds(5)
+        var turns = 0
+        while !condition(), ContinuousClock.now < end {
+            turns += 1
+            if turns < 1000 { await Task.yield() } else { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        XCTAssertTrue(condition(), "\(what): not after 5 seconds")
     }
 
     /// Lets every task the model started run as far as it goes: a count that did not rise in that many turns is final.
