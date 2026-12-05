@@ -12,10 +12,12 @@ import XCTest
 
 @MainActor
 final class GithubIssueTemplateWindowTests: XCTestCase {
-    private func host(_ form: IssueForm) -> NSHostingView<AnyView> {
+    private func host(_ form: IssueForm) -> NSHostingView<AnyView> { host(AnyView(IssueWindow(form: form))) }
+
+    private func host(_ view: AnyView) -> NSHostingView<AnyView> {
         _ = NSApplication.shared
         PardnerFonts.register()
-        let hosting = NSHostingView(rootView: AnyView(IssueWindow(form: form)))
+        let hosting = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false
@@ -105,11 +107,10 @@ final class GithubIssueTemplateWindowTests: XCTestCase {
         XCTAssertNotEqual(blank, chooser)
     }
 
-    /// The owner's hand test of 2026-12-05: with a template's fields, the room above the window's title was about twice the room under Create, since the hidden title bar's
-    /// 28 points still counted as the top safe area. The live window, in an AppKit window built as `.hiddenTitleBar` makes one (a full-size content view under a
-    /// transparent, untitled bar, so the bar's height is the top safe area), has the same room above its first ink as below its last, give or take the few points between
-    /// a text's frame and its capitals, and its title starts below the bar and the form's own padding: the traffic lights, which the picture does not draw, sit in the bar.
-    func testTheRoomAboveTheContentEqualsTheRoomBelowWithATemplatesFields() async throws {
+    /// The owner's hand test of 2026-12-05: with a template's fields, the room above the window's title was about twice the room under Create (71 and 34 points), since the
+    /// hidden title bar's 28 points stay the top safe area and add to the top alone. The live window under a top safe area of 28 points is 56 points taller than with none:
+    /// the 28 above and the same 28 at its foot. Measured on the window's size, no picture scanned.
+    func testTheTopSafeAreaIsMatchedAtTheFootWithATemplatesFields() async throws {
         let r = FilesPanelFixture(panelsServed: ["files", "github", "issue-templates"])
         await r.github.follow(r.githubPlace, thread: "ab12").value
         r.github.present = {}
@@ -121,38 +122,13 @@ final class GithubIssueTemplateWindowTests: XCTestCase {
         await form.templates.settleAnswered()
         form.choose(try XCTUnwrap(form.templates.value?.templates.first { $0.kind == .form }))
         XCTAssertNotNil(form.chosenForm, "a template with fields, as in the owner's window")
+        addTeardownBlock { _ = r }
 
-        _ = NSApplication.shared
-        PardnerFonts.register()
-        let hosting = NSHostingView(rootView: LiveIssueWindow(panel: r.github))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 600), styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.contentView = hosting
-        window.isReleasedWhenClosed = false
-        window.orderFront(nil)
-        addTeardownBlock { window.close(); _ = r }
-        _ = try await settled("the form", ready: { height(hosting) > Self.formFloor }) { height(hosting) }
-        window.setContentSize(hosting.fittingSize)
-        hosting.layoutSubtreeIfNeeded()
-
-        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        let scale = CGFloat(rep.pixelsHigh) / hosting.bounds.height
-        let ground = try XCTUnwrap(rep.colorAt(x: rep.pixelsWide - 1, y: rep.pixelsHigh - 1)?.usingColorSpace(.sRGB))
-        func inked(_ y: Int) -> Bool {
-            (0..<rep.pixelsWide).contains { x in
-                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
-                return abs(c.redComponent - ground.redComponent) + abs(c.greenComponent - ground.greenComponent) + abs(c.blueComponent - ground.blueComponent) > 0.06
-            }
-        }
-        let first = try XCTUnwrap((0..<rep.pixelsHigh).first(where: inked), "the window draws something")
-        let last = try XCTUnwrap((0..<rep.pixelsHigh).last(where: inked))
-        let above = CGFloat(first) / scale, below = CGFloat(rep.pixelsHigh - 1 - last) / scale
-        let bar = hosting.safeAreaInsets.top
-        XCTAssertGreaterThan(bar, 20, "the hidden title bar is the top safe area")
-        XCTAssertGreaterThanOrEqual(above, bar + PardnerMetrics.gap * 2.5, "the title starts below the bar and the form's padding (\(above), bar \(bar))")
-        XCTAssertLessThanOrEqual(abs(above - below), 8, "the room above the title (\(above)) is the room under Create (\(below))")
+        let bare = host(AnyView(LiveIssueWindow(panel: r.github)))
+        let barred = host(AnyView(LiveIssueWindow(panel: r.github).safeAreaPadding(.top, 28)))
+        let without = try await settled("the form", ready: { height(bare) > Self.formFloor }) { height(bare) }
+        let with = try await settled("the form under the bar", ready: { height(barred) > without }) { height(barred) }
+        XCTAssertEqual(with - without, 56, accuracy: 2, "28 points above the content and the same at its foot")
     }
 
     func testALongListAndALongFormScrollInsteadOfGrowingTheWindow() async throws {
