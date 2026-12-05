@@ -59,7 +59,7 @@ test("the wizard pairs the bot after it wrote .env, and prints the string last",
   assert.equal(Buffer.from(loadPairing(dir).person).toString("hex"), OWNER);
   assert.match(
     text,
-    /Wrote .*\.env[\s\S]*Paired\. Add this device on your side with:\n[0-9a-f]{200,}\nName: .+\nDevice: [0-9a-f]{4}(-[0-9a-f]{4}){3}\n/,
+    /Wrote .*\.env[\s\S]*Paired\. Copy the string below and paste it into the app, under Settings, Bots, Add a bot:\n[0-9a-f]{200,}\nName: .+\nDevice: [0-9a-f]{4}(-[0-9a-f]{4}){3}\nCheck that the app shows this name and this short form before you confirm\.\n/,
   );
 });
 
@@ -68,7 +68,7 @@ test("setup prints the name and the short form that the string carries", async (
   const answers = ["127.0.0.1:4433", GENERATOR, OWNER, "Studio Mac", "", home];
   const { code, text } = await wizard(home, answers);
   assert.equal(code, 0, text);
-  const string = /with:\n([0-9a-f]+)\n/.exec(text)?.[1] as string;
+  const string = /Add a bot:\n([0-9a-f]+)\n/.exec(text)?.[1] as string;
   const decoded = decodePairingString(createNodePlatform(), string);
   assert.ok(decoded.ok);
   assert.equal(decoded.value.name, "Studio Mac");
