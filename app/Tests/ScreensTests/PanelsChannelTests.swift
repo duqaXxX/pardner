@@ -40,6 +40,13 @@ final class PanelsChannelTests: XCTestCase {
         var gate: PanelGate?
         /// Run while the link answers `found`: the reading goes on applying what the link delivers.
         var whileFound: (() -> Void)?
+        /// The channels whose history was read, and what each further page of it delivers, newest first: a page is applied only while `enough` has not settled the question.
+        var read: [Data] = []
+        var pages: [() -> Void] = []
+        /// The link could not ask a page (not ready, refused, or cut by a restart).
+        var readFails = false
+        /// The channels whose history cannot be asked, the others being read.
+        var unreadable: Set<Data> = []
     }
 
     private struct Rig {
@@ -64,6 +71,11 @@ final class PanelsChannelTests: XCTestCase {
             calls.asked.append(name)
             calls.whileFound?()
             return calls.found
+        }, read: { channel, enough in
+            calls.read.append(channel)
+            if calls.readFails || calls.unreadable.contains(channel) { return false }
+            while !calls.pages.isEmpty, !enough() { calls.pages.removeFirst()() }
+            return true
         })
         panels.retryAfter = .milliseconds(1)
         let rig = Rig(conversation: conversation, panels: panels, calls: calls)
@@ -271,6 +283,152 @@ final class PanelsChannelTests: XCTestCase {
         let request = put(rig, in: channel, at: 1, kind: 2, json: ["text": "/files", "open": true, "panel": "files"])
         put(rig, in: channel, at: 2, kind: 5, from: Self.id(0x0B), json: ["markdown": "", "panel": "files"], re: request)
         put(rig, in: channel, at: 3, kind: 2, from: Self.id(0x0C), json: ["text": "/open", "panel": "open"]) // hidden from any sender
+    }
+
+    /// The kind 14 that names a channel, as a light start delivers it: the only message of a channel not shown.
+    private func name(_ rig: Rig, in channel: Data, at position: Int = 0) {
+        put(rig, in: channel, at: position, kind: 14, json: ["name": "panels"])
+    }
+
+    func testAChannelAppsOwnNameIsTheOnlyMessageTheStartDeliversAndTheChannelIsReused() async {
+        // The app lost its record of the channel it made: its name (kind 14) is all the light start brought of it, and its history holds panel traffic alone.
+        let r = rig(alone: [other], found: [other])
+        name(r, in: other)
+        r.calls.pages = [{ [self] in panelTraffic(r, in: other) }]
+        let target = await r.panels.target()
+        XCTAssertEqual(target, .channel(other), "the channel is reused")
+        XCTAssertTrue(r.calls.created.isEmpty, "no second hidden channel")
+        XCTAssertEqual(r.calls.written, [other])
+        XCTAssertEqual(r.calls.read, [other], "its history was read before it was chosen")
+    }
+
+    func testOnlyAKind14NameIsNoOrdinaryMessageAndAnyOtherKindIs() {
+        // A light start delivers a channel not shown its name (kind 14) alone; kinds 15 to 17 never reach a channel not shown, so they are not taken for panel traffic.
+        let r = rig()
+        let named = Self.id(0x7E)
+        put(r, in: named, at: 0, kind: 14, json: [:])
+        XCTAssertEqual(r.conversation.reading.channels[named]?.holdsOnlyPanelMessages(), true, "kind 14")
+        let unopened = Self.id(0x7D)
+        put(r, in: unopened, at: 0, kind: 14)
+        XCTAssertEqual(r.conversation.reading.channels[unopened]?.holdsOnlyPanelMessages(), true, "a name counts whether its body is opened or not")
+        for kind in [13, 15, 16, 17] {
+            let channel = Self.id(UInt8(0x70 + kind))
+            put(r, in: channel, at: 0, kind: kind, json: [:])
+            XCTAssertEqual(r.conversation.reading.channels[channel]?.holdsOnlyPanelMessages(), false, "kind \(kind)")
+        }
+    }
+
+    func testAChannelWithOnlyItsNameAndNothingOlderIsReused() async {
+        let r = rig(alone: [other], found: [other])
+        name(r, in: other)
+        let target = await r.panels.target()
+        XCTAssertEqual(target, .channel(other))
+        XCTAssertEqual(r.calls.read, [other], "the name alone does not say the channel holds nothing else")
+    }
+
+    func testAHandMadeChannelCalledPanelsIsNotTakenOverWhenItsOrdinaryMessageIsInTheHistory() async {
+        // C-hand: the light start delivers a channel not shown its name and nothing of what a person wrote there; the name alone must not make it look empty.
+        let r = rig(alone: [other], found: [other])
+        name(r, in: other, at: 5)
+        r.calls.pages = [{ [self] in put(r, in: other, at: 1, kind: 2, json: ["text": "my notes"]) }]
+        let target = await r.panels.target()
+        XCTAssertEqual(target, .channel(made), "a channel with a message of the person is left as it is")
+        XCTAssertEqual(r.calls.created, ["panels"])
+        XCTAssertEqual(r.calls.written, [made], "the channel with messages is not named")
+    }
+
+    func testTheHistoryIsReadNoFurtherOnceAnOrdinaryMessageIsSeen() async {
+        let r = rig(alone: [other], found: [other])
+        name(r, in: other, at: 9)
+        r.calls.pages = [{ [self] in put(r, in: other, at: 5, kind: 2, json: ["text": "my notes"]) }, { XCTFail("an older page is asked for a channel already known to be an ordinary one") }]
+        _ = await r.panels.target()
+        XCTAssertEqual(r.calls.pages.count, 1, "the older page is left unread")
+    }
+
+    func testAnOrdinaryMessageOnAnOlderPageStillCountsAfterPanelTrafficOnANewerOne() async {
+        let r = rig(alone: [other], found: [other])
+        name(r, in: other, at: 9)
+        r.calls.pages = [{ [self] in panelTraffic(r, in: other) }, { [self] in put(r, in: other, at: 0, kind: 2, json: ["text": "my notes"]) }]
+        let target = await r.panels.target()
+        XCTAssertEqual(target, .channel(made))
+        XCTAssertTrue(r.calls.pages.isEmpty, "both pages were read")
+    }
+
+    func testAChannelWhoseHistoryCouldNotBeReadIsNeitherTakenNorReplacedByANewOne() async {
+        // Unknown is not empty, and a new channel made for every failed read would pile up hidden channels.
+        let r = rig(alone: [other], found: [other])
+        name(r, in: other)
+        r.calls.readFails = true
+        let target = await r.panels.target()
+        XCTAssertEqual(target, .unavailable(PanelsChannel.Words.notRead))
+        XCTAssertTrue(r.calls.created.isEmpty)
+        XCTAssertTrue(r.calls.written.isEmpty)
+        r.calls.readFails = false
+        let again = await r.panels.target()
+        XCTAssertEqual(again, .channel(other), "the next request reads it again")
+    }
+
+    func testAChannelWhoseHistoryCouldNotBeReadDoesNotEndTheSearchOfTheNextOne() async {
+        let (first, second) = (Self.id(0x61), Self.id(0x62))
+        let r = rig(alone: [first, second], found: [second, first])
+        name(r, in: first)
+        name(r, in: second)
+        r.calls.unreadable = [first]
+        let target = await r.panels.target()
+        XCTAssertEqual(target, .channel(second), "the next candidate is tried")
+        XCTAssertEqual(r.calls.read, [first, second])
+        XCTAssertTrue(r.calls.created.isEmpty)
+    }
+
+    func testAnUnreadableCandidateWithNoOtherTakenGivesTheSentenceAndMakesNoChannel() async {
+        let (first, second) = (Self.id(0x61), Self.id(0x62))
+        let r = rig(alone: [first, second], found: [first, second])
+        name(r, in: first)
+        put(r, in: second, at: 1, kind: 2, json: ["text": "notes for later"])
+        r.calls.unreadable = [first]
+        let target = await r.panels.target()
+        XCTAssertEqual(target, .unavailable(PanelsChannel.Words.notRead), "one could not be read, so unknown is not empty")
+        XCTAssertTrue(r.calls.created.isEmpty)
+    }
+
+    func testACandidateThePersonIsNoLongerAloneInAfterItsReadIsNotTaken() async {
+        let r = rig(alone: [other], found: [other])
+        name(r, in: other)
+        r.calls.pages = [{ [self] in panelTraffic(r, in: other); r.calls.alone = [] }] // a member joined while the pages were asked
+        let target = await r.panels.target()
+        XCTAssertEqual(target, .channel(made), "the channel is checked again after the read")
+        XCTAssertEqual(r.calls.created, ["panels"])
+        XCTAssertEqual(r.calls.written, [made])
+    }
+
+    func testACandidateWhoseEntryLeftTheReadingDuringItsReadIsNotTaken() async {
+        let r = rig(alone: [other], found: [other])
+        name(r, in: other)
+        r.calls.pages = [{ [self] in
+            panelTraffic(r, in: other)
+            r.conversation.apply(.delivered([.object(["do": .string("deletion"), "channel": .bytes(other), "scope": .string("channel")])]))
+        }]
+        let target = await r.panels.target()
+        XCTAssertNil(r.conversation.reading.channels[other])
+        XCTAssertEqual(target, .channel(made), "a channel the reading no longer holds is not the one that was read")
+        XCTAssertEqual(r.calls.created, ["panels"])
+    }
+
+    func testTheHistoryOfAChannelTheReadingAlreadyKnowsToBeOrdinaryIsNotRead() async {
+        let (talked, empty) = (Self.id(0x61), Self.id(0x62))
+        let r = rig(alone: [talked, empty], found: [talked, empty])
+        name(r, in: talked)
+        put(r, in: talked, at: 1, kind: 2, json: ["text": "notes for later"])
+        let target = await r.panels.target()
+        XCTAssertEqual(target, .channel(empty))
+        XCTAssertTrue(r.calls.read.isEmpty, "no request to the relay for a channel the reading has already ruled out; and none for one the reading holds no message of")
+    }
+
+    func testAChannelWithABotBoundIsNotReadEither() async {
+        let r = rig(alone: [other], found: [other])
+        bind(r, in: other)
+        _ = await r.panels.target()
+        XCTAssertTrue(r.calls.read.isEmpty)
     }
 
     func testAChannelOfThePanelsShapeIsReusedAndNamedBeforeAnotherIsMade() async {

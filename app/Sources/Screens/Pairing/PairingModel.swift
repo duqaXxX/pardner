@@ -95,7 +95,8 @@ public final class PairingModel {
         files = FileOpener(conversation: conversation, devices: devices, send: { channel, draft in try await controller.send(channel: channel, draft: draft) }) { await controller.fetchFile(channel: $0, blob: $1) }
         channels.files = files
         panels = PanelsChannel(conversation: conversation, create: { try await controller.createChannel(name: $0, quiet: true) }, write: { try await controller.arrange(.panels(channel: $0)) },
-                               alone: { await controller.aloneIn(channel: $0) }, found: { await controller.ownAloneNamed(name: $0) })
+                               alone: { await controller.aloneIn(channel: $0) }, found: { await controller.ownAloneNamed(name: $0) },
+                               read: { [weak conversation] channel, settled in await conversation?.history.load(channel: channel, until: settled) ?? false })
         files.panels = panels
         // The device that made a panel's request deletes it and the bot's answers once it has read them (design, D4); a failed deletion leaves them to the relay's own pruning.
         files.delete = { channel, refs in _ = try? await controller.deleteMessages(channel: channel, targets: refs.map { MessageReference(device: $0.device, name: $0.name) }) }

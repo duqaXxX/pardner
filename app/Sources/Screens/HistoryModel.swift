@@ -240,6 +240,16 @@ public final class HistoryModel {
         return true
     }
 
+    /// Loads the pages of `channel`, one after the other, until `settled` holds, its first message is held, or a page could not be asked or was cut (false). The Panels channel's
+    /// candidates are read this way: a channel not shown has only its name, and what else it holds is known by reading it.
+    func load(channel: Data, until settled: () -> Bool) async -> Bool {
+        let key = Key(channel: channel)
+        while !done.contains(key), !settled() {
+            if await older(key) == .stuck { return false }
+        }
+        return true
+    }
+
     // MARK: asking
 
     /// A go of the channel for one more page's worth of rows than its timeline holds.
