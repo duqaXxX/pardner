@@ -3,7 +3,9 @@
     "system/session_title_changed": "2.1.312",
     "system/hook_response": "2.1.319",
     "system/informational": "2.1.319",
-    "system/peer_message_hold": "2.1.319"
+    "system/peer_message_hold": "2.1.319",
+    "system/commands_changed": "2.1.337",
+    "system/hook_progress": "2.1.337"
   },
   "paths": {
     "assistant": {
@@ -187,7 +189,8 @@
       "written_at:string": "2.1.333"
     },
     "system/background_tasks_changed": {
-      "written_at:string": "2.1.333"
+      "written_at:string": "2.1.333",
+      "tasks[].start_time:number": "2.1.337"
     },
     "system/compact_boundary": {
       "written_at:string": "2.1.333"
