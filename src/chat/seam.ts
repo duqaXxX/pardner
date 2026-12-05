@@ -1280,10 +1280,26 @@ export interface GithubPullDetail extends GithubItemBase {
   readonly reviewDecision: string;
   /** As `GithubPull.checks`. */
   readonly checks: string;
+  /** The newest run of each check, failing first, at most 100; absent when there are none. */
+  readonly checkList?: readonly GithubCheck[];
   /** The issues it closes. */
   readonly closes: readonly GithubReference[];
   /** At most the 100 gh gives, with no paging; `changedFiles` says how many there are. */
   readonly files: readonly GithubPullFile[];
+}
+
+/** One check of a pull request, as the card lists it. */
+export interface GithubCheck {
+  readonly name: string;
+  /** The workflow of a check run; empty for a status context. */
+  readonly workflow: string;
+  /** `fail` for every state `GithubPull.checks` counts as failing, `pending` for the ones it counts as pending. */
+  readonly state: "fail" | "pending" | "pass" | "skipped" | "neutral";
+  /** ISO times; empty when not known (a check not ended, a status context). */
+  readonly startedAt: string;
+  readonly completedAt: string;
+  /** An `https` address of the check's page; empty otherwise. */
+  readonly url: string;
 }
 
 /** An issue or a pull request, told apart by `item`. */

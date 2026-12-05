@@ -257,6 +257,208 @@ test("gh's zero time for a date that is not set reads as no date", async (t) => 
   assert.deepEqual([detail.mergedAt, detail.closedAt], ["", ""]);
 });
 
+// A check run and a status context as `statusCheckRollup` holds them (gh 2.92.0, read on #392):
+// `name`, `workflowName`, `status`, `conclusion`, `startedAt`, `completedAt`, `detailsUrl`; and
+// `context`, `state`, `targetUrl`, `startedAt`. The values are synthetic.
+const checkRun = (name: string, conclusion: string, extra: Record<string, unknown> = {}) => ({
+  __typename: "CheckRun",
+  name,
+  workflowName: "CI",
+  status: conclusion === "" ? "IN_PROGRESS" : "COMPLETED",
+  conclusion,
+  startedAt: "2026-12-01T09:50:00Z",
+  completedAt: conclusion === "" ? "0001-01-01T00:00:00Z" : "2026-12-01T09:52:05Z",
+  detailsUrl: `https://github.com/alice/demo/actions/runs/${name}`,
+  ...extra,
+});
+const statusContext = (context: string, state: string, extra: Record<string, unknown> = {}) => ({
+  __typename: "StatusContext",
+  context,
+  state,
+  targetUrl: `https://ci.example.com/${context}`,
+  startedAt: "2026-12-01T09:51:00Z",
+  ...extra,
+});
+
+test("a pull request's checks are listed failing first, then pending, then the rest, each by name", async (t) => {
+  const { pull } = await world(
+    t,
+    behaviors(
+      pullView({
+        statusCheckRollup: [
+          checkRun("zeta", "SUCCESS"),
+          checkRun("alpha", "SUCCESS"),
+          checkRun("queued", ""),
+          checkRun("build", "CANCELLED"),
+          checkRun("skipme", "SKIPPED"),
+          checkRun("meh", "NEUTRAL"),
+          checkRun("stale", "STALE"),
+          statusContext("ci/legacy", "PENDING"),
+          statusContext("ci/broken", "ERROR"),
+          checkRun("lint", "TIMED_OUT"),
+        ],
+      }),
+    ),
+  );
+  const detail = await pull();
+  assert.deepEqual(
+    (detail.checkList ?? []).map((check) => [check.name, check.state]),
+    [
+      ["build", "fail"],
+      ["ci/broken", "fail"],
+      ["lint", "fail"],
+      ["ci/legacy", "pending"],
+      ["queued", "pending"],
+      ["stale", "pending"],
+      ["alpha", "pass"],
+      ["meh", "neutral"],
+      ["skipme", "skipped"],
+      ["zeta", "pass"],
+    ],
+  );
+  // The summary counts the same three failing.
+  assert.equal(detail.checks, "failing 3");
+});
+
+test("a check's workflow, times and url come from the run or from the status context", async (t) => {
+  const { pull } = await world(
+    t,
+    behaviors(
+      pullView({
+        statusCheckRollup: [checkRun("build", "SUCCESS"), statusContext("ci/legacy", "SUCCESS")],
+      }),
+    ),
+  );
+  const detail = await pull();
+  assert.deepEqual(detail.checkList, [
+    {
+      name: "build",
+      workflow: "CI",
+      state: "pass",
+      startedAt: "2026-12-01T09:50:00Z",
+      completedAt: "2026-12-01T09:52:05Z",
+      url: "https://github.com/alice/demo/actions/runs/build",
+    },
+    {
+      name: "ci/legacy",
+      workflow: "",
+      state: "pass",
+      startedAt: "2026-12-01T09:51:00Z",
+      completedAt: "",
+      url: "https://ci.example.com/ci/legacy",
+    },
+  ]);
+});
+
+test("gh's zero time of a check that has not ended reads as no time", async (t) => {
+  const { pull } = await world(
+    t,
+    behaviors(
+      pullView({
+        statusCheckRollup: [checkRun("build", "", { startedAt: "0001-01-01T00:00:00Z" })],
+      }),
+    ),
+  );
+  const [check] = (await pull()).checkList ?? [];
+  assert.deepEqual([check?.state, check?.startedAt, check?.completedAt], ["pending", "", ""]);
+});
+
+test("a check's url is kept only when it is an https address", async (t) => {
+  const urls = [
+    "http://ci.example.com/a",
+    "javascript:alert(1)",
+    "https://",
+    "not a url",
+    "",
+    "HTTPS://ci.example.com/b",
+    "https://other.example.org/c",
+  ];
+  const { pull } = await world(
+    t,
+    behaviors(
+      pullView({
+        statusCheckRollup: urls.map((url, index) =>
+          checkRun(`c${index}`, "SUCCESS", { detailsUrl: url }),
+        ),
+      }),
+    ),
+  );
+  assert.deepEqual(
+    ((await pull()).checkList ?? []).map((check) => check.url),
+    ["", "", "", "", "", "HTTPS://ci.example.com/b", "https://other.example.org/c"],
+  );
+});
+
+test("a check missing its url or its name reads as empty text", async (t) => {
+  const { pull } = await world(
+    t,
+    behaviors(
+      pullView({
+        statusCheckRollup: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS" }],
+      }),
+    ),
+  );
+  assert.deepEqual((await pull()).checkList, [
+    { name: "", workflow: "", state: "pass", startedAt: "", completedAt: "", url: "" },
+  ]);
+});
+
+test("only the newest run of a check is listed, as the summary counts it", async (t) => {
+  const { pull } = await world(
+    t,
+    behaviors(
+      pullView({
+        statusCheckRollup: [
+          checkRun("build", "FAILURE", { startedAt: "2026-12-01T09:00:00Z" }),
+          checkRun("build", "SUCCESS", { startedAt: "2026-12-01T10:00:00Z" }),
+        ],
+      }),
+    ),
+  );
+  const detail = await pull();
+  assert.deepEqual(
+    (detail.checkList ?? []).map((check) => [check.name, check.state]),
+    [["build", "pass"]],
+  );
+  assert.equal(detail.checks, "passed");
+});
+
+test("the list stops at 100 checks in its order, and the summary still counts all", async (t) => {
+  const failing = Array.from({ length: 5 }, (_, n) => checkRun(`z-fail-${n}`, "FAILURE"));
+  const passing = Array.from({ length: 115 }, (_, n) =>
+    checkRun(`a-pass-${String(n).padStart(3, "0")}`, "SUCCESS"),
+  );
+  const { pull } = await world(
+    t,
+    behaviors(pullView({ statusCheckRollup: [...passing, ...failing] })),
+  );
+  const detail = await pull();
+  const names = (detail.checkList ?? []).map((check) => check.name);
+  assert.equal(names.length, 100);
+  assert.deepEqual(
+    names.slice(0, 5),
+    failing.map((check) => check.name),
+  );
+  assert.equal(names[99], "a-pass-094");
+  assert.equal(detail.checks, "failing 5");
+});
+
+test("a pull request with no checks, or an older shape with no rollup, has no list", async (t) => {
+  const none = await world(t, behaviors(pullView({ statusCheckRollup: [] })));
+  assert.equal("checkList" in (await none.pull()), false);
+  const { statusCheckRollup: _, ...older } = pullView();
+  const gone = await world(t, behaviors(older));
+  assert.equal("checkList" in (await gone.pull()), false);
+});
+
+test("an issue has no list of checks", async (t) => {
+  const { issue } = await world(
+    t,
+    behaviors(issueView({ statusCheckRollup: [checkRun("a", "SUCCESS")] })),
+  );
+  assert.equal("checkList" in (await issue()), false);
+});
+
 test("a status that is not named, or a status run that fails, leaves status out and the card answers", async (t) => {
   for (const status of [
     { stdout: restIssue(null) },

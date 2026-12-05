@@ -307,7 +307,7 @@ struct GithubCommitRow: View {
                 // The hash is drawn under the button; VoiceOver still reads it with the subject, as it did when both were the button's label.
                 .accessibilityLabel(Text(verbatim: "\(commit.short) \(commit.subject)"))
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: commit.short).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                    Text(verbatim: commit.short).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.brandText)
                     if !commit.line.isEmpty { Text(verbatim: commit.line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1) }
                 }
             }

@@ -46,6 +46,74 @@ struct ItemDetail: Decodable, Equatable, Sendable {
         let removed: Int
     }
 
+    /// One check of a pull request's list (`GithubCheck`, `src/chat/seam.ts`).
+    struct Check: Decodable, Equatable, Sendable {
+        /// The token a row's mark and workflow are drawn in.
+        enum Tone: Equatable { case ok, fail, pending, muted }
+
+        let name: String
+        /// The workflow of a check run; empty for a status context.
+        let workflow: String
+        /// `fail`, `pending`, `pass`, `skipped` or `neutral`.
+        let state: String
+        let startedAt: String
+        let completedAt: String
+        let url: String
+
+        // A later bot may send fewer fields: a missing one reads empty, so the card still shows.
+        private enum Key: String, CodingKey { case name, workflow, state, startedAt, completedAt, url }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+            workflow = try c.decodeIfPresent(String.self, forKey: .workflow) ?? ""
+            state = try c.decodeIfPresent(String.self, forKey: .state) ?? ""
+            startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt) ?? ""
+            completedAt = try c.decodeIfPresent(String.self, forKey: .completedAt) ?? ""
+            url = try c.decodeIfPresent(String.self, forKey: .url) ?? ""
+        }
+
+        var tone: Tone {
+            switch state {
+            case "pass": .ok
+            case "fail": .fail
+            case "pending": .pending
+            default: .muted
+            }
+        }
+
+        var mark: String {
+            switch tone {
+            case .ok: "\u{2713}"
+            case .fail: "\u{2715}"
+            case .pending: "\u{25CF}"
+            case .muted: "\u{2013}"
+            }
+        }
+
+        /// `running` for a pending check that has started and `queued` for one that has not; else how long it took as the terminal counts a run (`2m 05s`) when both its times read; else nothing.
+        var timeWords: String {
+            if state == "pending" { return startedAt.isEmpty ? ItemWords.queued : ItemWords.running }
+            guard let start = GithubList.date(startedAt), let end = GithubList.date(completedAt) else { return "" }
+            return Naming.elapsed(end.timeIntervalSince(start))
+        }
+
+        /// Where a click on the name goes: an `https` address only.
+        var address: URL? { GithubList.address(url) }
+
+        /// What a screen reader says of the row, in words in place of the mark: `build, failed, 2m 05s`, `lint, running`. A state this app does not know has no state word.
+        var spoken: String {
+            let word: String = switch state {
+            case "pass": "passed"
+            case "fail": "failed"
+            case "pending": timeWords
+            case "skipped", "neutral": state
+            default: ""
+            }
+            return [name, word, state == "pending" ? "" : timeWords].filter { !$0.isEmpty }.joined(separator: ", ")
+        }
+    }
+
     let item: String
     let number: Int
     let title: String
@@ -77,6 +145,8 @@ struct ItemDetail: Decodable, Equatable, Sendable {
     let changedFiles: Int?
     let reviewDecision: String?
     let checks: String?
+    /// The checks one by one; nil from a bot that sends none, which leaves the summary line alone.
+    let checkList: [Check]?
     let closes: [Reference]?
     let files: [File]?
 
@@ -88,6 +158,8 @@ struct ItemDetail: Decodable, Equatable, Sendable {
 /// One line of a card's header: pills, then words.
 struct ItemLine: Equatable {
     var pills: [GithubPill] = []
+    /// The rows drawn under the line: a pull request's checks.
+    var checks: [ItemDetail.Check] = []
     let text: String
 }
 
@@ -199,6 +271,9 @@ extension ItemDetail {
     /// How many files changed that `files` does not list: gh gives at most 100.
     var moreFiles: Int { max(0, (changedFiles ?? 0) - (files?.count ?? 0)) }
 
+    /// Whether a check is still running, which keeps the card asking.
+    var hasPendingCheck: Bool { checkList?.contains { $0.state == "pending" } == true }
+
     var earlierWords: String { "\(earlier) earlier comment\(earlier == 1 ? "" : "s") not shown" }
 
     /// The header's lines after the headline: an issue's two, a pull request's four.
@@ -217,7 +292,7 @@ extension ItemDetail {
         return [
             ItemLine(pills: pills, text: head.isEmpty || base.isEmpty ? "" : "\(head) \u{2192} \(base)"),
             ItemLine(text: [ItemLines.opened(author, createdAt), ended ?? ItemLines.updated(updatedAt)].compactMap { $0 }.joined(separator: " \u{00B7} ")),
-            ItemLine(text: ["Checks: \(checks ?? "none")", review, size].compactMap { $0 }.joined(separator: " \u{00B7} ")),
+            ItemLine(checks: checkList ?? [], text: ["Checks: \(checks ?? "none")", review, size].compactMap { $0 }.joined(separator: " \u{00B7} ")),
             fields,
         ]
     }
@@ -231,6 +306,8 @@ enum ItemWords {
     static let cut = "This text is cut."
     static let noBody = "No description."
     static let noFiles = "No files changed."
+    static let running = "running"
+    static let queued = "queued"
 
     static func moreFiles(_ n: Int) -> String { "\(ItemLines.count(n, "more file"))" }
     static func restarted(_ bot: String) -> String { "\(bot) restarted before it answered. Read again." }
@@ -239,10 +316,12 @@ enum ItemWords {
 }
 
 /// Asks the bot for the issue or pull request the card shows, one request at a time, and keeps the last `cacheLimit` it answered for as long as the card is open. A move to
-/// one it holds asks nothing; closing the card drops the cache and the request, with any answer already on the relay.
+/// one it holds asks nothing; closing the card drops the cache and the request, with any answer already on the relay. While the pull request shown has a check pending, `keepFresh` asks for it again every `refreshEvery`.
 @MainActor @Observable
 final class GithubItems {
     static let cacheLimit = 8
+    /// How long the card waits between two asks while a check of the pull request it shows is pending.
+    static let refreshEvery = Duration.seconds(15)
 
     private let exchange: PanelExchange<ItemDetail>
     private let setting: @MainActor () -> Bool
@@ -255,6 +334,8 @@ final class GithubItems {
     private var cache: [ItemKey: ItemDetail] = [:]
     /// The keys in the cache, the oldest first.
     private var kept: [ItemKey] = []
+    /// The wait between two ticks of `keepFresh`; a test drives it. It throws when its task is cancelled, as `Task.sleep` does.
+    @ObservationIgnored var pause: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
     init(opener: FileOpener, setting: @escaping @MainActor () -> Bool) {
         self.setting = setting
@@ -297,6 +378,22 @@ final class GithubItems {
 
     func readAgain() { if let current { ask(current) } }
 
+    /// Asks again for the item shown, keeping what the card holds of it until the new answer comes: only when no request waits, the bot serves the cards and the setting is on.
+    func recheck() {
+        guard let current, !exchange.waiting, exchange.served == true, setting() else { return }
+        ask(current)
+    }
+
+    /// Until its task is cancelled (the card closes or shows another item), every `refreshEvery` asks again if the answer shown has a pending check. The condition is read at each tick:
+    /// a card opened before its first answer has none yet and must tick once it comes. A cancelled sleep throws, which ends the loop.
+    func keepFresh() async throws {
+        while true {
+            try await pause(Self.refreshEvery)
+            try Task.checkCancellation()
+            if detail?.hasPendingCheck == true { recheck() }
+        }
+    }
+
     /// The GitHub setting changed (a switch of the General pane, kept in the defaults, which nothing observes): the view says so, and the note is read again.
     func settingChanged() { settingChanges += 1 }
 
@@ -326,8 +423,10 @@ final class GithubItems {
     func settle() async {
         await exchange.settleAnswered()
         if let value = exchange.value {
-            if let key = value.key, key == requested, cache[key] == nil {
+            if let key = value.key, key == requested {
+                // A refresh replaces the entry of its key, which stays once in the order.
                 cache[key] = value
+                kept.removeAll { $0 == key }
                 kept.append(key)
                 while kept.count > Self.cacheLimit { cache[kept.removeFirst()] = nil }
             }
@@ -378,6 +477,8 @@ struct GithubItemView: View {
         .background(PardnerColor.bg)
         // The bot's answer is read, cached and deleted from the relay as it comes; a request replaced meanwhile is deleted too.
         .task(id: items.answered) { await items.settle() }
+        // The timed refresh, awaited here so that the card's closing or a move to another item cancels it (a task of its own would outlive both).
+        .task(id: key) { do { try await items.keepFresh() } catch {} }
         .onChange(of: items.supersededRead) { items.sweep() }
         // The profile may be read after the card opened; the switch is in the defaults, which the model cannot observe: the view hears both and tells the model.
         .onChange(of: items.served) { items.servedChanged() }
@@ -406,6 +507,7 @@ struct GithubItemView: View {
                     if !line.text.isEmpty { Text(verbatim: line.text).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1) }
                     Spacer(minLength: 0)
                 }
+                if !line.checks.isEmpty { ItemChecks(checks: line.checks) }
             }
             note
         }
@@ -470,6 +572,51 @@ struct GithubItemView: View {
             if let position = viewer.position { Text(verbatim: position).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize() }
         }
         .padding(.horizontal, PardnerMetrics.gap * 1.5).frame(height: FileViewer.barHeight)
+    }
+}
+
+/// The rows of a pull request's checks, under its `Checks:` line: a mark in the state's token, the name (a click opens its page), the workflow, and the time. Past `shown` rows it scrolls.
+private struct ItemChecks: View {
+    let checks: [ItemDetail.Check]
+    @Environment(\.openURL) private var openURL
+
+    static let rowHeight: CGFloat = 20
+    static let shown = 6
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(checks.enumerated()), id: \.offset) { _, check in row(check) }
+            }
+        }
+        .frame(height: CGFloat(min(checks.count, Self.shown)) * Self.rowHeight)
+    }
+
+    private func color(_ tone: ItemDetail.Check.Tone) -> Color {
+        switch tone {
+        case .ok: PardnerColor.okText
+        case .fail: PardnerColor.delText
+        case .pending: PardnerColor.agentText
+        case .muted: PardnerColor.muted
+        }
+    }
+
+    private func row(_ check: ItemDetail.Check) -> some View {
+        HStack(spacing: 8) {
+            Text(verbatim: check.mark).foregroundStyle(color(check.tone)).frame(width: 12)
+            if let url = check.address {
+                Button { openURL(url) } label: { Text(verbatim: check.name).lineLimit(1).truncationMode(.tail) }
+                    .buttonStyle(.clickable).foregroundStyle(PardnerColor.brandText)
+            } else {
+                Text(verbatim: check.name).foregroundStyle(PardnerColor.text).lineLimit(1).truncationMode(.tail)
+            }
+            if !check.workflow.isEmpty { Text(verbatim: check.workflow).foregroundStyle(PardnerColor.muted).lineLimit(1) }
+            Spacer(minLength: 8)
+            Text(verbatim: check.timeWords).foregroundStyle(PardnerColor.muted).lineLimit(1).fixedSize()
+        }
+        .font(PardnerFont.ui(size: 12, weight: .regular))
+        .frame(height: Self.rowHeight)
+        .accessibilityElement(children: .combine).accessibilityLabel(check.spoken)
     }
 }
 

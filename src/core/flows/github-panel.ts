@@ -56,7 +56,7 @@ const PULL_FIELDS =
   "number,title,author,updatedAt,isDraft,headRefName,baseRefName,reviewDecision,statusCheckRollup,url";
 // Fields of the commit's line: sha, author name, author date, subject, apart by the unit separator.
 const LOG_FORMAT = "--format=%H%x1f%an%x1f%aI%x1f%s";
-const FAILED = new Set([
+export const FAILED = new Set([
   "FAILURE",
   "ERROR",
   "TIMED_OUT",
@@ -64,7 +64,7 @@ const FAILED = new Set([
   "STARTUP_FAILURE",
   "ACTION_REQUIRED",
 ]);
-const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+export const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 // The address `gh issue create` prints last: the host, owner, name and the issue's number.
 const ISSUE_URL = /^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/issues\/(\d+)$/;
 const CONTROL = /\p{Cc}/u;
@@ -84,7 +84,7 @@ const exit = (code: number | null): string => (code === null ? "unknown" : Strin
  * by its name and workflow; the latest `startedAt` wins, a run with none is the oldest, and of equal
  * starts the first in the list stays. The rollup carries no event, which gh's key also holds.
  */
-function newestRuns(rollup: readonly unknown[]): Record<string, unknown>[] {
+export function newestRuns(rollup: readonly unknown[]): Record<string, unknown>[] {
   const started = (check: Record<string, unknown>) => Date.parse(text(check.startedAt)) || 0;
   const seen = new Set<string>();
   const kept: Record<string, unknown>[] = [];
@@ -99,6 +99,12 @@ function newestRuns(rollup: readonly unknown[]): Record<string, unknown>[] {
   return kept;
 }
 
+/** A check's state in GitHub's words: a status context has a `state`; a check run is done when it has a `conclusion`. */
+export function rawState(check: Record<string, unknown>): string {
+  if (check.__typename === "StatusContext") return text(check.state);
+  return text(check.status) === "COMPLETED" ? text(check.conclusion) : "PENDING";
+}
+
 /**
  * The state of a pull request's checks as a short state, from gh's `statusCheckRollup`: `none`,
  * `passed`, `failing <n>`, or `pending <done>/<total>` over the newest run of each check (a failure
@@ -110,13 +116,7 @@ export function checksOf(rollup: unknown): string {
   let pending = 0;
   const runs = newestRuns(rollup);
   for (const check of runs) {
-    // A status context has a `state`; a check run is done when it has a `conclusion`.
-    const state =
-      check.__typename === "StatusContext"
-        ? text(check.state)
-        : text(check.status) === "COMPLETED"
-          ? text(check.conclusion)
-          : "PENDING";
+    const state = rawState(check);
     if (FAILED.has(state)) failing += 1;
     else if (!PASSED.has(state)) pending += 1;
   }

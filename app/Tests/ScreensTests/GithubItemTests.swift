@@ -1,6 +1,7 @@
 // The issue and pull request cards' rules (cards design, sections 4 and 5): the bot's answer decoded with and without the fields of one kind, the header's lines, where a
 // reference opens, and the card's model over the stand-in link of `FilesPanelFixture`: its request (with `item` and `number`), the answer matched to the kind and the number
-// asked for, the cache, the lone card, an old bot, and every closing ending the request. Fixtures are synthetic.
+// asked for, the cache, the lone card, an old bot, and every closing ending the request; a pull request's checks (the list's rows and the timed refresh on a clock a test drives).
+// Fixtures are synthetic.
 @testable import Conversation
 import DesignSystem
 import Foundation
@@ -8,6 +9,22 @@ import Foundation
 @testable import Screens
 import SwiftUI
 import XCTest
+
+/// The pause between two ticks of the card's refresh, in a test's hands: `sleep` waits until `fire` lets the oldest go, and throws `CancellationError` when its task is
+/// cancelled, as `Task.sleep` does.
+@MainActor
+private final class TickClock {
+    private(set) var sleeps: [Duration] = []
+    private var fired = 0
+
+    func sleep(_ duration: Duration) async throws {
+        let id = sleeps.count
+        sleeps.append(duration)
+        while id >= fired { try await Task.sleep(for: .milliseconds(1)) }
+    }
+
+    func fire() { if fired < sleeps.count { fired += 1 } }
+}
 
 @MainActor
 final class GithubItemTests: XCTestCase {
@@ -317,6 +334,280 @@ final class GithubItemTests: XCTestCase {
         r.github.follow(nil)
         XCTAssertFalse(r.github.viewer.isOpen)
         XCTAssertEqual(r.github.viewer.items.cachedCount, 0)
+    }
+
+    // MARK: a pull request's checks
+
+    /// A check of `checkList` as the bot writes it (`GithubCheck`, `src/chat/seam.ts`).
+    private func check(_ name: String, _ state: String, workflow: String = "CI", started: String = "2026-12-01T09:50:00Z", completed: String = "2026-12-01T09:52:05Z", url: String = "https://github.com/o/demo/actions/runs/1") -> [String: Any] {
+        ["name": name, "workflow": workflow, "state": state, "startedAt": started, "completedAt": completed, "url": url]
+    }
+
+    func testAPullRequestsChecksLineCarriesTheListAndAnOlderBotsAnswerHasNone() throws {
+        let list = [check("build", "fail"), check("lint", "pass")]
+        let with = try XCTUnwrap(read(detail("pull", 8, ["checkList": list]))).lines
+        XCTAssertEqual(with[2].checks.map(\.name), ["build", "lint"])
+        XCTAssertEqual(with[2].checks.map(\.state), ["fail", "pass"])
+        XCTAssertEqual(with[2].checks[0].workflow, "CI")
+        XCTAssertEqual(with[2].text, "Checks: passed \u{00B7} +12 \u{2212}3 in 2 files", "the summary stays")
+        let older = try XCTUnwrap(read(detail("pull", 8)))
+        XCTAssertNil(older.checkList, "a bot that sends no list still decodes")
+        XCTAssertEqual(older.lines[2].checks, [])
+        XCTAssertFalse(older.hasPendingCheck)
+        XCTAssertEqual(try XCTUnwrap(read(detail("issue", 8))).lines.flatMap(\.checks), [])
+    }
+
+    func testACheckRowSaysItsMarkToneTimeAndAddress() throws {
+        func row(_ json: [String: Any]) throws -> ItemDetail.Check { try XCTUnwrap(read(detail("pull", 8, ["checkList": [json]]))?.checkList?.first) }
+        let passed = try row(check("a", "pass"))
+        XCTAssertEqual(passed.tone, .ok)
+        XCTAssertEqual(passed.mark, "\u{2713}")
+        XCTAssertEqual(passed.timeWords, "2m 05s")
+        XCTAssertEqual(passed.address, URL(string: "https://github.com/o/demo/actions/runs/1"))
+        let failed = try row(check("b", "fail", url: "http://ci.example.com/b"))
+        XCTAssertEqual(failed.tone, .fail)
+        XCTAssertEqual(failed.mark, "\u{2715}")
+        XCTAssertEqual(failed.timeWords, "2m 05s")
+        XCTAssertNil(failed.address, "only an https address opens")
+        let running = try row(check("c", "pending", completed: ""))
+        XCTAssertEqual(running.tone, .pending)
+        XCTAssertEqual(running.mark, "\u{25CF}")
+        XCTAssertEqual(running.timeWords, "running")
+        let noStart = try row(check("d", "pending", started: "", completed: ""))
+        XCTAssertEqual(noStart.timeWords, "queued", "a pending check with no start has not started")
+        XCTAssertEqual(try row(check("e", "pass", started: "", completed: "2026-12-01T09:52:05Z")).timeWords, "", "one time alone gives no duration")
+        XCTAssertEqual(try row(check("f", "pass", completed: "not a time")).timeWords, "")
+        XCTAssertEqual(try row(check("g", "pass", started: "2026-12-01T09:50:00Z", completed: "2026-12-01T09:50:07Z")).timeWords, "7s")
+        XCTAssertEqual(try row(check("h", "skipped")).tone, .muted)
+        XCTAssertEqual(try row(check("i", "neutral")).tone, .muted)
+        XCTAssertEqual(try row(check("j", "something new")).tone, .muted, "a state this app does not know is drawn muted")
+        XCTAssertNil(try row(check("k", "pass", url: "")).address)
+    }
+
+    func testACheckMissingFieldsStillDecodesAndTheCardKeepsItsOtherFields() throws {
+        let item = try XCTUnwrap(read(detail("pull", 8, ["checkList": [["name": "build", "state": "pass"], [String: Any]()]])), "a check a later bot sends with fewer fields must not fail the card")
+        XCTAssertEqual(item.title, "Title 8")
+        XCTAssertEqual(item.checkList?.count, 2)
+        let build = try XCTUnwrap(item.checkList?.first)
+        XCTAssertEqual([build.name, build.state, build.workflow, build.startedAt, build.completedAt, build.url], ["build", "pass", "", "", "", ""])
+        XCTAssertEqual(build.timeWords, "")
+        XCTAssertNil(build.address)
+        XCTAssertEqual(item.checkList?.last?.name, "", "even an empty object reads")
+    }
+
+    func testAPendingCheckIsRunningOnlyOnceItHasStarted() throws {
+        func row(_ json: [String: Any]) throws -> ItemDetail.Check { try XCTUnwrap(read(detail("pull", 8, ["checkList": [json]]))?.checkList?.first) }
+        XCTAssertEqual(try row(check("a", "pending", completed: "")).timeWords, "running")
+        XCTAssertEqual(try row(check("b", "pending", started: "", completed: "")).timeWords, "queued")
+    }
+
+    func testACheckRowIsReadInWordsNotByItsMark() throws {
+        func spoken(_ state: String, started: String = "2026-12-01T09:50:00Z", completed: String = "2026-12-01T09:52:05Z", name: String = "build") throws -> String {
+            try XCTUnwrap(read(detail("pull", 8, ["checkList": [check(name, state, started: started, completed: completed)]]))?.checkList?.first).spoken
+        }
+        XCTAssertEqual(try spoken("fail"), "build, failed, 2m 05s")
+        XCTAssertEqual(try spoken("pass"), "build, passed, 2m 05s")
+        XCTAssertEqual(try spoken("pending", completed: ""), "build, running")
+        XCTAssertEqual(try spoken("pending", started: "", completed: ""), "build, queued")
+        XCTAssertEqual(try spoken("skipped"), "build, skipped, 2m 05s")
+        XCTAssertEqual(try spoken("neutral", started: "", completed: ""), "build, neutral")
+        XCTAssertEqual(try spoken("something new", started: "", completed: ""), "build", "an unknown state gets no state word")
+        XCTAssertEqual(try spoken("fail", started: "", completed: "", name: ""), "failed", "no empty part is read")
+    }
+
+    func testAPullRequestHasAPendingCheckOnlyWhenTheListSaysSo() throws {
+        func pending(_ states: [String]) throws -> Bool {
+            try XCTUnwrap(read(detail("pull", 8, ["checkList": states.map { check("c", $0) }]))).hasPendingCheck
+        }
+        XCTAssertTrue(try pending(["pass", "pending"]))
+        XCTAssertFalse(try pending(["pass", "fail", "skipped", "neutral"]))
+        XCTAssertFalse(try pending([]))
+        XCTAssertFalse(try XCTUnwrap(read(detail("pull", 8, ["checks": "pending 1/2"]))).hasPendingCheck, "the summary alone is not the list")
+    }
+
+    func testTheCardDrawsTheChecksRowsUnderTheChecksLine() async throws {
+        // One card for each picture: a card on screen settles answers on its own task too, which a second answer in the test would race.
+        func card(_ extra: [String: Any]) async throws -> Data {
+            let r = try await listed()
+            r.github.open(pull: try XCTUnwrap(r.github.list?.prs.first))
+            await answer(r, number: 18, detail("pull", 18, extra))
+            return try picture(r)
+        }
+        let summary = try await card([:])
+        let running = try await card(["checkList": [check("build", "fail"), check("lint", "pending", completed: "")]])
+        XCTAssertNotEqual(summary, running, "the rows are drawn under the Checks: line")
+        let finished = try await card(["checkList": [check("build", "fail"), check("lint", "pass")]])
+        XCTAssertNotEqual(running, finished, "a pending row is drawn other than a finished one")
+    }
+
+    // MARK: the timed refresh
+
+    /// The panel's list read, the pull request 18 opened, a clock a test drives set, and the loop started on a task of the test's.
+    private func refreshing(started: Bool = true) async throws -> (FilesPanelFixture, GithubItems, TickClock, Task<Void, Error>?) {
+        let r = try await listed()
+        let items = r.github.viewer.items
+        let clock = TickClock()
+        items.pause = { try await clock.sleep($0) }
+        r.github.open(pull: try XCTUnwrap(r.github.list?.prs.first))
+        await sent(r, 1)
+        let loop = started ? Task { try await items.keepFresh() } : nil
+        return (r, items, clock, loop)
+    }
+
+    private func pendingAnswer(_ extra: [String: Any] = [:]) -> [String: Any] { detail("pull", 18, ["checkList": [check("build", "pending", completed: "")]].merging(extra) { $1 }) }
+
+    /// One tick: the clock lets the pause go, and the loop is asleep again once its answer to the tick is done.
+    private func tick(_ r: FilesPanelFixture, _ clock: TickClock) async {
+        let before = clock.sleeps.count
+        clock.fire()
+        await r.until("the loop sleeps again") { clock.sleeps.count == before + 1 }
+    }
+
+    func testTheLoopAsksAgainEveryFifteenSecondsWhileACheckIsPending() async throws {
+        let (r, items, clock, loop) = try await refreshing()
+        await answer(r, number: 18, pendingAnswer())
+        await r.until("the loop sleeps") { clock.sleeps.count == 1 }
+        XCTAssertEqual(clock.sleeps, [.seconds(15)])
+        await tick(r, clock)
+        await sent(r, 2)
+        let second = try requests(r)[1]
+        XCTAssertEqual(second["item"] as? String, "pull")
+        XCTAssertEqual(second["number"] as? Int, 18)
+        loop?.cancel()
+        XCTAssertNotNil(items.detail)
+    }
+
+    func testTheLoopStopsAskingWhenNoCheckIsPendingAndTheCardKeepsTheAnswer() async throws {
+        let (r, items, clock, loop) = try await refreshing()
+        await answer(r, number: 18, pendingAnswer())
+        await r.until("the loop sleeps") { clock.sleeps.count == 1 }
+        await tick(r, clock)
+        await answer(r, number: 18, nth: 2, detail("pull", 18, ["checkList": [check("build", "pass")]]))
+        XCTAssertFalse(try XCTUnwrap(items.detail).hasPendingCheck)
+        await tick(r, clock)
+        await tick(r, clock)
+        XCTAssertEqual(try requests(r).count, 2, "no check is pending: the ticks ask nothing")
+        loop?.cancel()
+    }
+
+    func testATickWhileARequestWaitsAsksNothing() async throws {
+        let (r, items, clock, loop) = try await refreshing()
+        await answer(r, number: 18, pendingAnswer())
+        await r.until("the loop sleeps") { clock.sleeps.count == 1 }
+        await tick(r, clock)
+        await sent(r, 2)
+        XCTAssertTrue(items.asking)
+        await tick(r, clock)
+        await tick(r, clock)
+        XCTAssertEqual(try requests(r).count, 2, "the second request has no answer yet: the next ticks wait for it")
+        loop?.cancel()
+    }
+
+    func testARefreshedAnswerReplacesTheEntryWhileTheCardStaysDrawn() async throws {
+        let (r, items, clock, loop) = try await refreshing()
+        await answer(r, number: 18, pendingAnswer(["body": "First"]))
+        await r.until("the loop sleeps") { clock.sleeps.count == 1 }
+        await tick(r, clock)
+        await sent(r, 2)
+        XCTAssertEqual(items.detail?.body, "First", "the last answer stays on screen while the new one travels")
+        XCTAssertNil(items.note)
+        XCTAssertEqual(items.cachedCount, 1)
+        await answer(r, number: 18, nth: 2, detail("pull", 18, ["body": "Second", "checkList": [check("build", "pass")]]))
+        XCTAssertEqual(items.detail?.body, "Second")
+        XCTAssertEqual(items.cachedCount, 1)
+        XCTAssertNil(items.note)
+        loop?.cancel()
+    }
+
+    func testAFailedTickLeavesTheLastAnswerAndTheNextTickAsksAgain() async throws {
+        let (r, items, clock, loop) = try await refreshing()
+        await answer(r, number: 18, pendingAnswer(["body": "First"]))
+        await r.until("the loop sleeps") { clock.sleeps.count == 1 }
+        await tick(r, clock)
+        await answer(r, number: 18, nth: 2, ["not": "a card"])
+        XCTAssertEqual(items.detail?.body, "First")
+        XCTAssertNil(items.note, "a failure shows only with no answer to show")
+        await tick(r, clock)
+        await sent(r, 3)
+        loop?.cancel()
+    }
+
+    func testEightTicksNeverEvictTheShownAnswer() async throws {
+        let (r, items, clock, loop) = try await refreshing()
+        await answer(r, number: 18, pendingAnswer())
+        await r.until("the loop sleeps") { clock.sleeps.count == 1 }
+        for n in 2...9 {
+            await tick(r, clock)
+            await answer(r, number: 18, nth: n, pendingAnswer(["body": "Answer \(n)"]))
+        }
+        XCTAssertEqual(items.detail?.body, "Answer 9", "nine answers of one key, the cache's limit is eight")
+        XCTAssertEqual(items.cachedCount, 1)
+        loop?.cancel()
+    }
+
+    func testARefreshKeepsOneCopyOfTheKeyInTheCachesOrder() async throws {
+        let (r, items, clock, loop) = try await refreshing()
+        await answer(r, number: 18, pendingAnswer())
+        await r.until("the loop sleeps") { clock.sleeps.count == 1 }
+        await tick(r, clock)
+        await answer(r, number: 18, nth: 2, pendingAnswer(["body": "Second"]))
+        loop?.cancel()
+        // Seven other items fill the cache to eight: the pull request, the oldest, is the one that goes with the ninth, once.
+        for n in 100...106 {
+            items.show(ItemKey(kind: .issue, number: n))
+            await answer(r, number: n, detail("issue", n))
+        }
+        XCTAssertEqual(items.cachedCount, 8)
+        items.show(ItemKey(kind: .issue, number: 107))
+        await answer(r, number: 107, detail("issue", 107))
+        XCTAssertEqual(items.cachedCount, 8)
+        items.show(ItemKey(kind: .pull, number: 18))
+        XCTAssertNil(items.detail, "the oldest left with the ninth: one copy of its key was kept, not two")
+    }
+
+    func testALoopStartedWithNoAnswerTicksOnceTheFirstAnswerWithAPendingCheckComes() async throws {
+        let (r, items, clock, loop) = try await refreshing()
+        await r.until("the loop sleeps") { clock.sleeps.count == 1 }
+        XCTAssertNil(items.detail)
+        await tick(r, clock)
+        XCTAssertEqual(try requests(r).count, 1, "no answer yet: the tick asks nothing, and the loop goes on")
+        await answer(r, number: 18, pendingAnswer())
+        await tick(r, clock)
+        await sent(r, 2)
+        loop?.cancel()
+    }
+
+    func testCancellingTheLoopEndsItWithNoFurtherRequest() async throws {
+        let (r, _, clock, loop) = try await refreshing()
+        await answer(r, number: 18, pendingAnswer())
+        await r.until("the loop sleeps") { clock.sleeps.count == 1 }
+        let task = try XCTUnwrap(loop)
+        task.cancel()
+        let result = await task.result
+        XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError) }
+        clock.fire()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(clock.sleeps.count, 1, "no second sleep")
+        XCTAssertEqual(try requests(r).count, 1, "and no request after the cancellation")
+    }
+
+    func testARecheckAsksOnlyForAShownItemWithTheBotServingAndTheSettingOn() async throws {
+        let r = try await listed()
+        let items = r.github.viewer.items
+        items.recheck()
+        XCTAssertEqual(try requests(r).count, 0, "nothing shown")
+        r.github.open(pull: try XCTUnwrap(r.github.list?.prs.first))
+        await sent(r, 1)
+        items.recheck()
+        XCTAssertEqual(try requests(r).count, 1, "a request waits")
+        await answer(r, number: 18, pendingAnswer())
+        r.setting.on = false
+        items.recheck()
+        XCTAssertFalse(items.asking, "the setting is off")
+        r.setting.on = true
+        items.recheck()
+        XCTAssertTrue(items.asking)
+        await sent(r, 2)
     }
 
     // MARK: drawn

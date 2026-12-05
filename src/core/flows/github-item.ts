@@ -6,16 +6,20 @@
  * cli/cli `api/query_builder.go`.
  */
 import type {
+  GithubCheck,
   GithubComment,
   GithubIssueDetail,
   GithubItemDetail,
   GithubPullDetail,
   GithubReference,
 } from "../../chat/seam.ts";
+import { FAILED, newestRuns, PASSED, rawState } from "./github-panel.ts";
 
 /** The most bytes of an issue's body and of each comment's, and of all the comments an answer holds. */
 export const BODY_BYTES = 64 * 1024;
 export const COMMENTS_BYTES = 256 * 1024;
+/** The most checks of a pull request's list; the summary counts all. */
+const CHECKS_LISTED = 100;
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const object = (value: unknown): Record<string, unknown> =>
@@ -87,11 +91,56 @@ function referencesOf(entries: unknown): GithubReference[] {
   return found;
 }
 
+/** An address only when it is an `https` one with a host, as the app opens it. */
+const httpsUrl = (value: unknown): string => {
+  const url = URL.canParse(text(value)) ? new URL(text(value)) : null;
+  return url !== null && url.protocol === "https:" && url.host !== "" ? text(value) : "";
+};
+
+const checkStateOf = (raw: string): GithubCheck["state"] => {
+  if (FAILED.has(raw)) return "fail";
+  if (!PASSED.has(raw)) return "pending";
+  return raw === "SKIPPED" ? "skipped" : raw === "NEUTRAL" ? "neutral" : "pass";
+};
+const CHECK_ORDER: Record<GithubCheck["state"], number> = {
+  fail: 0,
+  pending: 1,
+  pass: 2,
+  skipped: 2,
+  neutral: 2,
+};
+
+/**
+ * A pull request's checks from gh's `statusCheckRollup`: the newest run of each, failing first, then
+ * pending, then the rest, each group by name, at most `CHECKS_LISTED`. Absent when there are none.
+ */
+function checkListOf(rollup: unknown): readonly GithubCheck[] | undefined {
+  if (!Array.isArray(rollup)) return undefined;
+  const checks = newestRuns(rollup).map((run): GithubCheck => {
+    const status = run.__typename === "StatusContext";
+    return {
+      name: text(status ? run.context : run.name),
+      workflow: status ? "" : text(run.workflowName),
+      state: checkStateOf(rawState(run)),
+      startedAt: dateOf(run.startedAt),
+      completedAt: dateOf(run.completedAt),
+      url: httpsUrl(status ? run.targetUrl : run.detailsUrl),
+    };
+  });
+  checks.sort(
+    (a, b) =>
+      CHECK_ORDER[a.state] - CHECK_ORDER[b.state] ||
+      (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+  );
+  return checks.length === 0 ? undefined : checks.slice(0, CHECKS_LISTED);
+}
+
 /**
  * The item `number` of kind `item` from `view`, gh's JSON, or null when it is not that item. A pull
  * request's comments and its submitted reviews are one list by time; a pending review has no
  * `submittedAt` and is a draft no one else sees, and a `COMMENTED` review with no text is dropped. `status` is the issue's planning status ("" for
- * none); `checks` is the pull request's, reduced by the caller.
+ * none); `checks` is the pull request's, reduced by the caller; its `checkList` comes from the same
+ * `statusCheckRollup` (design of 2026-12-05, section 3).
  */
 export function itemDetail(
   item: "issue" | "pull",
@@ -147,6 +196,7 @@ export function itemDetail(
     };
     return issue;
   }
+  const checkList = checkListOf(raw.statusCheckRollup);
   const pull: GithubPullDetail = {
     ...base,
     item,
@@ -159,6 +209,7 @@ export function itemDetail(
     changedFiles: count(raw.changedFiles),
     reviewDecision: text(raw.reviewDecision),
     checks,
+    ...(checkList === undefined ? {} : { checkList }),
     closes: referencesOf(raw.closingIssuesReferences),
     files: list(raw.files).flatMap((entry) => {
       const file = object(entry);
