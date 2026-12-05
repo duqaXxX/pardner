@@ -30,8 +30,9 @@ final class ScreensTests: XCTestCase {
         _ = PardnerFonts.register()
         let sample = Samples.model()
         var pictures: [Data] = []
+        let store = ColumnsStore.own()
         for name in [NSAppearance.Name.aqua, .darkAqua] {
-            let view = NSHostingView(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread))
+            let view = NSHostingView(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread).environment(\.columnsStore, store))
             view.appearance = NSAppearance(named: name)
             view.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
             view.layoutSubtreeIfNeeded()
@@ -175,20 +176,15 @@ final class ScreensTests: XCTestCase {
         body(name, defaults)
     }
 
-    /// `MainWindow` over the samples with a thread open, in a window whose size follows its SwiftUI content as the app's does, with its
-    /// own autosave and first-launch state cleared before and after. `body` runs while the window is open; it is closed before the cleanup.
+    /// `MainWindow` over the samples with a thread open, in a window whose size follows its SwiftUI content as the app's does, with the
+    /// autosave and first-launch state of `store`, its own unless the test passes one. `body` runs while the window is open; it is closed after.
     @MainActor
-    private func withRealWindow(_ body: (_ window: NSWindow, _ split: ColumnSplitView, _ settle: () -> Void) throws -> Void) throws {
+    private func withRealWindow(store: ColumnsStore = .own(), _ body: (_ window: NSWindow, _ split: ColumnSplitView, _ settle: () -> Void) throws -> Void) throws {
         _ = NSApplication.shared
         _ = PardnerFonts.register()
-        let saved = ["NSSplitView Subview Frames MainWindow.columns", FirstLaunch.sidebarKey, FirstLaunch.panelKey, FirstLaunch.panelMoveKey]
-        for key in saved { UserDefaults.standard.removeObject(forKey: key) }
         let sample = Samples.model()
-        let window = UnconstrainedWindow(contentViewController: NSHostingController(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread)))
-        defer {
-            window.close()
-            for key in saved { UserDefaults.standard.removeObject(forKey: key) }
-        }
+        let window = UnconstrainedWindow(contentViewController: NSHostingController(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread).environment(\.columnsStore, store)))
+        defer { window.close() }
         window.styleMask = [.titled, .resizable]
         window.setContentSize(NSSize(width: 1400, height: 800))
         window.makeKeyAndOrderFront(nil)
@@ -198,6 +194,14 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(window.contentView?.frame.width, 1400, "the test window was resized by its environment")
         func find(_ view: NSView) -> ColumnSplitView? { (view as? ColumnSplitView) ?? view.subviews.lazy.compactMap(find).first }
         try body(window, try XCTUnwrap(find(try XCTUnwrap(window.contentView))), settle)
+    }
+
+    /// The window's first-launch flags land in the store it is given, not in the process's standard defaults.
+    @MainActor
+    func testTheWindowKeepsItsFirstLaunchFlagsInItsOwnStore() throws {
+        let store = ColumnsStore.own()
+        try withRealWindow(store: store) { _, _, _ in }
+        XCTAssertTrue(FirstLaunch(defaults: store.defaults).sidebarPending == false, "the sidebar's first-launch moment was written to the window's store")
     }
 
     /// The window cannot be made narrower than the columns' least width nor lower than the app's least height.
