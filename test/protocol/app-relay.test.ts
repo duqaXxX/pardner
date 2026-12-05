@@ -81,7 +81,7 @@ test("the app connects to a real relay, follows it, submits, survives a restart 
   const steps = new Steps(folder);
   const tail: string[] = [];
   let child: ReturnType<typeof spawn> | undefined;
-  let exited: Promise<number | null> | undefined;
+  let exited: Promise<number | NodeJS.Signals | null> | undefined;
   try {
     const script = join(folder, "protocol.js");
     execFileSync(process.execPath, [join(ROOT, ".github/scripts/join-protocol.mjs"), script], {
@@ -122,7 +122,9 @@ test("the app connects to a real relay, follows it, submits, survives a restart 
         ["test", "--filter", "RelayConnectionTests", "--scratch-path", appScratch(folder)],
         { cwd: APP, env, stdio: ["ignore", "pipe", "pipe"] },
       );
-      exited = new Promise((resolve) => child?.on("close", resolve));
+      exited = new Promise((resolve) =>
+        child?.on("close", (code, signal) => resolve(code ?? signal)),
+      );
       for (const stream of [child.stdout, child.stderr]) {
         createInterface({ input: stream as NodeJS.ReadableStream }).on("line", (line) => {
           tail.push(line);

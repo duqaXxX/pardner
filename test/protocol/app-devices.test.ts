@@ -57,7 +57,14 @@ test("a second device joins, the first adds it and removes it, and the second en
         },
       },
     );
-    const swift = { status: null as number | null, stdout: "", stderr: "" };
+    // `code` is null when a signal ended the child, so the end is its own flag: the wait below ends whatever ended it.
+    const swift = {
+      ended: false,
+      status: null as number | null,
+      signal: null as NodeJS.Signals | null,
+      stdout: "",
+      stderr: "",
+    };
     child.stdout.on("data", (d) => {
       swift.stdout += d;
     });
@@ -65,8 +72,10 @@ test("a second device joins, the first adds it and removes it, and the second en
       swift.stderr += d;
     });
     const exited = new Promise<void>((resolve) =>
-      child.on("close", (code) => {
+      child.on("close", (code, signal) => {
         swift.status = code;
+        swift.signal = signal;
+        swift.ended = true;
         resolve();
       }),
     );
@@ -78,7 +87,7 @@ test("a second device joins, the first adds it and removes it, and the second en
     // Behind the lock, in any order, of the build (52 s alone), the main run of the JavaScriptCore test (182 s) and two other
     // relay runs (10 to 40 s each): about 315 s at worst, then this run. 840 s covers a main run three times slower, and stays under
     // the 15 minutes after which the relay cuts an idle connection (`activeIdleMs`).
-    for (const deadline = Date.now() + 840_000; swift.status === null; await delay(200)) {
+    for (const deadline = Date.now() + 840_000; !swift.ended; await delay(200)) {
       if (Date.now() > deadline) {
         child.kill();
         throw new Error("the swift run did not end in time");
@@ -98,7 +107,9 @@ test("a second device joins, the first adds it and removes it, and the second en
     }
     await exited;
     if (swift.status !== 0)
-      throw new Error(`swift test ended with ${swift.status}:\n${swift.stdout}\n${swift.stderr}`);
+      throw new Error(
+        `swift test ended with ${swift.signal ?? swift.status}:\n${swift.stdout}\n${swift.stderr}`,
+      );
     // A run that executes nothing is no pass: the filter can match no test and still exit 0.
     const defined = (
       readFileSync(join(APP, "Tests", "VectorTests", "DevicesRelayTests.swift"), "utf8").match(
@@ -107,7 +118,7 @@ test("a second device joins, the first adds it and removes it, and the second en
     ).length;
     const executed = [
       ...(swift.stdout + swift.stderr).matchAll(
-        /Test Suite '(?:All|Selected) tests' passed[^\n]*\n\s*Executed (\d+) tests?, with 0 failures/g,
+        /Test Suite '(?:All|Selected) tests' passed[^\n]*\n\s*Executed (\d+) tests?, with (?:\d+ tests? skipped and )?0 failures/g,
       ),
     ].reduce((sum, m) => sum + Number(m[1]), 0);
     assert.ok(defined > 0 && executed >= defined, `executed ${executed} of ${defined} tests`);

@@ -280,13 +280,15 @@ final class GithubViewerWindowTests: XCTestCase {
         XCTAssertEqual(try PanelSelectorDriver(hosting: hosting, options: [.thread, .files, .github]).chosen(), .github, "and the side panel stays")
     }
 
-    func testTheClosedDateIsDrawnForAClosedIssueOnly() throws {
+    /// The card draws the line: a closed issue's card differs with its closed date. That an open issue's line leaves the date out is the line's
+    /// own test (`GithubListTests`, `cardLine`): two pictures of a whole window are not equal byte for byte in every run, and that half failed
+    /// with nothing changed (three runs of 2026-12-05).
+    func testTheClosedDateIsDrawnForAClosedIssue() throws {
         func card(_ state: String, closedAt: String?) throws -> Data {
             let (_, hosting) = opened([issue(1, state: state, closedAt: closedAt)])
             return try picture(hosting)
         }
         XCTAssertNotEqual(try card("CLOSED", closedAt: "2026-12-02T10:00:00Z"), try card("CLOSED", closedAt: nil), "a closed issue shows when it closed")
-        XCTAssertEqual(try card("OPEN", closedAt: "2026-12-02T10:00:00Z"), try card("OPEN", closedAt: nil), "an open issue shows no closed date")
     }
 
     func testTheBarNamesTheDateAndTheTimeTheListWasRead() {

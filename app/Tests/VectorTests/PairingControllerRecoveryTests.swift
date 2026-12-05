@@ -625,6 +625,9 @@ final class PairingControllerRecoveryTests: XCTestCase {
         try await rig.controller.answerNewKey(make: false)
         rig.harness.link.emit(.recovered)
         _ = await wait(rig.controller, "never placed", at(.placed))
+        // The controller shows `placed` and then gives the key to the link, across an await: the step is over when the link was asked.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        while rig.harness.link.holds.isEmpty, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
         return rig
     }
 
