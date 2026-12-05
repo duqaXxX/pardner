@@ -89,7 +89,11 @@ public final class PairingModel {
         devices.onState = { [weak conversation] in conversation?.learn($0) }
         devices.reading = { [weak conversation] in conversation?.reading ?? ReadingModel() }
         channels.deletions.loadThread = { [weak conversation] channel, root in await conversation?.history.load(thread: root, in: channel) ?? false }
-        let composers = Composers(conversation: conversation, devices: devices) { channel, draft in try await controller.send(channel: channel, draft: draft) }
+        // The lane takes the draft in this call, with no await before it: the press hands the message over (#320).
+        let composers = Composers(conversation: conversation, devices: devices) { channel, draft in
+            let reply = controller.lane.post(channel: channel, draft: draft)
+            return { try await reply.outcome() }
+        }
         channels.composers = composers
         sections = SectionsModel(conversation: conversation) { try await controller.arrange($0) }
         files = FileOpener(conversation: conversation, devices: devices, send: { channel, draft in try await controller.send(channel: channel, draft: draft) }) { await controller.fetchFile(channel: $0, blob: $1) }
@@ -142,7 +146,7 @@ public final class PairingModel {
     public init(phase: PairingPhase, form: Bool = false, join: Bool = false, refused: PairingInputError? = nil, note: CancelNote? = nil, storesOpen: Bool = true,
                 devices: DevicesModel = DevicesModel(), conversation: ConversationModel = ConversationModel(), link: LinkModel = LinkModel(light: .connected)) {
         let channels = ChannelsModel(devices: devices)
-        let composers = Composers(conversation: conversation, devices: devices) { _, _ in .ended }
+        let composers = Composers(conversation: conversation, devices: devices) { _, _ in { .ended } }
         channels.composers = composers
         sections = SectionsModel(conversation: conversation) { _ in .ended }
         files = FileOpener(conversation: conversation, devices: devices, send: { _, _ in .ended }) { _, _ in .ended }

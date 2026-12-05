@@ -6,8 +6,15 @@ import Foundation
 import Observation
 import Relay
 
-/// How a composer queues a message: `PairingController.send(channel:draft:)`, or a stand-in.
+/// How a file window sends a request: `PairingController.send(channel:draft:)`, or a stand-in.
 public typealias ComposerSender = @MainActor (Data, OutboxDraft) async throws -> SendOutcome
+
+/// What a composer awaits after it handed a message over: the outcome `ComposerSender` gives.
+public typealias ComposerAnswer = @MainActor () async throws -> SendOutcome
+
+/// How a composer queues a message: `PairingController.lane.post(channel:draft:)`, or a stand-in. The call hands the draft over before it returns, on the
+/// thread that pressed Send, so a main thread that stays busy afterwards no longer holds the message back (#320); the answer comes when it is awaited.
+public typealias ComposerPost = @MainActor (Data, OutboxDraft) -> ComposerAnswer
 
 @MainActor @Observable
 public final class ComposerModel {
@@ -125,10 +132,10 @@ public final class ComposerModel {
     private var dismissed: Set<Data> = []
     private let conversation: ConversationModel
     private let devices: DevicesModel
-    private let send: ComposerSender
+    private let post: ComposerPost
 
-    public init(channel: Data, thread: String?, panel: Bool = false, conversation: ConversationModel, devices: DevicesModel, send: @escaping ComposerSender) {
-        (self.channel, self.thread, self.panel, self.conversation, self.devices, self.send) = (channel, thread, panel, conversation, devices, send)
+    public init(channel: Data, thread: String?, panel: Bool = false, conversation: ConversationModel, devices: DevicesModel, post: @escaping ComposerPost) {
+        (self.channel, self.thread, self.panel, self.conversation, self.devices, self.post) = (channel, thread, panel, conversation, devices, post)
     }
 
     /// The relay's frame is 1,048,576 bytes with its header, its seal and the files' list: a body past this is not sent.
@@ -539,7 +546,7 @@ public final class ComposerModel {
     func sendControl(_ word: String, to bot: Data) async -> Result<Data, NotQueued> {
         let draft = OutboxDraft(kind: 2, to: bot, content: Self.body(prompt: true, text: word, control: true))
         do {
-            let outcome = try await send(channel, draft)
+            let outcome = try await post(channel, draft)()
             if case .queued(let name) = outcome { return .success(name) }
             return .failure(NotQueued(line: Self.line(of: outcome)))
         } catch {
@@ -559,15 +566,16 @@ public final class ComposerModel {
     /// Whether `command` sends: a thread of a session whose bot is one of the person's active devices.
     public var canCommand: Bool { thread != nil && availability == .ready && promptBot != nil }
 
-    /// Puts a message in the outbox through the sender and draws its row until the reading holds it. The task ends when the call has answered.
+    /// Hands a message to the connection and draws its row until the reading holds it. The task ends when the call has answered.
     private func queue(_ draft: OutboxDraft, text: String, restores: Bool) -> Task<Void, Never> {
+        // The draft is handed over before the row exists: nothing the main thread does from here on can hold it back.
+        let answer = post(channel, draft)
         entries.append(Entry(id: nextID, kind: Int(draft.kind), to: draft.to, text: text, content: draft.content, re: draft.re.map(Self.ref),
                              restores: restores, fromOutbox: false, name: nil, files: draft.files.map { OutboxFile(name: $0.name, type: $0.type) }, phase: .calling))
         let id = nextID
         nextID += 1
-        let (channel, send) = (channel, send)
         return Task { [weak self] in
-            do { self?.finish(id, try await send(channel, draft)) } catch {
+            do { self?.finish(id, try await answer()) } catch {
                 self?.fail(id, Problem.sentence("Pardner could not send the message", error, next: "Try again."))
             }
         }
@@ -907,7 +915,7 @@ public final class Composers {
 
     private let conversation: ConversationModel
     private let devices: DevicesModel
-    private let send: ComposerSender
+    private let post: ComposerPost
     private var made: [Place: ComposerModel] = [:]
     /// The last outbox of each channel: a composer made after a restart's effect still draws what waits.
     private var outboxes: [Data: [OutboxItemRow]] = [:]
@@ -916,15 +924,15 @@ public final class Composers {
     /// The channel acts, which open the setup window for a composer (set by `ChannelsModel.composers`).
     @ObservationIgnored weak var channels: ChannelsModel?
 
-    public init(conversation: ConversationModel, devices: DevicesModel, send: @escaping ComposerSender) {
-        (self.conversation, self.devices, self.send) = (conversation, devices, send)
+    public init(conversation: ConversationModel, devices: DevicesModel, post: @escaping ComposerPost) {
+        (self.conversation, self.devices, self.post) = (conversation, devices, post)
     }
 
     /// The composer of a channel, or of one of its threads; with `panel`, the Files panel's own for that place.
     public func composer(channel: Data, thread: String? = nil, panel: Bool = false) -> ComposerModel {
         let place = Place(channel: channel, thread: thread, panel: panel)
         if let existing = made[place] { return existing }
-        let model = ComposerModel(channel: channel, thread: thread, panel: panel, conversation: conversation, devices: devices, send: send)
+        let model = ComposerModel(channel: channel, thread: thread, panel: panel, conversation: conversation, devices: devices, post: post)
         made[place] = model
         model.take(items: items(for: place))
         model.heldElsewhere = { [weak self, weak model] name in

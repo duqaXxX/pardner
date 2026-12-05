@@ -388,6 +388,38 @@ final class ComposerModelTests: XCTestCase {
         XCTAssertEqual(sent.count, 2)
     }
 
+    /// The draft is in the sender's hands when `submit` returns, before any await, and two sends are handed over in the order of the calls (#320): a main
+    /// thread that stays busy after the press no longer holds the message back, and the order is the one the person pressed.
+    func testTheDraftIsHandedOverInTheCallThatSubmitsInTheOrderOfTheCalls() async {
+        var handed: [String] = []
+        let c = ComposerModel(channel: channel, thread: nil, conversation: ConversationModel(reading: reading().0), devices: devices(), post: { _, draft in
+            handed.append(draft.content)
+            return { .queued(name: Data(repeating: 0xE1, count: 16)) }
+        })
+        type(c, "one")
+        let first = c.submit()
+        XCTAssertEqual(handed, [ComposerModel.body(prompt: false, text: "one")], "handed over in the call, before the task runs")
+        XCTAssertEqual(c.rows().map(\.status), [.sending])
+        type(c, "two")
+        let second = c.submit()
+        XCTAssertEqual(handed, [ComposerModel.body(prompt: false, text: "one"), ComposerModel.body(prompt: false, text: "two")], "in the order of the calls")
+        await first?.value
+        await second?.value
+        XCTAssertEqual(handed.count, 2, "the answers add no second hand-over")
+    }
+
+    /// The row is bound by the answer and fails by the answer's error, as it did with the sender that made the call itself.
+    func testTheAnswerOfAHandOverBindsOrFailsTheRow() async {
+        struct Down: Error {}
+        var answers: [ComposerAnswer] = [{ .queued(name: Data(repeating: 0xE1, count: 16)) }, { throw Down() }]
+        let c = ComposerModel(channel: channel, thread: nil, conversation: ConversationModel(reading: reading().0), devices: devices(), post: { _, _ in answers.removeFirst() })
+        await send(c, "ok")
+        XCTAssertEqual(c.rows().map(\.status), [.sending], "queued: the row stays until the reading holds it")
+        await send(c, "down")
+        guard case .notSent(let line)? = c.rows().last?.status else { return XCTFail("the error of the answer is the row's: \(c.rows().map(\.status))") }
+        XCTAssertTrue(line.hasPrefix("Pardner could not send the message"), line)
+    }
+
     func testTheNoticesCloseButtonTakesItBackAndKeepsTheText() {
         let c = composer()
         type(c, "/draft")

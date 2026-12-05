@@ -446,6 +446,51 @@ test("a message opened by a key that came in a call ending with a persist is del
   assert.equal(messages(fx).filter((v) => v.again).length, 1);
 });
 
+/**
+ * A call that brings the waiting message's key (a history seal) and then a refusal, in one chunk: the link reads nothing after the refusal, so
+ * what follows it in the list is the view of content received before it (#314). Returns the effects of the call, and the unopened view's position.
+ */
+function keyThenRefusal(refusal: Extract<Frame, { type: "refused" }> | "fault") {
+  const s = scene();
+  const { epoch, seal } = lateEpoch(s);
+  s.wire.put(4, message(s.alice.first, s.channel, epoch, { kind: 1, name: fill(39, 16) }));
+  const r = rig(s);
+  const [unopened] = messages(r.connect());
+  assert.ok(unopened && unopened.text === undefined, "the message waits for its key");
+  r.drop(1);
+  s.wire.seals = [seal()];
+  r.connect(60_000, s.wire.items.length, (frames) => frames.slice(0, 1)); // the position alone: the seals come in the call under test
+  const bad = s.wire.head(s.wire.items.length, fill(1)); // a head the link's chain does not match: a fault
+  const fx = r.chunk(
+    [{ type: "seals", items: s.wire.seals }, refusal === "fault" ? bad : refusal],
+    60_001,
+  );
+  return { fx, lists: r.lists, position: unopened.position };
+}
+
+const outsOf = (fx: AppEffect[]) =>
+  fx.flatMap((e) => (e.do === "deliver" ? [e.out.do] : e.do === "persist" ? ["persist"] : []));
+
+test("a refused 3 and the message its key opened in the same call: the list holds the refusal, then the opened message (#314)", () => {
+  const { fx, position } = keyThenRefusal({ type: "refused", reason: 3 });
+  assert.deepEqual(outsOf(fx), ["refused", "message"]);
+  const [opened] = messages(fx);
+  assert.ok(opened);
+  assert.equal(opened.position, position);
+  assert.equal(opened.again, true);
+  assert.equal(opened.text, "{}", "opened, not the unopened view again");
+});
+
+test("a put-back (refused 6) or a fault in the call that brings a key: the opened message goes before the persist, nothing follows the refusal (#314)", () => {
+  for (const refusal of [{ type: "refused", reason: 6 }, "fault"] as const) {
+    const { fx, lists, position } = keyThenRefusal(refusal);
+    const ending = refusal === "fault" ? "fault" : "put-back";
+    assert.deepEqual(outsOf(fx), ["message", "persist", ending], ending);
+    assert.equal(messages(fx)[0]?.position, position, ending);
+    assert.deepEqual(outsOf(lists.at(-1) ?? []), [ending], `${ending} ends the last list`);
+  }
+});
+
 test("a waiting message that does not open under its key is not delivered again", () => {
   const s = scene();
   const { epoch, seal } = lateEpoch(s);

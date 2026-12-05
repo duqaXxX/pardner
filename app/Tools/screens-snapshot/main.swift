@@ -156,7 +156,7 @@ func requestShots(_ appearance: NSAppearance.Name, _ theme: String) throws {
         }
         state.rows = [row(sample.me, .app, true), row(sample.bot, .bot, false)]
         let devices = DevicesModel(state: state)
-        let hub = Composers(conversation: ConversationModel(reading: sample.model), devices: devices) { _, _ in .ended }
+        let hub = Composers(conversation: ConversationModel(reading: sample.model), devices: devices) { _, _ in { .ended } }
         var outboxes = ChannelsState()
         outboxes.outboxes[sample.channel] = sample.outbox
         hub.take(outboxes)
@@ -176,7 +176,7 @@ MainActor.assumeIsolated {
             }
             let devices = DevicesModel(state: composing)
             for (appearance, theme) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-                let hub = Composers(conversation: ConversationModel(reading: live.model), devices: devices) { _, _ in .ended }
+                let hub = Composers(conversation: ConversationModel(reading: live.model), devices: devices) { _, _ in { .ended } }
                 let window = MainWindow(model: live.model, devices: DevicesModel(), channels: ChannelsModel(devices: devices), composers: hub, channel: live.channel, thread: live.queuedThread)
                 try render(appearance, window, size: NSSize(width: 1280, height: 800), to: "stop-header-\(theme).png")
             }
@@ -188,7 +188,7 @@ MainActor.assumeIsolated {
             let runningDevices = DevicesModel(state: running)
             let runningThread = live.model.channels[live.channel]?.sessions.first { $0.state == .running }?.key
             for (appearance, theme) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-                let hub = Composers(conversation: ConversationModel(reading: live.model), devices: runningDevices) { _, _ in .ended }
+                let hub = Composers(conversation: ConversationModel(reading: live.model), devices: runningDevices) { _, _ in { .ended } }
                 let window = MainWindow(model: live.model, devices: DevicesModel(), channels: ChannelsModel(devices: runningDevices), composers: hub, channel: live.channel, thread: runningThread)
                 try render(appearance, window, size: NSSize(width: 1280, height: 800), to: "activity-running-\(theme).png")
             }
@@ -458,7 +458,7 @@ MainActor.assumeIsolated {
             var state = DevicesState()
             state.rows = board.bots.map { DeviceRow(id: $0, kind: .bot, label: nil, shortForm: "", adder: .none, position: 1, active: true, isThisMac: false, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false) }
             let devices = DevicesModel(state: state)
-            let hub = Composers(conversation: ConversationModel(reading: board.model), devices: devices) { _, _ in .ended }
+            let hub = Composers(conversation: ConversationModel(reading: board.model), devices: devices) { _, _ in { .ended } }
             var empty = ReadingModel()
             let quiet = Data(repeating: 0x41, count: 32)
             empty.take(view: .object([
@@ -666,7 +666,7 @@ MainActor.assumeIsolated {
                                  DeviceRow(id: miniBot, kind: .bot, label: "mini-dev", shortForm: "", adder: .none, position: 1, active: true, isThisMac: false, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false)]
             /// The setup window of mini-dev over `reading`, after `prepare` has run on its model.
             @MainActor func setupWindow(_ reading: ReadingModel, mode: BotSetupModel.Mode, message: String? = nil, prepare: (BotSetupModel) -> Void = { _ in }) throws -> some View {
-                let hub = Composers(conversation: ConversationModel(reading: reading), devices: DevicesModel(state: setupDevices)) { _, _ in .ended }
+                let hub = Composers(conversation: ConversationModel(reading: reading), devices: DevicesModel(state: setupDevices)) { _, _ in { .ended } }
                 let channels = ChannelsModel(devices: DevicesModel(state: setupDevices))
                 channels.composers = hub
                 channels.present = {}
@@ -759,7 +759,7 @@ MainActor.assumeIsolated {
                 DeviceRow(id: id, kind: .bot, label: nil, shortForm: "", adder: .none, position: index + 1, active: true, isThisMac: false, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false)
             }
             let composingDevices = DevicesModel(state: composing)
-            @MainActor func hub() -> Composers { Composers(conversation: ConversationModel(reading: live.model), devices: composingDevices) { _, _ in .ended } }
+            @MainActor func hub() -> Composers { Composers(conversation: ConversationModel(reading: live.model), devices: composingDevices) { _, _ in { .ended } } }
             func item(_ n: UInt8, _ state: OutboxItemState, _ text: String) -> OutboxItemRow {
                 OutboxItemRow(name: Data(repeating: n, count: 16), kind: 1, to: nil, re: nil, content: "{\"markdown\":\"\(text)\"}", state: state)
             }
@@ -942,7 +942,7 @@ MainActor.assumeIsolated {
                 DeviceRow(id: id, kind: .bot, label: nil, shortForm: "", adder: .none, position: index + 1, active: true, isThisMac: false, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false)
             }
             let botDevices = DevicesModel(state: bots)
-            let boxesHub = Composers(conversation: ConversationModel(reading: shown), devices: botDevices) { _, _ in .ended }
+            let boxesHub = Composers(conversation: ConversationModel(reading: shown), devices: botDevices) { _, _ in { .ended } }
             try render(appearance, MainWindow(model: shown, devices: botDevices, channels: ChannelsModel(devices: botDevices), composers: boxesHub, channel: sample.channel, thread: sample.thread, now: now),
                        size: NSSize(width: 1280, height: 800), to: "window-boxes-\(theme).png")
             // Tall, so that the whole thread shows: the diff, the answer's table and its code blocks (unit C).

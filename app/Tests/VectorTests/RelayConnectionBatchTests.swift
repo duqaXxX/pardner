@@ -77,6 +77,38 @@ final class RelayConnectionBatchTests: XCTestCase {
         }
     }
 
+    /// A `refused` is not final, unlike a `put-back` or a `fault`: the views that follow it in the list (a message whose key came in the same call, #314)
+    /// stay in the one batch, and the connection goes on past its next socket event, here the dial to a closed port being refused.
+    func testARefusedInsideABatchKeepsTheBatchWholeAndDoesNotEndTheConnection() async throws {
+        final class Flag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var set = false
+            var isSet: Bool { lock.withLock { set } }
+            func raise() { lock.withLock { set = true } }
+        }
+        let connection = try await connection()
+        try await connection.perform([deliver("message", 0), deliver("refused"), deliver("message", 1)])
+        connection.start()
+        let reached = Flag()
+        let consumer = Task { () -> [RelayEvent] in
+            var got: [RelayEvent] = []
+            for await event in connection.events {
+                got.append(event)
+                if case .unreached = event { reached.raise() }
+            }
+            return got
+        }
+        for _ in 0..<300 where !reached.isSet { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(reached.isSet, "the dial to the closed port was handled")
+        // A final connection ends right after that event and answers `ended`; one that runs answers as the link does before `loaded`.
+        let page = await connection.page(channel: Data(repeating: 1, count: 32), root: nil)
+        XCTAssertEqual(page, .refused("not-ready"), "a refused does not end the connection")
+        await connection.stop()
+        let got = await consumer.value
+        guard case .delivered(let views)? = got.first else { return XCTFail("\(got)") }
+        XCTAssertEqual(views, [view("message", 0), view("refused"), view("message", 1)], "the batch is whole, in order")
+    }
+
     // MARK: the paged history (design 5)
 
     func testTheLoadedAndPageEffectsAreEventsInTheListsOrderBetweenTheBatches() async throws {
