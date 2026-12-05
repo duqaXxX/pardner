@@ -111,6 +111,12 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
         sends.append((channel, draft))
         return sendOutcome
     }
+    func post(channel: Data, draft: OutboxDraft) -> SendReply {
+        sends.append((channel, draft))
+        let reply = SendReply()
+        Task { reply.complete(.success(sendOutcome)) }
+        return reply
+    }
     func holdRecovery(id: Data, receiving: String) async -> Bool {
         holds.append((id, receiving))
         onHold?(id)

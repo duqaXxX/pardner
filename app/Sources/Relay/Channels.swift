@@ -1,6 +1,7 @@
 // What the screens read of a new channel and the app's outbox, and what their acts answer (new channel design 3, 5). Values only: the
 // logic is in PairingController.swift, and no view lives here.
 import Foundation
+import os
 import ProtocolHost
 
 /// A file of a draft, as the protocol's `Draft.files` takes it: the bytes, the MIME type and the name the message lists.
@@ -100,6 +101,46 @@ public enum SendOutcome: Sendable, Equatable {
     case ended
     /// The write that keeps the message failed: nothing is sent, and the caller keeps the draft. The connection reports `storeFailed`.
     case notSaved
+}
+
+/// The answer to a posted message, made in the posting call (a continuation can only be made inside an async one): the connection completes it
+/// once, whoever posted awaits it. A second completion stops the process, as a second resume of a checked continuation does.
+public final class SendReply: Sendable {
+    private enum State {
+        case open
+        case waiting(CheckedContinuation<SendOutcome, Error>)
+        case done(Result<SendOutcome, Error>)
+        /// Completed and awaited: nothing is left to hand over.
+        case taken
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State.open)
+
+    public init() {}
+
+    func complete(_ result: Result<SendOutcome, Error>) {
+        let waiting: CheckedContinuation<SendOutcome, Error>? = state.withLock { state in
+            switch state {
+            case .open: state = .done(result); return nil
+            case .waiting(let continuation): state = .taken; return continuation
+            case .done, .taken: preconditionFailure("a send's reply was completed twice")
+            }
+        }
+        waiting?.resume(with: result)
+    }
+
+    /// What the connection answered; waits for it. Awaited once: a second await stops the process, before or after the answer.
+    public func outcome() async throws -> SendOutcome {
+        try await withCheckedThrowingContinuation { continuation in
+            let done: Result<SendOutcome, Error>? = state.withLock { state in
+                switch state {
+                case .open: state = .waiting(continuation); return nil
+                case .done(let result): state = .taken; return result
+                case .waiting, .taken: preconditionFailure("a send's reply was awaited twice")
+                }
+            }
+            if let done { continuation.resume(with: done) }
+        }
+    }
 }
 
 /// Where a message of the outbox stands.

@@ -228,7 +228,7 @@ enum Event: Sendable {
     case ownAlone(name: String, CheckedContinuation<[Data], Never>)
     case build(DeviceAct, CheckedContinuation<BuildOutcome, Error>)
     case createChannel(name: String, CheckedContinuation<CreateOutcome, Error>)
-    case send(channel: Data, draft: OutboxDraft, CheckedContinuation<SendOutcome, Error>)
+    case send(channel: Data, draft: OutboxDraft, SendReply)
     case setName(kind: Int, target: Data?, text: String, CheckedContinuation<SendOutcome, Error>)
     case setProfile(ProfilePatch, CheckedContinuation<SendOutcome, Error>)
     case arrange(SectionAct, CheckedContinuation<SendOutcome, Error>)
@@ -496,9 +496,15 @@ public final class RelayConnection: @unchecked Sendable {
 
     /// Queues a message in a channel's outbox (new channel design 3.3); `.ended` when the connection has ended.
     public func send(channel: Data, draft: OutboxDraft) async throws -> SendOutcome {
-        try await withCheckedThrowingContinuation { continuation in
-            if case .terminated = feed.yield(.send(channel: channel, draft: draft, continuation)) { continuation.resume(returning: .ended) }
-        }
+        try await post(channel: channel, draft: draft).outcome()
+    }
+
+    /// Hands a message to the connection in the caller's own call, with no hop to another thread: the draft is in the feed, in the order of the calls, when this
+    /// returns, and a blocked main thread no longer delays the outbox write (#320). The reply gives what `send` returns.
+    public func post(channel: Data, draft: OutboxDraft) -> SendReply {
+        let reply = SendReply()
+        if case .terminated = feed.yield(.send(channel: channel, draft: draft, reply)) { reply.complete(.success(.ended)) }
+        return reply
     }
 
     /// Sets a name the person typed (names design 4.1 to 4.3): kept pending in the app outbox and written at rest. `kind` 14 names the channel
@@ -681,13 +687,13 @@ public final class RelayConnection: @unchecked Sendable {
                 throw error
             }
             continuation.resume(returning: outcome)
-        case .send(let channel, let draft, let continuation):
+        case .send(let channel, let draft, let reply):
             let outcome: SendOutcome
             do { outcome = try await queued(channel: channel, draft: draft) } catch {
-                continuation.resume(throwing: error)
+                reply.complete(.failure(error))
                 throw error
             }
-            continuation.resume(returning: outcome)
+            reply.complete(.success(outcome))
         case .setName(let kind, let target, let text, let continuation):
             let outcome: SendOutcome
             do { outcome = try await named(kind: kind, target: target, text: text) } catch {
@@ -1094,7 +1100,7 @@ public final class RelayConnection: @unchecked Sendable {
             case .ownAlone(_, let continuation): continuation.resume(returning: [])
             case .build(_, let continuation): continuation.resume(returning: .refused("ended"))
             case .createChannel(_, let continuation): continuation.resume(returning: .ended)
-            case .send(_, _, let continuation): continuation.resume(returning: .ended)
+            case .send(_, _, let reply): reply.complete(.success(.ended))
             case .setName(_, _, _, let continuation): continuation.resume(returning: .ended)
             case .setProfile(_, let continuation): continuation.resume(returning: .ended)
             case .arrange(_, let continuation): continuation.resume(returning: .ended)

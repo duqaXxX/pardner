@@ -5,6 +5,7 @@
 import CryptoKit
 import Foundation
 import Network
+import os
 import Platform
 import ProtocolHost
 
@@ -46,6 +47,7 @@ public protocol RelayLinking: AnyObject, Sendable {
     func aloneIn(channel: Data) async -> Bool
     func ownAloneNamed(name: String) async -> [Data]
     func send(channel: Data, draft: OutboxDraft) async throws -> SendOutcome
+    func post(channel: Data, draft: OutboxDraft) -> SendReply
     func setName(kind: Int, target: Data?, text: String) async throws -> SendOutcome
     func setProfile(_ patch: ProfilePatch) async throws -> SendOutcome
     func arrange(_ act: SectionAct) async throws -> SendOutcome
@@ -60,6 +62,26 @@ public protocol RelayLinking: AnyObject, Sendable {
 }
 
 extension RelayConnection: RelayLinking {}
+
+/// The controller's running connection where a caller outside its actor can reach it (#320): the one store of `PairingController.link`, so a message
+/// is handed to the connection in the call that queues it, not after a hop to the actor.
+public final class SendLane: Sendable {
+    private let connection = OSAllocatedUnfairLock<(any RelayLinking)?>(initialState: nil)
+
+    public init() {}
+
+    var current: (any RelayLinking)? { connection.withLock { $0 } }
+
+    func use(_ link: (any RelayLinking)?) { connection.withLock { $0 = link } }
+
+    /// Hands the message to the running connection in this call; with none, the reply is `.ended` already.
+    public func post(channel: Data, draft: OutboxDraft) -> SendReply {
+        if let link = current { return link.post(channel: channel, draft: draft) }
+        let reply = SendReply()
+        reply.complete(.success(.ended))
+        return reply
+    }
+}
 
 /// What the person is told on the first screen besides the two choices.
 public enum UnpairedNote: Sendable, Equatable {
@@ -228,7 +250,9 @@ public actor PairingController {
     private let readingOut: AsyncStream<ReadingEvent>.Continuation
 
     var host: ProtocolHost?
-    var link: (any RelayLinking)?
+    /// Read and written through the lane, which is where the connection is kept (`SendLane`).
+    public nonisolated let lane = SendLane()
+    var link: (any RelayLinking)? { lane.current }
     private var eventTask: Task<Void, Never>?
     var connectionID = 0
     /// Every change publishes the names the store holds (`publishNames`): they show at launch, before the log is read.
@@ -908,7 +932,7 @@ public actor PairingController {
         // position at a time over what the last connection drew (a rebuild of the channel per message).
         readingOut.yield(.reset)
         shownDeviceNames = [:] // the new link tells every name again as it reads
-        link = connection
+        lane.use(connection)
         (refused, secretRetyped, reachable) = (false, false, true)
         (snapshot, acceptedOn, heldAtLength) = (nil, nil, nil)
         let events = connection.events
@@ -929,7 +953,7 @@ public actor PairingController {
         eventTask?.cancel()
         eventTask = nil
         let ended = link
-        link = nil
+        lane.use(nil)
         await ended?.stop()
     }
 
