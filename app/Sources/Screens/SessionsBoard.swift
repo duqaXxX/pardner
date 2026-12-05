@@ -150,10 +150,12 @@ struct SessionsBoard {
         case .idle:
             guard let (prompt, status) = newestPrompt(of: thread) else { return make(.ended, .ended, .lastReply(at)) }
             switch status {
-            case .sent: return make(.running, .queued, .sent(prompt.time))
+            // Sent and not taken, by the thread's own rule: a root held without its answer (a page below it) or a word the bot answered in the
+            // thread stays sent, and the bot's sign after it says it was taken.
+            case .sent where thread.awaitsBot(prompt.ref): return make(.running, .queued, .sent(prompt.time))
             case .cut: return make(.ended, .interrupted, .lastReply(at))
             case .notRead: return make(.ended, .notRun, .lastReply(at))
-            case .running, .answered: return make(.ended, .ended, .lastReply(at))
+            case .sent, .running, .answered: return make(.ended, .ended, .lastReply(at))
             }
         }
     }

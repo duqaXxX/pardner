@@ -25,8 +25,8 @@ import * as texts from "../../../src/core/texts.ts";
 import { fill, named } from "../../../src/core/texts.ts";
 import { setLevel, setWriter } from "../../../src/log.ts";
 import { type Behavior, fakeGh, withoutGh } from "../../support/fake-gh.ts";
-import { git, gitEnv } from "../../support/git-layouts.ts";
-import { githubWorld, REPO, refused, trustedRepo } from "./github-world.ts";
+import { git } from "../../support/git-layouts.ts";
+import { githubWorld, gitReading, REPO, refused, trustedRepo } from "./github-world.ts";
 import { PLAIN_NAMES } from "./messages-world.ts";
 
 const SECOND = 1000;
@@ -369,12 +369,7 @@ test("the commits are read without the repository's signature program: a configu
     "signed subject",
     "",
   ].join("\n");
-  const signed = execFileSync("git", ["hash-object", "-t", "commit", "-w", "--stdin"], {
-    cwd: work,
-    input: raw,
-    encoding: "utf8",
-    env: gitEnv(),
-  }).trim();
+  const signed = gitReading(work, ["hash-object", "-t", "commit", "-w", "--stdin"], raw);
   git(work, "update-ref", "refs/remotes/origin/main", signed);
   const marker = join(elsewhere, "gpg-ran");
   const program = join(elsewhere, "gpg");
@@ -1135,17 +1130,17 @@ test("a log cut at its byte cap lists the commits it has whole and none of the l
   let parent = git(work, "rev-parse", "HEAD");
   const made: string[] = [];
   for (let n = 0; n < 4; n++) {
-    parent = execFileSync("git", ["commit-tree", tree, "-p", parent], {
-      cwd: work,
-      env: gitEnv({
+    parent = gitReading(
+      work,
+      ["commit-tree", tree, "-p", parent],
+      `${String(n).repeat(400_000)}\n`,
+      {
         GIT_AUTHOR_NAME: "alice",
         GIT_AUTHOR_EMAIL: "noreply@example.com",
         GIT_COMMITTER_NAME: "alice",
         GIT_COMMITTER_EMAIL: "noreply@example.com",
-      }),
-      input: `${String(n).repeat(400_000)}\n`,
-      encoding: "utf8",
-    }).trim();
+      },
+    );
     made.push(parent);
   }
   git(work, "update-ref", "refs/remotes/origin/main", parent);
@@ -1165,17 +1160,12 @@ test("a log cut at its byte cap before its first newline is the commits error, n
   trustedRepo(agent, work);
   // One commit whose subject alone is past the 1 MiB cap: the cut falls before any newline.
   const tree = git(work, "rev-parse", "HEAD^{tree}");
-  const big = execFileSync("git", ["commit-tree", tree, "-p", "HEAD"], {
-    cwd: work,
-    env: gitEnv({
-      GIT_AUTHOR_NAME: "alice",
-      GIT_AUTHOR_EMAIL: "noreply@example.com",
-      GIT_COMMITTER_NAME: "alice",
-      GIT_COMMITTER_EMAIL: "noreply@example.com",
-    }),
-    input: `${"x".repeat(1_200_000)}\n`,
-    encoding: "utf8",
-  }).trim();
+  const big = gitReading(work, ["commit-tree", tree, "-p", "HEAD"], `${"x".repeat(1_200_000)}\n`, {
+    GIT_AUTHOR_NAME: "alice",
+    GIT_AUTHOR_EMAIL: "noreply@example.com",
+    GIT_COMMITTER_NAME: "alice",
+    GIT_COMMITTER_EMAIL: "noreply@example.com",
+  });
   git(work, "update-ref", "refs/remotes/origin/main", big);
   const panel = await listed();
   assert.deepEqual(panel.commits, []);

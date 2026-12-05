@@ -31,7 +31,7 @@ final class ScreensTests: XCTestCase {
         let sample = Samples.model()
         var pictures: [Data] = []
         for name in [NSAppearance.Name.aqua, .darkAqua] {
-            let view = NSHostingView(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread))
+            let view = NSHostingView(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread).environment(\.columnsStore, .own()))
             view.appearance = NSAppearance(named: name)
             view.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
             view.layoutSubtreeIfNeeded()
@@ -60,7 +60,8 @@ final class ScreensTests: XCTestCase {
 
     @MainActor
     func testTheSplitItemsHoldTheLimitsTheLeastWidthIsBuiltFrom() {
-        let controller = ColumnsController(defaults: MemoryDefaults(), autosaveName: "ScreensTests.limits.\(UUID())")
+        let store = ColumnsStore.own()
+        let controller = ColumnsController(defaults: store.defaults, autosaveName: store.autosaveName)
         _ = controller.view
         let items = controller.splitViewItems
         XCTAssertEqual(items.map(\.minimumThickness), [200, 420, 320])
@@ -68,7 +69,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(items.prefix(2).map(\.maximumThickness), [360, NSSplitViewItem.unspecifiedDimension])
         // The panel's most width is the room of the split as loaded, whose size before a window is the system's (it differs between macOS 15 and 26).
         XCTAssertGreaterThanOrEqual(items[2].maximumThickness, 320, "never under the panel's least")
-        XCTAssertTrue(controller.splitView.autosaveName?.hasPrefix("ScreensTests.limits.") ?? false)
+        XCTAssertTrue(controller.splitView.autosaveName?.hasPrefix("Tests.columns.") ?? false)
         XCTAssertEqual(controller.splitView.dividerThickness, Columns.divider, "the thin divider")
         XCTAssertEqual(items[1].minimumThickness + items[0].minimumThickness + controller.splitView.dividerThickness, MainWindow.leastWidth(panelOpen: false))
     }
@@ -103,15 +104,6 @@ final class ScreensTests: XCTestCase {
     }
 
     // MARK: the split driven in an offscreen window
-
-    /// The flags in memory: a defaults suite leaves a plist in the user's Preferences that the preferences daemon writes again after the test deletes it.
-    private final class MemoryDefaults: UserDefaults {
-        private var values: [String: Any] = [:]
-        init() { super.init(suiteName: nil)! }
-        override func set(_ value: Any?, forKey key: String) { values[key] = value }
-        override func set(_ value: Bool, forKey key: String) { values[key] = value }
-        override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
-    }
 
     /// A window the screen does not shrink: a CI runner's display can be narrower than the widths these tests set, and a window
     /// ordered in is constrained to its screen, which resizes every column in proportion.
@@ -166,7 +158,8 @@ final class ScreensTests: XCTestCase {
     @MainActor
     private func withLaunches(_ test: String = #function, _ body: (_ name: String, _ defaults: UserDefaults) -> Void) {
         _ = NSApplication.shared
-        let name = "ScreensTests.split.\(test.dropLast(2))"
+        // A name of its own per call: two suites on one Mac share the standard defaults. Both launches of one call use it.
+        let name = "ScreensTests.split.\(test.dropLast(2)).\(UUID().uuidString)"
         let defaults = MemoryDefaults()
         UserDefaults.standard.removeObject(forKey: "NSSplitView Subview Frames \(name)")
         defer {
@@ -175,20 +168,15 @@ final class ScreensTests: XCTestCase {
         body(name, defaults)
     }
 
-    /// `MainWindow` over the samples with a thread open, in a window whose size follows its SwiftUI content as the app's does, with its
-    /// own autosave and first-launch state cleared before and after. `body` runs while the window is open; it is closed before the cleanup.
+    /// `MainWindow` over the samples with a thread open, in a window whose size follows its SwiftUI content as the app's does, with the
+    /// autosave and first-launch state of `store`, its own unless the test passes one. `body` runs while the window is open; it is closed after.
     @MainActor
-    private func withRealWindow(_ body: (_ window: NSWindow, _ split: ColumnSplitView, _ settle: () -> Void) throws -> Void) throws {
+    private func withRealWindow(store: ColumnsStore = .own(), _ body: (_ window: NSWindow, _ split: ColumnSplitView, _ settle: () -> Void) throws -> Void) throws {
         _ = NSApplication.shared
         _ = PardnerFonts.register()
-        let saved = ["NSSplitView Subview Frames MainWindow.columns", FirstLaunch.sidebarKey, FirstLaunch.panelKey, FirstLaunch.panelMoveKey]
-        for key in saved { UserDefaults.standard.removeObject(forKey: key) }
         let sample = Samples.model()
-        let window = UnconstrainedWindow(contentViewController: NSHostingController(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread)))
-        defer {
-            window.close()
-            for key in saved { UserDefaults.standard.removeObject(forKey: key) }
-        }
+        let window = UnconstrainedWindow(contentViewController: NSHostingController(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread).environment(\.columnsStore, store)))
+        defer { window.close() }
         window.styleMask = [.titled, .resizable]
         window.setContentSize(NSSize(width: 1400, height: 800))
         window.makeKeyAndOrderFront(nil)
@@ -198,6 +186,16 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(window.contentView?.frame.width, 1400, "the test window was resized by its environment")
         func find(_ view: NSView) -> ColumnSplitView? { (view as? ColumnSplitView) ?? view.subviews.lazy.compactMap(find).first }
         try body(window, try XCTUnwrap(find(try XCTUnwrap(window.contentView))), settle)
+    }
+
+    /// The window's first-launch flags land in the store it is given, not in the process's standard defaults.
+    @MainActor
+    func testTheWindowKeepsItsFirstLaunchFlagsInItsOwnStore() throws {
+        let store = ColumnsStore.own()
+        try withRealWindow(store: store) { _, split, _ in
+            XCTAssertEqual(split.autosaveName, store.autosaveName, "the window's columns save their widths under the store's name")
+        }
+        XCTAssertTrue(FirstLaunch(defaults: store.defaults).sidebarPending == false, "the sidebar's first-launch moment was written to the window's store")
     }
 
     /// The window cannot be made narrower than the columns' least width nor lower than the app's least height.

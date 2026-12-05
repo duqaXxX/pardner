@@ -28,6 +28,8 @@ final class GithubViewerWindowTests: XCTestCase {
     private struct Rig {
         let opener: FileOpener
         let github: GithubPanelModel
+        /// The columns of the window hosted over this rig: one store for every root of the same window.
+        let columns = ColumnsStore.own()
     }
 
     /// The opener and the GitHub model a main window is hosted over; nothing is read through them.
@@ -39,7 +41,7 @@ final class GithubViewerWindowTests: XCTestCase {
     }
 
     private func root(_ model: ReadingModel, channel: Data?, thread: String? = nil, _ rig: Rig) -> AnyView {
-        AnyView(MainWindow(model: model, channel: channel, thread: thread).environment(rig.opener).environment(rig.github))
+        AnyView(MainWindow(model: model, channel: channel, thread: thread).environment(rig.opener).environment(rig.github).environment(\.columnsStore, rig.columns))
     }
 
     private func host(_ view: AnyView, width: CGFloat = 1400) -> NSHostingView<AnyView> {
@@ -239,7 +241,7 @@ final class GithubViewerWindowTests: XCTestCase {
         _ = NSApplication.shared
         PardnerFonts.register()
         let hosting = NSHostingView(rootView: AnyView(MainWindow(model: r.conversation.reading, devices: r.opener.devices, composers: composers, channel: r.channel, thread: thread)
-            .environment(r.opener).environment(r.github)))
+            .environment(r.opener).environment(r.github).environment(\.columnsStore, .own())))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false
@@ -284,13 +286,15 @@ final class GithubViewerWindowTests: XCTestCase {
         XCTAssertEqual(try PanelSelectorDriver(hosting: hosting, options: [.thread, .files, .github]).chosen(), .github, "and the side panel stays")
     }
 
-    func testTheClosedDateIsDrawnForAClosedIssueOnly() throws {
+    /// The card draws the line: a closed issue's card differs with its closed date. That an open issue's line leaves the date out is the line's
+    /// own test (`GithubListTests`, `cardLine`): two pictures of a whole window are not equal byte for byte in every run, and that half failed
+    /// with nothing changed (three runs of 2026-12-05).
+    func testTheClosedDateIsDrawnForAClosedIssue() throws {
         func card(_ state: String, closedAt: String?) throws -> Data {
             let (_, hosting) = opened([issue(1, state: state, closedAt: closedAt)])
             return try picture(hosting)
         }
         XCTAssertNotEqual(try card("CLOSED", closedAt: "2026-12-02T10:00:00Z"), try card("CLOSED", closedAt: nil), "a closed issue shows when it closed")
-        XCTAssertEqual(try card("OPEN", closedAt: "2026-12-02T10:00:00Z"), try card("OPEN", closedAt: nil), "an open issue shows no closed date")
     }
 
     func testTheBarNamesTheDateAndTheTimeTheListWasRead() {

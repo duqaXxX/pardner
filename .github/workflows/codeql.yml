@@ -65,13 +65,16 @@ jobs:
       # The app's scheme in Release, the code that ships (Debug compiles the `#if DEBUG` branches in
       # its place), which builds the package's libraries with it; one architecture, as the CodeQL
       # build docs recommend, since Release builds every architecture otherwise. The two settings
-      # are the ones CodeQL's own Swift autobuilder passes (github/codeql, swift/swift-autobuilder).
+      # are the ones CodeQL's own Swift autobuilder passes (github/codeql, swift/swift-autobuilder),
+      # with its two that turn compile caching off: a compile answered from a cache is one the
+      # extractor never sees (the project sets neither today).
       # The package's two developer tools are not in the scheme and are not analysed.
       - if: matrix.language == 'swift'
         run: >-
           xcodebuild -project app/Pardner.xcodeproj -scheme Pardner -configuration Release
           -arch arm64 -derivedDataPath "$RUNNER_TEMP/derived"
-          CODE_SIGNING_ALLOWED=NO SWIFT_USE_INTEGRATED_DRIVER=NO build
+          CODE_SIGNING_ALLOWED=NO SWIFT_USE_INTEGRATED_DRIVER=NO
+          COMPILATION_CACHE_ENABLE_CACHING=NO SWIFT_ENABLE_COMPILE_CACHE=NO build
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}

@@ -7,7 +7,7 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { tempDirSync } from "../support/temp.ts";
 
@@ -72,8 +72,8 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 test("sees its temp folder", () => {
-  const { TMPDIR, TMP, TEMP } = process.env;
-  writeFileSync(join(process.env.SYNC_DIR, "seen.json"), JSON.stringify({ TMPDIR, TMP, TEMP, tmpdir: tmpdir() }));
+  const { TMPDIR, TMP, TEMP, PARDNER_APP_BUILD } = process.env;
+  writeFileSync(join(process.env.SYNC_DIR, "seen.json"), JSON.stringify({ TMPDIR, TMP, TEMP, PARDNER_APP_BUILD, tmpdir: tmpdir() }));
 });
 `;
 
@@ -92,6 +92,7 @@ interface Seen {
   TMPDIR: string;
   TMP: string;
   TEMP: string;
+  PARDNER_APP_BUILD: string;
   tmpdir: string;
 }
 
@@ -114,6 +115,20 @@ test("a run's tests get a temp folder of their own, short, and it is removed at 
     assert.match(folder.tmpdir, /^\/tmp\/pt-[A-Za-z0-9]{6}$/);
   }
   assert.ok(!existsSync(folder.tmpdir), "the run's temp folder is left behind");
+});
+
+test("every test file gets the run's shared app build folder, inside the run's temp folder", async () => {
+  const sync = tempDirSync("pardner-runner-sync-");
+  // A value from the caller's own environment must not reach the tests: the folder is the run's.
+  const { code } = await start(suite({ sees: SEES_TMP }), [], {
+    SYNC_DIR: sync,
+    PARDNER_APP_BUILD: join(sync, "not-this"),
+  }).done;
+  assert.equal(code, 0);
+  const folder = seen(sync);
+  assert.equal(folder.PARDNER_APP_BUILD, join(folder.TMPDIR, "app-build"));
+  // Not the `pardner-` prefix of the leak check: no test owns the folder, the runner removes it.
+  assert.ok(!basename(folder.PARDNER_APP_BUILD).startsWith("pardner-"));
 });
 
 /**

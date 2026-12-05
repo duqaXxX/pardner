@@ -14,6 +14,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import { appScratch } from "../support/app-scratch.ts";
 import { RelayProcess } from "../support/scripted-device/relay-process.ts";
 import {
   parse,
@@ -70,14 +71,17 @@ class Steps {
 
 test("the app connects to a real relay, follows it, submits, survives a restart and a removal", {
   skip: skipReason(),
-  timeout: 900_000, // the build of the package from nothing, and the steps below
+  // The sum of the bounds below: the join 120 s, the wait for the first step 840 s, the three later steps 600 s each, the
+  // Swift side's end 300 s (the wait after a failure), its removal 30 s and the Node checks 10 s = 3 100 s. A Swift side hung
+  // at a later step (about 315 + 600 + 300 s) then still prints its report.
+  timeout: 3_100_000,
 }, async () => {
   const folder = tempDirSync("pardner-app-relay-");
   const relay = new RelayProcess();
   const steps = new Steps(folder);
   const tail: string[] = [];
   let child: ReturnType<typeof spawn> | undefined;
-  let exited: Promise<number | null> | undefined;
+  let exited: Promise<number | NodeJS.Signals | null> | undefined;
   try {
     const script = join(folder, "protocol.js");
     execFileSync(process.execPath, [join(ROOT, ".github/scripts/join-protocol.mjs"), script], {
@@ -115,10 +119,12 @@ test("the app connects to a real relay, follows it, submits, survives a restart 
       };
       child = spawn(
         "swift",
-        ["test", "--filter", "RelayConnectionTests", "--scratch-path", join(folder, "build")],
+        ["test", "--filter", "RelayConnectionTests", "--scratch-path", appScratch(folder)],
         { cwd: APP, env, stdio: ["ignore", "pipe", "pipe"] },
       );
-      exited = new Promise((resolve) => child?.on("close", resolve));
+      exited = new Promise((resolve) =>
+        child?.on("close", (code, signal) => resolve(code ?? signal)),
+      );
       for (const stream of [child.stdout, child.stderr]) {
         createInterface({ input: stream as NodeJS.ReadableStream }).on("line", (line) => {
           tail.push(line);
@@ -135,7 +141,12 @@ test("the app connects to a real relay, follows it, submits, survives a restart 
       async act(name: string, step: Step) {
         const kept = { target, ended: false };
         if (name === "swift-begin") spawnSwift();
-        else if (name === "swift-wait") await steps.wait(String(step.name), 600_000);
+        else if (name === "swift-wait")
+          // The first step, `rest`, comes after the build and the lock: behind, in any order, the build (52 s alone), the main run of
+          // the JavaScriptCore test (182 s) and two other relay runs (10 to 40 s each), about 315 s at worst, then the Swift side's
+          // setup. 840 s covers a main run three times slower, and stays under the 15 minutes after which the relay cuts an idle
+          // connection (`activeIdleMs`), which this test holds open and silent while it waits. The later steps are the run's own pace.
+          await steps.wait(String(step.name), step.name === "rest" ? 840_000 : 600_000);
         else if (name === "swift-done")
           writeFileSync(join(folder, `${String(step.name)}.done`), "");
         else {
