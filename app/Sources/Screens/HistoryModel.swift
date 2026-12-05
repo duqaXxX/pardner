@@ -29,8 +29,16 @@ public final class HistoryModel {
     enum End { case done, more, stuck }
 
     /// A go asks pages until the channel's timeline holds this many rows (on opening) or this many more (scrolling), its first message is held, or `pagesPerGo` were asked.
-    /// Proposals for the hand test (design 5.2).
-    static let rows = 30, pagesPerGo = 5
+    /// Proposals for the hand test (design 5.2). The board's go aims at `endedRows` more shown ended rows (sessions board design, 4.3).
+    static let rows = 30, pagesPerGo = 5, endedRows = 20
+
+    /// What the board go reads of the board, which the window builds (the board's model is not this file's): the listed channels, the ended rows shown now, and the channel whose
+    /// next page moves the horizon (`nil` when every listed channel holds its first message).
+    struct BoardInputs {
+        var channels: [Data]
+        var shownEnded: Int
+        var horizonChannel: Data?
+    }
 
     /// The start set is answered (`loaded` effect), until a relay restart asks again.
     public private(set) var loaded = false
@@ -42,14 +50,21 @@ public final class HistoryModel {
     public private(set) var done: Set<Key> = []
     /// The channels whose first page was answered since the window shows them: the cover goes with the shown channel's.
     public private(set) var answered: Set<Data> = []
-    /// The channel on screen, and the thread open in the panel (the hex of its root's reference).
+    /// Each listed channel's floor, as the link holds it: read when the board is shown, after each page that leaves more behind it (every page while the board is shown) and after each drop (sessions board design, 4.2).
+    public private(set) var floors: [Data: Int] = [:]
+    /// A board go runs: the board's end row shows its spinner.
+    public private(set) var isBoardAsking = false
+    /// The channel on screen (`nil` on the board), whether the board is on screen, and the thread open in the panel with its channel: whatever channel is shown, and only `open(thread:)` changes it.
     @ObservationIgnored private(set) var shown: Data?
-    @ObservationIgnored private(set) var thread: String?
+    @ObservationIgnored private(set) var onBoard = false
+    @ObservationIgnored private(set) var thread: Key?
 
     @ObservationIgnored var source: (any HistorySource)?
+    /// The board's inputs, set by the window: with none the board go does nothing.
+    @ObservationIgnored var board: (@MainActor () -> BoardInputs)?
     @ObservationIgnored var reading: @MainActor () -> ReadingModel = { ReadingModel() }
-    /// Where each channel's floor stood once its first page was answered: what leaving the channel drops below (design 5.4).
-    @ObservationIgnored private var homes: [Data: Int] = [:]
+    /// Where each channel's floor stood once its first page was answered: what leaving the channel drops below (design 5.4). Observed, since the empty board's spinner ends with the last first page.
+    private var homes: [Data: Int] = [:]
     /// The drops of channels the person left, waiting for the pages in flight of their channel to end; the value is the page they left. Showing the channel again takes it back.
     @ObservationIgnored private var leaves: [Data: Int] = [:]
     /// The channels whose closed thread panel waits to drop the thread's pages below the channel's floor.
@@ -57,9 +72,18 @@ public final class HistoryModel {
     @ObservationIgnored private var going: Set<Data> = []
     /// The channels whose top row appeared while their go ran: one more go starts when it ends, if the row is still on screen.
     @ObservationIgnored private var scrolledDuringGo: Set<Data> = []
-    /// The channels whose `OlderRow` is on screen (the conversation's top or the Sessions tab's end), and how many of its instances: a list that grew makes the row again and the new one appears before the old one disappears.
+    /// The channels whose `OlderRow` is on screen (the conversation's top or the sessions board's end), and how many of its instances: a list that grew makes the row again and the new one appears before the old one disappears.
     @ObservationIgnored private var atTop: [Data: Int] = [:]
     @ObservationIgnored private var waiters: [Key: [CheckedContinuation<End, Never>]] = [:]
+    /// The channel the board go pages now: `runDrops` leaves it alone, as it leaves a channel in `going` (a channel's go removes its own entry when it ends, so the board keeps its own).
+    @ObservationIgnored private var boardPaging: Data?
+    /// The channels the board paged past their home: leaving the board drops them back to it.
+    @ObservationIgnored private var boardPaged: Set<Data> = []
+    /// The number of the board go running, so that a go a relay restart cut touches nothing once it ends.
+    @ObservationIgnored private var boardRun = 0
+    /// How many instances of the board's end row are on screen, and whether one appeared while a board go ran (as `atTop` and `scrolledDuringGo`).
+    @ObservationIgnored private var boardAtEnd = 0
+    @ObservationIgnored private var boardScrolledDuringGo = false
 
     public init() {}
 
@@ -85,11 +109,12 @@ public final class HistoryModel {
 
     func unreached() { stopped = true }
 
-    /// The start set is answered: the channel shown and the thread open ask what they were waiting to ask.
+    /// The start set is answered: the channel shown, the thread open and the board ask what they were waiting to ask.
     func takeLoaded() {
         loaded = true
         if let shown, !answered.contains(shown) { go(shown, goal: Self.rows) }
-        if let shown, let thread, !done.contains(Key(channel: shown, thread: thread)) { Task { _ = await older(Key(channel: shown, thread: thread)) } }
+        if let thread, !done.contains(thread) { Task { _ = await older(thread) } }
+        if onBoard { readFloors(); boardGo() }
     }
 
     /// A page's `page` effect: the progress row goes, `done` says nothing older is left, and whoever waited for it goes on.
@@ -108,6 +133,9 @@ public final class HistoryModel {
         (loaded, stopped) = (false, false)
         (done, answered) = ([], [])
         (homes, leaves, closes, going, scrolledDuringGo) = ([:], [:], [], [], [])
+        (floors, boardPaging, boardPaged, boardScrolledDuringGo) = ([:], nil, [], false)
+        boardRun += 1
+        isBoardAsking = false
         endPages()
     }
 
@@ -120,31 +148,55 @@ public final class HistoryModel {
 
     // MARK: what the windows show
 
-    /// The channel on screen changed (`nil`: none): the one left drops below its last page once its pages are answered, and the one shown asks its first (design 5.2, 5.4).
+    /// The channel on screen changed (`nil`: none, or the board left for none): the one left drops below its last page once its pages are answered, and the one shown asks its first (design 5.2, 5.4).
+    /// The panel's thread stays: only `open(thread:)` changes it. Leaving the board lets go of what it paged, and the channel shown next is never among them.
     func show(_ channel: Data?) {
-        guard channel != shown else { return }
-        let left = shown
-        (shown, thread) = (channel, nil)
+        guard channel != shown || onBoard else { return }
+        let (left, fromBoard) = (shown, onBoard)
+        (shown, onBoard) = (channel, false)
+        // Taken back before any drop runs: a drop is never asked for the channel on screen.
+        if let channel { leaves[channel] = nil }
         if let left {
             answered.remove(left)
-            if let home = homes[left] { leaves[left] = max(leaves[left] ?? 0, home); runDrops() }
+            if let home = homes[left] { leaves[left] = max(leaves[left] ?? 0, home) }
         }
-        if let channel {
-            leaves[channel] = nil
-            if loaded { go(channel, goal: Self.rows) }
-        }
+        // A board go still running does this when its page ends.
+        if fromBoard, !isBoardAsking { releaseBoardPaged() }
+        runDrops()
+        if let channel, loaded { go(channel, goal: Self.rows) }
     }
 
-    /// The thread panel opened `thread` (the hex of its root) of the shown channel, or closed (`nil`): closing drops the thread's pages below the channel's floor (design 5.3, 5.4).
-    func open(thread key: String?) {
-        guard let shown, key != thread else { return }
+    /// The board is on screen: the channel shown is left as `show(nil)` leaves it, and the board go reads one page of each listed channel and as many more as the ended group wants (design 4.3).
+    func showBoard() {
+        guard !onBoard else { return }
+        let left = shown
+        (shown, onBoard) = (nil, true)
+        if let left {
+            answered.remove(left)
+            if let home = homes[left] { leaves[left] = max(leaves[left] ?? 0, home) }
+            runDrops()
+        }
+        if loaded { readFloors(); boardGo() }
+    }
+
+    /// The thread panel opened `key` (the channel and the hex of its root), or closed (`nil`): the thread stays whatever the window shows. Closing drops the thread's pages below its channel's floor (design 5.3, 5.4).
+    func open(thread key: Key?) {
+        guard key != thread else { return }
         let closed = thread
         thread = key
-        if closed != nil { closes.insert(shown); runDrops() }
-        if let key, loaded { Task { _ = await older(Key(channel: shown, thread: key)) } }
+        if let closed { closes.insert(closed.channel); runDrops() }
+        if let key, loaded { Task { _ = await older(key) } }
     }
 
-    /// The `OlderRow` of `key` came on screen (a thread panel's top; for a channel, the conversation's top or the Sessions tab's end): the next go of the channel, or the next page of the thread (design 5.2, 5.3). During a go it is remembered, since the row is made
+    /// Every channel the board paged past its home goes back to it, but for the one shown now.
+    private func releaseBoardPaged() {
+        for channel in boardPaged where channel != shown {
+            if let home = homes[channel] { leaves[channel] = max(leaves[channel] ?? 0, home) }
+        }
+        boardPaged = []
+    }
+
+    /// The `OlderRow` of `key` came on screen (a thread panel's top; for a channel, the conversation's top or the sessions board's end): the next go of the channel, or the next page of the thread (design 5.2, 5.3). During a go it is remembered, since the row is made
     /// again when the list grows, and one more go starts when this one ends. A go that adds no row makes no new row: its end decides from `atTop` (`go`).
     func scrolledToTop(of key: Key) {
         if key.thread == nil { atTop[key.channel, default: 0] += 1 }
@@ -163,6 +215,16 @@ public final class HistoryModel {
         guard key.thread == nil, let count = atTop[key.channel] else { return }
         atTop[key.channel] = count > 1 ? count - 1 : nil
     }
+
+    /// The board's end row came on screen: the next board go, or one more when this one ends (as `scrolledToTop`, design 4.3).
+    func reachedBoardEnd() {
+        boardAtEnd += 1
+        guard loaded, onBoard, boardHasMore else { return }
+        if isBoardAsking { boardScrolledDuringGo = true } else { boardGo() }
+    }
+
+    /// The board's end row went off screen.
+    func leftBoardEnd() { boardAtEnd = max(boardAtEnd - 1, 0) }
 
     /// Whether a progress row shows for `key`.
     public func isAsking(_ key: Key) -> Bool { asking.contains(key) }
@@ -204,8 +266,9 @@ public final class HistoryModel {
             var last = End.stuck
             defer {
                 going.remove(channel)
-                // The person left while the first page was on its way: no drop was asked for it then, since its floor was not known.
-                if shown != channel, let home = homes[channel] { leaves[channel] = max(leaves[channel] ?? 0, home) }
+                // The person left while the first page was on its way: no drop was asked for it then, since its floor was not known. A channel the board paged is
+                // not written: the board took its leave back, and `releaseBoardPaged` makes it when the board is left.
+                if shown != channel, !(onBoard && boardPaged.contains(channel)), let home = homes[channel] { leaves[channel] = max(leaves[channel] ?? 0, home) }
                 runDrops()
                 // Another go when the top row asked meanwhile, or when this one ended by its cap or goal on a page that moved the floor and added no row: the row stays on
                 // screen, makes no new appearance and nothing else asks (each page moves the floor or ends the go stuck, so the goes end).
@@ -243,9 +306,92 @@ public final class HistoryModel {
                 }
             }
         }
+        // The floor after a page is the stuck check's, and the board's: a channel shown needs it for neither once its page was the last.
+        let now = end == .more || (key.thread == nil && onBoard) ? await source.floor(channel: key.channel, root: root) : nil
+        if key.thread == nil, let now { note(floor: now, of: key.channel) }
         // A page the relay refused, or one a restart cut, moves nothing and says nothing is left: asking again would ask the same.
-        if end == .more, let before, let now = await source.floor(channel: key.channel, root: root), now >= before { return .stuck }
+        if end == .more, let before, let now, now >= before { return .stuck }
         return end
+    }
+
+    /// The board's first pages are still being read, so that the empty board shows its spinner and not `No sessions yet`: a listed channel has no floor yet, or a board go runs while one has
+    /// no first page. Later goes, which page the ended group further, are the end row's spinner. False once the link has stopped: no read will end.
+    func readsFirstPages(of channels: [Data]) -> Bool {
+        guard !stopped else { return false }
+        return channels.contains { floors[$0] == nil } || (isBoardAsking && channels.contains(where: lacksFirstPage))
+    }
+
+    /// Whether a board go has a page to ask: the next of the horizon channel, or the first of a listed channel the board holds no floor of (a channel listed after the go began).
+    private var boardHasMore: Bool {
+        guard let inputs = board?() else { return false }
+        return inputs.horizonChannel != nil || inputs.channels.contains(where: lacksFirstPage)
+    }
+
+    /// A listed channel whose first page the board go is to ask: it has no home or no floor, and its first message is not held already.
+    private func lacksFirstPage(_ channel: Data) -> Bool {
+        !done.contains(Key(channel: channel)) && (homes[channel] == nil || floors[channel] == nil)
+    }
+
+    /// The board pages `channel` now: a drop held back for it is taken back (as `show(_:)` does for the channel shown), and a page past its home goes back to it when the board is left.
+    private func takeBoardPage(of channel: Data) {
+        boardPaging = channel
+        leaves[channel] = nil
+        if homes[channel] != nil { boardPaged.insert(channel) }
+    }
+
+    /// One board go (design 4.3): one page of each listed channel with no home or no floor, one after the other, then pages of the horizon channel while fewer than the goal's ended rows are shown, `pagesPerGo` at most.
+    /// It runs while the board is shown and ends on a page nothing answered; another follows when the end row asked meanwhile or the go ended on its cap or goal with the row on screen and no row added.
+    private func boardGo() {
+        guard loaded, onBoard, !isBoardAsking, let inputs = board?() else { return }
+        boardRun += 1
+        let run = boardRun
+        isBoardAsking = true
+        let (before, listed) = (inputs.shownEnded, inputs.channels)
+        Task { [self] in
+            var last = End.stuck
+            defer {
+                if run == boardRun {
+                    isBoardAsking = false
+                    boardPaging = nil
+                    // The person left while a page was on its way: leaving found the go running and left this to it.
+                    if !onBoard { releaseBoardPaged() }
+                    runDrops()
+                    let scrolled = boardScrolledDuringGo
+                    boardScrolledDuringGo = false
+                    let added = (board?().shownEnded ?? 0) > before
+                    if onBoard, boardAtEnd > 0, boardHasMore, scrolled || (last != .stuck && !added) { boardGo() }
+                }
+            }
+            var unanswered = false
+            for channel in listed where onBoard && run == boardRun && lacksFirstPage(channel) {
+                takeBoardPage(of: channel)
+                let end = await older(Key(channel: channel))
+                last = end
+                if end == .stuck { unanswered = true; break }
+                // A restart while the floor is read has reset the homes: this go's channel is not the new one's to record.
+                if homes[channel] == nil, let home = await source?.floor(channel: channel, root: nil), run == boardRun, homes[channel] == nil { homes[channel] = home }
+            }
+            var pages = 0
+            while !unanswered, onBoard, run == boardRun, pages < Self.pagesPerGo, let now = board?(), now.shownEnded < before + Self.endedRows, let channel = now.horizonChannel {
+                takeBoardPage(of: channel)
+                let end = await older(Key(channel: channel))
+                pages += 1
+                last = end
+                if end == .stuck { break }
+            }
+        }
+    }
+
+    /// Reads the floor of each listed channel from the link.
+    private func readFloors() {
+        guard let source, let channels = board?().channels else { return }
+        Task { [self] in
+            for channel in channels { if let floor = await source.floor(channel: channel, root: nil) { note(floor: floor, of: channel) } }
+        }
+    }
+
+    private func note(floor: Int, of channel: Data) {
+        if floors[channel] != floor { floors[channel] = floor }
     }
 
     /// A page the link would not take: its row goes and its waiters are told.
@@ -257,9 +403,9 @@ public final class HistoryModel {
 
     // MARK: letting go
 
-    /// Every drop whose channel has no page in flight: below the page it left, or the channel's floor, and never a thread the screens show running or waiting, or the one open in the panel.
+    /// Every drop whose channel has no page in flight and is not paged by a go or the board: below the page it left, or the channel's floor, and never a thread the screens show running or waiting, or the one open in the panel.
     private func runDrops() {
-        for channel in Set(leaves.keys).union(closes) where !asking.contains(where: { $0.channel == channel }) && !going.contains(channel) {
+        for channel in Set(leaves.keys).union(closes) where !asking.contains(where: { $0.channel == channel }) && !going.contains(channel) && boardPaging != channel {
             let home = leaves.removeValue(forKey: channel) ?? 0
             closes.remove(channel)
             guard let source else { continue }
@@ -268,12 +414,13 @@ public final class HistoryModel {
                 let upTo = max(home, floor)
                 let running = reading().channels[channel]?.threads.values.filter { $0.state != .idle } ?? []
                 var kept = running.map(\.key)
-                // The panel's thread is read now, not when the drop was asked: a drop held back by a go outlives the thread that closed.
-                if shown == channel, let thread, !kept.contains(thread) { kept.append(thread) }
+                // The panel's thread is read now, not when the drop was asked: a drop held back by a go outlives the thread that closed. It is kept in its own channel, whatever is shown.
+                if let thread, thread.channel == channel, let root = thread.thread, !kept.contains(root) { kept.append(root) }
                 let keep = kept.compactMap { MessageRef(id: $0) }.map { MessageReference(device: $0.device, name: $0.name) }
                 // The floor of a thread goes back to the channel's, and a channel's above the floor it had: what lies below is not held, so no first message is.
                 done = done.filter { $0.channel != channel || ($0.thread == nil && upTo <= floor) }
                 await source.drop(channel: channel, upTo: upTo, keep: keep)
+                if let now = await source.floor(channel: channel, root: nil) { note(floor: now, of: channel) }
             }
         }
     }

@@ -186,7 +186,7 @@ final class MetricsTests: XCTestCase {
 final class LayoutMetricsTests: XCTestCase {
     func testTheRowsAndTheRhythmAreTheIssuesValues() {
         XCTAssertEqual([PardnerMetrics.headerHeight, PardnerMetrics.margin, PardnerMetrics.listEnd, PardnerMetrics.threadTitleRow, PardnerMetrics.threadDataRow], [56, 20, 16, 44, 28])
-        XCTAssertEqual([PardnerMetrics.channelHeaderHeight, PardnerMetrics.channelTitleRow, PardnerMetrics.channelTitleInset, PardnerMetrics.tabRowHeight], [78, 44, 10, 34])
+        XCTAssertEqual([PardnerMetrics.channelHeaderHeight, PardnerMetrics.channelTitleRow, PardnerMetrics.channelTitleInset], [54, 44, 10])
         XCTAssertEqual([PardnerMetrics.rowHeight, PardnerMetrics.userRowHeight], [30, 40])
         XCTAssertEqual([PardnerMetrics.messageGap, PardnerMetrics.groupGap, PardnerMetrics.cardGap], [20, 4, 10])
     }

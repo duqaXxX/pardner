@@ -20,6 +20,8 @@ struct ThreadPanel: View {
     var history: HistoryModel?
     /// The side panel's selector, which the panel's header holds, as the Files and GitHub panels' do; nil in the viewer, whose header is the title row.
     var selector: (options: [SidePanel.Pick], selection: Binding<SidePanel.Pick>)?
+    /// The sessions board's `Go to #channel`: the thread's channel shown with the thread open. Nil off the board.
+    var goTo: (title: String, action: () -> Void)?
     /// The card that has the keyboard, by its request's reference: only a click or Tab gives it, and a card that ends leaves it to no other.
     @FocusState private var focus: MessageRef?
     /// Only makes the view draw again when the day, the time zone or the clock changes; the day words are computed from the moment of drawing.
@@ -49,6 +51,7 @@ struct ThreadPanel: View {
         Group {
             if let selector {
                 SidePanelFrame(options: selector.options, selection: selector.selection, close: close, closeLabel: closeLabel, actions: {
+                    if let goTo { GoToButton(title: goTo.title, action: goTo.action) }
                     if let composer { SessionControls(composer: composer, state: thread.state, deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
                 }, meta: {
                     // The selector already says Thread: the session's title only when it has one.
@@ -310,7 +313,7 @@ struct SessionControls: View {
 
     var body: some View {
         HStack(spacing: PardnerMetrics.gap) {
-            if state != .idle { StopButton(composer: composer, blinks: false) }
+            if state != .idle { StopButton(composer: composer) }
             if let deleteEntry {
                 Menu {
                     Button(deleteEntry.title, action: deleteEntry.run)
@@ -321,15 +324,13 @@ struct SessionControls: View {
     }
 }
 
-/// Sends `/stop` to the session's bot: a red square, which blinks where nothing else on the row moves.
+/// Sends `/stop` to the session's bot: a red square.
 struct StopButton: View {
     let composer: ComposerModel
-    let blinks: Bool
 
     var body: some View {
         Button { composer.command("/stop") } label: {
             Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(.red).frame(width: 30, height: 30).contentShape(Rectangle())
-                .pulses(blinks)
         }
         .buttonStyle(.clickable).disabled(!composer.canCommand)
         .accessibilityLabel("Stop the session").help("Stop")
@@ -415,7 +416,7 @@ struct ActivityRow: View {
                         }
                     }
                 }
-                StopButton(composer: composer, blinks: false)
+                StopButton(composer: composer)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 4)

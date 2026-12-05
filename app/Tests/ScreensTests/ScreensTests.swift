@@ -232,7 +232,7 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// The channel's header is 78 high from the top, ends at the window's right edge and starts where the conversation does, whatever the
+    /// The channel's header is 54 high from the top, ends at the window's right edge and starts where the conversation does, whatever the
     /// sidebar's width; it is hidden while no channel is shown.
     @MainActor
     func testTheHeaderFollowsTheSidebarsWidth() {
@@ -250,7 +250,7 @@ final class ScreensTests: XCTestCase {
             settle()
             let split = parent.columns.splitView
             let header = parent.view.subviews.last!
-            XCTAssertEqual(header.frame.height, 78)
+            XCTAssertEqual(header.frame.height, 54)
             XCTAssertEqual(header.frame.maxX, parent.view.bounds.width, "to the window's right edge")
             XCTAssertEqual(header.frame.maxY, parent.view.bounds.height, "from the top")
             for x in [CGFloat(300), 220, 340] {

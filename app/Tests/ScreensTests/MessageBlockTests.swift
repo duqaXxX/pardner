@@ -66,12 +66,11 @@ final class MessageBlockTests: XCTestCase {
         XCTAssertEqual(Avatar.shape(isBot: false), .circle)
     }
 
-    func testTheSessionsSummarySpeaksItsTitleFirst() throws {
+    func testTheSummarySpeaksTheBotFirstWhenTheThreadHasNoTitle() throws {
         let sample = Samples.model()
         let thread = try XCTUnwrap(sample.model.channels[sample.channel]?.threads[sample.thread])
-        let plain = Summary.spoken(model: sample.model, thread: thread, showsTitle: false)
+        let plain = Summary.spoken(model: sample.model, thread: thread)
         XCTAssertTrue(plain.hasPrefix("mini, "), plain)
-        XCTAssertEqual(Summary.spoken(model: sample.model, thread: thread, showsTitle: true), thread.title + ", " + plain)
     }
 
     /// A bot whose profile is not read yet keeps the bot's rounded square in its row: the device log names it a bot (#106). Read at the mark's

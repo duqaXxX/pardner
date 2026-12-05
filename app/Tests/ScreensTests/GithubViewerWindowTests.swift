@@ -260,8 +260,9 @@ final class GithubViewerWindowTests: XCTestCase {
         let field = try XCTUnwrap(views(NSTextView.self, in: hosting).first { $0.isEditable && !$0.isHiddenOrHasHiddenAncestor && $0.convert($0.bounds, to: hosting).minX > 800
             && $0.convert($0.bounds, to: hosting).minY > 500 }, "the panel's composer")
         XCTAssertTrue(window.makeFirstResponder(field), "the composer has the keyboard before the click")
-        // The first title of the issues' list: the scan goes down the column under the filter's chips, at a point inside the title, and stops at the click that opens an issue.
-        for y in stride(from: CGFloat(320), to: 480, by: 4) where r.github.viewer.shown == nil {
+        // The first title of the issues' list: the scan goes down the list from its top, at a point inside the title, and stops at the click that opens an issue. It starts
+        // from the list's own frame, not a fixed height, so the header above (54 points since the tab row went, #358) does not move it off the first title.
+        for y in stride(from: panel.minY, to: panel.minY + 160, by: 4) where r.github.viewer.shown == nil {
             try click(hosting, at: CGPoint(x: panel.minX + 70, y: y))
         }
         XCTAssertEqual(r.github.viewer.shown?.number, 6, "a click on the title opens the issue")

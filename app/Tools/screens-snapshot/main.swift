@@ -450,6 +450,34 @@ MainActor.assumeIsolated {
             }
             exit(0)
         }
+        if ProcessInfo.processInfo.environment["SNAPSHOT_ONLY"] == "sessions-board" {
+            // The sessions board (sessions board design 2): the three groups over four channels, with a command too long for its row (the icon that opens it whole, #358), a row chosen with its thread in the panel, and the empty board. The clock is
+            // fixed at 14:00 of the samples' Thursday, so that the ended rows' words (a time of the day, `yesterday`) are those of the prototype's.
+            let now = Calendar.current.date(from: DateComponents(year: 2025, month: 11, day: 20, hour: 14)) ?? Date(timeIntervalSince1970: 1_763_600_000)
+            let board = Samples.board(now: now, longCommand: true)
+            var state = DevicesState()
+            state.rows = board.bots.map { DeviceRow(id: $0, kind: .bot, label: nil, shortForm: "", adder: .none, position: 1, active: true, isThisMac: false, seenAt: nil, onlyHolderEpochs: 0, addedWhileRemoving: false) }
+            let devices = DevicesModel(state: state)
+            let hub = Composers(conversation: ConversationModel(reading: board.model), devices: devices) { _, _ in .ended }
+            var empty = ReadingModel()
+            let quiet = Data(repeating: 0x41, count: 32)
+            empty.take(view: .object([
+                "do": .string("message"), "position": .number(1), "channel": .bytes(quiet), "sender": .bytes(Samples.alice), "name": .bytes(Data(repeating: 1, count: 16)),
+                "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_763_600_000_000), "kind": .number(1), "to": .null, "blobs": .array([]), "files": .array([]), "re": .null,
+                "again": .bool(false), "text": .string(#"{"markdown":"Hi."}"#),
+            ]))
+            empty.take(names: .object(["do": .string("names"), "names": .array([.object(["kind": .number(14), "target": .bytes(quiet), "name": .string("demo")])])]))
+            for (appearance, theme) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+                let size = NSSize(width: 1440, height: 1000)
+                try render(appearance, MainWindow(model: board.model, devices: DevicesModel(), channels: ChannelsModel(devices: devices), composers: hub, channel: board.channels[0], onBoard: true, now: now),
+                           size: size, to: "sessions-board-\(theme).png")
+                try render(appearance, MainWindow(model: board.model, devices: DevicesModel(), channels: ChannelsModel(devices: devices), composers: hub, channel: board.firstWaiting.channel,
+                                                  thread: board.firstWaiting.thread, onBoard: true, now: now), size: size, to: "sessions-board-row-\(theme).png")
+                try render(appearance, MainWindow(model: empty, devices: DevicesModel(), channels: ChannelsModel(devices: devices), composers: hub, channel: quiet, onBoard: true, now: now),
+                           size: NSSize(width: 1440, height: 640), to: "sessions-board-empty-\(theme).png")
+            }
+            exit(0)
+        }
         let themes: [(NSAppearance.Name, String)] = [(.aqua, "light"), (.darkAqua, "dark")]
         let page = NSSize(width: 1050, height: 640)
         let screens: [(String, () -> PairingModel)] = [

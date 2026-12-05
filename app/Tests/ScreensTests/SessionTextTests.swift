@@ -117,11 +117,10 @@ final class SessionTextTests: XCTestCase {
 
     func testTheSummaryInTheConversationSpeaksTheSessionsTitleFirst() {
         var s = Around()
-        let before = Summary.spoken(model: s.model, thread: s.thread, showsTitle: false)
+        let before = Summary.spoken(model: s.model, thread: s.thread)
         s.say("title", "Fix the footer")
-        let after = Summary.spoken(model: s.model, thread: s.thread, showsTitle: false)
+        let after = Summary.spoken(model: s.model, thread: s.thread)
         XCTAssertEqual(after, "Fix the footer, " + before)
-        XCTAssertEqual(Summary.spoken(model: s.model, thread: s.thread, showsTitle: true), "Fix the footer, " + before)
     }
 
     /// #298: what a screen reader says is the title the row draws, marked, not the raw text.
@@ -130,8 +129,7 @@ final class SessionTextTests: XCTestCase {
         let stacked = "e" + String(repeating: "\u{0301}", count: 31)
         let written = "e" + String(repeating: "\u{0301}", count: 30) + "[U+0301]"
         s.say("title", "Fix \(stacked) \u{202E}")
-        XCTAssertTrue(Summary.spoken(model: s.model, thread: s.thread, showsTitle: false).hasPrefix("Fix \(written) [U+202E], "))
-        XCTAssertTrue(Summary.spoken(model: s.model, thread: s.thread, showsTitle: true).hasPrefix("Fix \(written) [U+202E], "))
+        XCTAssertTrue(Summary.spoken(model: s.model, thread: s.thread).hasPrefix("Fix \(written) [U+202E], "))
     }
 
     func testTheBotsRowIsItsOwnReportAndNoFooterMovesIt() {

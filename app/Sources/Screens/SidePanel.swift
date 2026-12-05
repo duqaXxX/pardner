@@ -56,6 +56,14 @@ enum SidePanel: Equatable {
         return side
     }
 
+    /// The column after the sessions board was entered: the Files and GitHub panels belong to a channel and close; a thread's panel stays.
+    static func afterBoardEntered(_ side: SidePanel?, openThread: String?) -> SidePanel? {
+        switch side {
+        case .files?, .github?: openThread.map(SidePanel.thread)
+        default: side
+        }
+    }
+
     /// The column after the header's folder button: the Files panel, or back to the open thread (none: closed) when it was showing.
     static func afterFilesButton(_ side: SidePanel?, openThread: String?) -> SidePanel? { afterButton(.files, side, openThread: openThread) }
 

@@ -36,7 +36,7 @@ struct ReplyRecord: Sendable, Equatable {
     let json: String
 }
 
-/// A session's state, as the Sessions tab shows it.
+/// A session's state, as the sessions board shows it.
 public enum SessionState: Sendable, Equatable {
     case idle, running, waiting
 }
@@ -168,6 +168,8 @@ public struct MessageThread: Sendable, Equatable {
     public var bot: Data? { root?.kind == 2 ? root?.to : nil }
     public internal(set) var items: [Item] = []
     public internal(set) var prompts: [MessageRef: PromptStatus] = [:]
+    /// When the bot started each prompt it did, by the time of its start (the bot's clock): the sessions board counts a turn from it. A cut or an answer keeps it.
+    public internal(set) var started: [MessageRef: Date] = [:]
     // The prompt of each answer name (`MessageRef.answerName`), so that an answer is tied to its prompt before it is placed.
     var answered: [Data: MessageRef] = [:]
     public internal(set) var requests: [MessageRef: RequestStatus] = [:]
@@ -175,7 +177,7 @@ public struct MessageThread: Sendable, Equatable {
     public internal(set) var settlement: Settlement?
     /// The prompt was settled as a word or as never run: a message with the bot's lines under it, no session.
     public var isWord: Bool { settlement == .noSession || settlement == .notRun }
-    /// Whether the Sessions tab lists it: a prompt to a bot that was not settled as a word or as never run. A prompt with no sign yet
+    /// Whether the sessions board lists it: a prompt to a bot that was not settled as a word or as never run. A prompt with no sign yet
     /// is listed, so that a first turn with no text can still be opened.
     public var isSession: Bool { bot != nil && !isWord }
     /// Whether a summary that opens the thread stands under its opening message of kind `kind`: any prompt to a bot that is no word,
@@ -197,7 +199,7 @@ public struct MessageThread: Sendable, Equatable {
     var replied: [MessageRef: OwnerAnswer] = [:]
     // Why the bot did not take the last reply to a request, and which reply it was.
     var reasons: [MessageRef: Refusal] = [:]
-    /// The time of the newest message of the session's bot: the Sessions tab's order.
+    /// The time of the newest message of the session's bot: the sessions board's order.
     public internal(set) var lastReply: Date?
     /// The session's title, from the newest `title` text of its bot in position order (step D2 3.2).
     public internal(set) var sessionTitle: String?
@@ -554,6 +556,7 @@ extension MessageThread {
         case .start where fromBot:
             if let re = m.re, prompts[re] != nil {
                 prompts[re] = .running
+                started[re] = m.time
                 owners.insert(re.device)
             }
         case .cut where fromBot: if let re = m.re, prompts[re] != nil { prompts[re] = .cut }

@@ -166,7 +166,7 @@ final class SelectedMessageTests: XCTestCase {
         let t = try thread(title: "ls -la command")
         let rep = render(summary(t, isOpen: false), size: CGSize(width: 520, height: 40))
         XCTAssertEqual(rep.colorAt(x: 0, y: 0)?.alphaComponent ?? 1, 0, accuracy: 0.01, "no ground and no border at the corner")
-        let spoken = Summary.spoken(model: t.model, thread: t.thread, showsTitle: false)
+        let spoken = Summary.spoken(model: t.model, thread: t.thread)
         XCTAssertTrue(spoken.contains("ls -la command") && spoken.contains("1 reply"), spoken)
     }
 
@@ -183,13 +183,6 @@ final class SelectedMessageTests: XCTestCase {
         let narrow = size(summary(long, isOpen: true), width: 240)
         XCTAssertLessThanOrEqual(narrow.width, 240, "the row never goes past its column")
         XCTAssertGreaterThan(narrow.height, size(summary(short, isOpen: true), width: 240).height + 40, "the title takes as many lines as it needs, none cut")
-    }
-
-    func testTheSessionsTabKeepsItsCard() throws {
-        let t = try thread(title: "ls -la command")
-        let card = Summary(model: t.model, icons: [:], thread: t.thread, open: {}, showsTitle: true)
-        let rep = render(card, size: CGSize(width: 400, height: 60))
-        XCTAssertGreaterThan(rep.colorAt(x: 100, y: 30)?.alphaComponent ?? 0, 0.9, "the Sessions tab's summary is still a card on a ground")
     }
 
     // MARK: inside the band

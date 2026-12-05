@@ -11,9 +11,8 @@ final class ChannelScrollTests: XCTestCase {
     private struct Host: View {
         let model: ReadingModel
         let channel: Data
-        @State private var tab = MainWindow.Tab.conversation
         @State private var thread: String?
-        var body: some View { ChannelView(model: model, icons: [:], channel: model.channels[channel]!, tab: $tab, thread: $thread) }
+        var body: some View { ChannelView(model: model, icons: [:], channel: model.channels[channel]!, thread: $thread) }
     }
 
     /// The visible area of a long conversation holds drawn content right after a message is added, and again a second later.
