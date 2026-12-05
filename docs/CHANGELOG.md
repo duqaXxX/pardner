@@ -463,7 +463,15 @@ All notable changes to this project are documented here. The format follows
 - CI restores no cache that the SDK release watch could have written. The workflows set `package-manager-cache: false` on every `actions/setup-node` step and `trap-caching: false` on the CodeQL `init` step, and the watch job installs the release under test with `--ignore-scripts` and runs it in a container that holds a copy of the checkout, never the checkout itself, and no Actions variable. `test/github/workflows.test.ts` checks the text of the workflows.
 - The usage boxes at the foot of the sidebar space their blocks 8 apart and 4 inside one (issue #203): the account and its plan
   are 4 apart, a window's line is 4 above its bar, and a window is 8 below the block above it (all were 2 or 6). No protocol change.
-- `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.335, which bundles Claude Code 2.1.335 (issue #305). The
+- `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.337, which bundles Claude Code 2.1.337 (issue #364). The
+  release probe certified it on 2026-12-05 against 0.3.335: the SDK surface table holds, no claim is broken and the
+  release offers the same commands. Three stream shapes the Claude back end does not read are accepted in
+  `probe/accepted-shapes.json`: `tasks[].start_time` on a `background_tasks_changed` record (the back end reads only
+  the length of `tasks`), and the kinds `system/commands_changed` and `system/hook_progress`. `sdk.d.ts` gains
+  `McpServerProvenance.built_in`, `SDKPermissionDenial.auto_mode_unchecked` and `task_type` and `duration_ms` on
+  `SDKTaskNotificationMessage`, which nothing reads. Claim P47 (a `prompt_suggestion` after a second turn) was not
+  proven, as it comes and goes.
+- `@anthropic-ai/claude-agent-sdk` was pinned to 0.3.335, which bundles Claude Code 2.1.335 (issue #305), since moved to 0.3.337. The
   release probe certified it on 2026-12-03 against 0.3.334: the SDK surface table holds, no claim is broken, the
   release offers the same commands, and every stream shape of the run is in the fixtures or already accepted.
   `sdk.d.ts` gains `InterruptHookInput`, which nothing reads. Claim P47 (a `prompt_suggestion` after a second
