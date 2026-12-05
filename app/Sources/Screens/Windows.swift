@@ -3,6 +3,7 @@
 // model's `close()` when the person closes the window with the red button or Command-W.
 import Conversation
 import DesignSystem
+import AppKit
 import SwiftUI
 
 /// The scene ids the models' `present` closures open.
@@ -98,6 +99,26 @@ public struct LiveSettingsWindow: View {
     }
 }
 
+/// The same room at a window's foot as its hidden title bar takes at its top. Under `.hiddenTitleBar` the bar's area stays the top safe area and the window's size counts
+/// it, so the content sits below the traffic lights; without the same room at the foot the room above the content was about twice the room below (issues #378, #395).
+/// The room starts at a titled window's bar height, so the window is sized and placed with it from its first layout (a form placed without it grew past the visible
+/// area's foot a frame later); the safe area read after the layout corrects it where it differs.
+struct TitleBarAtTheFoot: ViewModifier {
+    /// The title bar of a titled window, as AppKit frames one around its content.
+    static let titleBar: CGFloat = {
+        let content = NSRect(x: 0, y: 0, width: 100, height: 100)
+        return NSWindow.frameRect(forContentRect: content, styleMask: [.titled]).height - content.height
+    }()
+
+    @State private var bar = Self.titleBar
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.bottom, bar)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { bar = $0 }
+    }
+}
+
 /// The form window: whatever `ChannelsModel.sheet` holds.
 public struct LiveFormWindow: View {
     let conversation: ConversationModel
@@ -129,8 +150,7 @@ public struct LiveFormWindow: View {
             case nil: EmptyView()
             }
         }
-        // The title bar is hidden and its traffic lights sit over the first line: the room is inside the background.
-        .padding(.top, 14)
+        .modifier(TitleBarAtTheFoot())
         .background(PardnerColor.bg)
         // The form window stopped being key: the Edit bot form's fields are committed (issue #304, as person profile design 8.4's trigger 4).
         .background(ResignKeyObserver { channels.commitBot() })

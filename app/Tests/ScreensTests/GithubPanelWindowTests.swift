@@ -280,6 +280,23 @@ final class GithubPanelWindowTests: XCTestCase {
         XCTAssertEqual(ink.count, 6, "the subject, then the hash under it, in each of three rows: \(ink)")
     }
 
+    /// A commit's short hash is drawn in `brand-text`, the colour of a pull request's or an issue's number, so it stands apart from the muted author and date
+    /// (the owner's hand test of 2026-12-05). The row drawn light holds ink of the token's light value; a muted hash drew none.
+    func testACommitsHashIsDrawnInBrandText() throws {
+        let commit = GithubList.Commit(sha: String(repeating: "ab12", count: 10), author: "Ada", date: "2026-12-03T11:00:00+01:00", subject: "HEH EHE HEH")
+        let size = CGSize(width: 420, height: 70)
+        let rep = try PanelPixels.bitmap(of: GithubCommitRow(commit: commit, composer: nil, source: nil, open: {}).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top), size: size)
+        let brand = try XCTUnwrap(Tokens.pairs["brand-text"]?.light)
+        var hits = 0
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if abs(c.redComponent - brand.red) + abs(c.greenComponent - brand.green) + abs(c.blueComponent - brand.blue) < 0.12 { hits += 1 }
+            }
+        }
+        XCTAssertGreaterThan(hits, 10, "the hash's glyphs in brand-text")
+    }
+
     /// A row with pills (a pull request's checks and review, an issue's labels) has its checkbox level with the title's first line too: the capsules are 20 points high and push the
     /// title's baseline down, so the checkbox follows the title and not the row's top. The rows stay evenly spaced.
     func testTheCheckboxIsLevelWithTheTitleInRowsWithPills() throws {

@@ -106,6 +106,11 @@ struct PardnerApp: App {
         .defaultSize(width: 1280, height: 800)
         // No title bar: the sidebar runs the window's height (its own "Pardner" is the name on screen) and the traffic lights stay.
         .windowStyle(.hiddenTitleBar)
+        // The window that goes full screen (its flags are the same as with the automatic role: the role states the intent). Every other window is `.associated`
+        // with it (WindowManagerRole, read 2026-12-05: "can be shown alongside windows with a principal role in either full screen or Stage Manager"). Measured
+        // 2026-12-05: the reply, file and table windows go from fullScreenPrimary and primary to fullScreenAuxiliary and auxiliary, so they open beside a full-screen
+        // main window and no longer go full screen on their own (in Stage Manager, by the role's documentation, they show alongside the main window); Settings, New issue and the form window keep fullScreenNone and auxiliary, as before.
+        .windowManagerRole(.principal)
         .commands {
             // The Settings window (Devices is one of its panes) and the form window, once this Mac is paired. An open window comes forward.
             CommandGroup(replacing: .appSettings) {
@@ -137,12 +142,12 @@ struct PardnerApp: App {
             LiveSettingsWindow(conversation: delegate.pairing.conversation, settings: delegate.pairing.settings, channels: delegate.pairing.channels)
                 .environment(\.link, delegate.pairing.link)
         }
-        .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved()
+        .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
         // The GitHub panel's New issue form: a window of its own beside the other forms.
         Window("New issue", id: WindowID.issue) {
             LiveIssueWindow(panel: delegate.pairing.githubPanel)
         }
-        .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved()
+        .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
         .defaultWindowPlacement { content, context in
             // It opens short (`Waiting for <bot>…`) and grows downward as the templates and the form's fields come, so it starts near the top of the visible area: centred at its first
             // height, the form ran off the bottom edge. A size over the visible area is cut to it, the 40 points of the top margin taken off the height, so the window ends inside.
@@ -154,7 +159,7 @@ struct PardnerApp: App {
         Window("Form", id: WindowID.form) {
             LiveFormWindow(conversation: delegate.pairing.conversation, channels: delegate.pairing.channels)
         }
-        .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved()
+        .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
         // Each form opens centred on the screen at its own size: a tall one (bot setup) opened where a short one stood ran off the bottom.
         // A size over the visible area is cut to it, and the position (the top left, y growing down) never leaves it, so the title bar stays reachable.
         .defaultWindowPlacement { content, context in
@@ -167,17 +172,17 @@ struct PardnerApp: App {
         WindowGroup("Reply", id: WindowID.reply, for: ReplyContent.self) { $content in
             ReplyWindow(content: content)
         }
-        .defaultSize(width: 640, height: 520).restorationBehavior(.disabled).commandsRemoved()
+        .defaultSize(width: 640, height: 520).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
         // A file read whole (file-content design, 3.7): one window per path and thread, closed by the window's controls.
         WindowGroup("File", id: WindowID.file, for: FileWindowContent.self) { $content in
             FileWindow(content: content, opener: delegate.pairing.files)
         }
-        .defaultSize(width: 760, height: 600).restorationBehavior(.disabled).commandsRemoved()
+        .defaultSize(width: 760, height: 600).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
         // A wide table read whole (wide-table preview): one window per table, as wide as the table within the screen, closed by the window's controls.
         WindowGroup("Table", id: WindowID.table, for: TableContent.self) { $content in
             TableWindow(content: content)
         }
-        .windowResizability(.contentMinSize).restorationBehavior(.disabled).commandsRemoved()
+        .windowResizability(.contentMinSize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
     }
 }
 

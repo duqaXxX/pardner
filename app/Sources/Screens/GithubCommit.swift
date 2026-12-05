@@ -286,7 +286,7 @@ struct GithubCommitView: View {
         VStack(alignment: .leading, spacing: PardnerMetrics.cardGap) {
             Text(verbatim: entry.subject).font(PardnerFont.ui(size: 16, weight: .semibold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: entry.short).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                Text(verbatim: entry.short).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.brandText)
                 if !entry.line.isEmpty { Text(verbatim: entry.line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1) }
             }
         }

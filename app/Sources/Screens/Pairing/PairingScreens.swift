@@ -292,10 +292,12 @@ struct Joining: View {
 /// A labelled field with its hint, or its error in place of the hint. Its texts take no click, so one on them reaches what is behind the field (Profile's focus-clearing layer).
 struct Field<Control: View>: View {
     let title: String, hint: String, error: String?
+    /// The gap between the label, the control and the line under it.
+    var spacing: CGFloat = 4
     @ViewBuilder let control: Control
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: spacing) {
             Text(title).font(PardnerFont.ui(size: 13, weight: .semibold)).allowsHitTesting(false)
             control.textFieldStyle(.plain)
                 .padding(.horizontal, PardnerMetrics.gap * 1.25).padding(.vertical, 7)
