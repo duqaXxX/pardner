@@ -39,7 +39,7 @@ export interface Profile {
   /** The folders a channel may be bound to (session settings design 3.8): relative to the bot's allowed root, at most 500, absent while the bot has not scanned. */
   folders?: string[] | undefined;
   /**
-   * The allowed root the folders are relative to (bot setup design 3.6), 1 to 1,024 characters:
+   * The allowed root the folders are relative to (bot setup design 3.6), 1 to 1,024 code points read as a `folderText`:
    * the app shows `root/folder`. Only with `folders`; a bot older than this field has none.
    */
   root?: string | undefined;
@@ -231,9 +231,9 @@ export function readableFolder(v: unknown): v is string {
   );
 }
 
-/** Whether `v` is a root of the folder list: 1 to 1,024 code points of the codec's text rule. */
+/** Whether `v` is a root of the folder list: a `folderText`, the rule of the folders under it, so that a root and a folder holding the same emoji both read. */
 export function readableRoot(v: unknown): v is string {
-  return text(v, 1, MAX_FOLDER);
+  return folderText(v);
 }
 
 /** The entries of `folders` that read, the first 500: what a bot writes, so that one bad path never makes the whole profile unreadable. */
@@ -248,6 +248,9 @@ export function readableFolders(folders: readonly string[]): string[] {
  * field's rule writes it under a new field. The one exception is `name`, tightened in place on
  * 2026-11-22 to the rule of a device's name (`hiddenInName`): an older profile whose name holds an
  * invisible code point no longer reads, and a device shows the last profile that does, else the id.
+ * `root` is a second one: widened in place on 2026-12-05 from the name rule to `folderText` (issue
+ * #311), before any release carried the profile codec, so an app built before it refuses a profile
+ * whose root holds such a code point.
  */
 export function readProfile(content: string): Result<Profile> {
   let json: unknown;
