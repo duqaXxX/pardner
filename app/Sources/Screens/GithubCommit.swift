@@ -372,7 +372,7 @@ private struct CommitBody: View {
     }
 
     private func person(_ label: String, _ name: String, _ date: String) -> some View {
-        let when = GithubList.date(date).map(Naming.dateTime)
+        let when = GithubList.date(date).map { Naming.dateTime($0) }
         return labelled(label) { Text(verbatim: [name, when].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")).font(PardnerFont.ui(size: 12, weight: .regular)).textSelection(.enabled) }
     }
 

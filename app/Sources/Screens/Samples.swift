@@ -66,6 +66,73 @@ public enum Samples {
         return (m, channel, fix.hex, docs.hex)
     }
 
+    /// The sessions board's sample (the prototype's first export): the channels `demo`, `demo2`, `dev` and `ops`, two bots, three sessions that wait, four that run and
+    /// five that ended, every time counted back from `now`. The first channel is `demo`; `firstWaiting` is the session of the first row, a permission to run `touch control.txt`.
+    /// `longCommand` adds a fourth that waits, on a command no row shows whole (the snapshot's, for the icon that opens it; the tests' counts are of the board without it).
+    public static func board(now: Date, longCommand: Bool = false) -> (model: ReadingModel, channels: [Data], bots: [Data], firstWaiting: (channel: Data, thread: String)) {
+        var m = ReadingModel()
+        let (demo, demo2, dev, ops) = (Data(repeating: 0x41, count: 32), Data(repeating: 0x42, count: 32), Data(repeating: 0x43, count: 32), Data(repeating: 0x44, count: 32))
+        var position = 0
+        @discardableResult
+        func put(_ kind: Int, in channel: Data, from sender: Data, _ body: [String: Any], to: Data? = nil, re: MessageRef? = nil, ago seconds: Double) -> MessageRef {
+            position += 1
+            let name = Data([UInt8(position / 256), UInt8(position % 256)] + Array(repeating: 7, count: 14))
+            var fields = body
+            let thread = (fields.removeValue(forKey: "thread") as? String).flatMap(MessageRef.init(id:)) // the header's, not the body's
+            let text = String(decoding: try! JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]), as: UTF8.self)
+            m.take(view: .object([
+                "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(channel), "sender": .bytes(sender),
+                "name": .bytes(name), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number((now.timeIntervalSince1970 - seconds) * 1000),
+                "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]), "files": .array([]),
+                "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
+                "thread": thread.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
+                "text": .string(text), "again": .bool(false),
+            ]))
+            return MessageRef(device: sender, name: name)
+        }
+        m.take(profile: .object(["do": .string("profile"), "bot": .bytes(mini), "profile": .object(["name": .string("mini-dev"), "account": .object(["name": .string("alice@example.com"), "plan": .string("max")])])]))
+        m.take(profile: .object(["do": .string("profile"), "bot": .bytes(studio), "profile": .object(["name": .string("Carol (DEV)"), "account": .object(["name": .string("bob@example.com"), "plan": .string("max")])])]))
+        m.take(names: .object(["do": .string("names"), "names": .array([("demo", demo), ("demo2", demo2), ("dev", dev), ("ops", ops)].map { .object(["kind": .number(14), "target": .bytes($1), "name": .string($0)]) })]))
+        /// A session in `channel` with `bot`: its prompt `before` the bot's start, which is `turn` seconds ago; returns the prompt.
+        func begin(_ title: String, in channel: Data, bot: Data, started turn: Double) -> MessageRef {
+            let root = put(2, in: channel, from: alice, ["text": title], to: bot, ago: turn + 2)
+            put(3, in: channel, from: bot, [:], re: root, ago: turn)
+            return root
+        }
+        func wait(_ title: String, in channel: Data, bot: Data, minutes: Double, request: [String: Any]) -> MessageRef {
+            let root = begin(title, in: channel, bot: bot, started: minutes * 60 + 30)
+            put(9, in: channel, from: bot, ["thread": root.hex, "request": request, "title": "Waiting"], re: root, ago: minutes * 60)
+            return root
+        }
+        func run(_ title: String, in channel: Data, bot: Data, turn: Double) { _ = begin(title, in: channel, bot: bot, started: turn) }
+        func end(_ title: String, in channel: Data, bot: Data, hours: Double) -> MessageRef {
+            let root = begin(title, in: channel, bot: bot, started: hours * 3600 + 20)
+            put(5, in: channel, from: bot, ["thread": root.hex, "markdown": "Done."], re: root, ago: hours * 3600)
+            return root
+        }
+        func bash(_ command: String) -> [String: Any] { ["type": "permission", "toolName": "Bash", "title": NSNull(), "description": NSNull(), "plan": NSNull(), "input": ["command": command]] }
+        let first = wait("Unicode RLO override echo", in: demo, bot: mini, minutes: 2, request: bash("touch control.txt"))
+        _ = wait("Rename the session tabs", in: dev, bot: studio, minutes: 9, request: ["type": "question", "title": NSNull(), "questions": [
+            ["header": "Name", "text": "Which name do you prefer, Board or Sessions?", "multiSelect": false, "options": [["label": "Board", "description": NSNull(), "preview": NSNull()], ["label": "Sessions", "description": NSNull(), "preview": NSNull()]]]]])
+        _ = wait("Rotate staging certificates", in: ops, bot: mini, minutes: 14, request: bash("kubectl rollout restart deploy/api"))
+        if longCommand {
+            _ = wait("Reinstall the build tools", in: dev, bot: studio, minutes: 6, request: bash("brew update && brew upgrade node@26 swiftlint swiftformat && npm ci --prefix pardner-workspace && npm run build --prefix pardner-workspace && rm -rf ~/Library/Caches/pardner-build"))
+        }
+        run("Fix failing biome checks", in: dev, bot: mini, turn: 372)
+        run("Background sleep command", in: demo, bot: mini, turn: 164)
+        run("Check certificate expiry", in: ops, bot: studio, turn: 65)
+        run("Summarise attached files", in: demo2, bot: studio, turn: 38)
+        _ = end("ls -la command", in: demo, bot: mini, hours: 2.7)
+        _ = end("Reply with one", in: dev, bot: studio, hours: 5.3)
+        let cut = end("Ping 127.0.0.1 for 60 packets", in: demo2, bot: mini, hours: 12.8)
+        put(6, in: demo2, from: mini, [:], re: cut, ago: 12.8 * 3600 - 1)
+        _ = end("Deny-test.txt file creation", in: demo, bot: mini, hours: 20)
+        let unread = end("Nightly import check", in: ops, bot: studio, hours: 26)
+        let again = put(2, in: ops, from: alice, ["text": "Run it again.", "thread": unread.hex], to: studio, ago: 26 * 3600 - 60)
+        put(7, in: ops, from: studio, [:], re: again, ago: 26 * 3600 - 75)
+        return (m, [demo, demo2, dev, ops], [mini, studio], (demo, first.hex))
+    }
+
     /// Where the owner's replies to the sample requests stand.
     public enum RequestStage: Sendable { case open, sending, answered, refused }
 

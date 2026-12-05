@@ -410,7 +410,7 @@ final class FileOverlayTests: XCTestCase {
         try click(hosting, at: CGPoint(x: width - 8 - 12 - 15, y: 32 + 22))
     }
 
-    func testTheViewerCoversTheSidebarAndTheHeadersTabs() async throws {
+    func testTheViewerCoversTheSidebarAndTheHeader() async throws {
         var sample = Samples.model()
         let other = Self.id(0x4F)
         sample.model.take(view: .object([
@@ -427,11 +427,11 @@ final class FileOverlayTests: XCTestCase {
         o.show(content) // the window is up: the overlay appears and takes its token
         settle(hosting, 0.5)
         XCTAssertEqual(o.shown, content, "the overlay found its session and stays")
-        // Where the second channel's row and the header's Sessions tab are without the viewer (file-viewer design, 3.4, revision 5: Slack's viewer covers them).
+        // Where the second channel's row and the header's buttons are without the viewer (file-viewer design, 3.4, revision 5: Slack's viewer covers them).
         try clickAround(hosting, area: CGRect(x: 40, y: 100, width: 120, height: 100), step: 12) { o.shown != content }
-        try clickAround(hosting, area: CGRect(x: 340, y: 48, width: 160, height: 24), step: 8) { o.shown != content }
+        try clickAround(hosting, area: CGRect(x: 340, y: 20, width: 160, height: 24), step: 8) { o.shown != content }
         wait(1) { o.shown != content } // a click on the second channel's row closes the viewer on a later turn: `MainWindow` hides it when the shown channel changes
-        XCTAssertEqual(o.shown, content, "no click reached the sidebar or the tabs under the viewer")
+        XCTAssertEqual(o.shown, content, "no click reached the sidebar or the header under the viewer")
     }
 
     func testTheViewerDrawsTheFilesThreadBesideItAndTheBarsToggleHidesAndShowsOnlyThatPanel() async throws {

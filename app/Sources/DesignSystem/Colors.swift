@@ -192,13 +192,11 @@ public enum PardnerMetrics {
     public static let answerWidth = value(file.spacing, "answer-width")
     /// The header row shared by the three columns.
     public static let headerHeight = value(file.spacing, "header-height")
-    /// The channel's header across the centre column and the panel: the title row over the tab row.
+    /// The channel's header across the centre column and the panel, which is also the sessions board's.
     public static let channelHeaderHeight = value(file.spacing, "channel-header-height")
     /// The channel header's first row, with `channelTitleInset` of it above the title's centre line.
     public static let channelTitleRow = value(file.spacing, "channel-title-row")
     public static let channelTitleInset = value(file.spacing, "channel-title-inset")
-    /// The channel header's second row: the tab buttons are as high.
-    public static let tabRowHeight = value(file.spacing, "tab-row-height")
     /// The thread header's first row, the title with its controls.
     public static let threadTitleRow = value(file.spacing, "thread-title-row")
     /// The thread header's second row, the session's data.

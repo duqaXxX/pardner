@@ -1,4 +1,4 @@
-// The channel header's decisions (window redesign, unit 1d): the count the Sessions tab carries. Over the synthetic samples.
+// The channel header's decisions (window redesign, unit 1d; sessions board design, 2): its height, its title and its buttons. Over the synthetic samples.
 import Conversation
 import DesignSystem
 import Foundation
@@ -8,57 +8,62 @@ import SwiftUI
 import XCTest
 
 final class ChannelHeaderTests: XCTestCase {
-    func testTheSessionsTabCountsTheChannelsSessions() throws {
-        let sample = Samples.model()
-        let channel = try XCTUnwrap(sample.model.channels[sample.channel])
-        XCTAssertEqual(ChannelHeader.sessionsCount(channel), 3)
-    }
-
-    func testAChannelWithoutSessionsCarriesNoCount() throws {
-        var model = ReadingModel()
-        model.take(view: .object([
-            "do": .string("message"), "position": .number(1), "channel": .bytes(Samples.channel), "sender": .bytes(Samples.bob),
-            "name": .bytes(Data(repeating: 1, count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_763_600_000_000),
-            "kind": .number(1), "to": .null, "blobs": .array([]), "files": .array([]), "re": .null, "again": .bool(false),
-            "text": .string(#"{"markdown":"Morning."}"#),
-        ]))
-        let channel = try XCTUnwrap(model.channels[Samples.channel])
-        XCTAssertTrue(channel.sessions.isEmpty)
-        XCTAssertNil(ChannelHeader.sessionsCount(channel))
-    }
-
-    /// The 1 point line at the header's foot sits under the chosen tab's 2 point rule, not over its lower point: the two rows above the line
-    /// are the brand's and the bottom row is the line's, in both themes.
+    /// The header is 54 points high and holds the title row alone: no tab row, so no rule of the brand's above the 1 point line, in both themes.
     @MainActor
-    func testTheChosenTabsRuleStandsRightAboveTheHeadersLine() throws {
+    func testTheHeaderHoldsTheTitleRowAloneAboveItsLine() throws {
         _ = NSApplication.shared
         _ = PardnerFonts.register()
         let sample = Samples.model()
         let channel = try XCTUnwrap(sample.model.channels[sample.channel])
-        let size = CGSize(width: 400, height: PardnerMetrics.channelHeaderHeight)
+        XCTAssertEqual(PardnerMetrics.channelHeaderHeight, 54)
         for dark in [false, true] {
-            let header = ChannelHeader(model: sample.model, channel: channel, channels: nil, tab: .constant(.conversation))
-            let hosting = NSHostingView(rootView: header.frame(width: size.width, height: size.height).environment(\.colorScheme, dark ? .dark : .light))
-            hosting.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            hosting.frame = NSRect(origin: .zero, size: size)
-            hosting.layoutSubtreeIfNeeded()
-            let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-            hosting.cacheDisplay(in: hosting.bounds, to: rep)
-            let scale = CGFloat(rep.pixelsHigh) / size.height
+            let rep = try render(ChannelHeader(model: sample.model, channel: channel, channels: nil), dark: dark)
             func hex(_ token: String) -> [Int] {
                 let v = dark ? Tokens.pairs[token]!.dark : Tokens.pairs[token]!.light
                 return [v.red, v.green, v.blue].map { Int(round($0 * 255)) }
             }
-            func pixel(row: Int) -> [Int] {
-                let color = rep.colorAt(x: Int(30 * scale), y: Int((size.height - CGFloat(row)) * scale))?.usingColorSpace(.sRGB)
-                return [color?.redComponent, color?.greenComponent, color?.blueComponent].map { Int(round(($0 ?? 0) * 255)) }
-            }
-            // Rows are counted in points from the bottom: 1 is the line, 2 and 3 the rule.
-            XCTAssertEqual(pixel(row: 1), hex("line"), "the bottom row is the line, dark \(dark)")
-            XCTAssertEqual(pixel(row: 2), hex("brand"), "the row above the line is the rule's, dark \(dark)")
-            XCTAssertEqual(pixel(row: 3), hex("brand"), "and the one above it too, dark \(dark)")
-            XCTAssertNotEqual(pixel(row: 4), hex("brand"), "and no more, dark \(dark)")
+            // Rows are counted in points from the bottom: 1 is the line.
+            XCTAssertEqual(pixel(rep, x: 300, row: 1), hex("line"), "the bottom row is the line, dark \(dark)")
+            for row in 2...6 { XCTAssertEqual(pixel(rep, x: 300, row: row), hex("frame"), "row \(row) over the line is the header's ground, no tab rule, dark \(dark)") }
         }
+    }
+
+    /// The board's header and a channel's put their title on the same line: the rows of ink of `Sessions` and of the channel's name centre on the header's middle.
+    @MainActor
+    func testTheBoardsTitleStandsWhereAChannelsDoes() throws {
+        _ = NSApplication.shared
+        _ = PardnerFonts.register()
+        let sample = Samples.model()
+        let channel = try XCTUnwrap(sample.model.channels[sample.channel])
+        let channelRep = try render(ChannelHeader(model: sample.model, channel: channel, channels: nil), dark: false)
+        let boardRep = try render(BoardHeader(summary: "3 waiting for you"), dark: false)
+        let ground = pixel(channelRep, x: 300, row: 20)
+        let inkMiddle = { [self] (rep: NSBitmapImageRep) -> Double in
+            let scale = CGFloat(rep.pixelsHigh) / PardnerMetrics.channelHeaderHeight
+            let rows = (4..<Int(PardnerMetrics.channelHeaderHeight) - 4).filter { y in (20..<90).contains { x in pixel(rep, x: CGFloat(x), row: Int(PardnerMetrics.channelHeaderHeight) - y, scale: scale) != ground } }
+            return Double((rows.first ?? 0) + (rows.last ?? 0)) / 2
+        }
+        XCTAssertEqual(inkMiddle(boardRep), inkMiddle(channelRep), accuracy: 2, "the two titles stand on one line")
+        XCTAssertEqual(inkMiddle(boardRep), PardnerMetrics.channelHeaderHeight / 2, accuracy: 3, "centred in the 54 points")
+    }
+
+    @MainActor
+    private func render<V: View>(_ view: V, dark: Bool) throws -> NSBitmapImageRep {
+        let size = CGSize(width: 400, height: PardnerMetrics.channelHeaderHeight)
+        let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height).environment(\.colorScheme, dark ? .dark : .light))
+        hosting.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        hosting.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        return rep
+    }
+
+    /// The pixel `row` points from the bottom at `x` points from the left, as sRGB bytes.
+    private func pixel(_ rep: NSBitmapImageRep, x: CGFloat, row: Int, scale: CGFloat? = nil) -> [Int] {
+        let scale = scale ?? CGFloat(rep.pixelsHigh) / PardnerMetrics.channelHeaderHeight
+        let color = rep.colorAt(x: Int(x * scale), y: Int((PardnerMetrics.channelHeaderHeight - CGFloat(row)) * scale))?.usingColorSpace(.sRGB)
+        return [color?.redComponent, color?.greenComponent, color?.blueComponent].map { Int(round(($0 ?? 0) * 255)) }
     }
 
     @MainActor
@@ -80,7 +85,7 @@ final class ChannelHeaderTests: XCTestCase {
         _ = PardnerFonts.register()
         let sample = Samples.model()
         let channel = try XCTUnwrap(sample.model.channels[sample.channel])
-        func header(ask: Bool) -> ChannelHeader { ChannelHeader(model: sample.model, channel: channel, tab: .constant(.conversation), toggleFiles: ask ? {} : nil) }
+        func header(ask: Bool) -> ChannelHeader { ChannelHeader(model: sample.model, channel: channel, toggleFiles: ask ? {} : nil) }
         XCTAssertNotEqual(try picture(header(ask: false)), try picture(header(ask: true)), "the button is there")
     }
 
@@ -93,7 +98,7 @@ final class ChannelHeaderTests: XCTestCase {
         let channel = try XCTUnwrap(sample.model.channels[sample.channel])
         func header(on: Bool) -> ChannelHeader {
             let buttons = SidePanel.headerButtons(paired: true, github: on)
-            return ChannelHeader(model: sample.model, channel: channel, tab: .constant(.conversation), toggleFiles: buttons.files ? {} : nil, toggleGithub: buttons.github ? {} : nil)
+            return ChannelHeader(model: sample.model, channel: channel, toggleFiles: buttons.files ? {} : nil, toggleGithub: buttons.github ? {} : nil)
         }
         XCTAssertNotEqual(try picture(header(on: false)), try picture(header(on: true)), "the button is there while the setting is on")
     }

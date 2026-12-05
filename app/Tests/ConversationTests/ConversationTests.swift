@@ -282,6 +282,43 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(w.c.threads[root.hex]?.state, .idle)
     }
 
+    /// Sessions board design 3, "The turn's start": the time of the bot's start of each prompt it started, kept through a cut and an answer.
+    func testTheStartOfAPromptIsKeptWithItsTime() {
+        var w = World()
+        let root = w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot, time: 1_700_000_000_000)
+        XCTAssertEqual(w.c.threads[root.hex]?.started, [:], "sent, not started")
+        w.deliver(kind: 3, from: w.bot, json: [:], re: root, time: 1_700_000_005_000)
+        XCTAssertEqual(w.c.threads[root.hex]?.started, [root: Date(timeIntervalSince1970: 1_700_000_005)], "the bot's start, not the prompt's send")
+        w.deliver(kind: 6, from: w.bot, json: [:], re: root, time: 1_700_000_009_000)
+        XCTAssertEqual(w.c.threads[root.hex]?.prompts[root], .cut)
+        XCTAssertEqual(w.c.threads[root.hex]?.started[root], Date(timeIntervalSince1970: 1_700_000_005), "a cut keeps it")
+    }
+
+    func testEachPromptKeepsItsOwnStartAndAStartOfAnotherBotIsNoStart() {
+        var w = World()
+        let root = w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot, time: 1_700_000_000_000)
+        w.deliver(kind: 3, from: w.bot, json: [:], re: root, time: 1_700_000_001_000)
+        w.deliver(kind: 5, from: w.bot, json: ["thread": root.hex, "markdown": "Done."], re: root, time: 1_700_000_002_000)
+        let second = w.deliver(kind: 2, from: w.alice, json: ["text": "two", "thread": root.hex], to: w.bot, time: 1_700_000_010_000)
+        let other = Data(repeating: 7, count: 32)
+        w.deliver(kind: 3, from: other, json: [:], re: second, time: 1_700_000_011_000)
+        XCTAssertEqual(w.c.threads[root.hex].map { Set($0.started.keys) }, [root], "only the session's bot starts a prompt")
+        w.deliver(kind: 3, from: w.bot, json: [:], re: second, time: 1_700_000_012_000)
+        XCTAssertEqual(w.c.threads[root.hex]?.started[second], Date(timeIntervalSince1970: 1_700_000_012))
+        XCTAssertEqual(w.c.threads[root.hex]?.started[root], Date(timeIntervalSince1970: 1_700_000_001), "answered, its start stays")
+    }
+
+    /// Sessions board design 3: a session whose newest prompt is sent and not started has no state of its own; the board reads it from the prompts.
+    func testASessionWhoseNewestPromptIsSentIsIdleWithThatPromptSent() {
+        var w = World()
+        let root = w.deliver(kind: 2, from: w.alice, json: ["text": "one"], to: w.bot)
+        w.deliver(kind: 3, from: w.bot, json: [:], re: root)
+        w.deliver(kind: 5, from: w.bot, json: ["thread": root.hex, "markdown": "Done."], re: root)
+        let next = w.deliver(kind: 2, from: w.alice, json: ["text": "two", "thread": root.hex], to: w.bot)
+        XCTAssertEqual(w.c.threads[root.hex]?.prompts, [root: .answered, next: .sent])
+        XCTAssertEqual(w.c.threads[root.hex]?.state, .idle)
+    }
+
     /// Design 6.2, round 2 N3: an answer refused 8 never lands; its parts are drawn and the prompt stays running.
     func testAnAnswerThatNeverLandsLeavesItsPartsShown() {
         var w = World()
