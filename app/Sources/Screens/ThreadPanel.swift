@@ -396,7 +396,9 @@ struct ActivityRow: View {
                         }
                     }
                 }
-                Button { composer.command("/stop") } label: { Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(.red).frame(width: 30, height: 30).contentShape(Rectangle()) }.buttonStyle(.clickable).disabled(!composer.canCommand) // DIAG
+                // 30 points high, as the red square it replaced: the 28-point button alone left the row two points lower, and on macOS 15 a thread that runs
+                // then opened short of its end (ThreadScrollTests, measured on the CI runner, 2026-12-05).
+                SessionStopButton(enabled: composer.canCommand) { composer.command("/stop") }.frame(height: 30)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 4)
