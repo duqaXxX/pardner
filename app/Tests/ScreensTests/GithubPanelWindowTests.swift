@@ -241,7 +241,7 @@ final class GithubPanelWindowTests: XCTestCase {
         let boxes = try PanelPixels.bands(in: rep, size: size, x: 20...40).filter { abs($0.height - 14) < 1 && $0.top > 70 && $0.top < 300 }
         XCTAssertEqual(boxes.count, 3, "one checkbox a row: \(tab), \(boxes)")
         // The text column of the first row: the title's capitals, then the line under it.
-        let ink = try PanelPixels.bands(in: rep, size: size, x: tab == .commits ? 90...130 : 48...90).filter { $0.top > boxes[0].top - 8 && $0.top < boxes[2].bottom + 30 }
+        let ink = try PanelPixels.bands(in: rep, size: size, x: 48...90).filter { $0.top > boxes[0].top - 8 && $0.top < boxes[2].bottom + 30 }
         let title = try XCTUnwrap(ink.first { $0.top < boxes[0].top + 20 }, "the title's ink: \(tab)")
         return (boxes, title, ink)
     }
@@ -269,6 +269,15 @@ final class GithubPanelWindowTests: XCTestCase {
         XCTAssertEqual(titles[0], 10, accuracy: 0.5, "a title of 13 points has capitals 10 points high at one pixel a point (9.5 drawn)")
         XCTAssertEqual(titles[1], 9, accuracy: 0.5, "an issue's title of 12 points has capitals 9 points high (8.5 drawn): lower than a pull request's")
         XCTAssertEqual(titles[2], titles[0], accuracy: 0.5, "and a commit's subject")
+    }
+
+    /// A commit's short hash is on the line under its subject, as on the commit's card (the owner's hand test of 2026-12-05). A commit with no author and no date has nothing
+    /// else under its subject: each row draws two lines, the subject and the hash, where a hash before the subject made one.
+    func testACommitsHashIsOnTheLineUnderItsSubject() throws {
+        func commit(_ n: Int) -> String { #"{"sha":"\#(String(format: "%040x", n))","author":"","date":"","subject":"HEH EHE HEH"}"# }
+        let (r, composer, _) = try rig(FilesPanelFixture.githubBlob(commits: (1...3).map(commit).joined(separator: ",")))
+        let (_, _, ink) = try measured(r, composer, tab: .commits)
+        XCTAssertEqual(ink.count, 6, "the subject, then the hash under it, in each of three rows: \(ink)")
     }
 
     /// A row with pills (a pull request's checks and review, an issue's labels) has its checkbox level with the title's first line too: the capsules are 20 points high and push the
