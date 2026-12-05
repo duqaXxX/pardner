@@ -555,14 +555,21 @@ final class FileOverlayTests: XCTestCase {
     /// file on the darker `viewer-ground`, which is for a picture to stand out from the columns; the states that say a sentence (opening, unavailable, the name card of a type nothing
     /// draws) read as text and stand on `bg`. Sampled at a point of the card the file does not reach, in both appearances; the bitmap's components are the token's as they are.
     func testTheViewerStandsTextOnTheAppsGroundAndAPictureOnItsOwn() async throws {
-        func ground(name: String, data: Data?, dark: Bool) async throws -> [CGFloat] {
+        func ground(name: String, data: Data?, dark: Bool, want: [CGFloat]) async throws -> [CGFloat] {
             let sample = Samples.model()
             let o = opener(sample.model, fetch: { _, _ in data.map { .file($0) } ?? .gone })
             let content = FileWindowContent(channel: sample.channel, thread: sample.thread, bot: Samples.mini, source: .sent(blob: Self.id(7), name: name, size: 1, type: "x", at: Date()))
             await o.open(content).value
             let hosting = mainWindow(o, sample)
             hosting.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            settle(hosting, 0.5)
+            // The scrim dims the window's left edge, which the card does not reach: that point tells the window is drawn before `show`, and the scrim drawn after it.
+            let edge = CGPoint(x: 3, y: 400)
+            func brightness() -> CGFloat { (try? colour(hosting, at: edge).usingColorSpace(.sRGB)?.brightnessComponent) ?? -1 }
+            guard wait(until: { brightness() > 0.05 }) else {
+                XCTFail("the window drew nothing at its left edge before the viewer opened (\(name), \(dark ? "dark" : "light"))")
+                return []
+            }
+            let undimmed = brightness()
             o.show(content)
             // The file is drawn (or the viewer says it cannot be read) before the ground is sampled: until then the viewer says a sentence, which stands on `bg`.
             if data == nil {
@@ -574,7 +581,17 @@ final class FileOverlayTests: XCTestCase {
             } else {
                 try await waitForFile(o, content)
             }
-            settle(hosting, 0.5)
+            guard wait(until: { brightness() < undimmed * 0.7 }) else {
+                XCTFail("the scrim did not dim the window's left edge (\(name), \(dark ? "dark" : "light")): \(brightness()) of \(undimmed)")
+                return []
+            }
+            // The ground at the sampled point follows the viewer's state, which can redraw after the scrim: wait for the point itself. A wrong
+            // ground never comes, so the wait ends at its bound and the caller's assertion reports the colour drawn.
+            func sampled() -> [CGFloat] {
+                guard let at = try? colour(hosting, at: CGPoint(x: 40, y: 200)) else { return [] }
+                return [at.redComponent, at.greenComponent, at.blueComponent]
+            }
+            _ = wait(until: { let got = sampled(); return got.count == want.count && !Swift.zip(got, want).contains { abs($0 - $1) > 0.02 } })
             let at = try colour(hosting, at: CGPoint(x: 40, y: 200))
             return [at.redComponent, at.greenComponent, at.blueComponent]
         }
@@ -588,12 +605,12 @@ final class FileOverlayTests: XCTestCase {
         }
         for dark in [false, true] {
             let mode = dark ? "dark" : "light"
-            try await assertGround(ground(name: "notes.txt", data: Data("hello\nworld".utf8), dark: dark), token("bg", dark: dark), "a text file stands on bg (\(mode))")
-            try await assertGround(ground(name: "log.log", data: Data("2026-12-04 started".utf8), dark: dark), token("bg", dark: dark), "a log file stands on bg (\(mode))")
-            try await assertGround(ground(name: "README.md", data: Data("# Title\n\nsome words".utf8), dark: dark), token("bg", dark: dark), "a Markdown file stands on bg (\(mode))")
-            try await assertGround(ground(name: "shot.png", data: flag, dark: dark), token("viewer-ground", dark: dark), "an image stands on viewer-ground (\(mode))")
-            try await assertGround(ground(name: "a.zip", data: zip, dark: dark), token("viewer-ground", dark: dark), "a Quick Look file stands on viewer-ground (\(mode))")
-            try await assertGround(ground(name: "gone.txt", data: nil, dark: dark), token("bg", dark: dark), "a sentence of the viewer's state stands on bg (\(mode))")
+            try await assertGround(ground(name: "notes.txt", data: Data("hello\nworld".utf8), dark: dark, want: token("bg", dark: dark)), token("bg", dark: dark), "a text file stands on bg (\(mode))")
+            try await assertGround(ground(name: "log.log", data: Data("2026-12-04 started".utf8), dark: dark, want: token("bg", dark: dark)), token("bg", dark: dark), "a log file stands on bg (\(mode))")
+            try await assertGround(ground(name: "README.md", data: Data("# Title\n\nsome words".utf8), dark: dark, want: token("bg", dark: dark)), token("bg", dark: dark), "a Markdown file stands on bg (\(mode))")
+            try await assertGround(ground(name: "shot.png", data: flag, dark: dark, want: token("viewer-ground", dark: dark)), token("viewer-ground", dark: dark), "an image stands on viewer-ground (\(mode))")
+            try await assertGround(ground(name: "a.zip", data: zip, dark: dark, want: token("viewer-ground", dark: dark)), token("viewer-ground", dark: dark), "a Quick Look file stands on viewer-ground (\(mode))")
+            try await assertGround(ground(name: "gone.txt", data: nil, dark: dark, want: token("bg", dark: dark)), token("bg", dark: dark), "a sentence of the viewer's state stands on bg (\(mode))")
         }
     }
 
