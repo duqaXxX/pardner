@@ -32,6 +32,7 @@ import * as texts from "../../../src/core/texts.ts";
 import { named } from "../../../src/core/texts.ts";
 import { setWriter } from "../../../src/log.ts";
 import { git, gitEnv, gitInit } from "../../support/git-layouts.ts";
+import { gitReading } from "./github-world.ts";
 import { MessagesWorld, PLAIN_NAMES, WithFolderTrust } from "./messages-world.ts";
 
 const SECOND = 1000;
@@ -161,12 +162,11 @@ function rawCommit(
   encoding: BufferEncoding = "utf8",
 ): string {
   const body = `tree ${tree}\n${header.join("\n")}\n\n${message}\n`;
-  return execFileSync("git", ["hash-object", "-t", "commit", "-w", "--stdin"], {
-    cwd: work,
-    env: gitEnv(),
-    input: Buffer.from(body, encoding),
-    encoding: "utf8",
-  }).trim();
+  return gitReading(
+    work,
+    ["hash-object", "-t", "commit", "-w", "--stdin"],
+    Buffer.from(body, encoding),
+  );
 }
 
 const lines = (count: number, tag: string) =>
@@ -872,17 +872,16 @@ test("a 30 KiB message of Latin-1 bytes that git printed whole is not cut", asyn
     Buffer.alloc(30 * 1024, 0xe9),
     Buffer.from("\n"),
   ]);
-  const sha = execFileSync("git", ["hash-object", "-t", "commit", "-w", "--stdin"], {
-    cwd: work,
-    env: gitEnv(),
-    input: Buffer.concat([
+  const sha = gitReading(
+    work,
+    ["hash-object", "-t", "commit", "-w", "--stdin"],
+    Buffer.concat([
       Buffer.from(
         `tree ${git(work, "write-tree")}\nauthor a <a@e> 1700000000 +0000\ncommitter a <a@e> 1700000000 +0000\n\n`,
       ),
       message,
     ]),
-    encoding: "utf8",
-  }).trim();
+  );
   assert.equal((await read(sha)).messageCut, false);
 });
 
@@ -890,10 +889,10 @@ test("a 100 KiB message of Latin-1 bytes is cut and keeps about 64 KiB of raw by
   const { work, write, read } = await commitWorld(t);
   write("a.txt", "a\n");
   git(work, "add", "-A");
-  const sha = execFileSync("git", ["hash-object", "-t", "commit", "-w", "--stdin"], {
-    cwd: work,
-    env: gitEnv(),
-    input: Buffer.concat([
+  const sha = gitReading(
+    work,
+    ["hash-object", "-t", "commit", "-w", "--stdin"],
+    Buffer.concat([
       Buffer.from(
         `tree ${git(work, "write-tree")}\nauthor a <a@e> 1700000000 +0000\ncommitter a <a@e> 1700000000 +0000\n\n`,
       ),
@@ -901,8 +900,7 @@ test("a 100 KiB message of Latin-1 bytes is cut and keeps about 64 KiB of raw by
       Buffer.alloc(100 * 1024, 0xe9),
       Buffer.from("\n"),
     ]),
-    encoding: "utf8",
-  }).trim();
+  );
   const detail = await read(sha);
   assert.equal(detail.messageCut, true);
   // Each raw byte is one character once decoded: the cap bounded the raw bytes, so about 64 KiB of them show.
@@ -930,11 +928,7 @@ test("a file list of non-UTF-8 names that git printed whole does not set filesCu
     ]);
     entries.push(Buffer.concat([Buffer.from(`100644 ${blob}\t`), path, Buffer.from("\0")]));
   }
-  execFileSync("git", ["update-index", "-z", "--index-info"], {
-    cwd: work,
-    env: gitEnv(),
-    input: Buffer.concat(entries),
-  });
+  gitReading(work, ["update-index", "-z", "--index-info"], Buffer.concat(entries));
   execFileSync("git", ["commit", "-q", "-m", "names"], { cwd: work, env: gitEnv() });
   const detail = await read(git(work, "rev-parse", "HEAD"));
   assert.equal(detail.files.length, 120);
