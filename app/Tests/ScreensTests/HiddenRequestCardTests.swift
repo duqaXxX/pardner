@@ -10,7 +10,8 @@ import ProtocolHost
 import SwiftUI
 import XCTest
 
-final class HiddenCardBox: ObservableObject { @Published var hide = false; @Published var bump = 0 }
+/// `focused` and `drawn` are what the host last saw: the tests wait on them, since SwiftUI's focus and a later draw are not visible in AppKit.
+final class HiddenCardBox: ObservableObject { @Published var hide = false; @Published var bump = 0; var focused: MessageRef?; var drawn = 0 }
 
 private struct HiddenCardHost: View {
     let card: RequestCardModel
@@ -23,6 +24,8 @@ private struct HiddenCardHost: View {
             if box.hide { Text("Files") }
             Text("bump \(box.bump)").frame(maxHeight: .infinity, alignment: .bottom)
         }
+        .onChange(of: focus, initial: true) { _, now in box.focused = now }
+        .onChange(of: box.bump, initial: true) { _, now in box.drawn = now }
     }
 }
 
@@ -86,33 +89,45 @@ final class HiddenRequestCardTests: XCTestCase {
         (view.acceptsFirstResponder && !(view is NSTextView) ? [view] : []) + view.subviews.flatMap(keyViews)
     }
 
+    /// Turns the run loop until `done` holds, for at most `seconds`: a step waits on what it needs, never for a fixed time (`.claude/rules/testing.md`, "The app's view tests", 9).
+    private func wait(_ message: String, seconds: Double = 5, until done: () throws -> Bool, file: StaticString = #filePath, line: UInt = #line) rethrows {
+        let end = Date().addingTimeInterval(seconds)
+        while try !done() {
+            if Date() >= end { return XCTFail("gave up after \(seconds) s: \(message)", file: file, line: line) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+    }
+
+    /// The one fixed wait: what must not happen cannot be awaited, so it is given this long to show (a key handled, an answer queued).
+    private func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+
     private func key(_ chars: String, code: UInt16, in window: NSWindow) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                      characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
             window.sendEvent(e)
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
 
     private func fields(in view: NSView) -> [NSTextField] {
         ((view as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? []) + view.subviews.flatMap(fields)
     }
 
-    private func run(hide: Bool, chars: String?, code: UInt16, clickFocus: Bool = false, reshow: Bool = false, initialFocus: Bool = true, clicksAgain: Int = 1, settle: TimeInterval = 0.5) throws -> (sent: Int, responder: String) {
+    private func run(hide: Bool, chars: String?, code: UInt16, clickFocus: Bool = false, reshow: Bool = false, initialFocus: Bool = true, clicksAgain: Int = 1, answers: Bool = false) throws -> (sent: Int, responder: String) {
         _ = NSApplication.shared
         _ = PardnerFonts.register()
         sent = []
         let box = HiddenCardBox()
-        let host = NSHostingView(rootView: HiddenCardHost(card: makeCard(), box: box).frame(width: 400, height: 300))
+        let card = makeCard()
+        let host = NSHostingView(rootView: HiddenCardHost(card: card, box: box).frame(width: 400, height: 300))
         host.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        host.layoutSubtreeIfNeeded()
+        func hasTheKeyboard() -> Bool { box.focused == card.request.ref && keyViews(in: host).contains { $0 === window.firstResponder } }
+        wait("the card is laid out and takes the keyboard while it asks") { host.layoutSubtreeIfNeeded(); return hasTheKeyboard() }
         let own = try XCTUnwrap(keyViews(in: host).first, "the card takes the keyboard while it asks")
         if !initialFocus {
         } else if clickFocus {
@@ -124,15 +139,14 @@ final class HiddenRequestCardTests: XCTestCase {
         } else {
             XCTAssertTrue(window.makeFirstResponder(own))
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+        wait("the card has the keyboard after the focus step") { hasTheKeyboard() }
         if hide {
+            let shown = keyViews(in: host).count
             box.hide = true
-            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-            host.layoutSubtreeIfNeeded()
+            wait("the card is hidden: it gives up its key view") { host.layoutSubtreeIfNeeded(); return keyViews(in: host).count < shown }
             if reshow {
                 box.hide = false
-                RunLoop.main.run(until: Date().addingTimeInterval(settle))
-                host.layoutSubtreeIfNeeded()
+                wait("the card is shown again: its key view is back") { host.layoutSubtreeIfNeeded(); return keyViews(in: host).count == shown }
                 for _ in 0..<clicksAgain {
                     let again = try XCTUnwrap(keyViews(in: host).first, "the shown card takes the keyboard again")
                     let at = again.convert(NSPoint(x: 12, y: again.isFlipped ? 8 : again.bounds.height - 8), to: nil)
@@ -140,21 +154,20 @@ final class HiddenRequestCardTests: XCTestCase {
                         window.sendEvent(NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                                             context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
                     }
-                    RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+                    wait("the click gives the card the keyboard") { hasTheKeyboard() }
                 }
             }
         } else {
             box.bump += 1
-            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-            host.layoutSubtreeIfNeeded()
+            wait("the host drew the new state") { host.layoutSubtreeIfNeeded(); return box.drawn == box.bump }
         }
         if let chars { key(chars, code: code, in: window) }
-        for _ in 0..<100 where sent.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        if answers { wait("the key answered the card") { !sent.isEmpty } } else { settle() }
         return (sent.count, String(describing: window.firstResponder))
     }
 
     func testControlReturnOnAVisibleFocusedCardAnswersIt() throws {
-        let r = try run(hide: false, chars: "\r", code: 36)
+        let r = try run(hide: false, chars: "\r", code: 36, answers: true)
         XCTAssertEqual(r.sent, 1, "control: Return on the focused card answers it (responder \(r.responder))")
     }
 
@@ -169,7 +182,7 @@ final class HiddenRequestCardTests: XCTestCase {
     }
 
     func testClickControlReturnOnAVisibleCardAnswersIt() throws {
-        let r = try run(hide: false, chars: "\r", code: 36, clickFocus: true)
+        let r = try run(hide: false, chars: "\r", code: 36, clickFocus: true, answers: true)
         XCTAssertEqual(r.sent, 1, "control: Return on the clicked card answers it (responder \(r.responder))")
     }
 
@@ -184,28 +197,28 @@ final class HiddenRequestCardTests: XCTestCase {
     }
 
     func testControlEscapeOnAVisibleFocusedCardAnswersIt() throws {
-        let r = try run(hide: false, chars: "\u{1b}", code: 53)
+        let r = try run(hide: false, chars: "\u{1b}", code: 53, answers: true)
         XCTAssertEqual(r.sent, 1, "control: Escape on the focused card denies (responder \(r.responder))")
     }
 
     /// The panel comes back: a click on the card gives it the keyboard again, once or twice, whether or not it had the keyboard before it was hidden (#170 follow-up).
     func testReturnOnACardShownAgainAndClickedAnswersIt() throws {
-        let r = try run(hide: true, chars: "\r", code: 36, clickFocus: true, reshow: true)
+        let r = try run(hide: true, chars: "\r", code: 36, clickFocus: true, reshow: true, answers: true)
         XCTAssertEqual(r.sent, 1, "Return on a card shown again and clicked (responder \(r.responder))")
     }
 
     func testEscapeOnACardShownAgainAndClickedDeniesIt() throws {
-        let r = try run(hide: true, chars: "\u{1b}", code: 53, clickFocus: true, reshow: true)
+        let r = try run(hide: true, chars: "\u{1b}", code: 53, clickFocus: true, reshow: true, answers: true)
         XCTAssertEqual(r.sent, 1, "Escape on a card shown again and clicked (responder \(r.responder))")
     }
 
     func testReturnOnACardNeverFocusedThenShownAgainAndClickedAnswersIt() throws {
-        let r = try run(hide: true, chars: "\r", code: 36, clickFocus: true, reshow: true, initialFocus: false)
+        let r = try run(hide: true, chars: "\r", code: 36, clickFocus: true, reshow: true, initialFocus: false, answers: true)
         XCTAssertEqual(r.sent, 1, "Return on a card first clicked after the panel came back (responder \(r.responder))")
     }
 
     func testReturnAfterTwoClicksOnACardShownAgainAnswersIt() throws {
-        let r = try run(hide: true, chars: "\r", code: 36, clickFocus: true, reshow: true, clicksAgain: 2, settle: 2)
+        let r = try run(hide: true, chars: "\r", code: 36, clickFocus: true, reshow: true, clicksAgain: 2, answers: true)
         XCTAssertEqual(r.sent, 1, "Return after two clicks on a card shown again (responder \(r.responder))")
     }
 
@@ -224,18 +237,20 @@ final class HiddenRequestCardTests: XCTestCase {
             window.contentView = host
             window.makeKeyAndOrderFront(nil)
             defer { window.close() }
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            host.layoutSubtreeIfNeeded()
+            wait("the question card draws its Other field") { host.layoutSubtreeIfNeeded(); return !fields(in: host).isEmpty }
             let field = try XCTUnwrap(fields(in: host).first, "the question card draws its Other field")
             XCTAssertTrue(window.makeFirstResponder(field))
-            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-            box.hide = hide
-            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            wait("the Other field has the keyboard") { (window.firstResponder as? NSTextView)?.delegate === field }
             host.layoutSubtreeIfNeeded()
+            box.hide = hide
+            if hide { wait("the card is hidden: its field is disabled") { host.layoutSubtreeIfNeeded(); return !field.isEnabled } }
             key("q", code: 12, in: window)
+            if hide { settle() } else { wait("the typed letter reaches the field") { card.questions[0].other == typed } }
             XCTAssertEqual(card.questions[0].other, typed, "hidden: \(hide)")
             key("\r", code: 36, in: window)
+            settle()
             key("\u{1b}", code: 53, in: window)
+            settle()
             XCTAssertEqual(sent.count, 0, "Return or Escape answered a question nobody sees (hidden: \(hide))")
         }
     }
