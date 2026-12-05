@@ -3,7 +3,7 @@
  * 2.1: nothing outside `src/relay/` imports the relay, so the process that serves loads its code
  * alone). The child shares the terminal; this returns its exit code.
  */
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { constants } from "node:os";
 import { join } from "node:path";
 
@@ -34,11 +34,21 @@ export function runRelayChild(
   err: (text: string) => void,
 ): Promise<number> {
   return new Promise((resolve) => {
-    const child = spawn(program.node, [program.entry, ...args], { stdio: "inherit" });
+    // The listeners come before the child: a group SIGINT that finds the child up and the parent
+    // still on its default action would kill the parent (#345).
+    let child: ChildProcess | undefined;
     const ignore = () => {};
-    const forward = () => void child.kill("SIGTERM");
+    const forward = () => void child?.kill("SIGTERM");
     process.on("SIGINT", ignore);
     process.on("SIGTERM", forward);
+    try {
+      child = spawn(program.node, [program.entry, ...args], { stdio: "inherit" });
+    } catch (error) {
+      // A throw (a bad argument, E2BIG) leaves no child and no `close` to remove the listeners.
+      process.off("SIGINT", ignore);
+      process.off("SIGTERM", forward);
+      throw error;
+    }
     let ended = false;
     const end = (code: number) => {
       if (ended) return;
