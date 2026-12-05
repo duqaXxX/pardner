@@ -1166,10 +1166,10 @@
    "fails": "bad-input"
   },
   {
-   "name": "a root with U+202E",
+   "name": "a root with U+202E: the control rule holds no invisible code point",
    "op": "profile-read",
    "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/wo‮rk\"}",
-   "fails": "bad-input"
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/wo‮rk\"}"
   },
   {
    "name": "a root with a lone surrogate",
@@ -3057,6 +3057,60 @@
    ],
    "text": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
    "output": "mini"
+  },
+  {
+   "name": "a root with an emoji and its variation selector, as the folder list offers it",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work/⭐️ side\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work/⭐️ side\"}"
+  },
+  {
+   "name": "a root with an emoji joined by U+200D",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work/👨‍💻 lab\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work/👨‍💻 lab\"}"
+  },
+  {
+   "name": "a root with an emoji and its variation selector",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "a"
+    ],
+    "root": "/work/⭐️ side"
+   },
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work/⭐️ side\"}"
+  },
+  {
+   "name": "a root with U+200B: the control rule holds no invisible code point",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/wo​rk\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/wo​rk\"}"
+  },
+  {
+   "name": "a root with U+2028",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/wo rk\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with U+2029",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/wo rk\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a root with an emoji joined by U+200D",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "folders": [
+     "a"
+    ],
+    "root": "/work/👨‍💻 lab"
+   },
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work/👨‍💻 lab\"}"
   }
  ]
 }

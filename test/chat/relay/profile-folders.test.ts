@@ -295,7 +295,7 @@ test(
         "the carried folders keep the root they were listed under",
       );
       // A root the codec refuses is no root: the folders go as an older bot's.
-      b.profile?.folders(["x"], "/wo\u202erk");
+      b.profile?.folders(["x"], "/wo\u0001rk");
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 4);
       assert.deepEqual((await profiles(r))[3], { name: "studio", panels: PANELS, folders: ["x"] });
