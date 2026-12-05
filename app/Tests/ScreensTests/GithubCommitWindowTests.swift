@@ -88,6 +88,24 @@ final class GithubCommitWindowTests: XCTestCase {
         XCTAssertEqual(before, try picture(hosting), "after Close the window is as it was")
     }
 
+    /// The card's X: 12 points from the card's right edge (8 from the window's), level with the middle of the 44 point title row under the 32 point title bar.
+    func testTheXAtTheCardsTopRightClosesTheCommitCardAndItsRequest() throws {
+        let r = FilesPanelFixture(panelsServed: ["files", "github", "commit"])
+        let (hosting, _) = hosted(r)
+        let window = try XCTUnwrap(hosting.window)
+        XCTAssertTrue(wait { self.requests(r) == 1 }, "the commit is asked")
+        let prompt = r.answer(request: 1, panel: "commit")
+        let location = hosting.convert(NSPoint(x: 1400 - 8 - 12 - 15, y: hosting.isFlipped ? 32 + 22 : hosting.bounds.height - 32 - 22), to: nil)
+        for (n, type) in [NSEvent.EventType.leftMouseDown, .leftMouseUp].enumerated() {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                         windowNumber: window.windowNumber, context: nil, eventNumber: n + 1, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+        XCTAssertFalse(r.github.viewer.isOpen, "the X closes the card")
+        r.github.sweep()
+        XCTAssertTrue(wait { r.log.deleted.contains { $0.1.contains(prompt) } }, "the X is a closing: the request is deleted with its answer")
+    }
+
     func testTheKeysMoveAndEscClosesTheCardAndItsRequest() throws {
         let r = FilesPanelFixture(panelsServed: ["files", "github", "commit"])
         let (hosting, card) = hosted(r)

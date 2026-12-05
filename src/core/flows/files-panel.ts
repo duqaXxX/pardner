@@ -4,11 +4,11 @@
  * call takes its repository from the agent's record of trust (`repositoryBy`): an untrusted
  * repository is walked, with no branch and no git label.
  */
-import { lstat, stat } from "node:fs/promises";
+import { lstat, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { SessionPlace } from "../../agent/seam.ts";
 import type { FilesPanel, PanelAbout, PanelFile } from "../../chat/seam.ts";
-import { monotonicClock } from "../../clock.ts";
+import { type Clock, monotonicClock } from "../../clock.ts";
 import { compareCodePoints, strip } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import { changedAcross } from "../files/changed.ts";
@@ -25,6 +25,13 @@ import { type FlowDeps, logger } from "./talk.ts";
 
 /** The most entries one answer lists. */
 export const PANEL_ENTRIES = 20_000;
+/**
+ * Seconds the agent's record of a session's writes has. A cold read of the largest real
+ * transcripts took 0.4 to 1.6 s (2026-12-05), a cached one 0 to 2 ms: 4 s is 2.5 times the
+ * slowest, and under the git step's limit, which runs beside it, so the panel never waits longer
+ * for the record than it can for git.
+ */
+export const WRITES_BUDGET = 4;
 /** How many files are measured at once. */
 const MEASURED_AT_ONCE = 256;
 
@@ -214,6 +221,46 @@ async function identity(
   }
 }
 
+/**
+ * The real paths the thread's session wrote, from the agent's record of its calls, found from the
+ * thread's own folder, and whether the record could be read. Empty for a channel, a thread with no
+ * session, an agent that keeps no such record (neither is a failure) or a session it has no record
+ * of; a path that no longer exists is skipped. A record that fails or runs over `WRITES_BUDGET`, the
+ * real-path pass over its paths included, gives no path and is not complete: the thread then carries no
+ * label from it.
+ */
+async function writtenBy(
+  deps: FlowDeps,
+  place: Place,
+  clock: Clock,
+): Promise<{ readonly paths: ReadonlySet<string>; readonly complete: boolean }> {
+  const { agent } = deps;
+  if (!place.thread || place.session === null || agent.changedBy === undefined) {
+    return { paths: new Set(), complete: true };
+  }
+  const { directory, session } = place;
+  const { changedBy } = agent;
+  let real: ReadonlySet<string> | null | typeof TIMED_OUT;
+  try {
+    // The read ignores the signal: one that runs over keeps going, and its set is cached for the next ask.
+    real = await within(clock, WRITES_BUDGET, async () => {
+      const paths = await changedBy.call(agent, directory, session);
+      if (paths === null) return null;
+      // The record names a file as the call wrote it, perhaps through a link; the listing is by real path.
+      const found = await Promise.all([...paths].map((path) => realpath(path).catch(() => null)));
+      return new Set(found.filter((path) => path !== null));
+    });
+  } catch (error) {
+    logger.warning(`could not read what a session wrote: ${errorName(error)}`);
+    return { paths: new Set(), complete: false };
+  }
+  if (real === TIMED_OUT) {
+    logger.warning("reading what a session wrote ran over its time");
+    return { paths: new Set(), complete: false };
+  }
+  return { paths: real ?? new Set(), complete: true };
+}
+
 /** `ChatInbound.panelFiles`: the folder `about` names, listed with sizes and changed labels. */
 export function panelFiles(deps: FlowDeps) {
   return async (about: PanelAbout): Promise<FilesPanel | { readonly refusal: string }> => {
@@ -233,20 +280,23 @@ export function panelFiles(deps: FlowDeps) {
     const [found, complete] = await folderFiles(folder, repositories, LISTING_BUDGET, { clock });
     const listed = found.toSorted(compareCodePoints);
     const cut = listed.length > PANEL_ENTRIES;
-    // With a thread whose start is unknown nothing is labelled: its uncommitted files are not its own.
+    // Only the git labels need the start: with a thread whose start is unknown none is given, since
+    // its uncommitted files are not its own. What the session wrote is labelled whatever the start.
     const labelled = !place.thread || startedAt !== null;
     const real = await realpathLoose(folder);
-    const [changes, [repository, branch, named]] = await Promise.all([
-      labelled && repositories.length > 0
-        ? changedAcross(
-            folder,
-            repositories,
-            startedAt === null ? null : Math.floor(startedAt / 1000),
-            { clock },
-          )
-        : { paths: [], committed: [], complete: true },
-      identity(deps, folder),
-    ]);
+    const [changes, { paths: written, complete: recorded }, [repository, branch, named]] =
+      await Promise.all([
+        labelled && repositories.length > 0
+          ? changedAcross(
+              folder,
+              repositories,
+              startedAt === null ? null : Math.floor(startedAt / 1000),
+              { clock },
+            )
+          : { paths: [], committed: [], complete: true },
+        writtenBy(deps, place, clock),
+        identity(deps, folder),
+      ]);
     const git = new Set(changes.paths);
     const committed = new Set(changes.committed);
     // The panel's answer is one file the chat takes up to its limit: past it the list stops.
@@ -276,14 +326,13 @@ export function panelFiles(deps: FlowDeps) {
         const info = infos[index];
         // A file removed since the listing, or a link, is no entry.
         if (!info?.isFile()) continue;
-        // Git sees the files of a trusted repository; the rest are read by their time. With a start,
-        // a file git calls changed that was not committed since it is the thread's only when
-        // written after the start: one dirty before the thread began is not.
+        // A thread's file is changed when its session wrote it (the agent's record of its calls) or,
+        // in a repository git sees, when it was committed since the start. A channel's is the
+        // uncommitted one. No time of a file counts: any process can write one.
         const seen = repositories.some((r) => relativeTo(r.root, join(real, path)) !== null);
-        const later = startedAt !== null && info.mtimeMs > startedAt;
-        const changed = seen
-          ? git.has(path) && (startedAt === null || committed.has(path) || later)
-          : later;
+        const changed =
+          written.has(join(real, path)) ||
+          (seen && git.has(path) && (startedAt === null || committed.has(path)));
         const entry = { path, size: info.size, changed };
         bytes += Buffer.byteLength(JSON.stringify(entry)) + (entries.length > 0 ? 1 : 0);
         if (limit !== undefined && bytes > limit) {
@@ -301,6 +350,7 @@ export function panelFiles(deps: FlowDeps) {
         !measured ||
         !fits ||
         !changes.complete ||
+        !recorded ||
         !named ||
         !looked ||
         !place.read,

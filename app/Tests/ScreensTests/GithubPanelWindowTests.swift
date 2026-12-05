@@ -39,8 +39,8 @@ final class GithubPanelWindowTests: XCTestCase {
     }
 
     /// The panel's lists read, on the run loop the window turns.
-    private func rig(_ blob: FetchOutcome = FilesPanelFixture.githubBlob(), sentence: String? = nil) throws -> (FilesPanelFixture, ComposerModel, Composers) {
-        let r = FilesPanelFixture(panelsServed: ["files", "github"])
+    private func rig(_ blob: FetchOutcome = FilesPanelFixture.githubBlob(), sentence: String? = nil, served: [String] = ["files", "github"]) throws -> (FilesPanelFixture, ComposerModel, Composers) {
+        let r = FilesPanelFixture(panelsServed: served)
         r.github.follow(r.githubPlace, thread: "ab12")
         r.log.blobs = [blob]
         r.answer(list: sentence == nil, sentence: sentence, panel: "github")
@@ -60,6 +60,18 @@ final class GithubPanelWindowTests: XCTestCase {
         let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
         return try XCTUnwrap(rep.tiffRepresentation)
+    }
+
+    /// The picture of `region` alone (points from the top left of the view).
+    private func picture(_ hosting: NSView, in region: CGRect) throws -> Data {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        hosting.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / hosting.bounds.width
+        let crop = CGRect(x: region.minX * scale, y: region.minY * scale, width: region.width * scale, height: region.height * scale)
+        let image = try XCTUnwrap(rep.cgImage?.cropping(to: crop))
+        return try XCTUnwrap(NSBitmapImageRep(cgImage: image).tiffRepresentation)
     }
 
     private var events = 0
@@ -86,19 +98,34 @@ final class GithubPanelWindowTests: XCTestCase {
         return true
     }
 
-    func testEachTabDrawsItsOwnRowsAndTheIssuesFilterChangesThem() throws {
+    func testEachTabDrawsItsOwnRows() throws {
         let (r, composer, composers) = try rig()
         let hosting = make(r, composer: composer, composers: composers)
         let pulls = try picture(hosting)
         r.github.tab = .issues
         let open = try picture(hosting)
-        r.github.showsClosed = true
-        let closed = try picture(hosting)
         r.github.tab = .commits
         let commits = try picture(hosting)
-        XCTAssertEqual(Set([pulls, open, closed, commits]).count, 4, "four different screens")
+        XCTAssertEqual(Set([pulls, open, commits]).count, 3, "three different screens")
         r.github.tab = .pulls
         XCTAssertEqual(pulls, try picture(hosting), "and back to the first")
+    }
+
+    /// The end line is drawn under the issues when GitHub holds more open ones than the bot sent. The fixture sends one open issue: a count of 1 draws no line and a count of 2 draws it. The two answers differ in the tab's count too, so the pictures are compared in the rows' region alone, under the tabs, where only the line differs.
+    func testTheIssuesEndWithTheLineThatCountsTheOnesNotShown() throws {
+        func issues(openIssues: Int?) throws -> (end: String?, rows: Data) {
+            let (r, composer, composers) = try rig(FilesPanelFixture.githubBlob(openIssues: openIssues))
+            r.github.tab = .issues
+            let hosting = make(r, composer: composer, composers: composers)
+            return (r.github.issuesEnd, try picture(hosting, in: GithubPanelWindowTests.rows))
+        }
+        let all = try issues(openIssues: 1)
+        let more = try issues(openIssues: 2)
+        XCTAssertNil(all.end)
+        XCTAssertEqual(more.end, "Showing the 1 newest of 2 open issues.")
+        XCTAssertNil(try issues(openIssues: nil).end)
+        XCTAssertEqual(all.rows, try issues(openIssues: nil).rows, "a count of what the bot sent, or none, adds no line")
+        XCTAssertNotEqual(all.rows, more.rows, "a longer count draws the line under the rows")
     }
 
     /// Where the `raised` box is (the tabs row, the Send to chip), in points from the top left of the view drawn on its own (no window: a window's bitmap is in the display's colour space and shifts the tokens): the
@@ -131,19 +158,18 @@ final class GithubPanelWindowTests: XCTestCase {
         return CGRect(x: CGFloat(left) / scale, y: CGFloat(top) / scale, width: CGFloat(right - left) / scale, height: CGFloat(bottom - top) / scale)
     }
 
-    /// The GitHub content's tabs row is in one place whatever the list: the same top and height in the three lists, the issues' closed list, an empty list and a list over a run
+    /// The GitHub content's tabs row is in one place whatever the list: the same top and height in the three lists, an empty list and a list over a run
     /// that failed, and at the panel's content margin (the leading edge of the hint and of the rows' checkboxes, 20 points) in each, even where the row is narrower (an empty list has no counts).
     func testTheTabsRowStandsInTheSamePlaceInEveryListAndState() throws {
-        func place(_ blob: FetchOutcome, tab: GithubPanelModel.Tab, closed: Bool = false) throws -> CGRect {
+        func place(_ blob: FetchOutcome, tab: GithubPanelModel.Tab) throws -> CGRect {
             let (r, composer, _) = try rig(blob)
             r.github.tab = tab
-            r.github.showsClosed = closed
             return try raisedBox(of: GithubContent(github: r.github, composer: composer).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
         }
         let blob = FilesPanelFixture.githubBlob()
         let failed = FilesPanelFixture.githubBlob(errors: #"[{"source":"prs","message":"gh did not answer in 20 seconds."}]"#)
         let empty = FilesPanelFixture.githubBlob(prs: "", commits: "")
-        let rows = [("pull requests", try place(blob, tab: .pulls)), ("issues", try place(blob, tab: .issues)), ("closed issues", try place(blob, tab: .issues, closed: true)),
+        let rows = [("pull requests", try place(blob, tab: .pulls)), ("issues", try place(blob, tab: .issues)),
                     ("commits", try place(blob, tab: .commits)), ("pull requests over a failed run", try place(failed, tab: .pulls)), ("empty pull requests", try place(empty, tab: .pulls)),
                     ("empty commits", try place(empty, tab: .commits))]
         let first = try XCTUnwrap(rows.first).1
@@ -294,7 +320,7 @@ final class GithubPanelWindowTests: XCTestCase {
         return ink
     }
 
-    /// `Pull requests and commits are read-only here.` stands under the rows of the pull requests and of the commits, and nowhere else: not under the issues, which can be opened from
+    /// `Pull requests and commits open read-only. Change them on GitHub.` stands under the rows of the pull requests and of the commits, and nowhere else: not under the issues, which can be opened from
     /// here, nor under an empty list or one whose run failed, where the empty line or the alert is what the panel has to say.
     func testTheReadOnlyNoteStandsUnderRowsAlone() throws {
         func ink(_ blob: FetchOutcome, tab: GithubPanelModel.Tab) throws -> Int {
@@ -324,9 +350,21 @@ final class GithubPanelWindowTests: XCTestCase {
             try click(hosting, at: CGPoint(x: 165, y: y))
         }
         XCTAssertEqual(r.github.viewer.shown?.number, 4, "a click on the title opens the issue in the viewer")
-        XCTAssertFalse(r.github.showsClosed, "the scan touched nothing else")
         XCTAssertTrue(composer.references.isEmpty, "opening an issue ticks nothing")
         XCTAssertEqual(before, try picture(hosting), "the text no longer opens under the row")
+    }
+
+    func testAClickOnAPullRequestsTitleOpensItsCardOnlyForABotThatServesTheCards() throws {
+        for (served, opens) in [(["files", "github", "github-item"], true), (["files", "github"], false)] {
+            let (r, composer, composers) = try rig(served: served)
+            r.github.tab = .pulls
+            let hosting = make(r, composer: composer, composers: composers)
+            for y in stride(from: Self.rows.minY, to: Self.rows.maxY, by: 4) where r.github.viewer.shownPull == nil {
+                try click(hosting, at: CGPoint(x: 165, y: y))
+            }
+            XCTAssertEqual(r.github.viewer.shownPull?.number, opens ? 18 : nil, "a click on the title opens the pull request's card (\(served))")
+            XCTAssertTrue(composer.references.isEmpty, "opening a pull request ticks nothing")
+        }
     }
 
     func testARefusalStandsInPlaceOfTheListsAndARunThatFailedStandsOverItsList() throws {
@@ -418,7 +456,7 @@ final class GithubPanelWindowTests: XCTestCase {
         r.github.present = {}
         r.github.newIssue()
         let form = try XCTUnwrap(r.github.form)
-        let hosting = host(IssueWindow(form: form, close: {}), size: CGSize(width: 520, height: 420))
+        let hosting = host(IssueWindow(form: form), size: CGSize(width: 520, height: 420))
         let editing = try picture(hosting)
         form.title = "Crash"
         form.create()
@@ -435,6 +473,6 @@ final class GithubPanelWindowTests: XCTestCase {
         r.log.blobs = [.file(Data(#"{"number":12,"url":"https://github.com/o/demo/issues/12"}"#.utf8))]
         await form.settle()
         let opened = try picture(hosting)
-        XCTAssertNotEqual(refused, opened, "Opened issue #12 with its link, and Close in place of Create")
+        XCTAssertNotEqual(refused, opened, "Opened issue #12 with its link, and no Create")
     }
 }

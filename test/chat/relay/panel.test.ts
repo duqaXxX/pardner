@@ -204,6 +204,7 @@ test("a panel request is answered in a channel of the owner's alone, and refused
     { text: "/issue", open: true, panel: "issue", about: ABOUT, title: "T", body: "B", by: "A" },
     { text: "/issue", open: true, panel: "issue-templates", about: ABOUT },
     { text: "/commit", open: true, panel: "commit", about: ABOUT, sha: SHA },
+    { text: "/item", open: true, panel: "github-item", about: ABOUT, item: "pull", number: 7 },
   ];
   for (const [log, served] of [
     [OWNER_ALONE, true],
@@ -640,6 +641,123 @@ test("a refusal of the core's for a commit is a sentence, no blob; a relay that 
     await wait();
     const content = said(r);
     assert.match(content.markdown, /^The commit could not be shared: .+\.$/, says);
+    assert.deepEqual([content.session, content.panel], [false, undefined], says);
+  }
+});
+
+test("a github-item request hands its kind and number to the core and answers its JSON as github-item.json, no row, no session", async () => {
+  for (const item of ["issue", "pull"]) {
+    const r = rig();
+    const detail = { item, number: 7, title: "T" };
+    r.panels.run = async () => detail;
+    r.prompt({ text: "/item", open: true, panel: "github-item", about: ABOUT, item, number: 7 });
+    await r.feed();
+    await r.echo();
+    await wait();
+    assert.deepEqual(r.panels.asked, [["github-item", ABOUT, [item, 7]]], item);
+    assert.deepEqual([r.opening.asked, r.messages.length], [[], 0]);
+    const [a] = answers(r);
+    assert.ok(a);
+    const content = JSON.parse(a.draft.content);
+    assert.deepEqual(
+      [content.markdown, content.panel, content.session],
+      ["", "github-item", false],
+    );
+    assert.equal(a.draft.files?.[0]?.name, "github-item.json");
+    assert.deepEqual(JSON.parse(Buffer.from(a.draft.files?.[0]?.bytes ?? []).toString()), detail);
+  }
+});
+
+test("a github-item request with another kind or no safe positive integer number is not run, and neither is one to a bot built without panelGithubItem; the word issue still creates an issue", async () => {
+  const bad = [
+    {},
+    { item: "issue" },
+    { number: 7 },
+    { item: "commit", number: 7 },
+    { item: "ISSUE", number: 7 },
+    { item: ["issue"], number: 7 },
+    { item: "issue", number: 0 },
+    { item: "issue", number: -1 },
+    { item: "pull", number: 1.5 },
+    { item: "pull", number: "7" },
+    { item: "pull", number: null },
+    { item: "pull", number: Number.MAX_SAFE_INTEGER + 1 },
+    { item: "pull", number: 1e21 },
+  ];
+  for (const fields of bad) {
+    const r = await asked({ text: "/item", panel: "github-item", about: ABOUT, ...fields });
+    assert.deepEqual(r.panels.asked, [], JSON.stringify(fields));
+    assert.equal(said(r).markdown, "The bot did not run this prompt.", JSON.stringify(fields));
+  }
+  const last = await asked({
+    text: "/item",
+    panel: "github-item",
+    about: ABOUT,
+    item: "issue",
+    number: Number.MAX_SAFE_INTEGER,
+  });
+  assert.deepEqual(last.panels.asked, [["github-item", ABOUT, ["issue", Number.MAX_SAFE_INTEGER]]]);
+  const r = rig();
+  delete (r.target as { panelGithubItem?: unknown }).panelGithubItem;
+  r.prompt({
+    text: "/item",
+    open: true,
+    panel: "github-item",
+    about: ABOUT,
+    item: "issue",
+    number: 7,
+  });
+  await r.feed();
+  await r.echo();
+  await wait();
+  assert.deepEqual(r.panels.asked, []);
+  assert.equal(said(r).markdown, "The bot did not run this prompt.");
+  // The word `issue` is the one that creates an issue: a request for `issue` with an item's fields is no card.
+  const made = await asked({
+    text: "/item",
+    panel: "issue",
+    about: ABOUT,
+    item: "issue",
+    number: 7,
+  });
+  assert.deepEqual(made.panels.asked, []);
+});
+
+test("a refusal of the core's for an item is a sentence, no blob; a relay that takes no blob says why in the card's own words", async () => {
+  const refusal = texts.GITHUB_ITEM_OTHER_KIND;
+  const refusing = rig();
+  refusing.panels.run = async () => ({ refusal });
+  refusing.prompt({
+    text: "/item",
+    open: true,
+    panel: "github-item",
+    about: ABOUT,
+    item: "issue",
+    number: 7,
+  });
+  await refusing.feed();
+  await refusing.echo();
+  await wait();
+  const body = said(refusing);
+  assert.deepEqual([body.markdown, body.panel, body.session], [refusal, undefined, false]);
+  assert.equal(answers(refusing)[0]?.draft.files, undefined);
+  for (const says of ["too-large", "refused", "not-queued"] as const) {
+    const r = rig();
+    r.files.says = says;
+    r.panels.run = async () => ({ item: "issue", number: 7 });
+    r.prompt({
+      text: "/item",
+      open: true,
+      panel: "github-item",
+      about: ABOUT,
+      item: "issue",
+      number: 7,
+    });
+    await r.feed();
+    await r.echo();
+    await wait();
+    const content = said(r);
+    assert.match(content.markdown, /^The card could not be shared: .+\.$/, says);
     assert.deepEqual([content.session, content.panel], [false, undefined], says);
   }
 });

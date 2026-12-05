@@ -5,6 +5,7 @@ import AppKit
 @testable import Conversation
 import DesignSystem
 import Foundation
+import Observation
 @testable import Relay
 @testable import Screens
 import SwiftUI
@@ -220,5 +221,107 @@ final class FilesPanelWindowTests: XCTestCase {
         composers.take(try outbox(r, state: .refused))
         XCTAssertEqual(composer.rows().map(\.status), [.notDelivered])
         XCTAssertNotEqual(sending, try picture(hosting), "and says Not delivered when the relay refuses it")
+    }
+
+    // MARK: the tab shown again
+
+    /// Whether the panel is in the window: switching the selector's tab takes it out and puts it back.
+    @MainActor @Observable final class Tab {
+        var shown = true
+        /// How many times the panel's host appeared, which the test waits on instead of a fixed time.
+        var appearances = 0
+        var disappearances = 0
+    }
+
+    /// The panel's host as the main window draws it for a channel bound to the fixture's bot, over a tab that comes and goes.
+    private struct TabbedPanel: View {
+        let r: FilesPanelFixture
+        let tab: Tab
+        @State private var selection = SidePanel.Pick.files
+
+        var body: some View {
+            if tab.shown {
+                var channel = Channel(id: r.channel)
+                channel.bound[r.mini] = BindAnswer(bot: r.mini, bind: Bind(folder: "/work/demo", state: .usable), text: "")
+                return AnyView(FilesPanelHost(model: ReadingModel(), channel: channel, openThread: nil, composers: nil, ownBots: [], options: [.files], selection: $selection, close: {})
+                    .environment(r.model).frame(width: 560, height: 600).onAppear { tab.appearances += 1 }.onDisappear { tab.disappearances += 1 })
+            }
+            return AnyView(EmptyView())
+        }
+    }
+
+    func testTheTabShownAgainKeepsItsListAndAsksNothingUntilRefresh() throws {
+        _ = NSApplication.shared
+        PardnerFonts.register()
+        let r = FilesPanelFixture()
+        let tab = Tab()
+        let hosting = NSHostingView(rootView: TabbedPanel(r: r, tab: tab))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = hosting
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        addTeardownBlock { window.close() }
+        XCTAssertTrue(wait { r.log.sent.count == 1 }, "the first appearance, with nothing loaded, asks")
+        r.log.blobs = [FilesPanelFixture.blob()]
+        r.answer()
+        XCTAssertTrue(wait { r.model.list != nil }, "the list is read")
+        XCTAssertEqual(tab.appearances, 1)
+        tab.shown = false
+        XCTAssertTrue(wait { tab.disappearances == 1 }, "the panel goes with the tab")
+        tab.shown = true
+        XCTAssertTrue(wait { tab.appearances == 2 }, "the panel appears again")
+        RunLoop.main.run(until: Date()) // one more turn, for the host's own onAppear
+        XCTAssertEqual(r.log.sent.count, 1, "the tab shown again asks nothing")
+        XCTAssertNil(r.model.status, "and waits for nothing")
+        XCTAssertNotNil(r.model.list, "and still holds its list")
+        r.model.refresh()
+        XCTAssertTrue(wait { r.log.sent.count == 2 }, "Refresh asks")
+    }
+
+    /// The tab's window, ordered front, with the panel's host in it.
+    private func show(_ r: FilesPanelFixture, _ tab: Tab) -> NSWindow {
+        _ = NSApplication.shared
+        PardnerFonts.register()
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: TabbedPanel(r: r, tab: tab))
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        addTeardownBlock { window.close() }
+        return window
+    }
+
+    /// The tab away and back: the panel appears again.
+    private func comeBack(_ tab: Tab) {
+        let (appeared, left) = (tab.appearances, tab.disappearances)
+        tab.shown = false
+        XCTAssertTrue(wait { tab.disappearances == left + 1 }, "the panel goes with the tab")
+        tab.shown = true
+        XCTAssertTrue(wait { tab.appearances == appeared + 1 }, "the panel appears again")
+        RunLoop.main.run(until: Date()) // one more turn, for the host's own onAppear
+    }
+
+    func testTheTabShownAgainAsksAgainWhereASentenceOfTheLinkIsHeld() throws {
+        let r = FilesPanelFixture(current: false, named: false)
+        let tab = Tab()
+        _ = show(r, tab)
+        XCTAssertTrue(wait { r.model.status == PanelsChannel.Words.notRead }, "the Panels channel is not read yet: the sentence is held")
+        XCTAssertTrue(r.log.sent.isEmpty)
+        r.conversation.apply(.arrangement(.object(["sections": .null, "panels": .string(String(repeating: "50", count: 32)), "current": .bool(true), "behind": .bool(false), "notApplied": .bool(false)])))
+        comeBack(tab)
+        XCTAssertTrue(wait { r.log.sent.count == 1 }, "the tab shown again asks, as nothing came of the first time")
+    }
+
+    func testTheTabShownAgainKeepsABotsRefusalUntilRefresh() throws {
+        let r = FilesPanelFixture()
+        let tab = Tab()
+        _ = show(r, tab)
+        XCTAssertTrue(wait { r.log.sent.count == 1 })
+        r.answer(list: false, sentence: "This channel has no folder.")
+        XCTAssertTrue(wait { r.model.status == "This channel has no folder." }, "the bot's refusal is held")
+        comeBack(tab)
+        XCTAssertEqual(r.log.sent.count, 1, "the bot said no: the tab shown again does not ask it again")
+        XCTAssertEqual(r.model.status, "This channel has no folder.")
+        r.model.refresh()
+        XCTAssertTrue(wait { r.log.sent.count == 2 }, "Refresh asks")
     }
 }

@@ -86,6 +86,25 @@ final class PanelLateAnswerTests: XCTestCase {
         await lateAnswerGoes(r, request: 2, prompt: prompt, panel: "commit") { r.github.sweep() }
     }
 
+    func testTheItemCardDeletesAnAnswerThatComesAfterTheCardClosedAndAfterAMove() async throws {
+        let r = FilesPanelFixture(panelsServed: Self.served + ["github-item"])
+        await r.github.follow(r.githubPlace, thread: "ab12").value
+        r.log.blobs = [FilesPanelFixture.githubBlob()]
+        r.answer(panel: "github")
+        await r.github.settleAnswered()
+        let items = r.github.viewer.items
+        let requests = { r.log.sent.filter { $0.1.content.contains("\"panel\":\"github-item\"") }.count }
+        r.github.open(pull: try XCTUnwrap(r.github.list?.prs.first))
+        await r.until("the request") { requests() == 1 }
+        items.show(ItemKey(kind: .pull, number: 19))
+        await r.until("the next request") { requests() == 2 }
+        let moved = await echoed(r, request: 2, panel: "github-item") { r.github.sweep() }
+        await lateAnswerGoes(r, request: 2, prompt: moved, panel: "github-item") { r.github.sweep() }
+        r.github.viewer.close()
+        let closed = await echoed(r, request: 3, panel: "github-item") { r.github.sweep() }
+        await lateAnswerGoes(r, request: 3, prompt: closed, panel: "github-item") { r.github.sweep() }
+    }
+
     func testARefusalAndARestartAreFinalToo() async throws {
         let r = FilesPanelFixture()
         await r.model.follow(r.place()).value

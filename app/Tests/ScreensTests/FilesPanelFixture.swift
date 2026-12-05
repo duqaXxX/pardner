@@ -51,7 +51,7 @@ final class FilesPanelFixture {
     let log = Log()
     var position = 1
 
-    init(panelsServed names: [String]? = ["files"], current: Bool = true, named: Bool = true, alone: Bool = true, outcome: SendOutcome? = nil) {
+    init(panelsServed names: [String]? = ["files"], current: Bool = true, named: Bool = true, alone: Bool = true, outcome: SendOutcome? = nil, profile: Bool = true) {
         let log = log
         var reading = ReadingModel()
         reading.setOwnDevices([app])
@@ -81,7 +81,7 @@ final class FilesPanelFixture {
         conversation.apply(.arrangement(.object(["sections": .null, "panels": named ? .string(String(repeating: "50", count: 32)) : .null, "current": .bool(current), "behind": .bool(false), "notApplied": .bool(false)])))
         model = FilesPanelModel(opener: opener)
         github = GithubPanelModel(opener: opener, setting: { [setting] in setting.on })
-        tell(panels: names)
+        if profile { tell(panels: names) }
     }
 
     /// A deletion reaches the reading as the relay's `deletion` view does: the channel is read again without the messages, so its `panels` and `panelPrompts` lose the request.
@@ -149,12 +149,12 @@ final class FilesPanelFixture {
     var githubPlace: GithubPanelModel.Place { .init(channel: channel, thread: nil, bot: mini) }
 
     /// The bot's lists as its blob carries them (`GithubPanel`, `src/chat/seam.ts`): a pull request that fails two checks and waits for review, an open issue and a closed one, a commit.
-    static func githubBlob(errors: String = "[]", prs: String? = nil, issues: String? = nil, commits: String? = nil) -> FetchOutcome {
+    static func githubBlob(errors: String = "[]", prs: String? = nil, issues: String? = nil, commits: String? = nil, openIssues: Int? = nil) -> FetchOutcome {
         let pull = #"{"number":18,"title":"Add a --version flag to the CLI","author":"ada","updatedAt":"2026-12-02T08:00:00Z","isDraft":false,"headRefName":"feat/version","baseRefName":"main","reviewDecision":"REVIEW_REQUIRED","checks":"failing 2","url":"https://github.com/o/demo/pull/18"}"#
         let issue = #"{"number":4,"title":"Crash on an empty file","state":"OPEN","labels":[{"name":"bug","color":"d73a4a"}],"author":"bob","comments":3,"updatedAt":"2026-12-01T09:00:00Z","body":"Steps:\n\n1. Open it","url":"https://github.com/o/demo/issues/4"}"#
         let closed = #"{"number":3,"title":"Old one","state":"CLOSED","labels":[],"author":"bob","comments":0,"updatedAt":"2026-11-01T09:00:00Z","body":"","url":"https://github.com/o/demo/issues/3"}"#
         let commit = #"{"sha":"0123456789abcdef0123456789abcdef01234567","author":"Ada","date":"2026-12-03T11:00:00+01:00","subject":"Fix the thing"}"#
-        return .file(Data(#"{"repository":"o/demo","defaultBranch":"main","readAt":1700000000000,"prs":[\#(prs ?? pull)],"issues":[\#(issues ?? issue),\#(closed)],"commits":[\#(commits ?? commit)],"errors":\#(errors)}"#.utf8))
+        return .file(Data(#"{"repository":"o/demo","defaultBranch":"main","readAt":1700000000000,"prs":[\#(prs ?? pull)],"issues":[\#(issues ?? issue),\#(closed)],"commits":[\#(commits ?? commit)],"errors":\#(errors)\#(openIssues.map { #","openIssues":\#($0)"# } ?? "")}"#.utf8))
     }
 
     /// Waits until `reached` holds, for a test whose effect runs on a task of its own.

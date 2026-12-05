@@ -1,37 +1,70 @@
-// The issue card of the GitHub panel (issue window design, sections 3 and 5): the model that holds the issue shown with the list it was opened from, and the views that
-// draw it over the main window as the file viewer's card: the issue's header, its body as Markdown, and the bar. Nothing is asked of the bot and nothing is stored.
+// The card of the GitHub panel (issue window design, sections 3 and 5; cards design, section 4): the model that holds the issue, pull request or commit shown with the list it
+// was opened from, the overlay that draws it over the main window as the file viewer's card, and the arrows. Nothing is stored.
 import Conversation
 import DesignSystem
 import Foundation
 import Observation
 import SwiftUI
 
-/// The issue shown in the card, a copy of the list it was opened from. The arrows move inside the copy and a refresh of the panel never reorders or replaces it; the card says when
-/// the copy was read (`readAt`, the list's own). Held in memory by `GithubPanelModel`, which outlives the window, so the main window closes it itself (`MainWindow.cardShown`).
+/// The item shown in the card, a copy of the list it was opened from: an issue or a pull request, or one of neither list (`lone`: a reference to an item the list does not hold).
+/// The arrows move inside the copy and a refresh of the panel never reorders or replaces it; the card says when the copy was read (`readAt`, the list's own). The answer to the
+/// card's request is `items`'s. Held in memory by `GithubPanelModel`, which outlives the window, so the main window closes it itself (`MainWindow.cardShown`).
 @MainActor @Observable
 final class GithubViewer {
     private var issues: [GithubList.Issue] = []
+    private var pulls: [GithubList.Pull] = []
     private var index = 0
-    /// When the bot read the list the issues were copied from.
+    /// The item of neither list that the card shows: no arrows, no place, no read time.
+    private var lone: ItemKey?
+    /// When the bot read the list the items were copied from.
     private(set) var readAt: Date?
+    /// The repository the lists are of, as `owner/name`, and its page on GitHub: what a reference is compared with and a lone card's address is built from.
+    var repository: String?
+    var page: URL?
+    /// Opens a reference of a card: the panel model finds it in its lists, or opens it alone.
+    @ObservationIgnored var openReference: (ItemKey) -> Void = { _ in }
+    /// What the bot says of the item shown.
+    let items: GithubItems
 
     /// The commit card, while one is open (commit window design): a kind of entry of this viewer, so that every closing reaches `close()`, which ends its request.
     private(set) var commit: GithubCommitWindow?
 
-    /// The issue shown; nil while the card is closed or shows a commit.
-    var shown: GithubList.Issue? { issues.indices.contains(index) ? issues[index] : nil }
+    init(items: GithubItems) { self.items = items }
 
-    /// Whether a card of the panel, an issue's or a commit's, is open.
-    var isOpen: Bool { shown != nil || commit != nil }
+    /// The issue shown from the list; nil while the card is closed or shows a pull request, a lone item or a commit.
+    var shown: GithubList.Issue? { lone == nil && issues.indices.contains(index) ? issues[index] : nil }
 
-    /// `3 of 17`: the place of the issue or the commit in the copy.
-    var position: String? { commit?.position ?? (shown == nil ? nil : "\(index + 1) of \(issues.count)") }
+    /// The pull request shown from the list.
+    var shownPull: GithubList.Pull? { lone == nil && pulls.indices.contains(index) ? pulls[index] : nil }
 
-    /// Opens `issue` among `list`, the issues the panel's tab shows now, read at `readAt`. An issue the list does not hold opens nothing.
+    /// The issue or pull request the card shows.
+    var current: ItemKey? { lone ?? shown.map { ItemKey(kind: .issue, number: $0.number) } ?? shownPull.map { ItemKey(kind: .pull, number: $0.number) } }
+
+    /// Whether a card of the panel, an item's or a commit's, is open.
+    var isOpen: Bool { current != nil || commit != nil }
+
+    /// `3 of 17`: the place of the item or the commit in the copy; none for a lone item.
+    var position: String? { commit?.position ?? (lone == nil && current != nil ? "\(index + 1) of \(max(issues.count, pulls.count))" : nil) }
+
+    /// Opens `issue` among `list`, the issues the panel's tab shows now, read at `readAt`. An issue the list does not hold opens nothing (`open(lone:)` is the way for one).
     func open(_ issue: GithubList.Issue, among list: [GithubList.Issue], readAt: Date?) {
         guard let at = list.firstIndex(where: { $0.number == issue.number }) else { return }
+        begin(issues: list, pulls: [], at: at, readAt: readAt)
+    }
+
+    /// Opens `pull` among `list`, the pull requests the panel's tab shows now.
+    func open(_ pull: GithubList.Pull, among list: [GithubList.Pull], readAt: Date?) {
+        guard let at = list.firstIndex(where: { $0.number == pull.number }) else { return }
+        begin(issues: [], pulls: list, at: at, readAt: readAt)
+    }
+
+    /// Opens an item that is in neither list: the card has its number until the answer fills it, and no arrows.
+    func open(lone key: ItemKey) { begin(issues: [], pulls: [], at: 0, readAt: nil, lone: key) }
+
+    private func begin(issues: [GithubList.Issue], pulls: [GithubList.Pull], at: Int, readAt: Date?, lone: ItemKey? = nil) {
         leaveCommit()
-        (issues, index, self.readAt) = (list, at, readAt)
+        (self.issues, self.pulls, index, self.readAt, self.lone) = (issues, pulls, at, readAt, lone)
+        items.show(current)
     }
 
     /// Opens the commit card `window`; the card of an issue, if one was shown, gives way.
@@ -41,17 +74,21 @@ final class GithubViewer {
     }
 
     /// Whether there is an entry `step` (-1 or 1) from the one shown.
-    func canMove(_ step: Int) -> Bool { commit?.canMove(step) ?? (shown != nil && issues.indices.contains(index + step)) }
+    func canMove(_ step: Int) -> Bool { commit?.canMove(step) ?? (lone == nil && current != nil && (0..<max(issues.count, pulls.count)).contains(index + step)) }
 
     /// Moves to the previous (-1) or the next (1) entry of the copy; the ends stay where they are.
     func move(_ step: Int) {
-        if let commit { commit.move(step) } else if canMove(step) { index += step }
+        if let commit { commit.move(step) } else if canMove(step) {
+            index += step
+            items.show(current)
+        }
     }
 
-    /// The one close: Esc, Close, a change of place or of channel and the window appearing again all come here.
+    /// The one close: Esc, the X, a change of place or of channel and the window appearing again all come here.
     func close() {
         leaveCommit()
-        (issues, index, readAt) = ([], 0, nil)
+        (issues, pulls, index, readAt, lone) = ([], [], 0, nil, nil)
+        items.leave()
     }
 
     private func leaveCommit() {
@@ -60,7 +97,7 @@ final class GithubViewer {
     }
 }
 
-/// The card, an issue's or a commit's, with its keys: the left and right arrows move through the copy, `Esc` closes (as `FileOverlay` does for files; `onKeyPress` runs before the responder chain).
+/// The card, an item's or a commit's, with its keys: the left and right arrows move through the copy, `Esc` closes (as `FileOverlay` does for files; `onKeyPress` runs before the responder chain).
 struct GithubOverlay: View {
     let viewer: GithubViewer
     @FocusState private var focused: Bool
@@ -78,91 +115,16 @@ struct GithubOverlay: View {
     }
 
     @ViewBuilder private var card: some View {
-        if let commit = viewer.commit { GithubCommitView(window: commit, viewer: viewer) } else if let issue = viewer.shown { GithubIssueView(issue: issue, viewer: viewer) }
-    }
-}
-
-/// An issue as the card draws it: the header, the body as Markdown with the arrows at its edges, and the bar.
-struct GithubIssueView: View {
-    let issue: GithubList.Issue
-    let viewer: GithubViewer
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
-            ZStack {
-                if Self.drawsAsText(issue.body) {
-                    // As a file over the bound is drawn (`FileContent`): one SwiftUI `Text` of the whole body would be rebuilt at every message the relay delivers.
-                    MonospaceTextView(text: issue.body).padding(.horizontal, PardnerMetrics.gap + ViewerArrows.width).id(issue.number)
-                } else {
-                    ScrollView { text }.id(issue.number)
-                }
-                ViewerArrows(noun: "issue", previous: viewer.canMove(-1) ? { viewer.move(-1) } : nil, next: viewer.canMove(1) ? { viewer.move(1) } : nil)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            bar
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(PardnerColor.bg)
-    }
-
-    /// Whether `body` is past what `MarkdownView` reads (`CodeSpans.most`, counted in UTF-8 bytes as `FileContent` does) and is drawn as plain text.
-    static func drawsAsText(_ body: String) -> Bool { body.utf8.count > CodeSpans.most }
-
-    /// The title, the line under it, then the state, the labels and the comments.
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: issue.title).font(PardnerFont.ui(size: 16, weight: .semibold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: issue.cardLine(now: Date())).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1)
-            HStack(spacing: 8) {
-                GithubPillView(pill: GithubPill(text: issue.isOpen ? "Open" : "Closed", tone: issue.isOpen ? .good : .neutral))
-                ForEach(Array(issue.labels.enumerated()), id: \.offset) { GithubPillView(pill: GithubPill(text: $0.element.name, tone: .neutral)) }
-                if let comments = issue.commentsWords { Text(verbatim: comments).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(.horizontal, PardnerMetrics.gap * 1.5).padding(.vertical, PardnerMetrics.gap)
-        .frame(maxWidth: .infinity, minHeight: PardnerMetrics.headerHeight, alignment: .leading)
-    }
-
-    /// The body, kept clear of the arrows at the card's edges.
-    private var text: some View {
-        Group {
-            if issue.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(verbatim: GithubWords.noBody).foregroundStyle(PardnerColor.muted)
-            } else {
-                MarkdownView(text: issue.body, copy: { Clipboard.copy(issue.body) }).designLines()
-            }
-        }
-        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, PardnerMetrics.gap * 2).padding(.horizontal, PardnerMetrics.gap * 2.5 + ViewerArrows.width)
-    }
-
-    /// `Read from the list at <date and time>`: a time alone says nothing of a list read on another day.
-    static func readWords(_ readAt: Date) -> String { "Read from the list at \(Naming.dateTime(readAt))" }
-
-    /// Open on GitHub, when the address is an `https` one; when the list was read; the place in the list; Close.
-    private var bar: some View {
-        HStack(spacing: PardnerMetrics.gap) {
-            if let url = GithubList.address(issue.url) { Button("Open on GitHub") { openURL(url) }.fixedSize() }
-            if let readAt = viewer.readAt {
-                Text(verbatim: Self.readWords(readAt)).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            if let position = viewer.position { Text(verbatim: position).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize() }
-            Button("Close") { viewer.close() }.fixedSize()
-        }
-        .padding(.horizontal, PardnerMetrics.gap * 1.5).frame(height: FileViewer.barHeight)
+        if let commit = viewer.commit { GithubCommitView(window: commit, viewer: viewer) } else if viewer.current != nil { GithubItemView(viewer: viewer) }
     }
 }
 
 /// The two circle buttons at the centre's edges that move to the previous and the next item, none where there is no neighbour (a closure that is nil). Drawn over the file viewer's
-/// file and over the issue card's body; `noun` is `file` or `issue`.
+/// file and over a card's body; `noun` is `file`, `issue`, `pull request` or `commit`.
 struct ViewerArrows: View {
     static let width: CGFloat = 36
+    /// Where a card's text starts, clear of the arrows at its edges: the body's inset, and the header's too, so that the two line up.
+    static let textInset = PardnerMetrics.gap * 2.5 + width
     let noun: String
     let previous: (() -> Void)?
     let next: (() -> Void)?

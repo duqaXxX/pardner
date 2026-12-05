@@ -183,7 +183,7 @@ struct BotBadge: View {
 
 /// Lays its views out in a line, each after the one before with `spacing` between, and starts the next line where a view does not fit the width;
 /// a view wider than the width is proposed the width, so a text wraps in place. The views of a line are centred on it.
-private struct WrapRow: Layout {
+struct WrapRow: Layout {
     let spacing: CGFloat
 
     /// Each view's frame, in the order of the views, for the width the lines may take.

@@ -150,6 +150,13 @@ final class GithubViewerWindowTests: XCTestCase {
         XCTAssertNil(r.github.viewer.shown)
     }
 
+    /// The card's X: 12 points from the card's right edge (8 from the window's), level with the middle of the 44 point title row under the 32 point title bar.
+    func testTheXAtTheCardsTopRightClosesTheIssueCard() throws {
+        let (r, hosting) = opened([issue(1), issue(2)])
+        try click(hosting, at: CGPoint(x: 1400 - 8 - 12 - 15, y: 32 + 22))
+        XCTAssertNil(r.github.viewer.shown, "the X closes the card")
+    }
+
     // MARK: drawing
 
     func testTheCardIsDrawnOverTheWindowAndClosingItLeavesTheWindowAsItWas() throws {
@@ -266,7 +273,6 @@ final class GithubViewerWindowTests: XCTestCase {
             try click(hosting, at: CGPoint(x: panel.minX + 70, y: y))
         }
         XCTAssertEqual(r.github.viewer.shown?.number, 6, "a click on the title opens the issue")
-        XCTAssertFalse(r.github.showsClosed, "the scan touched nothing else")
         settle(hosting)
         try press(window, keyCode: 124, String(UnicodeScalar(NSRightArrowFunctionKey)!))
         XCTAssertEqual(r.github.viewer.shown?.number, 5, "Right moves the card, not the composer's caret (\(String(describing: window.firstResponder)))")
@@ -288,7 +294,7 @@ final class GithubViewerWindowTests: XCTestCase {
     }
 
     func testTheBarNamesTheDateAndTheTimeTheListWasRead() {
-        XCTAssertEqual(GithubIssueView.readWords(Self.readAt), "Read from the list at " + Naming.dateTime(Self.readAt))
+        XCTAssertEqual(GithubItemView.readWords(Self.readAt), "Read from the list at " + Naming.dateTime(Self.readAt))
     }
 
     /// The text views of the card that hold exactly `body`: the one a body past the bound is drawn in. `MarkdownView` draws SwiftUI text, which has none.
@@ -306,7 +312,7 @@ final class GithubViewerWindowTests: XCTestCase {
             (String(repeating: "\u{E9}", count: most / 2 + 1), true),
         ]
         for (body, plain) in cases {
-            XCTAssertEqual(GithubIssueView.drawsAsText(body), plain, "\(body.utf8.count) bytes")
+            XCTAssertEqual(GithubItemView.drawsAsText(body), plain, "\(body.utf8.count) bytes")
             let (_, hosting) = opened([issue(1, body: body)])
             XCTAssertEqual(textViews(hosting, holding: body).count, plain ? 1 : 0, "\(body.utf8.count) bytes: \(plain ? "plain monospace text" : "Markdown")")
         }

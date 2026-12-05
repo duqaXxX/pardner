@@ -323,26 +323,28 @@ final class FilesPanelModelTests: XCTestCase {
         XCTAssertNil(r.opener.shown)
     }
 
-    // MARK: opening the panel
+    // MARK: the panel shown again
 
-    func testOpeningThePanelAgainRefreshesItsCopyButFollowingDoesNot() async {
+    func testFollowingTheSamePlaceKeepsTheListAndRefreshAsksAgain() async {
         let r = FilesPanelFixture()
         await r.read()
         XCTAssertEqual(r.log.sent.count, 1)
         await r.model.follow(r.place()).value
-        XCTAssertEqual(r.log.sent.count, 1, "the same place, a list held: no new question")
-        await r.model.follow(r.place(), reload: true).value
-        XCTAssertEqual(r.log.sent.count, 2, "opened again: the panel is a copy, refreshed on open")
-        XCTAssertEqual(r.model.count, 2, "and shows the copy it has meanwhile")
-        await r.model.follow(r.place(), reload: true).value
-        XCTAssertEqual(r.log.sent.count, 2, "a request already waiting is not asked twice")
+        XCTAssertEqual(r.log.sent.count, 1, "the same place, a list held: no new question, as when the panel is shown again")
+        await r.model.refresh().value
+        XCTAssertEqual(r.log.sent.count, 2, "Refresh asks again")
+        XCTAssertEqual(r.model.count, 2, "and the copy held is shown meanwhile")
+        await r.model.refresh().value
+        XCTAssertEqual(r.log.sent.count, 3, "a Refresh replaces the request that waits")
     }
 
-    func testOpeningThePanelAgainRetriesAfterASentence() async {
+    func testFollowingTheSamePlaceKeepsASentenceUntilRefresh() async {
         let r = FilesPanelFixture(outcome: .refused("fault"))
         await r.model.follow(r.place()).value
         XCTAssertEqual(r.model.status, FilesWords.notSent)
-        await r.model.follow(r.place(), reload: true).value
+        await r.model.follow(r.place()).value
+        XCTAssertEqual(r.log.sent.count, 1, "the sentence stays: Refresh retries")
+        await r.model.refresh().value
         XCTAssertEqual(r.log.sent.count, 2)
     }
 
@@ -465,14 +467,14 @@ final class FilesPanelModelTests: XCTestCase {
         [channel ?? panels: [OutboxItemRow(name: ref(n).name, kind: 2, to: mini, re: nil, content: "{}", state: .refused)]]
     }
 
-    func testARequestTheRelayRefusesLaterSaysSoAndOpeningThePanelAgainAsksAgain() async {
+    func testARequestTheRelayRefusesLaterSaysSoAndRefreshAsksAgain() async {
         let r = FilesPanelFixture()
         await r.model.follow(r.place()).value
         XCTAssertEqual(r.model.status, FilesWords.waiting("mini"))
         r.opener.take(undelivered: refused(r, 1))
         XCTAssertEqual(r.model.status, FilesWords.notSent)
-        await r.model.follow(r.place(), reload: true).value
-        XCTAssertEqual(r.log.sent.count, 2, "the panel opened again retries")
+        await r.model.refresh().value
+        XCTAssertEqual(r.log.sent.count, 2, "Refresh retries")
         XCTAssertEqual(r.model.status, FilesWords.waiting("mini"))
     }
 

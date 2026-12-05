@@ -1137,7 +1137,7 @@ export interface GithubPull {
   readonly url: string;
 }
 
-/** An issue of the GitHub panel, open or closed; its comments reduced to their count. */
+/** An open issue of the GitHub panel; its comments reduced to their count. */
 export interface GithubIssue {
   readonly number: number;
   readonly title: string;
@@ -1152,6 +1152,8 @@ export interface GithubIssue {
   readonly closedAt: string;
   readonly body: string;
   readonly url: string;
+  /** The issue's planning status (`In progress`, `Backlog`); absent when GitHub sends none. */
+  readonly status?: string;
 }
 
 /** A commit of the default branch, read from the local repository. */
@@ -1200,6 +1202,93 @@ export interface GithubCommitDetail {
   readonly filesCut: boolean;
 }
 
+/** One comment of an issue or a pull request, or a pull request's review (`state` set). */
+export interface GithubComment {
+  readonly author: string;
+  /** Empty for a minimized comment. */
+  readonly body: string;
+  /** ISO 8601. */
+  readonly createdAt: string;
+  readonly minimized: boolean;
+  /** The body ends where the 64 KiB cap did. */
+  readonly cut: boolean;
+  /** Empty for a review, which gh gives no address. */
+  readonly url: string;
+  /** A review's state (`APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED`); absent for a comment. */
+  readonly state?: string;
+}
+
+/** An issue or pull request that another names, with the repository it is in as `owner/name`. */
+export interface GithubReference {
+  readonly number: number;
+  readonly repository: string;
+  readonly url: string;
+}
+
+/** What an issue and a pull request share in `GithubItemDetail`. */
+interface GithubItemBase {
+  readonly number: number;
+  readonly title: string;
+  readonly state: string;
+  readonly author: string;
+  readonly assignees: readonly string[];
+  readonly labels: readonly { readonly name: string; readonly color: string }[];
+  /** The milestone's title; empty for none. */
+  readonly milestone: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  /** Empty while open. */
+  readonly closedAt: string;
+  readonly url: string;
+  readonly body: string;
+  /** The body ends where the 64 KiB cap did. */
+  readonly bodyCut: boolean;
+  /** Oldest first; the newest that fit 256 KiB of text. */
+  readonly comments: readonly GithubComment[];
+  /** How many comments, older than the first of `comments`, the cap left out. */
+  readonly earlier: number;
+}
+
+/** An issue as `ChatInbound.panelGithubItem` reads it. */
+export interface GithubIssueDetail extends GithubItemBase {
+  readonly item: "issue";
+  readonly stateReason: string;
+  /** The planning status (`In progress`); absent when GitHub sends none or the read failed. */
+  readonly status?: string;
+  /** The pull requests that close it. */
+  readonly closedBy: readonly GithubReference[];
+}
+
+/** One file of a pull request: its path and the lines it adds and removes. */
+export interface GithubPullFile {
+  readonly path: string;
+  readonly added: number;
+  readonly removed: number;
+}
+
+/** A pull request as `ChatInbound.panelGithubItem` reads it. */
+export interface GithubPullDetail extends GithubItemBase {
+  readonly item: "pull";
+  readonly isDraft: boolean;
+  readonly headRefName: string;
+  readonly baseRefName: string;
+  /** Empty unless merged. */
+  readonly mergedAt: string;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly changedFiles: number;
+  readonly reviewDecision: string;
+  /** As `GithubPull.checks`. */
+  readonly checks: string;
+  /** The issues it closes. */
+  readonly closes: readonly GithubReference[];
+  /** At most the 100 gh gives, with no paging; `changedFiles` says how many there are. */
+  readonly files: readonly GithubPullFile[];
+}
+
+/** An issue or a pull request, told apart by `item`. */
+export type GithubItemDetail = GithubIssueDetail | GithubPullDetail;
+
 /** What the GitHub panel shows of a channel's repository (`ChatInbound.panelGithub`). */
 export interface GithubPanel {
   /** `owner/name` from the `origin` remote; null when it names none. */
@@ -1210,6 +1299,8 @@ export interface GithubPanel {
   readonly readAt: number;
   readonly prs: readonly GithubPull[];
   readonly issues: readonly GithubIssue[];
+  /** How many issues are open in all, which `issues` may hold only the newest of; absent when it could not be counted. */
+  readonly openIssues?: number;
   readonly commits: readonly GithubCommit[];
   /** One entry for each run that failed while the others answered. */
   readonly errors: readonly {
@@ -1408,6 +1499,17 @@ export interface ChatInbound {
     about: PanelAbout,
     sha: string,
   ): Promise<GithubCommitDetail | { readonly refusal: string }>;
+  /**
+   * The owner opened an issue (`item` `issue`) or a pull request (`pull`) of the GitHub panel's
+   * repository, from the list or from a reference: its fields and comments, read with gh on the bot's
+   * machine, in the channel's folder and only in a repository the agent trusts. The answer names the
+   * kind it holds. A refusal is the owner's sentence.
+   */
+  panelGithubItem?(
+    about: PanelAbout,
+    item: "issue" | "pull",
+    number: number,
+  ): Promise<GithubItemDetail | { readonly refusal: string }>;
 }
 
 /**

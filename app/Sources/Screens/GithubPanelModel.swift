@@ -1,5 +1,5 @@
 // What the GitHub panel holds (files and GitHub panels design, sections 6 and 7): the request to the bot through the Panels channel, its answer read from the panel's
-// store, the lists decoded, the tab and the filter, the issue shown in the card, and the New issue form. The ticked items are the composer's references, not held here.
+// store, the lists decoded, the tab, the issue shown in the card, and the New issue form. The ticked items are the composer's references, not held here.
 // The views draw what this says.
 import Conversation
 import Foundation
@@ -31,10 +31,8 @@ public final class GithubPanelModel {
 
     private let exchange: PanelExchange<GithubList>
     var tab = Tab.pulls
-    /// The issues' filter: the open ones, or the closed.
-    var showsClosed = false
-    /// The issue shown in the card over the main window, a copy of the list it was opened from (`GithubViewer`).
-    let viewer = GithubViewer()
+    /// The item shown in the card over the main window, a copy of the list it was opened from (`GithubViewer`).
+    let viewer: GithubViewer
     /// The thread the panel's composer sends to: the open thread, and what the owner picks after it; nil is a new thread.
     var target: String?
     /// The New issue form while its window is open.
@@ -52,6 +50,8 @@ public final class GithubPanelModel {
         (self.opener, self.setting) = (opener, setting)
         exchange = PanelExchange(word: "github", opener: opener, words: GithubWords.words) { GithubList.read($0) }
         exchange.allowed = setting
+        viewer = GithubViewer(items: GithubItems(opener: opener, setting: setting))
+        viewer.openReference = { [weak self] in self?.open(reference: $0) }
     }
 
     var place: Place? { exchange.place }
@@ -65,13 +65,17 @@ public final class GithubPanelModel {
     /// place closes the card and forgets the tab.
     @discardableResult
     func follow(_ place: Place?, thread: String? = nil, reload: Bool = false) -> Task<Void, Never> {
-        if place != exchange.place { (tab, showsClosed) = (.pulls, false); viewer.close() }
+        if place != exchange.place { tab = .pulls; viewer.close() }
         if place != exchange.place || thread != self.thread { (self.thread, target) = (thread, thread) }
+        viewer.items.use(place)
         return exchange.follow(place, reload: reload)
     }
 
     @discardableResult
-    func refresh() -> Task<Void, Never> { exchange.refresh() }
+    func refresh() -> Task<Void, Never> {
+        viewer.items.panelRefreshed()
+        return exchange.refresh()
+    }
 
     // MARK: the answer
 
@@ -102,20 +106,52 @@ public final class GithubPanelModel {
         return list?.failure(of: source).map { GithubWords.alert($0, bot: exchange.botName) }
     }
 
-    /// The count each tab shows: the open pull requests and issues, and the commits.
+    /// The count each tab shows: the open pull requests, the open issues (GitHub's own count when the bot sent it, else the open ones received) and the commits.
     func count(_ tab: Tab) -> Int {
         switch tab {
         case .pulls: list?.prs.count ?? 0
-        case .issues: list?.openIssues.count ?? 0
+        case .issues: list.map { $0.totalOpen ?? $0.openIssues.count } ?? 0
         case .commits: list?.commits.count ?? 0
         }
     }
 
-    /// The issues the filter shows.
-    var issues: [GithubList.Issue] { showsClosed ? list?.closedIssues ?? [] : list?.openIssues ?? [] }
+    /// The issues the tab lists: the open ones.
+    var issues: [GithubList.Issue] { list?.openIssues ?? [] }
 
-    /// A click on an issue's title: the card opens on it, among the issues the tab shows now and with the time the list was read; nothing is asked of the bot.
-    func open(issue: GithubList.Issue) { viewer.open(issue, among: issues, readAt: readAt) }
+    /// The line that ends the issues when GitHub has more open ones than were sent; nil otherwise.
+    var issuesEnd: String? {
+        guard let total = list?.totalOpen, !issues.isEmpty, total > issues.count else { return nil }
+        return GithubWords.showing(issues.count, of: total)
+    }
+
+    /// Whether a pull request's title opens its card: not with a bot of before the cards, which is never asked.
+    var opensPulls: Bool { viewer.items.served != false }
+
+    /// A click on an issue's title: the card opens on it, among the issues the tab shows now and with the time the list was read, and asks the bot for its comments and fields.
+    func open(issue: GithubList.Issue) {
+        aim()
+        viewer.open(issue, among: issues, readAt: readAt)
+    }
+
+    /// A click on a pull request's title: its card opens among the pull requests of the tab.
+    func open(pull: GithubList.Pull) {
+        aim()
+        viewer.open(pull, among: list?.prs ?? [], readAt: readAt)
+    }
+
+    /// A click on a reference of a card: an item the matching list holds opens there, with its copy and its arrows; any other opens alone.
+    func open(reference key: ItemKey) {
+        aim()
+        switch key.kind {
+        case .issue:
+            if let issue = issues.first(where: { $0.number == key.number }) { viewer.open(issue, among: issues, readAt: readAt) } else { viewer.open(lone: key) }
+        case .pull:
+            if let pull = list?.prs.first(where: { $0.number == key.number }) { viewer.open(pull, among: list?.prs ?? [], readAt: readAt) } else { viewer.open(lone: key) }
+        }
+    }
+
+    /// What the card compares a reference with and builds a lone card's address from: the repository the list is of.
+    private func aim() { (viewer.repository, viewer.page) = (list?.repository, list?.page) }
 
     /// A click on a commit: the card opens on it, among the commits the tab shows now, and reads it from the bot (`GithubCommitWindow`); an old bot is told to update.
     func open(commit: GithubList.Commit) {

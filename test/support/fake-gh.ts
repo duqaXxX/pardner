@@ -1,7 +1,8 @@
 /**
  * A `gh` that is a script in a scratch folder put first on `PATH`, so the code under test runs the
  * real `execFile` path with no network and no token. What it does is chosen per subcommand (`pr`,
- * `issue`, or `*`): its stdout, stderr and exit code, a hang, or an endless stream; every call is
+ * `issue`, or `*`), or per its first two arguments joined by a space (`api graphql`) when that is
+ * more exact: its stdout, stderr and exit code (late when asked), a hang, or an endless stream; every call is
  * recorded with its argv, its working folder, its stdin and the variables the tests look at.
  */
 import { execFileSync } from "node:child_process";
@@ -21,6 +22,8 @@ export interface Behavior {
   flood?: "stdout" | "stderr";
   /** Ends at once, without reading its stdin. */
   skipStdin?: boolean;
+  /** Milliseconds between the call being recorded and its answer, so a test can hold one run open while another ends. */
+  delay?: number;
 }
 
 /** One call of the fake. */
@@ -36,7 +39,7 @@ const fs = require("node:fs");
 const dir = ${JSON.stringify(dir)};
 const args = process.argv.slice(2);
 const behaviors = JSON.parse(fs.readFileSync(dir + "/behavior.json", "utf8"));
-const b = behaviors[args[0]] ?? behaviors["*"] ?? {};
+const b = behaviors[args.slice(0, 2).join(" ")] ?? behaviors[args[0]] ?? behaviors["*"] ?? {};
 const finish = (stdin) => {
   const names = ["GH_REPO", "GIT_DIR", "GH_PROMPT_DISABLED"];
   const env = Object.fromEntries(names.map((n) => [n, process.env[n] ?? null]));
@@ -54,9 +57,13 @@ const finish = (stdin) => {
     write();
     return;
   }
-  if (b.stderr) process.stderr.write(b.stderr);
-  if (b.stdout) process.stdout.write(b.stdout);
-  process.exitCode = b.code ?? 0;
+  const answer = () => {
+    if (b.stderr) process.stderr.write(b.stderr);
+    if (b.stdout) process.stdout.write(b.stdout);
+    process.exitCode = b.code ?? 0;
+  };
+  if (b.delay) setTimeout(answer, b.delay);
+  else answer();
 };
 if (b.skipStdin || args[0] !== "issue") finish("");
 else {

@@ -194,6 +194,12 @@ export const COMMIT_UNREAD = "git could not read this commit, or took too long."
 export const COMMIT_ANSWER_REFUSED = "The commit could not be shared: {error}.";
 export const COMMIT_ANSWER_LOST =
   "The commit could not be sent: the bot lost its copy when it stopped.";
+// An issue or a pull request opened from the panel (gh, in the channel's repository).
+export const GITHUB_ITEM_NOT_AN_ITEM = "That is not an issue or a pull request.";
+export const GITHUB_ITEM_OTHER_KIND = "That number is a pull request, not an issue.";
+export const GITHUB_ITEM_ANSWER_REFUSED = "The card could not be shared: {error}.";
+export const GITHUB_ITEM_ANSWER_LOST =
+  "The card could not be sent: the bot lost its copy when it stopped.";
 export const GITHUB_LIST_REFUSED = "The GitHub lists could not be shared: {error}.";
 export const GITHUB_LIST_LOST =
   "The GitHub lists could not be sent: the bot lost its copy when it stopped.";

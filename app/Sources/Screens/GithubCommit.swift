@@ -283,15 +283,16 @@ struct GithubCommitView: View {
     }
 
     private func header(_ entry: GithubList.Commit) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: PardnerMetrics.cardGap) {
+            Text(verbatim: entry.subject).font(PardnerFont.ui(size: 16, weight: .semibold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: entry.short).font(PardnerFont.mono(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted)
-                Text(verbatim: entry.subject).font(PardnerFont.ui(size: 16, weight: .semibold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: entry.short).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                if !entry.line.isEmpty { Text(verbatim: entry.line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1) }
             }
-            if !entry.line.isEmpty { Text(verbatim: entry.line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1) }
         }
-        .padding(.horizontal, PardnerMetrics.gap * 1.5).padding(.vertical, PardnerMetrics.gap)
+        .padding(.leading, ViewerArrows.textInset).padding(.trailing, CardClose.room).padding(.vertical, PardnerMetrics.gap)
         .frame(maxWidth: .infinity, minHeight: PardnerMetrics.headerHeight, alignment: .leading)
+        .overlay(alignment: .topTrailing) { CardClose(label: "Close the commit") { viewer.close() } }
     }
 
     @ViewBuilder private var content: some View {
@@ -303,7 +304,7 @@ struct GithubCommitView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, PardnerMetrics.gap * 2).padding(.horizontal, PardnerMetrics.gap * 2.5 + ViewerArrows.width)
+        .padding(.vertical, PardnerMetrics.gap * 2).padding(.horizontal, ViewerArrows.textInset)
     }
 
     @ViewBuilder private func noteView(_ note: GithubCommitWindow.Note) -> some View {
@@ -312,7 +313,7 @@ struct GithubCommitView: View {
         case .waiting(let bot): line(PanelWords.waiting(bot))
         case .sentence(let words, let again):
             line(words)
-            if again { Button(CommitWords.readAgain) { window.readAgain() }.fixedSize() }
+            if again { Button(CommitWords.readAgain) { window.readAgain() }.fixedSize().clickable() }
         }
     }
 
@@ -320,13 +321,12 @@ struct GithubCommitView: View {
         Text(verbatim: words).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).textSelection(.enabled)
     }
 
-    /// Open on GitHub, when the address is an `https` one; the place in the list; Close.
+    /// Open on GitHub, when the address is an `https` one; the place in the list.
     private var bar: some View {
         HStack(spacing: PardnerMetrics.gap) {
-            if let url = window.address.flatMap({ GithubList.address($0.absoluteString) }) { Button("Open on GitHub") { openURL(url) }.fixedSize() }
+            if let url = window.address.flatMap({ GithubList.address($0.absoluteString) }) { Button("Open on GitHub") { openURL(url) }.fixedSize().clickable() }
             Spacer(minLength: 0)
             Text(verbatim: window.position).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize()
-            Button("Close") { viewer.close() }.fixedSize()
         }
         .padding(.horizontal, PardnerMetrics.gap * 1.5).frame(height: FileViewer.barHeight)
     }

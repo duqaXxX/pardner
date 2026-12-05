@@ -15,7 +15,7 @@ final class GithubIssueTemplateWindowTests: XCTestCase {
     private func host(_ form: IssueForm) -> NSHostingView<AnyView> {
         _ = NSApplication.shared
         PardnerFonts.register()
-        let hosting = NSHostingView(rootView: AnyView(IssueWindow(form: form, close: {})))
+        let hosting = NSHostingView(rootView: AnyView(IssueWindow(form: form)))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false

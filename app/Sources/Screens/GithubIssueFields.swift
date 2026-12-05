@@ -87,7 +87,7 @@ struct IssueFields: View {
 
     var body: some View {
         CappedScroll(cap: 360) {
-            VStack(alignment: .leading, spacing: PardnerMetrics.gap * 1.5) {
+            VStack(alignment: .leading, spacing: IssueWindow.row) {
                 ForEach(template.fields ?? []) { field in
                     if field.kind == .markdown {
                         Text(verbatim: field.value ?? "").font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
@@ -101,7 +101,7 @@ struct IssueFields: View {
     }
 
     private func labelled(_ field: IssueField, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: IssueWindow.label) {
             HStack(spacing: 6) {
                 Text(verbatim: field.label).font(PardnerFont.ui(size: 13, weight: .semibold))
                 if field.required { Text(IssueTemplateWords.required).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted) }

@@ -30,7 +30,7 @@ struct GithubList: Decodable, Equatable, Sendable {
     struct Issue: Decodable, Equatable, Sendable, Identifiable {
         let number: Int
         let title: String
-        /// gh's `state`: `OPEN` or `CLOSED`.
+        /// `OPEN` or `CLOSED`; the bot lists open issues, an older one also closed ones.
         let state: String
         let labels: [Label]
         let author: String
@@ -41,8 +41,11 @@ struct GithubList: Decodable, Equatable, Sendable {
         /// When the issue was opened and when it closed, as gh writes them. A bot of before the card does not send them (nil); an open issue's `closedAt` is the bot's empty string.
         var createdAt: String? = nil
         var closedAt: String? = nil
+        /// The issue's planning status on GitHub (`In progress`, `Backlog`); nil when it has none or a bot of before does not send it.
+        var status: String? = nil
         var id: Int { number }
         var isOpen: Bool { state.uppercased() == "OPEN" }
+        var isInProgress: Bool { status == "In progress" }
     }
 
     struct Commit: Decodable, Equatable, Sendable, Identifiable {
@@ -70,11 +73,18 @@ struct GithubList: Decodable, Equatable, Sendable {
     let issues: [Issue]
     let commits: [Commit]
     let errors: [Failure]
+    /// How many issues are open in all, which `issues` holds the newest of; nil from a bot of before the count, or when it could not count.
+    var totalOpen: Int? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case repository, defaultBranch, readAt, prs, issues, commits, errors
+        case totalOpen = "openIssues"
+    }
 
     static func read(_ data: Data) -> GithubList? { try? JSONDecoder().decode(GithubList.self, from: data) }
 
+    /// The issues the tab lists: a bot of before the open list also sent closed ones.
     var openIssues: [Issue] { issues.filter(\.isOpen) }
-    var closedIssues: [Issue] { issues.filter { !$0.isOpen } }
 
     /// The sentence of the run that failed for `source`, which the panel shows over its list.
     func failure(of source: String) -> String? { errors.first { $0.source == source }?.message }
@@ -166,18 +176,11 @@ extension GithubList.Issue {
         return parts.joined(separator: " \u{00B7} ")
     }
 
+    /// The pills of a row: the `In progress` status, then the labels.
+    var pills: [GithubPill] { (isInProgress ? [GithubPill(text: "In progress", tone: .waiting)] : []) + labels.map { GithubPill(text: $0.name, tone: .neutral) } }
+
     /// `1 comment` or `N comments`; nil for none.
     var commentsWords: String? { comments == 0 ? nil : comments == 1 ? "1 comment" : "\(comments) comments" }
-
-    /// The card's line: `#n · opened by <login> · <opened date> · closed <date> · updated <relative>`. The closed date only for a closed issue; a part the bot left empty or that does not read is left out.
-    func cardLine(now: Date) -> String {
-        var parts = ["#\(number)"]
-        if !author.isEmpty { parts.append("opened by \(author)") }
-        if let opened = createdAt.flatMap(GithubList.date) { parts.append(Naming.dateTime(opened)) }
-        if !isOpen, let closed = closedAt.flatMap(GithubList.date) { parts.append("closed " + Naming.dateTime(closed)) }
-        if let updated = GithubList.date(updatedAt) { parts.append("updated " + PanelAge.words(updated, now: now)) }
-        return parts.joined(separator: " \u{00B7} ")
-    }
 
     var reference: Reference { .issue(number: number, title: title, url: url) }
 }
@@ -218,7 +221,10 @@ enum GithubWords {
     static let noBody = "This issue has no description."
     /// The line over the lists, and the one under the pull requests and the commits: the prototype's words.
     static let hint = "Tick items to add them to your message."
-    static let readOnly = "Pull requests and commits are read-only here."
+    static let readOnly = "Pull requests and commits open read-only. Change them on GitHub."
+
+    /// The line that ends the issues when GitHub holds more open ones than the bot sent.
+    static func showing(_ shown: Int, of total: Int) -> String { "Showing the \(shown) newest of \(total) open issues." }
 
     static func restarted(_ bot: String) -> String { "\(bot) restarted before sending the GitHub lists. Refresh to ask again." }
     static func notRead(_ bot: String) -> String { "\(bot) could not read the request. Refresh to ask again." }

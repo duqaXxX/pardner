@@ -203,11 +203,13 @@ final class IssueForm {
 /// The New issue window's content: the chooser of the repository's templates when the bot has any, then the title and the text (or the fields of a form), the line of what
 /// the last request came to, and Create.
 struct IssueWindow: View {
+    /// The one gap between the window's rows (the title, a field with its hint, the note, Create), and the one between a field's label and its control.
+    static let row = PardnerMetrics.blockGap, label = PardnerMetrics.groupGap
+
     @Bindable var form: IssueForm
-    let close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PardnerMetrics.gap * 2) {
+        VStack(alignment: .leading, spacing: Self.row) {
             Text("New issue").font(PardnerFont.display(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
             switch form.step {
             case .loading: Text(PanelWords.waiting(form.botName)).foregroundStyle(PardnerColor.muted)
@@ -240,11 +242,12 @@ struct IssueWindow: View {
             }
         }
         note
-        HStack {
-            Spacer()
-            if case .opened = form.phase {
-                Button("Close", action: close).buttonStyle(PardnerButton(prominent: true)).keyboardShortcut(.defaultAction).accessibilityLabel("Close the window")
-            } else {
+        // Once the issue is opened the window has nothing left to offer: it closes as any window does, with its traffic lights, Cmd-W or Esc.
+        if case .opened = form.phase {
+            EmptyView()
+        } else {
+            HStack {
+                Spacer()
                 Button("Create") { form.create() }
                     .buttonStyle(PardnerButton(prominent: true)).disabled(!form.canCreate)
                     .keyboardShortcut(.defaultAction).accessibilityLabel("Create the issue")
@@ -274,9 +277,10 @@ public struct LiveIssueWindow: View {
 
     public var body: some View {
         Group {
-            if let form = panel.form { IssueWindow(form: form, close: panel.closeIssue) }
+            if let form = panel.form { IssueWindow(form: form) }
         }
-        .padding(.top, 14)
+        // The title bar is hidden and the traffic lights sit over the window: 14 points clear them at the top, and the same at the foot, so that the room above the content equals the room below.
+        .padding(.vertical, 14)
         .background(PardnerColor.bg)
         .modifier(WindowRoot(id: WindowID.issue, isOpen: panel.form != nil, title: "New issue", escape: panel.closeIssue, epoch: { panel.epoch }, close: { panel.closeIssue(ifEpoch: $0) }))
     }

@@ -1,0 +1,172 @@
+/**
+ * What gh printed for one issue or pull request, as the card reads it (design of 2026-12-05,
+ * sections 4 and 5): the fields, the references to the other kind of item, and the comments, each
+ * body cut at `BODY_BYTES` and all of them at `COMMENTS_BYTES`, the newest kept. The caps count raw
+ * UTF-8 bytes. The names are gh's `--json` fields (gh 2.92.0) and, for a reference, the node of
+ * cli/cli `api/query_builder.go`.
+ */
+import type {
+  GithubComment,
+  GithubIssueDetail,
+  GithubItemDetail,
+  GithubPullDetail,
+  GithubReference,
+} from "../../chat/seam.ts";
+
+/** The most bytes of an issue's body and of each comment's, and of all the comments an answer holds. */
+export const BODY_BYTES = 64 * 1024;
+export const COMMENTS_BYTES = 256 * 1024;
+
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const object = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const count = (value: unknown): number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+/** A date as ISO text; gh prints the zero time of Go for one that is not set. */
+const dateOf = (value: unknown): string => {
+  const date = text(value);
+  return date.startsWith("0001-01-01") ? "" : date;
+};
+
+/** `value` up to `BODY_BYTES` of UTF-8, cut at a character's start. */
+function capped(value: string): { text: string; cut: boolean } {
+  const bytes = Buffer.from(value);
+  if (bytes.length <= BODY_BYTES) return { text: value, cut: false };
+  let end = BODY_BYTES;
+  // A continuation byte (10xxxxxx) belongs to the character that began before it.
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return { text: bytes.subarray(0, end).toString(), cut: true };
+}
+
+/** One comment, or a review (its `state` set); a minimized one keeps its author and date and no body. */
+function commentOf(entry: unknown, review: boolean): GithubComment {
+  const raw = object(entry);
+  const minimized = raw.isMinimized === true;
+  const body = minimized ? { text: "", cut: false } : capped(text(raw.body));
+  return {
+    author: text(object(raw.author).login),
+    body: body.text,
+    createdAt: dateOf(review ? raw.submittedAt : raw.createdAt),
+    minimized,
+    cut: body.cut,
+    url: review ? "" : text(raw.url),
+    ...(review ? { state: text(raw.state) } : {}),
+  };
+}
+
+/** The newest of `all`, oldest first, whose bodies fit `COMMENTS_BYTES`, and how many older ones were left out. */
+function newest(all: readonly GithubComment[]): { comments: GithubComment[]; earlier: number } {
+  let used = 0;
+  let from = all.length;
+  while (from > 0) {
+    const next = used + Buffer.byteLength(all[from - 1]?.body ?? "");
+    if (next > COMMENTS_BYTES) break;
+    used = next;
+    from -= 1;
+  }
+  return { comments: all.slice(from), earlier: from };
+}
+
+/** The references of a connection: those with a number, each with the `owner/name` of its repository ("" when gh names none). */
+function referencesOf(entries: unknown): GithubReference[] {
+  const found: GithubReference[] = [];
+  for (const entry of list(entries)) {
+    const raw = object(entry);
+    const number = count(raw.number);
+    if (number === 0) continue;
+    const repository = object(raw.repository);
+    const owner = text(object(repository.owner).login);
+    const name = text(repository.name);
+    found.push({
+      number,
+      repository: owner === "" || name === "" ? "" : `${owner}/${name}`,
+      url: text(raw.url),
+    });
+  }
+  return found;
+}
+
+/**
+ * The item `number` of kind `item` from `view`, gh's JSON, or null when it is not that item. A pull
+ * request's comments and its submitted reviews are one list by time; a pending review has no
+ * `submittedAt` and is a draft no one else sees, and a `COMMENTED` review with no text is dropped. `status` is the issue's planning status ("" for
+ * none); `checks` is the pull request's, reduced by the caller.
+ */
+export function itemDetail(
+  item: "issue" | "pull",
+  number: number,
+  view: unknown,
+  status: string,
+  checks: string,
+): GithubItemDetail | null {
+  const raw = object(view);
+  if (raw.number !== number) return null;
+  const body = capped(text(raw.body));
+  const reviews =
+    item === "pull"
+      ? list(raw.reviews).filter((entry) => {
+          const review = object(entry);
+          // A `COMMENTED` review with no text is the batch GitHub makes of inline comments (gh gives no line comments).
+          const batch = review.state === "COMMENTED" && text(review.body).trim() === "";
+          return review.state !== "PENDING" && dateOf(review.submittedAt) !== "" && !batch;
+        })
+      : [];
+  const thread = [
+    ...list(raw.comments).map((entry) => commentOf(entry, false)),
+    ...reviews.map((entry) => commentOf(entry, true)),
+  ].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+  const base = {
+    number,
+    title: text(raw.title),
+    state: text(raw.state),
+    author: text(object(raw.author).login),
+    assignees: list(raw.assignees)
+      .map((entry) => text(object(entry).login))
+      .filter((login) => login !== ""),
+    labels: list(raw.labels).map((label) => ({
+      name: text(object(label).name),
+      color: text(object(label).color),
+    })),
+    milestone: text(object(raw.milestone).title),
+    createdAt: dateOf(raw.createdAt),
+    updatedAt: dateOf(raw.updatedAt),
+    closedAt: dateOf(raw.closedAt),
+    url: text(raw.url),
+    body: body.text,
+    bodyCut: body.cut,
+    ...newest(thread),
+  };
+  if (item === "issue") {
+    const issue: GithubIssueDetail = {
+      ...base,
+      item,
+      stateReason: text(raw.stateReason),
+      ...(status === "" ? {} : { status }),
+      closedBy: referencesOf(raw.closedByPullRequestsReferences),
+    };
+    return issue;
+  }
+  const pull: GithubPullDetail = {
+    ...base,
+    item,
+    isDraft: raw.isDraft === true,
+    headRefName: text(raw.headRefName),
+    baseRefName: text(raw.baseRefName),
+    mergedAt: dateOf(raw.mergedAt),
+    additions: count(raw.additions),
+    deletions: count(raw.deletions),
+    changedFiles: count(raw.changedFiles),
+    reviewDecision: text(raw.reviewDecision),
+    checks,
+    closes: referencesOf(raw.closingIssuesReferences),
+    files: list(raw.files).flatMap((entry) => {
+      const file = object(entry);
+      const path = text(file.path);
+      return path === ""
+        ? []
+        : [{ path, added: count(file.additions), removed: count(file.deletions) }];
+    }),
+  };
+  return pull;
+}

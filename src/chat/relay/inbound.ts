@@ -26,6 +26,7 @@ import type {
   CreatedIssue,
   FilesPanel,
   GithubCommitDetail,
+  GithubItemDetail,
   GithubPanel,
   InboundMessage,
   IssueAnswers,
@@ -156,6 +157,15 @@ function issueOf(fields: Record<string, unknown>) {
     ...(chosen === undefined ? {} : { template: chosen }),
     ...(given === undefined ? {} : { answers: given }),
   };
+}
+
+/** The `github-item` request's kind and number, or undefined for another kind or a number that is no safe positive integer. */
+function itemOf(
+  fields: Record<string, unknown>,
+): { kind: "issue" | "pull"; number: number } | undefined {
+  const { item, number } = fields;
+  if ((item !== "issue" && item !== "pull") || typeof number !== "number") return undefined;
+  return Number.isSafeInteger(number) && number > 0 ? { kind: item, number } : undefined;
 }
 
 const parse = (text: string) => {
@@ -750,11 +760,13 @@ export class Inbound {
           }
         : undefined;
     const issue = panel === "issue" ? issueOf(fields) : undefined;
+    const item = panel === "github-item" ? itemOf(fields) : undefined;
     let answer:
       | Awaited<ReturnType<NonNullable<ChatInbound["panelOpen"]>>>
       | FilesPanel
       | GithubPanel
       | GithubCommitDetail
+      | GithubItemDetail
       | IssueTemplates
       | CreatedIssue
       | undefined;
@@ -773,6 +785,8 @@ export class Inbound {
         answer = await target.panelIssue(asked, issue);
       } else if (panel === "commit" && target?.panelCommit && typeof fields.sha === "string") {
         answer = await target.panelCommit(asked, fields.sha);
+      } else if (panel === "github-item" && target?.panelGithubItem && item) {
+        answer = await target.panelGithubItem(asked, item.kind, item.number);
       }
     } catch {
       this.#o.log("relay: the core did not serve a panel");

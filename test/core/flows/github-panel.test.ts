@@ -69,23 +69,45 @@ const PULLS = JSON.stringify([
     url: "https://github.com/alice/demo/pull/19",
   },
 ]);
+// What `gh api repos/<owner>/<name>/issues` prints for each issue (the schema of "List repository
+// issues", docs.github.com/en/rest/issues/issues, read 2026-12-05): `user.login`, `labels[]` with
+// a `name` and a `color` (hex, no `#`), `comments` an integer, `html_url` beside the API's own
+// `url`, a lowercase `state`, `status` an object or null, and a `pull_request` key on a pull request.
+const restIssue = (number: number, extra: Record<string, unknown> = {}) => ({
+  number,
+  title: `Issue ${number}`,
+  state: "open",
+  user: { login: "bob", id: 2, type: "User" },
+  labels: [],
+  comments: 0,
+  created_at: "2026-11-30T08:30:00Z",
+  updated_at: "2026-12-01T00:00:00Z",
+  closed_at: null,
+  body: null,
+  html_url: `https://github.com/alice/demo/issues/${number}`,
+  url: `https://api.github.com/repos/alice/demo/issues/${number}`,
+  status: null,
+  ...extra,
+});
 const ISSUES = JSON.stringify([
-  {
-    author: { id: "U_2", is_bot: false, login: "bob", name: "Bob Example" },
-    body: "It crashes.\n\nSteps: run it.",
-    closedAt: null,
-    comments: [{ id: "c1" }, { id: "c2" }, { id: "c3" }],
-    createdAt: "2026-11-30T08:30:00Z",
-    labels: [{ id: "L_1", name: "bug", description: "Something is wrong", color: "d73a4a" }],
-    number: 7,
-    state: "OPEN",
+  restIssue(7, {
     title: "Crash on start",
-    updatedAt: "2026-12-01T00:00:00Z",
-    url: "https://github.com/alice/demo/issues/7",
-  },
+    labels: [{ id: 1, name: "bug", description: "Something is wrong", color: "d73a4a" }],
+    comments: 3,
+    body: "It crashes.\n\nSteps: run it.",
+    status: { id: 4, name: "In progress", category: "in_progress" },
+  }),
 ]);
+// What `gh api graphql` prints for the count of open issues.
+const countOf = (total: unknown) =>
+  JSON.stringify({ data: { repository: { issues: { totalCount: total } } } });
+const PAGE = (page: number) => `repos/alice/demo/issues?state=open&per_page=100&page=${page}`;
 
-const OK: Record<string, Behavior> = { pr: { stdout: PULLS }, issue: { stdout: ISSUES } };
+const OK: Record<string, Behavior> = {
+  pr: { stdout: PULLS },
+  api: { stdout: ISSUES },
+  "api graphql": { stdout: countOf(1) },
+};
 
 test("the panel holds the open pull requests, the issues and the commits, reduced as the design says", async (t) => {
   const gh = fakeGh(t, OK);
@@ -134,8 +156,10 @@ test("the panel holds the open pull requests, the issues and the commits, reduce
       closedAt: "",
       body: "It crashes.\n\nSteps: run it.",
       url: "https://github.com/alice/demo/issues/7",
+      status: "In progress",
     },
   ]);
+  assert.equal(panel.openIssues, 1);
   assert.deepEqual(
     panel.commits.map((c) => [c.sha, c.subject, c.author]),
     [
@@ -150,17 +174,20 @@ test("the panel holds the open pull requests, the issues and the commits, reduce
     calls.map((c) => c.args),
     [
       [
-        "issue",
-        "list",
-        "--repo",
-        REPO,
-        "--state",
-        "all",
-        "--limit",
-        "50",
-        "--json",
-        "number,title,state,labels,author,comments,createdAt,updatedAt,closedAt,body,url",
+        "api",
+        "graphql",
+        "--hostname",
+        "github.com",
+        "-f",
+        "owner=alice",
+        "-f",
+        "name=demo",
+        "-f",
+        "query=query($owner:String!,$name:String!){repository(owner:$owner,name:$name){issues(states:OPEN){totalCount}}}",
       ],
+      ["api", PAGE(1), "--hostname", "github.com"],
+      ["api", PAGE(2), "--hostname", "github.com"],
+      ["api", PAGE(3), "--hostname", "github.com"],
       [
         "pr",
         "list",
@@ -178,30 +205,132 @@ test("the panel holds the open pull requests, the issues and the commits, reduce
   for (const call of calls) assert.equal(call.cwd, realpathSync(work));
 });
 
-test("a closed issue carries the time it closed, an open one an empty string", async (t) => {
-  const closed = JSON.stringify([
-    {
-      number: 5,
-      state: "CLOSED",
-      createdAt: "2026-11-01T00:00:00Z",
-      closedAt: "2026-11-02T10:00:00Z",
-    },
-    { number: 6, state: "OPEN", createdAt: "2026-11-03T00:00:00Z", closedAt: null },
-    { number: 8, state: "OPEN" },
+test("an issue's missing fields are empty, a status is its name and nothing else, a label may be a bare name", async (t) => {
+  const rows = JSON.stringify([
+    { number: 5, state: "open" },
+    restIssue(6, { closed_at: null, status: null }),
+    restIssue(8, { status: { id: 1, name: "Backlog", category: "backlog" }, labels: ["bug"] }),
+    restIssue(9, { status: { id: 1 }, user: null, comments: "many" }),
+    restIssue(10, { status: "In progress" }),
   ]);
-  fakeGh(t, { ...OK, issue: { stdout: closed } });
+  fakeGh(t, { ...OK, api: { stdout: rows } });
   const { agent, work, listed } = await githubWorld(t);
   trustedRepo(agent, work);
   const panel = await listed();
   assert.deepEqual(
-    panel.issues.map((i) => [i.number, i.createdAt, i.closedAt]),
+    panel.issues.map((i) => [i.number, i.createdAt, i.closedAt, i.author, i.comments]),
     [
-      [5, "2026-11-01T00:00:00Z", "2026-11-02T10:00:00Z"],
-      [6, "2026-11-03T00:00:00Z", ""],
-      [8, "", ""],
+      [5, "", "", "", 0],
+      [6, "2026-11-30T08:30:00Z", "", "bob", 0],
+      [8, "2026-11-30T08:30:00Z", "", "bob", 0],
+      [9, "2026-11-30T08:30:00Z", "", "", 0],
+      [10, "2026-11-30T08:30:00Z", "", "bob", 0],
     ],
     "null and absent are empty strings, as every other text field",
   );
+  assert.deepEqual(
+    panel.issues.map((i) => [i.number, "status" in i ? i.status : "none"]),
+    [
+      [5, "none"],
+      [6, "none"],
+      [8, "Backlog"],
+      [9, "none"],
+      [10, "none"],
+    ],
+  );
+  assert.deepEqual(panel.issues[2]?.labels, [{ name: "bug", color: "" }]);
+});
+
+test("the open issues are three REST pages joined: pull requests dropped, a number once, 250 at most, newest first as GitHub orders them", async (t) => {
+  const down = (from: number, to: number) =>
+    Array.from({ length: from - to + 1 }, (_, i) => from - i);
+  // Page 1 holds #300 down to #201; page 2 starts at #201 again (an issue closed between the two
+  // reads shifted the boundary) and holds a pull request, #150; page 3 holds #101 down to #2.
+  const page1 = down(300, 201).map((n) => restIssue(n));
+  const page2 = down(201, 102).map((n) =>
+    n === 150 ? restIssue(n, { pull_request: { url: "https://api.github.com/x" } }) : restIssue(n),
+  );
+  const page3 = down(101, 2).map((n) => restIssue(n));
+  const gh = fakeGh(t, {
+    ...OK,
+    [`api ${PAGE(1)}`]: { stdout: JSON.stringify(page1) },
+    [`api ${PAGE(2)}`]: { stdout: JSON.stringify(page2) },
+    [`api ${PAGE(3)}`]: { stdout: JSON.stringify(page3) },
+    "api graphql": { stdout: countOf(412) },
+  });
+  const { agent, work, listed } = await githubWorld(t);
+  trustedRepo(agent, work);
+  const panel = await listed();
+  const got = panel.issues.map((i) => i.number);
+  assert.equal(got.length, 250);
+  assert.equal(new Set(got).size, 250, "a number once");
+  assert.deepEqual(got.slice(0, 3), [300, 299, 298]);
+  assert.ok(!got.includes(150), "a pull request is no issue");
+  // 300 down to 201, then 200 down to 102 less #150, then 101 down to 50: 100 + 98 + 52.
+  assert.deepEqual(got, [...down(300, 151), ...down(149, 50)]);
+  assert.equal(panel.openIssues, 412);
+  assert.equal(panel.errors.length, 0);
+  assert.equal(gh.calls().filter((c) => c.args[0] === "issue").length, 0, "no `gh issue list`");
+});
+
+test("every gh api run names the host, and the issue pages and the count run at once with the pull requests", async (t) => {
+  const gh = fakeGh(t, OK);
+  const { agent, work, listed } = await githubWorld(t);
+  trustedRepo(agent, work);
+  await listed();
+  const api = gh.calls().filter((c) => c.args[0] === "api");
+  assert.equal(api.length, 4);
+  for (const call of api) {
+    const at = call.args.indexOf("--hostname");
+    assert.ok(at > 0 && call.args[at + 1] === "github.com", call.args.join(" "));
+  }
+});
+
+test("a count that fails or cannot be read leaves the list and its count out of the answer, with no error", async (t) => {
+  const gh = fakeGh(t, { ...OK, "api graphql": { code: 1, stderr: "GraphQL: something broke\n" } });
+  const { agent, work, listed } = await githubWorld(t);
+  trustedRepo(agent, work);
+  const failed = await listed();
+  assert.equal(failed.issues.length, 1);
+  assert.equal("openIssues" in failed, false);
+  assert.deepEqual(failed.errors, []);
+  for (const unreadable of [
+    "not json",
+    "{}",
+    countOf(null),
+    countOf("12"),
+    countOf(1.5),
+    countOf(-1),
+    JSON.stringify({ data: { repository: null } }),
+  ]) {
+    gh.behave({ ...OK, "api graphql": { stdout: unreadable } });
+    const panel = await listed();
+    assert.equal("openIssues" in panel, false, unreadable);
+    assert.equal(panel.issues.length, 1);
+    assert.deepEqual(panel.errors, []);
+  }
+  gh.behave({ ...OK, "api graphql": { stdout: countOf(0) } });
+  assert.equal((await listed()).openIssues, 0, "zero is a count");
+});
+
+test("a page that fails fails the issues, whichever one, and the count is left out with them", async (t) => {
+  for (const page of [1, 2, 3]) {
+    fakeGh(t, {
+      ...OK,
+      [`api ${PAGE(page)}`]: { code: 1, stderr: "HTTP 502: bad gateway\nmore\n" },
+    });
+    const { agent, work, listed } = await githubWorld(t);
+    trustedRepo(agent, work);
+    const panel = await listed();
+    assert.deepEqual(panel.errors, [
+      {
+        source: "issues",
+        message: fill(texts.GITHUB_RUN_FAILED, { code: 1, line: "HTTP 502: bad gateway" }),
+      },
+    ]);
+    assert.deepEqual([panel.issues, "openIssues" in panel], [[], false]);
+    assert.equal(panel.prs.length, 2);
+  }
 });
 
 test("the commits are those of the default branch, 30 at most, whatever HEAD is", async (t) => {
@@ -272,24 +401,25 @@ test("with no origin HEAD the default branch is a local main, else master, else 
   assert.equal(none.prs.length, 2, "the other runs are kept");
 });
 
-test("the three runs go at once, each with 20 seconds, and a run that is out of time fills errors while the others stay", async (t) => {
-  const gh = fakeGh(t, { pr: { hang: true }, issue: { hang: true } });
+test("the runs go at once, each with 20 seconds, and a run that is out of time fills errors while the others stay", async (t) => {
+  const gh = fakeGh(t, { pr: { hang: true }, api: { hang: true } });
   const { world, agent, work, about, inbound } = await githubWorld(t);
   trustedRepo(agent, work);
   const idle = world.clock.sleeping;
   const pending = inbound.panelGithub?.(about);
   const deadline = Date.now() + 10 * SECOND;
-  while (gh.calls().length < 2) {
-    assert.ok(Date.now() < deadline, "both gh runs started before either ended");
+  while (gh.calls().length < 5) {
+    assert.ok(Date.now() < deadline, "every gh run started before any ended");
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   // Each run has its own limit on the clock: the commits' ends when the real git has answered, so
-  // only the two gh limits are left. Advancing before that would time git out on a slow machine.
-  while (world.clock.sleeping > idle + 2) {
+  // only the gh limits are left (the pull requests, three issue pages and the count). Advancing
+  // before that would time git out on a slow machine.
+  while (world.clock.sleeping > idle + 5) {
     assert.ok(Date.now() < deadline, "the commits run ended before the clock moved");
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert.equal(world.clock.sleeping, idle + 2, "only the two gh limits are left to run out");
+  assert.equal(world.clock.sleeping, idle + 5, "only the five gh limits are left to run out");
   await world.clock.advance(20);
   const panel = (await pending) as GithubPanel;
   const timedOut = fill(texts.GITHUB_RUN_TIMED_OUT, { seconds: 20 });
@@ -298,9 +428,10 @@ test("the three runs go at once, each with 20 seconds, and a run that is out of 
     { source: "issues", message: timedOut },
   ]);
   assert.deepEqual([panel.prs, panel.issues], [[], []]);
+  assert.equal("openIssues" in panel, false, "the count ran out of time too");
   assert.equal(panel.commits.length, 2, "the local commits are kept");
   const pids = gh.pids();
-  assert.equal(pids.length, 2, "both runs started");
+  assert.equal(pids.length, 5, "every run started");
   const alive = (pid: number) => {
     try {
       process.kill(pid, 0);
@@ -311,14 +442,14 @@ test("the three runs go at once, each with 20 seconds, and a run that is out of 
   };
   const gone = Date.now() + 10 * SECOND;
   while (pids.some(alive) && Date.now() < gone) await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(pids.filter(alive), [], "both children were killed at the limit");
+  assert.deepEqual(pids.filter(alive), [], "every child was killed at the limit");
 });
 
 test("one failing run fills errors with its exit code and first stderr line, and keeps the others", async (t) => {
   const SECRET = "tk-stdout-77c1";
   fakeGh(t, {
     pr: { stdout: PULLS },
-    issue: { code: 1, stdout: SECRET, stderr: "GraphQL: something broke\nsecond line\n" },
+    api: { code: 1, stdout: SECRET, stderr: "GraphQL: something broke\nsecond line\n" },
   });
   const { agent, work, listed } = await githubWorld(t);
   trustedRepo(agent, work);
@@ -331,10 +462,11 @@ test("one failing run fills errors with its exit code and first stderr line, and
     },
   ]);
   assert.ok(!JSON.stringify(panel).includes(SECRET), "stdout is no message");
+  assert.equal("openIssues" in panel, false);
 });
 
 test("output that is no list, and output past the cap, are errors of their run", async (t) => {
-  const gh = fakeGh(t, { pr: { stdout: "not json" }, issue: { stdout: '{"a":1}' } });
+  const gh = fakeGh(t, { pr: { stdout: "not json" }, api: { stdout: '{"a":1}' } });
   const { agent, work, listed } = await githubWorld(t);
   trustedRepo(agent, work);
   const garbage = await listed();
@@ -345,7 +477,7 @@ test("output that is no list, and output past the cap, are errors of their run",
       ["issues", texts.GITHUB_RUN_UNREADABLE],
     ],
   );
-  gh.behave({ pr: { stdout: PULLS }, issue: { flood: "stdout" } });
+  gh.behave({ pr: { stdout: PULLS }, api: { flood: "stdout" } });
   const flooded = await listed();
   assert.equal(flooded.prs.length, 2);
   assert.deepEqual(flooded.errors, [
@@ -420,7 +552,7 @@ test("a repository the owner never trusted is refused with the trust sentence, a
 });
 
 test("gh runs in the channel's own folder, never at the top of the repository that holds it", async (t) => {
-  const gh = fakeGh(t, { ...OK, issue: { stdout: ISSUES } });
+  const gh = fakeGh(t, OK);
   const { world, agent, work, elsewhere, panel, issue } = await githubWorld(t);
   const repo = join(elsewhere, "repo");
   trustedRepo(agent, repo);
@@ -508,6 +640,8 @@ test("nothing of a request's text or of gh's output is logged", async (t) => {
   const gh = fakeGh(t, {
     pr: { code: 1, stdout: MARKER, stderr: `${MARKER} stderr\n` },
     issue: { stdout: `not json ${MARKER}` },
+    api: { stdout: `not json ${MARKER}` },
+    "api graphql": { code: 1, stdout: MARKER, stderr: `${MARKER}\n` },
     "*": { code: 1, stdout: MARKER, stderr: `${MARKER}\n` },
   });
   const { agent, work, panel, issue } = await githubWorld(t);
@@ -676,8 +810,20 @@ test("an issue's end tells the owner what happened: failed, signed out, no gh, n
 // Written apart: the commit hook reads an address in a test file.
 const AT = "@";
 
+/** The repository one gh call is for, as `github.com/<owner>/<name>`: `--repo`, or the endpoint or the fields of a `gh api` run with its `--hostname`. */
+function targetOfCall(args: readonly string[]): string {
+  const repo = args.indexOf("--repo");
+  if (repo >= 0) return args[repo + 1] ?? "";
+  const host = args[args.indexOf("--hostname") + 1];
+  const endpoint = args.find((arg) => arg.startsWith("repos/"));
+  if (endpoint !== undefined) return `${host}/${endpoint.split("/").slice(1, 3).join("/")}`;
+  const field = (key: string) =>
+    args.find((arg) => arg.startsWith(`${key}=`))?.slice(key.length + 1);
+  return `${host}/${field("owner")}/${field("name")}`;
+}
+
 test("gh is always told the repository of origin, whatever gh would pick: a fork's upstream is never listed or filed in", async (t) => {
-  const gh = fakeGh(t, { ...OK, issue: { stdout: ISSUES } });
+  const gh = fakeGh(t, OK);
   const { agent, work, listed, issue } = await githubWorld(t);
   trustedRepo(agent, work);
   git(work, "remote", "add", "upstream", "https://github.com/cli/cli.git");
@@ -687,10 +833,13 @@ test("gh is always told the repository of origin, whatever gh would pick: a fork
   gh.behave({ issue: { stdout: `${CREATED}\n` } });
   assert.equal(refused(await issue("A title")), null);
   const calls = gh.calls();
-  assert.equal(calls.length, 3, "two lists and one issue");
+  assert.equal(
+    calls.length,
+    6,
+    "the pull requests, three pages of issues, their count and one issue",
+  );
   for (const call of calls) {
-    const at = call.args.indexOf("--repo");
-    assert.equal(call.args[at + 1], REPO, call.args.join(" "));
+    assert.equal(targetOfCall(call.args), REPO, call.args.join(" "));
     assert.equal(call.args.filter((arg) => arg.includes("cli/cli")).length, 0);
     assert.equal(call.args.filter((arg) => arg.includes("Hello-World")).length, 0);
   }
@@ -707,7 +856,7 @@ test("the repository gh is told is origin's host, owner and name, in every form 
     return gh
       .calls()
       .slice(before)
-      .map((call) => call.args[call.args.indexOf("--repo") + 1]);
+      .map((call) => targetOfCall(call.args));
   };
   for (const [remote, repo] of [
     ["https://github.com/alice/demo", "github.com/alice/demo"],
@@ -720,7 +869,7 @@ test("the repository gh is told is origin's host, owner and name, in every form 
     ["https://github.com/mona_octocorp/demo", "github.com/mona_octocorp/demo"],
     ["https://github.com/alice/.github", "github.com/alice/.github"],
   ] as const) {
-    assert.deepEqual(await asked(remote), [repo, repo], remote);
+    assert.deepEqual(await asked(remote), [repo, repo, repo, repo, repo], remote);
   }
   for (const call of gh.calls())
     assert.ok(!call.args.join(" ").includes("tk-cred"), "a credential");
@@ -735,8 +884,8 @@ test("an origin written as a shorthand that the repository's insteadOf expands r
   git(work, "config", "url.https://github.com/.insteadOf", "gh:");
   const answer = await listed();
   assert.equal(answer.repository, "alice/demo");
-  const repos = gh.calls().map((call) => call.args[call.args.indexOf("--repo") + 1]);
-  assert.deepEqual(repos, [REPO, REPO]);
+  const repos = gh.calls().map((call) => targetOfCall(call.args));
+  assert.deepEqual(repos, [REPO, REPO, REPO, REPO, REPO]);
 });
 
 test("an origin that names no repository gh could be told refuses the panel and the issue with the no-remote sentence, and gh never runs", async (t) => {

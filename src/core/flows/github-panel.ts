@@ -10,6 +10,7 @@ import type {
   GithubCommit,
   GithubCommitDetail,
   GithubIssue,
+  GithubItemDetail,
   GithubPanel,
   GithubPull,
   IssueAnswers,
@@ -31,11 +32,18 @@ import * as texts from "../texts.ts";
 import { fill, type Named, named } from "../texts.ts";
 import { commitDetail, HEAD_BYTES, LIST_BYTES, PATCH_BYTES, type Read } from "./commit-detail.ts";
 import { placeOf, remoteOf, repositoryName } from "./files-panel.ts";
+import { itemDetail } from "./github-item.ts";
 import { type FlowDeps, logger } from "./talk.ts";
 
-/** The most rows one gh list asks for, and the most commits the panel shows. */
+/** The most pull requests one gh list asks for, and the most commits the panel shows. */
 const LIST_LIMIT = 50;
 const COMMIT_LIMIT = 30;
+/** The open issues the panel lists: REST pages of `PAGE_SIZE`, `PAGES` of them at once, the newest `OPEN_LIMIT` of what they hold. */
+const PAGE_SIZE = 100;
+const PAGES = 3;
+const OPEN_LIMIT = 250;
+const OPEN_COUNT_QUERY =
+  "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){issues(states:OPEN){totalCount}}}";
 /** The time each run has, gh's and git's. */
 const RUN_SECONDS = 20;
 const LOG_BYTES = 1024 * 1024;
@@ -46,8 +54,6 @@ const NAME_LIMIT = 100;
 const MIB = 1024 * 1024;
 const PULL_FIELDS =
   "number,title,author,updatedAt,isDraft,headRefName,baseRefName,reviewDecision,statusCheckRollup,url";
-const ISSUE_FIELDS =
-  "number,title,state,labels,author,comments,createdAt,updatedAt,closedAt,body,url";
 // Fields of the commit's line: sha, author name, author date, subject, apart by the unit separator.
 const LOG_FORMAT = "--format=%H%x1f%an%x1f%aI%x1f%s";
 const FAILED = new Set([
@@ -134,24 +140,35 @@ const pullOf = (entry: unknown): GithubPull => {
   };
 };
 
-const issueOf = (entry: unknown): GithubIssue => {
+/**
+ * An entry of GitHub's REST list of issues ("List repository issues", docs.github.com/en/rest/issues/issues,
+ * read 2026-12-05); null for a pull request, which the list holds too (it carries a `pull_request`
+ * key), and for an entry with no number.
+ */
+const issueOf = (entry: unknown): GithubIssue | null => {
   const issue = object(entry);
+  const number = Number(issue.number) || 0;
+  if (number <= 0 || "pull_request" in issue) return null;
   const labels = Array.isArray(issue.labels) ? issue.labels : [];
+  // Planning status is in public preview: any shape but a named object is no status.
+  const status = text(object(issue.status).name);
   return {
-    number: Number(issue.number) || 0,
+    number,
     title: text(issue.title),
-    state: text(issue.state),
-    labels: labels.map((label) => ({
-      name: text(object(label).name),
-      color: text(object(label).color),
-    })),
-    author: text(object(issue.author).login),
-    comments: Array.isArray(issue.comments) ? issue.comments.length : 0,
-    createdAt: text(issue.createdAt),
-    updatedAt: text(issue.updatedAt),
-    closedAt: text(issue.closedAt),
+    state: text(issue.state).toUpperCase(),
+    labels: labels.map((label) =>
+      typeof label === "string"
+        ? { name: label, color: "" }
+        : { name: text(object(label).name), color: text(object(label).color) },
+    ),
+    author: text(object(issue.user).login),
+    comments: Number.isSafeInteger(issue.comments) ? Number(issue.comments) : 0,
+    createdAt: text(issue.created_at),
+    updatedAt: text(issue.updated_at),
+    closedAt: text(issue.closed_at),
     body: text(issue.body),
-    url: text(issue.url),
+    url: text(issue.html_url),
+    ...(status === "" ? {} : { status }),
   };
 };
 
@@ -408,13 +425,86 @@ async function located(
   return { folder: place.folder, ...origin };
 }
 
+/** The host, owner and name of `target`, which `targetOf` made `github.com/<owner>/<name>`. */
+const partsOf = (target: string): { host: string; owner: string; name: string } => {
+  const [host = "", owner = "", name = ""] = target.split("/");
+  return { host, owner, name };
+};
+
+/**
+ * The newest open issues, `OPEN_LIMIT` at most: three REST pages at once, each under its own time
+ * limit, joined in order, an issue once (one opened or closed between two reads can shift a page's
+ * boundary: an issue that crosses it between two reads is missed, a case the design accepts). Open
+ * pull requests share GitHub's pages, so fewer than `OPEN_LIMIT` come back while more issues are
+ * open. `--hostname` is the target's own: `gh api` otherwise follows `GH_HOST`, which `runGh`
+ * leaves alone. A failed page fails the list, as a failed `gh issue list` did.
+ */
+async function openIssues(
+  deps: FlowDeps,
+  folder: string,
+  target: string,
+): Promise<Listed<GithubIssue>> {
+  const { host, owner, name } = partsOf(target);
+  const pages = await Promise.all(
+    Array.from({ length: PAGES }, (_, at) =>
+      listed(
+        deps,
+        folder,
+        [
+          "api",
+          `repos/${owner}/${name}/issues?state=open&per_page=${PAGE_SIZE}&page=${at + 1}`,
+          "--hostname",
+          host,
+        ],
+        issueOf,
+      ),
+    ),
+  );
+  for (const page of pages) if ("refusal" in page) return page;
+  for (const page of pages) if ("error" in page) return page;
+  const rows = new Map<number, GithubIssue>();
+  for (const page of pages) {
+    for (const row of "rows" in page ? page.rows : []) {
+      if (row !== null && !rows.has(row.number)) rows.set(row.number, row);
+    }
+  }
+  return { rows: [...rows.values()].slice(0, OPEN_LIMIT) };
+}
+
+/** How many issues are open, from GitHub's own count; null when the run or its answer fails (the list still shows). */
+async function openCount(deps: FlowDeps, folder: string, target: string): Promise<number | null> {
+  const { host, owner, name } = partsOf(target);
+  // `-f` keeps each value a raw string: `-F` would turn a name such as `2048` into a number.
+  const result = await ghIn(deps, folder, [
+    "api",
+    "graphql",
+    "--hostname",
+    host,
+    "-f",
+    `owner=${owner}`,
+    "-f",
+    `name=${name}`,
+    "-f",
+    `query=${OPEN_COUNT_QUERY}`,
+  ]);
+  if (result === TIMED_OUT || "error" in result || result.kind !== "ok") return null;
+  try {
+    const total = object(
+      object(object(object(JSON.parse(result.stdout)).data).repository).issues,
+    ).totalCount;
+    return typeof total === "number" && Number.isSafeInteger(total) && total >= 0 ? total : null;
+  } catch {
+    return null;
+  }
+}
+
 /** `ChatInbound.panelGithub`: the open pull requests, the issues and the latest commits of the channel's repository. */
 export function panelGithub(deps: FlowDeps) {
   return async (about: PanelAbout): Promise<GithubPanel | Refusal> => {
     const found = await located(deps, about);
     if ("refusal" in found) return found;
     const { folder, repository, target, name } = found;
-    const [prs, issues, local] = await Promise.all([
+    const [prs, issues, count, local] = await Promise.all([
       listed(
         deps,
         folder,
@@ -432,26 +522,12 @@ export function panelGithub(deps: FlowDeps) {
         ],
         pullOf,
       ),
-      listed(
-        deps,
-        folder,
-        [
-          "issue",
-          "list",
-          "--repo",
-          target,
-          "--state",
-          "all",
-          "--limit",
-          String(LIST_LIMIT),
-          "--json",
-          ISSUE_FIELDS,
-        ],
-        issueOf,
-      ),
+      openIssues(deps, folder, target),
+      openCount(deps, folder, target),
       readLocal(deps, repository, name),
     ]);
-    // The same cause stops both gh runs: its refusal is the panel's.
+    // The same cause stops the gh runs: its refusal is the panel's. The count is no part of it: it
+    // only leaves its number out.
     for (const run of [prs, issues]) if ("refusal" in run) return run;
     const errors: { source: "prs" | "issues" | "commits"; message: string }[] = [];
     for (const [source, run] of [
@@ -467,6 +543,8 @@ export function panelGithub(deps: FlowDeps) {
       readAt: Math.floor(deps.now() * 1000),
       prs: "rows" in prs ? prs.rows : [],
       issues: "rows" in issues ? issues.rows : [],
+      // A count beside a list that failed would say how many there are where none is shown.
+      ...(count !== null && "rows" in issues && { openIssues: count }),
       commits: "rows" in local.commits ? local.commits.rows : [],
       errors,
     };
@@ -573,6 +651,92 @@ export function panelCommit(deps: FlowDeps) {
     }
     logger.warning(`could not read a commit: ${why}`);
     return { refusal: texts.COMMIT_UNREAD };
+  };
+}
+
+const ITEM_FIELDS = {
+  issue:
+    "number,title,state,stateReason,author,assignees,labels,milestone,createdAt,updatedAt,closedAt,closedByPullRequestsReferences,body,comments,url",
+  pull: "number,title,state,isDraft,author,assignees,labels,milestone,headRefName,baseRefName,createdAt,updatedAt,mergedAt,closedAt,additions,deletions,changedFiles,reviewDecision,statusCheckRollup,closingIssuesReferences,body,comments,reviews,files,url",
+} as const;
+
+/** What a gh run that gave no output means, as the sentence the card shows. */
+function sentenceOf(
+  result: GhResult | typeof TIMED_OUT | { readonly error: string },
+): string | null {
+  if (result !== TIMED_OUT && !("error" in result) && result.kind === "ok") return null;
+  if (result !== TIMED_OUT && "error" in result) return result.error;
+  const why = failure(result);
+  return "refusal" in why ? why.refusal : why.error;
+}
+
+/** The planning status of the issue `owner/name#number`, from a REST GET; "" when it has none or the run fails. */
+async function statusOf(deps: FlowDeps, folder: string, target: string, number: number) {
+  const { host, owner, name } = partsOf(target);
+  const result = await ghIn(deps, folder, [
+    "api",
+    `repos/${owner}/${name}/issues/${number}`,
+    "--hostname",
+    host,
+  ]);
+  if (result === TIMED_OUT || "error" in result || result.kind !== "ok") return "";
+  try {
+    return text(object(object(JSON.parse(result.stdout)).status).name);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * `ChatInbound.panelGithubItem`: one issue or pull request of the channel's repository, `gh issue
+ * view` or `gh pr view` for `origin`'s repository, each run under its own `RUN_SECONDS`. An issue's
+ * planning status comes from a REST GET beside it (`gh issue view --json` has no such field, gh 2.92.0),
+ * whose failure leaves `status` out. `gh issue view` answers a pull request's number too: that is
+ * refused, the answer's kind being the request's. Nothing of the card's text is logged.
+ */
+export function panelGithubItem(deps: FlowDeps) {
+  return async (
+    about: PanelAbout,
+    item: "issue" | "pull",
+    number: number,
+  ): Promise<GithubItemDetail | Refusal> => {
+    if ((item !== "issue" && item !== "pull") || !Number.isSafeInteger(number) || number <= 0) {
+      return { refusal: texts.GITHUB_ITEM_NOT_AN_ITEM };
+    }
+    const found = await located(deps, about);
+    if ("refusal" in found) return found;
+    const { folder, target } = found;
+    const [view, status] = await Promise.all([
+      ghIn(deps, folder, [
+        item === "issue" ? "issue" : "pr",
+        "view",
+        String(number),
+        "--repo",
+        target,
+        "--json",
+        ITEM_FIELDS[item],
+      ]),
+      item === "issue" ? statusOf(deps, folder, target, number) : "",
+    ]);
+    const sentence = sentenceOf(view);
+    if (sentence !== null) return { refusal: sentence };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse((view as { stdout: string }).stdout);
+    } catch {} // the text of gh's output is never logged
+    const detail = itemDetail(
+      item,
+      number,
+      parsed,
+      status,
+      checksOf(object(parsed).statusCheckRollup),
+    );
+    if (detail === null) return { refusal: texts.GITHUB_RUN_UNREADABLE };
+    // `gh issue view` finds a pull request by its number: the card of the other kind is not this one.
+    if (item === "issue" && /\/pull\/\d+$/.test(detail.url)) {
+      return { refusal: texts.GITHUB_ITEM_OTHER_KIND };
+    }
+    return detail;
   };
 }
 
