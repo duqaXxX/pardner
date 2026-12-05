@@ -35,14 +35,16 @@ final class DesignSystemTests: XCTestCase {
         XCTAssertEqual(Set(Self.members.map(\.0)), Set(Tokens.pairs.keys))
     }
 
-    /// The light palette of the reading pass (2026-11-27): the centre and the thread panel on one white, the containers inside a message darker than it,
-    /// an inline code span with a ground of its own, and the sidebar's values the corrected reference's.
-    func testTheLightPaletteIsTheReadingPass() {
-        let want = ["bg": "#FFFFFF", "panel": "#FFFFFF", "side": "#1F3357", "surface": "#FFFFFF", "raised": "#E9EDF3", "line": "#D3DAE4",
-                    "text": "#1B2434", "muted": "#566174", "brand": "#2F5FB3", "brand-soft": "#E3ECFA", "brand-text": "#2452A3",
-                    "agent": "#E8A33D", "agent-ink": "#2A1B05", "agent-soft": "#FBEFD9", "agent-text": "#85560A", "ok-soft": "#E0F3EA",
-                    "add-bg": "#E3F4EB", "del-bg": "#FBE6E6", "select": "#E4ECF9", "hover": "#F5F7FA", "code-bg": "#F6F8FA",
-                    "container": "#F6F8FA", "code-inline": "#E9EDF3", "table-head": "#EEF1F5", "mention-bg": "#FBEFD9", "mention-text": "#85560A",
+    /// The light palette at half light (2026-12-04): the centre and the thread panel on a mid-light grey, clearly darker than a usual light theme, the containers inside a
+    /// message darker than it, an inline code span with a ground of its own, and the sidebar's values the corrected reference's, unchanged.
+    func testTheLightPaletteIsTheHalfLightGround() {
+        let want = ["bg": "#D8DCE3", "panel": "#D8DCE3", "side": "#1F3357", "surface": "#E4E7EC", "raised": "#C6CCD5", "line": "#B9C0CA",
+                    "text": "#1F2530", "muted": "#454E5E", "brand": "#2A56A6", "brand-soft": "#C2CFE6", "brand-text": "#1F4690",
+                    "agent": "#E8A33D", "agent-ink": "#2A1B05", "agent-soft": "#E6D0A0", "agent-text": "#6B4504", "ok-text": "#164D33",
+                    "ok-soft": "#BFD9C9", "add-bg": "#BFD9C9", "add-text": "#164D33", "del-bg": "#E5C4C6", "del-text": "#8A2328",
+                    "select": "#C3CEE2", "hover": "#CFD4DC", "code-bg": "#CFD4DC", "container": "#CFD4DC", "code-inline": "#CED3DB",
+                    "table-head": "#C6CCD5", "mention-bg": "#E6D0A0", "mention-text": "#6B4504", "badge": "#A9321F", "badge-ink": "#FFFFFF",
+                    "viewer-ground": "#C6CCD5", "brand-ink": "#FFFFFF",
                     "side-text": "#F4F6FA", "side-muted": "#B4C2DA", "side-raised": "rgba(255,255,255,.16)", "side-line": "rgba(255,255,255,.14)",
                     "side-surface": "rgba(255,255,255,.07)", "side-brand": "#8FB4F5", "side-brand-soft": "rgba(255,255,255,.18)",
                     "side-brand-text": "#FFFFFF", "side-del-text": "#F2B0B0"]
@@ -50,14 +52,14 @@ final class DesignSystemTests: XCTestCase {
         XCTAssertNotEqual(Tokens.pairs["select"]?.light, Tokens.pairs["hover"]?.light, "the band of the open thread differs from the one under the pointer")
     }
 
-    /// The light theme's steps (2026-11-29): a grey frame around the white reading surface, a composer with a firmer border and a soft shadow. In the
+    /// The light theme's steps (2026-11-29, half-light values 2026-12-04): a darker grey header over the reading surface, a composer with a firmer border and a soft shadow. In the
     /// dark theme the frame is the ground itself, the composer keeps the window's border and casts no shadow.
     func testTheFrameAndTheComposer() {
-        XCTAssertEqual(Tokens.pairs["frame"]?.light, RGBA("#F4F6F9"))
+        XCTAssertEqual(Tokens.pairs["frame"]?.light, RGBA("#CDD2DA"))
         XCTAssertEqual(Tokens.pairs["frame"]?.dark, Tokens.pairs["bg"]?.dark)
-        XCTAssertEqual(Tokens.pairs["composer-line"]?.light, RGBA("#C5CEDA"))
+        XCTAssertEqual(Tokens.pairs["composer-line"]?.light, RGBA("#A3ACB9"))
         XCTAssertEqual(Tokens.pairs["composer-line"]?.dark, Tokens.pairs["line"]?.dark)
-        XCTAssertEqual(Tokens.pairs["composer-shadow"]?.light, RGBA("rgba(27,36,52,.08)"))
+        XCTAssertEqual(Tokens.pairs["composer-shadow"]?.light, RGBA("rgba(31,37,48,.14)"))
         XCTAssertEqual(Tokens.pairs["composer-shadow"]?.dark.alpha, 0)
     }
 

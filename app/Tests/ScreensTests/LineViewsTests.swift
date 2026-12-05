@@ -546,7 +546,7 @@ final class LineViewsTests: XCTestCase {
         XCTAssertEqual(try render(row, width: 300, first: true, last: false).height - alone.height, PardnerMetrics.previewPadY - 2, accuracy: 0.5, "only the first has room above")
         // The band reaches the left edge and the top, and the sign stands 12 points in.
         let rep = both.rep
-        let added = NSColor(red: 0xE3 / 255, green: 0xF4 / 255, blue: 0xEB / 255, alpha: 1)
+        let added = NSColor(red: 0xBF / 255, green: 0xD9 / 255, blue: 0xC9 / 255, alpha: 1)
         func isBand(_ x: Int, _ y: Int) -> Bool {
             guard let p = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
             return abs(p.redComponent - added.redComponent) + abs(p.greenComponent - added.greenComponent) + abs(p.blueComponent - added.blueComponent) < 0.06

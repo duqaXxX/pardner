@@ -323,6 +323,8 @@ enum MarkdownBlocks {
         var depth = 0
         var bars = 0
         var marker: String?
+        /// Inside a list item: its code spans are data, drawn with no ground.
+        var listed = false
         var runs: [AttributedString.Runs.Run] = []
         var cells: [Int: [Int: [AttributedString.Runs.Run]]] = [:]
         var lastRow = 0
@@ -348,6 +350,7 @@ enum MarkdownBlocks {
                     bars += 1
                 case .listItem(let ordinal):
                     depth += 1
+                    listed = true
                     // The innermost item's marker, on its first piece alone (by the item's identity).
                     let first = items.insert(component.identity).inserted
                     guard marker == nil, first else { continue }
@@ -393,9 +396,9 @@ enum MarkdownBlocks {
             switch draft.kind {
             case .paragraph:
                 // A run with no block intent (block HTML) arrives with its own trailing line end.
-                body = .paragraph(opening(trimmed(inline(draft.runs))))
+                body = .paragraph(opening(trimmed(inline(draft.runs, data: draft.listed))))
             case .heading(let level):
-                body = .heading(level: level, opening(inline(draft.runs)))
+                body = .heading(level: level, opening(inline(draft.runs, data: draft.listed)))
             case .rule:
                 body = .rule
             case .code(let language):
@@ -404,7 +407,7 @@ enum MarkdownBlocks {
                 body = .code(language: language, text: CodeMarks.shown(text))
             case .table(let columns):
                 let rows = (0...draft.lastRow).map { row in
-                    (0..<columns).map { column in inline(draft.cells[row]?[column] ?? []) }
+                    (0..<columns).map { column in inline(draft.cells[row]?[column] ?? [], data: true) }
                 }
                 body = .table(Table(columns: columns, rows: rows))
             }
@@ -418,8 +421,9 @@ enum MarkdownBlocks {
         }
 
         /// `runs` as styled text: emphasis, strong and strikethrough kept, a code span as `CodeSpans` draws it, a soft break as a
-        /// line break, an image as `alt (url)`, a link by 2.4.
-        private mutating func inline(_ runs: [AttributedString.Runs.Run]) -> AttributedString {
+        /// line break, an image as `alt (url)`, a link by 2.4. In `data` (a list item, a table's cell) a code span keeps its font and
+        /// is drawn in `muted` with no ground, so that a list of ids and paths does not turn into stripes.
+        private mutating func inline(_ runs: [AttributedString.Runs.Run], data: Bool = false) -> AttributedString {
             var out = AttributedString()
             var image: URL?
             func closeImage() {
@@ -440,7 +444,7 @@ enum MarkdownBlocks {
                 if intent.contains(.code) {
                     piece = AttributedString(CodeMarks.shown(text))
                     piece.font = PardnerFont.mono(size: 12.5, weight: .regular)
-                    piece.backgroundColor = PardnerColor.codeInline
+                    if data { piece.foregroundColor = PardnerColor.muted } else { piece.backgroundColor = PardnerColor.codeInline }
                 } else {
                     piece = AttributedString(CodeMarks.shownInProse(text))
                     let styles = intent.intersection([.emphasized, .stronglyEmphasized, .strikethrough])

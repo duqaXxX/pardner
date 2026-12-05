@@ -23,8 +23,8 @@ struct LinkText: NSViewRepresentable {
     var copyTitle = "Copy"
 
     /// The text as AppKit draws it, with what `MarkdownFonts.styled` and the row give a `Text`: Inter at `size` and `weight` (strong one
-    /// step heavier, emphasized in the italic file), a code span in JetBrains Mono on `raised`, strikethrough, the theme's text colour,
-    /// and the design's line spacing.
+    /// step heavier, emphasized in the italic file), a code span in JetBrains Mono on the ground and in the colour its run carries (`codeInline`
+    /// in prose, none and `muted` in a list or a table's cell), strikethrough, the theme's text colour, and the design's line spacing.
     static func attributed(_ text: AttributedString, size: CGFloat, weight: InterWeight, color: Color = PardnerColor.text, codeSize: CGFloat = 12.5,
                            lineSpacing: CGFloat = MessageRow.lineSpacing, tabular: Bool = false) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
@@ -39,6 +39,8 @@ struct LinkText: NSViewRepresentable {
                 attributes[.font] = PardnerFont.monoCT(size: codeSize, weight: .regular) as NSFont
                 // A code span in a table's cell keeps its font and loses its ground (#174); the ground a span carries is the one it is drawn on.
                 if let ground = run.backgroundColor { attributes[.backgroundColor] = NSColor(ground) }
+                // A code span in a list or a table's cell has no ground and its own colour (`MarkdownBlocks`).
+                if let ink = run.foregroundColor { attributes[.foregroundColor] = NSColor(ink) }
             } else {
                 let heavier: InterWeight = weight == .regular ? .semibold : .bold
                 attributes[.font] = PardnerFont.uiCT(

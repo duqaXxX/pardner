@@ -30,7 +30,7 @@ function skipReason(): string | false {
 
 test("every vector file passes in JavaScriptCore on CryptoKit", {
   skip: skipReason(),
-  timeout: 1_260_000, // the sum of the steps below: 120 + 750 + 240 + 60 + 30 s, and the Node checks,
+  timeout: 1_560_000, // the sum of the steps below: 120 + 300 + 750 + 240 + 60 + 30 s, and the Node checks,
 }, (t) => {
   const folder = tempDirSync("pardner-jsc-");
   try {
@@ -61,11 +61,18 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
         timeout,
         env: { ...process.env, ...env },
       });
+    // The build has a budget of its own, so that a slow runner's build (43 to 168 s on CI, 2026-12-04) does not eat the
+    // tests' budget (issue #230).
+    const buildStart = Date.now();
+    const compiled = swift(["build", "--build-tests"], 300_000);
+    const buildSeconds = ((Date.now() - buildStart) / 1000).toFixed(1);
+    assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
     // RelayConnectionTests, FirstDeviceRelayTests and DevicesRelayTests need a relay: app-relay.test.ts, app-first-device.test.ts and app-devices.test.ts run them.
     const swiftStart = Date.now();
     const tests = swift(
       [
         "test",
+        "--skip-build",
         "--skip",
         "RelayConnectionTests",
         "--skip",
@@ -74,7 +81,7 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
         "DevicesRelayTests",
       ],
       // The app's tests took 284 s here (Mac mini M4, 2026-11-28) and passed 450 s on the macos-latest runner with the
-      // message selection's offscreen bitmap tests (#194).
+      // message selection's offscreen bitmap tests (#194); the build was then inside this budget, and is now not.
       750_000,
       {
         PARDNER_JOINED_SCRIPT: script,
@@ -82,10 +89,8 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
       },
     );
     // Printed before any assert, so a failed or timed-out run reports its split too (issue #230). Nothing is asserted on it.
-    // The time is kept as SwiftPM prints it: "12.34s" on an English system, "88,82 sec" on an Italian one.
-    const build = /Build complete! \(([^)]+)\)/.exec(tests.stdout + tests.stderr);
     t.diagnostic(
-      `swift test: build ${build ? build[1] : "not found"}, whole run ${((Date.now() - swiftStart) / 1000).toFixed(1)} s`,
+      `swift test: build ${buildSeconds} s, tests ${((Date.now() - swiftStart) / 1000).toFixed(1)} s`,
     );
     assert.equal(tests.status, 0, tests.stdout + tests.stderr);
     // Never zero, and never fewer than the package defines: a run that executes nothing is no pass.
