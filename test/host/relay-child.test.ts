@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -89,6 +90,33 @@ test("SIGINT is ignored by the parent and SIGTERM is forwarded", async (t) => {
   assert.equal(added("SIGINT").length + added("SIGTERM").length, 0, "the listeners are removed");
 });
 
+test("the parent takes SIGINT and SIGTERM before the child exists", async (t) => {
+  // A terminal's SIGINT that reaches the group once the child is up, but before the parent has
+  // its listener, kills the parent by the default action (#345: it took a loaded machine, about
+  // 1 run in 160). The wrapped `spawn` counts the listeners at the moment the child is made.
+  const { program } = scratch(t, "exit3");
+  const cp = createRequire(import.meta.url)(
+    "node:child_process",
+  ) as typeof import("node:child_process");
+  const real = cp.spawn;
+  const before = {
+    SIGINT: process.listenerCount("SIGINT"),
+    SIGTERM: process.listenerCount("SIGTERM"),
+  };
+  let at: typeof before | undefined;
+  cp.spawn = ((...args: Parameters<typeof real>) => {
+    at = { SIGINT: process.listenerCount("SIGINT"), SIGTERM: process.listenerCount("SIGTERM") };
+    return real(...args);
+  }) as typeof real;
+  syncBuiltinESMExports();
+  t.after(() => {
+    cp.spawn = real;
+    syncBuiltinESMExports();
+  });
+  assert.equal(await runRelayChild(program, ["init"], () => {}), 3);
+  assert.deepEqual(at, { SIGINT: before.SIGINT + 1, SIGTERM: before.SIGTERM + 1 });
+});
+
 test("a terminal's SIGINT, sent to the whole group, reaches the child once and the parent returns its code", {
   timeout: 15_000,
 }, async (t) => {
@@ -134,4 +162,14 @@ test("an entry that cannot start is told on stderr and gives 1", async () => {
   );
   assert.equal(code, 1);
   assert.match(told.join(""), /the relay could not be started/);
+});
+
+test("a spawn that throws leaves no listener behind", async () => {
+  const before = [process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")];
+  // A NUL byte in an argument makes Node's spawn throw at once, before any child exists.
+  await assert.rejects(
+    runRelayChild({ node: process.execPath, entry: "a\0b" }, ["init"], () => {}),
+    { code: "ERR_INVALID_ARG_VALUE" },
+  );
+  assert.deepEqual([process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")], before);
 });
