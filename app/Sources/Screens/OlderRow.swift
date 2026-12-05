@@ -1,4 +1,4 @@
-// The top of a conversation or a thread panel, and the end of the Sessions tab, while older pages may exist (paged-history design 5.2, 5.3): a spinner while a page is
+// The top of a conversation or a thread panel while older pages may exist (paged-history design 5.2, 5.3): a spinner while a page is
 // unanswered, nothing once the first message is held, and reaching it asks the next page.
 import SwiftUI
 

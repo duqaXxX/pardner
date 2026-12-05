@@ -162,14 +162,17 @@ public final class RequestCardModel {
         guard case .permission(let p)? = owner else { return nil }
         let folder = composer.flatMap { c in thread?.bot.flatMap { c.reading.channels[c.channel]?.bound[$0]?.bind.folder } }
         if let marked = markedSubject, marked.folder == folder { return marked.text }
-        let text = Self.subject(ofInput: p.input, folder: folder).map { subject in
-            let scalars = subject.unicodeScalars
-            guard scalars.count > Self.limit else { return CodeMarks.shown(subject) }
-            let (head, tail) = Self.ends(of: subject, keeping: Self.limit / 2)
-            return CodeMarks.shown(head) + "\u{2026}" + CodeMarks.shown(tail)
-        }
+        let text = Self.subject(ofInput: p.input, folder: folder).map(Self.shownLine)
         markedSubject = (folder, text)
         return text
+    }
+
+    /// `text` as one line is drawn: past `limit` scalars its first and last half around `…`, then marked as `subject` describes. The sessions board's rows draw a
+    /// command and a subject by it.
+    static func shownLine(_ text: String) -> String {
+        guard text.unicodeScalars.count > limit else { return CodeMarks.shown(text) }
+        let (head, tail) = ends(of: text, keeping: limit / 2)
+        return CodeMarks.shown(head) + "\u{2026}" + CodeMarks.shown(tail)
     }
 
     /// The first and the last `count` scalars of `text`, each end shortened to a Character boundary when one lies within a Character's usual length of the cut (a
@@ -308,6 +311,16 @@ public final class RequestCardModel {
         if let drawn = p.description, rest["description"] as? String == drawn { rest["description"] = nil }
         guard !rest.isEmpty, let data = try? JSONSerialization.data(withJSONObject: rest, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return nil }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Whether the card is a plain command: a `!command`, or a Bash permission whose whole input is its command, the `description` the card draws apart included (`otherInput` is nil).
+    /// The board's row offers Allow or Run beside a command it shows whole only then (#358): any other request, or a command with other input, is approved from its card.
+    public var isPlainCommand: Bool {
+        switch owner {
+        case .shell?: true
+        case .permission(let p)? where p.toolName == "Bash": command != nil && otherInput == nil
+        default: false
+        }
     }
 
     /// The input of a permission, or its plan in place of it, cut at `limit` characters unless `showAll`, with the marks of `shownCommand`.

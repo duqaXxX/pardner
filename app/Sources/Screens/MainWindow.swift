@@ -1,5 +1,5 @@
 // The main window (step-6 plan, screen 3.1; decisions in actions' app window design): the sidebar of channels,
-// the channel as a conversation with its Sessions tab, and the thread panel. Text an agent wrote is drawn
+// the channel as a conversation or the sessions board of every channel, and the thread panel. Text an agent wrote is drawn
 // read as Markdown as it arrives (`MarkdownBlocks`, #73), into pieces the app draws itself: nothing in it runs or loads (AD 4.4). Colours, radii and the gap come from the design system's tokens.
 import Conversation
 import DesignSystem
@@ -59,6 +59,12 @@ struct StartCover: View {
     }
 }
 
+/// A thread the panel shows, with its channel: on the sessions board the panel's thread is in a channel other than the one last shown (sessions board design, 5).
+struct ThreadPlace: Equatable {
+    let channel: Data
+    let key: String
+}
+
 /// The window's content for a reading model; `channel` and `thread` start the selection.
 public struct MainWindow: View {
     let model: ReadingModel
@@ -79,10 +85,12 @@ public struct MainWindow: View {
     /// The clock the usage boxes count from; nil is the real one (the screenshots fix it).
     let now: Date?
     @State private var channel: Data?
-    @State private var thread: String?
+    /// The thread the owner opened, with its channel: the channel shown on screen, or on the board the one the row opened it from.
+    @State private var thread: ThreadPlace?
+    /// The sessions board is in the centre in place of a channel; `shown` is then the channel of the panel's thread, or the one last shown.
+    @State private var onBoard: Bool
     /// What the right column shows (files and GitHub panels design, section 5); nil is a closed column. `thread` stays the thread the owner opened, which the Files panel follows.
     @State private var side: SidePanel?
-    @State private var tab: Tab = .conversation
     @Environment(FileOpener.self) private var opener: FileOpener?
     /// Holds the issue card (`GithubViewer`); its name is not `github`, which the body's local of that name would hide.
     @Environment(GithubPanelModel.self) private var githubPanel: GithubPanelModel?
@@ -91,10 +99,8 @@ public struct MainWindow: View {
     /// Whether the viewer's thread panel was hidden by the bar's toggle, until the viewer closes.
     @State private var viewerPanelHidden = false
 
-    enum Tab: String, CaseIterable { case conversation = "Conversation", sessions = "Sessions" }
-
-    /// The window over `model`, with a channel and a thread open when given.
-    public init(model: ReadingModel, devices: DevicesModel? = nil, settings: SettingsModel? = nil, channels: ChannelsModel? = nil, sections: SectionsModel? = nil, composers: Composers? = nil, history: HistoryModel? = nil, link: LinkModel? = nil, channel: Data? = nil, thread: String? = nil, now: Date? = nil) {
+    /// The window over `model`, with a channel and a thread open when given, or on the board.
+    public init(model: ReadingModel, devices: DevicesModel? = nil, settings: SettingsModel? = nil, channels: ChannelsModel? = nil, sections: SectionsModel? = nil, composers: Composers? = nil, history: HistoryModel? = nil, link: LinkModel? = nil, channel: Data? = nil, thread: String? = nil, onBoard: Bool = false, now: Date? = nil) {
         self.model = model
         self.history = history
         self.now = now
@@ -105,8 +111,9 @@ public struct MainWindow: View {
         self.composers = composers
         self.link = link
         _channel = State(initialValue: channel)
-        _thread = State(initialValue: thread)
+        _thread = State(initialValue: thread.flatMap { key in (channel ?? Self.ordered(model).first).map { ThreadPlace(channel: $0, key: key) } })
         _side = State(initialValue: thread.map(SidePanel.thread))
+        _onBoard = State(initialValue: onBoard)
     }
 
     /// The window's least width: the columns' least widths and their dividers, the side panel's too while one shows.
@@ -118,15 +125,50 @@ public struct MainWindow: View {
     static func cardShown(file: Bool, issue: Bool) -> Bool { file || issue }
     private var cardShown: Bool { Self.cardShown(file: opener?.shown != nil, issue: githubPanel?.viewer.isOpen == true) }
 
-    // The panel shows a thread only while the channel shown holds it.
-    private var openThread: MessageThread? { Self.openThread(in: shown, key: thread) }
+    // The panel shows a thread only while its channel holds it.
+    private var openThread: MessageThread? { Self.openThread(in: thread.flatMap { model.channels[$0.channel] }, key: thread?.key) }
+    /// The panel's thread with its channel while it shows, which the paged history keeps and asks the pages of.
+    private var openPlace: ThreadPlace? { openThread == nil ? nil : thread }
     /// The side panel shown, given `github` (`githubOffered`, read once by the caller: a body asks it once and hands it down).
     private func sideShown(github: Bool) -> SidePanel? { SidePanel.shown(side, openThread: openThread?.key, github: github) }
     /// Whether the GitHub panel is offered in the channel shown: its setting is on and the bot the panel asks says the folder has a GitHub remote.
     private var githubOffered: Bool { shown.map { SidePanel.githubOffered(setting: githubOn, channel: $0, openThread: openThread, in: model) } ?? false }
-    /// The thread a channel's list opens: its panel replaces the Files panel.
-    private var threadBinding: Binding<String?> { Binding(get: { thread }, set: { thread = $0; side = SidePanel.afterThread($0, was: side) }) }
+    /// The thread a channel's list opens, in the channel shown: its panel replaces the Files panel.
+    private var threadBinding: Binding<String?> {
+        Binding(get: { thread.flatMap { $0.channel == shown?.id ? $0.key : nil } },
+                set: { key in
+                    thread = key.flatMap { key in shown.map { ThreadPlace(channel: $0.id, key: key) } }
+                    side = SidePanel.afterThread(thread?.key, was: side)
+                })
+    }
     private func closePanel() { (thread, side) = (nil, nil) }
+
+    /// A row of the board opened: its channel and its thread in one change, so that the panel it opens is in the channel shown (`.onChange(of: shown?.id)`).
+    private func open(_ row: SessionsBoard.Row) {
+        channel = row.channel
+        thread = ThreadPlace(channel: row.channel, key: row.key)
+        side = SidePanel.afterThread(row.key, was: side)
+    }
+
+    /// A channel of the sidebar chosen, or `Go to #channel`: the board is left for it.
+    private func show(_ id: Data) {
+        channel = id
+        onBoard = false
+    }
+
+    /// The board is entered: the Files and GitHub panels close (they belong to a channel), the panel's thread stays, and the history reads one page of every channel.
+    private func enterBoard() {
+        side = SidePanel.afterBoardEntered(side, openThread: openThread?.key)
+        guard let history else { return }
+        history.board = { [unowned history, now] in SessionsBoard.inputs(history: history, now: now ?? Date()) }
+        history.showBoard()
+    }
+
+    /// The board is left: for a channel other than the panel's thread's the panel closes, since the channel shown may not have changed (back to the one last shown).
+    private func leaveBoard() {
+        if thread?.channel != shown?.id { closePanel() }
+        history?.show(shown?.id)
+    }
 
     /// The thread the panel shows: `key` while `channel` holds it, else nil (the panel stays closed). A thread that settles as a word or
     /// as never run closes the panel: it has no composer to keep.
@@ -205,10 +247,18 @@ public struct MainWindow: View {
         // The window's top edge is the window's own, under the hidden title bar. Each pane's host has a 32 point inset there (measured, macOS 27):
         // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
         .ignoresSafeArea(.container, edges: .top)
-        .onChange(of: shown?.id) { closePanel(); opener?.hide(); githubPanel?.viewer.close() }
-        // The channel on screen and the thread open ask their pages and let go of what they leave (paged-history design 5.2 to 5.4).
-        .onChange(of: shown?.id, initial: true) { history?.show($1) }
-        .onChange(of: openThread?.key, initial: true) { history?.open(thread: $1) }
+        // The panel stays while its thread is in the channel now shown: a row of the board opens its thread with its channel, and `Go to #channel` shows the thread's own.
+        .onChange(of: shown?.id) { _, now in
+            if thread?.channel != now { closePanel() }
+            opener?.hide()
+            githubPanel?.viewer.close()
+        }
+        // The channel on screen, the board and the thread open ask their pages and let go of what they leave (paged-history design 5.2 to 5.4; sessions board design 4.3).
+        .onChange(of: shown?.id, initial: true) { if !onBoard { history?.show($1) } }
+        .onChange(of: onBoard, initial: true) { was, on in
+            if on { enterBoard() } else if was { leaveBoard() }
+        }
+        .onChange(of: openPlace, initial: true) { _, place in history?.open(thread: place.map { HistoryModel.Key(channel: $0.channel, thread: $0.key) }) }
         // A main window that appears again (the Dock) opens on a channel of its own: a file shown before it closed is not drawn over it.
         .onAppear { opener?.hide(); githubPanel?.viewer.close() }
         // A file shown after the viewer closed draws its thread's panel again.
@@ -235,15 +285,24 @@ public struct MainWindow: View {
 
     /// The window's columns. Kept apart from `body` so the Xcode 26 compiler of the CI runners type-checks `body` in time.
     private func panes(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool, shownSide: SidePanel?, github: Bool) -> some View {
+        // The board's rows are built only while it shows; the sidebar's count is the channels' badges summed, which a board's `waitingTotal` is.
+        let board = onBoard ? SessionsBoard(reading: model, history: history, now: now ?? Date()) : nil
+        let waiting = SessionsBoard.waitingTotal(in: model)
         // The panes are hosted apart, so each one carries the window's font, colour and background itself.
-        PaneSplit(
+        return PaneSplit(
             panelOpen: panelOpen,
-            sidebar: pane(Sidebar(model: model, selected: shown?.id, choose: { channel = $0 }, openSettings: settings.map { settings in { settings.open($0) } },
-                                  channels: channels, sections: sections, link: link, usageBots: bots.map { ($0.id, $0.name, $0.profile) }, now: now), background: PardnerColor.side, foreground: PardnerColor.sideText, underTitleBar: true),
+            sidebar: pane(Sidebar(model: model, selected: onBoard ? nil : shown?.id, choose: show, openSettings: settings.map { settings in { settings.open($0) } },
+                                  channels: channels, sections: sections, link: link, usageBots: bots.map { ($0.id, $0.name, $0.profile) }, now: now,
+                                  board: SidebarBoard(chosen: onBoard, waiting: waiting > 0 ? waiting : nil, open: { onBoard = true })),
+                          background: PardnerColor.side, foreground: PardnerColor.sideText, underTitleBar: true),
             conversation: pane(Group {
-                if let c = shown {
+                if let board {
+                    SessionsBoardView(board: board, look: SessionRowLook(model: model, icons: icons, now: now), composers: composers, history: history, channels: Self.ordered(model),
+                                      firstChannel: order.first, chosen: openPlace, compact: panelOpen, open: open, show: show)
+                        .padding(.top, Columns.headerHeight)
+                } else if let c = shown {
                     // The header stands over this column from the top: the list starts under it.
-                    ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, history: history, tab: $tab, thread: threadBinding)
+                    ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, history: history, thread: threadBinding)
                         .padding(.top, Columns.headerHeight)
                 } else {
                     Empty(hint: Self.emptyHint(devicesRead: devices?.ready ?? false, hasBot: !bots.isEmpty,
@@ -251,20 +310,22 @@ public struct MainWindow: View {
                 }
             },
             // With no channel the pane has no header to move the window by, so it keeps the title bar's inset.
-            underTitleBar: shown != nil),
+            underTitleBar: shown != nil || onBoard),
             panel: pane(Group {
                 if let c = shown, let side = shownSide { sidePanel(side, channel: c, icons: icons, github: github) }
             }),
             // One header over the conversation and the panel; it goes through `pane` for the font, the environment (`deletions`) and Escape.
             header: pane(Group {
-                if let c = shown {
+                if let board {
+                    BoardHeader(summary: board.summary)
+                } else if let c = shown {
                     let buttons = SidePanel.headerButtons(paired: channels != nil, github: github)
-                    ChannelHeader(model: model, channel: c, channels: channels, tab: $tab, shown: shownSide,
+                    ChannelHeader(model: model, channel: c, channels: channels, shown: shownSide,
                                   toggleFiles: buttons.files ? { side = SidePanel.afterFilesButton(shownSide, openThread: openThread?.key) } : nil,
                                   toggleGithub: buttons.github ? { side = SidePanel.afterGithubButton(shownSide, openThread: openThread?.key) } : nil)
                 }
             }, underTitleBar: true),
-            showsHeader: shown != nil)
+            showsHeader: shown != nil || onBoard)
     }
 
     /// The side panel's content under the channel's header. The thread's panel stays mounted under the viewer and under the Files panel (hidden while that shows),
@@ -280,7 +341,7 @@ public struct MainWindow: View {
             if let t = openThread {
                 let viewerHasIt = opener?.shown.map { $0.home.channel == c.id && $0.home.thread == t.key } ?? false
                 ThreadPanel(model: model, icons: icons, thread: t, close: closePanel, composer: viewerHasIt ? nil : composers?.composer(channel: c.id, thread: t.key), channel: c.id, history: history,
-                            selector: (options, pick))
+                            selector: (options, pick), goTo: onBoard ? (title: "Go to " + Naming.channel(c.id, in: model), action: { onBoard = false }) : nil)
                 .padding(.top, Columns.headerHeight)
                 // Disabled too: a view at opacity 0 still has its composer in the responder chain and the key view loop, so Return would send into a thread nobody sees.
                 .opacity(overThread ? 0 : 1).allowsHitTesting(!overThread).accessibilityHidden(overThread).disabled(overThread)
@@ -468,6 +529,8 @@ struct Sidebar: View {
     var usageBots: [(id: Data, name: String, profile: BotProfile?)] = []
     /// The clock the boxes count from; nil is the real one.
     var now: Date?
+    /// The `Sessions` entry above the sections; nil where the window has no board.
+    var board: SidebarBoard?
     @State private var edit: SectionEdit?
     /// The New Section… requests made so far: each opens a field of its own (`SectionEdit.new`).
     @State private var openings = 0
@@ -549,6 +612,7 @@ struct Sidebar: View {
     /// The list over one reading of the tree: every row, menu and zone of a render takes the same `tree`.
     private func list(_ tree: SectionsModel.Tree) -> some View {
         VStack(alignment: .leading, spacing: PardnerMetrics.gap * 1.5) {
+            if let board { SessionsEntry(board: board) }
             if let sections {
                 if let line = SectionsMenu.line(current: sections.current, behind: sections.behind, notApplied: sections.notApplied) {
                     Text(line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.sideMuted)
@@ -669,6 +733,36 @@ struct Sidebar: View {
                 content
             }
         }
+    }
+}
+
+/// What the sidebar's `Sessions` entry shows and does: chosen while the board is in the centre, the count of every waiting session, and the way in.
+struct SidebarBoard {
+    let chosen: Bool
+    let waiting: Int?
+    let open: () -> Void
+}
+
+/// The `Sessions` entry above the sections (sessions board design, 2): the list icon, the word and the count of waiting sessions, 34 high, chosen on `sideRaised` and semibold as a channel's row.
+struct SessionsEntry: View {
+    let board: SidebarBoard
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: board.open) {
+            HStack(spacing: PardnerMetrics.gap) {
+                Image(systemName: "list.bullet").font(.system(size: 13, weight: .semibold)).frame(width: 15).accessibilityHidden(true)
+                Text("Sessions").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                if let waiting = board.waiting { WaitingBadge(count: waiting) }
+            }
+            .font(PardnerFont.ui(size: 14, weight: .semibold))
+            .padding(.horizontal, PardnerMetrics.gap + 2).frame(height: 34)
+            .background(board.chosen ? PardnerColor.sideRaised : hovered ? PardnerColor.sideRaised.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.clickable)
+        .onHover { hovered = $0 }
+        .accessibilityAddTraits(board.chosen ? .isSelected : [])
     }
 }
 

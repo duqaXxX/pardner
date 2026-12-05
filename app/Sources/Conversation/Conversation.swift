@@ -36,7 +36,7 @@ struct ReplyRecord: Sendable, Equatable {
     let json: String
 }
 
-/// A session's state, as the Sessions tab shows it.
+/// A session's state, as the sessions board shows it.
 public enum SessionState: Sendable, Equatable {
     case idle, running, waiting
 }
@@ -168,6 +168,8 @@ public struct MessageThread: Sendable, Equatable {
     public var bot: Data? { root?.kind == 2 ? root?.to : nil }
     public internal(set) var items: [Item] = []
     public internal(set) var prompts: [MessageRef: PromptStatus] = [:]
+    /// When the bot started each prompt it did, by the time of its start (the bot's clock): the sessions board counts a turn from it. A cut or an answer keeps it.
+    public internal(set) var started: [MessageRef: Date] = [:]
     // The prompt of each answer name (`MessageRef.answerName`), so that an answer is tied to its prompt before it is placed.
     var answered: [Data: MessageRef] = [:]
     public internal(set) var requests: [MessageRef: RequestStatus] = [:]
@@ -175,7 +177,7 @@ public struct MessageThread: Sendable, Equatable {
     public internal(set) var settlement: Settlement?
     /// The prompt was settled as a word or as never run: a message with the bot's lines under it, no session.
     public var isWord: Bool { settlement == .noSession || settlement == .notRun }
-    /// Whether the Sessions tab lists it: a prompt to a bot that was not settled as a word or as never run. A prompt with no sign yet
+    /// Whether the sessions board lists it: a prompt to a bot that was not settled as a word or as never run. A prompt with no sign yet
     /// is listed, so that a first turn with no text can still be opened.
     public var isSession: Bool { bot != nil && !isWord }
     /// Whether a summary that opens the thread stands under its opening message of kind `kind`: any prompt to a bot that is no word,
@@ -197,7 +199,7 @@ public struct MessageThread: Sendable, Equatable {
     var replied: [MessageRef: OwnerAnswer] = [:]
     // Why the bot did not take the last reply to a request, and which reply it was.
     var reasons: [MessageRef: Refusal] = [:]
-    /// The time of the newest message of the session's bot: the Sessions tab's order.
+    /// The time of the newest message of the session's bot: the sessions board's order.
     public internal(set) var lastReply: Date?
     /// The session's title, from the newest `title` text of its bot in position order (step D2 3.2).
     public internal(set) var sessionTitle: String?
@@ -353,11 +355,14 @@ public struct Channel: Sendable, Equatable {
 
     init(id: Data, own: Set<Data> = [], bots: Set<Data> = []) { (self.id, self.own, ownBots) = (id, own, bots) }
 
-    /// Whether every message read is a panel's request or an answer to one, by the rule `fold` hides them by (a channel with none is such too). A message with no
-    /// body yet, or any other, makes it false: what is not known to be panel traffic counts as an ordinary message. `prompts` are requests the person's device deleted:
-    /// the reading forgot them, and a bot's late reply to one (kinds 3 to 7) is panel traffic still.
+    /// Whether every message read is a panel's request or an answer to one, by the rule `fold` hides them by, or a name (kind 14: drawn as nothing, and the one
+    /// message a light start brings of a channel not shown; kinds 15 to 17 never reach such a channel), a channel with none being such too. A name counts whether
+    /// its body is opened or not; any other message with no body yet makes it false: what is not known to be panel traffic counts as an ordinary message. A name
+    /// proves nothing of the history that was not read: the caller reads it first. `prompts` are requests the person's device deleted: the reading forgot them,
+    /// and a bot's late reply to one (kinds 3 to 7) is panel traffic still.
     public func holdsOnlyPanelMessages(lateRepliesTo prompts: Set<MessageRef> = []) -> Bool {
         messages.allSatisfy { m in
+            if m.kind == 14 { return true }
             if m.panel != nil, case .prompt = m.body { return true }
             if let re = m.re, (3...7).contains(m.kind), panelPrompts.contains(re) || prompts.contains(re) { return true }
             return false
@@ -551,6 +556,7 @@ extension MessageThread {
         case .start where fromBot:
             if let re = m.re, prompts[re] != nil {
                 prompts[re] = .running
+                started[re] = m.time
                 owners.insert(re.device)
             }
         case .cut where fromBot: if let re = m.re, prompts[re] != nil { prompts[re] = .cut }

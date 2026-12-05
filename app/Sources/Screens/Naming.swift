@@ -64,7 +64,20 @@ enum Naming {
     }
 
     /// The date and the time of a message, for the tooltip of its time.
-    static func dateTime(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
+    static func dateTime(_ date: Date, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale, timeZone: timeZone))
+    }
+
+    /// When a session last replied, as the sessions board words it: `just now` under a minute, `N min ago` under an hour, the clock the same day,
+    /// `yesterday` the day before, else the date and time. A time after `now` (the bot's clock runs ahead) reads `just now`.
+    static func lastReplyAgo(_ date: Date, now: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return "just now" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
+        if calendar.isDate(date, inSameDayAs: now) { return time(date, locale: calendar.locale ?? .autoupdatingCurrent, timeZone: calendar.timeZone) }
+        if let before = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: before) { return "yesterday" }
+        return dateTime(date, locale: calendar.locale ?? .autoupdatingCurrent, timeZone: calendar.timeZone)
+    }
 
     /// A scheduled run's line, `Scheduled task started at 19:07`, from the bot's clock in epoch milliseconds, in the Mac's zone and with its
     /// time as every other time of the app; the day separator above says the day (#165). The terminal writes `Running scheduled task (Nov 24

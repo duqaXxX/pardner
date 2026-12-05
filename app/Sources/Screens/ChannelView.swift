@@ -1,5 +1,5 @@
-// The channel as a conversation, oldest at the top, with a thread's summary under the message that opened it,
-// and the Sessions tab ordered by the bot's last reply (first-screens decision 8).
+// The channel as a conversation, oldest at the top, with a thread's summary under the message that opened it. The sessions of every channel
+// are the board's (`SessionsBoardView`).
 import Conversation
 import DesignSystem
 import AppKit
@@ -15,7 +15,6 @@ struct ChannelView: View {
     var composers: Composers?
     /// What asks for older pages; nil where the window holds all it shows.
     var history: HistoryModel?
-    @Binding var tab: MainWindow.Tab
     @Binding var thread: String?
     /// Only makes the view draw again when the day, the time zone or the clock changes; the day words are computed from the moment of drawing.
     @State private var redraw = 0
@@ -41,38 +40,26 @@ struct ChannelView: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: PardnerMetrics.messageGap) {
-                    switch tab {
-                    case .conversation:
-                        if let history { OlderRow(history: history, key: HistoryModel.Key(channel: channel.id), rows: channel.timeline.count) }
-                        ForEach(channel.timeline, id: \.self) { position in
-                            if let m = byPosition[position] {
-                                if let day = days[m.position] ?? nil { DaySeparator(label: day) }
-                                block(m, queued: queued, joins: joined.contains(m.position))
-                            }
+                    if let history { OlderRow(history: history, key: HistoryModel.Key(channel: channel.id), rows: channel.timeline.count) }
+                    ForEach(channel.timeline, id: \.self) { position in
+                        if let m = byPosition[position] {
+                            if let day = days[m.position] ?? nil { DaySeparator(label: day) }
+                            block(m, queued: queued, joins: joined.contains(m.position))
                         }
-                    case .sessions:
-                        ForEach(channel.sessions, id: \.key) { t in
-                            HStack(spacing: PardnerMetrics.gap) {
-                                Summary(model: model, icons: icons, thread: t, open: { thread = t.key }, showsTitle: true)
-                                if t.state != .idle, let composers { StopButton(composer: composers.composer(channel: channel.id, thread: t.key), blinks: true) }
-                            }
-                        }
-                        // The end of the list asks the channel's older pages, whose sessions join it; keyed to the timeline, which grows with each page.
-                        if let history { OlderRow(history: history, key: HistoryModel.Key(channel: channel.id), rows: channel.timeline.count) }
                     }
-                    if tab == .conversation, let composers { PendingRows(model: composers.composer(channel: channel.id), icon: Naming.personIcon(model)) }
+                    if let composers { PendingRows(model: composers.composer(channel: channel.id), icon: Naming.personIcon(model)) }
                 }
                 // Room under the header before the first message and under the last; the sides line the text up with the header's title.
                 .padding(.top, PardnerMetrics.listEnd).padding(.horizontal, PardnerMetrics.margin).padding(.bottom, PardnerMetrics.listEnd)
             }
-            // One identity per channel and tab: the anchor is read when the scroll view is made, so without it a channel or a tab opened after
+            // One identity per channel: the anchor is read when the scroll view is made, so without it a channel opened after
             // another would keep the offset of the one before.
-            .id(channel.id.base64EncodedString() + tab.rawValue)
+            .id(channel.id.base64EncodedString())
             // The conversation opens at its newest message and follows a new one; one shorter than the view starts under the header, never at the
-            // bottom. The Sessions tab starts at the top.
-            .defaultScrollAnchor(tab == .conversation ? .bottom : .top)
+            // bottom.
+            .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.top, for: .alignment)
-            if tab == .conversation, let composers {
+            if let composers {
                 ComposerView(model: composers.composer(channel: channel.id), icons: icons)
             }
         }
@@ -601,30 +588,28 @@ struct Answered: View {
     }
 }
 
-/// A thread's summary: in the conversation a row with no ground under its message (#174, section 7); in the Sessions tab a card under its
-/// title, filling the row.
+/// A thread's summary: a row with no ground under its message (#174, section 7).
 struct Summary: View {
     let model: ReadingModel
     let icons: [Data: NSImage]
     let thread: MessageThread
     let open: () -> Void
-    var showsTitle = false
     /// The summary is under the message whose thread the panel shows: the row says so to a screen reader; it draws no label of its own.
     var isOpen = false
     @State private var hovered = false
 
     var body: some View {
-        Button(action: open) { if showsTitle { card } else { row } }
+        Button(action: open) { row }
         .buttonStyle(.clickable)
         .onHover { hovered = $0 }
         .onChange(of: isOpen) { hovered = false }
         .onDisappear { hovered = false }
-        .accessibilityLabel(Self.spoken(model: model, thread: thread, showsTitle: showsTitle))
+        .accessibilityLabel(Self.spoken(model: model, thread: thread))
         .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
 
     @ViewBuilder private var mark: some View {
-        if let bot = thread.bot { Avatar(name: Naming.sender(bot, in: model), isBot: true, icon: icons[bot], size: showsTitle ? 22 : 18).accessibilityHidden(true) }
+        if let bot = thread.bot { Avatar(name: Naming.sender(bot, in: model), isBot: true, icon: icons[bot], size: 18).accessibilityHidden(true) }
     }
 
     /// The row: the bot's mark, the replies, the session's title when it has one, the last reply and the state word, wrapping
@@ -641,29 +626,11 @@ struct Summary: View {
         .frame(minHeight: 24, alignment: .leading).contentShape(Rectangle())
     }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: thread.shownTitle).font(PardnerFont.ui(size: 14, weight: .semibold)).lineLimit(1)
-            HStack(spacing: 10) {
-                mark
-                Text(Naming.replies(thread.replies)).font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.brandText).lineLimit(1)
-                if let last = thread.lastReplyWords { Text(last).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1) }
-                if thread.bot != nil, let word = thread.state.pill { pill(word) }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(PardnerColor.muted)
-            }
-        }
-        .padding(.horizontal, 10).padding(.vertical, PardnerMetrics.gap)
-        .frame(minHeight: 36).frame(maxWidth: .infinity, alignment: .leading)
-        .background(PardnerColor.surface, in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(PardnerColor.line))
-    }
-
-    /// What the summary says to a screen reader: the title when it is drawn, then the bot, the replies, the last reply and the state word, when there are any.
-    static func spoken(model: ReadingModel, thread: MessageThread, showsTitle: Bool) -> String {
+    /// What the summary says to a screen reader: the session's title when it has one, then the bot, the replies, the last reply and the state word, when there are any.
+    static func spoken(model: ReadingModel, thread: MessageThread) -> String {
         let bot = thread.bot.map { Naming.sender($0, in: model) }
         let state = thread.bot == nil ? nil : thread.state.pill
-        return [showsTitle ? thread.shownTitle : thread.shownSessionTitle, bot, Naming.replies(thread.replies), thread.lastReplyWords, state].compactMap { $0 }.joined(separator: ", ")
+        return [thread.shownSessionTitle, bot, Naming.replies(thread.replies), thread.lastReplyWords, state].compactMap { $0 }.joined(separator: ", ")
     }
 
     private func pill(_ word: String) -> some View {
