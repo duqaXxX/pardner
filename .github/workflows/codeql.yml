@@ -47,35 +47,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Two commits: on a pull request the checkout is the merge commit, whose first parent is
-          # the base branch, which the step below compares with.
-          fetch-depth: 2
-      # The Swift analysis reads Swift sources alone, and they are all under app/: on a pull request
-      # that changes nothing there, nor this workflow, it would repeat the analysis of main. Every
-      # other run analyses, and so does a run where git cannot answer: `due` turns false only on
-      # "no difference". The paths match in any case: the runner's disk does not tell App/ from app/.
-      - id: due
-        env:
-          EVENT: ${{ github.event_name }}
-          LANGUAGE: ${{ matrix.language }}
-        run: |
-          due=true
-          if [ "$EVENT" = pull_request ] && [ "$LANGUAGE" = swift ] \
-            && git diff --quiet HEAD^1 HEAD -- ':(icase)app'; then
-            due=false
-          fi
-          echo "due=$due" >> "$GITHUB_OUTPUT"
       # The app's build joins the protocol script with Node and the package's TypeScript compiler.
       # No npm cache: a restored cache is code the job runs that no commit reviewed.
-      - if: matrix.language == 'swift' && steps.due.outputs.due == 'true'
+      - if: matrix.language == 'swift'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           package-manager-cache: false
-      - if: matrix.language == 'swift' && steps.due.outputs.due == 'true'
+      - if: matrix.language == 'swift'
         run: npm ci
-      - if: steps.due.outputs.due == 'true'
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -86,12 +67,11 @@ jobs:
       # build docs recommend, since Release builds every architecture otherwise. The two settings
       # are the ones CodeQL's own Swift autobuilder passes (github/codeql, swift/swift-autobuilder).
       # The package's two developer tools are not in the scheme and are not analysed.
-      - if: matrix.language == 'swift' && steps.due.outputs.due == 'true'
+      - if: matrix.language == 'swift'
         run: >-
           xcodebuild -project app/Pardner.xcodeproj -scheme Pardner -configuration Release
           -arch arm64 -derivedDataPath "$RUNNER_TEMP/derived"
           CODE_SIGNING_ALLOWED=NO SWIFT_USE_INTEGRATED_DRIVER=NO build
-      - if: steps.due.outputs.due == 'true'
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
