@@ -172,6 +172,29 @@ final class SessionsBoardTests: XCTestCase {
         XCTAssertEqual(row?.time, .turn(since: Deck.at(10)))
     }
 
+    /// A page holds the bot's title written when it closed the idle session an hour later, and with it the root, but not the start and answer below
+    /// the page: the prompt stays sent, and the bot's sign in the thread says it was taken (seen on the dev relay, 2026-12-05).
+    func testARootHeldWithoutItsAnswerButSettledByTheBotIsNoQueuedRow() {
+        var deck = Deck()
+        let root = deck.prompt("Reply with ok", in: one, at: 0)
+        deck.send(1, in: one, from: deck.bot, ["thread": root.hex, "say": "title", "markdown": "Reply with ok"], at: 600)
+        let board = built(deck)
+        XCTAssertTrue(board.running.isEmpty, "\(board.running.map(\.chip))")
+        XCTAssertEqual(board.ended.map(\.chip), [.ended])
+        XCTAssertEqual(board.summary, "Nothing waiting, nothing running")
+    }
+
+    /// A word typed in the thread gets the bot's text and no start, so its prompt stays sent for good.
+    func testAWordTheBotAnsweredInTheThreadIsNoQueuedRow() {
+        var deck = Deck()
+        let root = deck.ended("old", in: one, at: 0, answered: 10)
+        deck.prompt("/model opus", in: one, at: 900, thread: root)
+        deck.send(1, in: one, from: deck.bot, ["thread": root.hex, "say": "tell", "markdown": "Model set to opus."], at: 901)
+        let board = built(deck)
+        XCTAssertTrue(board.running.isEmpty, "\(board.running.map(\.chip))")
+        XCTAssertEqual(board.ended.map(\.chip), [.ended])
+    }
+
     func testTheTurnCountsFromTheNewestRunningPromptsStart() {
         var deck = Deck()
         let root = deck.ended("first", in: one, at: 0, answered: 5)
