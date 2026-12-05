@@ -54,15 +54,25 @@ final class RowSpinnerTests: XCTestCase {
         return seen.count > 1
     }
 
+    /// The turning is seen in `cacheDisplay`'s picture on macOS 27, where it was measured; on the CI runner's macOS 26 image the picture of a turning arc did not change
+    /// (run 47490974156, 2026-12-05), so these checks run from macOS 27: below it a still picture proves neither a turning arc nor a still one.
+    private func skipBelowMacOS27() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)),
+                          "the arc's turning is read from cacheDisplay's picture, which did not change on the macOS 26 runner image (run 47490974156)")
+    }
+
     func testARunningSpinnerTurns() throws {
+        try skipBelowMacOS27()
         XCTAssertTrue(try turns(host(Chip(true))))
     }
 
     func testAQueuedSpinnerStandsStill() throws {
+        try skipBelowMacOS27()
         XCTAssertFalse(try turns(host(Chip(false))))
     }
 
     func testASpinnerWhoseRowGoesFromQueuedToRunningTurnsFromThen() throws {
+        try skipBelowMacOS27()
         let chip = Chip(false)
         let hosting = host(chip)
         XCTAssertFalse(try turns(hosting))
