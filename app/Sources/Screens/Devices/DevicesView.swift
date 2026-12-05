@@ -250,7 +250,7 @@ struct AddDevice: View {
             Value(title: "Relay public key", variable: "RELAY_KEY", value: handoff.relayKey)
             Value(title: "Person id", variable: "RELAY_OWNER", value: handoff.person)
         }
-        Field(title: "Pairing string", hint: "The new device shows it when its values are set. Paste it here.", error: model.refusal.flatMap(Self.fieldError)) {
+        Field(title: "Pairing string", hint: Self.pairingHint(for: model.owner), error: model.refusal.flatMap(Self.fieldError)) {
             TextField("", text: $model.pasted).font(PardnerFont.mono(size: 12, weight: .regular)).accessibilityLabel("Pairing string")
         }
         .onChange(of: model.pasted) { model.edited() }
@@ -269,6 +269,13 @@ struct AddDevice: View {
                 .buttonStyle(PardnerButton(prominent: true)).disabled(model.working || model.pasted.isEmpty)
                 .keyboardShortcut(.defaultAction).accessibilityLabel("Check the pairing string")
         }
+    }
+
+    /// Where the string comes from: a bot prints it from `pardner setup`, another Mac shows it once its values are set.
+    static func pairingHint(for owner: SettingsModel.Pane) -> String {
+        owner == .bots
+            ? "Run pardner setup on the bot's machine. It prints this string at its end. Paste it here."
+            : "The new device shows it when its values are set. Paste it here."
     }
 
     /// The refusals about the pasted text itself show under its field; the others (not ready, an entry pending) say something else.
