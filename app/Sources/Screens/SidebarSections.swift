@@ -59,13 +59,13 @@ enum SectionsMenu {
     static func indented(_ group: SectionsModel.Group) -> String { String(repeating: "\u{2003}", count: group.depth) + group.name }
 }
 
-/// The count of sessions waiting for the person, in a pill.
+/// The count of sessions waiting for the person, in a pill of the agent's amber: the `Sessions` entry and the channel rows count the same thing and look the same.
 struct WaitingBadge: View {
     let count: Int
 
     var body: some View {
-        Text("\(count)").font(PardnerFont.ui(size: 11, weight: .bold)).foregroundStyle(PardnerColor.badgeInk)
-            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(PardnerColor.badge, in: Capsule())
+        Text("\(count)").font(PardnerFont.ui(size: 11, weight: .bold)).foregroundStyle(PardnerColor.agentInk)
+            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(PardnerColor.agent, in: Capsule())
             .accessibilityLabel("\(count) waiting for you")
     }
 }

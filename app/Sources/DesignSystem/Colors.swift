@@ -159,10 +159,6 @@ public enum PardnerColor {
     /// The ground of the bot's `@name` in a prompt, and its text.
     public static let mentionBg = Tokens.color("mention-bg")
     public static let mentionText = Tokens.color("mention-text")
-    /// Unread and attention counts.
-    public static let badge = Tokens.color("badge")
-    /// Text on `badge`.
-    public static let badgeInk = Tokens.color("badge-ink")
     /// The ground the file viewer draws an image or a Quick Look file on over the main window: `bg` darkened, so that the picture stands out from the columns around it. Text stands on `bg`.
     public static let viewerGround = Tokens.color("viewer-ground")
     /// The dimming under the file viewer's card, over the whole window: black at 50 percent in both appearances.

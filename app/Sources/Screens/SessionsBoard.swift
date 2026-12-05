@@ -15,35 +15,46 @@ struct SessionsBoard {
         case waiting = "Waiting for you"
         case running = "Running", queued = "Queued"
         case ended = "Ended", interrupted = "Interrupted", notRun = "Not run"
+
+        /// Whether the row draws the chip as a pill: only a state that adds to what its group and its icon say. A running, an ended or an unreadable waiting row has none.
+        var isPill: Bool {
+            switch self {
+            case .running, .ended, .waiting: false
+            default: true
+            }
+        }
     }
 
-    /// The line under a waiting row's title: `lead` in the line's own font, then `text`, in monospace when `monospaced`.
+    /// The detail of a row's second line: a waiting row's request, the activity of a running one, the start of an ended one's last reply. `lead` is in the line's own font, then `text`, in monospace when `monospaced`.
     struct Detail: Hashable {
         let lead: String?
         let text: String
         let monospaced: Bool
     }
 
-    /// The time a row shows: the newest reply, the turn's length, or when the queued prompt was sent.
+    /// The time a row shows: the turn's length, how long it has waited (for the owner, or in the queue), or when it ended.
     enum Time: Equatable {
-        case lastReply(Date)
         /// Counted from the bot's start; nil when nothing says when it began, and the row shows no time.
         case turn(since: Date?)
-        case sent(Date)
+        case waited(Date)
+        case ended(Date)
 
         func words(now: Date, calendar: Calendar = .autoupdatingCurrent) -> String? {
             switch self {
-            case .lastReply(let date): "Last reply " + Naming.lastReplyAgo(date, now: now, calendar: calendar)
-            case .turn(let since): since.map { "Turn " + Naming.elapsed(now.timeIntervalSince($0)) }
-            case .sent(let date): "Sent " + Naming.lastReplyAgo(date, now: now, calendar: calendar)
+            case .turn(let since): since.map { Naming.elapsed(now.timeIntervalSince($0)) }
+            case .waited(let date): Naming.waited(date, now: now)
+            case .ended(let date): Naming.endedWords(date, now: now, calendar: calendar)
             }
         }
     }
 
     struct Row: Identifiable {
+        /// The group is part of the identity: a `LazyVStack` that is handed the same id in another group's `ForEach` keeps the view it made for the row in the old group, drawn as it was (a
+        /// stopped session under `Ended` still `Running`, with its turn counting; measured on macOS 27, 2026-12-05; a `VStack` has no such cache). A row that changes group is another item.
         struct ID: Hashable {
             let channel: Data
             let key: String
+            let group: Group
         }
 
         let channel: Data
@@ -57,15 +68,34 @@ struct SessionsBoard {
         /// The oldest open request of a waiting row, and what it asks.
         let request: Message?
         let kind: OwnerRequest?
-        /// The time its order uses: the newest reply of the session's bot, else its opening message's.
+        /// An ended row whose thread has a reply the owner has not read and is not the thread the right column draws: the title in weight 600 and a dot before it (spec C; read marks design).
+        let unread: Bool
+        /// The time the ended group's order and the horizon use: the newest reply of the session's bot, else its opening message's.
         fileprivate let at: Date
         /// The place of its channel in the list, which breaks a tie.
         fileprivate let place: Int
 
-        var id: ID { ID(channel: channel, key: key) }
+        var id: ID { ID(channel: channel, key: key, group: group) }
+        /// The thread the row opens, which the panel's chosen band and the keyboard's selection name.
+        var location: ThreadPlace { ThreadPlace(channel: channel, key: key) }
     }
 
     let waiting: [Row], running: [Row], ended: [Row]
+    /// The ended rows the group shows before `Show N more` is clicked, and the count of the rest.
+    static let endedFirst = 5
+    var collapsedEnded: ArraySlice<Row> { ended.prefix(Self.endedFirst) }
+    var endedHidden: Int { max(0, ended.count - Self.endedFirst) }
+
+    /// The rows on screen, top to bottom: the waiting and the running ones, then the ended ones the group shows (the folded group's hidden rows are not reachable by the keyboard).
+    func visible(showingAllEnded: Bool) -> [Row] { waiting + running + (showingAllEnded ? ended : Array(collapsedEnded)) }
+
+    /// The selection after an arrow: `step` rows from `current` among `rows`, held at the first and the last; with no selection, or one that is not among the rows, the first row (the selection starts there).
+    static func moved(from current: ThreadPlace?, by step: Int, in rows: [ThreadPlace]) -> ThreadPlace? {
+        guard !rows.isEmpty else { return nil }
+        guard let current, let at = rows.firstIndex(of: current) else { return rows[0] }
+        return rows[min(max(at + step, 0), rows.count - 1)]
+    }
+
     /// The channel whose next page moves the horizon (4.2): nil when every listed channel holds its first message, and while a floor is not read.
     let horizonChannel: Data?
     /// The time before which an ended session is not shown yet; nil with no horizon.
@@ -74,15 +104,17 @@ struct SessionsBoard {
     let waitingTotal: Int
 
     /// `channels` is the list the sidebar shows (no Panels channel), `done` the channels whose first message is held, `floors` each channel's link floor
-    /// (a position: every message of it at or above is held).
-    init(model: ReadingModel, channels: [Data], done: Set<Data>, floors: [Data: Int], now: Date) {
+    /// (a position: every message of it at or above is held). `readMarks` says which ended rows carry a reply not read (nil: none does), except the thread `drawn`
+    /// by the right column, whose replies the panel shows as they come, so that the dot cannot flash between a reply and the mark it writes.
+    init(model: ReadingModel, channels: [Data], done: Set<Data>, floors: [Data: Int], now: Date, readMarks: ReadMarks? = nil, drawn: ThreadPlace? = nil) {
         var rows: [Row] = []
         var total = 0
         for (place, id) in channels.enumerated() {
             guard let channel = model.channels[id] else { continue }
             total += Sidebar.waitingCount(channel) ?? 0
+            let unread = { (thread: MessageThread) in ThreadPlace(channel: id, key: thread.key) != drawn && readMarks?.isUnread(thread: thread, in: id) == true }
             for thread in channel.threads.values where thread.isSession {
-                if let row = Self.row(of: thread, in: channel, place: place) { rows.append(row) }
+                if let row = Self.row(of: thread, in: channel, place: place, isUnread: unread) { rows.append(row) }
             }
         }
         waitingTotal = total
@@ -99,13 +131,21 @@ struct SessionsBoard {
         }
         (self.horizon, horizonChannel) = lacking ? (nil, nil) : (horizon, from)
 
-        waiting = rows.filter { $0.group == .waiting }.sorted(by: Self.newest)
-        // The longest turn first; a row with no turn to count (queued, or running on work with no time) after them, the newest first.
+        // The one waiting longest first: by the time of its oldest open request.
+        waiting = rows.filter { $0.group == .waiting }.sorted { a, b in
+            if case .waited(let x) = a.time, case .waited(let y) = b.time, x != y { return x < y }
+            return Self.before(a, b)
+        }
+        // The longest turn first; then the rows running with no turn to count (work with no time), the newest reply first; then the queued ones, by the time they were sent, the oldest first (the one
+        // that waited longest). Each kind has its own key and the kinds their own rank, so that the order is a strict weak one (the queued rows' send time against a reply time was not).
         running = rows.filter { $0.group == .running }.sorted { a, b in
             switch (a.time, b.time) {
             case (.turn(let x?), .turn(let y?)): x != y ? now.timeIntervalSince(x) > now.timeIntervalSince(y) : Self.before(a, b)
             case (.turn(_?), _): true
             case (_, .turn(_?)): false
+            case (.waited(let x), .waited(let y)): x != y ? x < y : Self.newest(a, b)
+            case (.waited, _): false
+            case (_, .waited): true
             default: Self.newest(a, b)
             }
         }
@@ -128,12 +168,12 @@ struct SessionsBoard {
 
     private static func before(_ a: Row, _ b: Row) -> Bool { a.place != b.place ? a.place < b.place : a.key < b.key }
 
-    private static func row(of thread: MessageThread, in channel: Channel, place: Int) -> Row? {
+    private static func row(of thread: MessageThread, in channel: Channel, place: Int, isUnread: (MessageThread) -> Bool) -> Row? {
         guard let root = thread.root else { return nil }
         let at = thread.lastReply ?? root.time
         func make(_ group: Group, _ chip: Chip, _ time: Time, detail: Detail? = nil, request: Message? = nil, kind: OwnerRequest? = nil) -> Row {
             Row(channel: channel.id, key: thread.key, title: thread.shownTitle, bot: thread.bot, group: group, chip: chip, detail: detail, time: time,
-                request: request, kind: kind, at: at, place: place)
+                request: request, kind: kind, unread: group == .ended && isUnread(thread), at: at, place: place)
         }
         switch thread.state {
         case .waiting:
@@ -142,20 +182,21 @@ struct SessionsBoard {
                 if case .message(let m) = item, thread.requests[m.ref] == .open { m } else { nil }
             }.first
             let kind = request?.ownerRequest
-            return make(.waiting, chip(of: kind), .lastReply(at), detail: kind.flatMap { detail(of: $0, thread: thread, in: channel) }, request: request, kind: kind)
+            return make(.waiting, chip(of: kind), .waited(request?.time ?? at), detail: kind.flatMap { detail(of: $0, thread: thread, in: channel) }, request: request, kind: kind)
         case .running:
             let turn = thread.prompts.compactMap { $0.value == .running ? thread.started[$0.key] : nil }.max()
                 ?? thread.openLines.compactMap { line -> Date? in if case .running(let since) = thread.state(of: line) { since } else { nil } }.min()
-            return make(.running, .running, .turn(since: turn))
+            return make(.running, .running, .turn(since: turn), detail: runningDetail(of: thread, in: channel))
         case .idle:
-            guard let (prompt, status) = newestPrompt(of: thread) else { return make(.ended, .ended, .lastReply(at)) }
+            let ended = Time.ended(at), reply = lastReply(of: thread)
+            guard let (prompt, status) = newestPrompt(of: thread) else { return make(.ended, .ended, ended, detail: reply) }
             switch status {
             // Sent and not taken, by the thread's own rule: a root held without its answer (a page below it) or a word the bot answered in the
             // thread stays sent, and the bot's sign after it says it was taken.
-            case .sent where thread.awaitsBot(prompt.ref): return make(.running, .queued, .sent(prompt.time))
-            case .cut: return make(.ended, .interrupted, .lastReply(at))
-            case .notRead: return make(.ended, .notRun, .lastReply(at))
-            case .sent, .running, .answered: return make(.ended, .ended, .lastReply(at))
+            case .sent where thread.awaitsBot(prompt.ref): return make(.running, .queued, .waited(prompt.time))
+            case .cut: return make(.ended, .interrupted, ended, detail: reply)
+            case .notRead: return make(.ended, .notRun, ended, detail: reply)
+            case .sent, .running, .answered: return make(.ended, .ended, ended, detail: reply)
             }
         }
     }
@@ -168,6 +209,31 @@ struct SessionsBoard {
         return thread.root.flatMap { root in thread.prompts[root.ref].map { (root, $0) } }
     }
 
+    /// What the newest open call does, as the thread's own line draws it: the verb and the subject in monospace (`Running` `npx biome check`), or the title with its details (`Wait 60 seconds ·
+    /// running in background`). nil while no call is open: the turn is the bot thinking.
+    private static func runningDetail(of thread: MessageThread, in channel: Channel) -> Detail? {
+        guard let line = thread.openLines.last(where: { if case .running = thread.state(of: $0) { true } else { false } }) else { return nil }
+        let f = line.fields, form = LineForm(f)
+        let folder = thread.bot.flatMap { channel.bound[$0]?.bind.folder }
+        let parts = LineRow.shownTitle(f, form, folder: folder)
+        // One line with a mark for each break, as a request's command is (`oneLine`); a call with no words has no detail, which would otherwise be a lone separator.
+        if let subject = parts.subject.map(oneLine), !subject.isEmpty { return Detail(lead: parts.verb.isEmpty ? nil : parts.verb, text: subject, monospaced: true) }
+        let text = oneLine([parts.verb, LineRow.headWords(f, form)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+        return text.isEmpty ? nil : Detail(lead: nil, text: text, monospaced: false)
+    }
+
+    /// The first paragraph with a word in it of the newest text the bot wrote (an answer's segment, which the thread draws as one text), read as Markdown into one line (`Markup.preview`), prose-marked,
+    /// and cut at `replyCharacters`, which a line one row can show never needs.
+    private static func lastReply(of thread: MessageThread) -> Detail? {
+        for item in thread.items.reversed() {
+            guard case .answer(let group) = item, let said = Markup.preview(of: group.shown) else { continue }
+            return Detail(lead: nil, text: CodeMarks.shownInProse(String(said.prefix(replyCharacters))), monospaced: false)
+        }
+        return nil
+    }
+
+    private static let replyCharacters = 240
+
     private static func chip(of kind: OwnerRequest?) -> Chip {
         switch kind {
         case .permission?, .shell?: .needsApproval
@@ -179,17 +245,35 @@ struct SessionsBoard {
         }
     }
 
+    /// The mark a line break is written as on the row's one line: the row shows the whole of what is on it, so that a second line cannot hide behind the first (the card shows the lines as they are).
+    static let lineBreakMark = "\u{21B5}"
+
+    /// `text` as the row's one line: each line break (LF, CR, CRLF as one, U+2028, U+2029) written as ` ↵ `, then marked and cut as the card's subject is.
+    static func oneLine(_ text: String) -> String {
+        var written = String.UnicodeScalarView()
+        var previous: Unicode.Scalar?
+        for scalar in text.unicodeScalars {
+            defer { previous = scalar }
+            switch scalar {
+            case "\n" where previous == "\r": continue // the second half of a CRLF, which the CR wrote
+            case "\n", "\r", "\u{2028}", "\u{2029}": written.append(contentsOf: " \(lineBreakMark) ".unicodeScalars)
+            default: written.append(scalar)
+            }
+        }
+        return RequestCardModel.shownLine(String(written))
+    }
+
     /// A permission's tool and what it touches, a command as the card draws it, a question's first text in curly quotes; any other request has none.
-    /// Every text goes through the marks the card writes (#178), and a long one is cut as the card's subject is.
+    /// Every text goes through the marks the card writes (#178), and a long one is cut as the card's subject is; a command and a subject are one line, with a mark for each line break (`oneLine`).
     private static func detail(of kind: OwnerRequest, thread: MessageThread, in channel: Channel) -> Detail? {
         switch kind {
         case .permission(let p):
             let folder = thread.bot.flatMap { channel.bound[$0]?.bind.folder }
             let tool = CodeMarks.shownInProse(p.toolName)
             guard let subject = RequestCardModel.subject(ofInput: p.input, folder: folder) else { return Detail(lead: nil, text: tool, monospaced: false) }
-            return Detail(lead: tool, text: RequestCardModel.shownLine(subject), monospaced: true)
+            return Detail(lead: tool, text: oneLine(subject), monospaced: true)
         case .shell(let command, _):
-            return Detail(lead: nil, text: RequestCardModel.shownLine(command), monospaced: true)
+            return Detail(lead: nil, text: oneLine(command), monospaced: true)
         case .question(let asked):
             return asked.first.map { Detail(lead: nil, text: "\u{201C}" + RequestCardModel.shownLine($0.text) + "\u{201D}", monospaced: false) }
         case .setup, .hold, .terminal:

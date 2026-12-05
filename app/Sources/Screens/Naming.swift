@@ -68,15 +68,24 @@ enum Naming {
         date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale, timeZone: timeZone))
     }
 
-    /// When a session last replied, as the sessions board words it: `just now` under a minute, `N min ago` under an hour, the clock the same day,
-    /// `yesterday` the day before, else the date and time. A time after `now` (the bot's clock runs ahead) reads `just now`.
-    static func lastReplyAgo(_ date: Date, now: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
+    /// How long a session has waited, for the owner or in the queue, as the sessions board words it: `just now` under a minute, `N min ago`, `N h ago`, `N d ago`; a date would not fit the
+    /// time column. A time after `now` (the bot's clock runs ahead) reads `just now`.
+    static func waited(_ date: Date, now: Date) -> String {
         let seconds = now.timeIntervalSince(date)
         if seconds < 60 { return "just now" }
         if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
-        if calendar.isDate(date, inSameDayAs: now) { return time(date, locale: calendar.locale ?? .autoupdatingCurrent, timeZone: calendar.timeZone) }
+        if seconds < 86_400 { return "\(Int(seconds / 3600)) h ago" }
+        return "\(Int(seconds / 86_400)) d ago"
+    }
+
+    /// When a session ended, as the sessions board words it: the clock the same day, `yesterday`, else the day and month (`3 Dec`), with the year when it is not the current one. A time after
+    /// `now` (the bot's clock runs ahead) reads as `now` does.
+    static func endedWords(_ date: Date, now: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
+        let date = min(date, now), locale = calendar.locale ?? .autoupdatingCurrent
+        if calendar.isDate(date, inSameDayAs: now) { return time(date, locale: locale, timeZone: calendar.timeZone) }
         if let before = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: before) { return "yesterday" }
-        return dateTime(date, locale: calendar.locale ?? .autoupdatingCurrent, timeZone: calendar.timeZone)
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).day().month(.abbreviated)
+        return date.formatted(calendar.isDate(date, equalTo: now, toGranularity: .year) ? style : style.year())
     }
 
     /// A scheduled run's line, `Scheduled task started at 19:07`, from the bot's clock in epoch milliseconds, in the Mac's zone and with its

@@ -16,6 +16,11 @@ struct ChannelView: View {
     /// What asks for older pages; nil where the window holds all it shows.
     var history: HistoryModel?
     @Binding var thread: String?
+    /// The key of a thread whose first message the channel shows as it opens (`#channel` on the board's row); the view clears it once it has taken it, found or not.
+    var reveal: Binding<String?> = .constant(nil)
+    /// The position of the message being brought into view, until it is: the lazy stack places rows it has not drawn by estimates, so the first `scrollTo` lands short and each drawing of rows moves the
+    /// estimate, and the view asks again at each until the message shows (or the owner scrolls).
+    @State private var revealing: Int?
     /// Only makes the view draw again when the day, the time zone or the clock changes; the day words are computed from the moment of drawing.
     @State private var redraw = 0
     /// The connection's lights and the person's active bots: a prompt its offline bot has not taken says so (connection notices design 4.4).
@@ -38,27 +43,46 @@ struct ChannelView: View {
                 Text(line).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.delText)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PardnerMetrics.margin).padding(.vertical, PardnerMetrics.gap)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: PardnerMetrics.messageGap) {
-                    if let history { OlderRow(history: history, key: HistoryModel.Key(channel: channel.id), rows: channel.timeline.count) }
-                    ForEach(channel.timeline, id: \.self) { position in
-                        if let m = byPosition[position] {
-                            if let day = days[m.position] ?? nil { DaySeparator(label: day) }
-                            block(m, queued: queued, joins: joined.contains(m.position))
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: PardnerMetrics.messageGap) {
+                        if let history { OlderRow(history: history, key: HistoryModel.Key(channel: channel.id), rows: channel.timeline.count) }
+                        ForEach(channel.timeline, id: \.self) { position in
+                            if let m = byPosition[position] {
+                                if let day = days[m.position] ?? nil { DaySeparator(label: day) }
+                                block(m, queued: queued, joins: joined.contains(m.position))
+                                    .onScrollVisibilityChange(threshold: 0.25) { if $0, revealing == m.position { revealing = nil } }
+                            }
                         }
+                        if let composers { PendingRows(model: composers.composer(channel: channel.id), icon: Naming.personIcon(model)) }
                     }
-                    if let composers { PendingRows(model: composers.composer(channel: channel.id), icon: Naming.personIcon(model)) }
+                    // Room under the header before the first message and under the last; the sides line the text up with the header's title.
+                    .padding(.top, PardnerMetrics.listEnd).padding(.horizontal, PardnerMetrics.margin).padding(.bottom, PardnerMetrics.listEnd)
                 }
-                // Room under the header before the first message and under the last; the sides line the text up with the header's title.
-                .padding(.top, PardnerMetrics.listEnd).padding(.horizontal, PardnerMetrics.margin).padding(.bottom, PardnerMetrics.listEnd)
+                // One identity per channel: the anchor is read when the scroll view is made, so without it a channel opened after
+                // another would keep the offset of the one before.
+                .id(channel.id.base64EncodedString())
+                // The conversation opens at its newest message and follows a new one; one shorter than the view starts under the header, never at the
+                // bottom.
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+                // Sent to a message, the view is no longer at its end, so the anchor does not follow the end (a later message does not take it back down); the owner reading to the end follows it again.
+                .onChange(of: reveal.wrappedValue, initial: true) { _, key in
+                    guard let key else { return }
+                    reveal.wrappedValue = nil
+                    guard let root = ordered.first(where: { Self.opens($0, in: channel, thread: key) }) else { return }
+                    revealing = root.position
+                    proxy.scrollTo(root.position, anchor: .top)
+                }
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height }) { _, _ in
+                    if let revealing { proxy.scrollTo(revealing, anchor: .top) }
+                }
+                .onScrollPhaseChange { _, phase in
+                    if phase == .interacting { revealing = nil }
+                }
+                // The view is kept across a sidebar choice; a root taller than four viewports never reaches the visibility that clears this, and would send the next channel to its own message at the same position.
+                .onChange(of: channel.id) { revealing = nil }
             }
-            // One identity per channel: the anchor is read when the scroll view is made, so without it a channel opened after
-            // another would keep the offset of the one before.
-            .id(channel.id.base64EncodedString())
-            // The conversation opens at its newest message and follows a new one; one shorter than the view starts under the header, never at the
-            // bottom.
-            .defaultScrollAnchor(.bottom)
-            .defaultScrollAnchor(.top, for: .alignment)
             if let composers {
                 ComposerView(model: composers.composer(channel: channel.id), icons: icons)
             }
@@ -636,7 +660,7 @@ struct Summary: View {
     private func pill(_ word: String) -> some View {
         let waiting = thread.state == .waiting
         return HStack(spacing: 6) {
-            if waiting { Circle().fill(PardnerColor.badge).frame(width: 7, height: 7) }
+            if waiting { Circle().fill(PardnerColor.agent).frame(width: 7, height: 7) }
             Text(word).font(PardnerFont.ui(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
         }
         .foregroundStyle(waiting ? PardnerColor.agentText : PardnerColor.brandText)

@@ -233,25 +233,6 @@ final class RequestCardTests: XCTestCase {
                        "equal strings: the rest does not repeat it")
     }
 
-    /// The board's row keeps Allow only for a plain command: a Bash permission whose whole input is its command (the description the card draws apart), or a `!command` (#358, review round 4).
-    func testOnlyAPlainCommandIsPlain() throws {
-        func plain(_ request: [String: Any]) -> Bool { makeCard(request).0.isPlainCommand }
-        XCTAssertTrue(plain(bash(["command": "npm test"])))
-        XCTAssertTrue(plain(bash(["command": "npm test", "description": "Run the tests"], description: "Run the tests")), "the description the card draws is no other input")
-        XCTAssertTrue(plain(["type": "shell", "command": "npm test", "folder": "/work"]))
-        XCTAssertFalse(plain(bash(["command": "npm test", "dangerouslyDisableSandbox": true])), "the sandbox flag is other input")
-        XCTAssertFalse(plain(bash(["command": "npm test", "description": "Run it elsewhere"], description: "Run the tests")), "a description the card does not draw")
-        XCTAssertFalse(plain(bash(["command": "npm test", "timeout": 600000])))
-        XCTAssertFalse(plain(bash(["command": ""])), "an empty command has no command")
-        XCTAssertFalse(plain(bash(["command": 7])), "a command that is no string is other input")
-        XCTAssertFalse(plain(bash(["file_path": "a.md"])), "no command")
-        XCTAssertFalse(plain(bash(["command": "npm test"], plan: "1. run it")), "a plan approval draws its plan")
-        XCTAssertFalse(plain(["type": "permission", "toolName": "mcp__x__run", "input": ["command": "ls"], "title": NSNull(), "description": NSNull(), "plan": NSNull()]), "a tool that is not Bash")
-        XCTAssertFalse(plain(permission), "a file permission")
-        XCTAssertFalse(plain(["type": "permission", "toolName": "WebFetch", "input": ["url": "https://example.com"], "title": NSNull(), "description": NSNull(), "plan": NSNull()]))
-        XCTAssertFalse(plain(["type": "hold", "link": "https://example.com"]), "a request that is no command")
-    }
-
     /// The rest of the input is cut at `limit` until Show all, as any input is.
     func testTheRestOfAnInputIsCutAtTheLimit() throws {
         let (card, _, _) = makeCard(bash(["command": "ls", "stdin": String(repeating: "x", count: 5000)]))

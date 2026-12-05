@@ -32,6 +32,8 @@ private final class FakeHistory: HistorySource {
     var moves = true
     /// The bot a channel page's messages are prompts to, each one opening a session; `nil` for plain rows.
     var promptsTo: Data?
+    /// With `promptsTo`: each channel page delivers this many ended sessions (a prompt, the bot's start and its reply) instead of `script`'s plain rows; the script's row count still moves the floor.
+    var endedPerPage: Int?
     private var pages = 0
 
     init(_ model: ConversationModel) { self.model = model }
@@ -69,7 +71,14 @@ private final class FakeHistory: HistorySource {
         let answer = { [self] in
             let (rows, done) = script(key)
             let floor = floors[key] ?? 100
-            let views = key.thread == nil ? (floor - rows..<floor).map { message(at: $0, kind: promptsTo == nil ? 1 : 2, to: promptsTo, in: channel) } : []
+            let views: [HostValue]
+            if key.thread != nil {
+                views = []
+            } else if let count = endedPerPage, let bot = promptsTo {
+                views = endedSessions(count, below: floor, bot: bot, in: channel)
+            } else {
+                views = (floor - rows..<floor).map { message(at: $0, kind: promptsTo == nil ? 1 : 2, to: promptsTo, in: channel) }
+            }
             if moves { floors[key] = floor - max(rows, 1) }
             if !views.isEmpty { model?.apply(.delivered(views)) }
             var effect: [String: HostValue] = ["do": .string("page"), "page": .number(Double(id)), "channel": .bytes(channel), "done": .bool(done)]
@@ -86,14 +95,29 @@ private final class FakeHistory: HistorySource {
         for answer in answers { answer() }
     }
 
-    /// A message of `kind` at `position`, named by its place, as `AppLink` delivers it.
-    func message(at position: Int, kind: Int = 1, from sender: Data? = nil, to: Data? = nil, re: MessageRef? = nil, in room: Data? = nil) -> HostValue {
+    /// `count` sessions that ended, the newest just below `floor`: each a prompt to `bot`, the bot's start and its reply in the thread, three positions each, as the link delivers a page.
+    func endedSessions(_ count: Int, below floor: Int, bot: Data, in room: Data) -> [HostValue] {
+        let name = { (position: Int) in Data([UInt8(position / 256), UInt8(position % 256)] + Array(repeating: 7, count: 14)) }
+        return (0..<count).flatMap { i -> [HostValue] in
+            let at = floor - 3 * (count - i)
+            let root = MessageRef(device: alice, name: name(at))
+            return [
+                message(at: at, kind: 2, to: bot, in: room, name: name(at), text: #"{"text":"session \#(at)"}"#),
+                message(at: at + 1, kind: 3, from: bot, re: root, in: room, name: name(at + 1), text: "{}"),
+                message(at: at + 2, kind: 5, from: bot, re: root, in: room, name: name(at + 2), thread: root, text: #"{"markdown":"Done."}"#),
+            ]
+        }
+    }
+
+    /// A message of `kind` at `position`, named by its place (or by `name`), as `AppLink` delivers it.
+    func message(at position: Int, kind: Int = 1, from sender: Data? = nil, to: Data? = nil, re: MessageRef? = nil, in room: Data? = nil, name: Data? = nil, thread: MessageRef? = nil, text: String? = nil) -> HostValue {
         .object([
             "do": .string("message"), "position": .number(Double(position)), "channel": .bytes(room ?? channel), "sender": .bytes(sender ?? alice),
-            "name": .bytes(Data(repeating: UInt8(position), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)),
+            "name": .bytes(name ?? Data(repeating: UInt8(position), count: 16)), "epoch": .bytes(Data(repeating: 9, count: 32)),
             "time": .number(1_700_000_000_000 + Double(position) * 1000), "kind": .number(Double(kind)), "to": to.map { .bytes($0) } ?? .null, "blobs": .array([]),
             "again": .bool(false), "re": re.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null, "files": .array([]),
-            "text": .string(kind == 1 ? #"{"text":"row \#(position)"}"# : (kind == 2 ? #"{"text":"prompt"}"# : "{}")),
+            "thread": thread.map { .object(["device": .bytes($0.device), "name": .bytes($0.name)]) } ?? .null,
+            "text": .string(text ?? (kind == 1 ? #"{"text":"row \#(position)"}"# : (kind == 2 ? #"{"text":"prompt"}"# : "{}"))),
         ])
     }
 }
@@ -874,6 +898,39 @@ final class HistoryModelTests: XCTestCase {
         XCTAssertEqual(source.asked.count, 13, "the go of eight pages, then one of five")
     }
 
+    /// The end row on screen was made for a list shorter than the one the go leaves (the window has not drawn the last page's rows yet): the go takes its place for the old list's and asks no
+    /// go of its own. A row made for the list the go leaves is the end of that list, and the go asks one more.
+    func testTheEndRowReachedDuringAGoForAShorterListThanTheGoLeavesAsksNoMoreAndOneForTheSameListDoes() async {
+        let (model, source) = rig()
+        provide(model, source, [channel, second, third], perEnded: 5)
+        model.history.showBoard()
+        await settle(source)
+        let left = model.history.board?().shownEnded ?? 0
+        XCTAssertGreaterThan(left, 0, "the go left ended rows")
+
+        let (shorter, link) = rig()
+        provide(shorter, link, [channel, second, third], perEnded: 5)
+        link.holdBack = true
+        shorter.history.showBoard()
+        await until("page 1") { link.asked.count == 1 }
+        shorter.history.reachedBoardEnd(shown: 0)
+        link.holdBack = false
+        link.release()
+        await settle(link)
+        XCTAssertEqual(link.asked.count, 8, "the row was made for the board as it was before the go: it is not the end of the list the go left")
+
+        let (same, other) = rig()
+        provide(same, other, [channel, second, third], perEnded: 5)
+        other.holdBack = true
+        same.history.showBoard()
+        await until("page 1") { other.asked.count == 1 }
+        same.history.reachedBoardEnd(shown: left)
+        other.holdBack = false
+        other.release()
+        await settle(other)
+        XCTAssertEqual(other.asked.count, 13, "the row was made for the list the go left: the go of eight pages, then one of five")
+    }
+
     func testTheEndRowLeftBeforeTheGoEndsAsksNothing() async {
         let (model, source) = rig()
         provide(model, source, [channel, second, third], perEnded: 5)
@@ -1314,6 +1371,105 @@ final class HistoryModelTests: XCTestCase {
         defer { window.close() }
         for _ in 0..<40 { spinFor(0.05); source.release() }
         XCTAssertEqual(source.asked.count, 1 + HistoryModel.pagesPerGo, "the first page and the go's five: pages were asked with the end of the board off screen")
+    }
+
+    /// Turns the run loop, drawing the windows and letting the held pages go, until `done` holds, at most `seconds`; false when it did not.
+    @discardableResult
+    private func runBoard(_ source: FakeHistory, seconds: Double = 10, until done: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while !done() {
+            if Date() >= end { return false }
+            spinFor(0.02)
+            source.release()
+        }
+        return true
+    }
+
+    /// Hosts the board in a window 900 points tall over pages of `perPage` ended sessions each and lets it settle on `shown` ended rows with no go running, which is what the go leaves; returns the
+    /// model, the stand-in, the window and the ended rows it shows.
+    private func endedBoard(perPage: Int, shown expected: Int) -> (model: ConversationModel, source: FakeHistory, window: NSWindow, shown: Int) {
+        let (model, source) = rigSync()
+        source.promptsTo = Data(repeating: 7, count: 32)
+        source.endedPerPage = perPage
+        source.floors[.init(channel: channel)] = 10000
+        source.script = { _ in (3 * perPage, false) }
+        source.holdBack = true
+        let window = hostBoard(model, source: source, height: 900)
+        let shown = { SessionsBoard.inputs(history: model.history, now: Date()).shownEnded }
+        runBoard(source) { shown() == expected && !model.history.isBoardAsking }
+        XCTAssertEqual(shown(), expected, "the go ended on \(expected) ended rows, with no page held: \(source.asked.count) pages asked")
+        return (model, source, window, shown())
+    }
+
+    /// A page that brings more ended sessions than the go's goal ends the go in the turn it is answered, before the window draws the rows: the end row of the short list that the go started
+    /// with has not left yet, and the go must not take it for the end of the list it now holds. One page of 30 is the go; the end row asks nothing while the list below it is taller than the window.
+    func testHostedOneGoPastTheGoalStopsWhileTheEndRowIsOffScreen() {
+        let (_, source, window, shown) = endedBoard(perPage: 30, shown: 30)
+        defer { window.close() }
+        XCTAssertEqual(shown, 30, "one page of 30 ended sessions is on the board")
+        // A second go would be asked by the window's own turns after the first ended, so the board is let run on: nothing more is asked is the check, which no condition can end early.
+        runBoard(source, seconds: 0.5) { false }
+        XCTAssertEqual(source.asked.count, 1, "the first page passed the goal of \(HistoryModel.endedRows) and the end row is off screen: \(source.asked.count) pages were asked")
+    }
+
+    /// Clicks `Show N more` of the board in `window`: the link is the control under the last row, found by its frame, and the click goes through the window's event path. The end row is mounted by it.
+    private func clickShowMore(_ window: NSWindow, _ source: FakeHistory) throws {
+        let view = try XCTUnwrap(window.contentView)
+        window.makeKey()
+        var link: CGRect?
+        XCTAssertTrue(runBoard(source) {
+            let controls = FocusProxies.controls(in: view)
+            guard let last = controls.filter({ abs($0.height - 48) < 1 }).map(\.maxY).max() else { return false }
+            link = controls.first { $0.minY >= last && $0.height < 24 }
+            return link != nil
+        }, "the board shows `Show N more`")
+        let frame = try XCTUnwrap(link)
+        let location = view.convert(NSPoint(x: frame.midX, y: view.isFlipped ? frame.midY : view.bounds.height - frame.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+        XCTAssertTrue(runBoard(source) { FocusProxies.controls(in: view).filter { abs($0.height - 48) < 1 }.count > 5 }, "the click showed the rest of the ended rows")
+    }
+
+    /// `Show N more` mounts the end row, and scrolling to it asks the next go, which brings one more page of 30. Before the click the 25 rows beyond the five are not drawn and no end row asks.
+    func testHostedScrollingToTheEndRowAsksTheNextGo() throws {
+        let (model, source, window, _) = endedBoard(perPage: 30, shown: 30)
+        defer { window.close() }
+        XCTAssertEqual(source.asked.count, 1, "precondition: the first go stopped")
+        try clickShowMore(window, source)
+        let scroll = try XCTUnwrap(findScrollViews(in: try XCTUnwrap(window.contentView)).first, "the board scrolls")
+        // The owner scrolls on until the end: a lazy list's height is an estimate that its rows correct as they are drawn, so one jump to the estimated bottom may stop short of the end row.
+        func scrollToTheEnd() {
+            let bottom = (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        scrollToTheEnd()
+        let more = runBoard(source) {
+            // On until the end row asks, and no further: the next pages are the go's, not the owner's.
+            if source.asked.count < 2 { scrollToTheEnd() }
+            return SessionsBoard.inputs(history: model.history, now: Date()).shownEnded == 60 && !model.history.isBoardAsking
+        }
+        XCTAssertTrue(more, "the end row came on screen: the next go brought no second page of 30 (\(source.asked.count) pages asked)")
+        // One go, not a chain: a third page would be asked by the turns after the second ended.
+        runBoard(source, seconds: 0.5) { false }
+        XCTAssertEqual(source.asked.count, 2, "the end row came on screen: one more go, which the page of 30 ends")
+        XCTAssertEqual(SessionsBoard.inputs(history: model.history, now: Date()).shownEnded, 60)
+    }
+
+    private func findScrollViews(in view: NSView) -> [NSScrollView] {
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { findScrollViews(in: $0) }
+    }
+
+    /// The same with pages the window draws between (8 ended sessions each): the go stops at the page that passes the goal, the third.
+    func testHostedAGoOfSmallPagesStopsAtTheGoalWhileTheEndRowIsOffScreen() {
+        let (_, source, window, shown) = endedBoard(perPage: 8, shown: 24)
+        defer { window.close() }
+        XCTAssertEqual(shown, 24)
+        // Nothing more is asked: no condition ends that wait early, so the board runs a short while on.
+        runBoard(source, seconds: 0.5) { false }
+        XCTAssertEqual(source.asked.count, 3, "three pages of 8 pass the goal of \(HistoryModel.endedRows): \(source.asked.count) pages were asked")
     }
 
     /// A page that moves no floor is not asked again and again with the top row on screen.

@@ -1,6 +1,6 @@
-// A board row at the narrowest column (sessions board design 2, "A row"): with the thread panel open at the window's least width the centre column is `Columns.conversationLeast`, less the
-// list's 12 point padding on each side. The chip and the buttons stay whole inside it, read from the drawn pixels, and at the width of a default window the row
-// keeps the prototype's time column.
+// A board row at the narrowest column (revision spec, C and E): with the thread panel open at the window's least width the centre column is `Columns.conversationLeast`, less the list's 12 point padding on
+// each side. The answer buttons and Stop stay whole, the time column is the 72 points the spec gives it and the last on the right, and what gives way is the title block. Read from the frames SwiftUI gives
+// the controls, which a window shows exactly (the buttons are 28 high, the time column is the owner's specification), never from a scan of pixels.
 import AppKit
 import Conversation
 import DesignSystem
@@ -70,96 +70,78 @@ final class SessionRowFitTests: XCTestCase {
     private func actions(answers: [String]) -> SessionRowActions {
         var actions = SessionRowActions(open: {})
         if answers.count == 2 {
-            actions.answers = { SessionRowActions.Answers(primary: RequestControl(title: answers[0], enabled: true), secondary: RequestControl(title: answers[1], enabled: true), sending: false, plain: true) }
+            actions.answers = { SessionRowActions.Answers(primary: RequestControl(title: answers[0], enabled: true), secondary: RequestControl(title: answers[1], enabled: true), sending: false) }
         }
         actions.stop = {}
         return actions
     }
 
-    private enum Ink { case ground, chip, brand, other }
-
-    /// A token as the aqua appearance of the test's window resolves it, in sRGB.
-    private func resolved(_ color: Color) throws -> NSColor {
-        var resolved: NSColor?
-        try XCTUnwrap(NSAppearance(named: .aqua)).performAsCurrentDrawingAppearance { resolved = NSColor(color).usingColorSpace(.sRGB) }
-        return try XCTUnwrap(resolved)
-    }
-
-    /// What a pixel of a row is, against the tokens the row draws on: the ground (`bg`), the chip's own ground (`agent-soft` for the approval chips of these rows) and the Allow or Run button's
-    /// `brand`. A pixel is a token's when it lies within `tolerance` of it in sRGB (the sum of the three channels' differences, 0 to 3): the window's bitmap shifts a token a little and text
-    /// edges blend into it. Anything else is text or a border.
-    private func ink(_ c: NSColor?, grounds: (ground: NSColor, chip: NSColor, brand: NSColor), tolerance: CGFloat = 0.12) -> Ink {
-        guard let c = c?.usingColorSpace(.sRGB) else { return .ground }
-        func distance(_ token: NSColor) -> CGFloat {
-            abs(c.redComponent - token.redComponent) + abs(c.greenComponent - token.greenComponent) + abs(c.blueComponent - token.blueComponent)
-        }
-        let nearest = [(Ink.ground, distance(grounds.ground)), (.chip, distance(grounds.chip)), (.brand, distance(grounds.brand))].min { $0.1 < $1.1 }!
-        return nearest.1 <= tolerance ? nearest.0 : .other
-    }
-
-    /// A row drawn at the least centre column with the panel open: where its chip ends, where its first button starts and where its last ink stands, in points.
-    private func picture(_ row: SessionsBoard.Row, _ model: ReadingModel, answers: [String]) throws -> (chipRight: Int, buttonLeft: Int, rightmost: Int, width: Int) {
-        let width = Columns.conversationLeast - 24
+    /// The row hosted at `width`: the frames of its controls, from the top left.
+    private func controls(_ row: SessionsBoard.Row, _ model: ReadingModel, answers: [String], compact: Bool, width: CGFloat) -> [CGRect] {
         let look = SessionRowLook(model: model, icons: [:], now: now)
-        let hosting = show(SessionRowView(row: row, compact: true, actions: actions(answers: answers), look: look).frame(width: width, height: 56).background(PardnerColor.bg), width: width)
-        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        let scale = CGFloat(rep.pixelsWide) / width
-        // 5 points under the chip's top edge is inside its straight edge, which no glyph reaches; 28 is the buttons' middle.
-        let top = Int(19 * scale), middle = Int(28 * scale)
-        var chipRight = -1, buttonLeft = -1, rightmost = -1
-        let grounds = (ground: try resolved(PardnerColor.bg), chip: try resolved(PardnerColor.agentSoft), brand: try resolved(PardnerColor.brand))
-        func inkAt(_ x: Int, _ y: Int) -> Ink { ink(rep.colorAt(x: x, y: y), grounds: grounds) }
-        for x in 0..<rep.pixelsWide {
-            if inkAt(x, top) == .chip { chipRight = x }
-            if inkAt(x, middle) != .ground { rightmost = x }
-        }
-        // The first button's left edge: the first ink of the buttons' middle line after the chip's own edge. At this width the detail does not fit, so the icon (bordered, no brand ground) is
-        // the first button, where Allow or Run was (#358).
-        var x = chipRight + 1
-        while x < rep.pixelsWide, inkAt(x, middle) != .ground { x += 1 }
-        while x < rep.pixelsWide, inkAt(x, middle) == .ground { x += 1 }
-        if x < rep.pixelsWide { buttonLeft = x }
-        return (Int(CGFloat(chipRight) / scale), Int(CGFloat(buttonLeft) / scale), Int(CGFloat(rightmost) / scale), Int(width))
+        let hosting = show(SessionRowView(row: row, compact: compact, actions: actions(answers: answers), look: look).frame(width: width, height: 56).background(PardnerColor.bg), width: width)
+        FocusProxies.settle(hosting)
+        return FocusProxies.controls(in: hosting)
     }
 
-    func testTheChipAndTheButtonsStayWholeInTheLeastCentreColumnWithThePanelOpen() throws {
+    func testTheButtonsEndWhereTheTimeColumnBeginsAndTheTitleGivesWayAtEveryWidth() throws {
+        let least = Columns.conversationLeast - 24
         for (name, answers) in [("permission", ["Allow", "Deny"]), ("shell", ["Run", "Don’t run"])] {
             let (row, model) = name == "shell" ? shellRow() : row({ $0.waiting[0] })
             if name == "shell" { guard case .shell? = row.kind else { return XCTFail("the shell case draws a shell row") } }
-            let p = try picture(row, model, answers: answers)
-            XCTAssertGreaterThan(p.chipRight, 0, "\(name): the chip is drawn")
-            XCTAssertGreaterThanOrEqual(p.buttonLeft - p.chipRight, 8, "\(name): the first button starts clear of the chip's end, not over it (chip ends \(p.chipRight), button \(p.buttonLeft))")
-            XCTAssertLessThanOrEqual(p.rightmost, p.width - 8, "\(name): the Stop square ends inside the row's padding")
-            XCTAssertGreaterThanOrEqual(p.rightmost, p.width - 16, "\(name): the Stop square is drawn at the row's right end (\(p.rightmost) of \(p.width))")
+            for (compact, width) in [(true, least), (false, 900)] {
+                let frames = controls(row, model, answers: answers, compact: compact, width: width)
+                let column = frames.filter { abs($0.height - 28) < 1 }.sorted { $0.minX < $1.minX }
+                let label = "\(name), compact \(compact)"
+                XCTAssertEqual(column.count, 3, "\(label): \(answers[0]), \(answers[1]) and Stop")
+                guard column.count == 3 else { continue }
+                // The row's 12 points of padding, then the 72 point time column, then the gap (12, or 8 with the panel open): the last button ends there, whatever the width.
+                XCTAssertEqual(column[2].maxX, width - 12 - SessionRowView.timeWidth - (compact ? 8 : 12), accuracy: 1, "\(label): the buttons end before the time column")
+                if compact { XCTAssertEqual(column[2].width, 28, "\(label): Stop is the icon alone") }
+                XCTAssertTrue(zip(column, column.dropFirst()).allSatisfy { $0.maxX <= $1.minX }, "\(label): the buttons do not overlap")
+                let title = try XCTUnwrap(frames.filter { $0.height > 19 && $0.height < 24 }.min { $0.minX < $1.minX }, "\(label): the title")
+                XCTAssertLessThanOrEqual(title.maxX, column[0].minX, "\(label): the title block gave way, not the buttons")
+            }
         }
     }
 
-    func testTheTimeGivesWayBelowItsWidthAndStaysAbove() {
-        XCTAssertEqual(SessionRowView.timeLeast(compact: true), 594)
-        XCTAssertEqual(SessionRowView.timeLeast(compact: false), 664)
-        // A default window with the panel open: 1440 less the sidebar, the panel and two dividers, less the list's padding.
-        XCTAssertGreaterThanOrEqual(1440 - Columns.sidebarDefault - Columns.panelDefault - 2 - 24, SessionRowView.timeLeast(compact: true))
-        XCTAssertLessThan(Columns.conversationLeast - 24, SessionRowView.timeLeast(compact: true))
+    /// Stop's look (revision spec, F): 28 high everywhere; with the panel open the icon alone, 28 by 28.
+    func testStopIs28HighAndTheIconAloneWithThePanelOpen() {
+        let full = NSHostingView(rootView: SessionStopButton(enabled: true) {}).fittingSize
+        let icon = NSHostingView(rootView: SessionStopButton(compact: true, enabled: true) {}).fittingSize
+        XCTAssertEqual(full.height, 28)
+        XCTAssertGreaterThan(full.width, 28, "the square and the word")
+        XCTAssertEqual(icon, CGSize(width: 28, height: 28))
     }
 
-    /// Whether the muted ink of the time shows in `x`, over the row's height (the buttons' column is empty on an ended row).
-    private func hasInk(_ hosting: NSView, x: ClosedRange<Int>) throws -> Bool {
+    /// A pixel of the hosted row, 0 to 255 for red, green and blue.
+    private func pixel(_ hosting: NSView, at point: CGPoint) throws -> [Int] {
         let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
         let scale = CGFloat(rep.pixelsWide) / hosting.bounds.width
-        let ground = try XCTUnwrap(rep.colorAt(x: Int(CGFloat(x.lowerBound) * scale), y: 2))
-        for px in Int(CGFloat(x.lowerBound) * scale)...Int(CGFloat(x.upperBound) * scale) {
-            for py in Int(14 * scale)..<Int(42 * scale) where rep.colorAt(x: px, y: py) != ground { return true }
-        }
-        return false
+        let c = try XCTUnwrap(rep.colorAt(x: Int(point.x * scale), y: Int(point.y * scale))?.usingColorSpace(.sRGB))
+        return [c.redComponent, c.greenComponent, c.blueComponent].map { Int(round($0 * 255)) }
     }
 
-    func testTheTimeShowsAtANormalWidth() throws {
-        let (ended, model) = row { $0.ended[0] }
-        let look = SessionRowLook(model: model, icons: [:], now: now)
-        // Compact, 606 wide: the chip ends before 296 at the latest, the time column is 130 wide before the 156 of the buttons, which end 12 from the right.
-        let normal = show(SessionRowView(row: ended, compact: true, actions: SessionRowActions(open: {}), look: look).frame(width: 606, height: 56), width: 606)
-        XCTAssertTrue(try hasInk(normal, x: 300...420), "the time shows in its column at 606 points")
+    /// An ended row with a reply not read draws a dot of 7 points in the brand colour before its title, on the title's line; a row read draws none there (revision spec, C).
+    func testAnUnreadRowDrawsTheBrandDotBeforeItsTitleAndARowReadDoesNot() throws {
+        let sample = Samples.board(now: now)
+        let marks = ReadMarks(store: nil) { Date(timeIntervalSince1970: 1) }
+        func ended(_ marks: ReadMarks?) -> SessionsBoard.Row {
+            SessionsBoard(model: sample.model, channels: sample.channels, done: Set(sample.channels), floors: [:], now: now, readMarks: marks).ended[0]
+        }
+        let unread = ended(marks), read = ended(nil)
+        XCTAssertTrue(unread.unread)
+        XCTAssertFalse(read.unread)
+        // The row is 48 high, centred in the 56 of the window: the title's line is its first 20 points of the 37 the two lines take, 5.5 under the row's top; the dot is after the 12 of padding, the 16 point icon and the gap.
+        let dot = CGPoint(x: 12 + 16 + 12 + SessionRowView.dotSize / 2, y: 4 + 5.5 + 10)
+        func look(_ row: SessionsBoard.Row) throws -> [Int] {
+            let hosting = show(SessionRowView(row: row, compact: false, actions: SessionRowActions(open: {}), look: SessionRowLook(model: sample.model, icons: [:], now: now)).frame(width: 900, height: 56).background(PardnerColor.bg), width: 900)
+            FocusProxies.settle(hosting)
+            return try pixel(hosting, at: dot)
+        }
+        let brand = try look(unread), ground = try look(read)
+        XCTAssertGreaterThan(zip(brand, ground).reduce(0) { $0 + abs($1.0 - $1.1) }, 150, "the dot stands where the title's text would have begun: \(brand) against the ground \(ground)")
+        XCTAssertLessThan(brand[0], ground[0] - 40, "and it is blue, the brand colour: \(brand) against \(ground)")
     }
 }

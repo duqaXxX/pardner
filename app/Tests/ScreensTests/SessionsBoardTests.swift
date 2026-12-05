@@ -81,9 +81,9 @@ final class SessionsBoardTests: XCTestCase {
     private let one = Data(repeating: 0x11, count: 32), two = Data(repeating: 0x22, count: 32), panels = Data(repeating: 0x33, count: 32)
     private let now = Deck.at(1000)
 
-    private func built(_ deck: Deck, channels: [Data]? = nil, done: Set<Data>? = nil, floors: [Data: Int] = [:]) -> SessionsBoard {
+    private func built(_ deck: Deck, channels: [Data]? = nil, done: Set<Data>? = nil, floors: [Data: Int] = [:], readMarks: ReadMarks? = nil, drawn: ThreadPlace? = nil) -> SessionsBoard {
         let listed = channels ?? [one, two]
-        return SessionsBoard(model: deck.model, channels: listed, done: done ?? Set(listed), floors: floors, now: now)
+        return SessionsBoard(model: deck.model, channels: listed, done: done ?? Set(listed), floors: floors, now: now, readMarks: readMarks, drawn: drawn)
     }
 
     private func bash(_ command: String) -> [String: Any] { ["type": "permission", "toolName": "Bash", "input": ["command": command]] }
@@ -105,13 +105,13 @@ final class SessionsBoardTests: XCTestCase {
         deck.ended("epsilon", in: one, at: 6, answered: 30)
         deck.ended("zeta", in: one, at: 8, answered: 40)
         let board = built(deck)
-        XCTAssertEqual(board.waiting.map(\.title), ["beta", "alpha"], "the newest last reply first")
+        XCTAssertEqual(board.waiting.map(\.title), ["alpha", "beta"], "the one waiting longest first")
         XCTAssertEqual(board.running.map(\.title), ["delta", "gamma"], "the longest turn first")
         XCTAssertEqual(board.ended.map(\.title), ["zeta", "epsilon"], "the newest last reply first")
         XCTAssertEqual(board.waiting.map(\.group), [.waiting, .waiting])
         XCTAssertEqual(board.running.map(\.time), [.turn(since: Deck.at(50)), .turn(since: Deck.at(100))], "a turn counts from the bot's start")
-        XCTAssertEqual(board.waiting.map(\.time), [.lastReply(Deck.at(20)), .lastReply(Deck.at(10))])
-        XCTAssertEqual(board.ended.map(\.time), [.lastReply(Deck.at(40)), .lastReply(Deck.at(30))])
+        XCTAssertEqual(board.waiting.map(\.time), [.waited(Deck.at(10)), .waited(Deck.at(20))], "since the request's own message")
+        XCTAssertEqual(board.ended.map(\.time), [.ended(Deck.at(40)), .ended(Deck.at(30))])
         XCTAssertEqual(board.running.map(\.chip), [.running, .running])
         XCTAssertEqual(board.ended.map(\.chip), [.ended, .ended])
         XCTAssertEqual(board.running.first?.bot, deck.bot)
@@ -147,9 +147,65 @@ final class SessionsBoardTests: XCTestCase {
         let board = built(deck)
         XCTAssertEqual(board.running.map(\.title), ["busy", "later"], "a turn first, a queued prompt after it")
         XCTAssertEqual(board.running.map(\.chip), [.running, .queued])
-        XCTAssertEqual(board.running.last?.time, .sent(Deck.at(0)))
-        XCTAssertEqual(board.running.last?.time.words(now: now, calendar: utc), "Sent 16 min ago")
+        XCTAssertEqual(board.running.last?.time, .waited(Deck.at(0)))
+        XCTAssertEqual(board.running.last?.time.words(now: now, calendar: utc), "16 min ago")
         XCTAssertTrue(board.ended.isEmpty)
+    }
+
+    /// Two queued rows show how long each waited, so they are in that order: the prompt sent first first, whatever the bot's newest reply of each session.
+    func testQueuedRowsAreOrderedByTheTimeTheirPromptWasSentTheOldestFirst() {
+        var deck = Deck()
+        let newerReply = deck.ended("newer reply, newer prompt", in: one, at: 0, answered: 600)
+        deck.prompt("again", in: one, at: 900, thread: newerReply)
+        let olderReply = deck.ended("older reply, older prompt", in: one, at: 0, answered: 100)
+        deck.prompt("again", in: one, at: 800, thread: olderReply)
+        let board = built(deck)
+        XCTAssertEqual(board.running.map(\.chip), [.queued, .queued])
+        XCTAssertEqual(board.running.map(\.title), ["older reply, older prompt", "newer reply, newer prompt"], "sent at 800 s before the one sent at 900 s, though its session's reply is the older")
+        XCTAssertEqual(board.running.map(\.time), [.waited(Deck.at(800)), .waited(Deck.at(900))])
+    }
+
+    func testQueuedRowsSentTogetherKeepTheNewestReplyFirstAndAQueuedRowStaysAfterATurn() {
+        var deck = Deck()
+        let a = deck.ended("a", in: one, at: 0, answered: 100)
+        deck.prompt("again", in: one, at: 800, thread: a)
+        let b = deck.ended("b", in: one, at: 0, answered: 600)
+        deck.prompt("again", in: one, at: 800, thread: b)
+        let busy = deck.prompt("busy", in: one, at: 700)
+        deck.start(busy, in: one, at: 710)
+        XCTAssertEqual(built(deck).running.map(\.title), ["busy", "b", "a"], "a turn first; the same wait: the newest reply, as before")
+    }
+
+    /// The three kinds of running row in one group: the turns with a start first (the longest first), then the rows running on a call with no start time (the newest reply first), then the queued
+    /// prompts (the one sent first first). Each kind is ordered by its own key, never by another's: the queued rows' send time against a reply time made a cycle (a queued row sent late but answered
+    /// long ago stood after a row with no turn, which stood after another queued row, which stood after the first), so the order depended on the order the rows came in. Every order of arrival here.
+    func testTheRunningGroupOrdersTurnsThenRowsWithNoTurnThenQueuedRowsWhateverTheOrderTheyCameIn() {
+        let sessions: [(String, (inout Deck, Data) -> Void)] = [
+            ("timed", { deck, channel in deck.start(deck.prompt("timed", in: channel, at: 400), in: channel, at: 900) }),
+            ("longer", { deck, channel in deck.start(deck.prompt("longer", in: channel, at: 300), in: channel, at: 500) }),
+            ("background old", { deck, channel in
+                let root = deck.ended("background old", in: channel, at: 0, answered: 10)
+                deck.send(1, in: channel, from: deck.bot, ["thread": root.hex, "say": "task", "task": self.task(startedAt: nil)], at: 310, re: root)
+            }),
+            ("background new", { deck, channel in
+                let root = deck.ended("background new", in: channel, at: 20, answered: 30)
+                deck.send(1, in: channel, from: deck.bot, ["thread": root.hex, "say": "task", "task": self.task(startedAt: nil)], at: 610, re: root)
+            }),
+            ("queued sent first", { deck, channel in deck.prompt("again", in: channel, at: 800, thread: deck.ended("queued sent first", in: channel, at: 40, answered: 100)) }),
+            ("queued sent last", { deck, channel in deck.prompt("again", in: channel, at: 900, thread: deck.ended("queued sent last", in: channel, at: 50, answered: 700)) }),
+        ]
+        let expected = ["longer", "timed", "background new", "background old", "queued sent first", "queued sent last"]
+        // The orders of arrival: forward, backward, and each rotation of both, which put every row first and last.
+        var orders: [[Int]] = []
+        for shift in 0..<sessions.count {
+            let forward = (0..<sessions.count).map { ($0 + shift) % sessions.count }
+            orders += [forward, forward.reversed()]
+        }
+        for order in orders {
+            var deck = Deck()
+            for index in order { sessions[index].1(&deck, one) }
+            XCTAssertEqual(built(deck).running.map(\.title), expected, "arrived as \(order.map { sessions[$0].0 })")
+        }
     }
 
     func testAQueuedPromptCountsFromWhenItWasSentNotFromTheOpeningPrompt() {
@@ -158,8 +214,8 @@ final class SessionsBoardTests: XCTestCase {
         deck.prompt("again", in: one, at: 900, thread: root)
         let row = built(deck).running.first
         XCTAssertEqual(row?.chip, .queued)
-        XCTAssertEqual(row?.time, .sent(Deck.at(900)))
-        XCTAssertEqual(row?.time.words(now: now, calendar: utc), "Sent 1 min ago")
+        XCTAssertEqual(row?.time, .waited(Deck.at(900)))
+        XCTAssertEqual(row?.time.words(now: now, calendar: utc), "1 min ago")
     }
 
     func testAnOlderPromptStillRunningKeepsTheRowRunningWhateverIsQueued() {
@@ -215,7 +271,7 @@ final class SessionsBoardTests: XCTestCase {
         let row = built(deck).running.first
         XCTAssertEqual(row?.chip, .running)
         XCTAssertEqual(row?.time, .turn(since: Deck.at(300)))
-        XCTAssertEqual(row?.time.words(now: now, calendar: utc), "Turn 11m 40s")
+        XCTAssertEqual(row?.time.words(now: now, calendar: utc), "11m 40s")
     }
 
     func testAnOpenLineWithNoTimeLeavesTheRowWithNoTimeAndAfterTheTimedOnes() {
@@ -231,7 +287,7 @@ final class SessionsBoardTests: XCTestCase {
     }
 
     func testATurnStartedAfterNowReadsZero() {
-        XCTAssertEqual(SessionsBoard.Time.turn(since: Deck.at(1100)).words(now: now), "Turn 0s")
+        XCTAssertEqual(SessionsBoard.Time.turn(since: Deck.at(1100)).words(now: now), "0s")
     }
 
     // MARK: the ended chip
@@ -301,7 +357,7 @@ final class SessionsBoardTests: XCTestCase {
         XCTAssertEqual(row?.detail?.text, "first")
         XCTAssertNotEqual(try XCTUnwrap(row?.request).ref, second)
         guard case .permission? = row?.kind else { return XCTFail("the first request is a permission, not the later question") }
-        XCTAssertEqual(row?.time, .lastReply(Deck.at(20)), "the session's newest reply, not the request's")
+        XCTAssertEqual(row?.time, .waited(Deck.at(10)), "the oldest open request's, not the later one's nor the session's newest reply")
     }
 
     func testTheCommandIsShownWithItsInvisibleCharactersWrittenAsTheCardWritesThem() {
@@ -323,6 +379,43 @@ final class SessionsBoardTests: XCTestCase {
         XCTAssertEqual(text, RequestCardModel.shownLine(command))
         XCTAssertEqual(text.unicodeScalars.count, RequestCardModel.limit + 1)
         XCTAssertTrue(text.hasPrefix("aaa") && text.hasSuffix("bbb") && text.contains("\u{2026}"))
+    }
+
+    /// The row is one line: a line break of a command (or of a permission's subject) is a visible mark, so that a second line cannot hide behind a harmless first. The card keeps the lines.
+    func testALineBreakOfACommandIsAVisibleMarkOnTheRowForEveryKindOfBreak() {
+        let mark = SessionsBoard.lineBreakMark
+        XCTAssertEqual(mark, "\u{21B5}")
+        let cases: [(name: String, command: String, shown: String)] = [
+            ("LF", "npm run check\nrm -rf x", "npm run check \(mark) rm -rf x"),
+            ("CR", "npm run check\rrm -rf x", "npm run check \(mark) rm -rf x"),
+            ("CRLF is one", "npm run check\r\nrm -rf x", "npm run check \(mark) rm -rf x"),
+            ("LS", "npm run check\u{2028}rm -rf x", "npm run check \(mark) rm -rf x"),
+            ("PS", "npm run check\u{2029}rm -rf x", "npm run check \(mark) rm -rf x"),
+            ("two in a row", "a\n\nb", "a \(mark)  \(mark) b"),
+            ("LF then CR is two", "a\n\rb", "a \(mark)  \(mark) b"),
+            ("at the ends", "\nrm x\n", " \(mark) rm x \(mark) "),
+            ("a hidden character beside a break keeps its own mark", "a\u{202E}\nb", "a[U+202E] \(mark) b"),
+        ]
+        for (name, command, shown) in cases {
+            var deck = Deck()
+            deck.waiting("permission", bash(command), in: one, at: 0, asked: 10)
+            deck.waiting("shell", shell(command), in: one, at: 1, asked: 11)
+            deck.waiting("file", ["type": "permission", "toolName": "Edit", "input": ["file_path": "a\n/etc/passwd"]], in: one, at: 2, asked: 12)
+            let rows = Dictionary(uniqueKeysWithValues: built(deck).waiting.map { ($0.title, $0) })
+            XCTAssertEqual(rows["permission"]?.detail?.text, shown, "\(name): a permission's command")
+            XCTAssertEqual(rows["shell"]?.detail?.text, shown, "\(name): a !command")
+            XCTAssertEqual(rows["file"]?.detail?.text, "a \(mark) /etc/passwd", "the permission's subject, a file path")
+        }
+    }
+
+    func testALongCommandWithLineBreaksIsCutAfterTheBreaksAreWrittenAndKeepsItsEnd() {
+        var deck = Deck()
+        let command = String(repeating: "a\n", count: 3000) + "TAILMARK"
+        deck.waiting("long", bash(command), in: one, at: 0, asked: 10)
+        let text = built(deck).waiting.first?.detail?.text ?? ""
+        XCTAssertFalse(text.contains("\n"), "no line break is left on the row")
+        XCTAssertTrue(text.hasSuffix("TAILMARK"), "the end of the command is what the owner must see")
+        XCTAssertLessThanOrEqual(text.unicodeScalars.count, RequestCardModel.limit + 1)
     }
 
     func testALongQuestionIsCutInTheMiddleAsTheCardsSubjectIsAndKeepsItsQuotes() {
@@ -491,52 +584,324 @@ final class SessionsBoardTests: XCTestCase {
         utc.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute, second: second))!
     }
 
-    func testLastReplyAgoAtEveryBoundary() {
+    func testWaitedAtEveryBoundary() {
         let now = moment(22, 12)
-        func words(_ date: Date) -> String { Naming.lastReplyAgo(date, now: now, calendar: utc) }
-        XCTAssertEqual(words(now), "just now")
-        XCTAssertEqual(words(now.addingTimeInterval(-59)), "just now", "under a minute")
-        XCTAssertEqual(words(now.addingTimeInterval(-60)), "1 min ago", "a minute")
-        XCTAssertEqual(words(now.addingTimeInterval(-119)), "1 min ago")
-        XCTAssertEqual(words(now.addingTimeInterval(-3599)), "59 min ago", "under an hour")
-        XCTAssertEqual(words(now.addingTimeInterval(-3600)), "11:00", "an hour: the clock, the same day")
-        XCTAssertEqual(words(moment(22, 0)), "00:00", "the start of the day")
-        XCTAssertEqual(words(moment(21, 23, 59, second: 59)), "yesterday", "the second before midnight")
-        XCTAssertEqual(words(moment(21, 0)), "yesterday", "the start of the day before")
-        XCTAssertEqual(words(moment(20, 23, 59)), Naming.dateTime(moment(20, 23, 59), locale: utc.locale!, timeZone: utc.timeZone), "two days back: the date and the time")
-        XCTAssertEqual(words(moment(1, 8)), Naming.dateTime(moment(1, 8), locale: utc.locale!, timeZone: utc.timeZone))
+        func words(_ ago: TimeInterval) -> String { Naming.waited(now.addingTimeInterval(-ago), now: now) }
+        XCTAssertEqual(words(0), "just now")
+        XCTAssertEqual(words(59), "just now", "under a minute")
+        XCTAssertEqual(words(60), "1 min ago")
+        XCTAssertEqual(words(3599), "59 min ago", "under an hour")
+        XCTAssertEqual(words(3600), "1 h ago")
+        XCTAssertEqual(words(86_399), "23 h ago")
+        XCTAssertEqual(words(86_400), "1 d ago", "a day: days, never a date, which the 72 point column could not hold")
+        XCTAssertEqual(words(40 * 86_400), "40 d ago")
+        XCTAssertEqual(words(-30), "just now", "the bot's clock runs ahead")
+        XCTAssertEqual(words(-3 * 86_400), "just now")
     }
 
-    /// The date and the time are the calendar's: 23:30 UTC of the 20th is 13:30 of the 21st at UTC+14, whatever zone this Mac is in.
-    func testLastReplyAgoWritesTheOldDateInTheCalendarsZoneAndLocale() {
+    func testEndedWordsAtEveryBoundary() {
+        let now = moment(22, 12)
+        func words(_ date: Date) -> String { Naming.endedWords(date, now: now, calendar: utc) }
+        XCTAssertEqual(words(now), "12:00", "today: the clock")
+        XCTAssertEqual(words(moment(22, 0)), "00:00", "the start of the day")
+        XCTAssertEqual(words(now.addingTimeInterval(-30)), "11:59", "no minutes word: the clock from the first second")
+        XCTAssertEqual(words(moment(21, 23, 59, second: 59)), "yesterday", "the second before midnight")
+        XCTAssertEqual(words(moment(21, 0)), "yesterday")
+        XCTAssertEqual(words(moment(20, 23, 59)), "20 Nov", "two days back: the day and the month")
+        XCTAssertEqual(words(moment(1, 8)), "1 Nov")
+        XCTAssertEqual(words(now.addingTimeInterval(3 * 86_400)), "12:00", "the bot's clock runs ahead: as now")
+    }
+
+    /// The year shows only when it is not the current one, across the new year too.
+    func testEndedWordsShowTheYearOnlyWhenItIsNotTheCurrentOne() {
+        let now = moment(22, 12)
+        let lastYear = utc.date(from: DateComponents(year: 2025, month: 12, day: 3, hour: 9))!
+        XCTAssertEqual(Naming.endedWords(lastYear, now: now, calendar: utc), "3 Dec 2025")
+        let january = utc.date(from: DateComponents(year: 2026, month: 1, day: 2, hour: 9))!
+        XCTAssertEqual(Naming.endedWords(january, now: now, calendar: utc), "2 Jan", "this year's: no year")
+        let newYear = utc.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 0, minute: 30))!
+        let dec31 = utc.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 23))!
+        XCTAssertEqual(Naming.endedWords(dec31, now: newYear, calendar: utc), "yesterday", "yesterday across the new year")
+        XCTAssertEqual(Naming.endedWords(january, now: newYear, calendar: utc), "2 Jan 2026")
+    }
+
+    /// The date is the calendar's: 23:30 UTC of the 20th is 13:30 of the 21st at UTC+14, whatever zone this Mac is in.
+    func testEndedWordsAreTheCalendarsZoneAndLocale() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 14 * 3600)!
         calendar.locale = Locale(identifier: "en_US")
-        let words = Naming.lastReplyAgo(moment(20, 23, 30), now: moment(22, 12), calendar: calendar)
-        XCTAssertTrue(words.contains("Nov 21"), words)
-        XCTAssertTrue(words.contains("1:30"), words)
-    }
-
-    func testLastReplyAgoWhenTheBotsClockRunsAhead() {
-        let now = moment(22, 12)
-        XCTAssertEqual(Naming.lastReplyAgo(now.addingTimeInterval(30), now: now, calendar: utc), "just now")
-        XCTAssertEqual(Naming.lastReplyAgo(now.addingTimeInterval(3 * 86_400), now: now, calendar: utc), "just now")
-    }
-
-    func testLastReplyAgoJustAfterMidnightReadsMinutesThenYesterday() {
-        let now = moment(22, 0, 30)
-        XCTAssertEqual(Naming.lastReplyAgo(moment(21, 23, 45), now: now, calendar: utc), "45 min ago", "under an hour wins over the day")
-        XCTAssertEqual(Naming.lastReplyAgo(moment(21, 23, 0), now: now, calendar: utc), "yesterday")
+        XCTAssertEqual(Naming.endedWords(moment(20, 23, 30), now: moment(25, 12), calendar: calendar), "Nov 21")
     }
 
     func testTheWordsOfATime() {
         let now = moment(22, 12)
-        XCTAssertEqual(SessionsBoard.Time.lastReply(now.addingTimeInterval(-120)).words(now: now, calendar: utc), "Last reply 2 min ago")
-        XCTAssertEqual(SessionsBoard.Time.lastReply(moment(22, 9, 5)).words(now: now, calendar: utc), "Last reply 09:05")
-        XCTAssertEqual(SessionsBoard.Time.lastReply(moment(21, 9, 5)).words(now: now, calendar: utc), "Last reply yesterday")
-        XCTAssertEqual(SessionsBoard.Time.turn(since: now.addingTimeInterval(-372)).words(now: now), "Turn 6m 12s")
-        XCTAssertEqual(SessionsBoard.Time.turn(since: now.addingTimeInterval(-38)).words(now: now), "Turn 38s")
-        XCTAssertEqual(SessionsBoard.Time.sent(now.addingTimeInterval(-300)).words(now: now, calendar: utc), "Sent 5 min ago")
+        XCTAssertEqual(SessionsBoard.Time.waited(now.addingTimeInterval(-840)).words(now: now, calendar: utc), "14 min ago")
+        XCTAssertEqual(SessionsBoard.Time.ended(moment(22, 9, 5)).words(now: now, calendar: utc), "09:05")
+        XCTAssertEqual(SessionsBoard.Time.ended(moment(21, 9, 5)).words(now: now, calendar: utc), "yesterday")
+        XCTAssertEqual(SessionsBoard.Time.turn(since: now.addingTimeInterval(-372)).words(now: now), "6m 12s")
+        XCTAssertEqual(SessionsBoard.Time.turn(since: now.addingTimeInterval(-38)).words(now: now), "38s")
         XCTAssertNil(SessionsBoard.Time.turn(since: nil).words(now: now))
+    }
+
+    // MARK: the pill
+
+    func testOnlyTheStatesThatAddInformationAreAPill() {
+        let pills: [SessionsBoard.Chip] = [.needsApproval, .asked, .interrupted, .notRun, .queued, .needsSetup, .asksToSend, .asksToTakeOver]
+        for chip in pills { XCTAssertTrue(chip.isPill, chip.rawValue) }
+        for chip in [SessionsBoard.Chip.running, .ended, .waiting] { XCTAssertFalse(chip.isPill, "\(chip.rawValue): the group and the icon say it") }
+    }
+
+    // MARK: the detail of a running and of an ended row
+
+    private func line(_ title: String, details: String? = nil, task: Bool = false, startedAt: Double? = nil) -> [String: Any] {
+        ["title": title, "status": "in_progress", "details": details ?? NSNull(), "output": NSNull(), "task": task, "message": false, "calls": 0, "preview": NSNull(),
+         "startedAt": startedAt.map { ($0 + Deck.t0) * 1000 as Any } ?? NSNull()]
+    }
+
+    /// The words the thread's own line for the open call draws: the title's verb, and what follows it.
+    func testARunningRowSaysWhatTheOpenLineDoesAsTheThreadDrawsIt() {
+        var deck = Deck()
+        let root = deck.ended("background", in: one, at: 0, answered: 10)
+        deck.send(1, in: one, from: deck.bot, ["thread": root.hex, "say": "task", "task": line("Wait 60 seconds", details: "running in background", task: true, startedAt: 300)], at: 310, re: root)
+        XCTAssertEqual(built(deck).running.first?.detail, .init(lead: nil, text: "Wait 60 seconds \u{00B7} running in background", monospaced: false))
+    }
+
+    func testARunningRowSaysTheCallsVerbAndItsSubjectInMonospace() {
+        var deck = Deck()
+        let root = deck.ended("check", in: one, at: 0, answered: 10)
+        deck.send(1, in: one, from: deck.bot, ["thread": root.hex, "say": "task", "task": line("Running: npx biome check --write", details: "$ npx biome check --write", startedAt: 300)], at: 310, re: root)
+        XCTAssertEqual(built(deck).running.first?.detail, .init(lead: "Running", text: "npx biome check --write", monospaced: true))
+    }
+
+    /// A running row's command is one line, as a waiting row's is: each line break is the visible mark, so that a second line cannot hide behind the first.
+    func testARunningRowsCommandIsOneLineWithAMarkForEachLineBreak() {
+        var deck = Deck()
+        let root = deck.ended("check", in: one, at: 0, answered: 10)
+        let title = "Running: echo a\nrm -rf x\r\nls\u{2028}pwd"
+        deck.send(1, in: one, from: deck.bot, ["thread": root.hex, "say": "task", "task": line(title, details: "$ " + title.dropFirst("Running: ".count), startedAt: 300)], at: 310, re: root)
+        let detail = built(deck).running.first?.detail
+        XCTAssertEqual(detail, .init(lead: "Running", text: "echo a \u{21B5} rm -rf x \u{21B5} ls \u{21B5} pwd", monospaced: true))
+    }
+
+    /// A call with no words (an empty title and no details) is no detail: a lone ` \u{00B7} ` after the channel and the bot says nothing.
+    func testARunningCallWithNoWordsHasNoDetail() {
+        var deck = Deck()
+        let root = deck.ended("silent call", in: one, at: 0, answered: 10)
+        deck.send(1, in: one, from: deck.bot, ["thread": root.hex, "say": "task", "task": line("", startedAt: 300)], at: 310, re: root)
+        let row = built(deck).running.first
+        XCTAssertEqual(row?.chip, .running, "precondition: the call keeps the session running")
+        XCTAssertNil(row?.detail, "no words, no detail")
+    }
+
+    func testARunningRowWithTwoOpenLinesShowsTheNewestAndOneWithNoneShowsNoDetail() {
+        var deck = Deck()
+        let root = deck.ended("two", in: one, at: 0, answered: 10)
+        deck.send(1, in: one, from: deck.bot, ["thread": root.hex, "say": "task", "task": line("First", startedAt: 300)], at: 310, re: root)
+        deck.send(1, in: one, from: deck.bot, ["thread": root.hex, "say": "task", "task": line("Second", startedAt: 320)], at: 330, re: root)
+        XCTAssertEqual(built(deck).running.first?.detail?.text, "Second")
+        let plain = deck.prompt("plain", in: one, at: 400)
+        deck.start(plain, in: one, at: 410)
+        XCTAssertNil(built(deck).running.first { $0.title == "plain" }?.detail, "a turn with no open call has nothing to say")
+    }
+
+    func testAQueuedRowHasNoDetail() {
+        var deck = Deck()
+        deck.prompt("later", in: one, at: 0)
+        XCTAssertNil(built(deck).running.first?.detail)
+    }
+
+    func testAnEndedRowSaysTheStartOfTheBotsLastReplyOnOneLine() {
+        var deck = Deck()
+        let root = deck.prompt("ask", in: one, at: 0)
+        deck.start(root, in: one, at: 1)
+        deck.send(5, in: one, from: deck.bot, ["thread": root.hex, "markdown": "**The folder** has 12 entries.\n\nSecond paragraph."], at: 20, re: root)
+        XCTAssertEqual(built(deck).ended.first?.detail, .init(lead: nil, text: "The folder has 12 entries.", monospaced: false), "marks dropped, the first line only")
+    }
+
+    /// The ended row reads the first paragraph of the reply as Markdown, block marks and inline marks both, as one line: a fence, a heading, a quote, a list, a table and a link.
+    func testAnEndedRowsReplyDropsItsBlockMarksAndItsInlineMarks() {
+        let replies: [(name: String, markdown: String, shown: String)] = [
+            ("fence", "```bash\nnpm test\n```", "npm test"),
+            ("fence with no language", "```\nnpm test\n```\n\nafter", "npm test"),
+            ("heading", "## Summary\n\nAll green.", "Summary"),
+            ("setext heading", "Summary\n=======\n\nAll green.", "Summary"),
+            ("quote", "> Quoted **reply**\n> and more", "Quoted reply and more"),
+            ("bullet list", "- **Fixed** the bug\n- Added a test", "Fixed the bug Added a test"),
+            ("numbered list", "1. First\n2. Second", "First Second"),
+            ("table", "| a | b |\n|---|---|\n| 1 | 2 |", "a b 1 2"),
+            ("link", "See [the guide](https://example.com/guide) now", "See the guide now"),
+            ("a paragraph of two lines", "one line\nsecond `line`", "one line second line"),
+            ("blank lines and a rule before the words", "\n---\n\n\nThe tests pass.", "The tests pass."),
+            ("plain", "Done.", "Done."),
+        ]
+        for (name, markdown, shown) in replies {
+            var deck = Deck()
+            let root = deck.prompt("ask", in: one, at: 0)
+            deck.start(root, in: one, at: 1)
+            deck.send(5, in: one, from: deck.bot, ["thread": root.hex, "markdown": markdown], at: 20, re: root)
+            XCTAssertEqual(built(deck).ended.first?.detail?.text, shown, name)
+        }
+    }
+
+    /// A link that the cut falls in is read before it is cut: the words, never `[the gu` or half an address.
+    func testAnEndedRowsReplyIsCutAfterItsMarkdownIsRead() {
+        var deck = Deck()
+        let root = deck.prompt("ask", in: one, at: 0)
+        deck.start(root, in: one, at: 1)
+        let lead = String(repeating: "x", count: 233)
+        deck.send(5, in: one, from: deck.bot, ["thread": root.hex, "markdown": lead + " [the guide](https://example.com/a/very/long/address/of/a/guide) and the rest"], at: 20, re: root)
+        let text = built(deck).ended.first?.detail?.text ?? ""
+        XCTAssertEqual(text, lead + " the gu", "the cut is on the words (240 characters, inside the link's text), the address is not in them")
+        XCTAssertFalse(text.contains("[") || text.contains("]("))
+    }
+
+    func testAnEndedRowsReplyWithAnEnormousParagraphIsBoundedAndWithNoWordsHasNoDetail() {
+        var deck = Deck()
+        let root = deck.prompt("ask", in: one, at: 0)
+        deck.start(root, in: one, at: 1)
+        deck.send(5, in: one, from: deck.bot, ["thread": root.hex, "markdown": String(repeating: "word *and* [a link](u) ", count: 50_000)], at: 20, re: root)
+        let silent = deck.prompt("silent", in: two, at: 0)
+        deck.start(silent, in: two, at: 1)
+        deck.send(5, in: two, from: deck.bot, ["thread": silent.hex, "markdown": "---\n\n***\n\n```\n```"], at: 20, re: silent)
+        let board = built(deck)
+        XCTAssertEqual(board.ended.first { $0.title == "ask" }?.detail?.text.hasPrefix("word and a link word and"), true)
+        XCTAssertLessThanOrEqual(board.ended.first { $0.title == "ask" }?.detail?.text.count ?? 0, 240)
+        XCTAssertNil(board.ended.first { $0.title == "silent" }?.detail, "marks and no word: nothing to say")
+    }
+
+    func testAnEndedRowSaysTheNewestReplyAndOneWithNoReplyNone() {
+        var deck = Deck()
+        let root = deck.prompt("ask", in: one, at: 0)
+        deck.start(root, in: one, at: 1)
+        deck.send(5, in: one, from: deck.bot, ["thread": root.hex, "markdown": "One."], at: 20, re: root)
+        let again = deck.prompt("again", in: one, at: 30, thread: root)
+        deck.start(again, in: one, at: 31)
+        deck.send(5, in: one, from: deck.bot, ["thread": root.hex, "markdown": "Two."], at: 40, re: again)
+        XCTAssertEqual(built(deck).ended.first?.detail?.text, "Two.")
+        let silent = deck.prompt("silent", in: two, at: 0)
+        deck.cut(silent, in: two, at: 5)
+        XCTAssertNil(built(deck).ended.first { $0.title == "silent" }?.detail)
+    }
+
+    func testAnEndedRowsReplyIsMarkedAsProseAndCutBeforeItGrowsWithoutBound() {
+        var deck = Deck()
+        let root = deck.prompt("ask", in: one, at: 0)
+        deck.start(root, in: one, at: 1)
+        deck.send(5, in: one, from: deck.bot, ["thread": root.hex, "markdown": "a\u{202E}b" + String(repeating: "c", count: 5000)], at: 20, re: root)
+        let text = built(deck).ended.first?.detail?.text ?? ""
+        XCTAssertTrue(text.hasPrefix("a[U+202E]b"), "written as the thread writes a title")
+        XCTAssertLessThanOrEqual(text.count, 300)
+    }
+
+    // MARK: Show N more
+
+    func testTheEndedGroupShowsItsFiveNewestAndCountsTheRestAsShowMore() {
+        var deck = Deck()
+        for n in 0..<8 { deck.ended("e\(n)", in: one, at: Double(n * 10), answered: Double(n * 10 + 5)) }
+        let board = built(deck)
+        XCTAssertEqual(board.ended.count, 8, "every loaded ended row stays in the board: the go counts them")
+        XCTAssertEqual(board.collapsedEnded.map(\.title), ["e7", "e6", "e5", "e4", "e3"])
+        XCTAssertEqual(board.endedHidden, 3)
+        XCTAssertEqual(board.ended.prefix(5).map(\.title), board.collapsedEnded.map(\.title))
+    }
+
+    func testFiveEndedRowsOrFewerHaveNothingToShow() {
+        var deck = Deck()
+        for n in 0..<5 { deck.ended("e\(n)", in: one, at: Double(n * 10), answered: Double(n * 10 + 5)) }
+        XCTAssertEqual(built(deck).endedHidden, 0, "exactly five: no link")
+        XCTAssertEqual(built(deck).collapsedEnded.count, 5)
+        deck.ended("e5", in: one, at: 60, answered: 65)
+        XCTAssertEqual(built(deck).endedHidden, 1, "one past the five: Show 1 more")
+        XCTAssertEqual(built(Deck()).endedHidden, 0)
+    }
+
+    // MARK: the unread dot
+
+    /// Marks and a floor long before the deck's times (1.7e9 seconds), in memory: every reply of the deck is after the floor.
+    private func marks() -> ReadMarks { ReadMarks(store: nil) { Date(timeIntervalSince1970: 1) } }
+
+    private func thread(_ ref: MessageRef, in channel: Data, of deck: Deck) -> MessageThread { deck.model.channels[channel]!.threads[ref.hex]! }
+
+    func testOnlyAnEndedRowWithAReplyNotReadIsUnreadAndNeverTheThreadTheColumnDraws() {
+        var deck = Deck()
+        deck.waiting("alpha", bash("touch a.txt"), in: one, at: 0, asked: 10)
+        let running = deck.prompt("gamma", in: one, at: 4)
+        deck.start(running, in: one, at: 100)
+        let epsilon = deck.ended("epsilon", in: one, at: 6, answered: 30)
+        let zeta = deck.ended("zeta", in: two, at: 8, answered: 40)
+        let marks = marks()
+        let board = built(deck, readMarks: marks)
+        XCTAssertEqual(board.ended.map(\.unread), [true, true], "both ended rows have a reply nobody read")
+        XCTAssertEqual((board.waiting + board.running).map(\.unread), [false, false], "a waiting and a running row never carry the dot, whatever their replies")
+        XCTAssertEqual(built(deck).ended.map(\.unread), [false, false], "a window with no marks (the samples) draws none")
+
+        marks.markRead(thread: thread(zeta, in: two, of: deck), in: two)
+        XCTAssertEqual(built(deck, readMarks: marks).ended.map(\.unread), [false, true], "a row read stays without it, the other keeps it")
+
+        // The thread the column draws is never unread, marked or not: the reply that lands while it is drawn does not flash the dot before the mark it writes.
+        let drawn = ThreadPlace(channel: one, key: epsilon.hex)
+        XCTAssertEqual(built(deck, readMarks: marks, drawn: drawn).ended.map(\.unread), [false, false])
+        XCTAssertTrue(marks.isUnread(thread: thread(epsilon, in: one, of: deck), in: one), "the board's rule marks nothing: the window does, from what the column draws")
+    }
+
+    func testTheTitleIsSemiboldWhileTheSessionWaitsOrRunsAndForAnEndedOneNotReadOnly() {
+        var deck = Deck()
+        deck.waiting("alpha", bash("touch a.txt"), in: one, at: 0, asked: 10)
+        let running = deck.prompt("gamma", in: one, at: 4)
+        deck.start(running, in: one, at: 100)
+        let read = deck.ended("epsilon", in: one, at: 6, answered: 30)
+        deck.ended("zeta", in: two, at: 8, answered: 40)
+        let marks = marks()
+        marks.markRead(thread: thread(read, in: one, of: deck), in: one)
+        let board = built(deck, readMarks: marks)
+        XCTAssertEqual((board.waiting + board.running).map(SessionRowView.titleWeight(of:)), [.semibold, .semibold])
+        XCTAssertEqual(board.ended.map(\.title), ["zeta", "epsilon"])
+        XCTAssertEqual(board.ended.map(SessionRowView.titleWeight(of:)), [.semibold, .regular], "600 for the ended row with a reply not read, 400 once it is")
+    }
+
+    // MARK: what the column draws
+
+    func testTheColumnDrawsAThreadOnlyInItsOwnPanelAndUnderNoCard() {
+        let place = ThreadPlace(channel: one, key: "t1")
+        XCTAssertEqual(MainWindow.drawnThread(shown: .thread("t1"), place: place, cardShown: false), place)
+        XCTAssertNil(MainWindow.drawnThread(shown: .thread("t1"), place: place, cardShown: true), "a viewer's card is over the column")
+        XCTAssertNil(MainWindow.drawnThread(shown: .files, place: place, cardShown: false), "the Files panel draws the thread under it hidden: `openPlace` stays set")
+        XCTAssertNil(MainWindow.drawnThread(shown: .github, place: place, cardShown: false))
+        XCTAssertNil(MainWindow.drawnThread(shown: nil, place: place, cardShown: false), "a closed column")
+        XCTAssertNil(MainWindow.drawnThread(shown: .thread("t1"), place: nil, cardShown: false), "the thread is not in its channel")
+        XCTAssertNil(MainWindow.drawnThread(shown: .thread("t2"), place: place, cardShown: false), "the panel is for another thread than the place")
+    }
+
+    // MARK: the keyboard's selection
+
+    func testTheSelectionMovesAcrossTheGroupsAndHoldsAtTheEnds() {
+        var deck = Deck()
+        deck.waiting("alpha", bash("touch a.txt"), in: one, at: 0, asked: 10)
+        let gamma = deck.prompt("gamma", in: one, at: 4)
+        deck.start(gamma, in: one, at: 100)
+        for n in 0..<7 { deck.ended("e\(n)", in: one, at: Double(n * 10 + 200), answered: Double(n * 10 + 205)) }
+        let board = built(deck)
+        let folded = board.visible(showingAllEnded: false)
+        XCTAssertEqual(folded.map(\.title), ["alpha", "gamma", "e6", "e5", "e4", "e3", "e2"], "the waiting, the running and the five newest ended: the hidden rows are not there")
+        XCTAssertEqual(board.visible(showingAllEnded: true).count, 9)
+        let rows = folded.map(\.location)
+        XCTAssertEqual(SessionsBoard.moved(from: rows[0], by: 1, in: rows), rows[1], "down from the waiting row reaches the running one")
+        XCTAssertEqual(SessionsBoard.moved(from: rows[1], by: 1, in: rows), rows[2], "and the running one reaches the first ended")
+        XCTAssertEqual(SessionsBoard.moved(from: rows[2], by: -1, in: rows), rows[1], "up goes back across the groups")
+        XCTAssertEqual(SessionsBoard.moved(from: rows[0], by: -1, in: rows), rows[0], "up holds at the first row")
+        XCTAssertEqual(SessionsBoard.moved(from: rows[6], by: 1, in: rows), rows[6], "down holds at the last visible row, not at a hidden one")
+    }
+
+    func testWithNoSelectionOrOneNotOnScreenTheFirstRowIsTheStart() {
+        var deck = Deck()
+        for n in 0..<7 { deck.ended("e\(n)", in: one, at: Double(n * 10), answered: Double(n * 10 + 5)) }
+        let board = built(deck)
+        let rows = board.visible(showingAllEnded: false).map(\.location)
+        let hidden = board.ended[6].location
+        for step in [1, -1] {
+            XCTAssertEqual(SessionsBoard.moved(from: nil, by: step, in: rows), rows[0], "no selection: the first row, whichever arrow")
+            XCTAssertEqual(SessionsBoard.moved(from: hidden, by: step, in: rows), rows[0], "a row folded away is no selection")
+        }
+        XCTAssertNil(SessionsBoard.moved(from: rows[0], by: 1, in: []), "no rows: no selection")
     }
 }
