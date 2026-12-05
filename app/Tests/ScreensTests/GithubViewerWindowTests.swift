@@ -28,6 +28,8 @@ final class GithubViewerWindowTests: XCTestCase {
     private struct Rig {
         let opener: FileOpener
         let github: GithubPanelModel
+        /// The columns of the window hosted over this rig: one store for every root of the same window.
+        let columns = ColumnsStore.own()
     }
 
     /// The opener and the GitHub model a main window is hosted over; nothing is read through them.
@@ -39,7 +41,7 @@ final class GithubViewerWindowTests: XCTestCase {
     }
 
     private func root(_ model: ReadingModel, channel: Data?, thread: String? = nil, _ rig: Rig) -> AnyView {
-        AnyView(MainWindow(model: model, channel: channel, thread: thread).environment(rig.opener).environment(rig.github))
+        AnyView(MainWindow(model: model, channel: channel, thread: thread).environment(rig.opener).environment(rig.github).environment(\.columnsStore, rig.columns))
     }
 
     private func host(_ view: AnyView, width: CGFloat = 1400) -> NSHostingView<AnyView> {
@@ -232,7 +234,7 @@ final class GithubViewerWindowTests: XCTestCase {
         _ = NSApplication.shared
         PardnerFonts.register()
         let hosting = NSHostingView(rootView: AnyView(MainWindow(model: r.conversation.reading, devices: r.opener.devices, composers: composers, channel: r.channel, thread: thread)
-            .environment(r.opener).environment(r.github)))
+            .environment(r.opener).environment(r.github).environment(\.columnsStore, .own())))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false
