@@ -1,7 +1,7 @@
 # Pardner
 
 A self-hosted messenger for your Claude Code sessions, in development: the bot and the relay
-exist, the app you will chat from does not yet.
+exist, the app you will chat from is not released yet.
 
 When it is complete, you talk to your sessions in channels and threads, and the messages pass
 through a relay you run, encrypted so that the relay cannot read them. A session runs on your Mac
