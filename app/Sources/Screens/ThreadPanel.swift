@@ -1,5 +1,5 @@
 // The thread panel on the right: the opening message, then the thread's entries in order. An answer shows as
-// it is written; a question or an approval is a card with its controls (requests design 2); Stop is in the status row above the composer, the thread's menu in the header.
+// it is written; a question or an approval is a card with its controls (requests design 2); Stop and the mode menu are in the header.
 import Conversation
 import DesignSystem
 import AppKit
@@ -52,7 +52,7 @@ struct ThreadPanel: View {
             if let selector {
                 SidePanelFrame(options: selector.options, selection: selector.selection, close: close, closeLabel: closeLabel, actions: {
                     if let goTo { GoToButton(title: goTo.title, action: goTo.action) }
-                    if let composer { SessionControls(deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
+                    if let composer { SessionControls(composer: composer, state: thread.state, deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
                 }, meta: {
                     // The selector already says Thread: the session's title only when it has one.
                     if let title = thread.shownSessionTitle {
@@ -66,7 +66,7 @@ struct ThreadPanel: View {
                         HStack(spacing: PardnerMetrics.gap) {
                             Text(verbatim: thread.shownSessionTitle ?? "Thread").font(PardnerFont.title).lineLimit(1)
                             Spacer()
-                            if let composer { SessionControls(deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
+                            if let composer { SessionControls(composer: composer, state: thread.state, deleteEntry: deletions?.menuEntry(forThread: thread, in: model, devices: personDevices)) }
                             Button(action: close) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30).contentShape(Rectangle()) }
                                 .buttonStyle(.clickable).foregroundStyle(PardnerColor.muted)
                                 .help(closeLabel).accessibilityLabel(closeLabel)
@@ -302,18 +302,38 @@ struct UnreadableRow: View {
     }
 }
 
-/// The thread's menu in the header, which holds `Delete Thread…` (it stays on for a session whose bot was removed; where none of the person's devices wrote the root there is none). Stop is in the
-/// status row above the composer, the one place the panel has it (`ActivityRow`). The session's mode, model and effort are the composer's session settings.
+/// Stop while the session runs or waits, which sends its word as a prompt in the thread (requests design 2.3), through the composer, with the field as it is;
+/// it is off for a session whose bot was removed. The thread's menu holds `Delete Thread…`, which stays on then. The session's mode, model and effort
+/// are the composer's session settings.
 struct SessionControls: View {
+    let composer: ComposerModel
+    let state: SessionState
+    /// `Delete Thread…`, where none of the person's devices wrote the root there is none.
     var deleteEntry: MenuEntry?
 
     var body: some View {
-        if let deleteEntry {
-            Menu {
-                Button(deleteEntry.title, action: deleteEntry.run)
-            } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).clickable().fixedSize().accessibilityLabel("Thread actions")
+        HStack(spacing: PardnerMetrics.gap) {
+            if state != .idle { StopButton(composer: composer) }
+            if let deleteEntry {
+                Menu {
+                    Button(deleteEntry.title, action: deleteEntry.run)
+                } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).clickable().fixedSize().accessibilityLabel("Thread actions")
+            }
         }
+    }
+}
+
+/// Sends `/stop` to the session's bot: a red square.
+struct StopButton: View {
+    let composer: ComposerModel
+
+    var body: some View {
+        Button { composer.command("/stop") } label: {
+            Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(.red).frame(width: 30, height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(.clickable).disabled(!composer.canCommand)
+        .accessibilityLabel("Stop the session").help("Stop")
     }
 }
 
@@ -396,7 +416,7 @@ struct ActivityRow: View {
                         }
                     }
                 }
-                SessionStopButton(enabled: composer.canCommand) { composer.command("/stop") }
+                StopButton(composer: composer)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 4)
