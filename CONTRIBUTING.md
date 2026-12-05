@@ -111,7 +111,7 @@ behind the command prefix (`/clear`), apart from the few it lists with a reason;
 module's `words` (`blocks`, `team_id`) in the core or an entry file; and a Web API method name
 (`chat.update`) anywhere outside the modules.
 
-The same line holds for the chat (invariant 9): nothing under `src/core/` holds what only one
+The same line holds for the chat: nothing under `src/core/` holds what only one
 chat does. A test under `test/core/` or `test/scenario/` uses the memory chat and neutral ids (`chan-1`,
 `thread-1`, `msg-1` from `test/support/ids.ts`, the owner `alice`) and never reaches
 `src/chat/<module>/`, directly or through a support file,
@@ -156,7 +156,8 @@ npm ci
 npm run check
 ```
 
-`npm run check` runs Biome (`biome check .`), `tsc --noEmit` and the tests. They need Node 26.5.1 or
+`npm run check` runs Biome (`biome check .`), `tsc --noEmit` and `tsc -p src/protocol/tsconfig.json
+--noEmit` (the protocol package, apart), and the tests. They need Node 26.5.1 or
 later, the `engines` of `package.json` that the installed package needs too. Node runs the tests
 from the sources, with the types stripped, so they need no build; they start no Claude Code process
 and open no connection. One file: `node --test test/config.test.ts`. `npm run format` applies
@@ -176,8 +177,11 @@ Prose, comments and commit messages are English; `test/docs.test.ts` (markdown) 
 
 CI runs the tests on macOS, the one system the daemon supports, and lint and types on Linux, which
 claims no support. The app's JavaScriptCore test (`test/protocol/jsc.test.ts`) has a macOS job of its
-own, `App tests (macOS)`, and `Tests (macOS)` skips it. A pull request is ready once every job is
-green. `npm run test:linux` runs the suite in Docker (Node 26, a clean copy, a user that is not
+own, `App tests (macOS)`, and `Tests (macOS)` skips it. `App on macOS 15` runs a chosen
+subset of the app's tests (the list is the job's `--filter`) on the app's floor, and `Sensitive-data scan` checks the pushed diff for secrets and private
+text (`.github/scripts/scan-sensitive-diff.sh`). CodeQL (`codeql.yml`) and `published-text-scan.yml`,
+which scans the text of issues, pull requests and comments, are workflows of their own. A pull
+request is ready once every job is green. `npm run test:linux` runs the suite in Docker (Node 26, a clean copy, a user that is not
 root) to find what a Linux host would change; `npm run test:linux -- --ref <rev>` runs it on one
 commit. CI does not run it. A test whose subject exists on some systems only says so with `skip` and
 the reason.
@@ -310,7 +314,7 @@ fact that can differ while it holds says so in `NO_FACTS` of `test/probe/verdict
 
 The design follows the upgrade guard of [seedeep](https://github.com/duqaXxX/seedeep).
 
-`node probe/live-agent.ts` is a second live run, of the Claude back end alone: 23 checks through
+`node probe/live-agent.ts` is a second live run, of the Claude back end alone: checks through
 `ClaudeBackend` and `ClaudeSession` on Haiku, in fresh temporary folders with none of your
 settings loaded, one `PASS` or `FAIL` line each. It spends a few cents of tokens, is not tied to a
 release, and exits 1 when a check fails.
@@ -396,7 +400,8 @@ while nothing in the stream says what woke that turn. `L1` to `L6`, `L8` and `L9
 the initialization message and records: the Bash tool's time limits (`L1`, FELL only when a number
 differs), the identity line (`L4`), the hint on `!` (`L5`) and the compaction instructions (`L8`)
 in a request; the tools, agents and skills (`L3`, `L6`) in the initialization message; and the
-records of a turn (`L2` no `session_state_changed`, `L9` no `active_goal`). A FELL claim means
+records of a turn (`L2` no `session_state_changed`, `L9` no `active_goal`). `L10` holds while no dialog comes for a
+message another session sends to a receiver that asks. A FELL claim means
 the row leaves the page or changes, in the pull request that moves the pin.
 
 The **SDK release watch** workflow (`.github/workflows/sdk-release-watch.yml`) reads, every day,
@@ -412,7 +417,8 @@ opened again.
 The version of `package.json` is set by hand in a pull request, with what is under
 `## Unreleased` in `docs/CHANGELOG.md` moved into a dated section. Once that pull request is
 merged and CI has passed on its commit on `main`, the owner pushes the tag `v<version>` on that
-commit, and `.github/workflows/release.yml` publishes the package to npm through npm's trusted
+commit (CI runs on `main` only for a commit that changes `package.json`, so a tag on any other
+commit finds no run and publishes nothing), and `.github/workflows/release.yml` publishes the package to npm through npm's trusted
 publishing: no npm token exists, and npm adds the provenance. The job stops before building when
 the tag does not name the version, the version is a prerelease (not published by this workflow),
 the changelog has no `## [<version>] - <date>` section, the commit is not on `main`, or CI has not

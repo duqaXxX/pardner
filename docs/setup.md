@@ -6,7 +6,7 @@ settings the design relies on.
 
 Status: an early release (0.x); [CHANGELOG.md](CHANGELOG.md) lists each one, and
 [features.md](features.md) what is tested and what is still checked by hand. The daemon's one chat
-is the relay chat, which is in development: no app reads its messages yet
+is the relay chat, which is in development: the app that reads its messages is not released yet
 ([relay-provider.md](relay-provider.md)).
 
 The install is one numbered sequence that runs through Parts 0 to 4 ([A relay on this Mac](#a-relay-on-this-mac)
@@ -20,7 +20,7 @@ sequence leaves out.
 ## Requirements
 
 - macOS 13 or later, with a user account that stays logged in on the machine that runs the
-  sessions. The floor is Claude Code's (its system requirements, read 2026-10-12); pardner
+  sessions; the app needs macOS 15 or later. The floor is Claude Code's (its system requirements, read 2026-10-12); pardner
   itself has been run on macOS 27 only. The Mac has to stay awake: a sleeping machine answers
   nothing until it wakes.
 - Claude Code installed and logged in with a claude.ai subscription: run `claude`, then `/login`.
@@ -217,7 +217,8 @@ recovery sheet shows the address it was printed with. A wrong address reaches no
 not trust: the pane's state says `Not connected` (or `Other relay key`), and Change takes the right one.
 
 The person id (`RELAY_OWNER`) comes from a device, not from the relay. No device can pair until the
-app does, and the app is not released, so today a relay started here has no one to serve.
+app does, and the app is not released, so today a relay started here serves only an app built from
+source ([CONTRIBUTING.md](../CONTRIBUTING.md#building-the-app)).
 
 ## Part 1: the relay's values
 
@@ -356,10 +357,10 @@ pardner does not know stops the start, and the message lists the valid ones. A v
 belongs to a module you did not select is not read. The chat is not selected by a variable: the
 relay chat is the only one.
 
-The bot writes its name, its icon and the account of its Claude Code login into each channel it
-reads, encrypted, so the relay reads none of them; the account goes only into a channel where you
-are the only member. It writes them again in every new epoch of a channel and when one of them
-changes; a change of name or icon takes a restart. A name or an icon that does not fit stops the
+The bot writes its name, its icon and the account of its Claude Code login into your own space,
+in the space's current epoch, encrypted, so the relay reads none of them; the account goes into
+every profile, since the space is yours alone. It writes them again when one of them changes and in every new epoch of the space; a
+change of name or icon takes a restart. A name or an icon that does not fit stops the
 start, and the message names the variable and the rule. A relay of an earlier version refuses the
 profile: the bot logs `relay: the relay refused the bot's profile`, goes on, and tries again at its
 next start, so update the relay and restart the bot.
@@ -616,8 +617,8 @@ What a restart waits for, and what each way of stopping does, is under
    answer starts `Bound this channel to`. A message sent before any `/bind` starts nothing and is
    answered `This channel is not bound to a folder`.
 
-The relay chat is in development and no app reads its messages yet, so the first message cannot be
-sent from a device today. Go through the checklist in Part 5 next.
+The relay chat is in development and the app is not released yet, so the first message can be sent
+only from an app built from source ([CONTRIBUTING.md](../CONTRIBUTING.md#building-the-app)). Go through the checklist in Part 5 next.
 
 ## Part 5: security checklist
 
@@ -847,7 +848,7 @@ with `CLAUDE_CONFIG_DIR`. Claude Code keeps a login, its settings, its trust rec
 sessions in such a folder, and on macOS the Keychain entry of the login is keyed to the folder
 ([authentication](https://code.claude.com/docs/en/authentication), read 2026-10-17). A Claude
 Console sign-in made without an API key is stored outside that folder, so two folders do not keep
-two of those apart. Step 16 gives an instance a second account. pardner reads the trust record
+two of those apart. Step 12 gives an instance a second account. pardner reads the trust record
 of the instance's folder, so a project folder trusted only in `~/.claude` is not trusted there.
 After changing the line in an existing instance's `.env`, restart the instance.
 
@@ -1107,9 +1108,9 @@ command the agent does not list is not offered.
 #### Answers and limits of the words
 
 What a word does is the core's and the agent's; how its answer looks is the chat's. A word that
-needs a feature the chat lacks (sharing a file, a list with a control per row, tagging, pinning,
-deleting a thread, cleaning a channel) is not offered on that chat: the relay chat has none of
-those features yet ([limits.md](limits.md)).
+needs a feature the chat lacks is not offered on that chat. The relay chat declares several
+of the chat's capabilities false today, so some of the words below are refused there and some
+lists and marks are not drawn ([limits.md](limits.md), "Limits of the relay chat").
 
 - `/bind`: lists `ALLOWED_ROOT` itself (shown as `.`) and the folders up to three levels below it,
   never inside a git repository, that Claude Code trusts. At most 20 are shown, in path order;

@@ -14,6 +14,10 @@
  * The workflows are read as text: the repository has no YAML parser and takes no dependency. The
  * test does not follow YAML anchors, reusable workflows, a cache an action opens that these
  * inputs do not switch off, or a workspace path held in a variable before the `docker run`.
+ *
+ * And one rule about when CI runs: `ci.yml` runs on `main` only for a push that changes
+ * `package.json`, the file `release.yml` reads the version from, and `release.yml` asks for that
+ * push run on the tagged commit. The last test pins the two together.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -330,3 +334,14 @@ for (const [what, text] of Object.entries(SWITCHED_OFF)) {
     assert.deepEqual(cacheProblems(text), []);
   });
 }
+
+test("ci.yml runs on main for the commit that sets the version, where release.yml reads its run", () => {
+  const ci = readFileSync(join(DIR, "ci.yml"), "utf8");
+  assert.match(
+    ci,
+    /\non:\n {2}push:\n {4}branches: \[main\]\n(?: {4}#.*\n)* {4}paths: \[package\.json\]\n {2}pull_request:\n/,
+  );
+  const release = readFileSync(join(DIR, "release.yml"), "utf8");
+  assert.match(release, /require\("\.\/package\.json"\)\.version/);
+  assert.match(release, /actions\/workflows\/ci\.yml\/runs\?head_sha=\$SHA&event=push&branch=main/);
+});

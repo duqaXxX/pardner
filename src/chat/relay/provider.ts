@@ -1,5 +1,6 @@
 /**
- * The relay chat as the seam's provider (design 3.8, 3.9): every capability false but `nativeStreaming`, the lines of the
+ * The relay chat as the seam's provider (design 3.8, 3.9): it declares the capabilities of the `CAPABILITIES`
+ * object below (the core offers only what they say), the lines of the
  * daemon's own written as texts (kind 1), and the owner's prompts and answers handed to the core
  * by `Inbound`; a request to the owner (kind 9) and its withdrawal or rewrite (kind 11) are written
  * here. A reply is written as parts (kind 4), each naming the answer its prompt gets when the core is

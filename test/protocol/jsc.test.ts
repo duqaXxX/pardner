@@ -33,9 +33,9 @@ function skipReason(): string | false {
 
 test("every vector file passes in JavaScriptCore on CryptoKit", {
   skip: skipReason(),
-  // The sum of the steps below, each with its own bound: the two joins 120 + 120 s, the build 480, the tests 750, the
-  // vector tool's build 240, `--show-bin-path` 300 and the seal 30 s = 2 040 s, and the Node checks.
-  timeout: 2_040_000,
+  // The sum of the steps below, each with its own bound: the two joins 120 + 120 s, the build 480, the tests 960, the
+  // vector tool's build 240, `--show-bin-path` 300 and the seal 30 s = 2 250 s, and the Node checks.
+  timeout: 2_250_000,
 }, (t) => {
   const folder = tempDirSync("pardner-jsc-");
   try {
@@ -101,7 +101,8 @@ test("every vector file passes in JavaScriptCore on CryptoKit", {
       // The app's tests took 284 s here (Mac mini M4, 2026-11-28) and passed 450 s on the macos-latest runner with the
       // message selection's offscreen bitmap tests (#194); the build was then inside this budget, and is now not. In series
       // that was 599 s; 4 workers take 182 s, after up to three relay runs of 40 s (120 s) that can hold the lock first.
-      750_000,
+      // The hosted runner has 3 cores, so 2 workers: 494 to 623 s in nine runs (2026-12-05), which 750 s covered by 127 s.
+      960_000,
       {
         PARDNER_JOINED_SCRIPT: script,
         PARDNER_APP_SCRIPT: appScript,

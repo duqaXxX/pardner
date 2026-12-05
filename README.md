@@ -22,15 +22,16 @@ instead of a terminal.
 
 ## Status
 
-In development, macOS only. No app reads the bot's messages yet, so a session cannot be started
-from a message today, and a relay started here has no one to serve.
+In development, macOS only. The app is not released yet (you can build it from source, see
+[CONTRIBUTING.md](CONTRIBUTING.md#building-the-app)), so until you build it a session cannot be
+started from a message, and a relay started here has no one to serve.
 [docs/features.md](docs/features.md) lists what is tested and what is still checked by hand, and
 [docs/limits.md](docs/limits.md) what the terminal does and the chat does not.
 
 ## Requirements
 
-- macOS 13 or later, on a Mac that stays awake. The daemon runs as a LaunchAgent in your login
-  session.
+- For the bot: macOS 13 or later, on a Mac that stays awake. The daemon runs as a LaunchAgent in
+  your login session. The app needs macOS 15 or later.
 - Claude Code logged in with a claude.ai subscription, and [Node 26.5.1](https://nodejs.org/) or
   later. It can sit beside the Node your terminal uses: see
   [A Node of its own](docs/setup.md#a-node-of-its-own).

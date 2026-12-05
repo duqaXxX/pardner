@@ -73,11 +73,14 @@ jobs:
             exit 1
           fi
           # CI's push run on this commit, on main: none, or one that has not succeeded, stops here.
-          # A run still going has no conclusion yet; a later merge can cancel it (re-run it, then this).
+          # CI runs on main only for a commit that changes package.json (ci.yml), so the tag
+          # belongs on the commit that sets the version: any other has no run. A run still going
+          # has no conclusion yet; a later merge that changes package.json can cancel it (re-run
+          # it, then this).
           conclusions="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main" \
             --jq '[.workflow_runs[] | (.conclusion // .status)] | join(" ")')"
           if [ -z "$conclusions" ]; then
-            echo "::error::CI has no push run on $SHA"
+            echo "::error::CI has no push run on $SHA (it runs on main only for the commit that sets the version)"
             exit 1
           fi
           for conclusion in $conclusions; do

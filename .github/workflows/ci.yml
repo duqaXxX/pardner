@@ -1,4 +1,5 @@
-# Runs on every push to main and every pull request. Five jobs, kept separate: a leak is not a
+# Runs on every pull request, and on main for the commits a release can be tagged on (see `on`
+# below). Five jobs, kept separate: a leak is not a
 # reason to stop reporting a broken test, nor the reverse, so a red check names what broke. The
 # tests run on macOS alone, the one system the daemon supports; lint and types run on Linux, which
 # claims no support.
@@ -7,6 +8,13 @@ name: CI
 on:
   push:
     branches: [main]
+    # A release is tagged on the commit that sets the version (CONTRIBUTING.md, "Releases"), and
+    # release.yml asks for this workflow's push run on that commit. Every other commit on main
+    # holds the tree its pull request's run already tested: main takes no push without a pull
+    # request, and a pull request merges only with current checks (75 of 75 trees equal,
+    # 2026-12-05). `App on macOS 15` is not a required check: for it, the pull request's run is
+    # now the only one. If the main ruleset ever gains a bypass actor, this filter goes.
+    paths: [package.json]
   pull_request:
 
 permissions:
