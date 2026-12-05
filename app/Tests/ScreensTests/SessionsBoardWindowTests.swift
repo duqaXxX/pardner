@@ -183,8 +183,13 @@ final class SessionsBoardWindowTests: XCTestCase {
         XCTAssertNil(history.shown, "the board is on screen, no channel")
         XCTAssertEqual(try color(hosting, at: CGPoint(x: 150, y: 162)), ground, "no channel row is chosen on the board")
         // The badge's red, left of its digit: the sidebar's ground is blue.
-        let badge = try color(hosting, at: CGPoint(x: 210, y: 97))
-        XCTAssertTrue(badge[0] > 150 && badge[1] < 110, "the entry's badge: the count of every waiting session, \(badge)")
+        // Awaited: in a parallel run the sidebar can be drawn a turn later than the board.
+        var badge: [Int] = []
+        let red = wait {
+            badge = (try? color(hosting, at: CGPoint(x: 210, y: 97))) ?? []
+            return badge.count == 3 && badge[0] > 150 && badge[1] < 110
+        }
+        XCTAssertTrue(red, "the entry's badge: the count of every waiting session, \(badge)")
     }
 
     func testAChannelRowLeavesTheBoardAndShowsTheChannel() throws {
