@@ -138,12 +138,12 @@ struct GithubContent: View {
             if issues.isEmpty { empty(GithubWords.noIssues, failed: github.failure(of: .issues) != nil) }
             ForEach(issues) { issue in
                 GithubRow(title: issue.title, line: issue.line(now: now), pills: issue.labels.map { GithubPill(text: $0.name, tone: .neutral) }, number: issue.number, url: GithubList.address(issue.url),
-                          reference: issue.reference, composer: composer, source: github.source, titleSize: 12, text: issue.body, isOpen: github.opened.contains(issue.number), toggle: { github.toggle(issue: issue.number) })
+                          reference: issue.reference, composer: composer, source: github.source, titleSize: 12, open: { github.open(issue: issue) })
             }
         case .commits:
             if list.commits.isEmpty { empty(GithubWords.noCommits, failed: github.failure(of: .commits) != nil) }
             ForEach(list.commits) { commit in
-                GithubCommitRow(commit: commit, composer: composer, source: github.source)
+                GithubCommitRow(commit: commit, composer: composer, source: github.source, open: { github.open(commit: commit) })
             }
         }
     }
@@ -231,7 +231,7 @@ struct GithubPillView: View {
     }
 }
 
-/// A pull request or an issue: the checkbox, the title and its pills, and under them the line whose number opens the address in the browser. An issue's title opens its text in place.
+/// A pull request or an issue: the checkbox, the title and its pills, and under them the line whose number opens the address in the browser. An issue's title opens its card.
 struct GithubRow: View {
     let title: String
     let line: String
@@ -243,10 +243,8 @@ struct GithubRow: View {
     let source: Reference.Source?
     /// The title's size: an issue's is 12, level with the line under it; a pull request's is 13.
     var titleSize: CGFloat = 13
-    /// An issue's text; nil for a pull request, whose title opens nothing.
-    var text: String?
-    var isOpen = false
-    var toggle: (() -> Void)?
+    /// Opens an issue's card; nil for a pull request, whose title opens nothing.
+    var open: (() -> Void)?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -254,20 +252,14 @@ struct GithubRow: View {
             GithubTick(reference: reference, composer: composer, source: source).levelWithTheTitle(titleSize: titleSize)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if let toggle {
-                        Button(action: toggle) { heading }.buttonStyle(.clickable).accessibilityValue(isOpen ? "expanded" : "collapsed")
+                    if let open {
+                        Button(action: open) { heading }.buttonStyle(.clickable)
                     } else {
                         heading
                     }
                     ForEach(Array(pills.enumerated()), id: \.offset) { GithubPillView(pill: $0.element) }
                 }
                 numbered
-                if isOpen, let text {
-                    Group {
-                        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Text(GithubWords.noBody).foregroundStyle(PardnerColor.muted) } else { MarkdownView(text: text, size: 13) }
-                    }
-                    .padding(.top, 4).frame(maxWidth: .infinity, alignment: .leading)
-                }
             }
             .padding(.vertical, GithubRowSpace.inside)
         }
@@ -294,20 +286,24 @@ struct GithubRow: View {
     }
 }
 
-/// A commit: the checkbox, the short sha, the subject, and under them the author and the day.
+/// A commit: the checkbox, the short sha, the subject, and under them the author and the day. A click on the subject opens the commit's card.
 struct GithubCommitRow: View {
     let commit: GithubList.Commit
     let composer: ComposerModel?
     let source: Reference.Source?
+    let open: () -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             GithubTick(reference: commit.reference, composer: composer, source: source).levelWithTheTitle(titleSize: 13)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: commit.short).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
-                    Text(verbatim: commit.subject).font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.text).fixedSize(horizontal: false, vertical: true)
+                Button(action: open) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: commit.short).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                        Text(verbatim: commit.subject).font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .buttonStyle(.clickable)
                 if !commit.line.isEmpty { Text(verbatim: commit.line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1) }
             }
             .padding(.vertical, GithubRowSpace.inside)

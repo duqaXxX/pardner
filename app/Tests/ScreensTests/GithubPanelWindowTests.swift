@@ -314,15 +314,19 @@ final class GithubPanelWindowTests: XCTestCase {
         XCTAssertEqual(try ink(failed, tab: .commits), 0, "nor under a failed run of commits")
     }
 
-    func testAnIssueOpensItsTextInPlace() throws {
+    func testAClickOnAnIssuesTitleOpensItInTheViewerAndTheRowDoesNotExpand() throws {
         let (r, composer, composers) = try rig()
         r.github.tab = .issues
         let hosting = make(r, composer: composer, composers: composers)
-        let shut = try picture(hosting)
-        r.github.toggle(issue: 4)
-        XCTAssertNotEqual(shut, try picture(hosting), "the text shows under the row")
-        r.github.toggle(issue: 4)
-        XCTAssertEqual(shut, try picture(hosting))
+        let before = try picture(hosting)
+        // The title of the one open issue: the scan goes down the rows' column, at a point inside the title and right of the filter's chips, and stops at the first click that opens it.
+        for y in stride(from: Self.rows.minY, to: Self.rows.maxY, by: 4) where r.github.viewer.shown == nil {
+            try click(hosting, at: CGPoint(x: 165, y: y))
+        }
+        XCTAssertEqual(r.github.viewer.shown?.number, 4, "a click on the title opens the issue in the viewer")
+        XCTAssertFalse(r.github.showsClosed, "the scan touched nothing else")
+        XCTAssertTrue(composer.references.isEmpty, "opening an issue ticks nothing")
+        XCTAssertEqual(before, try picture(hosting), "the text no longer opens under the row")
     }
 
     func testARefusalStandsInPlaceOfTheListsAndARunThatFailedStandsOverItsList() throws {

@@ -369,6 +369,24 @@ final class PanelsChannelTests: XCTestCase {
         XCTAssertEqual(third, .channel(made), "a message with no text at all")
     }
 
+    func testAnAnswerToARequestTheDeviceDeletedIsPanelTrafficAndTheChannelIsReused() async {
+        // The request went with a deletion and its bot answered late: the reading no longer holds the request, and the opener names it as one it deleted.
+        let r = rig(alone: [other], found: [other])
+        let deleted = MessageRef(device: Self.id(9), name: Data(repeating: 7, count: 16))
+        put(r, in: other, at: 1, kind: 3, from: Self.id(0x0B), re: deleted)
+        put(r, in: other, at: 2, kind: 5, from: Self.id(0x0B), json: [:], re: deleted)
+        r.panels.lateReplyPrompts = { [deleted] }
+        let target = await r.panels.target()
+        XCTAssertEqual(target, .channel(other))
+        XCTAssertTrue(r.calls.created.isEmpty)
+        // An answer to a request nobody named stays an ordinary message.
+        let stray = rig(alone: [other], found: [other])
+        put(stray, in: other, at: 1, kind: 5, from: Self.id(0x0B), json: [:], re: deleted)
+        stray.panels.lateReplyPrompts = { [] }
+        let second = await stray.panels.target()
+        XCTAssertEqual(second, .channel(made))
+    }
+
     func testAnOrdinaryMessageTheReadingAppliesWhileTheLinkAnswersIsSeen() async {
         // The link is ahead of the model after rest: the message lands during the awaits of `found` and `alone`, after a check made before them.
         let r = rig(alone: [other, made], found: [other])

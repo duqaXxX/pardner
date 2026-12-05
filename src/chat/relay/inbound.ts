@@ -25,8 +25,11 @@ import type {
   ChatInbound,
   CreatedIssue,
   FilesPanel,
+  GithubCommitDetail,
   GithubPanel,
   InboundMessage,
+  IssueAnswers,
+  IssueTemplates,
   OwnerAnswer,
   ThreadRef,
 } from "../seam.ts";
@@ -35,7 +38,7 @@ import { type Owner, ownerAlone } from "./footer.ts";
 import { idOf, referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import type { Order } from "./order.ts";
-import { type FileSent, listRefusedText, type Outbox, refusedText } from "./outbox.ts";
+import { type FileSent, isListPanel, listRefusedText, type Outbox, refusedText } from "./outbox.ts";
 import type { Store } from "./store.ts";
 
 /** A request the bot wrote and waits on: the core's id for it, its thread and the type its answer must have. */
@@ -105,6 +108,55 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+
+/** The `template` of an `issue` request: a file name and an object id, both text. */
+const templateOf = (value: unknown): { file: string; oid: string } | undefined => {
+  const named = record(value);
+  return typeof named?.file === "string" && typeof named.oid === "string"
+    ? { file: named.file, oid: named.oid }
+    : undefined;
+};
+
+/** The `answers` of an `issue` request: for each key text, a list of text, or a list of booleans (the core checks them against the template). */
+const answersOf = (value: unknown): IssueAnswers | undefined => {
+  const given = record(value);
+  if (given === undefined) return undefined;
+  const all = Object.values(given);
+  return all.every(
+    (answer) =>
+      typeof answer === "string" ||
+      (Array.isArray(answer) &&
+        (answer.every((item) => typeof item === "string") ||
+          answer.every((item) => typeof item === "boolean"))),
+  )
+    ? (given as IssueAnswers)
+    : undefined;
+};
+
+/**
+ * The `issue` request's fields as the core takes them, or undefined when one has another shape: a
+ * `template` or `answers` that is malformed is never dropped, which would make a blank issue.
+ */
+function issueOf(fields: Record<string, unknown>) {
+  const { title, body, by, template, answers } = fields;
+  if (typeof title !== "string" || typeof body !== "string") return undefined;
+  if (by !== undefined && typeof by !== "string") return undefined;
+  const chosen = template === undefined ? undefined : templateOf(template);
+  const given = answers === undefined ? undefined : answersOf(answers);
+  if (
+    (template !== undefined && chosen === undefined) ||
+    (answers !== undefined && given === undefined)
+  ) {
+    return undefined;
+  }
+  return {
+    title,
+    body,
+    ...(by === undefined ? {} : { by }),
+    ...(chosen === undefined ? {} : { template: chosen }),
+    ...(given === undefined ? {} : { answers: given }),
+  };
+}
 
 const parse = (text: string) => {
   try {
@@ -697,10 +749,13 @@ export class Inbound {
               : {}),
           }
         : undefined;
+    const issue = panel === "issue" ? issueOf(fields) : undefined;
     let answer:
       | Awaited<ReturnType<NonNullable<ChatInbound["panelOpen"]>>>
       | FilesPanel
       | GithubPanel
+      | GithubCommitDetail
+      | IssueTemplates
       | CreatedIssue
       | undefined;
     try {
@@ -712,18 +767,12 @@ export class Inbound {
         answer = await target.panelOpen(asked, text.slice(OPEN_WORD.length));
       } else if (panel === "github" && target?.panelGithub) {
         answer = await target.panelGithub(asked);
-      } else if (
-        panel === "issue" &&
-        target?.panelIssue &&
-        typeof fields.title === "string" &&
-        typeof fields.body === "string" &&
-        (fields.by === undefined || typeof fields.by === "string")
-      ) {
-        answer = await target.panelIssue(asked, {
-          title: fields.title,
-          body: fields.body,
-          ...(fields.by === undefined ? {} : { by: fields.by }),
-        });
+      } else if (panel === "issue-templates" && target?.panelIssueTemplates) {
+        answer = await target.panelIssueTemplates(asked);
+      } else if (panel === "issue" && target?.panelIssue && issue) {
+        answer = await target.panelIssue(asked, issue);
+      } else if (panel === "commit" && target?.panelCommit && typeof fields.sha === "string") {
+        answer = await target.panelCommit(asked, fields.sha);
       }
     } catch {
       this.#o.log("relay: the core did not serve a panel");
@@ -829,10 +878,9 @@ export class Inbound {
         .catch((e: Error) => (failed(e), "not-queued" as const));
       if (sent !== "queued") {
         const code = sent === "too-large" ? 8 : sent === "refused" ? 0 : undefined;
-        const text =
-          panel === "files" || panel === "github" || panel === "issue"
-            ? listRefusedText(code, panel)
-            : refusedText(file.title, code);
+        const text = isListPanel(panel)
+          ? listRefusedText(code, panel)
+          : refusedText(file.title, code);
         // A panel's refusal holds no session, as the others do; a click's holds the thread's.
         sent = (await this.#o.outbox
           .queue(channel, answer(text, {}, undefined, session && panel === undefined), also)

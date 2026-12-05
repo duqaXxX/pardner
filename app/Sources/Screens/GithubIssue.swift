@@ -1,5 +1,6 @@
 // The New issue form (files and GitHub panels design, section 6, D6 and D7): a title and a text sent as a hidden request through the Panels channel, the answer
-// that says the issue's number and address or why not, and the window that shows it. A window of its own, closed by its controls, never a sheet.
+// that says the issue's number and address or why not, and the window that shows it. A window of its own, closed by its controls, never a sheet. With a bot that serves
+// `issue-templates` the window opens on a chooser of the repository's templates (issue templates design) and an issue form's fields stand in for the text.
 import Conversation
 import DesignSystem
 import Foundation
@@ -20,6 +21,8 @@ enum IssueWords {
     static let tooLong = "The text is too long to send. Shorten it and try again."
     /// The bot is too old to create an issue: nothing was sent.
     static let update = "Update the bot to create issues from here."
+    /// The owner chose a template, then the bot stopped serving them: nothing was sent, since the bot would make a blank issue of it.
+    static let templatesGone = "The bot no longer reads templates. Choose Blank issue or update the bot."
     /// The GitHub panel's setting went off while the window was open: nothing was sent.
     static let off = "The GitHub panel is turned off in Settings. Turn it on to create issues."
 
@@ -40,9 +43,27 @@ final class IssueForm {
         case opened(number: Int, url: String)
     }
 
+    /// What the window shows before the owner writes: it waits for the templates, offers them, or is today's window (an old bot, no template, a listing that failed).
+    enum Step: Equatable {
+        case loading
+        case choosing
+        case writing
+    }
+
+    /// What the owner chose in the chooser.
+    enum Selection: Equatable {
+        case blank
+        case template(IssueTemplate)
+    }
+
     var title = ""
     var text = ""
+    /// An issue form's answers, by element; the fields are the chosen template's.
+    var answers = IssueFormAnswers()
+    private(set) var selection: Selection?
     let exchange: PanelExchange<IssueOpened>
+    /// The repository's templates, asked once when the window opens (`begin`).
+    let templates: PanelExchange<IssueTemplates>
     private let opener: FileOpener
     /// The repository the lists were of when the window opened, which the form names: the channel shown may change while it is open.
     let repository: String?
@@ -60,6 +81,16 @@ final class IssueForm {
         (self.opener, self.repository) = (opener, repository)
         exchange = PanelExchange(word: "issue", serves: "github", opener: opener, words: IssueWords.words) { IssueOpened.read($0) }
         exchange.use(place)
+        templates = PanelExchange(word: "issue-templates", opener: opener, words: IssueWords.words) { IssueTemplates.read($0) }
+        templates.use(place)
+    }
+
+    /// The window opened: the setting that lets the form ask, and the request for the templates when the bot serves them. A listing that fails leaves today's window; one that never
+    /// comes leaves `Waiting for <bot>…`, since creating needs the bot anyway.
+    func begin(allowed: @escaping @MainActor () -> Bool) {
+        exchange.allowed = allowed
+        templates.allowed = allowed
+        templates.refresh()
     }
 
     var botName: String { exchange.botName }
@@ -74,20 +105,63 @@ final class IssueForm {
         return exchange.sentence.map(Phase.refused) ?? .editing
     }
 
+    var step: Step {
+        if selection != nil || templates.served != true { return .writing }
+        if templates.waiting { return .loading }
+        return templates.value?.offers == true ? .choosing : .writing
+    }
+
+    /// The form template chosen, whose fields the window shows in place of the text.
+    var chosenForm: IssueTemplate? {
+        if case .template(let template) = selection, template.kind == .form { return template }
+        return nil
+    }
+
+    /// Starts the issue from `template`: its title, its text or its fields. A locked one cannot be filled here.
+    func choose(_ template: IssueTemplate) {
+        guard step == .choosing, template.locked == nil else { return }
+        (selection, title, text, answers, started) = (.template(template), template.title ?? "", template.body ?? "", IssueFormAnswers(template), false)
+    }
+
+    func chooseBlank() {
+        guard step == .choosing, templates.value?.blank.allowed == true else { return }
+        (selection, title, text, answers, started) = (.blank, "", "", IssueFormAnswers(), false)
+    }
+
+    /// Whether "Choose another template" is on offer: the owner chose one, and nothing waits or came of it.
+    var canChooseAgain: Bool {
+        guard selection != nil, templates.value?.offers == true else { return false }
+        if case .waiting = phase { return false }
+        if case .opened = phase { return false }
+        return true
+    }
+
+    func chooseAgain() {
+        guard canChooseAgain else { return }
+        (selection, started, notice) = (nil, false, nil)
+    }
+
     /// What the text's last line will say (D7): who it was opened from, with the owner's name when there is one.
     var signature: String { fields["by"].map { "Opened from Pardner by \($0)" } ?? "Opened from Pardner" }
 
-    /// Create is on once there is a title beyond blanks, and off while a request waits and once the issue is opened.
+    /// Create is on once there is a title beyond blanks and every required field of a form has its answer, and off while a request waits, once the issue is opened and
+    /// while the owner has not chosen.
     var canCreate: Bool {
         if case .waiting = phase { return false }
         if case .opened = phase { return false }
-        return !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard step == .writing, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return chosenForm.map(answers.isComplete) ?? true
     }
 
-    /// The request's own fields: the title and the text, and the owner's person name for the text's last line (D7) when there is one.
-    var fields: [String: String] {
-        var fields = ["title": title.trimmingCharacters(in: .whitespacesAndNewlines), "body": text]
+    /// The request's own fields: the title and the text, and the owner's person name for the text's last line (D7) when there is one. From a template it names the file and its
+    /// `oid`; for a form the bot builds the body from `answers`, so the text is empty.
+    var fields: [String: any Sendable] {
+        var fields: [String: any Sendable] = ["title": title.trimmingCharacters(in: .whitespacesAndNewlines), "body": text]
         if let name = opener.conversation.reading.personName, !name.isEmpty { fields["by"] = name }
+        if case .template(let template) = selection {
+            fields["template"] = ["file": template.file, "oid": template.oid]
+            if template.kind == .form { (fields["body"], fields["answers"]) = ("", answers.wire(template)) }
+        }
         return fields
     }
 
@@ -95,6 +169,8 @@ final class IssueForm {
     func create() {
         guard canCreate, let place = exchange.place else { return }
         notice = nil
+        // A bot that stopped serving templates would make a blank issue of one: nothing is sent.
+        if case .template = selection, templates.served != true { return notice = IssueWords.templatesGone }
         let body = ComposerModel.body(prompt: true, text: "/issue", open: true, panel: "issue", about: place.about, extra: fields)
         guard body.utf8.count <= ComposerModel.sizeLimit else { return notice = IssueWords.tooLong }
         exchange.refresh(extra: fields)
@@ -119,11 +195,13 @@ final class IssueForm {
     func leave() {
         let sent = exchange.waiting
         exchange.use(nil)
+        templates.use(nil) // a listing still waiting is deleted with its answer
         if sent { created() }
     }
 }
 
-/// The New issue window's content: the title and the text, the line of what the last request came to, and Create.
+/// The New issue window's content: the chooser of the repository's templates when the bot has any, then the title and the text (or the fields of a form), the line of what
+/// the last request came to, and Create.
 struct IssueWindow: View {
     @Bindable var form: IssueForm
     let close: () -> Void
@@ -131,22 +209,10 @@ struct IssueWindow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PardnerMetrics.gap * 2) {
             Text("New issue").font(PardnerFont.display(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
-            Field(title: "Title", hint: "Opened in \(form.repository ?? "the channel's repository") with \(form.botName)'s GitHub credentials.", error: nil) {
-                TextField("", text: $form.title).accessibilityLabel("Issue title")
-            }
-            Field(title: "Text", hint: "Markdown. The last line says: \(form.signature).", error: nil) {
-                TextField("", text: $form.text, axis: .vertical).lineLimit(6...12).accessibilityLabel("Issue text")
-            }
-            note
-            HStack {
-                Spacer()
-                if case .opened = form.phase {
-                    Button("Close", action: close).buttonStyle(PardnerButton(prominent: true)).keyboardShortcut(.defaultAction).accessibilityLabel("Close the window")
-                } else {
-                    Button("Create") { form.create() }
-                        .buttonStyle(PardnerButton(prominent: true)).disabled(!form.canCreate)
-                        .keyboardShortcut(.defaultAction).accessibilityLabel("Create the issue")
-                }
+            switch form.step {
+            case .loading: Text(PanelWords.waiting(form.botName)).foregroundStyle(PardnerColor.muted)
+            case .choosing: IssueChooser(form: form)
+            case .writing: writing
             }
         }
         .padding(PardnerMetrics.gap * 2.5)
@@ -155,6 +221,35 @@ struct IssueWindow: View {
         .foregroundStyle(PardnerColor.text)
         .font(PardnerFont.ui(size: 14, weight: .regular))
         .task(id: form.exchange.answered) { await form.settle() }
+        .task(id: form.templates.answered) { await form.templates.settleAnswered() }
+    }
+
+    @ViewBuilder private var writing: some View {
+        if form.canChooseAgain {
+            Button("Choose another template") { form.chooseAgain() }.buttonStyle(.clickable).foregroundStyle(PardnerColor.brandText).font(PardnerFont.ui(size: 13, weight: .regular))
+        }
+        Field(title: "Title", hint: "Opened in \(form.repository ?? "the channel's repository") with \(form.botName)'s GitHub credentials.", error: nil) {
+            TextField("", text: $form.title).accessibilityLabel("Issue title")
+        }
+        if let template = form.chosenForm {
+            IssueFields(form: form, template: template)
+            Text("The last line says: \(form.signature).").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+        } else {
+            Field(title: "Text", hint: "Markdown. The last line says: \(form.signature).", error: nil) {
+                TextField("", text: $form.text, axis: .vertical).lineLimit(6...12).accessibilityLabel("Issue text")
+            }
+        }
+        note
+        HStack {
+            Spacer()
+            if case .opened = form.phase {
+                Button("Close", action: close).buttonStyle(PardnerButton(prominent: true)).keyboardShortcut(.defaultAction).accessibilityLabel("Close the window")
+            } else {
+                Button("Create") { form.create() }
+                    .buttonStyle(PardnerButton(prominent: true)).disabled(!form.canCreate)
+                    .keyboardShortcut(.defaultAction).accessibilityLabel("Create the issue")
+            }
+        }
     }
 
     @ViewBuilder private var note: some View {

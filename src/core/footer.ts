@@ -158,6 +158,17 @@ export class UsageCache {
 }
 
 /**
+ * What one `git` run printed, whether `readGit` killed it at the cap, and its exit code. `capped`
+ * alone tells a cut run: `code` is null for any death by signal (the kill included), and a capped
+ * run can also close with 0 when git ended before the kill landed.
+ */
+export interface GitRead {
+  readonly text: string;
+  readonly capped: boolean;
+  readonly code: number | null;
+}
+
+/**
  * `git` on `repository`: its output, or null when it fails. The caller holds the time limit
  * (`gitState` here, `openfile` for `/open`) through `signal`, which kills the process and
  * rejects with its reason, and chooses commands that never write the index (see `changesOf`).
@@ -165,12 +176,27 @@ export class UsageCache {
  * so far (more than `maxBytes` bytes) is the answer: a caller that bounds what it keeps needs
  * no more.
  */
-export function runGit(
+export async function runGit(
   repository: Repository,
   args: readonly string[],
   signal?: AbortSignal,
   maxBytes?: number,
 ): Promise<string | null> {
+  const read = await readGit(repository, args, signal, maxBytes);
+  return read !== null && (read.code === 0 || read.capped) ? read.text : null;
+}
+
+/**
+ * `runGit` with what it decides left to the caller: the exit code, and whether the run was killed
+ * at `maxBytes` (counted in bytes, not in the decoded text, where each byte that is not UTF-8
+ * becomes three). Null where there is no work tree or git did not start.
+ */
+export function readGit(
+  repository: Repository,
+  args: readonly string[],
+  signal?: AbortSignal,
+  maxBytes?: number,
+): Promise<GitRead | null> {
   if (repository.gitDir === null) {
     return Promise.resolve(null);
   }
@@ -221,7 +247,7 @@ export function runGit(
     });
     child.once("close", (code) => {
       signal?.removeEventListener("abort", onAbort);
-      resolve(code === 0 || capped ? Buffer.concat(chunks).toString("utf8") : null);
+      resolve({ text: Buffer.concat(chunks).toString("utf8"), capped, code });
     });
   });
 }

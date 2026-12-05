@@ -139,9 +139,17 @@ export function rig() {
       panels.asked.push(["github", about]);
       return panels.run(about);
     },
+    panelIssueTemplates: (about: unknown) => {
+      panels.asked.push(["issue-templates", about]);
+      return panels.run(about);
+    },
     panelIssue: (about: unknown, issue: unknown) => {
       panels.asked.push(["issue", about, issue]);
       return panels.run(about, issue);
+    },
+    panelCommit: (about: unknown, sha: string) => {
+      panels.asked.push(["commit", about, sha]);
+      return panels.run(about, sha);
     },
     message: (m: InboundMessage) => {
       messages.push(m);
@@ -202,6 +210,7 @@ export function rig() {
     fetching,
     opening,
     panels,
+    target,
     reconnect,
     restart,
     app,

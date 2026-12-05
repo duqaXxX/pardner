@@ -215,6 +215,10 @@ extension DiffLine {
         }
         (sign, number, text) = ("", "", line)
     }
+
+    /// A line of git's own diff (`git show`): the tint by its first character and the whole line as the text, with no sign and no number. `init(_:)` reads the daemon's
+    /// `<sign><square> <number> <text>` and would take git's `+   7 apples` for line 7.
+    init(git line: String) { (tint, sign, number, text) = (DiffTint(line), "", "", line) }
 }
 
 extension Naming {
@@ -557,8 +561,13 @@ struct DiffRowText: View {
     let first: Bool, last: Bool
 
     init(row: String, first: Bool = false, last: Bool = false) {
-        lines = row.components(separatedBy: "\n").map(DiffLine.init) // "\n" alone: a line may end in "\r"
+        lines = row.components(separatedBy: "\n").map { DiffLine($0) } // "\n" alone: a line may end in "\r"
         (self.first, self.last) = (first, last)
+    }
+
+    /// Lines already read (git's, `DiffLine(git:)`): they never pass through the daemon's parser.
+    init(lines: [DiffLine], first: Bool = false, last: Bool = false) {
+        (self.lines, self.first, self.last) = (lines, first, last)
     }
 
     /// The room between two lines, so that a line stands 20 points from the next.

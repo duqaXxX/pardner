@@ -40,6 +40,8 @@ public final class PanelsChannel {
     /// How long a creation the link answered `busy` waits (another creation of the person's is pending), and how many times it asks.
     var retryAfter = Duration.seconds(2)
     var attempts = 5
+    /// The requests of the panels that were deleted whose bots may still answer: such an answer is panel traffic though the reading no longer holds its request.
+    var lateReplyPrompts: @MainActor () -> Set<MessageRef> = { [] }
 
     public init(conversation: ConversationModel, create: @escaping Create, write: @escaping Write, alone: @escaping Alone, found: @escaping Found) {
         (self.conversation, self.create, self.write, self.alone, self.found) = (conversation, create, write, alone, found)
@@ -102,7 +104,7 @@ public final class PanelsChannel {
         for candidate in await found(Self.name).sorted(by: { $0.lexicographicallyPrecedes($1) }) {
             guard await alone(candidate) else { continue }
             // The reading is read after the last await before the choice: a message it applied while the link answered counts.
-            if let channel = conversation.reading.channels[candidate], !channel.bound.isEmpty || !channel.holdsOnlyPanelMessages { continue }
+            if let channel = conversation.reading.channels[candidate], !channel.bound.isEmpty || !channel.holdsOnlyPanelMessages(lateRepliesTo: lateReplyPrompts()) { continue }
             return candidate
         }
         return nil

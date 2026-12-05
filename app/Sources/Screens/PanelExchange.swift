@@ -53,7 +53,7 @@ final class PanelExchange<Value: Sendable>: UndeliveredListener {
         var prompt: MessageRef?
     }
 
-    /// The panel word of the request (`files`, `github`, `issue`), which the text `/word` repeats.
+    /// The panel word of the request (`files`, `github`, `issue`, `issue-templates`), which the text `/word` repeats.
     let word: String
     /// The panel the bot's profile must list for the request to be sent.
     let serves: String
@@ -98,6 +98,13 @@ final class PanelExchange<Value: Sendable>: UndeliveredListener {
         return true
     }
 
+    /// The request that waits is given up: deleted with its answer, and what was read stays. A card that moves to a commit it already holds calls it.
+    func cancel() {
+        replace(pending)
+        pending = nil
+        counter += 1
+    }
+
     /// `use`, and ask once it can (the bot's profile came) when nothing was read yet; with `reload` (the panel was opened) a value or a sentence already held is asked again:
     /// the panel is a copy of the bot's folder, refreshed on open.
     @discardableResult
@@ -108,10 +115,12 @@ final class PanelExchange<Value: Sendable>: UndeliveredListener {
     }
 
     /// Asks the bot again: the request goes to the Panels channel the guard names now, and its answer replaces the value whenever it comes (a newer request wins).
-    /// `extra` are the request's own fields (a new issue's title and text).
+    /// `extra` are the request's own fields (a new issue's title and text, its template and its answers): anything JSON holds.
     @discardableResult
-    func refresh(extra: [String: String] = [:]) -> Task<Void, Never> {
+    func refresh(extra: [String: any Sendable] = [:]) -> Task<Void, Never> {
         guard let place, served == true, allowed() else { return Task {} }
+        // Fields JSON cannot hold would make no body: refused here, so that nothing waits for a request that is never queued.
+        guard JSONSerialization.isValidJSONObject(extra) else { say(words.notSent); return Task {} }
         counter += 1
         let generation = counter
         replace(pending)
@@ -120,7 +129,7 @@ final class PanelExchange<Value: Sendable>: UndeliveredListener {
         return Task { await ask(place, generation: generation, extra: extra) }
     }
 
-    private func ask(_ place: PanelPlace, generation: Int, extra: [String: String]) async {
+    private func ask(_ place: PanelPlace, generation: Int, extra: [String: any Sendable]) async {
         let target = await opener.panels?.target()
         guard pending?.generation == generation else { return }
         guard case .channel(let panels)? = target else {
@@ -145,6 +154,9 @@ final class PanelExchange<Value: Sendable>: UndeliveredListener {
     private func replace(_ old: Pending?) {
         if let channel = old?.channel, let prompt = old?.prompt { opener.supersede(channel: channel, prompt: prompt) }
     }
+
+    /// The value is held elsewhere now, or is none the panel shows: the exchange lets go of it.
+    func forget() { (value, readAt) = (nil, nil) }
 
     /// A sentence the panel says with no request behind it (a file that could not be opened).
     func say(_ words: String) { (sentence, refused) = (words, false) }

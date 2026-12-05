@@ -83,6 +83,12 @@ final class ComposerModelTests: XCTestCase {
         await c.submit()?.value
     }
 
+    func testAPanelRequestWithAFieldNoJSONHoldsIsNoBodyInsteadOfAnException() {
+        XCTAssertEqual(ComposerModel.body(prompt: true, text: "/issue", extra: ["n": Double.infinity]), "")
+        XCTAssertEqual(ComposerModel.body(prompt: true, text: "/issue", extra: ["answers": ["1": Double.nan]]), "")
+        XCTAssertEqual(ComposerModel.body(prompt: true, text: "/issue", extra: ["answers": ["1": ["a", true]]]), #"{"answers":{"1":["a",true]},"text":"/issue"}"#)
+    }
+
     // MARK: the five cases of 2.2
 
     func testTheChannelWithALabelSendsAPromptToTheBot() async throws {

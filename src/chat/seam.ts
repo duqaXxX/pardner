@@ -1145,7 +1145,11 @@ export interface GithubIssue {
   readonly labels: readonly { readonly name: string; readonly color: string }[];
   readonly author: string;
   readonly comments: number;
+  /** ISO 8601; empty when gh sends null or a value that is no string. */
+  readonly createdAt: string;
   readonly updatedAt: string;
+  /** ISO 8601; empty for an open issue, whose `closedAt` gh sends as null. */
+  readonly closedAt: string;
   readonly body: string;
   readonly url: string;
 }
@@ -1157,6 +1161,43 @@ export interface GithubCommit {
   /** The author date, ISO 8601. */
   readonly date: string;
   readonly subject: string;
+}
+
+/** One file of a commit (`GithubCommitDetail.files`), its name from git's `-z` output. */
+export interface GithubCommitFile {
+  readonly path: string;
+  /** The name before a rename; absent for the others. */
+  readonly oldPath?: string;
+  readonly status: "A" | "D" | "M" | "R" | "T";
+  /** Lines added and removed; 0 for a binary file. */
+  readonly added: number;
+  readonly removed: number;
+  readonly binary: boolean;
+  /**
+   * The diff from its first `@@` line on, as git prints it; empty when the file has none (an
+   * empty file, a rename or a mode change); null when the read stopped before this file's diff.
+   */
+  readonly hunks: string | null;
+  /** The diff ends where the file's 64 KiB (or the patch's 512 KiB) did. */
+  readonly cut: boolean;
+}
+
+/** One commit as `ChatInbound.panelCommit` reads it: its message and its files, each bounded. */
+export interface GithubCommitDetail {
+  readonly sha: string;
+  readonly parents: readonly string[];
+  readonly author: string;
+  /** ISO 8601. */
+  readonly authorDate: string;
+  readonly committer: string;
+  readonly committerDate: string;
+  readonly message: string;
+  /** The message was cut at 64 KiB. */
+  readonly messageCut: boolean;
+  /** At most 300, against the first parent for a merge. */
+  readonly files: readonly GithubCommitFile[];
+  /** More files changed than `files` holds, or a read of them was cut. */
+  readonly filesCut: boolean;
 }
 
 /** What the GitHub panel shows of a channel's repository (`ChatInbound.panelGithub`). */
@@ -1176,6 +1217,64 @@ export interface GithubPanel {
     readonly message: string;
   }[];
 }
+
+/** One element of an issue form, as the New issue window draws it; `index` is its place in the template's `body`. */
+export interface IssueTemplateField {
+  readonly index: number;
+  /** `markdown` (a note), `input`, `textarea`, `dropdown` or `checkboxes`. */
+  readonly type: string;
+  readonly id?: string;
+  /** "" for a `markdown` element, which has none. */
+  readonly label: string;
+  readonly description: string;
+  readonly placeholder?: string;
+  /** The text a field starts with; for `markdown`, the note. */
+  readonly value?: string;
+  readonly render?: string;
+  /** The values of a dropdown, or the options of checkboxes. */
+  readonly options?:
+    | readonly string[]
+    | readonly { readonly label: string; readonly required: boolean }[];
+  readonly multiple?: boolean;
+  /** The index of the option a dropdown starts on. */
+  readonly default?: number;
+  readonly required: boolean;
+}
+
+/** One issue template of the repository's default branch, as `panelIssueTemplates` lists it. */
+export interface IssueTemplate {
+  /** The file's name in `.github/ISSUE_TEMPLATE`. */
+  readonly file: string;
+  /** The file's git object id: a request to create from the template names it. */
+  readonly oid: string;
+  readonly kind: "markdown" | "form";
+  readonly name: string;
+  readonly description: string;
+  readonly title?: string;
+  /** A Markdown template's text. */
+  readonly body?: string;
+  /** Why the window cannot fill it (`upload`, the type of a required field it has no control for; `size`). */
+  readonly locked?: string;
+  readonly fields?: readonly IssueTemplateField[];
+}
+
+/** What the New issue window offers (`ChatInbound.panelIssueTemplates`). */
+export interface IssueTemplates {
+  readonly blank: { readonly allowed: boolean; readonly maintainersOnly: boolean };
+  readonly contacts: readonly {
+    readonly name: string;
+    readonly url: string;
+    readonly about: string;
+  }[];
+  readonly templates: readonly IssueTemplate[];
+  /** `owner/name` from the `origin` remote; null when it names none. */
+  readonly repository: string | null;
+}
+
+/** The answers of an issue form by the `index` of its elements: text, the chosen values, or a tick for each option. */
+export type IssueAnswers = Readonly<
+  Record<string, string | readonly string[] | readonly boolean[]>
+>;
 
 /** What `/issue` made: the new issue's number and its address. */
 export interface CreatedIssue {
@@ -1277,14 +1376,38 @@ export interface ChatInbound {
    */
   panelGithub?(about: PanelAbout): Promise<GithubPanel | { readonly refusal: string }>;
   /**
+   * The owner opened the New issue window of the GitHub panel: the issue templates of the channel's
+   * repository (default branch), the blank issue and the contact links, read with `gh` in the channel's
+   * folder, only in a repository the agent trusts. A refusal is the owner's sentence; the window
+   * then offers the blank form.
+   */
+  panelIssueTemplates?(about: PanelAbout): Promise<IssueTemplates | { readonly refusal: string }>;
+  /**
    * The owner sent a new issue from the GitHub panel: `title` and `body` become an issue of the
-   * channel's repository, the body ending with a line that names `by`, the owner's person. A
-   * refusal is the owner's sentence.
+   * channel's repository, the body ending with a line that names `by`, the owner's person. With
+   * `template` (a file and its `oid` as `panelIssueTemplates` listed them) the issue is made from
+   * that template: its labels and assignees are applied, and for an issue form the body is built
+   * from `answers`, `body` being ignored. A refusal is the owner's sentence.
    */
   panelIssue?(
     about: PanelAbout,
-    issue: { readonly title: string; readonly body: string; readonly by?: string },
+    issue: {
+      readonly title: string;
+      readonly body: string;
+      readonly by?: string;
+      readonly template?: { readonly file: string; readonly oid: string };
+      readonly answers?: IssueAnswers;
+    },
   ): Promise<CreatedIssue | { readonly refusal: string }>;
+  /**
+   * The owner opened a commit of the GitHub panel's list: its message, files and diff, read with git
+   * alone on the bot's machine, in the channel's folder and only in a repository the agent trusts. A
+   * refusal is the owner's sentence.
+   */
+  panelCommit?(
+    about: PanelAbout,
+    sha: string,
+  ): Promise<GithubCommitDetail | { readonly refusal: string }>;
 }
 
 /**

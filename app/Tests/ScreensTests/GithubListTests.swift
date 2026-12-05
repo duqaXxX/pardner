@@ -136,6 +136,42 @@ final class GithubListTests: XCTestCase {
         XCTAssertEqual(one.line(now: now), "#1 \u{00B7} 1 comment")
     }
 
+    // MARK: the issue's card
+
+    /// An issue as the card reads it: `created` and `closed` are the bot's strings, nil for a bot of before they were sent.
+    private func issue(state: String = "OPEN", comments: Int = 0, created: String? = "2026-11-30T08:30:00Z", closed: String? = nil, author: String = "bob") -> GithubList.Issue {
+        GithubList.Issue(number: 355, title: "An issue in a window", state: state, labels: [], author: author, comments: comments, updatedAt: "2026-12-04T09:00:00Z", body: "", url: "",
+                         createdAt: created, closedAt: closed)
+    }
+
+    func testAnIssueDecodesWithAndWithoutTheTwoDatesAnOlderBotDoesNotSend() throws {
+        let with = #"{"number":7,"title":"t","state":"CLOSED","labels":[],"author":"bob","comments":0,"createdAt":"2026-11-30T08:30:00Z","updatedAt":"2026-12-01T00:00:00Z","closedAt":"2026-12-02T10:00:00Z","body":"","url":""}"#
+        let without = #"{"number":7,"title":"t","state":"OPEN","labels":[],"author":"bob","comments":0,"updatedAt":"2026-12-01T00:00:00Z","body":"","url":""}"#
+        let empty = #"{"number":7,"title":"t","state":"OPEN","labels":[],"author":"bob","comments":0,"createdAt":"2026-11-30T08:30:00Z","updatedAt":"2026-12-01T00:00:00Z","closedAt":"","body":"","url":""}"#
+        let read = try XCTUnwrap(GithubList.read(self.list(issues: [with, without, empty].joined(separator: ","))))
+        XCTAssertEqual(read.issues.map(\.createdAt), ["2026-11-30T08:30:00Z", nil, "2026-11-30T08:30:00Z"])
+        XCTAssertEqual(read.issues.map(\.closedAt), ["2026-12-02T10:00:00Z", nil, ""], "the bot's empty string is a closedAt of an open issue")
+    }
+
+    func testTheCardsLineNamesTheOpenedDateAndTheClosedDateOfAClosedIssueOnly() throws {
+        let now = GithubList.date("2026-12-04T10:00:00Z")!
+        let opened = Naming.dateTime(GithubList.date("2026-11-30T08:30:00Z")!), closed = Naming.dateTime(GithubList.date("2026-12-02T10:00:00Z")!)
+        XCTAssertEqual(issue().cardLine(now: now), "#355 \u{00B7} opened by bob \u{00B7} \(opened) \u{00B7} updated 1 h ago")
+        XCTAssertEqual(issue(state: "CLOSED", closed: "2026-12-02T10:00:00Z").cardLine(now: now), "#355 \u{00B7} opened by bob \u{00B7} \(opened) \u{00B7} closed \(closed) \u{00B7} updated 1 h ago")
+        XCTAssertEqual(issue(closed: "2026-12-02T10:00:00Z").cardLine(now: now), issue().cardLine(now: now), "an open issue says nothing of a closedAt it should not have")
+        XCTAssertEqual(issue(state: "CLOSED", closed: "").cardLine(now: now), issue().cardLine(now: now), "an empty closedAt is left out")
+        XCTAssertEqual(issue(state: "CLOSED", closed: nil).cardLine(now: now), issue().cardLine(now: now), "an older bot sends none: the date is left out, not guessed")
+        XCTAssertEqual(issue(created: nil, author: "").cardLine(now: now), "#355 \u{00B7} updated 1 h ago", "no author and no opened date: those parts are left out")
+        XCTAssertEqual(issue(created: "not a date").cardLine(now: now), "#355 \u{00B7} opened by bob \u{00B7} updated 1 h ago", "a date that does not read is left out")
+    }
+
+    func testTheCommentsAreWordedAsTheRowWritesThemAndZeroSaysNothing() {
+        XCTAssertNil(issue(comments: 0).commentsWords)
+        XCTAssertEqual(issue(comments: 1).commentsWords, "1 comment")
+        XCTAssertEqual(issue(comments: 3).commentsWords, "3 comments")
+        XCTAssertEqual(issue(comments: 3).line(now: Date()).hasSuffix("3 comments"), true, "the row says it as before")
+    }
+
     func testTimesOfGhAndOfGitAreRead() {
         XCTAssertEqual(GithubList.date("2026-12-03T10:00:00Z"), GithubList.date("2026-12-03T11:00:00+01:00"), "the same instant, written with an offset")
         XCTAssertNotNil(GithubList.date("2026-12-03T10:00:00.250Z"))

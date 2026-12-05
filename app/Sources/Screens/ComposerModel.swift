@@ -681,14 +681,16 @@ public final class ComposerModel {
     private var root: MessageReference? { thread.flatMap(MessageRef.init(id:)).map { MessageReference(device: $0.device, name: $0.name) } }
 
     /// The body's JSON as the relay chat module reads it: a prompt is `{text}`, a text `{markdown}` (its design 3.7 and 3.8); the thread is the header's.
-    /// A panel's request adds its `panel` word, the `about` it asks of and its own `extra` fields (a new issue's title and text).
-    static func body(prompt: Bool, text: String, control: Bool = false, open: Bool = false, panel: String? = nil, about: PanelAbout? = nil, extra: [String: String] = [:]) -> String {
+    /// A panel's request adds its `panel` word, the `about` it asks of and its own `extra` fields (a new issue's title and text, its template and its answers).
+    static func body(prompt: Bool, text: String, control: Bool = false, open: Bool = false, panel: String? = nil, about: PanelAbout? = nil, extra: [String: Any] = [:]) -> String {
         var fields: [String: Any] = extra
         fields[prompt ? "text" : "markdown"] = text
         if control { fields["control"] = true }
         if open { fields["open"] = true }
         if let panel { fields["panel"] = panel }
         if let about { fields["about"] = about.fields }
+        // `extra` holds any value: a number JSON cannot write (NaN) makes `data(withJSONObject:)` raise, which `try?` does not catch.
+        guard JSONSerialization.isValidJSONObject(fields) else { return "" }
         let json = try? JSONSerialization.data(withJSONObject: fields, options: [.withoutEscapingSlashes, .sortedKeys])
         return String(decoding: json ?? Data(), as: UTF8.self)
     }

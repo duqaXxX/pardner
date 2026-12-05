@@ -187,6 +187,13 @@ export const GITHUB_RUN_UNREADABLE = "gh printed something that is not the list 
 export const GITHUB_RUN_TOO_LARGE = "gh printed more than {size} MiB and was stopped.";
 export const GITHUB_COMMITS_FAILED = "git could not read the commits, or took too long.";
 export const GITHUB_NO_BRANCH = "The repository has no default branch to read the commits of.";
+// A commit opened from the panel's list (git alone, never a remote): its three refusals and the two a relay's refusal or a restart leave.
+export const COMMIT_NOT_A_COMMIT = "That is not a commit.";
+export const COMMIT_NOT_FOUND = "git could not find this commit.";
+export const COMMIT_UNREAD = "git could not read this commit, or took too long.";
+export const COMMIT_ANSWER_REFUSED = "The commit could not be shared: {error}.";
+export const COMMIT_ANSWER_LOST =
+  "The commit could not be sent: the bot lost its copy when it stopped.";
 export const GITHUB_LIST_REFUSED = "The GitHub lists could not be shared: {error}.";
 export const GITHUB_LIST_LOST =
   "The GitHub lists could not be sent: the bot lost its copy when it stopped.";
@@ -197,6 +204,14 @@ export const ISSUE_NOT_STARTED =
 // After a timeout or an unreadable answer the issue may exist (accepted, design D6).
 export const ISSUE_UNCONFIRMED =
   "gh did not confirm the issue. Check the repository before creating it again.";
+// Refusals of an issue made from a template (design 5): nothing was created.
+export const ISSUE_TEMPLATE_CHANGED =
+  "The template changed on GitHub. Close the window and open it again.";
+export const ISSUE_TEMPLATE_UNREADABLE = "This template could not be read.";
+export const ISSUE_ANSWER_REQUIRED = "A required field has no answer.";
+export const ISSUE_ANSWERS_MISMATCH = "The answers do not match the template.";
+export const ISSUE_LABELS_FAILED =
+  "The issue was not created. gh could not read the repository's labels.";
 export const ISSUE_ANSWER_REFUSED =
   "The issue was created, but its address could not be shared: {error}. " +
   "Check the repository before creating it again.";

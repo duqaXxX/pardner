@@ -126,13 +126,104 @@ final class GithubPanelModelTests: XCTestCase {
         XCTAssertEqual(r.github.count(.issues), 1, "the filter changes the rows, not the tab's count")
     }
 
-    func testAnIssueOpensInPlaceAndClosesAgain() async {
+    // MARK: the issue's card
+
+    /// Three open issues and a closed one, newest first as gh lists them, over the fixture's list.
+    private static func issues(_ numbers: [Int], closed: [Int] = []) -> String {
+        func entry(_ n: Int, _ state: String) -> String {
+            #"{"number":\#(n),"title":"Issue \#(n)","state":"\#(state)","labels":[],"author":"bob","comments":0,"createdAt":"2026-11-30T08:30:00Z","updatedAt":"2026-12-01T09:00:00Z","body":"Body \#(n)","url":"https://github.com/o/demo/issues/\#(n)"}"#
+        }
+        return (numbers.map { entry($0, "OPEN") } + closed.map { entry($0, "CLOSED") }).joined(separator: ",")
+    }
+
+    /// The same list as a later read of the bot: another `readAt` and other issues.
+    private static func later(issues: String) -> FetchOutcome {
+        guard case .file(let data) = FilesPanelFixture.githubBlob(issues: issues), let text = String(data: data, encoding: .utf8) else { return .gone }
+        return .file(Data(text.replacingOccurrences(of: "1700000000000", with: "1700000999000").utf8))
+    }
+
+    func testAnIssueOpensInTheViewerWithTheListItCameFromAndItsReadTime() async throws {
         let r = FilesPanelFixture(panelsServed: Self.served)
-        await read(r)
-        r.github.toggle(issue: 4)
-        XCTAssertEqual(r.github.opened, [4])
-        r.github.toggle(issue: 4)
-        XCTAssertTrue(r.github.opened.isEmpty)
+        await read(r, FilesPanelFixture.githubBlob(issues: Self.issues([9, 8, 7], closed: [5])))
+        XCTAssertNil(r.github.viewer.shown, "nothing is open until a title is clicked")
+        r.github.open(issue: r.github.issues[1])
+        XCTAssertEqual(r.github.viewer.shown?.number, 8)
+        XCTAssertEqual(r.github.viewer.position, "2 of 3", "the open issues the tab shows, not the closed one")
+        XCTAssertEqual(r.github.viewer.readAt, Date(timeIntervalSince1970: 1_700_000_000), "the list's own readAt")
+        r.github.viewer.close()
+        XCTAssertNil(r.github.viewer.shown)
+        XCTAssertNil(r.github.viewer.position)
+    }
+
+    func testTheClosedFilterGivesTheClosedListToTheViewer() async {
+        let r = FilesPanelFixture(panelsServed: Self.served)
+        // The fixture's own closed issue, 3, follows the two given.
+        await read(r, FilesPanelFixture.githubBlob(issues: Self.issues([9, 8], closed: [5, 4])))
+        r.github.showsClosed = true
+        r.github.open(issue: r.github.issues[0])
+        XCTAssertEqual(r.github.viewer.shown?.number, 5)
+        XCTAssertEqual(r.github.viewer.position, "1 of 3")
+        r.github.viewer.move(1)
+        r.github.viewer.move(1)
+        XCTAssertEqual(r.github.viewer.shown?.number, 3)
+        r.github.viewer.move(1)
+        XCTAssertEqual(r.github.viewer.shown?.number, 3, "the closed list ends at 3: the open ones are not behind it")
+    }
+
+    func testTheArrowsStopAtBothEnds() async {
+        let r = FilesPanelFixture(panelsServed: Self.served)
+        await read(r, FilesPanelFixture.githubBlob(issues: Self.issues([9, 8, 7])))
+        r.github.open(issue: r.github.issues[0])
+        XCTAssertEqual([r.github.viewer.canMove(-1), r.github.viewer.canMove(1)], [false, true], "no neighbour before the first")
+        r.github.viewer.move(-1)
+        XCTAssertEqual(r.github.viewer.shown?.number, 9, "a step past the first stays on it")
+        r.github.viewer.move(1)
+        r.github.viewer.move(1)
+        XCTAssertEqual(r.github.viewer.shown?.number, 7)
+        XCTAssertEqual(r.github.viewer.position, "3 of 3")
+        XCTAssertEqual([r.github.viewer.canMove(-1), r.github.viewer.canMove(1)], [true, false])
+        r.github.viewer.move(1)
+        XCTAssertEqual(r.github.viewer.shown?.number, 7, "a step past the last stays on it")
+        r.github.viewer.move(-1)
+        XCTAssertEqual(r.github.viewer.shown?.number, 8)
+    }
+
+    func testAMoveWithNothingOpenDoesNothing() {
+        let r = FilesPanelFixture(panelsServed: Self.served)
+        r.github.viewer.move(1)
+        r.github.viewer.move(-1)
+        XCTAssertNil(r.github.viewer.shown)
+        XCTAssertFalse(r.github.viewer.canMove(1))
+    }
+
+    func testARefreshOfThePanelLeavesTheOpenIssueItsSequenceAndItsReadTimeAlone() async {
+        let r = FilesPanelFixture(panelsServed: Self.served)
+        await read(r, FilesPanelFixture.githubBlob(issues: Self.issues([9, 8, 7])))
+        r.github.open(issue: r.github.issues[1])
+        await r.github.follow(r.githubPlace, thread: "ab12", reload: true).value
+        r.log.blobs = [Self.later(issues: Self.issues([20, 9, 7]))]
+        r.answer(request: 2, panel: "github")
+        await r.github.settleAnswered()
+        XCTAssertEqual(r.github.issues.map(\.number), [20, 9, 7], "the panel's list is the new one")
+        XCTAssertEqual(r.github.readAt, Date(timeIntervalSince1970: 1_700_000_999))
+        XCTAssertEqual(r.github.viewer.shown?.number, 8, "the card keeps issue 8, which the new list no longer has")
+        XCTAssertEqual(r.github.viewer.position, "2 of 3")
+        XCTAssertEqual(r.github.viewer.readAt, Date(timeIntervalSince1970: 1_700_000_000), "the card says when its own list was read")
+        r.github.viewer.move(1)
+        XCTAssertEqual(r.github.viewer.shown?.number, 7, "the arrows cross the copy, never the refreshed list")
+        r.github.viewer.move(-1)
+        r.github.viewer.move(-1)
+        XCTAssertEqual(r.github.viewer.shown?.number, 9)
+    }
+
+    func testAnotherPlaceClosesTheViewerAndTheSamePlaceDoesNot() async {
+        let r = FilesPanelFixture(panelsServed: Self.served)
+        await read(r, FilesPanelFixture.githubBlob(issues: Self.issues([9, 8])))
+        r.github.open(issue: r.github.issues[0])
+        await r.github.follow(r.githubPlace, thread: "cd34", reload: true).value
+        XCTAssertEqual(r.github.viewer.shown?.number, 9, "the panel opened again or another thread: the same place")
+        r.github.follow(.init(channel: FilesPanelFixture.id(0x40), thread: nil, bot: mini))
+        XCTAssertNil(r.github.viewer.shown, "the panel follows another channel")
     }
 
     func testATickIsAReferenceFromTheBotAndTheRepository() async throws {

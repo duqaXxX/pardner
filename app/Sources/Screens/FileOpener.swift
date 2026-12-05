@@ -176,7 +176,9 @@ public final class FileOpener {
     let devices: DevicesModel
     let send: ComposerSender
     /// The Panels channel's guard: a request about a channel goes to it only while the person is its one member (R3-6). Nil sends none.
-    var panels: PanelsChannel?
+    var panels: PanelsChannel? {
+        didSet { panels?.lateReplyPrompts = { [weak self] in self?.supersededPrompts ?? [] } }
+    }
     /// Deletes messages of a channel: the device that made a panel's request deletes it, and the bot's answers to it, once it has read them (design, D4). Deletes none by default.
     var delete: @MainActor (Data, [MessageRef]) async -> Void = { _, _ in }
     /// How long a fetch the connection could not make waits before it asks again.
@@ -199,8 +201,25 @@ public final class FileOpener {
     private var refused: [Data: Set<Data>] = [:]
     private var sendsInFlight = 0
     /// The panel requests a newer one replaced (a second click, a Refresh, a place left) that the reading does not hold yet: each goes with its answers once it does
-    /// (design, section 4 and D4). A request the relay refuses is never read and stays here, which costs one entry.
-    private var superseded: [(channel: Data, prompt: MessageRef)] = []
+    /// (design, section 4 and D4). The echo of a request comes before the bot's start and its answer, so the first deletion finds the request alone: the entry stays until
+    /// the bot's answer is final, and what the bot sends meanwhile goes too (issue #357, R1). An entry whose request was never held stays however many there are: each is
+    /// one request the outbox holds (a move or a refresh of the owner's makes one), and one the relay refuses leaves it (`take(undelivered:)`). A bot that never answers
+    /// never ends its entry once its request was deleted: `supersededMost` bounds those.
+    private struct Superseded {
+        let channel: Data
+        let prompt: MessageRef
+        /// The bot the request went to, once the reading held the request and the first deletion was made; nil before.
+        var bot: Data?
+        /// What was deleted of it already.
+        var deleted: Set<MessageRef> = []
+    }
+
+    private var superseded: [Superseded] = []
+    /// The most entries kept once their request was deleted: a card moved with the arrow held makes one for each step, and a bot answers in order, so the newest are the ones
+    /// still waited for. The oldest goes first; its late answer then stays on the relay, as it did before this was kept at all.
+    static let supersededMost = 32
+    /// Whether a watch of the reading is armed (`watch`).
+    @ObservationIgnored private var watching = false
     /// The panels' exchanges, which the relay's refusals are told to as well.
     private struct Listener { weak var listener: (any UndeliveredListener)? }
     @ObservationIgnored private var listeners: [Listener] = []
@@ -277,6 +296,8 @@ public final class FileOpener {
                 if let prompt = session.prompt, names.contains(prompt.name) { sessions[content]?.notSent = true }
             }
         }
+        // A request the relay refused is never read: nothing is left to delete or to wait for.
+        superseded.removeAll { entry in entry.bot == nil && undelivered[entry.channel]?.contains { $0.name == entry.prompt.name } == true }
         for held in listeners { held.listener?.take(undelivered: undelivered) }
     }
 
@@ -356,26 +377,92 @@ public final class FileOpener {
     /// The device that asked deletes the panel request `prompt` of `channel` and what its bot sent to it (design, D4): the answer is read, with its bytes when it had any.
     func discard(channel: Data, prompt: MessageRef) {
         guard let request = conversation.reading.channels[channel]?.panels[prompt] else { return }
-        let (refs, delete) = ([prompt] + request.replies, delete)
+        remove([prompt] + request.replies, from: channel)
+    }
+
+    private func remove(_ refs: [MessageRef], from channel: Data) {
+        let delete = delete
         Task { await delete(channel, refs) }
     }
 
     /// A panel request nobody waits for any more: it and the bot's answers to it are deleted as soon as the reading holds it, when the answer need not be read.
     func supersede(channel: Data, prompt: MessageRef) {
-        superseded.append((channel, prompt))
+        superseded.append(Superseded(channel: channel, prompt: prompt))
         sweep()
     }
 
-    /// Deletes the superseded requests the reading holds now.
-    func sweep() {
-        let held = superseded.filter { conversation.reading.channels[$0.channel]?.panels[$0.prompt] != nil }
-        guard !held.isEmpty else { return }
-        superseded.removeAll { entry in held.contains { $0.channel == entry.channel && $0.prompt == entry.prompt } }
-        for entry in held { discard(channel: entry.channel, prompt: entry.prompt) }
+    /// What the bot of `entry` sent to its request, as the reading holds it. Read from the channel's messages, not from `panels`: a deletion reads the channel again without the
+    /// request, and what comes after it is found all the same.
+    private func replies(to entry: Superseded) -> [Message] {
+        guard let bot = entry.bot else { return [] }
+        return (conversation.reading.channels[entry.channel]?.messages ?? []).filter { $0.re == entry.prompt && $0.sender == bot && (3...7).contains($0.kind) }
     }
 
-    /// How many superseded requests the reading holds: a view sweeps again when it changes.
-    var supersededRead: Int { superseded.filter { conversation.reading.channels[$0.channel]?.panels[$0.prompt] != nil }.count }
+    /// Deletes the superseded requests the reading holds now, and what their bots sent since; an entry ends with the bot's final word (an answer, a restart or a not-read).
+    func sweep() {
+        var kept: [Superseded] = []
+        var changed = false
+        for var entry in superseded {
+            if entry.bot == nil {
+                guard let request = conversation.reading.channels[entry.channel]?.panels[entry.prompt] else { kept.append(entry); continue }
+                changed = true
+                let refs = [entry.prompt] + request.replies
+                remove(refs, from: entry.channel)
+                // A request that names no bot has no one to wait for.
+                guard let bot = request.prompt.to else { continue }
+                (entry.bot, entry.deleted) = (bot, Set(refs))
+            }
+            let sent = replies(to: entry)
+            let fresh = sent.map(\.ref).filter { !entry.deleted.contains($0) }
+            if !fresh.isEmpty {
+                changed = true
+                entry.deleted.formUnion(fresh)
+                remove(fresh, from: entry.channel)
+            }
+            // The bot's last word is any answer, restart or not-read of its own, whatever its body (`replies(to:)` picks the same kinds).
+            if sent.contains(where: { (5...7).contains($0.kind) }) { changed = true } else { kept.append(entry) }
+        }
+        if changed { superseded = cappedDeleted(kept) }
+        watch()
+    }
+
+    /// `entries` without the oldest of those whose request was deleted, down to `supersededMost`; one never held is never dropped.
+    private func cappedDeleted(_ entries: [Superseded]) -> [Superseded] {
+        var excess = entries.filter { $0.bot != nil }.count - Self.supersededMost
+        return entries.filter { entry in
+            guard excess > 0, entry.bot != nil else { return true }
+            excess -= 1
+            return false
+        }
+    }
+
+    /// While an entry waits, sweeps whenever the reading changes: a late answer is deleted with no panel view on screen (issue #357, C4). One registration at a time; it ends
+    /// with the last entry.
+    private func watch() {
+        guard !watching, !superseded.isEmpty else { return }
+        watching = true
+        withObservationTracking { _ = conversation.reading } onChange: { [weak self] in
+            // Runs before the change lands: the sweep is on the next turn, after it.
+            Task { @MainActor in
+                self?.watching = false
+                self?.sweep()
+            }
+        }
+    }
+
+    /// How many superseded requests wait for a deletion, or have a message of their bot not deleted yet.
+    var supersededRead: Int {
+        superseded.reduce(0) { total, entry in
+            if entry.bot == nil { return total + (conversation.reading.channels[entry.channel]?.panels[entry.prompt] != nil ? 1 : 0) }
+            return total + replies(to: entry).filter { !entry.deleted.contains($0.ref) }.count
+        }
+    }
+
+    /// The requests this opener deleted or will delete, whose bots may still answer.
+    var supersededPrompts: Set<MessageRef> { Set(superseded.map(\.prompt)) }
+
+    /// How many entries are kept: for the tests.
+    var supersededKept: Int { superseded.count }
 
     /// A panel's open that has been read: the window keeps the answer, and the request and the bot's messages go.
     private func settle(_ content: FileWindowContent) {
