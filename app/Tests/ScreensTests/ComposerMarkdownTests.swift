@@ -162,11 +162,14 @@ final class ComposerMarkdownTests: XCTestCase {
             CharacterSet.alphanumerics.contains(scalar) || (!scalar.isASCII && CharacterSet.symbols.contains(scalar)) || scalar == "\u{2028}"
         }
         var (checked, failures) = (0, [String]())
+        // Whether the reader returns a text as it is when it carries no mark: a function of the string alone, and about half of the generated strings repeat.
+        var returnsAsItIs = [String: Bool]()
         func check(_ runs: [(String, [NSAttributedString.Key: Any])]) {
             let string = runs.map(\.0).joined()
             guard let first = string.first, let last = string.last, !blank(String(first)), !blank(String(last)) else { return }
-            let plain = ComposerMarkdown.attributed(from: ComposerMarkdown.markdown(from: field([(nil, [(string, [:])])])))
-            guard plain.string == string else { return }
+            let plain = returnsAsItIs[string] ?? (ComposerMarkdown.attributed(from: ComposerMarkdown.markdown(from: field([(nil, [(string, [:])])]))).string == string)
+            returnsAsItIs[string] = plain
+            guard plain else { return }
             let text = field([(nil, runs)])
             let markdown = ComposerMarkdown.markdown(from: text)
             let read = ComposerMarkdown.attributed(from: markdown)

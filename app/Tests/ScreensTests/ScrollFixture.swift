@@ -96,15 +96,45 @@ enum ScrollHost {
         let scale = CGFloat(rep.pixelsWide) / hosting.bounds.width
         if !hosting.isFlipped { area.origin.y = hosting.bounds.height - area.maxY }
         let (x0, x1, y0, y1) = (Int(area.minX * scale), Int(area.maxX * scale), Int(area.minY * scale), Int(area.maxY * scale))
-        guard let background = rep.colorAt(x: x0 + 2, y: Int(area.midY * scale))?.usingColorSpace(.sRGB) else { return nil }
+        guard let drawn = drawnPixels(in: rep, x: x0..<x1, y: y0..<y1, background: (x0 + 2, Int(area.midY * scale))) else { return nil }
+        return ScrollMeasure(documentHeight: document.frame.height, visible: scroll.documentVisibleRect, drawn: drawn)
+    }
+
+    /// The pixels of `x` by `y` whose colour is farther than 0.03 (the sum of the three components' differences) from the colour at `background`; nil when that colour
+    /// cannot be read. A bitmap of the common layout (sRGB, 8 bits a sample, four samples, not planar) is read from its bytes: the per-pixel `colorAt` and colour
+    /// conversion cost seconds a call on a bitmap this size. Any other layout, or an area outside the bitmap, takes that slow path.
+    private static func drawnPixels(in rep: NSBitmapImageRep, x: Range<Int>, y: Range<Int>, background at: (x: Int, y: Int)) -> Int? {
+        let inside = [(x.lowerBound, y.lowerBound), (x.upperBound - 1, y.upperBound - 1), at].allSatisfy { 0..<rep.pixelsWide ~= $0.0 && 0..<rep.pixelsHigh ~= $0.1 }
+        if inside, rep.bitsPerSample == 8, rep.samplesPerPixel == 4, rep.bitsPerPixel == 32, !rep.isPlanar, rep.colorSpace == .sRGB,
+           !rep.bitmapFormat.contains(.floatingPointSamples), !rep.bitmapFormat.contains(.thirtyTwoBitLittleEndian),
+           !rep.bitmapFormat.contains(.thirtyTwoBitBigEndian), let data = rep.bitmapData {
+            let alphaFirst = rep.bitmapFormat.contains(.alphaFirst), premultiplied = !rep.bitmapFormat.contains(.alphaNonpremultiplied)
+            func colour(_ px: Int, _ py: Int) -> (CGFloat, CGFloat, CGFloat) {
+                let pixel = data + py * rep.bytesPerRow + px * 4
+                let alpha = CGFloat(pixel[alphaFirst ? 0 : 3]) / 255
+                let scale = premultiplied && alpha > 0 ? 255 * alpha : 255
+                let first = alphaFirst ? 1 : 0
+                return (CGFloat(pixel[first]) / scale, CGFloat(pixel[first + 1]) / scale, CGFloat(pixel[first + 2]) / scale)
+            }
+            let background = colour(at.x, at.y)
+            var drawn = 0
+            for py in y {
+                for px in x {
+                    let c = colour(px, py)
+                    if abs(c.0 - background.0) + abs(c.1 - background.1) + abs(c.2 - background.2) > 0.03 { drawn += 1 }
+                }
+            }
+            return drawn
+        }
+        guard let background = rep.colorAt(x: at.x, y: at.y)?.usingColorSpace(.sRGB) else { return nil }
         var drawn = 0
-        for y in y0..<y1 {
-            for x in x0..<x1 {
-                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+        for py in y {
+            for px in x {
+                guard let c = rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB) else { continue }
                 if abs(c.redComponent - background.redComponent) + abs(c.greenComponent - background.greenComponent)
                     + abs(c.blueComponent - background.blueComponent) > 0.03 { drawn += 1 }
             }
         }
-        return ScrollMeasure(documentHeight: document.frame.height, visible: scroll.documentVisibleRect, drawn: drawn)
+        return drawn
     }
 }
