@@ -90,7 +90,11 @@ struct IssueFields: View {
             VStack(alignment: .leading, spacing: IssueWindow.row) {
                 ForEach(template.fields ?? []) { field in
                     if field.kind == .markdown {
-                        Text(verbatim: field.value ?? "").font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
+                        // A template's note often ends with blank lines, which would stand as a gap of their own under it; a note of blank lines alone draws nothing.
+                        let note = (field.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !note.isEmpty {
+                            Text(verbatim: note).font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted).fixedSize(horizontal: false, vertical: true)
+                        }
                     } else {
                         labelled(field) { control(field) }
                     }

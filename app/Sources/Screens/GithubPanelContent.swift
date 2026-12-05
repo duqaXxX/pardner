@@ -289,7 +289,7 @@ struct GithubRow: View {
     }
 }
 
-/// A commit: the checkbox, the short sha, the subject, and under them the author and the day. A click on the subject opens the commit's card.
+/// A commit: the checkbox, the subject, and under it the short sha, the author and the day, as the commit's card has them. A click on the subject opens the card.
 struct GithubCommitRow: View {
     let commit: GithubList.Commit
     let composer: ComposerModel?
@@ -301,13 +301,15 @@ struct GithubCommitRow: View {
             GithubTick(reference: commit.reference, composer: composer, source: source).levelWithTheTitle(titleSize: 13)
             VStack(alignment: .leading, spacing: 4) {
                 Button(action: open) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(verbatim: commit.short).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
-                        Text(verbatim: commit.subject).font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    }
+                    Text(verbatim: commit.subject).font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(.clickable)
-                if !commit.line.isEmpty { Text(verbatim: commit.line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1) }
+                // The hash is drawn under the button; VoiceOver still reads it with the subject, as it did when both were the button's label.
+                .accessibilityLabel(Text(verbatim: "\(commit.short) \(commit.subject)"))
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: commit.short).font(PardnerFont.mono(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
+                    if !commit.line.isEmpty { Text(verbatim: commit.line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1) }
+                }
             }
             .padding(.vertical, GithubRowSpace.inside)
         }

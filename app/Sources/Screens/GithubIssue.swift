@@ -204,7 +204,7 @@ final class IssueForm {
 /// the last request came to, and Create.
 struct IssueWindow: View {
     /// The one gap between the window's rows (the title, a field with its hint, the note, Create), and the one between a field's label and its control.
-    static let row = PardnerMetrics.blockGap, label = PardnerMetrics.groupGap
+    static let row = PardnerMetrics.gap, label = PardnerMetrics.groupGap
 
     @Bindable var form: IssueForm
 
@@ -272,6 +272,8 @@ struct IssueWindow: View {
 /// The New issue window over the live models: it shows the form the panel holds, and its model closes it when the window goes (`WindowRoot`).
 public struct LiveIssueWindow: View {
     let panel: GithubPanelModel
+    /// The hidden title bar's height, which stays the top safe area and the window's size counts.
+    @State private var titleBar: CGFloat = 0
 
     public init(panel: GithubPanelModel) { self.panel = panel }
 
@@ -279,8 +281,10 @@ public struct LiveIssueWindow: View {
         Group {
             if let form = panel.form { IssueWindow(form: form) }
         }
-        // The title bar is hidden and the traffic lights sit over the window: 14 points clear them at the top, and the same at the foot, so that the room above the content equals the room below.
-        .padding(.vertical, 14)
+        // The content sits under the hidden title bar's area, which clears the traffic lights; the same room at the foot makes the room above the title equal the room under
+        // Create. The height is read after the first layout, so the window grows by it a frame after it opens, as it grows when the templates and the fields arrive.
+        .padding(.bottom, titleBar)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { titleBar = $0 }
         .background(PardnerColor.bg)
         .modifier(WindowRoot(id: WindowID.issue, isOpen: panel.form != nil, title: "New issue", escape: panel.closeIssue, epoch: { panel.epoch }, close: { panel.closeIssue(ifEpoch: $0) }))
     }

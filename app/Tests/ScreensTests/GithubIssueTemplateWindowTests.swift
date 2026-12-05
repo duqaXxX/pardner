@@ -12,10 +12,12 @@ import XCTest
 
 @MainActor
 final class GithubIssueTemplateWindowTests: XCTestCase {
-    private func host(_ form: IssueForm) -> NSHostingView<AnyView> {
+    private func host(_ form: IssueForm) -> NSHostingView<AnyView> { host(AnyView(IssueWindow(form: form))) }
+
+    private func host(_ view: AnyView) -> NSHostingView<AnyView> {
         _ = NSApplication.shared
         PardnerFonts.register()
-        let hosting = NSHostingView(rootView: AnyView(IssueWindow(form: form)))
+        let hosting = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false
@@ -103,6 +105,30 @@ final class GithubIssueTemplateWindowTests: XCTestCase {
         let blank = try await until({ try picture(hosting) }, { $0 != chooser && $0 != fields })
         XCTAssertNotEqual(blank, fields)
         XCTAssertNotEqual(blank, chooser)
+    }
+
+    /// The owner's hand test of 2026-12-05: with a template's fields, the room above the window's title was about twice the room under Create (71 and 34 points), since the
+    /// hidden title bar's 28 points stay the top safe area and add to the top alone. The live window under a top safe area of 28 points is 56 points taller than with none:
+    /// the 28 above and the same 28 at its foot. Measured on the window's size, no picture scanned.
+    func testTheTopSafeAreaIsMatchedAtTheFootWithATemplatesFields() async throws {
+        let r = FilesPanelFixture(panelsServed: ["files", "github", "issue-templates"])
+        await r.github.follow(r.githubPlace, thread: "ab12").value
+        r.github.present = {}
+        r.github.newIssue()
+        let form = try XCTUnwrap(r.github.form)
+        await r.until("the request") { r.log.sent.contains { $0.1.content.contains("\"panel\":\"issue-templates\"") } }
+        r.log.blobs = [.file(Data(IssueTemplatesFixture.list().utf8))]
+        r.answer(request: r.log.sent.count, panel: "issue-templates")
+        await form.templates.settleAnswered()
+        form.choose(try XCTUnwrap(form.templates.value?.templates.first { $0.kind == .form }))
+        XCTAssertNotNil(form.chosenForm, "a template with fields, as in the owner's window")
+        addTeardownBlock { _ = r }
+
+        let bare = host(AnyView(LiveIssueWindow(panel: r.github)))
+        let barred = host(AnyView(LiveIssueWindow(panel: r.github).safeAreaPadding(.top, 28)))
+        let without = try await settled("the form", ready: { height(bare) > Self.formFloor }) { height(bare) }
+        let with = try await settled("the form under the bar", ready: { height(barred) > without }) { height(barred) }
+        XCTAssertEqual(with - without, 56, accuracy: 2, "28 points above the content and the same at its foot")
     }
 
     func testALongListAndALongFormScrollInsteadOfGrowingTheWindow() async throws {
