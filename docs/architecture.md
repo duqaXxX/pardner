@@ -254,8 +254,8 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `sessionTitles` | `AgentBackend.sessionTitle` is absent: the core shows no title on the root and `/status` has no `Title:` |
 | `sessionForks` | `AgentBackend.forkSession` is absent and `/fork` answers that the agent cannot copy a session (`texts.FORK_UNAVAILABLE`); it is left out of `/help` and `/guide`, as it is for a chat with no `threadOpen` |
 | `sessionRename` | `AgentSession.rename` is never called: a copy `/fork` made with no prompt is not named after the owner's first prompt |
-| `fileRestore` | `AgentSession.restoreFiles` is absent and `/rewind` offers no Restore code; with neither this nor `conversationRewind` `/rewind` is not offered |
-| `conversationRewind` | `StartOptions.rewindTo` is never passed and `/rewind` offers no Restore conversation |
+| `fileRestore` | `AgentSession.restoreFiles` is absent and `/rewind` does not offer to restore the code; with neither this nor `conversationRewind` `/rewind` is not offered |
+| `conversationRewind` | `StartOptions.rewindTo` is never passed and `/rewind` does not offer to restore the conversation |
 | `goals` | a `goal_changed` event is ignored, with a warning in the log: a reply shows no goal line, `/stop` never says a goal is still set, and a channel's `/stop` drops no goal (`AgentSession.clearGoal` is never called) |
 | `scheduledJobs` | a `scheduled_jobs` or `scheduled_run_started` event is ignored, with a warning in the log: the session knows of no loop, `/status` lists none and no loop card or scheduled-run line is drawn |
 | `shellCommands` | `AgentBackend.shell` is absent and a `!command` answers that the agent cannot be told of it (`texts.SHELL_UNAVAILABLE`); the word is left out of `/help` and `/guide` (the `.env` switch of the instance turns it off as well) |
