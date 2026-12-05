@@ -80,9 +80,13 @@ private final class FakeHistory: HistorySource {
     }
 }
 
-/// What a closure the model keeps (a deletion's act, an observation's change) counted: one test thread at a time.
+/// What a closure the model keeps (a deletion's act, an observation's change) counted. A deletion's act runs off the main actor, and two deletions run theirs
+/// at once: the list is kept under a lock, or one of two appends made together is lost.
 private final class Tally: @unchecked Sendable {
-    var order: [String] = []
+    private let lock = NSLock()
+    private var held: [String] = []
+    var order: [String] { lock.withLock { held } }
+    func append(_ what: String) { lock.withLock { held.append(what) } }
 }
 
 @MainActor
@@ -290,7 +294,7 @@ final class HistoryModelTests: XCTestCase {
         let asked = source.asked.count
         let before = model.reading
         let redraws = Tally()
-        withObservationTracking { _ = model.reading } onChange: { redraws.order.append("changed") }
+        withObservationTracking { _ = model.reading } onChange: { redraws.append("changed") }
         model.apply(.delivered([.object(["do": .string("incarnation"), "changed": .bool(true), "first": .bool(false)]), .object(["do": .string("rest")])]))
         model.apply(.loaded)
         await settle(source)
@@ -472,10 +476,10 @@ final class HistoryModelTests: XCTestCase {
         var pages = 0
         source.script = { _ in pages += 1; return (10, pages == 3) }
         let log = Tally()
-        let deletions = DeletionModel { _, _ in log.order.append("deleted"); return .queued(name: Data(repeating: 1, count: 16)) }
+        let deletions = DeletionModel { _, _ in log.append("deleted"); return .queued(name: Data(repeating: 1, count: 16)) }
         deletions.loadThread = { channel, root in
             let loaded = await model.history.load(thread: root, in: channel)
-            log.order.append("loaded \(source.asked.count)")
+            log.append("loaded \(source.asked.count)")
             return loaded
         }
         deletions.confirm(.init(subject: .thread, channel: channel, targets: [root], working: false))
@@ -488,7 +492,7 @@ final class HistoryModelTests: XCTestCase {
         source.outcome = .refused("not-ready")
         let root = MessageRef(device: source.alice, name: Data(repeating: 50, count: 16))
         let log = Tally()
-        let deletions = DeletionModel { _, _ in log.order.append("deleted"); return .queued(name: Data(repeating: 1, count: 16)) }
+        let deletions = DeletionModel { _, _ in log.append("deleted"); return .queued(name: Data(repeating: 1, count: 16)) }
         deletions.loadThread = { channel, root in await model.history.load(thread: root, in: channel) }
         deletions.confirm(.init(subject: .thread, channel: channel, targets: [root], working: false))
         await until("the failure is told") { deletions.failure != nil }
@@ -499,7 +503,7 @@ final class HistoryModelTests: XCTestCase {
     func testDeletingAMessageOrAChannelLoadsNothing() async {
         let (model, source) = rig()
         let log = Tally()
-        let deletions = DeletionModel { _, _ in log.order.append("deleted"); return .queued(name: Data(repeating: 1, count: 16)) }
+        let deletions = DeletionModel { _, _ in log.append("deleted"); return .queued(name: Data(repeating: 1, count: 16)) }
         deletions.loadThread = { channel, root in await model.history.load(thread: root, in: channel) }
         let target = MessageRef(device: source.alice, name: Data(repeating: 50, count: 16))
         deletions.confirm(.init(subject: .message, channel: channel, targets: [target], working: false))
