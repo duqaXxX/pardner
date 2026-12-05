@@ -98,12 +98,13 @@ private final class FakeHistory: HistorySource {
     }
 }
 
-/// What a closure the model keeps (a deletion's act, an observation's change) counted. A deletion's act runs off the main actor, two of them at once, so the lock.
+/// What a closure the model keeps (a deletion's act, an observation's change) counted. A deletion's act runs off the main actor, and two deletions run theirs
+/// at once: the list is kept under a lock, or one of two appends made together is lost.
 private final class Tally: @unchecked Sendable {
     private let lock = NSLock()
-    private var events: [String] = []
-    var order: [String] { lock.withLock { events } }
-    func append(_ event: String) { lock.withLock { events.append(event) } }
+    private var held: [String] = []
+    var order: [String] { lock.withLock { held } }
+    func append(_ what: String) { lock.withLock { held.append(what) } }
 }
 
 @MainActor

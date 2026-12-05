@@ -121,7 +121,7 @@ final class SidePanelTests: XCTestCase {
         _ = NSApplication.shared
         PardnerFonts.register()
         let sample = Samples.model()
-        let hosting = NSHostingView(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread))
+        let hosting = NSHostingView(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread).environment(\.columnsStore, .own()))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false

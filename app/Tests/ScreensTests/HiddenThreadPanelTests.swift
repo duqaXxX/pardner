@@ -27,7 +27,7 @@ final class HiddenThreadPanelTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     }
 
-    private func setUp() throws -> (NSWindow, NSHostingView<MainWindow>, ComposerModel, String) {
+    private func setUp() throws -> (NSWindow, NSHostingView<AnyView>, ComposerModel, String) {
         _ = NSApplication.shared
         PardnerFonts.register()
         let sample = Samples.model()
@@ -41,7 +41,7 @@ final class HiddenThreadPanelTests: XCTestCase {
             return .queued(name: Data(repeating: 0xE1, count: 16))
         }
         self.composers = composers
-        let hosting = NSHostingView(rootView: MainWindow(model: sample.model, composers: composers, channel: sample.channel, thread: sample.thread))
+        let hosting = NSHostingView(rootView: AnyView(MainWindow(model: sample.model, composers: composers, channel: sample.channel, thread: sample.thread).environment(\.columnsStore, .own())))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false

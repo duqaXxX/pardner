@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { encodePairingString } from "../../src/protocol/pairing-string.ts";
+import { appScratch } from "../support/app-scratch.ts";
 import { RelayProcess } from "../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { makeProof } from "./proof.ts";
@@ -28,7 +29,7 @@ function skipReason(): string | false {
 
 test("a second device joins, the first adds it and removes it, and the second ends removed", {
   skip: skipReason(),
-  timeout: 900_000, // the build of the package from nothing, and the run
+  timeout: 1_000_000, // the sum of the steps below: the join 120 s, `swift test` 840 s and the Node checks 10 s
 }, async () => {
   const folder = tempDirSync("pardner-app-devices-");
   const relay = new RelayProcess();
@@ -43,7 +44,7 @@ test("a second device joins, the first adds it and removes it, and the second en
     if (!target.secret) throw new Error("the fresh relay gave no enrolment secret");
     const child = spawn(
       "swift",
-      ["test", "--filter", "DevicesRelayTests", "--scratch-path", join(folder, "build")],
+      ["test", "--filter", "DevicesRelayTests", "--scratch-path", appScratch(folder)],
       {
         cwd: APP,
         env: {
@@ -74,7 +75,10 @@ test("a second device joins, the first adds it and removes it, and the second en
     const bot = new Party();
     const personFile = join(folder, "person.txt");
     let told = false;
-    for (const deadline = Date.now() + 780_000; swift.status === null; await delay(200)) {
+    // Behind the lock, in any order, of the build (52 s alone), the main run of the JavaScriptCore test (182 s) and two other
+    // relay runs (10 to 40 s each): about 315 s at worst, then this run. 840 s covers a main run three times slower, and stays under
+    // the 15 minutes after which the relay cuts an idle connection (`activeIdleMs`).
+    for (const deadline = Date.now() + 840_000; swift.status === null; await delay(200)) {
       if (Date.now() > deadline) {
         child.kill();
         throw new Error("the swift run did not end in time");

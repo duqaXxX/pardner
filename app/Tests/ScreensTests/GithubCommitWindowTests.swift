@@ -30,7 +30,7 @@ final class GithubCommitWindowTests: XCTestCase {
     private func hosted(_ r: FilesPanelFixture, count: Int = 3, at: Int = 0, open: Bool = true) -> (NSHostingView<AnyView>, GithubCommitWindow?) {
         _ = NSApplication.shared
         PardnerFonts.register()
-        let hosting = NSHostingView(rootView: AnyView(MainWindow(model: r.conversation.reading, channel: r.channel).environment(r.opener).environment(r.github)))
+        let hosting = NSHostingView(rootView: AnyView(MainWindow(model: r.conversation.reading, channel: r.channel).environment(r.opener).environment(r.github).environment(\.columnsStore, .own())))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false
@@ -125,7 +125,8 @@ final class GithubCommitWindowTests: XCTestCase {
         _ = NSApplication.shared
         PardnerFonts.register()
         let other = Data(repeating: 0x4F, count: 32)
-        let hosting = NSHostingView(rootView: AnyView(MainWindow(model: model, channel: other).environment(r.opener).environment(r.github)))
+        let store = ColumnsStore.own()
+        let hosting = NSHostingView(rootView: AnyView(MainWindow(model: model, channel: other).environment(r.opener).environment(r.github).environment(\.columnsStore, store)))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = hosting
         window.isReleasedWhenClosed = false
@@ -140,7 +141,7 @@ final class GithubCommitWindowTests: XCTestCase {
             "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_763_600_000_000), "kind": .number(1), "to": .null, "blobs": .array([]), "files": .array([]), "re": .null,
             "text": .string("{\"markdown\":\"hello\"}"), "again": .bool(false),
         ]))
-        hosting.rootView = AnyView(MainWindow(model: model, channel: other).environment(r.opener).environment(r.github))
+        hosting.rootView = AnyView(MainWindow(model: model, channel: other).environment(r.opener).environment(r.github).environment(\.columnsStore, store))
         XCTAssertTrue(wait { r.github.viewer.commit == nil }, "the channel on screen changed: no card over the new one")
     }
 
