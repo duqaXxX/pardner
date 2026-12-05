@@ -3,8 +3,9 @@
 # Sensitive-data scan for the pardner repo.
 #
 # Reads a unified diff on stdin and fails if any ADDED line looks like private data. The repo is
-# public: a leak committed once stays in the history forever, so this runs in CI on every push and
-# pull request, where a fork inherits it; a local git hook cannot, since `.git/` is untracked.
+# public: a leak committed once stays in the history forever, so this runs in CI on every pull
+# request (and on main for a commit that changes package.json), where a fork inherits it; a local
+# git hook cannot, since `.git/` is untracked.
 #
 #   git diff <base>..<head> | .github/scripts/scan-sensitive-diff.sh
 #

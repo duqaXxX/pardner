@@ -1,8 +1,8 @@
 # The relay chat provider
 
 How the relay chat draws the chat seam, for someone changing the code. It is the daemon's chat
-and it is in development: it is registered as `relay` (variables in [setup.md](setup.md)), and no
-app reads its messages yet. What differs from the terminal is in the
+and it is in development: it is registered as `relay` (variables in [setup.md](setup.md)), and the
+app that reads its messages is not released yet. What differs from the terminal is in the
 section "Limits of the relay chat" of [limits.md](limits.md). The core, the seams and the registry
 are in [architecture.md](architecture.md).
 
@@ -10,13 +10,13 @@ are in [architecture.md](architecture.md).
 
 `relayChat().build` checks the `.env` against the pairing (`RELAY_OWNER` and `RELAY_KEY` must be the
 ones the bot was paired with), opens the store, and builds one `Run` that the reading of the owner's
-messages (`BotReader`, in `inbound.ts`) and the outbox (`outbox.ts`) share, so that a start read back
+messages (`BotReader`, defined in `src/protocol/bot-reader.ts` and built in `inbound.ts`) and the outbox (`outbox.ts`) share, so that a start read back
 is of this run. The connection dials when the daemon starts the provider and ends in `stop`, before the
 sessions close; `close` erases the keys held in memory.
 
 ## The thread
 
-A message in a thread names its root, by sender and name, in the signed header's `thread` (paged-history design 4.7), and the
+A message in a thread names its root, by sender and name, in the signed header's `thread`, and the
 body's JSON holds none. The chat writes it for every message of the bot that is in a thread (texts, parts, answers, requests, edits,
 lines, files, a footer, a title), and reads it from the owner's prompts, replies and click prompts. The root itself carries none. A start,
 a cut and a not-read notice (kinds 3, 6, 7) take the thread of the message they name, and none when that message has none (a root's notices

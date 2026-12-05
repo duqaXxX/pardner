@@ -17,7 +17,7 @@ event loop, and each thread keeps the folder it was opened in.
 A module is a directory of the source that implements one seam and exports one entry for the
 registry. The agent module (`src/agent/claude/`) implements the agent seam; the chat module
 (under `src/chat/`) implements the chat seam. The source is three layers and a registry, wired by
-`main`. Six files sit above them and any layer imports them: `src/clock.ts`, `src/log.ts`,
+`daemon.run` (`src/main.ts` loads it). Six files sit above them and any layer imports them: `src/clock.ts`, `src/log.ts`,
 `src/text.ts` (Python's whitespace and its order of strings, where JavaScript's differ),
 `src/values.ts` (reading a parsed value or a caught error by what it is), `src/semver.ts` (whether a text is a version and which of two is newer) and `src/version.ts` (the
 version that runs, `version.installedVersion`, and the address of a section of its setup guide on
@@ -76,7 +76,7 @@ What crosses the chat seam, in both directions:
 | a channel | core to provider | `ChannelChat`, from `ChatProvider.channel`: `notice` (which resolves with the id of the message posted, null when the chat cannot say; it also takes `bind`, the folder a `/bind` answer reports and its state, which only the relay chat writes) and `say`, each taking the top-level prompt of the owner's it answers when there is one, `open` (with `threadOpen`: a message that starts a thread, which `/fork` posts), `tell`, `rewrite`, and the lists a word posts (`offer`, `withdraw`) |
 | the provider | core to provider | `ChatProvider`: `name`, `capabilities`, `escape` and `channelName` (what a core text relies on to write a name and a channel for the chat's markup, beside `ThreadChat.link`), `openedAt`, `channelState`, `threadState`, `cleanupControl` (the chat's control that runs the cleanup at once, which a refused resume names), `index`, `openFile` (the typed `/open` with a picker of its own; a chat with `fileUpload` and none has the core share the file through `ThreadChat.share`), `tagThread`, `titleThread` and `statusMark` where declared, `agentAccount` (the account a session's agent reported when it connected, for a chat that shows its bot's account), `agentModels` (the models it listed, for a chat that tells its app) and `agentFolders` (the folders under the allowed root, kept current by the daemon's watch, for a chat that tells its app) with `agentFolderRules` (how many it takes and which paths; the daemon scans only for a chat that has both) where present, and `start`, `stop` and `close` |
 | a request | core to provider | typed by what it asks, never by how it is drawn: `OwnerRequest` is a `PermissionRequest`, a `QuestionRequest`, a `HoldRequest`, a `ShellRequest` or a `TerminalRequest`; a list is an `OwnerList`, of folders, of sessions or the update of pardner |
-| an owner's act | provider to core | `ChatInbound`: `message` (an `InboundMessage`), `answer` (an `OwnerAnswer` to the request `requestId` names), `picked` (a `ListPick` from an `OwnerList`), `openFile` (an `OpenedFile`, or a refusal, for the owner's click on a call's line: the core always provides it, and answers `texts.OPEN_UNAVAILABLE` when the chat has no `fileUpload` or `fileLimit`), `panelFiles` and `panelOpen` (the owner opened the Files panel of a channel or thread, or a file from it: a `FilesPanel` or an `OpenedFile`, or a refusal, served from `state.json`, the live sessions and `sessionPlace` for the channel and thread `about` names, with no session or turn; `src/core/flows/files-panel.ts`), `panelGithub`, `panelIssueTemplates`, `panelIssue`, `panelCommit` and `panelGithubItem` (the GitHub panel of a channel's repository, the issue templates of its New issue window, a new issue made from it, from a template or not, one commit of its list with its files and diffs read by git alone, and one issue or pull request with its fields and comments read by gh: a `GithubPanel`, an `IssueTemplates`, a `CreatedIssue`, a `GithubCommitDetail` or a `GithubItemDetail`, or a refusal; `src/core/flows/github-panel.ts`, the commit's parser in `commit-detail.ts`, the item's in `github-item.ts`), `unbound` (the owner wrote in a channel bound to no folder: the core tells how to bind), `rootGone` and `stop` (the owner used the chat's control that stops a thread's session, answered as `/stop` is; true when something was stopped). The provider calls them for the owner alone, and hands over the messages and stops of one channel in the order the owner sent them (a typed `/stop` is a message); a stop acts on every message handed over before it that has not reached the agent (`InFlight`, `src/core/flows/in-flight.ts`) |
+| an owner's act | provider to core | `ChatInbound`: `message` (an `InboundMessage`), `answer` (an `OwnerAnswer` to the request `requestId` names), `picked` (a `ListPick` from an `OwnerList`), `openFile` (an `OpenedFile`, or a refusal, for the owner's click on a call's line: the core always provides it, and answers `texts.OPEN_UNAVAILABLE` when the chat has no `fileUpload` or `fileLimit`), `panelFiles` and `panelOpen` (the owner opened the Files panel of a channel or thread, or a file from it: a `FilesPanel` or an `OpenedFile`, or a refusal, served from `state.json`, the live sessions and `sessionPlace` for the channel and thread `about` names, with no session or turn; `src/core/flows/files-panel.ts`), `panelGithub`, `panelIssueTemplates`, `panelIssue`, `panelCommit` and `panelGithubItem` (the GitHub panel of a channel's repository, the issue templates of its New issue window, a new issue made from it, from a template or not, one commit of its list with its files and diffs read by git alone, and one issue or pull request with its fields and comments read by gh: a `GithubPanel`, an `IssueTemplates`, a `CreatedIssue`, a `GithubCommitDetail` or a `GithubItemDetail`, or a refusal; `src/core/flows/github-panel.ts`, the commit's parser in `commit-detail.ts`, the item's in `github-item.ts`), `unbound` (the owner wrote in a channel bound to no folder: the core tells how to bind), `rootGone`, `deleted` (optional: what the owner deleted, a `Gone` of threads to stop, threads to forget and channels to forget; `src/core/flows/deleted.ts`) and `stop` (the owner used the chat's control that stops a thread's session, answered as `/stop` is; true when something was stopped). The provider calls them for the owner alone, and hands over the messages and stops of one channel in the order the owner sent them (a typed `/stop` is a message); a stop acts on every message handed over before it that has not reached the agent (`InFlight`, `src/core/flows/in-flight.ts`) |
 | a failure | provider to core | `ChatError`, whose name is the provider's code for the failed call |
 
 The core decides what is asked, which choices exist and what follows an answer; the provider
@@ -86,7 +86,7 @@ else of it.
 
 | Part | Owns |
 |---|---|
-| `main` | the startup order, the instance's folders, the single-instance lock, the build of both modules from the registry, signals and the shutdown drain |
+| `daemon.run` (`src/daemon.ts`; `src/main.ts` only checks the Node and starts it) | the startup order, the instance's folders, the single-instance lock, the build of both modules from the registry, signals and the shutdown drain |
 | `registry.REGISTRY` | the agents and the chats by name, and the two names taken when `.env` selects none |
 | `flows.buildFlows`, `Inbound` | the core's side of `ChatInbound`: what a message, an answer, a pick and an unbound channel mean and what follows each (`src/core/flows/`: `messages`, `words`, `status`, `asking`, `lists`, `open`, `resume`, `bind`, `repair`, `notices`), all answering the owner through `Talk` |
 | `CorePort` | what a provider may call and read of the core: the live sessions, `state.json`, the pending requests and holds, the agent's name, words and session listing |
@@ -230,17 +230,17 @@ name: `loadConfig` gives them readable by lookup and not enumerable, so that not
 A capability names a feature that the core offers only when the module supports it. A module
 declares what it supports; for a feature it does not declare, the core does not offer the feature
 and never calls what serves it. The core invents no substitute. What every module does
-alike needs no capability. `effortLevels` and
-`permissionModes` are values, not switches, and their rows say what the core reads them for.
+alike needs no capability. `effortLevels`, `effortDefault`, `permissionModes` and `images` are
+values, not switches, and their rows say what the core reads them for.
 
 `/guide` is made of parts (`src/core/guide.ts`, `guideText`), and the words `/help` lists follow
-the same capabilities. A part appears when the pair declares what it describes: `folderTrust`,
-`models`, an agent with effort levels, a `bypass` mode, `commands`, `questions`,
-`backgroundTasks` and `sessionListing` of the agent, and `fileUpload`, `threadTags` and `threadPins` of the chat.
+the same capabilities. A part appears when the pair declares what it describes: the input of
+`guideText` is filled in `src/core/flows/words.ts` from the agent's and the chat's capabilities.
 
 | Agent capability | What the core does without it |
 |---|---|
 | `effortLevels` | the levels `StartOptions.effort` and `AgentSession.setEffort` take; a stored level outside them is dropped, with a line in the log, and a thread's start reads a level from them when `models` is not declared |
+| `effortDefault` | null, the agent has no word for the model's default: a reported level is never read as a reset, the channel defaults' `/effort` takes no word of the agent's for `default`, and the footer shows the effort the agent reported, or `default`, when no override is set. With a word, a level equal to it is stored as no override and the footer shows the word |
 | `liveEffort` | a thread's start starts a fresh agent session to change the effort, since no prompt has been sent |
 | `permissionModes` | the modes by role (`default`, `auto`, `bypass`); with `bypass` null a start reads the mode `bypass` as `normal` and `/bypass` answers that the agent has no such mode (`texts.BYPASS_UNAVAILABLE`) |
 | `subagents` | an event that runs under a call of its own, or a task that is a subagent's, is ignored, with a warning in the log |
@@ -252,9 +252,16 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `usageLimits` | `AgentBackend.usageLimits` is absent and the footer shows no limit |
 | `sessionTags` | `AgentBackend.tagSession` is absent and `/tag` and `/untag` change the chat's tag alone; a thread whose session has no id yet is tagged in the chat alone as well. A rejection of `tagSession` leaves the chat's tag and is told to the owner (`texts.TAG_AGENT_FAILED`) |
 | `sessionTitles` | `AgentBackend.sessionTitle` is absent: the core shows no title on the root and `/status` has no `Title:` |
+| `sessionForks` | `AgentBackend.forkSession` is absent and `/fork` answers that the agent cannot copy a session (`texts.FORK_UNAVAILABLE`); it is left out of `/help` and `/guide`, as it is for a chat with no `threadOpen` |
+| `sessionRename` | `AgentSession.rename` is never called: a copy `/fork` made with no prompt is not named after the owner's first prompt |
 | `fileRestore` | `AgentSession.restoreFiles` is absent and `/rewind` offers no Restore code; with neither this nor `conversationRewind` `/rewind` is not offered |
 | `conversationRewind` | `StartOptions.rewindTo` is never passed and `/rewind` offers no Restore conversation |
 | `goals` | a `goal_changed` event is ignored, with a warning in the log: a reply shows no goal line, `/stop` never says a goal is still set, and a channel's `/stop` drops no goal (`AgentSession.clearGoal` is never called) |
+| `scheduledJobs` | a `scheduled_jobs` or `scheduled_run_started` event is ignored, with a warning in the log: the session knows of no loop, `/status` lists none and no loop card or scheduled-run line is drawn |
+| `shellCommands` | `AgentBackend.shell` is absent and a `!command` answers that the agent cannot be told of it (`texts.SHELL_UNAVAILABLE`); the word is left out of `/help` and `/guide` (the `.env` switch of the instance turns it off as well) |
+| `sessionHolders` | `AgentBackend.sessionHolders` is never called: the core cannot tell that a session is open in a terminal and says nothing about one |
+| `foreignTurns` | a `message_saved` event is ignored, with a warning in the log, `AgentBackend.turnsAfter` and `lastTurn` are never called: a turn written in a terminal is not shown in the thread, a live session is not resumed to see it, and a copy shows nothing of its original |
+| `advisor` | `AgentSession.advisor` is never read: the footer and `/status` name no advisor |
 | `models` | `AgentInfo.models` is ignored: a start reads every model as `default` and `AgentSession.setModel` is never called |
 | `commands` | `AgentInfo.commands` is ignored: a `/name` that is no word of the daemon is sent as typed, and `/help` lists no command of the agent |
 | `promptDuringTurn` | every prompt is sent at once: the agent takes it into the running turn or runs it next (the contract is on the seam) |
@@ -262,6 +269,7 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `folderTrust` | every folder counts as trusted, `/bind` offers every folder under the root (`texts.BIND_LIST_ANY`; the notice of an unbound channel, `texts.UNBOUND_ANY`, and the `/bind` line of `/help`, `texts.HELP_WORDS_ANY`, say nothing of trust either), and the daemon's own git runs in no folder, so the footer shows no branch and no changes |
 | `loadedContext` | `AgentSession.loaded` is absent: `/memory` and `/skills` answer that the agent does not list what a session loaded (`texts.LOADED_UNAVAILABLE`), and neither `/help`, the suggestions nor `/guide` offer them |
 | `nextPrompts` | no `next_prompt` event is read, and `/next` answers that it is not offered (`texts.NEXT_UNAVAILABLE`); neither `/help` nor `/guide` offers it |
+| `daemonActions` | the third argument of `start` is ignored: the model is offered no tool for an action of the daemon's own (`DaemonActions`) |
 | `images` | optional: the types, the bytes of one image, its side, the images and the bytes of one message the agent reads (`ImageLimits`). The relay chat reads it, when a prompt has files, through `CorePort.agent`, and applies it to the owner's files; absent, every image is refused with the refusal of an unreadable type and no limit is read |
 
 | Chat capability | What the core does without it |
@@ -271,14 +279,18 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `acknowledgement` | `ThreadChat.acknowledge` is absent and a word that took effect is not marked on the owner's message |
 | `activityLine` | `ThreadChat.showActivity` and `activityRefused` are absent, the session shows no activity line, and one message says that a restart waits (`texts.RESTART_WAITS_MESSAGE`) |
 | `fileUpload` | `ChatProvider.openFile` and `ThreadChat.share` are absent, `/open` and `ChatInbound.openFile` (which the core always provides) answer that the chat cannot show a file (`texts.OPEN_UNAVAILABLE`), and `/diff` is not offered |
-| `threadLists` | `ThreadChat.offer` is absent and `/diff` and `/rewind` are not offered: `/help`, `/guide` and the suggestions leave them out, and typing one answers `texts.DIFF_UNAVAILABLE` or `texts.REWIND_UNAVAILABLE`. The picks of such a list reach the core as `diff-file`, `diff-view`, `rewind-point` and `rewind-action` (`ListPick`) |
+| `threadLists` | `ThreadChat.offer` is absent and `/diff`, `/rewind` and `/next` are not offered: `/help`, `/guide` and the suggestions leave them out, and typing one answers `texts.DIFF_UNAVAILABLE`, `texts.REWIND_UNAVAILABLE` or `texts.NEXT_UNAVAILABLE`. The picks of such a list reach the core as `diff-file`, `diff-view`, `rewind-point` and `rewind-action` (`ListPick`) |
+| `channelLists` | `ChannelChat.offer` is absent: `/bind`, `/resume` and the update notice answer with a line that says what each needs (`texts.BIND_NO_LIST`, `texts.RESUME_NO_LIST`, `texts.UPDATE_NOTICE_NO_LIST`), and `/pardner` does not offer the update from the chat |
+| `lookups` | `ChatProvider.channelState` and `threadState` are never called: the cleanup forgets no channel or thread on the chat's word (`cleanup.clean`'s `lookups` option) |
 | `messageFold` | `ThreadChat.fold` and `Reply.posted` are absent: `/rewind` still goes back, and a line says the replies after the prompt were not marked as removed (`texts.REWIND_NO_FOLD`) |
 | `threadTags` | `ChatProvider.tagThread` is absent, `/tag` and `/untag` answer that the chat cannot tag a thread (`texts.TAG_UNAVAILABLE`), and `/help` and `/guide` leave them out |
 | `threadPins` | `ChatProvider.pinThread` is absent, `/pin` and `/unpin` answer that the chat cannot pin a thread (`texts.PIN_UNAVAILABLE`), and `/help` and `/guide` leave them out |
 | `threadTitles` | `ChatProvider.titleThread` is absent and the core reads no title for the root, whatever the agent declares |
 | `threadDelete` | `ChatProvider.deleteThread` is absent, `/delete-thread` answers that the chat cannot delete a thread (`texts.DELETE_THREAD_UNAVAILABLE`), and `/help` and `/guide` leave it out |
 | `channelClean` | `ChatProvider.cleanChannel` is absent, `/clean-channel` answers `texts.CLEAN_UNAVAILABLE` and is left out of `/help` and `/guide` |
+| `threadOpen` | `ChannelChat.open` is absent and `/fork` answers `texts.FORK_UNAVAILABLE`, whatever the agent declares; the word is left out of `/help` and `/guide` |
 | `commandSuggestions` | `ChatProvider.suggestCommands` is absent: a `/word` that is no command goes to the agent as typed, and `/` alone is a prompt. With it, and with the agent's `commands` capability, `deliver` stops, inside a session's thread only, a word the session does not list (name or alias) right after `ensureConnected`: before the start and the same-folder hold when the session is connected or never ran, after the hold when it ran and was closed (so a Cancel starts no process). It ranks the candidates (`commands.commandPool`, `commands.rankCandidates`) and hands them over; nothing reaches the agent. What the owner sends from the suggestion comes back through `ChatInbound.message` as an ordinary message |
+| `loopCard` | `ThreadChat.showLoop`, `loopCardLast` and `endLoop` are never called: a scheduled run is an ordinary reply, with the `scheduledRunLine` line before it when the chat declares that |
 | `scheduledRunLine` | `ThreadChat.scheduledRun` is absent and a `scheduled_run_started` event draws nothing; a chat with a `loopCard` gets no call either, since the card shows the run |
 | `nextPromptHint` | `ThreadChat.suggestNext` is absent: the guess is held for `/next` alone |
 | `lineImages` | `ReplySink.image` is absent and a call's images (`call_ended.images`) reach no chat; the renderer hands them over once after the call's line has its end, for a call of the turn's own and not a subagent's |
@@ -286,7 +298,7 @@ the same capabilities. A part appears when the pair declares what it describes: 
 A chat is required to receive a message, to write a reply it can edit, and to put a request or a
 form to the owner, and a session is a thread: none of these has a capability. Two things a chat
 may lack have none either, because the core does nothing differently without them. A chat with no
-index of the sessions leaves `ChatProvider.index` out, and `main` asks for none. A chat that
+index of the sessions leaves `ChatProvider.index` out, and `daemon.run` asks for none. A chat that
 cannot show a line to the owner alone posts what `ThreadChat.tell` and `ThreadChat.say` hand it
 as messages of the thread, which show the same text.
 
@@ -405,8 +417,8 @@ reaches an agent or a chat.
    (`config.loadConfig`) from the folder, for the modules the registry holds, so a bad `.env` or a
    name it does not hold fails before anything else.
 2. It takes the single-instance lock of the instance's configuration folder
-   (`lock.singleInstance`), so a second daemon of the same instance fails before it opens a Socket
-   Mode connection.
+   (`lock.singleInstance`), so a second daemon of the same instance fails before the chat connects
+   (`ChatProvider.start`, step 9).
 3. It reads `state.json` (`StateStore`, given the names of the agent and the chat selected) and
    builds the selected agent from the registry (for Claude, the `ClaudeBackend`).
 4. It builds the selected chat from the registry (`ChatEntry.build`, which reads the core only once
@@ -764,14 +776,20 @@ neither stores the tombstone's text as the prompt nor edits it ). Nothing the da
 
 ### When a thread leaves `state.json`
 
-A thread's entry is removed in three cases, and no other code removes one. An idle close, `/stop`
-and a restart keep it.
+A thread's entry is removed in the cases below, and in the daemon's own code no other removes one
+(`StateStore.removeThread`, `removeChannel` and `prune` are called from `cleanup.ts`, `flows/gone.ts` and
+`flows/deleted.ts` alone). Beside them `CorePort` hands a chat that declares `threadDelete`
+`StateStore.removeThread` (`ThreadsState` in `src/core/port/threads.ts`), for a delete the provider itself
+carries out; the relay chat declares `threadDelete` false, so it removes none that way. An idle close,
+`/stop` and a restart keep it.
 
 | Case | What removes it | Described in |
 |---|---|---|
 | The chat no longer has its channel | `cleanup.forgetGoneChannels`, which removes the channel with all its threads | "Cleaning `state.json`" |
+| The chat no longer has its first message, found at a pass | `cleanup.forgetGoneThreads`, with `StateStore.removeThread` | "Cleaning `state.json`" |
 | It has no session and was opened more than a day ago | `StateStore.prune`, at every pass of the cleaning | "Cleaning `state.json`" |
-| The owner deletes the thread from the session index in edit mode | `ThreadDeleter.delete`, once the thread is emptied to its root and past it | Edit mode and Delete |
+| The chat tells that the owner deleted the first message | `flows/gone.rootGone` (`ChatInbound.rootGone`), once the idle session is closed | "A first message deleted by hand" |
+| The chat tells that the owner deleted a thread or a channel | `flows/deleted.deleted` (`ChatInbound.deleted`): `StateStore.removeThread` for each thread of `Gone.threads` whose session closed, `StateStore.removeChannel` for each channel of `Gone.channels` with no failed close (a thread that closed in a channel with a failed close is removed alone) | `src/core/flows/deleted.ts` |
 
 ## Who may talk to it
 
@@ -1039,7 +1057,7 @@ client shows in its own time zone); the start is kept in memory only, so a daemo
 begins a new count at the next prompt or turn, and `/status` never has it. Then `⚡ bypass` when bypass is on, the model from `AgentSession.contextUsage`
 (the SDK's `getContextUsage()`, named by the display name of the agent's model list, `core/models.ts`;
 after a model switch, the id of the latest `model_changed` until a turn that went to the model ends
-or the usage names that id, `ThreadSession.modelSwitched`; a switch inside a turn waits for the next one), the effort level, the name of the folder this thread was opened in,
+or the usage names that id, `ThreadSession.modelSwitched`; a switch inside a turn waits for the next one), the advisor model the agent's settings name (`AgentSession.advisor`, with the `advisor` capability; read at every footer and `/status`), the effort level, the name of the folder this thread was opened in,
 the git branch and the uncommitted changes of the folder the session works in, the session's tokens
 from the turn's `turn_ended` event (the `modelUsage` of the `result` record, summed by
 `footer.sessionTokens`), the context percentage from the same `contextUsage`, the 5-hour and
@@ -1975,7 +1993,7 @@ the files or cuts the conversation, the chat draws two lists and folds messages
   on (`ThreadChat.fold(message, texts.REWOUND_TITLE)`), posts the prompt again with `say`, and
   tells the owner. It keeps the last 50 prompts and is handed to the session that replaces a
   closed one, as the goal is, with its replies let go of into ids. Replies are not stored in
-  `state.json` (invariant 3): after a restart of pardner the replies of earlier turns are not
+  `state.json` (the bot stores only what is strictly necessary): after a restart of pardner the replies of earlier turns are not
   known and are not folded (`texts.REWIND_UNKNOWN_REPLIES`).
 - **Claude.** `claude/rewind.ts` reads `getSessionMessages`: the prompts are the user entries
   `promptOf` reads, minus the slash-command records (`<command-name>`); the cut resumes at the
@@ -2051,7 +2069,7 @@ and a SIGKILL of npm leaves a half-written copy for every instance on it. The wa
 `ROLLBACK_LIMIT_SECONDS` (120). A stop that a failure asked for has one fixed deadline of 30
 seconds that no step moves; while the shutdown waits for the click to end (`RunOptions.waitingForInstall`, which
 covers any call the click is at, the restart of another instance as well as npm)
-`main` gives that deadline `ROLLBACK_LIMIT_SECONDS` more, and the rest of the stop gets its 30 seconds
+`daemon.main` gives that deadline `ROLLBACK_LIMIT_SECONDS` more, and the rest of the stop gets its 30 seconds
 from the end of the wait. A question to the registry (`npm view`, `npm root -g`) is aborted
 when the shutdown begins (`Updates.endChecks`), so a hung one does not hold it.
 
