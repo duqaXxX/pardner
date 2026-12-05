@@ -30,9 +30,8 @@ final class ScreensTests: XCTestCase {
         _ = PardnerFonts.register()
         let sample = Samples.model()
         var pictures: [Data] = []
-        let store = ColumnsStore.own()
         for name in [NSAppearance.Name.aqua, .darkAqua] {
-            let view = NSHostingView(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread).environment(\.columnsStore, store))
+            let view = NSHostingView(rootView: MainWindow(model: sample.model, channel: sample.channel, thread: sample.thread).environment(\.columnsStore, .own()))
             view.appearance = NSAppearance(named: name)
             view.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
             view.layoutSubtreeIfNeeded()
@@ -61,7 +60,8 @@ final class ScreensTests: XCTestCase {
 
     @MainActor
     func testTheSplitItemsHoldTheLimitsTheLeastWidthIsBuiltFrom() {
-        let controller = ColumnsController(defaults: MemoryDefaults(), autosaveName: "ScreensTests.limits.\(UUID())")
+        let store = ColumnsStore.own()
+        let controller = ColumnsController(defaults: store.defaults, autosaveName: store.autosaveName)
         _ = controller.view
         let items = controller.splitViewItems
         XCTAssertEqual(items.map(\.minimumThickness), [200, 420, 320])
@@ -69,7 +69,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(items.prefix(2).map(\.maximumThickness), [360, NSSplitViewItem.unspecifiedDimension])
         // The panel's most width is the room of the split as loaded, whose size before a window is the system's (it differs between macOS 15 and 26).
         XCTAssertGreaterThanOrEqual(items[2].maximumThickness, 320, "never under the panel's least")
-        XCTAssertTrue(controller.splitView.autosaveName?.hasPrefix("ScreensTests.limits.") ?? false)
+        XCTAssertTrue(controller.splitView.autosaveName?.hasPrefix("Tests.columns.") ?? false)
         XCTAssertEqual(controller.splitView.dividerThickness, Columns.divider, "the thin divider")
         XCTAssertEqual(items[1].minimumThickness + items[0].minimumThickness + controller.splitView.dividerThickness, MainWindow.leastWidth(panelOpen: false))
     }
@@ -104,15 +104,6 @@ final class ScreensTests: XCTestCase {
     }
 
     // MARK: the split driven in an offscreen window
-
-    /// The flags in memory: a defaults suite leaves a plist in the user's Preferences that the preferences daemon writes again after the test deletes it.
-    private final class MemoryDefaults: UserDefaults {
-        private var values: [String: Any] = [:]
-        init() { super.init(suiteName: nil)! }
-        override func set(_ value: Any?, forKey key: String) { values[key] = value }
-        override func set(_ value: Bool, forKey key: String) { values[key] = value }
-        override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
-    }
 
     /// A window the screen does not shrink: a CI runner's display can be narrower than the widths these tests set, and a window
     /// ordered in is constrained to its screen, which resizes every column in proportion.
@@ -200,7 +191,9 @@ final class ScreensTests: XCTestCase {
     @MainActor
     func testTheWindowKeepsItsFirstLaunchFlagsInItsOwnStore() throws {
         let store = ColumnsStore.own()
-        try withRealWindow(store: store) { _, _, _ in }
+        try withRealWindow(store: store) { _, split, _ in
+            XCTAssertEqual(split.autosaveName, store.autosaveName, "the window's columns save their widths under the store's name")
+        }
         XCTAssertTrue(FirstLaunch(defaults: store.defaults).sidebarPending == false, "the sidebar's first-launch moment was written to the window's store")
     }
 

@@ -133,8 +133,8 @@ final class ColumnsController: NSSplitViewController {
     private var applying = false
     private var panel: NSSplitViewItem { splitViewItems[2] }
 
-    /// A controller whose first-launch flags live in `defaults`; `autosaveName` is the window's, and tests pass their own.
-    init(defaults: UserDefaults, autosaveName: String = "MainWindow.columns") {
+    /// A controller whose first-launch flags live in `defaults`; `autosaveName` is the window's (`ColumnsStore` names it), and tests pass their own.
+    init(defaults: UserDefaults, autosaveName: String) {
         firstLaunch = FirstLaunch(defaults: defaults)
         self.autosaveName = autosaveName
         super.init(nibName: nil, bundle: nil)
@@ -253,7 +253,7 @@ final class WindowColumnsController: NSViewController {
     let columns: ColumnsController
     private let header = NSHostingController(rootView: AnyView(EmptyView()))
 
-    init(defaults: UserDefaults, autosaveName: String = "MainWindow.columns") {
+    init(defaults: UserDefaults, autosaveName: String) {
         columns = ColumnsController(defaults: defaults, autosaveName: autosaveName)
         super.init(nibName: nil, bundle: nil)
     }
@@ -301,7 +301,7 @@ struct ColumnsStore {
 }
 
 extension EnvironmentValues {
-    @Entry var columnsStore = ColumnsStore()
+    @Entry var columnsStore: ColumnsStore = ColumnsStore()
 }
 
 /// The three columns of the main window under the channel's header; the panel is shown while `panelOpen` (a thread's or the Files panel), the header while `showsHeader`.
