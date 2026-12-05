@@ -1,5 +1,5 @@
 // A click anywhere on a board row opens its thread (sessions board design 2, "A row"), the answer buttons and Stop keeping their own clicks. The row is hosted in a window of its own and
-// clicked through the window's event path, at the places its parts are drawn: the icon, the line under the title, the chip, the time, and the gaps between them; the buttons at the frames
+// clicked through the window's event path, at the places its parts are drawn: the icon, the line under the title, the time, and the gaps between them; the buttons at the frames
 // SwiftUI gives their focus proxies.
 import AppKit
 import Conversation
@@ -48,7 +48,7 @@ final class SessionRowClickTests: XCTestCase {
     private func actions(_ counts: Counts, answers: Bool = false, stop: Bool = false) -> SessionRowActions {
         var actions = SessionRowActions(open: { counts.opened += 1 })
         if answers {
-            actions.answers = { SessionRowActions.Answers(primary: RequestControl(title: "Allow", enabled: true), secondary: RequestControl(title: "Deny", enabled: true), sending: false, plain: true) }
+            actions.answers = { SessionRowActions.Answers(primary: RequestControl(title: "Allow", enabled: true), secondary: RequestControl(title: "Deny", enabled: true), sending: false) }
             actions.answer = { if $0 { counts.primary += 1 } else { counts.secondary += 1 } }
         }
         if stop { actions.stop = { counts.stopped += 1 } }
@@ -60,19 +60,16 @@ final class SessionRowClickTests: XCTestCase {
         return (SessionsBoard(model: sample.model, channels: sample.channels, done: Set(sample.channels), floors: [:], now: now), sample.model)
     }
 
-    /// The columns of an ended row at 900 points, from the layout: padding 12, icon 16, spacing 12; at the right the buttons (206 or 156), the time (150 or 130) and the chip.
+    /// The parts of an ended row at 900 points, from the layout: padding 12, icon 16, spacing 12; at the right the 72 point time column, which is all the row has there.
     func testAClickOnAnyDrawnPartOfARowOpensItsThread() throws {
         for compact in [false, true] {
             let (board, model) = board()
             let row = try XCTUnwrap(board.ended.first)
             let counts = Counts()
             let hosting = host(row, model: model, compact: compact, actions: actions(counts))
-            let timeRight: CGFloat = 900 - 12 - (compact ? 156 : 206) - 12
-            let chipRight = timeRight - (compact ? 130 : 150) - 12
             var missed: [String] = []
             for (name, point) in [("blank of the title block", CGPoint(x: 450, y: 28)), ("icon", CGPoint(x: 20, y: 28)), ("channel name under the title", CGPoint(x: 52, y: 38)),
-                                  ("chip", CGPoint(x: chipRight - 20, y: 28)), ("time", CGPoint(x: timeRight - 15, y: 28)), ("empty buttons column", CGPoint(x: 850, y: 28)),
-                                  ("row's top padding", CGPoint(x: chipRight - 20, y: 2))] {
+                                  ("time", CGPoint(x: 880, y: 28)), ("gap before the time", CGPoint(x: 806, y: 28)), ("row's top padding", CGPoint(x: 450, y: 6))] {
                 let before = counts.opened
                 click(hosting, at: point)
                 if counts.opened != before + 1 { missed.append(name) }
@@ -87,8 +84,8 @@ final class SessionRowClickTests: XCTestCase {
         for compact in [false, true] {
             let counts = Counts()
             let hosting = host(row, model: model, compact: compact, actions: actions(counts, answers: true, stop: true))
-            // The column's buttons, left to right: Allow, Deny, Stop. The row's own button and the title lie left of the column.
-            let column = FocusProxies.controls(in: hosting).filter { $0.minX >= 900 - 12 - (compact ? 156 : 206) }.sorted { $0.minX < $1.minX }
+            // The buttons, 28 high, left to right: Allow, Deny, Stop. The row's own button and the title are as high as the row and the title.
+            let column = FocusProxies.controls(in: hosting).filter { abs($0.height - 28) < 1 }.sorted { $0.minX < $1.minX }
             XCTAssertEqual(column.count, 3, "Allow, Deny and Stop (compact \(compact))")
             guard column.count == 3 else { continue }
             click(hosting, at: CGPoint(x: column[2].midX, y: column[2].midY))

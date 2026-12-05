@@ -111,6 +111,39 @@ final class SectionsModelTests: XCTestCase {
         XCTAssertEqual(r.model.tree, .init(sections: [], rest: []))
     }
 
+    // MARK: the path of a channel
+
+    func testAChannelInNoSectionHasNoPath() {
+        let r = rig()
+        hold(r, 3, 4)
+        XCTAssertEqual(r.model.path(of: Self.id(3)), [], "never told")
+        tell(r, [(0xA1, "Work", [3])])
+        XCTAssertEqual(r.model.path(of: Self.id(4)), [], "held, listed by no section")
+        XCTAssertEqual(r.model.path(of: Self.id(9)), [], "not held")
+    }
+
+    func testThePathHoldsTheSectionNamesFromTheTopLevelDown() {
+        let r = rig()
+        hold(r, 3, 4, 5)
+        tell(r, [(0xA1, "Personal", [3]), (0xA2, "Pardner", [4]), (0xA3, "deep work", [5]), (0xA4, "Other", [])], parents: [0xA2: 0xA1, 0xA3: 0xA2])
+        XCTAssertEqual(r.model.path(of: Self.id(3)), ["Personal"], "one level")
+        XCTAssertEqual(r.model.path(of: Self.id(4)), ["Personal", "Pardner"], "two levels, the top first")
+        XCTAssertEqual(r.model.path(of: Self.id(5)), ["Personal", "Pardner", "deep work"], "the stored name, never the sidebar's capitals")
+    }
+
+    func testThePathFollowsTheTreeWhenASectionIsRenamedMovedOrRemoved() {
+        let r = rig()
+        hold(r, 4)
+        tell(r, [(0xA1, "Personal", []), (0xA2, "Pardner", [4])], parents: [0xA2: 0xA1])
+        XCTAssertEqual(r.model.path(of: Self.id(4)), ["Personal", "Pardner"])
+        tell(r, [(0xA1, "Home", []), (0xA2, "Pardner", [4])], parents: [0xA2: 0xA1])
+        XCTAssertEqual(r.model.path(of: Self.id(4)), ["Home", "Pardner"], "the parent renamed")
+        tell(r, [(0xA1, "Home", []), (0xA2, "Pardner", [4])])
+        XCTAssertEqual(r.model.path(of: Self.id(4)), ["Pardner"], "the section moved to the top level")
+        tell(r, [(0xA1, "Home", [])])
+        XCTAssertEqual(r.model.path(of: Self.id(4)), [], "the section removed")
+    }
+
     // MARK: the acts
 
     /// The act `body` makes, or nil when it makes none.

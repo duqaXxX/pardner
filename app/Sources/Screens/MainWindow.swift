@@ -13,18 +13,19 @@ public struct LiveMainWindow: View {
     let settings: SettingsModel
     let channels: ChannelsModel
     let sections: SectionsModel
+    let readMarks: ReadMarks?
     let composers: Composers
     let link: LinkModel
 
-    public init(conversation: ConversationModel, devices: DevicesModel, settings: SettingsModel, channels: ChannelsModel, sections: SectionsModel, composers: Composers, link: LinkModel) {
-        (self.conversation, self.devices, self.settings, self.channels, self.sections, self.composers, self.link) = (conversation, devices, settings, channels, sections, composers, link)
+    public init(conversation: ConversationModel, devices: DevicesModel, settings: SettingsModel, channels: ChannelsModel, sections: SectionsModel, readMarks: ReadMarks?, composers: Composers, link: LinkModel) {
+        (self.conversation, self.devices, self.settings, self.channels, self.sections, self.readMarks, self.composers, self.link) = (conversation, devices, settings, channels, sections, readMarks, composers, link)
     }
 
     @State private var covered = !StartCover.done
 
     public var body: some View {
         ZStack {
-            MainWindow(model: conversation.reading, devices: devices, settings: settings, channels: channels, sections: sections, composers: composers, history: conversation.history, link: link)
+            MainWindow(model: conversation.reading, devices: devices, settings: settings, channels: channels, sections: sections, readMarks: readMarks, composers: composers, history: conversation.history, link: link)
                 .accessibilityHidden(covered)
             if covered { StartCover().transition(.opacity) }
         }
@@ -76,6 +77,8 @@ public struct MainWindow: View {
     let channels: ChannelsModel?
     /// The sidebar's sections; nil in the samples, which have no pairing.
     let sections: SectionsModel?
+    /// What the owner has read of each session on this Mac, which the board's dot and the thread the column draws use; nil in the samples, which have no pairing.
+    let readMarks: ReadMarks?
     /// The composers; nil in the samples.
     let composers: Composers?
     /// The sidebar's connection light; nil in the samples, which have no connection and draw no dot.
@@ -87,6 +90,8 @@ public struct MainWindow: View {
     @State private var channel: Data?
     /// The thread the owner opened, with its channel: the channel shown on screen, or on the board the one the row opened it from.
     @State private var thread: ThreadPlace?
+    /// The thread whose first message the channel shows when it opens from the board's `#channel`; the channel clears it.
+    @State private var reveal: String?
     /// The sessions board is in the centre in place of a channel; `shown` is then the channel of the panel's thread, or the one last shown.
     @State private var onBoard: Bool
     /// What the right column shows (files and GitHub panels design, section 5); nil is a closed column. `thread` stays the thread the owner opened, which the Files panel follows.
@@ -100,7 +105,7 @@ public struct MainWindow: View {
     @State private var viewerPanelHidden = false
 
     /// The window over `model`, with a channel and a thread open when given, or on the board.
-    public init(model: ReadingModel, devices: DevicesModel? = nil, settings: SettingsModel? = nil, channels: ChannelsModel? = nil, sections: SectionsModel? = nil, composers: Composers? = nil, history: HistoryModel? = nil, link: LinkModel? = nil, channel: Data? = nil, thread: String? = nil, onBoard: Bool = false, now: Date? = nil) {
+    public init(model: ReadingModel, devices: DevicesModel? = nil, settings: SettingsModel? = nil, channels: ChannelsModel? = nil, sections: SectionsModel? = nil, readMarks: ReadMarks? = nil, composers: Composers? = nil, history: HistoryModel? = nil, link: LinkModel? = nil, channel: Data? = nil, thread: String? = nil, onBoard: Bool = false, now: Date? = nil) {
         self.model = model
         self.history = history
         self.now = now
@@ -108,6 +113,7 @@ public struct MainWindow: View {
         self.settings = settings
         self.channels = channels
         self.sections = sections
+        self.readMarks = readMarks
         self.composers = composers
         self.link = link
         _channel = State(initialValue: channel)
@@ -142,6 +148,20 @@ public struct MainWindow: View {
                 })
     }
     private func closePanel() { (thread, side) = (nil, nil) }
+
+    /// The thread the right column draws, with its channel: the thread's panel while it shows (`shown`, a side panel `SidePanel.shown` has checked against the open thread) and no card covers the
+    /// window. The Files and GitHub panels, which draw the thread under them hidden, and a viewer's card do not draw it (read marks design, "Mechanism").
+    static func drawnThread(shown: SidePanel?, place: ThreadPlace?, cardShown: Bool) -> ThreadPlace? {
+        guard !cardShown, case .thread(let key)? = shown, let place, place.key == key else { return nil }
+        return place
+    }
+
+    /// `#channel` on a row of the board: its thread opens in the panel and its channel shows, the board left, as `Go to #channel` does for the panel's thread.
+    private func goTo(_ row: SessionsBoard.Row) {
+        open(row)
+        show(row.channel)
+        reveal = row.key
+    }
 
     /// A row of the board opened: its channel and its thread in one change, so that the panel it opens is in the channel shown (`.onChange(of: shown?.id)`).
     private func open(_ row: SessionsBoard.Row) {
@@ -234,7 +254,8 @@ public struct MainWindow: View {
         let github = githubOffered
         let shownSide = sideShown(github: github)
         let panelOpen = shownSide != nil
-        columns(icons: icons, bots: bots, panelOpen: panelOpen, shownSide: shownSide, github: github)
+        let drawn = Self.drawnThread(shown: shownSide, place: openPlace, cardShown: cardShown)
+        columns(icons: icons, bots: bots, panelOpen: panelOpen, shownSide: shownSide, drawn: drawn, github: github)
         // The controls under the viewer are out of reach of VoiceOver as they are out of the pointer's (as `StartCover`'s `covered`).
         .accessibilityHidden(cardShown)
         // The file viewer is a card over a scrim that covers the whole window, the file's thread beside it, as Slack's does (file-viewer design, 3.4, revisions 5 and 6).
@@ -272,21 +293,22 @@ public struct MainWindow: View {
             }
         }
         .modifier(DeletionAlerts(deletions: channels?.deletions))
+        .modifier(ReadsDrawnThread(marks: readMarks, drawn: drawn, thread: openThread))
         .background(PardnerColor.bg)
     }
 
     /// The columns under D1's bar, which is drawn only while a relay answers with another key (connection notices design 4.1).
-    private func columns(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool, shownSide: SidePanel?, github: Bool) -> some View {
+    private func columns(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool, shownSide: SidePanel?, drawn: ThreadPlace?, github: Bool) -> some View {
         VStack(spacing: 0) {
             OtherKeyBar(link: link)
-            panes(icons: icons, bots: bots, panelOpen: panelOpen, shownSide: shownSide, github: github)
+            panes(icons: icons, bots: bots, panelOpen: panelOpen, shownSide: shownSide, drawn: drawn, github: github)
         }
     }
 
     /// The window's columns. Kept apart from `body` so the Xcode 26 compiler of the CI runners type-checks `body` in time.
-    private func panes(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool, shownSide: SidePanel?, github: Bool) -> some View {
+    private func panes(icons: [Data: NSImage], bots: [DevicesModel.ListedBot], panelOpen: Bool, shownSide: SidePanel?, drawn: ThreadPlace?, github: Bool) -> some View {
         // The board's rows are built only while it shows; the sidebar's count is the channels' badges summed, which a board's `waitingTotal` is.
-        let board = onBoard ? SessionsBoard(reading: model, history: history, now: now ?? Date()) : nil
+        let board = onBoard ? SessionsBoard(reading: model, history: history, now: now ?? Date(), readMarks: readMarks, drawn: drawn) : nil
         let waiting = SessionsBoard.waitingTotal(in: model)
         // The panes are hosted apart, so each one carries the window's font, colour and background itself.
         return PaneSplit(
@@ -297,12 +319,12 @@ public struct MainWindow: View {
                           background: PardnerColor.side, foreground: PardnerColor.sideText, underTitleBar: true),
             conversation: pane(Group {
                 if let board {
-                    SessionsBoardView(board: board, look: SessionRowLook(model: model, icons: icons, now: now), composers: composers, history: history, channels: Self.ordered(model),
-                                      firstChannel: order.first, chosen: openPlace, compact: panelOpen, open: open, show: show)
+                    SessionsBoardView(board: board, look: SessionRowLook(model: model, icons: icons, now: now, sections: sections), composers: composers, history: history, channels: Self.ordered(model),
+                                      firstChannel: order.first, chosen: openPlace, compact: panelOpen, open: open, show: show, goToChannel: goTo)
                         .padding(.top, Columns.headerHeight)
                 } else if let c = shown {
                     // The header stands over this column from the top: the list starts under it.
-                    ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, history: history, thread: threadBinding)
+                    ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, history: history, thread: threadBinding, reveal: $reveal)
                         .padding(.top, Columns.headerHeight)
                 } else {
                     Empty(hint: Self.emptyHint(devicesRead: devices?.ready ?? false, hasBot: !bots.isEmpty,
@@ -430,6 +452,25 @@ public struct MainWindow: View {
     private func closePanelOnEscape() {
         guard sideShown(github: githubOffered) != nil else { return }
         closePanel()
+    }
+}
+
+/// Marks the thread the right column draws as read: when it becomes the one drawn and on every change of its `lastReply` while it is (read marks design, "Mechanism"). Never from `openPlace`, which
+/// stays set under the Files and GitHub panels and a card.
+private struct ReadsDrawnThread: ViewModifier {
+    let marks: ReadMarks?
+    let drawn: ThreadPlace?
+    let thread: MessageThread?
+
+    private struct Seen: Equatable {
+        let place: ThreadPlace
+        let reply: Date?
+    }
+
+    func body(content: Content) -> some View {
+        content.onChange(of: drawn.map { Seen(place: $0, reply: thread?.lastReply) }, initial: true) { _, seen in
+            if let seen, let thread, let marks { marks.markRead(thread: thread, in: seen.place.channel) }
+        }
     }
 }
 
@@ -743,20 +784,23 @@ struct SidebarBoard {
     let open: () -> Void
 }
 
-/// The `Sessions` entry above the sections (sessions board design, 2): the list icon, the word and the count of waiting sessions, 34 high, chosen on `sideRaised` and semibold as a channel's row.
+/// The `Sessions` entry above the sections (sessions board design, 2): the list icon, the word and the count of waiting sessions, as high as a channel's row, chosen on `sideRaised` with its icon in `sideBrandText` and semibold, regular otherwise, as a channel's row.
 struct SessionsEntry: View {
     let board: SidebarBoard
     @State private var hovered = false
 
+    /// The word's font: semibold only while the board is chosen, as a channel row's.
+    static func font(chosen: Bool) -> Font { PardnerFont.ui(size: 14, weight: chosen ? .semibold : .regular) }
+
     var body: some View {
         Button(action: board.open) {
             HStack(spacing: PardnerMetrics.gap) {
-                Image(systemName: "list.bullet").font(.system(size: 13, weight: .semibold)).frame(width: 15).accessibilityHidden(true)
+                Image(systemName: "list.bullet").font(.system(size: 13, weight: .semibold)).foregroundStyle(board.chosen ? PardnerColor.sideBrandText : PardnerColor.sideMuted).frame(width: 15).accessibilityHidden(true)
                 Text("Sessions").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if let waiting = board.waiting { WaitingBadge(count: waiting) }
             }
-            .font(PardnerFont.ui(size: 14, weight: .semibold))
-            .padding(.horizontal, PardnerMetrics.gap + 2).frame(height: 34)
+            .font(Self.font(chosen: board.chosen))
+            .padding(.horizontal, PardnerMetrics.gap + 2).frame(height: PardnerMetrics.rowHeight)
             .background(board.chosen ? PardnerColor.sideRaised : hovered ? PardnerColor.sideRaised.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
             .contentShape(Rectangle())
         }

@@ -451,7 +451,7 @@ MainActor.assumeIsolated {
             exit(0)
         }
         if ProcessInfo.processInfo.environment["SNAPSHOT_ONLY"] == "sessions-board" {
-            // The sessions board (sessions board design 2): the three groups over four channels, with a command too long for its row (the icon that opens it whole, #358), a row chosen with its thread in the panel, and the empty board. The clock is
+            // The sessions board (sessions board design 2): the three groups over four channels, with a command too long for its row (its detail opens it whole, #358), a row chosen with its thread in the panel, and the empty board. The clock is
             // fixed at 14:00 of the samples' Thursday, so that the ended rows' words (a time of the day, `yesterday`) are those of the prototype's.
             let now = Calendar.current.date(from: DateComponents(year: 2025, month: 11, day: 20, hour: 14)) ?? Date(timeIntervalSince1970: 1_763_600_000)
             let board = Samples.board(now: now, longCommand: true)

@@ -1,5 +1,6 @@
 // The rules the board's views apply, without a window (sessions board design 6 and 9): what a row offers over its card and its composer, the sidebar's count, the chip colours,
 // the clock's interval, and the panel a board's entry leaves open.
+import AppKit
 import Conversation
 import DesignSystem
 @testable import Relay
@@ -117,8 +118,22 @@ final class SessionsBoardViewTests: XCTestCase {
     func testOnlyATurnTicksEverySecond() {
         XCTAssertEqual(RowTime.interval(.turn(since: now)), 1)
         XCTAssertEqual(RowTime.interval(.turn(since: nil)), 1)
-        XCTAssertEqual(RowTime.interval(.lastReply(now)), 60)
-        XCTAssertEqual(RowTime.interval(.sent(now)), 60)
+        XCTAssertEqual(RowTime.interval(.waited(now)), 60)
+        XCTAssertEqual(RowTime.interval(.ended(now)), 60)
+    }
+
+    /// The time column is 72 wide at least and the time is never cut (spec E): a date with its year (`Dec 30, 2025`) is wider than a time of the day, and the column grows to it.
+    func testTheTimeColumnIs72WideAtLeastAndGrowsToALongerTime() {
+        _ = NSApplication.shared
+        PardnerFonts.register()
+        func width<V: View>(_ view: V) -> CGFloat { NSHostingView(rootView: view).fittingSize.width }
+        let farBack = SessionsBoard.Time.ended(Date(timeIntervalSince1970: 1_758_000_000)) // 2025-09-16, a year before `later`
+        let later = Date(timeIntervalSince1970: 1_790_000_000)
+        let long = width(RowTime(time: farBack, now: later))
+        XCTAssertGreaterThan(long, SessionRowView.timeWidth, "precondition: a date with its year is wider than the column (\(long))")
+        XCTAssertEqual(width(RowTimeColumn(time: farBack, now: later)), long, accuracy: 0.5, "the column is as wide as the date")
+        XCTAssertEqual(width(RowTimeColumn(time: .waited(later), now: later)), SessionRowView.timeWidth, accuracy: 0.5, "a short time keeps the 72")
+        XCTAssertEqual(width(RowTimeColumn(time: .turn(since: nil), now: later)), SessionRowView.timeWidth, accuracy: 0.5, "no time at all keeps the column, so that the buttons stand where they stand")
     }
 
     func testEnteringTheBoardClosesFilesAndGithubAndKeepsAThread() {

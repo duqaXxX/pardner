@@ -83,7 +83,7 @@ struct PardnerApp: App {
         // secure-input flag. The scene has no New Window command.
         Window("Pardner", id: "main") {
             // The pairing screens until this Mac is paired; then the main window over what the link delivered.
-            PairingRoot(model: delegate.pairing) { LiveMainWindow(conversation: delegate.pairing.conversation, devices: delegate.pairing.devices, settings: delegate.pairing.settings, channels: delegate.pairing.channels, sections: delegate.pairing.sections, composers: delegate.pairing.composers, link: delegate.pairing.link) }
+            PairingRoot(model: delegate.pairing) { LiveMainWindow(conversation: delegate.pairing.conversation, devices: delegate.pairing.devices, settings: delegate.pairing.settings, channels: delegate.pairing.channels, sections: delegate.pairing.sections, readMarks: delegate.pairing.readMarks, composers: delegate.pairing.composers, link: delegate.pairing.link) }
                 .frame(minHeight: MainWindow.leastHeight)
                 .environment(delegate.pairing.files)
                 .environment(delegate.pairing.filesPanel)

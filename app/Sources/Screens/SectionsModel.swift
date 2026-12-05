@@ -214,6 +214,20 @@ public final class SectionsModel {
     private func section(of channel: Data) -> String? { tree.sections.first { $0.channels.contains(channel) }?.id }
     private func siblings(of channel: Data) -> [Data]? { tree.sections.first { $0.channels.contains(channel) }?.channels }
 
+    /// The names of the sections `channel` sits in, from the top level down, as stored (the sidebar draws them in capitals, the path keeps the name); empty
+    /// when it sits in no section.
+    public func path(of channel: Data) -> [String] {
+        let tree = tree
+        var names: [String] = []
+        var next = tree.sections.first { $0.channels.contains(channel) }
+        // The tree is walked from the top level, so each parent is a section shown and the climb ends.
+        while let group = next {
+            names.insert(group.name, at: 0)
+            next = group.parent.flatMap(tree.group)
+        }
+        return names
+    }
+
     // MARK: folds
 
     public func isFolded(_ section: String) -> Bool { folded.contains(section) }

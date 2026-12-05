@@ -258,6 +258,50 @@ final class ThreadColumnTests: XCTestCase {
         XCTAssertEqual(Markup.plain("  two  spaces"), "  two  spaces", "whitespace is kept")
     }
 
+    // MARK: the paragraphs a preview reads
+
+    /// A line cut short ends its paragraph's text: the next line of the paragraph is not joined after the words the cut left out, even with bytes of the budget left.
+    func testALineCutShortEndsItsParagraphsText() {
+        let cut = String(repeating: "a", count: Markup.paragraphBytes - 2)
+        let paragraphs = Array(Markup.paragraphs(of: cut + "\u{20AC} left out\nxy\n\nnext"))
+        XCTAssertEqual(paragraphs, [cut, "next"], "a three-byte character with two bytes left cuts the line, and nothing of the next line follows it")
+    }
+
+    /// The paragraphs are split at a blank line and a CRLF is one line break, not two.
+    func testTheParagraphsOfATextAreTheRunsOfLinesBetweenBlankOnes() {
+        XCTAssertEqual(Array(Markup.paragraphs(of: "a\n\nb\r\nc\n\n\n  \n d")), ["a", "b\nc", " d"])
+        XCTAssertEqual(Array(Markup.paragraphs(of: "one")), ["one"], "the end of the text closes the last paragraph")
+        XCTAssertEqual(Array(Markup.paragraphs(of: "")), [])
+        XCTAssertEqual(Array(Markup.paragraphs(of: "\n \n")), [], "no paragraph where there are only blank lines")
+        XCTAssertEqual(Markup.preview(of: "---\n\n**Done** now.\n\nLater."), "Done now.", "the first paragraph with a word, the rule before it skipped")
+    }
+
+    /// One line of a megabyte is cut to the paragraph's budget as it is read: what is parsed is `paragraphBytes` bytes, whatever the line's length (it took 1.6 to 1.8 s per call before, the whole
+    /// line being parsed as Markdown).
+    func testOneEnormousLineIsCutToTheBudgetBeforeItIsParsed() throws {
+        let line = String(repeating: "word *and* [a link](u) ", count: 50_000)
+        XCTAssertGreaterThan(line.utf8.count, 1_000_000, "precondition: about 1.15 MB on one line")
+        let first = try XCTUnwrap(Markup.paragraphs(of: line).first(where: { _ in true }))
+        XCTAssertEqual(first.utf8.count, Markup.paragraphBytes, "the paragraph read holds the budget and no more")
+        XCTAssertTrue(line.hasPrefix(first), "and it is the start of the line")
+        let said = try XCTUnwrap(Markup.preview(of: line))
+        XCTAssertTrue(said.hasPrefix("word and a link word and a link"))
+        XCTAssertLessThan(said.utf8.count, Markup.paragraphBytes, "the marks of the cut text are dropped")
+    }
+
+    /// The budget is the paragraph's, not each line's: lines past it are not kept, and the cut is on a character, never inside one (an emoji family is 18 bytes and one grapheme).
+    func testTheBudgetIsTheParagraphsAndTheCutIsOnACharacterBoundary() throws {
+        let lines = Array(repeating: String(repeating: "x", count: 900), count: 5).joined(separator: "\n")
+        let paragraph = try XCTUnwrap(Markup.paragraphs(of: lines + "\n\nnext").first(where: { _ in true }))
+        XCTAssertLessThanOrEqual(paragraph.utf8.count, Markup.paragraphBytes, "five lines of 900 bytes are cut at the budget")
+        XCTAssertGreaterThan(paragraph.utf8.count, Markup.paragraphBytes - 2, "and keep all of it")
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+        let cut = try XCTUnwrap(Markup.paragraphs(of: String(repeating: family, count: 500)).first(where: { _ in true }))
+        XCTAssertLessThanOrEqual(cut.utf8.count, Markup.paragraphBytes)
+        XCTAssertTrue(cut.allSatisfy { String($0) == family }, "every character kept is a whole family")
+        XCTAssertEqual(Array(Markup.paragraphs(of: lines + "\n\nnext")).last, "next", "the walk goes on past a cut paragraph to the next one")
+    }
+
     // MARK: grouping
 
     private let day = Date(timeIntervalSince1970: 1_700_000_000)

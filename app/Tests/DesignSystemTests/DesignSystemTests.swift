@@ -18,7 +18,6 @@ final class DesignSystemTests: XCTestCase {
         ("ok-text", PardnerColor.okText), ("ok-soft", PardnerColor.okSoft),
         ("add-bg", PardnerColor.addBg), ("add-text", PardnerColor.addText),
         ("del-bg", PardnerColor.delBg), ("del-text", PardnerColor.delText),
-        ("badge", PardnerColor.badge), ("badge-ink", PardnerColor.badgeInk),
         ("select", PardnerColor.select), ("hover", PardnerColor.hover), ("code-bg", PardnerColor.codeBg),
         ("container", PardnerColor.container), ("code-inline", PardnerColor.codeInline), ("table-head", PardnerColor.tableHead),
         ("mention-bg", PardnerColor.mentionBg), ("mention-text", PardnerColor.mentionText),
@@ -30,8 +29,8 @@ final class DesignSystemTests: XCTestCase {
         ("viewer-scrim", PardnerColor.viewerScrim),
     ]
 
-    func testFiftyTokensEachWithBothValues() {
-        XCTAssertEqual(Tokens.pairs.count, 50)
+    func testFortyEightTokensEachWithBothValues() {
+        XCTAssertEqual(Tokens.pairs.count, 48)
         XCTAssertEqual(Set(Self.members.map(\.0)), Set(Tokens.pairs.keys))
     }
 
@@ -43,7 +42,7 @@ final class DesignSystemTests: XCTestCase {
                     "agent": "#E8A33D", "agent-ink": "#2A1B05", "agent-soft": "#E6D0A0", "agent-text": "#6B4504", "ok-text": "#164D33",
                     "ok-soft": "#BFD9C9", "add-bg": "#BFD9C9", "add-text": "#164D33", "del-bg": "#E5C4C6", "del-text": "#8A2328",
                     "select": "#C3CEE2", "hover": "#CFD4DC", "code-bg": "#CFD4DC", "container": "#CFD4DC", "code-inline": "#CED3DB",
-                    "table-head": "#C6CCD5", "mention-bg": "#E6D0A0", "mention-text": "#6B4504", "badge": "#A9321F", "badge-ink": "#FFFFFF",
+                    "table-head": "#C6CCD5", "mention-bg": "#E6D0A0", "mention-text": "#6B4504",
                     "viewer-ground": "#C6CCD5", "brand-ink": "#FFFFFF",
                     "side-text": "#F4F6FA", "side-muted": "#B4C2DA", "side-raised": "rgba(255,255,255,.16)", "side-line": "rgba(255,255,255,.14)",
                     "side-surface": "rgba(255,255,255,.07)", "side-brand": "#8FB4F5", "side-brand-soft": "rgba(255,255,255,.18)",
@@ -127,7 +126,7 @@ final class DesignSystemTests: XCTestCase {
         ("side-light-on", "side"), ("side-light-wait", "side"), ("side-light-off", "side"),
         ("brand-ink", "brand"), ("brand-text", "brand-soft"), ("brand-text", "bg"), ("agent-ink", "agent"),
         ("agent-text", "agent-soft"), ("ok-text", "ok-soft"), ("add-text", "add-bg"), ("del-text", "del-bg"),
-        ("badge-ink", "badge"), ("mention-text", "mention-bg"), ("text", "container"), ("muted", "container"), ("text", "code-inline"), ("muted", "frame"), ("text", "select"),
+        ("mention-text", "mention-bg"), ("text", "container"), ("muted", "container"), ("text", "code-inline"), ("muted", "frame"), ("text", "select"),
         ("text", "viewer-ground"), ("muted", "viewer-ground"),
     ]
 
@@ -155,7 +154,7 @@ final class DesignSystemTests: XCTestCase {
     }
 
     func testTextOnGroundPairsKeepAAInBothThemes() {
-        XCTAssertEqual(Self.pairs.count, 26)
+        XCTAssertEqual(Self.pairs.count, 25)
         for theme in ["light", "dark"] {
             let pick = { (n: String) in theme == "light" ? Tokens.pairs[n]!.light : Tokens.pairs[n]!.dark }
             let base = [pick("bg").red, pick("bg").green, pick("bg").blue]

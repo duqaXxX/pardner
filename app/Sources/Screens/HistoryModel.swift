@@ -82,8 +82,11 @@ public final class HistoryModel {
     /// The number of the board go running, so that a go a relay restart cut touches nothing once it ends.
     @ObservationIgnored private var boardRun = 0
     /// How many instances of the board's end row are on screen, and whether one appeared while a board go ran (as `atTop` and `scrolledDuringGo`).
-    @ObservationIgnored private var boardAtEnd = 0
+    /// The board's end rows on screen: zero while `Show N more` keeps the end row unmounted (the tests read it).
+    @ObservationIgnored private(set) var boardAtEnd = 0
     @ObservationIgnored private var boardScrolledDuringGo = false
+    /// The ended rows the end row last on screen was made for: nil when the row did not say.
+    @ObservationIgnored private var boardEndShown: Int?
 
     public init() {}
 
@@ -216,9 +219,10 @@ public final class HistoryModel {
         atTop[key.channel] = count > 1 ? count - 1 : nil
     }
 
-    /// The board's end row came on screen: the next board go, or one more when this one ends (as `scrolledToTop`, design 4.3).
-    func reachedBoardEnd() {
+    /// The board's end row came on screen, made for a list of `shown` ended rows: the next board go, or one more when this one ends (as `scrolledToTop`, design 4.3).
+    func reachedBoardEnd(shown: Int? = nil) {
         boardAtEnd += 1
+        boardEndShown = shown
         guard loaded, onBoard, boardHasMore else { return }
         if isBoardAsking { boardScrolledDuringGo = true } else { boardGo() }
     }
@@ -358,8 +362,12 @@ public final class HistoryModel {
                     runDrops()
                     let scrolled = boardScrolledDuringGo
                     boardScrolledDuringGo = false
-                    let added = (board?().shownEnded ?? 0) > before
-                    if onBoard, boardAtEnd > 0, boardHasMore, scrolled || (last != .stuck && !added) { boardGo() }
+                    let shownNow = board?().shownEnded ?? 0
+                    let added = shownNow > before
+                    // A row on screen that was made for a shorter list than the go leaves is one the window has yet to draw over: the rows the last page brought push it off screen or make it
+                    // again, and a row made again that is on screen asks by its own appearance. Its place is the old list's, so it asks for no go here.
+                    let current = boardEndShown.map { $0 == shownNow } ?? true
+                    if onBoard, boardAtEnd > 0, current, boardHasMore, scrolled || (last != .stuck && !added) { boardGo() }
                 }
             }
             var unanswered = false

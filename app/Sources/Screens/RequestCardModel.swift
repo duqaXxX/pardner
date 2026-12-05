@@ -313,16 +313,6 @@ public final class RequestCardModel {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Whether the card is a plain command: a `!command`, or a Bash permission whose whole input is its command, the `description` the card draws apart included (`otherInput` is nil).
-    /// The board's row offers Allow or Run beside a command it shows whole only then (#358): any other request, or a command with other input, is approved from its card.
-    public var isPlainCommand: Bool {
-        switch owner {
-        case .shell?: true
-        case .permission(let p)? where p.toolName == "Bash": command != nil && otherInput == nil
-        default: false
-        }
-    }
-
     /// The input of a permission, or its plan in place of it, cut at `limit` characters unless `showAll`, with the marks of `shownCommand`.
     public var shownText: (text: String, cut: Bool)? { markedText.map(bounded) }
 

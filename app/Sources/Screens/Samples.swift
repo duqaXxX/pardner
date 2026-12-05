@@ -67,8 +67,8 @@ public enum Samples {
     }
 
     /// The sessions board's sample (the prototype's first export): the channels `demo`, `demo2`, `dev` and `ops`, two bots, three sessions that wait, four that run and
-    /// five that ended, every time counted back from `now`. The first channel is `demo`; `firstWaiting` is the session of the first row, a permission to run `touch control.txt`.
-    /// `longCommand` adds a fourth that waits, on a command no row shows whole (the snapshot's, for the icon that opens it; the tests' counts are of the board without it).
+    /// five that ended, every time counted back from `now`. The first channel is `demo`; `firstWaiting` is the session of the newest waiting row, the third (the one waiting longest is first), a permission to run `touch control.txt`.
+    /// `longCommand` adds a fourth that waits, on a command too long for its row (the snapshot's, for the detail that opens it whole; the tests' counts are of the board without it).
     public static func board(now: Date, longCommand: Bool = false) -> (model: ReadingModel, channels: [Data], bots: [Data], firstWaiting: (channel: Data, thread: String)) {
         var m = ReadingModel()
         let (demo, demo2, dev, ops) = (Data(repeating: 0x41, count: 32), Data(repeating: 0x42, count: 32), Data(repeating: 0x43, count: 32), Data(repeating: 0x44, count: 32))

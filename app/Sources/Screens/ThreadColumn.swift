@@ -54,6 +54,75 @@ enum Markup {
         let inline = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: markdown, options: inline)).map { String($0.characters) } ?? markdown
     }
+
+    /// The first paragraph of `markdown` with a letter or a digit in it, as one line with its block marks (a fence, a heading, a quote, a list mark) and its inline marks dropped; the blocks of
+    /// a paragraph (the items of a list) are joined by a space. nil when no paragraph has a word. A paragraph is read as far as `paragraphBytes` bytes (see `paragraphs`), so that a text with one
+    /// enormous line costs no more to read than a short one.
+    static func preview(of markdown: String) -> String? {
+        for paragraph in paragraphs(of: markdown) {
+            if let said = words(of: paragraph) { return said }
+        }
+        return nil
+    }
+
+    /// The paragraphs of `markdown`, the lines between two blank ones joined by a line feed, each cut to `paragraphBytes` bytes on a character boundary (a line stops where the budget does; the rest of the
+    /// paragraph is walked past, not kept). Read lazily, one character at a time, so that the first paragraph is all that is built when it is all that is asked for, whatever the text's length.
+    static func paragraphs(of markdown: String) -> AnySequence<String> {
+        var characters = markdown.makeIterator()
+        var paragraph = "", line = ""
+        // `cut`: a line of the open paragraph was cut short, so no later line of it is kept: joined after the words left out, it would read as if they followed.
+        var blank = true, full = false, cut = false, ended = false
+        // The line that has just ended: the paragraph it closes when it is blank (nil when no paragraph is open), else part of the paragraph, up to what is left of its budget.
+        func end() -> String? {
+            defer { line = ""; blank = true; full = false }
+            if blank {
+                defer { paragraph = ""; cut = false }
+                return paragraph.isEmpty ? nil : paragraph
+            }
+            if !cut, paragraph.utf8.count < paragraphBytes { paragraph += (paragraph.isEmpty ? "" : "\n") + line }
+            if full { cut = true }
+            return nil
+        }
+        return AnySequence(AnyIterator {
+            while let character = characters.next() {
+                if character.isNewline {
+                    if let done = end() { return done }
+                    continue
+                }
+                blank = blank && character.isWhitespace
+                let room = paragraphBytes - paragraph.utf8.count - (paragraph.isEmpty ? 0 : 1)
+                if !full, line.utf8.count + character.utf8.count <= room { line.append(character) } else { full = true }
+            }
+            if ended { return nil }
+            ended = true
+            // The end of the text ends the last line, and then the paragraph, as a blank line does.
+            if let done = end() { return done }
+            return end()
+        })
+    }
+
+    /// The bytes a paragraph keeps.
+    static let paragraphBytes = 2_000
+
+    private static func words(of paragraph: String) -> String? {
+        guard !paragraph.isEmpty else { return nil }
+        var lines: [Substring] = []
+        if let read = try? AttributedString(markdown: paragraph, options: .init(interpretedSyntax: .full)) {
+            var block: Int?
+            var text = ""
+            for run in read.runs {
+                let id = run.presentationIntent?.components.first?.identity
+                if let block, let id, block != id { text += " " }
+                block = id ?? block
+                text += String(read[run.range].characters)
+            }
+            lines = text.split(whereSeparator: \.isNewline)
+        } else {
+            lines = paragraph.split(whereSeparator: \.isNewline)
+        }
+        let one = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+        return one.contains { $0.isLetter || $0.isNumber } ? one : nil
+    }
 }
 
 /// The session's data line the bot writes (`⚡ bypass · Sonnet · effort low · main (+0,-0) · ctx 7% · 457.4k tokens · demo`) read by its parts, in the order

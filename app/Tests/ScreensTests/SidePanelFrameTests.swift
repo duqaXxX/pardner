@@ -173,10 +173,10 @@ final class SidePanelFrameTests: XCTestCase {
         }
     }
 
-    /// The running thread of the person's own, with Stop and the thread's menu both in the header row, at `width` points: the picture, and where the header row's selector and
+    /// The running thread of the person's own, with the thread's menu in the header row (Stop is in the status row above the composer), at `width` points: where the header row's selector and
     /// close button are in it, in points from the column's left edge. The selector is the first thing that is not the panel's ground in the row 25 points down, the close button
     /// the ink of its glyph in the last 40 points over the same row.
-    private func runningThreadHeader(width: CGFloat) throws -> (picture: NSBitmapImageRep, selectorLeft: CGFloat, closeCentre: CGFloat) {
+    private func runningThreadHeader(width: CGFloat) throws -> (selectorLeft: CGFloat, closeCentre: CGFloat) {
         let size = CGSize(width: width, height: 420)
         var s = ScrollFixture()
         let root = s.put(2, s.alice, ["text": "start"], to: s.bot)
@@ -195,10 +195,10 @@ final class SidePanelFrameTests: XCTestCase {
         let inked = (0..<picture.pixelsWide).filter { pixel(picture, x: $0, y: row) != ground }
         let closeInk = inked.filter { CGFloat($0) / scale >= size.width - 40 }
         let (closeFirst, closeLast) = (try XCTUnwrap(closeInk.first), try XCTUnwrap(closeInk.last) + 1)
-        return (picture, CGFloat(try XCTUnwrap(inked.first)) / scale, (CGFloat(closeFirst) + CGFloat(closeLast)) / 2 / scale)
+        return (CGFloat(try XCTUnwrap(inked.first)) / scale, (CGFloat(closeFirst) + CGFloat(closeLast)) / 2 / scale)
     }
 
-    /// At the column's least width (`Columns.panelLeast`, 320 points), a thread that runs, written to by the person (Stop and the thread's menu both show), keeps its selector, Stop and the
+    /// At the column's least width (`Columns.panelLeast`, 320 points), a thread that runs, written to by the person (the thread's menu shows), keeps its selector and the
     /// close button whole inside the column. Measured on 2026-12-04 (`onGeometryChange` under a 50 point frame): the composer's narrowest variant asks 338 points and the header row
     /// 337 (the 3 item selector 199, Stop and the menu 58, the close button 30, the gaps and the 20 and 12 of padding), so SwiftUI centres a panel 18 points wider than the column and
     /// the row stands 9 points left of its place, as it did with the native selector (the composer decided then too). Nothing is cut: the selector starts 11 points in and the close
@@ -211,18 +211,69 @@ final class SidePanelFrameTests: XCTestCase {
         XCTAssertEqual(wide.closeCentre, 640 - 27, accuracy: 1, "the close button's glyph in a wide panel (12 and half of 30 from the right edge)")
         XCTAssertGreaterThanOrEqual(least.selectorLeft, 4, "the selector's left edge is inside the column (at \(least.selectorLeft))")
         XCTAssertLessThanOrEqual(least.closeCentre + 15, Columns.panelLeast, "the close button's whole 30 point frame is inside the column (its centre at \(least.closeCentre))")
-        // Stop is red: its pixels, in the header's two rows, are all inside, with none against an edge.
-        let picture = least.picture
-        let scale = CGFloat(picture.pixelsWide) / Columns.panelLeast
-        func color(_ x: Int, _ y: Int) -> NSColor? { picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) }
-        var reds: [Int] = []
-        for y in 0..<Int(110 * scale) { for x in 0..<picture.pixelsWide where (color(x, y)?.redComponent ?? 0) - (color(x, y)?.greenComponent ?? 1) > 0.4 { reds.append(x) } }
-        XCTAssertGreaterThan(reds.count, 20, "the Stop button is drawn in the header")
-        XCTAssertGreaterThan(CGFloat(try XCTUnwrap(reds.min())) / scale, least.selectorLeft, "Stop's left edge is right of the selector's")
-        XCTAssertLessThan(CGFloat(try XCTUnwrap(reds.max())) / scale, least.closeCentre - 15, "Stop's right edge is left of the close button's frame")
         XCTExpectFailure("The composer's narrowest variant (338 points) is wider than the column: the row stands 9 points off its place") {
             XCTAssertEqual(least.selectorLeft, 20, "the selector's left edge is the template's, as in a wide panel")
             XCTAssertEqual(least.closeCentre, Columns.panelLeast - 27, accuracy: 1, "the close button's frame is 12 points from the column's right edge, as in a wide panel")
+        }
+    }
+
+    /// A running session's panel has one Stop, in the status row above the composer (revision spec, F): none in the header (the count is of the whole panel, so a second one anywhere fails it), and none while the session is idle. The Stop is told by its
+    /// size, the 28 high button with its word that `SessionStopButton` draws, among the controls the window makes focusable.
+    func testTheThreadPanelHasOneStopInItsStatusRowWhileTheSessionRuns() throws {
+        _ = NSApplication.shared
+        PardnerFonts.register()
+        let stop = NSHostingView(rootView: SessionStopButton(enabled: true) {}).fittingSize
+        func stops(running: Bool) throws -> Int {
+            var s = ScrollFixture()
+            let root = s.put(2, s.alice, ["text": "start"], to: s.bot)
+            if running { s.put(3, s.bot, [:], re: root) }
+            let thread = try XCTUnwrap(s.model.channels[s.channel]?.threads[root.hex])
+            XCTAssertEqual(thread.state != .idle, running)
+            let composer = ComposerModel(channel: s.channel, thread: root.hex, conversation: ConversationModel(reading: s.model), devices: s.devices()) { _, _ in .queued(name: Data(repeating: 0xD1, count: 16)) }
+            let panel = ThreadPanel(model: s.model, icons: [:], thread: thread, close: {}, composer: composer, channel: s.channel, selector: ([.thread, .files, .github], .constant(.thread)))
+                .environment(\.deletions, DeletionModel()).environment(\.personDevices, [s.alice]).frame(width: 480, height: 600)
+            let hosting = NSHostingView(rootView: panel)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            func found() -> Int { FocusProxies.controls(in: hosting).filter { abs($0.width - stop.width) < 1 && abs($0.height - stop.height) < 1 }.count }
+            // The status row is drawn on a later turn: awaited on its condition, bounded. A second Stop (the negative case) is looked for after a short spin.
+            let end = Date().addingTimeInterval(5)
+            while running, found() == 0, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            hosting.layoutSubtreeIfNeeded()
+            return found()
+        }
+        XCTAssertEqual(stop.height, 28)
+        XCTAssertEqual(try stops(running: true), 1, "one Stop: the status row's")
+        XCTAssertEqual(try stops(running: false), 0, "none for an idle session")
+    }
+
+    /// The status row (`ActivityRow`, with its Stop) is drawn only for a thread that has a bot, and the header's old Stop showed for any thread that was not idle. The two agree because a thread is not idle only
+    /// through the bot's own messages (a request, a line, a start), which the thread reads from its bot alone: a thread with no bot (its root not held, or no prompt to a bot) stays idle whatever is written
+    /// under it. Were that to change, a running thread with no bot would have no Stop, and this fails first.
+    func testAThreadWithNoBotIsIdleWhateverIsWrittenUnderIt() throws {
+        let line: [String: Any] = ["title": "Run: make", "status": "in_progress", "details": NSNull(), "output": NSNull(), "task": true, "message": false, "calls": 0, "preview": NSNull(), "startedAt": 1_700_000_000_000]
+        let request: [String: Any] = ["type": "permission", "toolName": "Bash", "input": ["command": "ls"]]
+        func written(into s: inout ScrollFixture, under key: MessageRef) {
+            s.put(3, s.bot, [:], re: key)
+            s.put(1, s.bot, ["thread": key.hex, "say": "task", "task": line], re: key)
+            s.put(9, s.bot, ["thread": key.hex, "request": request, "title": "Ask"], re: key)
+        }
+        // The root is not held: a page below it.
+        var below = ScrollFixture()
+        let missing = MessageRef(device: below.alice, name: Data(repeating: 0xAB, count: 16))
+        written(into: &below, under: missing)
+        // The root is a person's text, no prompt to a bot.
+        var text = ScrollFixture()
+        let said = text.put(1, text.alice, ["markdown": "a note"])
+        written(into: &text, under: said)
+        for (name, fixture, key) in [("root not held", below, missing), ("root is a text", text, said)] {
+            let thread = try XCTUnwrap(fixture.model.channels[fixture.channel]?.threads[key.hex], name)
+            XCTAssertNil(thread.bot, name)
+            XCTAssertEqual(thread.state, .idle, "\(name): no request, line or start of a bot is read where the thread has no bot")
         }
     }
 }

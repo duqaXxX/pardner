@@ -1,15 +1,17 @@
-// The sessions board's views (sessions board design 2, 6 and 7): its header, the three groups of rows, the end row that asks the older pages, the empty board and the
+// The sessions board's views (sessions board design 2, 6 and 7, and the revision's spec, 2026-12-05): its header, the three groups of rows, `Show N more`, the end row that asks the older pages, the empty board and the
 // row itself. The row reads nothing of `MainWindow`: it takes the board's row, a compact flag and closures, so that the menu bar panel (#180) draws the same row.
 // Every value is the prototype's (actions' sessions board prototype spec), with the app's colour tokens in place of its light greys (design, D7).
+import AppKit
 import Conversation
 import DesignSystem
 import SwiftUI
 
 extension SessionsBoard {
-    /// The board of `reading`: the channels the sidebar lists, the channels `history` holds whole and the floors it reads. Without a history (the samples) every channel is whole.
-    init(reading: ReadingModel, history: HistoryModel?, now: Date) {
+    /// The board of `reading`: the channels the sidebar lists, the channels `history` holds whole and the floors it reads. Without a history (the samples) every channel is whole. `readMarks` and `drawn`
+    /// are the unread dot's (`init(model:channels:done:floors:now:readMarks:drawn:)`).
+    init(reading: ReadingModel, history: HistoryModel?, now: Date, readMarks: ReadMarks? = nil, drawn: ThreadPlace? = nil) {
         let channels = MainWindow.ordered(reading)
-        self.init(model: reading, channels: channels, done: Set(channels.filter { history?.holdsFirst(HistoryModel.Key(channel: $0)) ?? true }), floors: history?.floors ?? [:], now: now)
+        self.init(model: reading, channels: channels, done: Set(channels.filter { history?.holdsFirst(HistoryModel.Key(channel: $0)) ?? true }), floors: history?.floors ?? [:], now: now, readMarks: readMarks, drawn: drawn)
     }
 
     /// The count on the sidebar's `Sessions` entry: the sum of the channels' badges, which a board's `waitingTotal` is, without the rows (the window builds those only while the board shows).
@@ -43,26 +45,28 @@ struct BoardHeader: View {
     }
 }
 
-/// Where a row's words come from: the reading names the channel and the bot, `icons` carry the bot's mark, and `now` is the clock the times count from (nil is the real one; the screenshots fix it).
+/// Where a row's words come from: the reading names the channel and the bot, `icons` carry the bot's mark, `now` is the clock the times count from (nil is the real one; the screenshots fix it), and
+/// `sections` name the sidebar's sections the channel sits in (nil where the window has none: the samples).
 struct SessionRowLook {
     let model: ReadingModel
     let icons: [Data: NSImage]
     var now: Date?
+    var sections: SectionsModel?
 }
 
-/// What a row does, as closures that read when the row draws: the click, the answer buttons while the card would show them, and Stop.
+/// What a row does, as closures that read when the row draws: the click, the card the detail opens, the answer buttons while the card would show them, and Stop.
 struct SessionRowActions {
     /// What the answer buttons say and whether they can be pressed: the card's own controls (`RequestCardModel.controls`), and a reply already on its way.
     struct Answers {
         let primary: RequestControl
         let secondary: RequestControl?
         let sending: Bool
-        /// The card is a plain command (`RequestCardModel.isPlainCommand`): Allow or Run stays on the row while the command is whole on it; any other request has an icon in its place.
-        var plain = false
     }
 
     let open: () -> Void
-    /// The card of the row's request, which the icon's popover draws; nil where the row has no answers.
+    /// Opens the row's channel at its thread, which `#channel` on the row does; nil where the row has no channel to go to (the channel is then only drawn).
+    var openChannel: (() -> Void)?
+    /// The card of the row's request, which the detail's popover draws; nil where the row has no answers.
     var card: RequestCardModel?
     var answers: () -> Answers? = { nil }
     /// Presses the card's first button (`true`) or its second.
@@ -74,8 +78,8 @@ struct SessionRowActions {
     /// The actions of `row` over `composers`: the card of its request answers a permission and a shell command, and `/stop` goes through the session's composer.
     /// An ended row, and a window with no pairing, have neither.
     @MainActor
-    static func of(_ row: SessionsBoard.Row, composers: Composers?, open: @escaping () -> Void) -> SessionRowActions {
-        var actions = SessionRowActions(open: open)
+    static func of(_ row: SessionsBoard.Row, composers: Composers?, open: @escaping () -> Void, openChannel: (() -> Void)? = nil) -> SessionRowActions {
+        var actions = SessionRowActions(open: open, openChannel: openChannel)
         guard let composers, row.group != .ended else { return actions }
         let composer = composers.composer(channel: row.channel, thread: row.key)
         actions.stop = { composer.command("/stop") }
@@ -87,8 +91,8 @@ struct SessionRowActions {
             actions.card = card
             actions.answers = {
                 guard let controls = card.controls else { return nil }
-                if case .sending = card.phase { return Answers(primary: controls.primary, secondary: controls.secondary, sending: true, plain: card.isPlainCommand) }
-                return Answers(primary: controls.primary, secondary: controls.secondary, sending: false, plain: card.isPlainCommand)
+                if case .sending = card.phase { return Answers(primary: controls.primary, secondary: controls.secondary, sending: true) }
+                return Answers(primary: controls.primary, secondary: controls.secondary, sending: false)
             }
             actions.answer = { primary in if primary { card.primary() } else { card.secondary() } }
         default: break
@@ -110,10 +114,22 @@ struct SessionsBoardView: View {
     let firstChannel: Data?
     /// The thread the panel shows, whose row is chosen.
     let chosen: ThreadPlace?
-    /// The thread panel is open: the columns of a row narrow.
+    /// The thread panel is open: Stop is its icon alone.
     let compact: Bool
     let open: (SessionsBoard.Row) -> Void
     let show: (Data) -> Void
+    /// `#channel` on a row was clicked: the row's channel opens at its thread, as `Go to #channel` in the panel does.
+    var goToChannel: (SessionsBoard.Row) -> Void = { _ in }
+    /// `Show N more` was clicked: every loaded ended row shows, and the end row is mounted. The board leaving the screen folds the group again, since the view goes with it.
+    @State private var showsAllEnded = false
+    /// The row the arrow keys moved to, which Return opens; nil while they have not moved it (the chosen row, the panel's thread, is the selection then) and after a row opened.
+    @State private var picked: ThreadPlace?
+    /// The keyboard is in the list: a view that holds the focus gets the arrows and Return, and a text field or the composer, which hold it themselves, keep theirs. Esc is not handled here: it goes on to
+    /// the window's `onExitCommand`, which closes the panel.
+    @FocusState private var focused: Bool
+
+    /// The list's widest content: the rows stay readable on a wide window.
+    static let listWidth: CGFloat = 960
 
     var body: some View {
         Group {
@@ -127,28 +143,94 @@ struct SessionsBoardView: View {
     private var reading: Bool { history?.readsFirstPages(of: channels) ?? false }
 
     private var list: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                group("Waiting for you", board.waiting, count: true, first: true)
-                group("Running", board.running, count: true, first: board.waiting.isEmpty)
-                group("Ended", board.ended, count: false, first: board.waiting.isEmpty && board.running.isEmpty)
-                end
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    group("Waiting for you", board.waiting, of: board.waiting.count, first: true)
+                    group("Running", board.running, of: board.running.count, first: board.waiting.isEmpty)
+                    group("Ended", showsAllEnded ? board.ended : Array(board.collapsedEnded), of: board.ended.count, first: board.waiting.isEmpty && board.running.isEmpty)
+                    showMore
+                    // Before the click no end row is mounted: scrolling to the end of five rows would load further pages for rows nobody asked to see. Five rows or fewer have no link, so the row stands as it did.
+                    if showsAllEnded || board.endedHidden == 0 { end }
+                }
+                .frame(maxWidth: Self.listWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 20).padding(.horizontal, 12)
             }
-            .padding(.vertical, 20).padding(.horizontal, 12)
+            .onChange(of: picked) { _, place in
+                if let row = place.flatMap({ place in board.visible(showingAllEnded: showsAllEnded).first { $0.location == place } }) { proxy.scrollTo(row.id) }
+            }
+        }
+        // The keys are a sibling's, not the rows' ancestor's: a key typed in a row's popover (the request's card) goes up the views that present it, and a handler above the rows would take it.
+        .background {
+            Color.clear.focusable().focused($focused).focusEffectDisabled()
+                .onKeyPress(.upArrow) { move(-1) }
+                .onKeyPress(.downArrow) { move(1) }
+                .onKeyPress(.return, phases: .down) { _ in openSelected() }
+        }
+        // The arrows work from the first look, unless the keyboard is already in a text field; and when the panel closes (Esc, its button) the keys come back to the list.
+        .onAppear { takeFocus() }
+        .onChange(of: chosen) { _, now in
+            picked = nil
+            if now == nil { takeFocus() }
+        }
+        // A row the arrows moved to that leaves the rows on screen (it ended and the group's five moved on, the board went away from it) is no selection: the band goes back to the panel's thread, and Return has no row to open.
+        .onChange(of: board.visible(showingAllEnded: showsAllEnded).map(\.location)) { _, rows in
+            if let place = picked, !rows.contains(place) { picked = nil }
         }
     }
 
-    /// A heading with its count (never on `Ended`, design D5) over its rows; 22 points above it but the first.
-    @ViewBuilder private func group(_ title: String, _ rows: [SessionsBoard.Row], count: Bool, first: Bool) -> some View {
+    /// The selection the band shows: the row the arrows moved to, else the panel's thread.
+    private var selected: ThreadPlace? { picked ?? chosen }
+
+    private func takeFocus() {
+        if !Self.typing { focused = true }
+    }
+
+    /// Whether the window's keyboard is in a text field or a composer, whose keys are theirs.
+    private static var typing: Bool { (NSApp.keyWindow?.firstResponder as? NSTextView)?.isEditable == true }
+
+    private func move(_ step: Int) -> KeyPress.Result {
+        let rows = board.visible(showingAllEnded: showsAllEnded).map(\.location)
+        guard let next = SessionsBoard.moved(from: selected, by: step, in: rows) else { return .ignored }
+        picked = next
+        return .handled
+    }
+
+    private func openSelected() -> KeyPress.Result {
+        guard let place = picked, let row = board.visible(showingAllEnded: showsAllEnded).first(where: { $0.location == place }) else { return .ignored }
+        picked = nil
+        open(row)
+        return .handled
+    }
+
+    /// The link under the ended rows that are not shown, as far left as the rows' titles (12 of padding, the 16 point icon and the gap), with a small progress beside it while a board go runs: folded, the
+    /// group has no end row, which is where the go shows otherwise.
+    @ViewBuilder private var showMore: some View {
+        if !showsAllEnded, board.endedHidden > 0 {
+            HStack(spacing: 8) {
+                Button { showsAllEnded = true } label: {
+                    Text("Show \(board.endedHidden) more").font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.brandText).contentShape(Rectangle())
+                }
+                .buttonStyle(.clickable)
+                if history?.isBoardAsking == true { ProgressView().controlSize(.small).accessibilityLabel("Loading older sessions") }
+            }
+            .padding(.leading, 40).padding(.top, 10)
+        }
+    }
+
+    /// A heading with the group's count beside it, over its rows; 22 points above it but the first. `of` is the group's whole count, which the rows shown may be fewer than.
+    @ViewBuilder private func group(_ title: String, _ rows: [SessionsBoard.Row], of count: Int, first: Bool) -> some View {
         if !rows.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(PardnerFont.ui(size: 13, weight: .semibold))
-                if count { Text("\(rows.count)").font(PardnerFont.ui(size: 12, weight: .semibold)).foregroundStyle(PardnerColor.muted) }
+                Text("\(count)").font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.muted)
             }
+            .frame(minHeight: 18)
             .padding(.horizontal, 12).padding(.bottom, 6).padding(.top, first ? 0 : 22)
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
             ForEach(rows) { row in
-                SessionRowView(row: row, compact: compact, actions: .of(row, composers: composers) { open(row) }, look: look, chosen: chosen == ThreadPlace(channel: row.channel, key: row.key))
+                SessionRowView(row: row, compact: compact, actions: .of(row, composers: composers, open: { focused = true; picked = nil; open(row) }, openChannel: { goToChannel(row) }), look: look, chosen: selected == row.location)
             }
         }
     }
@@ -217,89 +299,68 @@ struct BoardEndRow: View {
                 Color.clear.frame(height: 1)
             }
         }
-        .onAppear { history.reachedBoardEnd() }
+        .onAppear { history.reachedBoardEnd(shown: shown) }
         .onDisappear { history.leftBoardEnd() }
         .id(Made(shown: shown, channels: channels))
     }
 }
 
-/// A session's row (prototype spec, section 4): the state's icon, the title over the line of channel, bot and detail, the chip, the time and the buttons. A click anywhere on it opens the thread.
+/// A session's row (revision spec, C to F): the state's icon, the title (with the dot of an unread reply) over the line of sections, `#channel`, bot and detail, the pill when it adds to the state, the buttons
+/// and the time. A click anywhere on it opens the thread; the detail of a command approval opens the request's card instead, and `#channel` opens the channel where the row can.
 struct SessionRowView: View {
     let row: SessionsBoard.Row
-    /// The narrow board, with the panel open (or the menu bar panel): shorter time and button columns, and Stop as its square alone.
+    /// The thread panel is open (or the menu bar panel): Stop is its icon alone.
     let compact: Bool
     let actions: SessionRowActions
     let look: SessionRowLook
     var chosen = false
 
-    /// Whether the time column is drawn: false while the row is narrower than `timeLeast`.
-    @State private var roomForTime = true
-    /// The width the detail asks for on one line, with the detail it was measured for, and the width its slot gives it (the gap before it included); nil until measured, which counts as not whole.
-    @State private var detailMeasure: Measure?
-    @State private var detailRoom: CGFloat = 0
-    /// The request the popover was opened for, from the icon that takes the primary button's place; the popover shows only while the row still holds it.
+    /// The request the popover was opened for, from the detail; the popover shows only while the row still holds it.
     @State private var wholeFor: MessageRef?
 
-    /// The detail's gap before it, inside its slot.
-    private static let detailGap: CGFloat = 8
+    /// The gap between the row's parts: 12. With the panel open at the window's least width a command approval's row has 396 points, 12 to 26 short of the icon, the pill, three buttons and the time column
+    /// even with the title block at nothing: the pill gives way there (`roomForPill`), and the gaps are 8, the buttons' own padding (`RowButton`) 8 and the space between them 4, so that the time column stays whole
+    /// at the row's right end and the title block keeps `commandLeast` for the detail's text.
+    private var gap: CGFloat { compact ? 8 : 12 }
 
-    /// The width a detail asks for on one line. It names the detail it was measured for: a row keeps its view when its request changes, and the width of the old detail says nothing of the new one.
-    struct Measure: Equatable {
-        let detail: SessionsBoard.Detail
-        let width: CGFloat
+    /// The time column's least width, the last element of every row; a longer time (`Dec 30, 2025`) widens it, since the spec never truncates a time.
+    static let timeWidth: CGFloat = 72
+
+    /// The room the detail's own text keeps in every row, after the separator and the tool that stand before it (both fixed): about eight characters of the monospace face and the ellipsis, 8 x 7.2 and
+    /// 7.2 points (JetBrains Mono 12, measured with CoreText on 2026-12-05). A command approval's text is the owner's only sight of what Allow allows on the row, and the button to its card, so that it
+    /// never gives way below this, and the channel and the bot give way before it does. Round 1 kept 60 points for the whole detail: the separator (10.0) and `Bash ` (30.3) took 40 of them and left one character.
+    static let commandLeast: CGFloat = 65
+
+    /// The most a tool's name takes before the command: a name wider is cut with an ellipsis, so that the separator, the tool and `commandLeast` fit the 136 points the title block has at the least window
+    /// beside Allow, Deny, Stop and the time (10.0 + 60 + 65 = 135).
+    static let leadMost: CGFloat = 60
+
+    /// The width the tool's name is given: its own, in the line's face (Inter 12), up to `leadMost`; fixed, so that no other part of the line takes it.
+    static func leadWidth(_ text: String) -> CGFloat {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: PardnerFont.uiCT(size: 12, weight: .regular)]))
+        return min(ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))) + 1, leadMost)
     }
 
-    /// Whether part of `detail` is not on the row: it holds a line break, or the one line it asks for is wider than the room it gets, measured by the detail itself (a hidden copy that is
-    /// not cut) against its slot, which the buttons do not change: the slot of the primary button keeps its width when the icon takes its place, so that the answer cannot flip back and forth.
-    /// Without a measure of this very detail it is cut: an approval is never offered beside a command that may not be whole.
-    static func cut(_ detail: SessionsBoard.Detail?, measure: Measure?, room: CGFloat) -> Bool {
-        guard let detail else { return false }
-        if detail.text.contains(where: \.isNewline) || (detail.lead?.contains(where: \.isNewline) ?? false) { return true }
-        guard let measure, measure.detail == detail else { return true }
-        return measure.width.rounded(.up) > room - detailGap
-    }
+    /// The room the title block must have for a compact row to draw its pill: below it the pill gives way, before anything else does.
+    static let roomForPill: CGFloat = 200
 
     /// Whether the popover opened for `shown` is on screen for a row that holds `request` now: never for another request than the one it was opened for, so that an answer in it cannot
     /// reach the next request when the oldest one is answered elsewhere.
     static func presents(_ shown: MessageRef?, for request: MessageRef?) -> Bool { shown != nil && shown == request }
 
-    private var detailCut: Bool { Self.cut(row.detail, measure: detailMeasure, room: detailRoom) }
-
-    /// The row's width from which its time column is drawn: the fixed parts (padding 24, the icon, four gaps), the longest chip, the time and the buttons, and 100 points left for the title.
-    /// Narrower, as with the thread panel open at the window's least width, the time gives way, so that the chip and the buttons stay whole inside the column.
-    /// Named parts with no sum of literals: one is past the type checker's time on the macOS 15 runner's Xcode 26.3, even of five literals.
-    static func timeLeast(compact: Bool) -> CGFloat {
-        let padding: CGFloat = 24, icon: CGFloat = 16, gaps: CGFloat = 48, chip: CGFloat = 120, title: CGFloat = 100
-        let time: CGFloat = compact ? 130 : 150
-        let buttons: CGFloat = compact ? 156 : 206
-        return padding + icon + gaps + chip + time + buttons + title
-    }
-
     var body: some View {
-        HStack(spacing: 12) {
-            RowIcon(row: row).allowsHitTesting(false)
-            VStack(alignment: .leading, spacing: 2) {
-                Button(action: actions.open) {
-                    Text(verbatim: row.title).font(PardnerFont.ui(size: 14, weight: .semibold)).foregroundStyle(PardnerColor.text).lineLimit(1).truncationMode(.tail)
-                }
-                .buttonStyle(.clickable)
-                meta.allowsHitTesting(false)
+        Group {
+            if compact, row.chip.isPill {
+                // The pill gives way first: the row without it is the last choice, which a row that does not fit either takes too.
+                ViewThatFits(in: .horizontal) { line(pill: true); line(pill: false) }
+            } else {
+                line(pill: row.chip.isPill)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // The chip, the time and the buttons keep their size and are placed first, so that what gives way in a narrow column is the title block, never a button or the chip.
-            HStack(spacing: 12) {
-                chip.allowsHitTesting(false)
-                if roomForTime { RowTime(time: row.time, now: look.now).frame(width: compact ? 130 : 150, alignment: .trailing).allowsHitTesting(false) }
-                // A column of the prototype's width while the time shows (the columns line up across rows); the buttons' own width where they are wider (Run, Don’t run and Stop) or the time is gone.
-                buttons.fixedSize(horizontal: true, vertical: false).frame(minWidth: roomForTime ? (compact ? 156 : 206) : 0, alignment: .trailing)
-            }
-            .fixedSize(horizontal: true, vertical: false).layoutPriority(1)
         }
-        .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 56)
-        .onGeometryChange(for: Bool.self, of: { $0.size.width >= Self.timeLeast(compact: compact) }) { roomForTime = $0 }
+        .padding(.horizontal, 12).padding(.vertical, 4).frame(minHeight: 48)
         .background {
-            // The whole row is the button, with the pointing hand: what only draws (the icon, the line under the title, the chip, the time) lets the click through to it (a view in front takes
-            // the hit of one behind it); the title's and the buttons' own clicks stay theirs.
+            // The whole row is the button, with the pointing hand: what only draws (the icon, the line under the title, the pill, the time) lets the click through to it (a view in front takes
+            // the hit of one behind it); the title's, the detail's and the buttons' own clicks stay theirs.
             Button(action: actions.open) {
                 RoundedRectangle(cornerRadius: 10).fill(chosen ? PardnerColor.select : .clear).contentShape(RoundedRectangle(cornerRadius: 10))
             }
@@ -307,47 +368,123 @@ struct SessionRowView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+        // The card the detail opens is the row's, anchored to the detail's bounds, not the detail's own: a compact row's `ViewThatFits` draws another branch when its width changes, which is another
+        // detail view, and a popover on it (with the state its `onDisappear` cleared) would close under the owner's eyes.
+        .overlayPreferenceValue(DetailBounds.self) { bounds in
+            GeometryReader { proxy in
+                Color.clear
+                    .popover(isPresented: Binding(get: { Self.presents(wholeFor, for: row.request?.ref) }, set: { if !$0 { wholeFor = nil } }),
+                             attachmentAnchor: .rect(.rect(bounds.map { proxy[$0] } ?? .zero)), arrowEdge: .bottom) {
+                        if let card = actions.card { RowCardPopover(card: card) }
+                    }
+            }
+            .allowsHitTesting(false)
+        }
+        .onDisappear { wholeFor = nil }
+        .onChange(of: row.request?.ref) { wholeFor = nil }
     }
 
-    /// The line under the title: `#channel`, the bot's mark and name, and the detail (the permission's tool, its subject in monospace; a command; a question in quotes). In a narrow column the
-    /// detail gives way first, whole (it is cut at its end and gone with its gap before it is a sliver), then the bot's name, then the channel's: each cut at its end.
-    private var meta: some View {
-        HStack(spacing: 0) {
-            Text(Naming.channel(row.channel, in: look.model)).font(PardnerFont.ui(size: 12, weight: .semibold)).foregroundStyle(PardnerColor.brandText).lineLimit(1).layoutPriority(2)
-            if let bot = row.bot {
-                let name = Naming.sender(bot, in: look.model)
-                Avatar(name: name, isBot: true, icon: look.icons[bot], size: 16).accessibilityHidden(true).padding(.leading, 8).layoutPriority(1)
-                Text(verbatim: name).lineLimit(1).padding(.leading, 8).layoutPriority(1)
-            }
-            if let detail = row.detail {
-                Color.clear.frame(minWidth: 0, maxWidth: .infinity).frame(height: 18)
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { detailRoom = $0 }
-                    .overlay(alignment: .leading) { detailText(detail).lineLimit(1).truncationMode(.tail).padding(.leading, Self.detailGap) }
-                    .background(alignment: .leading) {
-                        // Made again for each detail, so that the measure of the old one is never read for the new one.
-                        detailText(detail).lineLimit(1).fixedSize().hidden().accessibilityHidden(true)
-                            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { detailMeasure = Measure(detail: detail, width: $0) }
-                            .id(detail)
+    private func line(pill showsPill: Bool) -> some View {
+        HStack(spacing: gap) {
+            RowIcon(row: row).allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 0) {
+                Button(action: actions.open) {
+                    HStack(spacing: Self.dotGap) {
+                        if row.unread { Circle().fill(PardnerColor.brand).frame(width: Self.dotSize, height: Self.dotSize).accessibilityLabel("Unread reply") }
+                        Text(verbatim: row.title).font(PardnerFont.ui(size: 14, weight: Self.titleWeight(of: row))).foregroundStyle(PardnerColor.text).lineLimit(1).truncationMode(.tail)
                     }
-                    .clipped()
+                    .frame(minHeight: 20)
+                }
+                .buttonStyle(.clickable)
+                meta
             }
+            // The ideal width is what `ViewThatFits` measures a compact row by: the room the pill needs the title block to have, else the least it keeps.
+            .frame(minWidth: Self.commandLeast, idealWidth: showsPill ? Self.roomForPill : Self.commandLeast, maxWidth: .infinity, alignment: .leading)
+            // The pill, the buttons and the time keep their size and are placed first, so that what gives way in a narrow column is the title block, never a button, the pill or the time.
+            HStack(spacing: gap) {
+                if showsPill { pill.allowsHitTesting(false) }
+                buttons.fixedSize(horizontal: true, vertical: false)
+                RowTimeColumn(time: row.time, now: look.now).allowsHitTesting(false)
+            }
+            .fixedSize(horizontal: true, vertical: false).layoutPriority(1)
+        }
+    }
+
+    /// The line under the title: the sections the channel sits in, `#channel`, the bot and the detail, one dot between the last three. In a narrow column the detail gives way first, down to `commandLeast` for its
+    /// own text; then the sections (cut at their end, to nothing), then the bot's name, then the channel's. So a wide row shows the path whole and cuts a long command, which the card behind it shows whole.
+    private var meta: some View {
+        let path = look.sections?.path(of: row.channel) ?? []
+        return HStack(spacing: 0) {
+            if !path.isEmpty {
+                Text(verbatim: Self.pathWords(path)).lineLimit(1).allowsHitTesting(false)
+            }
+            channel
+            if let bot = row.bot {
+                Text(verbatim: Self.dot + Naming.sender(bot, in: look.model)).lineLimit(1).layoutPriority(1).allowsHitTesting(false)
+            }
+            if let detail = row.detail { detailView(detail).layoutPriority(-1) }
         }
         .font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
-        .frame(minHeight: 18)
+        .frame(minHeight: 17)
     }
 
-    private func detailText(_ detail: SessionsBoard.Detail) -> Text {
-        let lead = detail.lead.map { Text(verbatim: $0 + " ") } ?? Text(verbatim: "")
-        return lead + Text(verbatim: detail.text).font(detail.monospaced ? PardnerFont.mono(size: 12, weight: .regular) : PardnerFont.ui(size: 12, weight: .regular))
+    /// The section names from the top level down, each followed by an arrow, so that `Personal › Pardner › ` stands before `#demo` and the arrow is cut with its section.
+    static func pathWords(_ sections: [String]) -> String { sections.map { $0 + " \u{203A} " }.joined() }
+
+    /// The title's weight: 600 while the session waits or runs, and for an ended one with a reply not read; 400 for an ended one read.
+    static func titleWeight(of row: SessionsBoard.Row) -> InterWeight { row.group != .ended || row.unread ? .semibold : .regular }
+
+    /// The dot of an unread reply, 7 points (spec C), and the gap between it and the title.
+    static let dotSize: CGFloat = 7, dotGap: CGFloat = 6
+
+    /// `#channel` in `brandText`: a button that opens the channel at the session where the row can (`openChannel`), else only drawn, so that a click on it is the row's own.
+    @ViewBuilder private var channel: some View {
+        let name = Naming.channel(row.channel, in: look.model)
+        let text = Text(verbatim: name).font(PardnerFont.ui(size: 12, weight: .semibold)).foregroundStyle(PardnerColor.brandText).lineLimit(1)
+        if let openChannel = actions.openChannel {
+            Button(action: openChannel) { text }
+                .buttonStyle(.clickable).layoutPriority(2).help("Go to " + name).accessibilityHint("Open the channel at this session")
+        } else {
+            text.layoutPriority(2).allowsHitTesting(false)
+        }
     }
 
-    private var chip: some View {
+    private static let dot = " \u{00B7} "
+
+    /// The detail in the line's own colours: a waiting row's request in the text colour, the rest muted. The separator and the tool stand in their own `Text`s, which never give way (the tool is cut only
+    /// when it alone is wider than the row can spare), and the text after them keeps `commandLeast` points and is cut at its end: the channel and the bot, which have the higher priority, are cut to leave them.
+    /// A command approval's is a button that opens the request's card; VoiceOver reads the command itself, the button's work being its hint.
+    @ViewBuilder private func detailView(_ detail: SessionsBoard.Detail) -> some View {
+        let ink = row.group == .waiting ? PardnerColor.text : PardnerColor.muted
+        let words = HStack(spacing: 0) {
+            Text(verbatim: Self.dot).lineLimit(1).fixedSize()
+            if let lead = detail.lead {
+                Text(verbatim: lead + " ").foregroundStyle(ink).lineLimit(1).truncationMode(.tail).frame(width: Self.leadWidth(lead + " "), alignment: .leading)
+            }
+            Text(verbatim: detail.text).font(detail.monospaced ? PardnerFont.mono(size: 12, weight: .regular) : PardnerFont.ui(size: 12, weight: .regular))
+                .foregroundStyle(ink).lineLimit(1).truncationMode(.tail)
+                .frame(minWidth: Self.commandLeast, alignment: .leading)
+        }
+        if actions.card != nil {
+            Button { wholeFor = row.request?.ref } label: { words.contentShape(Rectangle()) }
+                .buttonStyle(.clickable).help("Show the whole request")
+                .accessibilityLabel(Text(verbatim: Self.spoken(detail))).accessibilityHint("Show the whole request")
+                .anchorPreference(key: DetailBounds.self, value: .bounds) { $0 }
+        } else {
+            words.accessibilityElement(children: .combine).allowsHitTesting(false)
+        }
+    }
+
+    /// What VoiceOver reads for a detail: its tool, if any, and its text.
+    static func spoken(_ detail: SessionsBoard.Detail) -> String { [detail.lead, detail.text].compactMap { $0 }.joined(separator: " ") }
+
+    private var pill: some View {
         let (ground, ink) = Self.colors(of: row.chip)
         return Text(row.chip.rawValue).font(PardnerFont.ui(size: 12, weight: .semibold)).foregroundStyle(ink).lineLimit(1).fixedSize()
             .padding(.horizontal, 9).frame(height: 22).background(ground, in: Capsule())
     }
 
-    /// The chip's ground and text colours.
+    /// The pill's ground and text colours.
     static func colors(of chip: SessionsBoard.Chip) -> (Color, Color) {
         switch chip {
         case .needsApproval, .asked, .needsSetup, .asksToSend, .asksToTakeOver, .waiting: (PardnerColor.agentSoft, PardnerColor.agentText)
@@ -358,80 +495,84 @@ struct SessionRowView: View {
         }
     }
 
-    /// Allow, or Run, for a plain command that is whole on the row. For any other request, and for a command that is not whole, an icon takes its place and opens a popover with the request's own
-    /// card: nothing is approved without all of what the card shows (#358). The primary button stays in the layout, hidden and out of the focus and the accessibility tree, so that the column keeps its width.
-    @ViewBuilder private func primary(_ answers: SessionRowActions.Answers) -> some View {
-        let button = RowButton(title: answers.primary.title, kind: .primary, enabled: answers.primary.enabled && !answers.sending) { actions.answer(true) }
-        if !answers.plain || detailCut {
-            ZStack(alignment: .trailing) {
-                button.hidden().accessibilityHidden(true).disabled(true)
-                RowButton(title: answers.plain ? "Show the whole command" : "Show the whole request", kind: .whole, enabled: true) { wholeFor = row.request?.ref }
-                    .popover(isPresented: Binding(get: { Self.presents(wholeFor, for: row.request?.ref) }, set: { if !$0 { wholeFor = nil } }), arrowEdge: .bottom) {
-                        if let card = actions.card { RowCardPopover(card: card) }
-                    }
-                    .onDisappear { wholeFor = nil }
-                    .onChange(of: row.request?.ref) { wholeFor = nil }
-            }
-        } else {
-            button
-        }
-    }
-
-    /// Allow and Deny (or Run and Don't run) while the card would show them, then Stop; an ended row has none.
+    /// Allow and Deny (or Run and Don't run) while the card would show them, then Stop; an ended row has none. Every permission and `!command` approval has Allow on the row, whatever the request or the command's length: the detail beside
+    /// it opens the request's card with the whole of it, which keeps its own buttons. A question has Stop alone.
     @ViewBuilder private var buttons: some View {
         let answers = actions.answers()
-        HStack(spacing: 6) {
+        HStack(spacing: compact ? 4 : 6) {
             if let answers {
-                primary(answers)
+                RowButton(title: answers.primary.title, kind: .primary, compact: compact, enabled: answers.primary.enabled && !answers.sending) { actions.answer(true) }
                 if let second = answers.secondary {
-                    RowButton(title: second.title, kind: .secondary, enabled: second.enabled && !answers.sending) { actions.answer(false) }
+                    RowButton(title: second.title, kind: .secondary, compact: compact, enabled: second.enabled && !answers.sending) { actions.answer(false) }
                 }
             }
             if let stop = actions.stop {
-                RowButton(title: "Stop", kind: .stop(compact: compact), enabled: actions.canStop(), action: stop)
+                SessionStopButton(compact: compact, enabled: actions.canStop(), action: stop)
             }
         }
     }
 }
 
-/// One of the row's buttons, 28 high (prototype spec, section 4): Allow on `brand`, Deny and Stop bordered, Stop with a filled square before its word, or the square alone; and the 28 point
-/// square of the icon that shows the whole command or request (`arrow.up.left.and.arrow.down.right`, the symbol of "expand"), bordered like Deny.
+/// The bounds of the detail button of a command approval, which the row's popover is anchored to.
+private struct DetailBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
+/// One of the row's answer buttons, 28 high (prototype spec, section 4): Allow on `brand`, Deny bordered.
 private struct RowButton: View {
-    enum Kind: Equatable { case primary, secondary, stop(compact: Bool), whole }
+    enum Kind: Equatable { case primary, secondary }
 
     let title: String
     let kind: Kind
+    /// The thread panel is open: 8 points of padding at each side of the word in place of 12.
+    let compact: Bool
     let enabled: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) { label.fixedSize().contentShape(Rectangle()) }
             .buttonStyle(.clickable).disabled(!enabled)
-            .help(title).accessibilityLabel(kind == .stop(compact: false) || kind == .stop(compact: true) ? "Stop the session" : title)
+            .help(title).accessibilityLabel(title)
     }
 
-    /// The icon alone, as compact Stop is.
-    private var square: Bool { kind == .stop(compact: true) || kind == .whole }
+    private var label: some View {
+        Text(verbatim: title).font(PardnerFont.ui(size: 12, weight: .semibold))
+            .foregroundStyle(kind == .primary ? PardnerColor.brandInk : PardnerColor.text)
+            .padding(.horizontal, compact ? 8 : 12).frame(height: 28)
+            .background(kind == .primary ? PardnerColor.brand : PardnerColor.surface, in: RoundedRectangle(cornerRadius: 7))
+            .overlay { if kind != .primary { RoundedRectangle(cornerRadius: 7).stroke(PardnerColor.composerLine) } }
+            .opacity(enabled ? 1 : 0.5)
+    }
+}
+
+/// Stop, the one look of the board's row and the thread panel's status row (revision spec, F): bordered, a small square and the word, 28 high; `compact` (the thread panel is open beside the board) is the
+/// square alone, 28 by 28, with the word as its tooltip.
+struct SessionStopButton: View {
+    var compact = false
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { label.fixedSize().contentShape(Rectangle()) }
+            .buttonStyle(.clickable).disabled(!enabled)
+            .help("Stop").accessibilityLabel("Stop the session")
+    }
 
     private var label: some View {
         HStack(spacing: 6) {
-            if case .stop = kind { RoundedRectangle(cornerRadius: 1.5).frame(width: 10, height: 10).accessibilityHidden(true) }
-            if kind == .whole {
-                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
-            } else if kind != .stop(compact: true) {
-                Text(verbatim: title).font(PardnerFont.ui(size: 12, weight: .semibold))
-            }
+            RoundedRectangle(cornerRadius: 1.5).frame(width: 10, height: 10).accessibilityHidden(true)
+            if !compact { Text("Stop").font(PardnerFont.ui(size: 12, weight: .semibold)) }
         }
-        .foregroundStyle(kind == .primary ? PardnerColor.brandInk : PardnerColor.text)
-        .padding(.horizontal, square ? 0 : 12)
-        .frame(width: square ? 28 : nil, height: 28)
-        .background(kind == .primary ? PardnerColor.brand : kind == .secondary || kind == .whole ? PardnerColor.surface : .clear, in: RoundedRectangle(cornerRadius: 7))
-        .overlay { if kind != .primary { RoundedRectangle(cornerRadius: 7).stroke(PardnerColor.composerLine) } }
+        .foregroundStyle(PardnerColor.text)
+        .padding(.horizontal, compact ? 0 : 12)
+        .frame(width: compact ? 28 : nil, height: 28)
+        .overlay { RoundedRectangle(cornerRadius: 7).stroke(PardnerColor.composerLine) }
         .opacity(enabled ? 1 : 0.5)
     }
 }
 
-/// The popover of the icon that replaces Allow or Run (#358): the request's own card, the view the thread panel draws for it, so that the owner sees what the card shows (the whole command
+/// The popover the detail of a command approval opens (#358): the request's own card, the view the thread panel draws for it, so that the owner sees what the card shows (the whole command
 /// behind Show full command, the other input, a shell command's folder, the description) and answers with the card's own buttons. It is in a scroll view that the thread supplies in the panel: a
 /// command shown whole is as tall as it is, and a popover does not scroll by itself.
 private struct RowCardPopover: View {
@@ -516,7 +657,7 @@ private struct RowIcon: View {
     }
 }
 
-/// A row's time: `Last reply …`, `Turn …` or `Sent …`, ticking every second while a turn is counted and every minute otherwise; a fixed `now` (the screenshots) does not tick.
+/// A row's time, with no prefix: the turn's length, how long it has waited or when it ended; ticking every second while a turn is counted and every minute otherwise; a fixed `now` (the screenshots) does not tick.
 struct RowTime: View {
     let time: SessionsBoard.Time
     let now: Date?
@@ -536,6 +677,16 @@ struct RowTime: View {
         if let words = time.words(now: date) {
             Text(verbatim: words).font(PardnerFont.ui(size: 12, weight: .regular, tabular: true)).foregroundStyle(PardnerColor.muted).lineLimit(1)
         }
+    }
+}
+
+/// A row's time as the row's last column: `SessionRowView.timeWidth` wide at least, the words at the right, wider when they are.
+struct RowTimeColumn: View {
+    let time: SessionsBoard.Time
+    let now: Date?
+
+    var body: some View {
+        RowTime(time: time, now: now).fixedSize(horizontal: true, vertical: false).frame(minWidth: SessionRowView.timeWidth, alignment: .trailing)
     }
 }
 

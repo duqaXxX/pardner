@@ -69,6 +69,8 @@ public final class PairingModel {
     public let conversation: ConversationModel
     /// The sidebar's sections: the shown tree, the acts, the folds, over the same conversation and channel acts.
     public let sections: SectionsModel
+    /// What the owner has read of each session on this Mac: the board's unread dot.
+    public let readMarks: ReadMarks
     /// The composers of the main window, beside the channel acts: they learn each outbox from the same state.
     public let composers: Composers
     /// The file windows' model: a click on a call's path, a file row, and the fetch.
@@ -96,6 +98,7 @@ public final class PairingModel {
         }
         channels.composers = composers
         sections = SectionsModel(conversation: conversation) { try await controller.arrange($0) }
+        readMarks = ReadMarks(store: .standard)
         files = FileOpener(conversation: conversation, devices: devices, send: { channel, draft in try await controller.send(channel: channel, draft: draft) }) { await controller.fetchFile(channel: $0, blob: $1) }
         channels.files = files
         panels = PanelsChannel(conversation: conversation, create: { try await controller.createChannel(name: $0, quiet: true) }, write: { try await controller.arrange(.panels(channel: $0)) },
@@ -149,6 +152,7 @@ public final class PairingModel {
         let composers = Composers(conversation: conversation, devices: devices) { _, _ in { .ended } }
         channels.composers = composers
         sections = SectionsModel(conversation: conversation) { _ in .ended }
+        readMarks = ReadMarks(store: nil)
         files = FileOpener(conversation: conversation, devices: devices, send: { _, _ in .ended }) { _, _ in .ended }
         channels.files = files
         panels = PanelsChannel(conversation: conversation, create: { _ in .ended }, write: { _ in .ended }, alone: { _ in false }, found: { _ in [] })
