@@ -254,7 +254,7 @@ export function relaySetup(
   return {
     intro: [
       "Pairs this bot with a relay. You need the relay's address and public key, and your person id.",
-      "After the file is written, setup makes the bot's new keys and prints the string your device adds.",
+      "After the file is written, setup makes the bot's new keys and prints the string you paste into the app.",
     ],
     questions,
     async finish(configDir, values) {
@@ -273,11 +273,11 @@ export function relaySetup(
       if (!decoded.ok) throw new Error("the pairing string does not decode");
       const short = shortForm(platform, decoded.value.device);
       return [
-        "Paired. Add this device on your side with:",
+        "Paired. Copy the string below and paste it into the app, under Settings, Bots, Add a bot:",
         string,
         `Name: ${name}`,
         `Device: ${short}`,
-        "Check that your device shows this name and this device before you confirm.",
+        "Check that the app shows this name and this short form before you confirm.",
         ...warnings,
       ];
     },

@@ -25,10 +25,10 @@ const SPKI = Buffer.from("3059301306072a8648ce3d020106082a8648ce3d030107034200",
 // the log through the reading's `refused`; 3 only through the type, since the bot's `Connection`
 // builds its `Link` with no recovery, and through a give-back that the relay refuses with it.
 const REFUSED: Record<number, string> = {
-  1: "this bot was removed from your devices; set it up again with pardner setup and add it on your device with Add a bot",
-  2: "the relay does not know this bot; add it on your device with Add a bot",
+  1: "this bot was removed from your devices; set it up again with pardner setup and add it in the app, under Settings, Bots, Add a bot",
+  2: "the relay does not know this bot; add it in the app, under Settings, Bots, Add a bot",
   3: "the recovery key is not the relay's current one; recover on your device with the current recovery key",
-  5: "the relay could not verify this bot's proof of its keys; if this goes on, set it up again with pardner setup and add it on your device with Add a bot",
+  5: "the relay could not verify this bot's proof of its keys; if this goes on, set it up again with pardner setup and add it in the app, under Settings, Bots, Add a bot",
 };
 
 /** The words for a refusal's reason; a reason with no text still names its number. */
