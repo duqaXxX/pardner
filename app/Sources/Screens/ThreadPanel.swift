@@ -29,6 +29,9 @@ struct ThreadPanel: View {
     /// The row the scroll view keeps in view; the end of the thread until the owner scrolls away. A lazy stack counts the rows it has not built
     /// with an estimate, so `defaultScrollAnchor` alone leaves the view over rows never built when rows are added to a long thread.
     @State private var scrolledID: String? = ThreadPanel.end
+    /// PROBE (`ScrollGrid`): the position of the cells that bind a `ScrollPosition` held in the panel, and the thread it was last set for (1e82f30c).
+    @State private var position = ScrollPosition(id: ThreadPanel.end, anchor: .bottom)
+    @State private var positioned: String?
     /// The ids of the lines of the folds the owner opened (`CallFold.isOpen`): a rebuild that changes the run's first line keeps the fold open.
     @State private var opened: Set<String> = []
     /// The devices the device log names bots: a notice of one is a system event even before its profile is read (#177).
@@ -39,6 +42,13 @@ struct ThreadPanel: View {
     @Environment(\.link) private var link
     @Environment(\.activeBotDevices) private var activeBots
     private static let end = "end"
+
+    /// PROBE: 1e82f30c's binding. Read for another thread than the one `position` was set for, it answers the end row.
+    private var positionBinding: Binding<ScrollPosition> {
+        Binding(
+            get: { positioned == thread.key ? position : ScrollPosition(id: Self.end, anchor: .bottom) },
+            set: { position = $0; positioned = thread.key })
+    }
 
     var body: some View {
         let _ = redraw // read, so that a change draws the day words again
@@ -89,7 +99,7 @@ struct ThreadPanel: View {
 
     /// The thread's entries in a scroll view that follows the end.
     @ViewBuilder private func list(rows: [ThreadRow], days: [String?], queued: Set<MessageRef>) -> some View {
-        ScrollView {
+        let scroll = ScrollView {
             // Lazy, as the conversation is: a turn of hundreds of lines and a diff of thousands build the rows on screen alone.
             LazyVStack(alignment: .leading, spacing: ThreadRow.stack) {
                 if let history, let channel { OlderRow(history: history, key: HistoryModel.Key(channel: channel, thread: thread.key), rows: rows.count) }
@@ -136,13 +146,52 @@ struct ThreadPanel: View {
             .padding(.horizontal, PardnerMetrics.margin).padding(.top, PardnerMetrics.listEnd)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // One identity per thread: the anchor is read when the scroll view is made, so a thread opened after another would keep its offset.
-        .id(thread.key)
-        .scrollPosition(id: $scrolledID, anchor: .bottom)
-        .onChange(of: thread.key) { scrolledID = Self.end }
-        // The newest entry in view, and a short thread starting under its header.
-        .defaultScrollAnchor(.bottom)
-        .defaultScrollAnchor(.top, for: .alignment)
+        // PROBE: each case is one way to hold the position (`ScrollGrid.Position`); `.today` is main's, with the cell's bar before `.id`.
+        switch ScrollGrid.cell.position {
+        case .today:
+            scroll.gridBar(nil, end: Self.end)
+                // One identity per thread: the anchor is read when the scroll view is made, so a thread opened after another would keep its offset.
+                .id(thread.key)
+                .scrollPosition(id: $scrolledID, anchor: .bottom)
+                .onChange(of: thread.key) { scrolledID = Self.end }
+                // The newest entry in view, and a short thread starting under its header.
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+        case .panelFirst:
+            scroll.gridBar($position, end: Self.end)
+                .id(thread.key)
+                .onChange(of: thread.key) { position = ScrollPosition(id: Self.end, anchor: .bottom) }
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+        case .keyed:
+            scroll.gridBar(positionBinding, end: Self.end)
+                .id(thread.key)
+                .onChange(of: thread.key) { positioned = nil }
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+        case .panelAfter:
+            scroll.id(thread.key)
+                .gridBar($position, end: Self.end)
+                .onChange(of: thread.key) { position = ScrollPosition(id: Self.end, anchor: .bottom) }
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+        case .emptied:
+            scroll.id(thread.key)
+                .gridBar($position, end: Self.end)
+                .onChange(of: thread.key) {
+                    position = ScrollPosition(idType: String.self)
+                    Task { @MainActor in position = ScrollPosition(id: Self.end, anchor: .bottom) }
+                }
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+        case .anewEnd, .anewMoved, .anewEmpty, .anewEdge:
+            let cell = ScrollGrid.cell.position
+            let first = cell == .anewEmpty ? ScrollPosition(idType: String.self) : cell == .anewEdge ? ScrollPosition(edge: .bottom) : ScrollPosition(id: Self.end, anchor: .bottom)
+            GridAnewList(first: first, end: Self.end, moved: cell == .anewMoved, content: scroll)
+                .id(thread.key)
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+        }
     }
 
     /// The session's activity and the composer, pinned at the panel's foot.

@@ -303,6 +303,57 @@ class ThreadScrollTests: XCTestCase {
         XCTAssertLessThan(index, 5, "early in the thread: the first question's line")
         XCTAssertEqual(Set(rows.map(\.id)).count, rows.count, "one row each")
     }
+
+    /// PROBE (`ScrollGrid`), in the grid's run alone: the legs the commits 1e82f30c and c5bd87bc added to the thread switch. Back in the first
+    /// thread, the second never scrolled, the first opens at its end, and it follows a send that comes after the switch.
+    func testAThreadOpenedAgainShowsItsEndAndFollowsASend() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PARDNER_SCROLL_GRID"] != nil, "only in the grid's run")
+        var s = ScrollFixture()
+        let a = longThread(&s)
+        let b = longThread(&s, tag: 1)
+        let hosting = ScrollHost.host(panel(s, a))
+        defer { hosting.window?.orderOut(nil) }
+        ScrollHost.spin(1.0)
+        try wheelUp(try XCTUnwrap(ScrollHost.scrollView(in: hosting)), turns: 10)
+        hosting.rootView = panel(s, b)
+        ScrollHost.spin(1.0)
+        hosting.rootView = panel(s, a)
+        ScrollHost.spin(1.0)
+        try assertAtEnd(hosting, "the first thread again", newest: "Section 99")
+        _ = send(&s, a, "a question after the switch", answer: 0xEF)
+        hosting.rootView = panel(s, a)
+        ScrollHost.spin(1.0)
+        try assertAtEnd(hosting, "the first thread after a new answer", newest: "answer 239")
+    }
+
+    /// PROBE (`ScrollGrid`), the `anewMoved` cells alone: an offset given to the position moves the view there over drawn rows, a move to the
+    /// end row brings the end back, and a send after it is followed.
+    func testAnOffsetMoveIsFollowed() throws {
+        _ = mainWindow // a grid class sets its cell where this is read
+        try XCTSkipUnless(ScrollGrid.cell.position == .anewMoved, "only the grid's cell that takes moves")
+        var s = ScrollFixture()
+        let root = longThread(&s)
+        let hosting = ScrollHost.host(panel(s, root))
+        defer { hosting.window?.orderOut(nil) }
+        ScrollHost.spin(1.0)
+        let end = try XCTUnwrap(ScrollHost.measure(hosting))
+        let target = ((end.documentHeight - end.visible.height) / 2).rounded()
+        ScrollGrid.moves.send(.offset(target))
+        ScrollHost.spin(1.0)
+        let moved = try XCTUnwrap(ScrollHost.measure(hosting))
+        let note = "target \(target), from \(end.visible) of \(end.documentHeight), to \(moved.visible) of \(moved.documentHeight), drawn \(moved.drawn)"
+        print("grid move: \(note)")
+        XCTAssertLessThan(abs(moved.visible.origin.y - target), moved.visible.height, "the view is within one page of the offset asked, \(note)")
+        XCTAssertGreaterThan(moved.drawn, 1000, "drawn rows after the move, \(note)")
+
+        ScrollGrid.moves.send(.end)
+        ScrollHost.spin(1.0)
+        try assertAtEnd(hosting, "back at the end row", newest: "Section 99")
+        _ = send(&s, root, "a question after the move", answer: 0xEF)
+        hosting.rootView = panel(s, root)
+        ScrollHost.spin(1.0)
+        try assertAtEnd(hosting, "the send after the move", newest: "answer 239")
+    }
 }
 
 /// The same cases with the thread's panel built as the main window builds it (the selector in its header, one frame with the Files and GitHub panels).

@@ -113,6 +113,43 @@ jobs:
       - run: npm ci
       - run: node --test test/protocol/jsc.test.ts
 
+  # PROBE for issue #397, never merged: the thread's scroll cases once for each way to hold the scroll position (`ScrollGrid`), on the floor
+  # and on the latest runner. XCTest goes on after a failing cell, so the log names every cell's result.
+  thread-position-grid:
+    name: Thread position grid (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The floor builds with the image's Xcode 26.3, as the job below does; the latest runner with its default Xcode. The controls run
+      # first (main's arrangement and November's four, which the run cannot be read without), then every other cell.
+      - if: matrix.os == 'macos-15'
+        continue-on-error: true
+        run: cd app && perl -e 'alarm 1800; exec @ARGV' swift test --filter 'ThreadScrollGrid_(today_none|panelFirst_november|keyed_november|panelAfter_november|emptied_november)/'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+      - if: matrix.os == 'macos-15'
+        run: cd app && perl -e 'alarm 4200; exec @ARGV' swift test --filter 'ThreadScrollGrid_' --skip 'ThreadScrollGrid_(today_none|panelFirst_november|keyed_november|panelAfter_november|emptied_november)/'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+      - if: matrix.os != 'macos-15'
+        continue-on-error: true
+        run: cd app && perl -e 'alarm 1800; exec @ARGV' swift test --filter 'ThreadScrollGrid_(today_none|panelFirst_november|keyed_november|panelAfter_november|emptied_november)/'
+        env:
+          PARDNER_SCROLL_GRID: 1
+      - if: matrix.os != 'macos-15'
+        run: cd app && perl -e 'alarm 4200; exec @ARGV' swift test --filter 'ThreadScrollGrid_' --skip 'ThreadScrollGrid_(today_none|panelFirst_november|keyed_november|panelAfter_november|emptied_november)/'
+        env:
+          PARDNER_SCROLL_GRID: 1
+
   # The app's floor is macOS 15, and the split view's setup order (the autosave name set before the items are added) is not documented by
   # Apple: the tests that drive it run there, as well as on the latest runner above. No Node: the split's tests need none of the scripts.
   app-macos-15:
