@@ -81,10 +81,16 @@ struct SessionsBoard {
     }
 
     let waiting: [Row], running: [Row], ended: [Row]
-    /// The ended rows the group shows before `Show N more` is clicked, and the count of the rest.
+    /// The ended rows the group shows before the link under it is clicked, and the count of the rest.
     static let endedFirst = 5
     var collapsedEnded: ArraySlice<Row> { ended.prefix(Self.endedFirst) }
     var endedHidden: Int { max(0, ended.count - Self.endedFirst) }
+
+    /// The count beside the Ended heading: only when it is the total, that is when the history has no more to load (`more` false); nil while `more`, since the ended rows loaded are a part.
+    func endedCount(more: Bool) -> Int? { more ? nil : ended.count }
+
+    /// The words of the link under the folded group: `Show N more` when N is the total, `Show more` while the history has more to load; nil when no row is hidden.
+    func showMoreWords(more: Bool) -> String? { endedHidden == 0 ? nil : more ? "Show more" : "Show \(endedHidden) more" }
 
     /// The rows on screen, top to bottom: the waiting and the running ones, then the ended ones the group shows (the folded group's hidden rows are not reachable by the keyboard).
     func visible(showingAllEnded: Bool) -> [Row] { waiting + running + (showingAllEnded ? ended : Array(collapsedEnded)) }

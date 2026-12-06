@@ -20,6 +20,8 @@ private final class StubLink: HistorySource {
     /// What `floor` answers, and whether a page finds the channel's first message; a held page waits (a link that is slow) until `holding` is cleared.
     var floorValue = 100
     var finishes = true
+    /// From this page on every page finds its channel's first message: a history that ends after some pages, which the board's goes read to the end while fewer than the goal's ended rows are shown.
+    var finishesFrom: Int?
     var holding = false
     /// Pages from this one on wait (the first pages answered, the later ones slow).
     var holdFrom: Int?
@@ -43,8 +45,9 @@ private final class StubLink: HistorySource {
         if refuse.contains(channel) { return .refused("busy") }
         pages += 1
         while holding || (holdFrom.map { pages >= $0 } ?? false) { try? await Task.sleep(for: .milliseconds(10)) }
-        if floorMoves, !finishes { floorValue -= 1 }
-        var effect: [String: HostValue] = ["do": .string("page"), "page": .number(Double(pages)), "channel": .bytes(channel), "done": .bool(finishes)]
+        let done = finishes || (finishesFrom.map { pages >= $0 } ?? false)
+        if floorMoves, !done { floorValue -= 1 }
+        var effect: [String: HostValue] = ["do": .string("page"), "page": .number(Double(pages)), "channel": .bytes(channel), "done": .bool(done)]
         if let root { effect["root"] = .object(["device": .bytes(root.device), "name": .bytes(root.name)]) }
         model?.apply(.page(.object(effect)))
         return .asked(page: pages)
@@ -180,10 +183,10 @@ final class SessionsBoardWindowTests: XCTestCase {
         settle(hosting)
     }
 
-    /// The row of `board.firstWaiting`, which opens its thread: one click in the blank of its title block, right of its second line. It is the third waiting row, the one waiting longest being first: the rows
-    /// are 48 high from 100 down (the header's 56, the list's 20 and the heading's 24). A grid of clicks would open the panel again after a rule closed it, and hide that rule.
+    /// The row of `board.firstWaiting`, which opens its thread: one click in the blank of its title block, right of its second line. It is the third waiting row, the one waiting longest being first, found
+    /// by its frame. A grid of clicks would open the panel again after a rule closed it, and hide that rule.
     private func openFirstRow(_ hosting: NSView) throws {
-        try click(hosting, at: CGPoint(x: 700, y: 220))
+        try click(hosting, at: CGPoint(x: 700, y: try XCTUnwrap(rowFrames(hosting).dropFirst(2).first, "the third row is drawn").midY))
         wait { history.thread != nil }
         XCTAssertEqual(history.thread, place, "the row opened its thread, with its channel")
         settle(hosting)
@@ -541,11 +544,12 @@ final class SessionsBoardWindowTests: XCTestCase {
         return model
     }
 
-    /// The channels do not reach their first message, so that the end row stands where it is mounted; the ended rows show against the floor's time, which is theirs.
+    /// The channels do not reach their first message, so that the end row stands where it is mounted; the ended rows show against the floor's time, which is theirs. The pages move no floor: with fewer
+    /// than the goal's 20 ended rows the opening goes on until a page nothing answered, which is the first one, and the board waits for the end row.
     private func holdingBack() {
         link?.finishes = false
         link?.floorValue = 1
-        link?.floorMoves = true
+        link?.floorMoves = false
     }
 
     /// The ended rows drawn: the rows of the list that are not 48 high are none, and an ended row has no button; the rows are counted by their own button, the whole row's, which is as high as the row.
@@ -607,6 +611,68 @@ final class SessionsBoardWindowTests: XCTestCase {
         XCTAssertTrue(wait { history.boardAtEnd == 1 }, "with no link the end row is mounted, so that a short list keeps loading")
     }
 
+    /// Whether any pixel of `area` (the view's own coordinates, y down) differs from the board's ground by more than a glyph's edge does: ink stands there.
+    private func hasInk(_ hosting: NSView, in area: CGRect) throws -> Bool {
+        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / hosting.bounds.width
+        let ground = try color(hosting, at: CGPoint(x: 700, y: 850))
+        for y in stride(from: Int(area.minY * scale), to: Int(area.maxY * scale), by: 1) {
+            for x in stride(from: Int(area.minX * scale), to: Int(area.maxX * scale), by: 1) {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let read = [c.redComponent, c.greenComponent, c.blueComponent].map { Int(round($0 * 255)) }
+                if zip(ground, read).reduce(0, { $0 + abs($1.0 - $1.1) }) > 90 { return true }
+            }
+        }
+        return false
+    }
+
+    /// A count only when it is the total: while the history has more to load the group says `Ended` and the link `Show more`; once every page is loaded, `Ended 8` and `Show 3 more`. The link is
+    /// read by its width (a number widens it), the heading by the ink where its count stands, past the word `Ended` and its gap.
+    func testTheEndedCountAndTheLinkSayNoNumberWhileTheHistoryHasMoreAndTheTotalOnceItIsAllLoaded() throws {
+        let hosting = host(channel: nil, onBoard: true, loaded: false, model: endedSessions(8))
+        holdingBack()
+        link?.floorMoves = true // the pages move the floor: the opening goes on past the first
+        link?.holdFrom = 2 // the first page is answered, the second waits: the history has more
+        conversation.apply(.loaded)
+        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 5 && showMoreLink(hosting) != nil && link?.asked.count == 2 }, "five ended rows, the link, and a page waiting")
+        FocusProxies.settle(hosting)
+        let first = try XCTUnwrap(rowFrames(hosting).first)
+        // The heading's line: 6 points above the first row, 18 high; its count would stand after the word (about 40 points) and the gap of 8, from the row's 12 of padding.
+        let count = CGRect(x: first.minX + 12 + 52, y: first.minY - 6 - 16, width: 30, height: 14)
+        let partial = try XCTUnwrap(showMoreLink(hosting)).width
+        XCTAssertFalse(try hasInk(hosting, in: count), "the heading says `Ended` and no count while the history has more")
+
+        link?.floorMoves = false
+        link?.finishesFrom = 1
+        link?.holdFrom = nil
+        XCTAssertTrue(wait { !history.isBoardAsking && history.holdsFirst(HistoryModel.Key(channel: self.demo)) }, "the history is all loaded")
+        FocusProxies.settle(hosting)
+        let total = try XCTUnwrap(showMoreLink(hosting)).width
+        XCTAssertGreaterThan(total, partial + 4, "`Show 3 more` is wider than `Show more`: a number stands in it")
+        XCTAssertTrue(try hasInk(hosting, in: count), "the heading says `Ended 8`")
+    }
+
+    /// The rows of a group stand 8 points apart (their frames are 48 high), the headings keep their own space, and a click in the gap between two rows opens nothing.
+    func testTheRowsOfAGroupStandEightPointsApartAndAClickInTheGapOpensNothing() throws {
+        let hosting = host(channel: nil, onBoard: true)
+        awaitKeyboard(hosting)
+        FocusProxies.settle(hosting)
+        let rows = rowFrames(hosting)
+        XCTAssertGreaterThan(rows.count, 6, "the sample's waiting and running rows are drawn")
+        // The three waiting rows are one group, the next four another: a heading stands between the third and the fourth.
+        for (above, below) in zip(rows[0..<3], rows[1..<3]) { XCTAssertEqual(below.minY - above.maxY, SessionsBoardView.rowGap, accuracy: 1, "two rows of a group") }
+        XCTAssertEqual(SessionsBoardView.rowGap, 8)
+        XCTAssertGreaterThan(rows[3].minY - rows[2].maxY, 30, "the heading's own room stays between the groups")
+        let gap = CGPoint(x: 700, y: (rows[0].maxY + rows[1].minY) / 2)
+        try click(hosting, at: gap)
+        settle(hosting, 0.3)
+        XCTAssertNil(history.thread, "a click between two rows opens no thread")
+        XCTAssertEqual(try bands(hosting), [], "and selects none")
+        try click(hosting, at: CGPoint(x: 700, y: rows[1].minY + 2))
+        XCTAssertTrue(wait { history.thread != nil }, "a click on the row's own edge opens it")
+    }
+
     /// The list's content is at most 960 wide, from the left: with the panel closed the buttons end where the 960 wide rows' time column begins, not at the window's edge.
     func testTheListIsAtMost960WideAndAlignedLeft() throws {
         let hosting = host(channel: nil, onBoard: true)
@@ -651,15 +717,24 @@ final class SessionsBoardWindowTests: XCTestCase {
         settle(hosting, 0.1)
     }
 
-    /// The top of the `index`th row of the board (0 from the top), from the layout: the first starts 98 points down, the rows are 48 high and each group's heading after the first takes 46 (22 above, 18, 6 below).
-    /// The sample's three waiting rows, then four running, then the ended ones.
-    private static func rowTop(_ index: Int) -> CGFloat { 98 + 48 * CGFloat(index) + (index >= 3 ? 46 : 0) + (index >= 7 ? 46 : 0) }
+    /// The frames of the board's rows, top to bottom, found by their own button (the whole row's, as high as the row): where the layout puts them, not where a sum says. The sample's three waiting rows,
+    /// then four running, then the ended ones.
+    private func rowFrames(_ hosting: NSView) -> [CGRect] {
+        FocusProxies.controls(in: hosting).filter { abs($0.height - 48) < 1 && $0.minX > Columns.sidebarDefault }.sorted { $0.minY < $1.minY }
+    }
+
+    /// The controls of a line of text in the lower half of `row` (its second line: the channel's name, the detail), the narrowest first.
+    private func metaControls(of row: CGRect, in hosting: NSView) -> [CGRect] {
+        FocusProxies.controls(in: hosting).filter { $0.minX > Columns.sidebarDefault && $0.height < 24 && $0.midY > row.midY && $0.maxY < row.maxY }.sorted { $0.width < $1.width }
+    }
 
     /// Whether the band of the `index`th row of the board is on: a point of its top padding, which no glyph reaches, differs from the ground under the last row. The band and the ground are 20 points of 255
     /// apart, less than the bitmap's own shift of both, so each is read against the other and never against the token.
     private func isBanded(_ hosting: NSView, row index: Int) throws -> Bool {
+        let frames = rowFrames(hosting)
+        guard index < frames.count else { return false }
         let ground = try color(hosting, at: CGPoint(x: 700, y: 850))
-        let sample = try color(hosting, at: CGPoint(x: 700, y: Self.rowTop(index) + 3))
+        let sample = try color(hosting, at: CGPoint(x: 700, y: frames[index].minY + 3))
         return zip(ground, sample).reduce(0) { $0 + abs($1.0 - $1.1) } > 20
     }
 
@@ -739,7 +814,7 @@ final class SessionsBoardWindowTests: XCTestCase {
         try press(hosting, .down)
         XCTAssertEqual(try bands(hosting), [3], "precondition: the arrow moved the band off the panel's row")
         // The panel is open: the board's column is 248 to about 880 wide, and the title block's blank is left of the buttons.
-        try click(hosting, at: CGPoint(x: 560, y: 220))
+        try click(hosting, at: CGPoint(x: 560, y: try XCTUnwrap(rowFrames(hosting).dropFirst(2).first, "the third row is drawn").midY))
         settle(hosting, 0.3)
         XCTAssertEqual(history.thread, place, "the panel still shows the same thread")
         XCTAssertEqual(try bands(hosting), [2], "the band is back on the row that was clicked")
@@ -903,8 +978,8 @@ final class SessionsBoardWindowTests: XCTestCase {
     func testAClickOnTheChannelNameOfARowOpensTheChannelAtItsThreadAndTheRestOfTheRowStillOpensThePanel() throws {
         let hosting = host(channel: ops, onBoard: true)
         FocusProxies.settle(hosting)
-        // The third waiting row is the one of `board.firstWaiting`, in #demo: its second line is the narrowest control between 222 and 242 points down.
-        let meta = FocusProxies.controls(in: hosting).filter { $0.minX > Columns.sidebarDefault && $0.midY > 222 && $0.midY < 242 }.sorted { $0.width < $1.width }
+        // The third waiting row is the one of `board.firstWaiting`, in #demo: its second line is the narrowest control in the lower half of the row.
+        let meta = metaControls(of: try XCTUnwrap(rowFrames(hosting).dropFirst(2).first, "the third row is drawn"), in: hosting)
         let name = try XCTUnwrap(meta.first, "the channel's name is a control of the row")
         XCTAssertLessThan(name.width, 90, "`#demo` alone: \(meta)")
         try click(hosting, at: CGPoint(x: name.midX, y: name.midY))
@@ -934,7 +1009,7 @@ final class SessionsBoardWindowTests: XCTestCase {
         let hosting = host(channel: ops, onBoard: true, model: model)
         FocusProxies.settle(hosting)
         // The third waiting row is the session of `board.firstWaiting`, in #demo.
-        let meta = FocusProxies.controls(in: hosting).filter { $0.minX > Columns.sidebarDefault && $0.midY > 222 && $0.midY < 242 }.sorted { $0.width < $1.width }
+        let meta = metaControls(of: try XCTUnwrap(rowFrames(hosting).dropFirst(2).first, "the third row is drawn"), in: hosting)
         let name = try XCTUnwrap(meta.first, "the channel's name is a control of the row")
         try click(hosting, at: CGPoint(x: name.midX, y: name.midY))
         XCTAssertTrue(wait { !history.onBoard }, "the click left the board")

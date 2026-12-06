@@ -82,7 +82,7 @@ public final class HistoryModel {
     /// The number of the board go running, so that a go a relay restart cut touches nothing once it ends.
     @ObservationIgnored private var boardRun = 0
     /// How many instances of the board's end row are on screen, and whether one appeared while a board go ran (as `atTop` and `scrolledDuringGo`).
-    /// The board's end rows on screen: zero while `Show N more` keeps the end row unmounted (the tests read it).
+    /// The board's end rows on screen: zero while the folded group's link keeps the end row unmounted (the tests read it).
     @ObservationIgnored private(set) var boardAtEnd = 0
     @ObservationIgnored private var boardScrolledDuringGo = false
     /// The ended rows the end row last on screen was made for: nil when the row did not say.
@@ -325,10 +325,16 @@ public final class HistoryModel {
         return channels.contains { floors[$0] == nil } || (isBoardAsking && channels.contains(where: lacksFirstPage))
     }
 
-    /// Whether a board go has a page to ask: the next of the horizon channel, or the first of a listed channel the board holds no floor of (a channel listed after the go began).
+    /// Whether the history has more for a board go to ask: the next page of the horizon channel, or the first of a listed channel that does not hold its first message (a go that finds nothing to ask ends on `.stuck`).
     private var boardHasMore: Bool {
         guard let inputs = board?() else { return false }
-        return inputs.horizonChannel != nil || inputs.channels.contains(where: lacksFirstPage)
+        return boardHasMore(horizon: inputs.horizonChannel, channels: inputs.channels)
+    }
+
+    /// The same for a view that holds the board's horizon and channels: true while a listed channel does not hold its first message, also when the board has no horizon channel because one lacks the time of its
+    /// floor (a go asks nothing then, and ends). Read from observed state (`done`), so that the words that give a count only when it is the total change when the last page lands.
+    func boardHasMore(horizon: Data?, channels: [Data]) -> Bool {
+        horizon != nil || channels.contains { !done.contains(Key(channel: $0)) }
     }
 
     /// A listed channel whose first page the board go is to ask: it has no home or no floor, and its first message is not held already.
@@ -344,7 +350,8 @@ public final class HistoryModel {
     }
 
     /// One board go (design 4.3): one page of each listed channel with no home or no floor, one after the other, then pages of the horizon channel while fewer than the goal's ended rows are shown, `pagesPerGo` at most.
-    /// It runs while the board is shown and ends on a page nothing answered; another follows when the end row asked meanwhile or the go ended on its cap or goal with the row on screen and no row added.
+    /// It runs while the board is shown and ends on a page nothing answered; another follows while fewer than `endedRows` ended rows are shown (the opening goal, the end row on screen or not), or, past it, when the end row asked
+    /// meanwhile or the go ended on its cap or goal with the row on screen and no row added.
     private func boardGo() {
         guard loaded, onBoard, !isBoardAsking, let inputs = board?() else { return }
         boardRun += 1
@@ -367,7 +374,10 @@ public final class HistoryModel {
                     // A row on screen that was made for a shorter list than the go leaves is one the window has yet to draw over: the rows the last page brought push it off screen or make it
                     // again, and a row made again that is on screen asks by its own appearance. Its place is the old list's, so it asks for no go here.
                     let current = boardEndShown.map { $0 == shownNow } ?? true
-                    if onBoard, boardAtEnd > 0, current, boardHasMore, scrolled || (last != .stuck && !added) { boardGo() }
+                    // Opening: the goal's ended rows are not shown yet, and the end row is not asked for (the folded group never mounts it): the goes go on by themselves until they are shown, the history has no more,
+                    // or a page nothing answered ends the chain. Each go asks at least a page, which moves a floor or ends a channel, so the chain ends with the history.
+                    let opening = last != .stuck && shownNow < Self.endedRows
+                    if onBoard, boardHasMore, opening || (boardAtEnd > 0 && current && (scrolled || (last != .stuck && !added))) { boardGo() }
                 }
             }
             var unanswered = false

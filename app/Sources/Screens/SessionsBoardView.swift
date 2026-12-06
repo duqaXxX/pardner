@@ -1,4 +1,4 @@
-// The sessions board's views (sessions board design 2, 6 and 7, and the revision's spec, 2026-12-05): its header, the three groups of rows, `Show N more`, the end row that asks the older pages, the empty board and the
+// The sessions board's views (sessions board design 2, 6 and 7, and the revision's spec, 2026-12-05): its header, the three groups of rows, `Show more`, the end row that asks the older pages, the empty board and the
 // row itself. The row reads nothing of `MainWindow`: it takes the board's row, a compact flag and closures, so that the menu bar panel (#180) draws the same row.
 // Every value is the prototype's (actions' sessions board prototype spec), with the app's colour tokens in place of its light greys (design, D7).
 import AppKit
@@ -120,13 +120,16 @@ struct SessionsBoardView: View {
     let show: (Data) -> Void
     /// `#channel` on a row was clicked: the row's channel opens at its thread, as `Go to #channel` in the panel does.
     var goToChannel: (SessionsBoard.Row) -> Void = { _ in }
-    /// `Show N more` was clicked: every loaded ended row shows, and the end row is mounted. The board leaving the screen folds the group again, since the view goes with it.
+    /// The link under the folded group (`Show more`, `Show N more`) was clicked: every loaded ended row shows, and the end row is mounted. The board leaving the screen folds the group again, since the view goes with it.
     @State private var showsAllEnded = false
     /// The row the arrow keys moved to, which Return opens; nil while they have not moved it (the chosen row, the panel's thread, is the selection then) and after a row opened.
     @State private var picked: ThreadPlace?
     /// The keyboard is in the list: a view that holds the focus gets the arrows and Return, and a text field or the composer, which hold it themselves, keep theirs. Esc is not handled here: it goes on to
     /// the window's `onExitCommand`, which closes the panel.
     @FocusState private var focused: Bool
+
+    /// The space between two rows of a group (8, hand test 2 of 2026-12-06); a row stays 48 high.
+    static let rowGap: CGFloat = 8
 
     /// The list's widest content: the rows stay readable on a wide window.
     static let listWidth: CGFloat = 960
@@ -142,13 +145,16 @@ struct SessionsBoardView: View {
     /// The first pages are not read (and the link has not stopped). The empty board waits for them, so that it does not flash before the rows; a later go shows the end row's spinner.
     private var reading: Bool { history?.readsFirstPages(of: channels) ?? false }
 
+    /// The history has pages left to load, so that the ended count is a part and not the total.
+    private var historyHasMore: Bool { history?.boardHasMore(horizon: board.horizonChannel, channels: channels) ?? false }
+
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     group("Waiting for you", board.waiting, of: board.waiting.count, first: true)
                     group("Running", board.running, of: board.running.count, first: board.waiting.isEmpty)
-                    group("Ended", showsAllEnded ? board.ended : Array(board.collapsedEnded), of: board.ended.count, first: board.waiting.isEmpty && board.running.isEmpty)
+                    group("Ended", showsAllEnded ? board.ended : Array(board.collapsedEnded), of: board.endedCount(more: historyHasMore), first: board.waiting.isEmpty && board.running.isEmpty)
                     showMore
                     // Before the click no end row is mounted: scrolling to the end of five rows would load further pages for rows nobody asked to see. Five rows or fewer have no link, so the row stands as it did.
                     if showsAllEnded || board.endedHidden == 0 { end }
@@ -207,10 +213,10 @@ struct SessionsBoardView: View {
     /// The link under the ended rows that are not shown, as far left as the rows' titles (12 of padding, the 16 point icon and the gap), with a small progress beside it while a board go runs: folded, the
     /// group has no end row, which is where the go shows otherwise.
     @ViewBuilder private var showMore: some View {
-        if !showsAllEnded, board.endedHidden > 0 {
+        if !showsAllEnded, let words = board.showMoreWords(more: historyHasMore) {
             HStack(spacing: 8) {
                 Button { showsAllEnded = true } label: {
-                    Text("Show \(board.endedHidden) more").font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.brandText).contentShape(Rectangle())
+                    Text(words).font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.brandText).contentShape(Rectangle())
                 }
                 .buttonStyle(.clickable)
                 if history?.isBoardAsking == true { ProgressView().controlSize(.small).accessibilityLabel("Loading older sessions") }
@@ -219,18 +225,21 @@ struct SessionsBoardView: View {
         }
     }
 
-    /// A heading with the group's count beside it, over its rows; 22 points above it but the first. `of` is the group's whole count, which the rows shown may be fewer than.
-    @ViewBuilder private func group(_ title: String, _ rows: [SessionsBoard.Row], of count: Int, first: Bool) -> some View {
+    /// A heading with the group's count beside it, over its rows; 22 points above it but the first. `of` is the group's whole count, which the rows shown may be fewer than; nil when it is not known (the
+    /// ended group while the history has more to load), and the heading stands alone.
+    @ViewBuilder private func group(_ title: String, _ rows: [SessionsBoard.Row], of count: Int?, first: Bool) -> some View {
         if !rows.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(PardnerFont.ui(size: 13, weight: .semibold))
-                Text("\(count)").font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.muted)
+                if let count { Text("\(count)").font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.muted) }
             }
             .frame(minHeight: 18)
             .padding(.horizontal, 12).padding(.bottom, 6).padding(.top, first ? 0 : 22)
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
             ForEach(rows) { row in
+                // The room between two rows is outside the row, so that the band, the hover and the click stay on the 48 points of the row itself.
                 SessionRowView(row: row, compact: compact, actions: .of(row, composers: composers, open: { focused = true; picked = nil; open(row) }, openChannel: { goToChannel(row) }), look: look, chosen: selected == row.location)
+                    .padding(.top, row.id == rows[0].id ? 0 : Self.rowGap)
             }
         }
     }
@@ -320,8 +329,11 @@ struct SessionRowView: View {
 
     /// The gap between the row's parts: 12. With the panel open at the window's least width a command approval's row has 396 points, 12 to 26 short of the icon, the pill, three buttons and the time column
     /// even with the title block at nothing: the pill gives way there (`roomForPill`), and the gaps are 8, the buttons' own padding (`RowButton`) 8 and the space between them 4, so that the time column stays whole
-    /// at the row's right end and the title block keeps `commandLeast` for the detail's text.
+    /// at the row's right end and the title block keeps `commandLeast` for the detail's text. Between the title block and what follows it the space is `detailGap`, wider than this gap.
     private var gap: CGFloat { compact ? 8 : 12 }
+
+    /// The space between the title block, whose detail may be cut, and what follows it: the pill, or the buttons when there is no pill (16, hand test 2 of 2026-12-06; it was the row's own gap, 8 with the panel open and 12 otherwise).
+    static let detailGap: CGFloat = 16
 
     /// The time column's least width, the last element of every row; a longer time (`Dec 30, 2025`) widens it, since the spec never truncates a time.
     static let timeWidth: CGFloat = 72
@@ -331,14 +343,15 @@ struct SessionRowView: View {
     /// never gives way below this, and the channel and the bot give way before it does. Round 1 kept 60 points for the whole detail: the separator (10.0) and `Bash ` (30.3) took 40 of them and left one character.
     static let commandLeast: CGFloat = 65
 
-    /// The most a tool's name takes before the command: a name wider is cut with an ellipsis, so that the separator, the tool and `commandLeast` fit the 136 points the title block has at the least window
-    /// beside Allow, Deny, Stop and the time (10.0 + 60 + 65 = 135).
-    static let leadMost: CGFloat = 60
+    /// The most a tool's name takes before the command: a name wider is cut with an ellipsis, so that the separator, the tool and `commandLeast` fit the 120 points the title block's text has at the least window
+    /// with the panel open (its 128, less the 8 of padding that keep `detailGap` before Allow, Deny, Stop and the time): 10.0 + 45 + 65 = 120. With 60 the gap before Allow was 1 point, hand test 2 of 2026-12-06.
+    /// It holds in a compact row, the narrow one; a full row keeps `leadMostWide`, so that `WebFetch` and `TodoWrite` (59 points) stay whole where there is room.
+    static let leadMost: CGFloat = 45, leadMostWide: CGFloat = 60
 
-    /// The width the tool's name is given: its own, in the line's face (Inter 12), up to `leadMost`; fixed, so that no other part of the line takes it.
-    static func leadWidth(_ text: String) -> CGFloat {
+    /// The width the tool's name is given: its own, in the line's face (Inter 12), up to `leadMost` in a compact row and `leadMostWide` in a full one; fixed, so that no other part of the line takes it.
+    static func leadWidth(_ text: String, compact: Bool) -> CGFloat {
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: PardnerFont.uiCT(size: 12, weight: .regular)]))
-        return min(ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))) + 1, leadMost)
+        return min(ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))) + 1, compact ? leadMost : leadMostWide)
     }
 
     /// The room the title block must have for a compact row to draw its pill: below it the pill gives way, before anything else does.
@@ -400,6 +413,8 @@ struct SessionRowView: View {
             }
             // The ideal width is what `ViewThatFits` measures a compact row by: the room the pill needs the title block to have, else the least it keeps.
             .frame(minWidth: Self.commandLeast, idealWidth: showsPill ? Self.roomForPill : Self.commandLeast, maxWidth: .infinity, alignment: .leading)
+            // The title block's detail is cut at its end, close to the pill (or the buttons): `detailGap` stands between them, the row's own gap and the rest as padding.
+            .padding(.trailing, Self.detailGap - gap)
             // The pill, the buttons and the time keep their size and are placed first, so that what gives way in a narrow column is the title block, never a button, the pill or the time.
             HStack(spacing: gap) {
                 if showsPill { pill.allowsHitTesting(false) }
@@ -459,7 +474,7 @@ struct SessionRowView: View {
         let words = HStack(spacing: 0) {
             Text(verbatim: Self.dot).lineLimit(1).fixedSize()
             if let lead = detail.lead {
-                Text(verbatim: lead + " ").foregroundStyle(ink).lineLimit(1).truncationMode(.tail).frame(width: Self.leadWidth(lead + " "), alignment: .leading)
+                Text(verbatim: lead + " ").foregroundStyle(ink).lineLimit(1).truncationMode(.tail).frame(width: Self.leadWidth(lead + " ", compact: compact), alignment: .leading)
             }
             Text(verbatim: detail.text).font(detail.monospaced ? PardnerFont.mono(size: 12, weight: .regular) : PardnerFont.ui(size: 12, weight: .regular))
                 .foregroundStyle(ink).lineLimit(1).truncationMode(.tail)

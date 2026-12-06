@@ -349,7 +349,8 @@ final class SessionRowWholeCommandTests: XCTestCase {
                 XCTAssertEqual(with.detail.width, without.detail.width, accuracy: 1, "\(label): the command keeps the room it had")
             } else if whole < 300 {
                 XCTAssertEqual(taken, whole, accuracy: 2, "\(label): the path shows whole beside a command that is long")
-                XCTAssertEqual(with.detail.width, without.detail.width - taken, accuracy: 2, "\(label): and the command is what gave way")
+                // The command's text is cut at a character of the monospace face (7.2 points), so the width it takes follows the room in steps of one: 8 points hold one step.
+                XCTAssertEqual(with.detail.width, without.detail.width - taken, accuracy: 8, "\(label): and the command is what gave way")
                 XCTAssertGreaterThanOrEqual(with.detail.width - before, SessionRowView.commandLeast - 2, "\(label): to its own least at most")
             } else {
                 XCTAssertGreaterThan(taken, 20, "\(label): the path shows what is spare")
@@ -359,8 +360,18 @@ final class SessionRowWholeCommandTests: XCTestCase {
         }
     }
 
-    /// A tool named at length (an MCP tool's `mcp__server__tool`) is cut at `leadMost` with an ellipsis: it takes no more of the row than that, so the command keeps its room and Allow, Deny, Stop and the time
-    /// stay whole at the least column.
+    /// The cap on a tool's name holds in a compact row alone: a full row keeps `WebFetch` (59 points) whole, a compact one cuts it at `leadMost`, and a short name is its own width in both.
+    func testAToolsNameIsCutAt45PointsInACompactRowAndAt60InAFullOne() {
+        XCTAssertEqual(SessionRowView.leadWidth("WebFetch ", compact: true), SessionRowView.leadMost)
+        XCTAssertGreaterThan(SessionRowView.leadWidth("WebFetch ", compact: false), SessionRowView.leadMost, "a full row keeps WebFetch whole")
+        XCTAssertLessThanOrEqual(SessionRowView.leadWidth("WebFetch ", compact: false), SessionRowView.leadMostWide)
+        XCTAssertEqual(SessionRowView.leadWidth("mcp__claude-in-chrome__javascript_tool ", compact: false), SessionRowView.leadMostWide)
+        XCTAssertEqual(SessionRowView.leadWidth("Bash ", compact: true), SessionRowView.leadWidth("Bash ", compact: false))
+        XCTAssertLessThan(SessionRowView.leadWidth("Bash ", compact: true), SessionRowView.leadMost)
+    }
+
+    /// A tool named at length (an MCP tool's `mcp__server__tool`) is cut at `leadMost` with an ellipsis: it takes no more of the row than that, so the command keeps its room, `detailGap` stands before Allow
+    /// (the separator, `leadMost` and `commandLeast` fit the 120 points the title block's text has there), and Allow, Deny, Stop and the time stay whole at the least column.
     func testAToolNamedAtLengthIsCutAndTheRowStaysWhole() throws {
         let tool = "mcp__claude-in-chrome__javascript_tool"
         let (row, model, composers) = try fixture(.permission(tool: tool, input: ["command": longCommand]))
@@ -371,7 +382,7 @@ final class SessionRowWholeCommandTests: XCTestCase {
         XCTAssertEqual(column.count, 3, "Allow, Deny and Stop")
         let stop = try XCTUnwrap(column.last)
         XCTAssertLessThanOrEqual(stop.maxX + 8 + SessionRowView.timeWidth, columns - 12 + 1, "the time column stays whole at the row's right end")
-        XCTAssertLessThanOrEqual(detail.maxX, try XCTUnwrap(column.first).minX, "the detail ends before Allow")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(column.first).minX - detail.maxX, SessionRowView.detailGap - 1, "16 points stand between the detail and Allow, as for a shell command and Bash")
         XCTAssertGreaterThanOrEqual(detail.width - width(of: " \u{00B7} ", PardnerFont.uiCT(size: 12, weight: .regular)) - SessionRowView.leadMost, SessionRowView.commandLeast - 2, "the command keeps its room beside a tool cut at its most")
     }
 
@@ -383,7 +394,11 @@ final class SessionRowWholeCommandTests: XCTestCase {
             let detail = try XCTUnwrap(detailButton(hosting))
             return try XCTUnwrap(buttons(hosting).first).minX - detail.maxX
         }
-        XCTAssertLessThan(try gapBeforeAllow(Columns.conversationLeast - 24), 20, "at the least width nothing stands between the detail and Allow")
+        // 16 points stand between the cut detail and Allow (`detailGap`, 8 before the hand test of 2026-12-06); the detail's text is cut at a character, up to 7.2 points short of its room.
+        let least = try gapBeforeAllow(Columns.conversationLeast - 24)
+        XCTAssertEqual(SessionRowView.detailGap, 16)
+        XCTAssertGreaterThanOrEqual(least, SessionRowView.detailGap - 1, "the cut detail is 16 points from Allow")
+        XCTAssertLessThan(least, SessionRowView.detailGap + 8, "and nothing but the gap stands between the detail and Allow at the least width")
         XCTAssertGreaterThan(try gapBeforeAllow(900), 80, "with the room, the pill stands there")
     }
 

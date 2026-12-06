@@ -815,6 +815,27 @@ final class SessionsBoardTests: XCTestCase {
         XCTAssertEqual(built(Deck()).endedHidden, 0)
     }
 
+    /// A count only when it is the total: the loaded ended rows are a part while the history has more to load, so the group has no count and the link no number; once all is loaded both say it.
+    func testTheEndedCountAndTheLinkCarryNumbersOnlyWhenTheHistoryHasNoMore() {
+        var deck = Deck()
+        for n in 0..<8 { deck.ended("e\(n)", in: one, at: Double(n * 10), answered: Double(n * 10 + 5)) }
+        let board = built(deck)
+        XCTAssertNil(board.endedCount(more: true), "the heading stands alone while the history has more")
+        XCTAssertEqual(board.showMoreWords(more: true), "Show more")
+        XCTAssertEqual(board.endedCount(more: false), 8, "all loaded: the total")
+        XCTAssertEqual(board.showMoreWords(more: false), "Show 3 more")
+    }
+
+    func testThereIsNoLinkWhenNoEndedRowIsHiddenWhateverTheHistoryHolds() {
+        var deck = Deck()
+        for n in 0..<5 { deck.ended("e\(n)", in: one, at: Double(n * 10), answered: Double(n * 10 + 5)) }
+        let board = built(deck)
+        XCTAssertNil(board.showMoreWords(more: true))
+        XCTAssertNil(board.showMoreWords(more: false))
+        XCTAssertEqual(board.endedCount(more: false), 5)
+        XCTAssertNil(built(Deck()).showMoreWords(more: false))
+    }
+
     // MARK: the unread dot
 
     /// Marks and a floor long before the deck's times (1.7e9 seconds), in memory: every reply of the deck is after the floor.
