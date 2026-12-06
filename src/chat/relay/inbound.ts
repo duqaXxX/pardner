@@ -34,7 +34,7 @@ import type {
   OwnerAnswer,
   ThreadRef,
 } from "../seam.ts";
-import { attach } from "./attachments.ts";
+import { attach, imagePositions } from "./attachments.ts";
 import { type Owner, ownerAlone } from "./footer.ts";
 import { idOf, referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
@@ -662,7 +662,8 @@ export class Inbound {
       plain: text,
       bare: text,
       literal: held.length > 0,
-      content: () => (built ??= this.#content(run, channel, thread, text, held.splice(0))),
+      content: () =>
+        (built ??= this.#content(run, channel, thread, text, held.splice(0), body.images)),
       // The core is done with the prompt: its replies are written, and the answer closes it. Not once
       // stopped: a prompt the core never finished stays unanswered, and is read as cut after a restart.
       handled: (session) => {
@@ -689,9 +690,19 @@ export class Inbound {
     thread: string | undefined,
     text: string,
     opened: Bytes[],
+    images: unknown,
   ) {
     if (opened.length === 0) return text;
-    const got = await attach(text, run.body.files, opened, this.#o.uploads, this.#o.images());
+    // A malformed key is skipped whole: an app that wrote one bad offset cannot be trusted on the others.
+    const positions = imagePositions(images, text) ?? [];
+    const got = await attach(
+      text,
+      run.body.files,
+      opened,
+      this.#o.uploads,
+      this.#o.images(),
+      positions,
+    );
     if (typeof got !== "object" || !("refusal" in got)) return got;
     const id = toHex(run.ref.device) + toHex(run.ref.name);
     await this.#finish(run, channel, thread ?? id, got.refusal, undefined, thread !== undefined);

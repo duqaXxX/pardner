@@ -944,6 +944,11 @@ final class ComposerModelTests: XCTestCase {
         let c = composer(thread: reading().mine, reading: hinted())
         XCTAssertTrue(c.takeSuggestion())
         XCTAssertEqual(c.text, "run the tests")
+        XCTAssertFalse(c.fieldWroteText, "the model set it: a field made anew shows it as typed")
+        c.edited("x", fieldWrote: true)
+        XCTAssertTrue(c.fieldWroteText)
+        c.edited("")
+        XCTAssertTrue(c.takeSuggestion())
         XCTAssertNil(c.suggestion, "the field holds text now")
         XCTAssertFalse(c.takeSuggestion(), "nothing to take twice")
         await c.submit()?.value

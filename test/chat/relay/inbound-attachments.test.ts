@@ -4,11 +4,13 @@
  * message the core receives. The rules themselves are in `attachments.test.ts`.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+import { imagePositions } from "../../../src/chat/relay/attachments.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { hex } from "../../protocol/bot.ts";
 import { fill } from "../../protocol/sequence.ts";
@@ -252,3 +254,158 @@ test("a whole-channel deletion of another channel leaves a pending prompt, and i
   await r.echo();
   assert.equal(r.messages.length, 1, "the prompt of its own channel runs");
 });
+
+// Images in place (expanded composer design 4.2 and 4.3): `images` says where each image sits in the text.
+const sha = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+const b64 = (data: Uint8Array) => Buffer.from(data).toString("base64");
+const imageAt = (data: Uint8Array) => ({ type: "image", mediaType: "image/png", data: b64(data) });
+const words = (text: string) => ({ type: "text", text });
+
+test("images reach the agent at their place in the text, the files list ending it", async () => {
+  const r = rig();
+  const one = png(20, 10);
+  const two = png(30, 10);
+  const content = "look [Image 1] and [Image 2] ok";
+  const { item, message } = await received(
+    r,
+    {
+      text: content,
+      images: [
+        { at: 14, sha256: sha(one), name: "one.png" },
+        { at: 28, sha256: sha(two), name: "two.png" },
+      ],
+    },
+    [
+      { bytes: two, type: "image/png", name: "two.png" },
+      text("notes.txt"),
+      { bytes: one, type: "image/png", name: "one.png" },
+    ],
+  );
+  const path = join(r.uploads, `${hex(item.files[1]?.id as Bytes)}-notes.txt`);
+  assert.deepEqual(await message.content(), [
+    words("look [Image 1]"),
+    imageAt(one),
+    words(" and [Image 2]"),
+    imageAt(two),
+    words(` ok\n\nAttached files:\n- ${path}`),
+  ]);
+  assert.equal(message.text, content, "the text the core reads is the one the owner wrote");
+});
+
+test("a malformed images key is skipped whole: the prompt is the one of a body without it", async () => {
+  const shot = png(20, 10);
+  const files = [{ bytes: shot, type: "image/png", name: "s.png" }, text("n.txt")];
+  const plain = async (content: object) => {
+    const r = rig();
+    const { item, message } = await received(r, content, files);
+    const path = join(r.uploads, `${hex(item.files[1]?.id as Bytes)}-n.txt`);
+    return JSON.stringify(await message.content()).replaceAll(path, "<path>");
+  };
+  const body = "a [Image 1] b";
+  const today = await plain({ text: body });
+  assert.match(today, /Attached files/);
+  const good = { at: 11, sha256: sha(shot) };
+  for (const images of [
+    "images",
+    { at: 11, sha256: sha(shot) },
+    [good, { at: 11, sha256: sha(shot) }],
+    [{ ...good, at: 99 }],
+    [{ ...good, sha256: sha(shot).toUpperCase().replace(/[0-9]/g, "A") }],
+    [good, null],
+  ]) {
+    assert.equal(await plain({ text: body, images }), today, JSON.stringify(images));
+  }
+  // The same body with a well-formed key is not the same prompt: the test above is not vacuous.
+  assert.notEqual(await plain({ text: body, images: [good] }), today);
+});
+
+test("an older body with no images key gives today's prompt", async () => {
+  const r = rig();
+  const shot = png(20, 10);
+  const { message } = await received(r, { text: "look [Image 1] here" }, [
+    { bytes: shot, type: "image/png", name: "s.png" },
+  ]);
+  assert.deepEqual(await message.content(), [words("look [Image 1] here"), imageAt(shot)]);
+});
+
+test("an entry whose digest matches no image is dropped alone", async () => {
+  const r = rig();
+  const shot = png(20, 10);
+  const { message } = await received(
+    r,
+    {
+      text: "a [Image 1] b [Image 2] c",
+      images: [
+        { at: 11, sha256: "0".repeat(64) },
+        { at: 23, sha256: sha(shot) },
+      ],
+    },
+    [{ bytes: shot, type: "image/png", name: "s.png" }],
+  );
+  assert.deepEqual(await message.content(), [
+    words("a [Image 1] b [Image 2]"),
+    imageAt(shot),
+    words(" c"),
+  ]);
+});
+
+test("a message with images keys and no file reads as text, as today", async () => {
+  const r = rig();
+  r.prompt({ text: "hello [Image 1]", images: [{ at: 15, sha256: "0".repeat(64) }] });
+  await r.feed();
+  await r.echo();
+  assert.equal(await r.messages[0]?.content(), "hello [Image 1]");
+});
+
+// The vectors the app's tests rebuild (`prompt-images-content.json`): the bot takes the positions each case says.
+type Vector = {
+  name: string;
+  content: { text: string; images?: unknown };
+  positions: { at: number; sha256: string }[] | null;
+  appBuilt?: boolean;
+};
+const vectors = JSON.parse(
+  readFileSync(
+    new URL("../../protocol/content-vectors/prompt-images-content.json", import.meta.url),
+    "utf8",
+  ),
+) as { bytes: Record<string, { utf8: string }>; cases: Vector[] };
+
+test("the digests of the vectors are those of their synthetic bytes", () => {
+  assert.ok(Object.keys(vectors.bytes).length >= 2);
+  for (const [digest, { utf8 }] of Object.entries(vectors.bytes)) {
+    assert.equal(sha(Buffer.from(utf8)), digest);
+  }
+});
+
+test("the vectors cover every kind of case the design names", () => {
+  const names = vectors.cases.map((c) => c.name).join("\n");
+  for (const kind of [
+    /middle/,
+    /emoji/,
+    /very end/,
+    /only an image/,
+    /at is negative/,
+    /past the text/,
+    /not an integer/,
+    /offsets repeat/,
+    /offsets fall/,
+    /surrogate pair/,
+    /sha256 is short/,
+    /sha256 is uppercase/,
+    /matches no file/,
+    /same bytes/,
+    /no images key/,
+  ]) {
+    assert.match(names, kind);
+  }
+  assert.ok(vectors.cases.some((c) => c.appBuilt === true));
+  assert.ok(vectors.cases.some((c) => c.positions === null));
+});
+
+for (const c of vectors.cases) {
+  test(`the bot takes the positions of the vector: ${c.name}`, () => {
+    const got = imagePositions(c.content.images, c.content.text);
+    assert.deepEqual(got ?? null, c.positions);
+  });
+}

@@ -36,6 +36,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return placed
     }
 
+    /// What `defaultWindowPlacement` returns for the composer's window: `MainScreen.composerShare` of the main window's width and height, centred over it, at every opening. The frame is the
+    /// window's size (a titled window like the reply and file windows: `.frame`), and the title bar is inside it.
+    func placeComposer(fallback: CGRect) -> (position: CGPoint, size: CGSize) {
+        let frame = MainScreen.composerFrame(over: mainWindow, fallback: fallback)
+        return (frame.origin, frame.size)
+    }
+
     /// Before a kept window is shown again: it goes to the main window's screen when it is hidden on another (a closed `Window` scene's window reopens at
     /// its last frame, with no placement call). A first opening has no kept window, and the scene's placement does it.
     func moveKeptWindow(_ id: String, _ rule: MainScreen.Rule) {
@@ -107,6 +114,13 @@ struct PardnerApp: App {
     private nonisolated static func placement(_ scene: String, _ rule: MainScreen.Rule, _ delegate: AppDelegate, content: CGSize, bar: MainScreen.Bar, _ context: WindowPlacementContext) -> WindowPlacement {
         let fallback = context.defaultDisplay.visibleRect
         let placed = MainActor.assumeIsolated { delegate.place(scene, rule, content: content, bar: bar, fallback: fallback) }
+        return WindowPlacement(placed.position, size: placed.size)
+    }
+
+    /// The composer window's placement: the same call, off the actor's checking, as `placement`.
+    private nonisolated static func composerPlacement(_ delegate: AppDelegate, _ context: WindowPlacementContext) -> WindowPlacement {
+        let fallback = context.defaultDisplay.visibleRect
+        let placed = MainActor.assumeIsolated { delegate.placeComposer(fallback: fallback) }
         return WindowPlacement(placed.position, size: placed.size)
     }
 
@@ -211,6 +225,14 @@ struct PardnerApp: App {
         }
         .defaultSize(Self.fileSize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
         .defaultWindowPlacement { _, context in Self.placement(WindowID.file, .centered, appDelegate, content: Self.fileSize, bar: .frame, context) }
+        // A long text written in a window of its own (expanded composer design, 3): one window per place, closed by the window's controls. It opens at 60% of the main window,
+        // centred over it, at every opening: the placement closure runs for each new window, and the owner's size is not kept (`restorationBehavior(.disabled)`).
+        WindowGroup("Message", id: WindowID.composer, for: ComposerPlace.self) { $place in
+            ComposerWindow(place: place, conversation: delegate.pairing.conversation, composers: delegate.pairing.composers)
+                .environment(\.link, delegate.pairing.link)
+        }
+        .restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
+        .defaultWindowPlacement { _, context in Self.composerPlacement(appDelegate, context) }
         // A wide table read whole (wide-table preview): one window per table, as wide as the table within the screen, closed by the window's controls.
         WindowGroup("Table", id: WindowID.table, for: TableContent.self) { $content in
             TableWindow(content: content)

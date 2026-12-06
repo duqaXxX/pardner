@@ -1,5 +1,6 @@
 // The files a composer holds until Send (attachments design 3.1): read, typed, and for an image made one Claude reads, with the refusals the composer
 // owes before anything is sent. Nothing is stored: the bytes live in the composer until Send hands them to the link.
+import Conversation
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -9,6 +10,18 @@ public enum AttachmentSource: Sendable, Equatable {
     case file(URL)
     case image(Data)
     case named(Data, String)
+
+    /// Whether the source reads as an image, which the field takes inline at the caret: a board's image, or a file or a named one whose extension is an image's. A source that
+    /// then does not decode is refused as any file is, with the notice.
+    var isImage: Bool {
+        switch self {
+        case .image: true
+        case .file(let url): Self.isImage(name: url.lastPathComponent)
+        case .named(_, let name): Self.isImage(name: name)
+        }
+    }
+
+    private static func isImage(name: String) -> Bool { UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .image) == true }
 }
 
 /// The figures of the composer's refusals and of the images' limits, copied with their source: the bot judges the same figures again.
@@ -34,13 +47,15 @@ public struct Attachment: Identifiable, Sendable, Equatable {
     public let data: Data
     /// What the chip draws for an image; nil for any other file.
     let thumbnail: Thumbnail?
+    /// The id of the marker in the field's text that stands for this image; nil for a file held as a chip above the field.
+    var marker: UUID?
 
     public static func == (a: Attachment, b: Attachment) -> Bool { a.id == b.id }
 
     var isImage: Bool { Attachment.imageTypes.contains(type) }
     private var sealed: Int { data.count + AttachmentLimits.seal }
     /// The types that go as images; the thread draws a file of one as a thumbnail.
-    static let imageTypes = Set([UTType.png, .jpeg, .gif, .webP].compactMap(\.preferredMIMEType))
+    static let imageTypes = FileInfo.imageTypes
 
     private static func tooLarge(_ name: String) -> String { "\u{201C}\(name)\u{201D} is over 100 MiB, the most one file can be." }
 
@@ -88,7 +103,9 @@ public struct Attachment: Identifiable, Sendable, Equatable {
 
     private init(_ image: ImageFile) { self.init(name: image.name, type: image.type, data: image.data, thumbnail: Thumbnail.make(from: image.data)) }
 
-    init(name: String, type: String, data: Data, thumbnail: Thumbnail?) { (self.name, self.type, self.data, self.thumbnail) = (name, type, data, thumbnail) }
+    init(name: String, type: String, data: Data, thumbnail: Thumbnail?, marker: UUID? = nil) {
+        (self.name, self.type, self.data, self.thumbnail, self.marker) = (name, type, data, thumbnail, marker)
+    }
 }
 
 /// A source that could not be read, in the words of the notice.

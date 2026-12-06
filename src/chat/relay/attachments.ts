@@ -4,6 +4,7 @@
  * refused stops the whole message: a prompt without its attachment would mislead the agent.
  */
 import { isUtf8 } from "node:buffer";
+import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { lstat, mkdir, readdir, unlink, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
@@ -316,27 +317,78 @@ export async function save(
   return path;
 }
 
-/** The owner's text with the saved files' paths; with images, one message of content parts. */
+/** Where the owner's app put an image in the text (expanded composer design 4.2): the UTF-16 offset just after its marker, and the digest of its bytes. */
+export interface ImagePosition {
+  readonly at: number;
+  readonly sha256: string;
+}
+
+const SHA256 = /^[0-9a-f]{64}$/;
+const isHigh = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;
+const isLow = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
+
+/** The `images` key of a prompt's content read against its `text`; undefined when the key or any entry is malformed. */
+export function imagePositions(value: unknown, text: string): ImagePosition[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const positions: ImagePosition[] = [];
+  let before = -1;
+  for (const entry of value as unknown[]) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return undefined;
+    const { at, sha256 } = entry as Record<string, unknown>;
+    if (typeof at !== "number" || !Number.isInteger(at) || at < 0 || at > text.length)
+      return undefined;
+    if (at <= before) return undefined;
+    // An offset between the two halves of a surrogate pair would cut a character in two.
+    if (isHigh(text.charCodeAt(at - 1)) && isLow(text.charCodeAt(at))) return undefined;
+    if (typeof sha256 !== "string" || !SHA256.test(sha256)) return undefined;
+    positions.push({ at, sha256 });
+    before = at;
+  }
+  return positions;
+}
+
+/** The owner's text with the saved files' paths; with images, content parts with each placed image after its slice. */
 export function promptFor(
   text: string,
-  images: readonly { mediaType: string; data: Bytes }[],
+  images: readonly { mediaType: string; data: Bytes; at?: number }[],
   paths: readonly string[],
 ): PromptContent {
-  if (paths.length > 0) {
-    const listed = paths.map((path) => `- ${path}`).join("\n");
-    text = text ? `${text}\n\nAttached files:\n${listed}` : `Attached files:\n${listed}`;
+  const listed =
+    paths.length > 0 ? `Attached files:\n${paths.map((path) => `- ${path}`).join("\n")}` : "";
+  const image = ({ mediaType, data }: { mediaType: string; data: Bytes }): ImagePart => ({
+    type: "image",
+    mediaType,
+    data: Buffer.from(data).toString("base64"),
+  });
+  const placed = images.flatMap((i) => (i.at === undefined ? [] : [{ ...i, at: i.at }]));
+  if (placed.length === 0) {
+    if (listed) text = text ? `${text}\n\n${listed}` : listed;
+    if (images.length === 0) return text;
+    const parts: (TextPart | ImagePart)[] = text ? [{ type: "text", text }] : [];
+    for (const i of images) parts.push(image(i));
+    return parts;
   }
-  if (images.length === 0) return text;
-  const parts: (TextPart | ImagePart)[] = text ? [{ type: "text", text }] : [];
-  for (const { mediaType, data } of images) {
-    parts.push({ type: "image", mediaType, data: Buffer.from(data).toString("base64") });
+  const parts: (TextPart | ImagePart)[] = [];
+  let from = 0;
+  for (const i of placed.sort((a, b) => a.at - b.at)) {
+    const slice = text.slice(from, i.at);
+    if (slice.trim() !== "") parts.push({ type: "text", text: slice });
+    parts.push(image(i));
+    from = i.at;
   }
+  const rest = text.slice(from);
+  const tail = rest.trim() !== "";
+  if (tail) parts.push({ type: "text", text: listed ? `${rest}\n\n${listed}` : rest });
+  for (const i of images) if (i.at === undefined) parts.push(image(i));
+  if (!tail && listed) parts.push({ type: "text", text: listed });
   return parts;
 }
 
 /**
  * The prompt for `text` and the opened `bytes` of its `files`, or the refusal to tell the owner. Nothing is saved
- * until every file passed: a refused message leaves no copy behind. `limits` are the agent's images.
+ * until every file passed: a refused message leaves no copy behind. `limits` are the agent's images. `positions`
+ * (from `imagePositions`) say where in `text` the images sit: each is matched by the SHA-256 of the opened bytes to
+ * an image the agent accepts, equal images in turn, and an entry that matches none is dropped alone.
  */
 export async function attach(
   text: string,
@@ -344,6 +396,7 @@ export async function attach(
   bytes: readonly Bytes[],
   folder: string,
   limits: ImageLimits | undefined,
+  positions: readonly ImagePosition[] = [],
 ): Promise<PromptContent | { refusal: string }> {
   const items = files.map((file, i) => ({ file, type: file.type, bytes: bytes[i] as Bytes }));
   const refuse = (name: string, reason: string) => ({
@@ -358,7 +411,7 @@ export async function attach(
   }
   const together = imagesRefusal(items, limits);
   if (together !== null) return { refusal: together };
-  const images: { mediaType: string; data: Bytes }[] = [];
+  const images: { mediaType: string; data: Bytes; at?: number }[] = [];
   const paths: string[] = [];
   for (const { file, bytes: data } of items) {
     if (isImage(file.type) && limits?.types.includes(file.type)) {
@@ -374,5 +427,20 @@ export async function attach(
       return refuse(file.name, error.message);
     }
   }
+  placeImages(images, positions);
   return promptFor(text, images, paths);
+}
+
+/** Gives each image the offset of the first entry, in text order, whose digest is its own and that no image took yet. */
+function placeImages(
+  images: { data: Bytes; at?: number }[],
+  positions: readonly ImagePosition[],
+): void {
+  if (positions.length === 0) return;
+  const digests = images.map((i) => createHash("sha256").update(i.data).digest("hex"));
+  for (const { at, sha256 } of positions) {
+    const taker = digests.findIndex((d, i) => d === sha256 && images[i]?.at === undefined);
+    const image = images[taker];
+    if (image) image.at = at;
+  }
 }

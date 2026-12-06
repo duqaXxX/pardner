@@ -18,6 +18,8 @@ public enum WindowID {
     public static let file = "file"
     /// One window per table opened, by value (`TableContent`).
     public static let table = "table"
+    /// One window per composer place, by value (`ComposerPlace`).
+    public static let composer = "composer"
 }
 
 /// What every window root shares (app windows design 4, 7.2): it dismisses itself when its model holds nothing (the Window menu is

@@ -2,6 +2,7 @@
 // rows of the messages on their way, and the drafts. One model per composer: the channel's under the Conversation tab and each thread's under
 // its panel, kept by `Composers` for the app's life. The controller sends; this holds the field, the rows and what the last act answered.
 import Conversation
+import CryptoKit
 import Foundation
 import Observation
 import Relay
@@ -97,6 +98,9 @@ public final class ComposerModel {
     /// Whether `text` is Markdown the field shows with its formatting when it reads back as the same text: one that came back from a failed send, or the rest
     /// after a mention. Any other text the model sets (the bot's suggestion) goes in as typed, so that the bot gets exactly what the person sees.
     public private(set) var textRestored = false
+    /// Whether the field itself wrote `text` (typed or edited in a field): a field made anew then shows its Markdown as formatting. A text the model sets as typed (the
+    /// bot's suggestion) is not, and stays as the person saw it.
+    private(set) var fieldWroteText = false
     /// The bot the channel composer's message is a prompt to; nil sends a text.
     public private(set) var label: Data?
     /// Escape closed the bot list: it stays closed until the `@` that opened it goes, or the field is a lone `@` again.
@@ -107,14 +111,31 @@ public final class ComposerModel {
     /// Counts the notices set, the same text again included, so that the view announces each one.
     public private(set) var noticeCount = 0
 
-    /// The files the field holds, sent with the text.
+    /// The files the field holds, sent with the text: the chips above the field, and the images its markers stand for (an image no marker names is kept for an undo
+    /// and counts nowhere, see `counted`).
     public private(set) var attachments: [Attachment] = []
+    /// One entry for each U+FFFC of `text`, in order: the id of the marker the field holds there, nil for a U+FFFC that carries none (an orphan). The field writes it with
+    /// the text (`edited`); every reader takes a nil entry for an orphan, so that no U+FFFC takes another marker's image (images in place design, 4.1).
+    public private(set) var markers: [UUID?] = []
+    /// The markers whose image is being read: a marker with no image yet that is no orphan.
+    private var pendingMarkers: Set<UUID> = []
+    /// Set by the field: an inline image's read ended, with an image or without, so that it can remove the markers that stand for none.
+    @ObservationIgnored var inlineReadEnded: () -> Void = {}
+    /// Set by the field: puts the images among `sources` in at its caret as markers and the other files in the chips above it; nil where no field is made.
+    @ObservationIgnored var attachAtCaret: (([AttachmentSource]) -> Void)?
     /// What the Files panel's ticks add to the message: written into its text when it is sent (files and GitHub panels design, section 7).
     public private(set) var references: [Reference] = []
     /// Where `references` were ticked: a bot's machine and the folder of its list. Ticks of another source do not go along (a path means nothing on another machine).
     private var source: Reference.Source?
     /// Whether this is the Files panel's own composer (design, D3): it draws the outbox items its own calls queued and no other.
-    private let panel: Bool
+    let panel: Bool
+    /// Whether the composer's window is open: the small composer of this place then draws a line that points at it, so that one draft is never in two fields.
+    /// Set by the window's content while it is on screen (`ComposerWindow`).
+    public var inWindow = false
+    /// How many messages this composer has queued: the window closes itself when it grows, and no other result of a Return does (a pick, a refusal, the setup window).
+    public private(set) var sentCount = 0
+    /// What the panel's composer was last addressed to (`address`): its window can outlive the panel, and no view is then there to address it again.
+    private var addressed: (bot: Data, folder: String?)?
     /// The images that had no name, counted for the names they are given.
     private var unnamed = 0
     /// The calls of `attach` that have not ended: Send is off while a file may still join the message.
@@ -203,19 +224,27 @@ public final class ComposerModel {
     /// The field's text changed. A leading `@` in a channel composer opens the bot list and filters it as the person types; a bot's whole
     /// name after the `@`, followed by a space, becomes the label and the rest stays as the text, once what was typed starts no bot's
     /// name (`@mini ` waits while a bot is named `mini dev`). A name that is no bot's stays text, and so does any after Escape.
-    public func edited(_ new: String) {
+    /// `markers` are the field's own reading of `new`; none says the text holds no marker of the field's (every U+FFFC in it is an orphan). `keepNotice` is the
+    /// field's removal of the markers that stand for no image, which leaves the line that says why standing.
+    public func edited(_ new: String, fieldWrote: Bool = false, markers: [UUID?]? = nil, keepNotice: Bool = false) {
         // A lone `@` that was not one before is a new one: the `@` the list was closed for went, by Backspace or a whole text typed over.
         let freshAt = new == "@" && text != "@"
-        (text, textRestored) = (new, false)
-        notice = nil
+        (text, textRestored, fieldWroteText) = (new, false, fieldWrote)
+        self.markers = markers ?? Array(repeating: nil, count: Self.pictures(in: new))
+        if !keepNotice { notice = nil }
         pickIndex = 0
         if text.first != "@" || freshAt { pickerClosed = false }
         let typed = text.dropFirst().lowercased()
         let startsAName = choices().contains { $0.startsWith(typed) }
         if thread == nil, label == nil, !pickerClosed, !startsAName, let named = Self.mention(in: text, bots: choices()) {
             (label, text, textRestored, pickerClosed) = (named.bot, named.rest, true, false)
+            // The rest is the end of the text: its markers are the last ones.
+            self.markers = Array(self.markers.suffix(Self.pictures(in: text)))
         }
     }
+
+    /// How many U+FFFC `text` holds.
+    private static func pictures(in text: String) -> Int { text.unicodeScalars.reduce(0) { $0 + ($1 == "\u{FFFC}" ? 1 : 0) } }
 
     /// The bot whose whole name or handle follows the leading `@` and a whitespace, with the text after that whitespace; nil when no bot has that
     /// word or two bots share it (two display names, or one's display name and another's handle: the list shows both and no label is made). The
@@ -234,7 +263,8 @@ public final class ComposerModel {
     /// The pick becomes the label in front of the text, and the `@` and the name typed after it go.
     public func pick(_ bot: Data) {
         guard picking else { return }
-        (label, text, notice, pickerClosed) = (bot, "", nil, false)
+        (label, text, markers, notice, pickerClosed) = (bot, "", [], nil, false)
+        dropUnreferencedImages()
     }
 
     /// Arrow keys move through the list, without wrapping.
@@ -294,6 +324,16 @@ public final class ComposerModel {
         return "Reply to \(name(of: bot))"
     }
 
+    /// The place this composer is for, which names its window.
+    public var place: ComposerPlace { ComposerPlace(channel: channel, thread: thread, panel: panel) }
+
+    /// The title of the composer's window: where the message goes, in the words of the field's placeholder; the Files and GitHub panels' composer has its own place, which
+    /// the title names.
+    public var windowTitle: String {
+        if panel { return "Message from the panel" }
+        return thread == nil ? "Message \(Naming.channel(channel, in: reading))" : "Message in thread"
+    }
+
     /// The bot's guess at the next prompt, drawn in the empty field's place (step E1 design 3.2): the thread's bot is one of the person's own, the field
     /// is empty, nothing came after the guess in the thread, and this device holds no prompt of the thread that the relay did not echo yet. A guess with a
     /// Character past the mark limit is none: the view draws it raw, which blocks the main thread as a paste of it did (#307).
@@ -314,6 +354,9 @@ public final class ComposerModel {
     /// The mention button is on in a channel's composer that is ready, with a bot to choose, no bot named and nothing typed: the list opens from an `@` at the start.
     public var canMention: Bool { thread == nil && availability == .ready && label == nil && text.isEmpty && !choices().isEmpty }
 
+    /// The window of this composer asks for the keyboard: the field takes it, the caret after the draft.
+    public func requestFocus() { focusRequested = true }
+
     /// The mention button: types the leading `@`, which opens the bot list, and asks for the field's focus.
     public func startMention() {
         guard canMention else { return }
@@ -324,9 +367,9 @@ public final class ComposerModel {
     /// Escape closes the list and leaves what was typed as text.
     public func closePicker() { pickerClosed = true }
 
-    /// Backspace with the caret at the start of the text removes the label; false when there is none to remove.
+    /// Backspace with the caret at the start of the text removes the label; false when there is none to remove, and for the panel's composer, whose label is its bot's.
     public func backspaceAtStart() -> Bool {
-        guard label != nil else { return false }
+        guard label != nil, !panel else { return false }
         label = nil
         return true
     }
@@ -343,11 +386,26 @@ public final class ComposerModel {
     /// Reads `sources` and adds them in order to the files of the message. One that cannot be read, or that would pass a limit of a message, is refused with
     /// the notice's line and the others stay. The task ends when the last is added.
     @discardableResult
-    public func attach(_ sources: [AttachmentSource]) -> Task<Void, Never> {
+    public func attach(_ sources: [AttachmentSource]) -> Task<Void, Never> { read(sources, marker: nil) }
+
+    /// Reads `source` as the image of the marker `marker`, which the field put in its text at once: the image is held under that id, or the notice says why it is not and
+    /// the field removes the marker. The id is pending from this call on, so that no pass of the field takes the marker for an orphan before the read has begun;
+    /// each inline image is its own call, so that one that ends early never leaves another marker pending.
+    @discardableResult
+    public func attach(_ source: AttachmentSource, marker: UUID) -> Task<Void, Never> { read([source], marker: marker) }
+
+    /// The attach button and the chips' paths: where the field is, an image goes in at its caret.
+    func attachChosen(_ sources: [AttachmentSource]) {
+        if let attachAtCaret { attachAtCaret(sources) } else { attach(sources) }
+    }
+
+    private func read(_ sources: [AttachmentSource], marker: UUID?) -> Task<Void, Never> {
         // Counted before the task starts, so that a Return pressed at once finds the read.
         attaching += 1
+        if let marker { pendingMarkers.insert(marker) }
         return Task { [weak self] in
-            defer { self?.attaching -= 1 }
+            // Whatever ends the read (an image, a refusal, a failure, the composer no longer ready) forgets the id and tells the field.
+            defer { self?.readEnded(marker) }
             for source in sources {
                 guard let self, availability == .ready else { return }
                 if case .image = source { unnamed += 1 }
@@ -355,12 +413,43 @@ public final class ComposerModel {
                 let made = await Task.detached(priority: .userInitiated) { Attachment.read(source, number: number) }.value
                 switch made {
                 case .failure(let failure): notice = failure.message
-                case .success(let file):
-                    if let why = Attachment.refusal(adding: file, to: attachments) { notice = why } else { attachments.append(file) }
+                case .success(var file):
+                    file.marker = marker
+                    if let why = Attachment.refusal(adding: file, to: counted) { notice = why } else { attachments.append(file) }
                 }
             }
         }
     }
+
+    private func readEnded(_ marker: UUID?) {
+        attaching -= 1
+        guard let marker else { return }
+        pendingMarkers.remove(marker)
+        inlineReadEnded()
+    }
+
+    /// Whether the image of the marker `id` is being read.
+    func isReading(_ id: UUID) -> Bool { pendingMarkers.contains(id) }
+
+    /// Whether the marker `id` stands for an image the composer holds or reads: any other is an orphan, which the field removes.
+    func holdsImage(for id: UUID) -> Bool { pendingMarkers.contains(id) || attachments.contains { $0.marker == id } }
+
+    /// The files the message would carry: the chips, and the inline images a marker of the text names. An image no marker names counts nowhere: not for Return, not for
+    /// the limits of a message, not on the wire.
+    private var counted: [Attachment] {
+        let named = Set(markers.compactMap { $0 })
+        return attachments.filter { $0.marker.map(named.contains) ?? true }
+    }
+
+    /// Drops the images no marker names and no read waits for. Called where the model sets the text and its markers itself: the field then takes the text anew and clears
+    /// its undo stack, so that no undo can bring a marker back. The field's own edit never calls it (an undo can bring the marker back, and the image is held for it).
+    private func dropUnreferencedImages() {
+        let named = Set(markers.compactMap { $0 })
+        attachments.removeAll { $0.marker.map { !named.contains($0) && !pendingMarkers.contains($0) } ?? false }
+    }
+
+    /// The files the chips above the field show: those that are no inline image.
+    public var chips: [Attachment] { attachments.filter { $0.marker == nil } }
 
     /// A line in the notice, for what the field itself could not do.
     public func tell(_ line: String) { notice = line }
@@ -399,16 +488,26 @@ public final class ComposerModel {
         references.forEach { other.add(reference: $0, source: source) }
         (references, source) = ([], nil)
         // The typed text and the files follow too, so that none stays in a composer the owner no longer sees; what the other holds is never written over.
+        // The markers go with their images, which the text's condition moves; an image still being read stays behind, and its marker is an orphan there.
         if other.text.isEmpty, !text.isEmpty {
-            other.edited(text)
+            let named = Set(markers.compactMap { $0 })
+            other.edited(text, fieldWrote: fieldWroteText || textRestored, markers: markers)
+            other.attachments += attachments.filter { $0.marker.map(named.contains) ?? false }
+            attachments.removeAll { $0.marker.map(named.contains) ?? false }
             edited("")
+            dropUnreferencedImages()
         }
-        if other.attachments.isEmpty, !attachments.isEmpty { (other.attachments, attachments) = (attachments, []) }
+        // The other files have their own condition: the other holds no file of its own, whatever the images did.
+        if !other.attachments.contains(where: { $0.marker == nil }), attachments.contains(where: { $0.marker == nil }) {
+            other.attachments += attachments.filter { $0.marker == nil }
+            attachments.removeAll { $0.marker == nil }
+        }
     }
 
     /// The panel's composer is about `bot`, and its list is of `folder` (nil: not read yet): the ticks of another bot or folder go, and a new thread's message is a
     /// prompt to `bot`, not a text to the channel's people. A label of an earlier bot is replaced, since the panel sends to its own.
     func address(to bot: Data, folder: String? = nil) {
+        addressed = (bot, folder)
         if let source, source.bot != bot || (folder != nil && source.folder != folder) { (references, self.source) = ([], nil) }
         guard thread == nil, label != bot, choices().contains(where: { $0.id == bot }) else { return }
         label = bot
@@ -425,7 +524,8 @@ public final class ComposerModel {
     /// Whether Return sends: the composer is ready, no file is being read, the field holds text beyond blanks (a label alone has none) or a file, and the bot list is closed (Return picks there). Return gets the
     /// field's live marked state itself (`returnPressed`), so `submit` never reads `hasMarkedText`.
     public var canSend: Bool {
-        availability == .ready && attaching == 0 && !picking && (!attachments.isEmpty || !references.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        availability == .ready && attaching == 0 && !picking
+            && (!counted.isEmpty || !references.isEmpty || !text.replacingOccurrences(of: "\u{FFFC}", with: "", options: .literal).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     /// Sends the field as one message and leaves the field empty. Nothing is sent for an empty text, a composer that is not ready, a command with no
@@ -433,6 +533,15 @@ public final class ComposerModel {
     @discardableResult
     public func submit() -> Task<Void, Never>? {
         guard canSend else { return nil }
+        // The panel's own composer never sends text to the channel's people (design, D3): it goes to the bot it was addressed to, whether or not the panel is on screen
+        // to address it again (its window can outlive the panel, and Backspace or a typed mention changes the label).
+        if panel, thread == nil {
+            if let addressed { address(to: addressed.bot, folder: addressed.folder) }
+            if label == nil {
+                notice = addressed == nil ? "This panel has no bot to send to." : "The panel's bot is not one of your active bots."
+                return nil
+            }
+        }
         let bot = promptBot
         if thread == nil, let label, !choices().contains(where: { $0.id == label }) {
             notice = "This bot was removed from your devices."
@@ -449,10 +558,12 @@ public final class ComposerModel {
             return nil
         }
         let message = Self.composed(text, references)
-        let content = Self.body(prompt: bot != nil, text: message)
-        if content.utf8.count > Self.sizeLimit {
-            notice = "This message is too long to send."
+        let made: Outgoing
+        switch Self.outgoing(message, markers: markers, attachments: attachments, prompt: bot != nil) {
+        case .failure(let refused):
+            notice = refused.line
             return nil
+        case .success(let out): made = out
         }
         // A bot not set up in this channel is sent nothing: the setup window opens, and the text and the label stay for it (bot setup design 3.3). While
         // its window is open a later mention gets the notice, set up or not: the held message goes first.
@@ -462,15 +573,83 @@ public final class ComposerModel {
             if let line = setup?(self, label) { notice = line }
             return nil
         }
-        let task = queue(text: message, to: bot, attachments: attachments)
-        (text, label, notice, pickerClosed, attachments, references) = ("", nil, nil, false, [], [])
+        let task = queue(made, to: bot)
+        (text, markers, label, notice, pickerClosed, attachments, references) = ("", [], nil, nil, false, [], [])
+        sentCount += 1
         return task
     }
 
-    /// Queues `text` as a prompt to `bot`, or a text when it is nil, with the files the field held.
-    private func queue(text: String, to bot: Data?, attachments: [Attachment]) -> Task<Void, Never> {
-        let files = attachments.map { DraftFile(bytes: $0.data, type: $0.type, name: $0.name) }
-        return queue(OutboxDraft(kind: bot == nil ? 1 : 2, to: bot, thread: root, content: Self.body(prompt: bot != nil, text: text), files: files), text: text, restores: true)
+    /// A message as it is sent (images in place design, 4.1 and 4.2): the text with each marker written as `[Image N]`, the content that holds it and the `images` that say
+    /// where each image sits, and the files it carries under names that tell them apart.
+    struct Outgoing {
+        let text: String
+        let content: String
+        let files: [DraftFile]
+    }
+
+    /// Why a message cannot be sent, in the words of the notice.
+    struct Refused: Error, Equatable { let line: String }
+
+    /// The one function that makes a message of the field's state, for `submit` and the bot setup path alike. `composed` is the text with its U+FFFC (the Files panel's
+    /// ticked items already in it), `markers` the entry of each. A U+FFFC whose marker names a held image becomes `[Image N]` (a scalar, so that a combining mark typed after
+    /// it stays); any other is dropped, and an image no marker names is not sent. A prompt's content then gets `images`: for each marker, in text order, the UTF-16 offset
+    /// just after its words (`at`), the digest of the bytes sent (`sha256`) and the file's name in the message. The limits of a message are checked on the files it
+    /// carries, and the frame on the final content.
+    static func outgoing(_ composed: String, markers: [UUID?], attachments: [Attachment], prompt: Bool) -> Result<Outgoing, Refused> {
+        var text = ""
+        var placed: [(at: Int, image: Attachment)] = []
+        var seen = Set<UUID>()
+        var k = 0
+        for scalar in composed.unicodeScalars {
+            guard scalar == "\u{FFFC}" else {
+                text.unicodeScalars.append(scalar)
+                continue
+            }
+            defer { k += 1 }
+            guard k < markers.count, let id = markers[k], seen.insert(id).inserted, let image = attachments.first(where: { $0.marker == id }) else { continue }
+            text += "[Image \(placed.count + 1)]"
+            placed.append((text.utf16.count, image))
+        }
+        let named = Set(placed.map(\.image.id))
+        let carried = attachments.filter { $0.marker == nil || named.contains($0.id) }
+        var held: [Attachment] = []
+        for file in carried {
+            if let why = Attachment.refusal(adding: file, to: held) { return .failure(Refused(line: why)) }
+            held.append(file)
+        }
+        let names = uniqueNames(carried.map(\.name))
+        let given = Dictionary(uniqueKeysWithValues: zip(carried.map(\.id), names))
+        let entries: [[String: Any]] = placed.map { ["at": $0.at, "sha256": SHA256.hash(data: $0.image.data).map { String(format: "%02x", $0) }.joined(), "name": given[$0.image.id] ?? $0.image.name] }
+        let content = body(prompt: prompt, text: text, extra: prompt && !entries.isEmpty ? ["images": entries] : [:])
+        if content.utf8.count > sizeLimit { return .failure(Refused(line: "This message is too long to send.")) }
+        return .success(Outgoing(text: text, content: content, files: zip(carried, names).map { DraftFile(bytes: $0.data, type: $0.type, name: $1) }))
+    }
+
+    /// `names` with each one that an earlier one already has given another, ` 2`, ` 3` before its extension, skipping any name the others hold or were given: `a.png`,
+    /// `a.png`, `a 2.png` come out as `a.png`, `a 3.png`, `a 2.png`. A message's files are told apart by name before any byte is fetched.
+    static func uniqueNames(_ names: [String]) -> [String] {
+        var given = Set<String>()
+        var out: [String] = []
+        for (index, name) in names.enumerated() {
+            var unique = name
+            if given.contains(name) {
+                let later = Set(names[(index + 1)...])
+                let (base, kind) = ((name as NSString).deletingPathExtension, (name as NSString).pathExtension)
+                var n = 2
+                repeat {
+                    unique = kind.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(kind)"
+                    n += 1
+                } while given.contains(unique) || later.contains(unique)
+            }
+            given.insert(unique)
+            out.append(unique)
+        }
+        return out
+    }
+
+    /// Queues what `made` holds as a prompt to `bot`, or a text when it is nil. A call that fails gives the final text back, `[Image N]` as words.
+    private func queue(_ made: Outgoing, to bot: Data?) -> Task<Void, Never> {
+        queue(OutboxDraft(kind: bot == nil ? 1 : 2, to: bot, thread: root, content: made.content, files: made.files), text: made.text, restores: true)
     }
 
     /// Whether `bot`'s state or its answer to a `/bind` in this channel, whichever is placed later, says a folder it can work in (bot setup design 3.3): not one
@@ -493,8 +672,12 @@ public final class ComposerModel {
 
     /// A message taken out of the field while the setup window works (design 3.4 step 1).
     struct Held: Equatable {
+        /// The composed text, the Files panel's ticked items in it and its U+FFFC kept.
         let text: String
+        /// One entry for each U+FFFC of `text`.
+        let markers: [UUID?]
         let label: Data
+        /// Every file the field held, the images no marker names included: `outgoing` leaves them out.
         let attachments: [Attachment]
     }
 
@@ -507,12 +690,12 @@ public final class ComposerModel {
             return nil
         }
         let message = Self.composed(text, references)
-        if Self.body(prompt: true, text: message).utf8.count > Self.sizeLimit {
-            notice = "This message is too long to send."
+        if case .failure(let refused) = Self.outgoing(message, markers: markers, attachments: attachments, prompt: true) {
+            notice = refused.line
             return nil
         }
-        let held = Held(text: message, label: bot, attachments: attachments)
-        (text, label, notice, pickerClosed, attachments, references) = ("", nil, nil, false, [], [])
+        let held = Held(text: message, markers: markers, label: bot, attachments: attachments)
+        (text, markers, label, notice, pickerClosed, attachments, references) = ("", [], nil, nil, false, [], [])
         return held
     }
 
@@ -520,9 +703,9 @@ public final class ComposerModel {
     /// the held label wins.
     func putBack(_ held: Held) {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            text = held.text
+            (text, markers) = (held.text, held.markers)
         } else if !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            text = held.text + "\n\n" + text
+            (text, markers) = (held.text + "\n\n" + text, held.markers + markers)
         }
         (label, textRestored, pickerClosed, attachments) = (held.label, true, false, held.attachments + attachments)
     }
@@ -535,7 +718,14 @@ public final class ComposerModel {
             putBack(held)
             return nil
         }
-        return queue(text: held.text, to: held.label, attachments: held.attachments)
+        switch Self.outgoing(held.text, markers: held.markers, attachments: held.attachments, prompt: true) {
+        case .failure(let refused):
+            // The held message was checked when it was taken out: this is a state that moved since, and the message is not lost.
+            notice = refused.line
+            putBack(held)
+            return nil
+        case .success(let made): return queue(made, to: held.label)
+        }
     }
 
     /// Why a word was not queued, as the composer's rows say it.
@@ -761,7 +951,8 @@ public final class ComposerModel {
         if entry.restores, text.isEmpty, label == nil || (panel && thread == nil && label == entry.to) {
             // A text that starts with `@` comes back as the text it was, the bot list closed; any other leaves the list free, so that an
             // `@` typed over it opens the list as in an empty field (#107).
-            (text, textRestored, pickerClosed) = (entry.text, true, entry.text.first == "@")
+            (text, markers, textRestored, pickerClosed) = (entry.text, [], true, entry.text.first == "@")
+            dropUnreferencedImages()
             if thread == nil { label = entry.to }
         }
     }

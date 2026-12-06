@@ -1,0 +1,773 @@
+{
+  "structure": "prompt-images-content",
+  "version": 1,
+  "source": "the composer's images in place (#389, expanded composer design 4.2 to 4.4), 2026-12-06. `content` is the JSON of a kind 2 prompt: `text` with each image marker written as `[Image N]`, and `images`, the list of `{at, sha256, name}` the app sends, in text order: `at` the UTF-16 offset just after the marker's text, `sha256` the lowercase hex digest of the image's bytes, `name` the file's name in the message. `files` are the message's files in the order the body holds them (`name` and `type`). `bytes` holds the synthetic images the digests are of: each `sha256` was computed with Node's `crypto.createHash('sha256')` over the UTF-8 bytes of the `utf8` string beside it, and a test of the bot recomputes them. `positions` is what the bot takes from `images` (the list of `at` with `sha256`), or null when it skips the whole key (no list, or any entry malformed: `at` not an integer in [0, text.length], offsets not strictly increasing, `at` inside a surrogate pair, `sha256` not 64 lowercase hex characters; `name` is optional for the bot and ignored). `order` is what the app's reader takes: the file names in thread order, or null for today's order (any entry malformed by the bot's rules, a `name` missing, naming no file of the message, naming a file whose type is no image type or named by two entries). `appBuilt` marks the bodies the app writes, which the app's tests rebuild and compare field by field",
+  "bytes": {
+    "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282": {
+      "utf8": "pardner synthetic image one"
+    },
+    "a29ee8d3813fdbbd8bc0f103bd5da073d2275761a095cde6a1e43690fce15d49": {
+      "utf8": "pardner synthetic image two"
+    },
+    "717b9a3b1e0bb07ed61cbfa7b9ba30c82600f4fb4e4258149e55ffde164f7ff3": {
+      "utf8": "pardner synthetic image three"
+    }
+  },
+  "cases": [
+    {
+      "name": "one image in the middle of the text",
+      "content": {
+        "text": "Look at [Image 1] and tell me what it shows.",
+        "images": [
+          {
+            "at": 17,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": [
+        {
+          "at": 17,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        }
+      ],
+      "order": [
+        "shot.png"
+      ],
+      "appBuilt": true
+    },
+    {
+      "name": "two images after an emoji (offsets count UTF-16 units)",
+      "content": {
+        "text": "😀 first [Image 1] then [Image 2] done",
+        "images": [
+          {
+            "at": 18,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "a.png"
+          },
+          {
+            "at": 33,
+            "sha256": "a29ee8d3813fdbbd8bc0f103bd5da073d2275761a095cde6a1e43690fce15d49",
+            "name": "b.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "b.png",
+          "type": "image/png"
+        },
+        {
+          "name": "a.png",
+          "type": "image/png"
+        },
+        {
+          "name": "notes.txt",
+          "type": "text/plain"
+        }
+      ],
+      "positions": [
+        {
+          "at": 18,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        },
+        {
+          "at": 33,
+          "sha256": "a29ee8d3813fdbbd8bc0f103bd5da073d2275761a095cde6a1e43690fce15d49"
+        }
+      ],
+      "order": [
+        "a.png",
+        "b.png",
+        "notes.txt"
+      ],
+      "appBuilt": true
+    },
+    {
+      "name": "an image at the very end",
+      "content": {
+        "text": "Here it is: [Image 1]",
+        "images": [
+          {
+            "at": 21,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "end.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "end.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": [
+        {
+          "at": 21,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        }
+      ],
+      "order": [
+        "end.png"
+      ],
+      "appBuilt": true
+    },
+    {
+      "name": "a text that is only an image",
+      "content": {
+        "text": "[Image 1]",
+        "images": [
+          {
+            "at": 9,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "only.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "only.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": [
+        {
+          "at": 9,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        }
+      ],
+      "order": [
+        "only.png"
+      ],
+      "appBuilt": true
+    },
+    {
+      "name": "an image at the start of the text",
+      "content": {
+        "text": "[Image 1] before the words",
+        "images": [
+          {
+            "at": 9,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "first.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "first.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": [
+        {
+          "at": 9,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        }
+      ],
+      "order": [
+        "first.png"
+      ],
+      "appBuilt": true
+    },
+    {
+      "name": "two images with the same bytes, matched in turn",
+      "content": {
+        "text": "[Image 1][Image 2]",
+        "images": [
+          {
+            "at": 9,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "same.png"
+          },
+          {
+            "at": 18,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "same 2.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "same 2.png",
+          "type": "image/png"
+        },
+        {
+          "name": "same.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": [
+        {
+          "at": 9,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        },
+        {
+          "at": 18,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        }
+      ],
+      "order": [
+        "same.png",
+        "same 2.png"
+      ],
+      "appBuilt": true
+    },
+    {
+      "name": "a digest that matches no file",
+      "content": {
+        "text": "See [Image 1] and [Image 2]",
+        "images": [
+          {
+            "at": 13,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "name": "gone.png"
+          },
+          {
+            "at": 27,
+            "sha256": "a29ee8d3813fdbbd8bc0f103bd5da073d2275761a095cde6a1e43690fce15d49",
+            "name": "b.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "gone.png",
+          "type": "image/png"
+        },
+        {
+          "name": "b.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": [
+        {
+          "at": 13,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "at": 27,
+          "sha256": "a29ee8d3813fdbbd8bc0f103bd5da073d2275761a095cde6a1e43690fce15d49"
+        }
+      ],
+      "order": [
+        "gone.png",
+        "b.png"
+      ],
+      "appBuilt": true
+    },
+    {
+      "name": "malformed: at is negative",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": -1,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: at is past the text",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 19,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: at is not an integer",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 5.5,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: at is a string",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": "9",
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: at is missing",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: offsets repeat",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 5,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          },
+          {
+            "at": 5,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "other.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: offsets fall",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 9,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          },
+          {
+            "at": 5,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "other.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: sha256 is short",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 14,
+            "sha256": "72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: sha256 is long",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 14,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f1922820",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: sha256 is uppercase",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 14,
+            "sha256": "FAAAADAEAAAABAAAAAABBAADAEAAEAAAAAAAAACAAAADAAAFAAAAAAAAAFAAAAAA",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: sha256 is not hex",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 14,
+            "sha256": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: images is an object, not a list",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": {
+          "at": 14,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+          "name": "shot.png"
+        }
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: an entry is a string",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 14,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          },
+          "shot.png"
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: one bad entry skips the whole key",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 14,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          },
+          {
+            "at": 12,
+            "sha256": "abc",
+            "name": "two.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "malformed: at is inside a surrogate pair",
+      "content": {
+        "text": "a😀b [Image 1]",
+        "images": [
+          {
+            "at": 2,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null
+    },
+    {
+      "name": "an offset on either side of a surrogate pair is well formed",
+      "content": {
+        "text": "a😀b [Image 1]",
+        "images": [
+          {
+            "at": 1,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "a.png"
+          },
+          {
+            "at": 3,
+            "sha256": "a29ee8d3813fdbbd8bc0f103bd5da073d2275761a095cde6a1e43690fce15d49",
+            "name": "b.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "a.png",
+          "type": "image/png"
+        },
+        {
+          "name": "b.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": [
+        {
+          "at": 1,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        },
+        {
+          "at": 3,
+          "sha256": "a29ee8d3813fdbbd8bc0f103bd5da073d2275761a095cde6a1e43690fce15d49"
+        }
+      ],
+      "order": [
+        "a.png",
+        "b.png"
+      ]
+    },
+    {
+      "name": "an older app: no images key",
+      "content": {
+        "text": "Look [Image 1] now"
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": null,
+      "order": null,
+      "appBuilt": true
+    },
+    {
+      "name": "an entry with no name: the bot takes it, the app's reader does not",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 14,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": [
+        {
+          "at": 14,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        }
+      ],
+      "order": null
+    },
+    {
+      "name": "a name that is no file of the message: the bot takes the entry, the app's reader does not",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 14,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "missing.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": [
+        {
+          "at": 14,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        }
+      ],
+      "order": null
+    },
+    {
+      "name": "a name that is a file with no image type: the app's reader does not take it",
+      "content": {
+        "text": "Look [Image 1] now",
+        "images": [
+          {
+            "at": 14,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "notes.txt"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        },
+        {
+          "name": "notes.txt",
+          "type": "text/plain"
+        }
+      ],
+      "positions": [
+        {
+          "at": 14,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        }
+      ],
+      "order": null
+    },
+    {
+      "name": "a name used by two entries: the app's reader does not take it",
+      "content": {
+        "text": "[Image 1][Image 2]",
+        "images": [
+          {
+            "at": 9,
+            "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282",
+            "name": "shot.png"
+          },
+          {
+            "at": 18,
+            "sha256": "a29ee8d3813fdbbd8bc0f103bd5da073d2275761a095cde6a1e43690fce15d49",
+            "name": "shot.png"
+          }
+        ]
+      },
+      "files": [
+        {
+          "name": "shot.png",
+          "type": "image/png"
+        },
+        {
+          "name": "other.png",
+          "type": "image/png"
+        }
+      ],
+      "positions": [
+        {
+          "at": 9,
+          "sha256": "f72a7d2e6268b9140a7bb27d8e31e95281a62ac778ad035f258a16a24f192282"
+        },
+        {
+          "at": 18,
+          "sha256": "a29ee8d3813fdbbd8bc0f103bd5da073d2275761a095cde6a1e43690fce15d49"
+        }
+      ],
+      "order": null
+    }
+  ]
+}

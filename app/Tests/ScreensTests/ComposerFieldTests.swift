@@ -865,7 +865,9 @@ final class ComposerFieldTests: XCTestCase {
         XCTAssertEqual(model.attachments.map(\.type), ["text/plain", "image/png", "image/png"])
         XCTAssertEqual(model.attachments[1].data, png, "the board's PNG is kept as it is")
         XCTAssertNotEqual(model.attachments[2].data, tiff, "a TIFF alone is written as PNG")
-        XCTAssertEqual(model.text, "kept")
+        // The two images went in at the drop point, which is the start; the file is a chip.
+        XCTAssertEqual(model.text, "\u{FFFC}\u{FFFC}kept")
+        XCTAssertEqual(model.chips.map(\.name), [file.lastPathComponent])
     }
 
     func testAPastedBarePictureIsAttachedAsPNG() throws {

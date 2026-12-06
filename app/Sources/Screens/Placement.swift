@@ -54,6 +54,27 @@ public enum MainScreen {
         }
     }
 
+    /// What share of the main window's width and height the composer's window takes (the owner's choice of 2026-12-06, to be tried by hand and changed if it does not suit).
+    public static let composerShare: CGFloat = 0.6
+
+    /// The frame (placement coordinates) of a window `share` of `main`'s width and height, centred over it, cut to `rect` and slid back inside it when `main` is
+    /// partly off it; with no `main`, `share` of `rect`, centred in it.
+    public static func centred(share: CGFloat, over main: CGRect?, in rect: CGRect) -> CGRect {
+        let base = main ?? rect
+        let size = CGSize(width: min(base.width * share, rect.width), height: min(base.height * share, rect.height))
+        return CGRect(x: min(max(rect.minX, base.midX - size.width / 2), rect.maxX - size.width),
+                      y: min(max(rect.minY, base.midY - size.height / 2), rect.maxY - size.height), width: size.width, height: size.height)
+    }
+
+    /// The frame the composer's window opens in, as `defaultWindowPlacement` takes it: centred over the main window on its screen's visible rect, or, with no
+    /// visible main window, over `fallback` (the default display's visible rect). Asked at every opening, so it follows the main window as it is then.
+    @MainActor
+    public static func composerFrame(over mainWindow: NSWindow?, fallback: CGRect) -> CGRect {
+        guard let mainWindow, let target = target(of: mainWindow) else { return centred(share: composerShare, over: nil, in: fallback) }
+        let rect = visibleRect(main: target.display, primary: target.primary, fallback: fallback)
+        return centred(share: composerShare, over: placementRect(mainWindow.frame, primary: target.primary), in: rect)
+    }
+
     /// How a scene's frame relates to the size its placement returns.
     public enum Bar: Sendable {
         /// The size is the frame itself (the reply and file windows: the content is the whole frame, bar included).

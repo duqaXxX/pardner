@@ -16,6 +16,10 @@ struct ComposerField: NSViewRepresentable {
     @Binding var scroll: CGFloat
     /// The room of the bot's chip, which the first line of the text starts after.
     var indent: CGFloat = 0
+    /// Whether the field fills the room it is given (the composer's window) instead of growing from two lines to eight.
+    var fills = false
+    /// Ctrl+G: opens the composer's window; nil where there is none to open (inside the window itself).
+    var expand: (() -> Void)?
     /// False inside a view that is `.disabled`: SwiftUI does not reach into this view, so the field itself leaves the keyboard (see `ComposerTextView.takesKeys`).
     @Environment(\.isEnabled) private var enabled
 
@@ -24,6 +28,8 @@ struct ComposerField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         let view = ComposerTextView()
+        // The markers are drawn by their attachments' own bounds and image, which TextKit 1 asks of them: the field is on it from the start, as its first pass of `measure` puts it.
+        _ = view.layoutManager
         view.delegate = context.coordinator
         view.coordinator = context.coordinator
         view.firstLineIndent = indent
@@ -32,6 +38,16 @@ struct ComposerField: NSViewRepresentable {
             view.window?.makeFirstResponder(view)
             view.apply(format, url: url)
             coordinator.refreshActive(view)
+        }
+        model.inlineReadEnded = { [weak view, weak coordinator = context.coordinator] in
+            guard let view, let coordinator else { return }
+            // `Image N…` is now `Image N`, or the marker is one that stands for no image.
+            coordinator.refreshMarkers(view)
+            coordinator.removeOrphansSoon(view)
+        }
+        model.attachAtCaret = { [weak view, weak model] sources in
+            // After the selection, which the button never replaces (a paste does).
+            if let view { view.attach(sources, at: NSRange(location: NSMaxRange(view.selectedRange()), length: 0)) } else { model?.attach(sources) }
         }
         view.drawsBackground = false
         view.isRichText = true
@@ -73,11 +89,17 @@ struct ComposerField: NSViewRepresentable {
             if !enabled, field.window?.firstResponder === field { field.window?.makeFirstResponder(nil) }
         }
         let coordinator = context.coordinator
+        (view as? ComposerTextView)?.expand = expand
+        if fills { view.minSize = NSSize(width: 0, height: scroll.contentSize.height) }
         // The Markdown the view holds is what it last told the model or what the model last gave it, so that no pass turns a text into rich text and back.
         if model.text != coordinator.synced, !view.hasMarkedText() {
             let wasEmpty = view.string.isEmpty
             coordinator.synced = model.text
-            view.textStorage?.setAttributedString(model.textRestored ? ComposerMarkdown.restored(from: model.text) : ComposerMarkdown.plain(model.text))
+            // A field made anew takes the draft with its formatting whatever `textRestored` says, when an earlier field of this place wrote it (the window's, the small
+            // one before it, a channel left and come back to): `restored` reads a Markdown as formatting only when writing it again gives the same text. A text the model
+            // set as typed (the bot's suggestion) stays as typed, and so do later passes unless the model says it is a restore.
+            let draft = model.textRestored || (model.fieldWroteText && !coordinator.filled)
+            view.textStorage?.setAttributedString(draft ? ComposerMarkdown.restored(from: model.text, markers: model.markers) : ComposerMarkdown.plain(model.text, markers: model.markers))
             coordinator.restyle(view)
             // The text took the empty field (the guess, a restore): the caret is after it.
             if wasEmpty { view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0)) }
@@ -93,7 +115,8 @@ struct ComposerField: NSViewRepresentable {
             // After the update: the request is cleared in the model, which this pass must not change. A second pass before it runs queues a
             // second block, which finds the request gone and does nothing, so the palette opens once.
             DispatchQueue.main.async {
-                guard model.focusRequested else { return }
+                // A field that left its window (the small one, while the composer's window opens) leaves the request for the one that did not.
+                guard model.focusRequested, view.window != nil else { return }
                 let palette = model.paletteRequested
                 model.focusTaken()
                 view.window?.makeFirstResponder(view)
@@ -105,6 +128,7 @@ struct ComposerField: NSViewRepresentable {
                 }
             }
         }
+        coordinator.filled = true
         DispatchQueue.main.async { context.coordinator.measure(view) }
     }
 
@@ -114,6 +138,10 @@ struct ComposerField: NSViewRepresentable {
         var synced = ""
         /// The chip's room the text is styled for.
         var restyled: CGFloat = 0
+        /// Whether the field has had its first pass over the model's text: a field made anew reads the draft as formatted.
+        var filled = false
+        /// Whether the edit in progress is the removal of orphans, which leaves the refusal notice standing.
+        private var removing = false
         init(_ parent: ComposerField) { self.parent = parent }
 
         /// Tells the view how far the text is scrolled, so that the chip over its first line goes with it.
@@ -152,10 +180,54 @@ struct ComposerField: NSViewRepresentable {
             guard let view = notification.object as? NSTextView else { return }
             restyle(view)
             if let storage = view.textStorage { synced = ComposerMarkdown.markdown(from: storage) }
-            parent.model.edited(synced)
+            let markers = view.textStorage.map(ImageMarker.ids(in:)) ?? []
+            parent.model.edited(synced, fieldWrote: true, markers: markers, keepNotice: removing)
             refreshActive(view)
             parent.model.hasMarkedText = view.hasMarkedText()
+            if !markers.isEmpty {
+                // An edit renumbers the chips after it, whose width follows their number.
+                refreshMarkers(view)
+                removeOrphansSoon(view)
+            }
             measure(view)
+        }
+
+        /// Lays the chips out again, for the number or the words they show.
+        @MainActor func refreshMarkers(_ view: NSTextView) {
+            guard let storage = view.textStorage, let layout = view.layoutManager else { return }
+            storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+                guard value is ImageMarker else { return }
+                layout.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+                layout.invalidateDisplay(forCharacterRange: range)
+            }
+        }
+
+        /// Removes the U+FFFC that stand for no image on the next main-queue turn, as an ordinary edit (the caret, the formatting and the undo history stay): not while the undo
+        /// manager is undoing or redoing, where an orphan an undo brings back stays until the next edit, and not while marked text is held (the next change without it asks again).
+        @MainActor func removeOrphansSoon(_ view: NSTextView) {
+            if let undo = view.undoManager, undo.isUndoing || undo.isRedoing { return }
+            DispatchQueue.main.async { [weak self, weak view] in
+                if let self, let view { removeOrphans(view) }
+            }
+        }
+
+        @MainActor private func removeOrphans(_ view: NSTextView) {
+            guard !view.hasMarkedText(), let storage = view.textStorage else { return }
+            let text = storage.string as NSString
+            var orphans: [NSRange] = []
+            var at = ImageMarker.nextPicture(in: text)
+            while at.location != NSNotFound {
+                let marker = storage.attribute(.attachment, at: at.location, effectiveRange: nil) as? ImageMarker
+                if !(marker.map { parent.model.holdsImage(for: $0.id) } ?? false) { orphans.append(at) }
+                at = ImageMarker.nextPicture(in: text, from: at.location + 1)
+            }
+            // The edit's own `textDidChange` says it is the removal, so that the notice that says why an image was refused stays.
+            removing = true
+            defer { removing = false }
+            for range in orphans.reversed() where view.shouldChangeText(in: range, replacementString: "") {
+                storage.replaceCharacters(in: range, with: "")
+                view.didChangeText()
+            }
         }
 
         /// A click on a link in the field is no opening of it: the link is text being edited.
@@ -197,8 +269,11 @@ struct ComposerField: NSViewRepresentable {
             guard let layout = view.layoutManager, let container = view.textContainer else { return }
             layout.ensureLayout(for: container)
             let line = layout.defaultLineHeight(for: ComposerMarkdown.font(strong: false, emphasis: false, code: false, block: nil))
-            let wanted = min(max(layout.usedRect(for: container).height, line * 2), line * 8)
-            if abs(parent.height - wanted) > 0.5 { parent.height = wanted }
+            // The window's field has the window's height, whatever the text: only the small one is sized to its lines.
+            if !parent.fills {
+                let wanted = min(max(layout.usedRect(for: container).height, line * 2), line * 8)
+                if abs(parent.height - wanted) > 0.5 { parent.height = wanted }
+            }
             // A field made again for another composer starts at the top, with no notice of it.
             scrolled(to: view.enclosingScrollView?.contentView.bounds.origin.y ?? 0)
         }
@@ -222,6 +297,21 @@ final class ComposerTextView: NSTextView {
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         drawBlockMarks()
+    }
+
+    /// Opens the composer's window: set by the small composer's field, nil in the window's own.
+    var expand: (() -> Void)?
+
+    /// Ctrl+G, as the terminal opens its prompt in an editor, and Ctrl+V, which pastes as it does there: Control and the letter alone (matched as the key, since AppKit's
+    /// standard bindings leave `^g` unbound and make `^v` Page Down, which Option+Page Down also sends, read 2026-12-06). The keys are taken in the window's field too,
+    /// where Ctrl+G does nothing.
+    override func keyDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        // While an input method composes, the key is its own: the window would take the uncommitted text with it.
+        guard flags == .control, key == "g" || key == "v", !hasMarkedText() else { return super.keyDown(with: event) }
+        guard isEditable else { return }
+        if key == "g" { expand?() } else { paste(nil) }
     }
 
     /// Command-B and Command-I, which the field's text has no menu item for.
@@ -267,12 +357,51 @@ final class ComposerTextView: NSTextView {
         return (found, skipped || found.isEmpty)
     }
 
+    /// Takes `sources` as the message's files: each image goes into the text as a marker, at `range` (which a paste replaces) and one after the other, and its read begins
+    /// at once; any other file is a chip above the field. The marker is in the text before the read is begun, and the read's id is pending before `attach` returns, so
+    /// that the field's own pass over its markers never takes the new one for an orphan.
+    func attach(_ sources: [AttachmentSource], at range: NSRange) {
+        guard let model = coordinator?.parent.model else { return }
+        var at = range
+        var chips: [AttachmentSource] = []
+        for source in sources {
+            guard source.isImage else {
+                chips.append(source)
+                continue
+            }
+            let id = UUID()
+            guard insertMarker(id, replacing: at) else { continue }
+            model.attach(source, marker: id)
+            // The id is pending now: the chip shows `Image N…` until the read ends.
+            coordinator?.refreshMarkers(self)
+            at = NSRange(location: at.location + 1, length: 0)
+        }
+        if !chips.isEmpty { model.attach(chips) }
+    }
+
+    /// Puts a marker with `id` in place of `range` as one edit of the field's own, with the caret after it.
+    private func insertMarker(_ id: UUID, replacing range: NSRange) -> Bool {
+        guard let storage = textStorage, shouldChangeText(in: range, replacementString: "\u{FFFC}") else { return false }
+        breakUndoCoalescing()
+        storage.replaceCharacters(in: range, with: NSAttributedString(attachment: ImageMarker(id: id), attributes: typingAttributes))
+        didChangeText()
+        setSelectedRange(NSRange(location: range.location + 1, length: 0))
+        scrollRangeToVisible(selectedRange())
+        return true
+    }
+
     /// Attaches what a text view's copy holds, and says so when it could not read all of it: a picture that is dropped silently is a message sent without it.
-    private func attachPictures(of board: NSPasteboard) {
+    /// Whether any picture was attached.
+    @discardableResult
+    private func attachPictures(of board: NSPasteboard) -> Bool {
         let (pictures, skipped) = Self.pictures(of: board)
         if skipped { coordinator?.parent.model.tell("Pardner could not read a picture or file in that text.") }
         if !pictures.isEmpty { coordinator?.parent.model.attach(pictures) }
+        return !pictures.isEmpty
     }
+
+    /// Whether `text` holds a U+FFFC, counted by scalar: a `String` search takes one a combining mark follows for one composed character.
+    static func holdsPicture(_ text: String) -> Bool { text.unicodeScalars.contains("\u{FFFC}") }
 
     override func resignFirstResponder() -> Bool {
         coordinator?.parent.model.hasMarkedText = false
@@ -294,10 +423,71 @@ final class ComposerTextView: NSTextView {
         return (board.readObjects(forClasses: [NSAttributedString.self])?.first as? NSAttributedString)?.string
     }
 
-    /// The one way a Service, a drop AppKit takes itself and the plain branch of a paste put a board's text in: refused the same way as the others.
+    /// The one way a Service, a drop AppKit takes itself and the plain branch of a paste put a board's text in: refused the same way as the others, and without a U+FFFC,
+    /// which enters the field only as a marker (images in place design, 4.1).
     override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        if let text = Self.text(of: pboard, type: type), refuses(text, replacing: selectedRange()) { return false }
-        return super.readSelection(from: pboard, type: type)
+        guard let text = Self.text(of: pboard, type: type) else { return super.readSelection(from: pboard, type: type) }
+        guard Self.holdsPicture(text) else {
+            if refuses(text, replacing: selectedRange()) { return false }
+            return super.readSelection(from: pboard, type: type)
+        }
+        // A picture alone leaves no text to read: it is attached, or the owner is told.
+        guard let kept = Self.withoutPictures(text) else { return attachPictures(of: pboard) }
+        // Asked of the text that goes in, which the picture no longer keeps apart from its neighbours.
+        if refuses(kept, replacing: selectedRange()) { return false }
+        guard insert(kept, replacing: selectedRange()) else { return false }
+        // After the edit, which takes the notice away.
+        attachPictures(of: pboard)
+        return true
+    }
+
+    /// Puts `text`, typed as the field's caret has it, in place of `range` as one undo step and the caret after it; false when the field refuses the edit.
+    private func insert(_ text: String, replacing range: NSRange) -> Bool {
+        guard let storage = textStorage, shouldChangeText(in: range, replacementString: text) else { return false }
+        breakUndoCoalescing()
+        storage.replaceCharacters(in: range, with: NSAttributedString(string: text, attributes: typingAttributes))
+        didChangeText()
+        setSelectedRange(NSRange(location: range.location + (text as NSString).length, length: 0))
+        return true
+    }
+
+    /// Whether the selection holds a U+FFFC: a marker, or a picture a text carries.
+    private var selectionHoldsPicture: Bool {
+        let text = string as NSString
+        return selectedRanges.contains { value in
+            let range = value.rangeValue
+            return range.length > 0 && ImageMarker.nextPicture(in: text, from: range.location, to: NSMaxRange(range)).location != NSNotFound
+        }
+    }
+
+    /// Copy and cut write each marker as the words `[Image N]`, N being the chip's number, and a bare U+FFFC as nothing: a picture would paste as a character no one can read.
+    /// A selection of several ranges is written as one text, a line between its ranges.
+    override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard selectionHoldsPicture, let storage = textStorage else { return super.writeSelection(to: pboard, types: types) }
+        let copy = NSMutableAttributedString()
+        for range in selectedRanges.map(\.rangeValue) where range.length > 0 {
+            if copy.length > 0 { copy.append(NSAttributedString(string: "\n")) }
+            let start = copy.length
+            copy.append(storage.attributedSubstring(from: range))
+            for at in (start..<copy.length).reversed() where (copy.string as NSString).character(at: at) == 0xFFFC {
+                var attributes = copy.attributes(at: at, effectiveRange: nil)
+                let marker = attributes.removeValue(forKey: .attachment) as? ImageMarker
+                let words = marker == nil ? "" : "[Image \(ImageMarker.rank(at: range.location + at - start, in: storage))]"
+                copy.replaceCharacters(in: NSRange(location: at, length: 1), with: NSAttributedString(string: words, attributes: attributes))
+            }
+        }
+        let whole = NSRange(location: 0, length: copy.length)
+        let kinds = [NSPasteboard.PasteboardType.string, .rtf, .rtfd].filter { types.contains($0) }
+        pboard.declareTypes(kinds, owner: nil)
+        var wrote = false
+        for kind in kinds {
+            switch kind {
+            case .string: wrote = pboard.setString(copy.string, forType: .string) || wrote
+            case .rtf: wrote = copy.rtf(from: whole, documentAttributes: [:]).map { pboard.setData($0, forType: .rtf) || wrote } ?? wrote
+            default: wrote = copy.rtfd(from: whole, documentAttributes: [:]).map { pboard.setData($0, forType: .rtfd) || wrote } ?? wrote
+            }
+        }
+        return wrote
     }
 
     override func paste(_ sender: Any?) {
@@ -310,8 +500,8 @@ final class ComposerTextView: NSTextView {
 
     /// The text of a paste or a drop without the U+FFFC a picture stands for, so that the bot never gets that character; nil for a picture alone.
     static func withoutPictures(_ text: String) -> String? {
-        guard text.contains("\u{FFFC}") else { return text }
-        let rest = text.replacingOccurrences(of: "\u{FFFC}", with: "")
+        guard holdsPicture(text) else { return text }
+        let rest = String(String.UnicodeScalarView(text.unicodeScalars.filter { $0 != "\u{FFFC}" }))
         return rest.contains(where: { !$0.isWhitespace }) ? rest : nil
     }
 
@@ -323,13 +513,13 @@ final class ComposerTextView: NSTextView {
         guard isEditable else { return }
         let board = pasteboard
         guard !Self.holdsFile(board) else {
-            coordinator?.parent.model.attach(Self.sources(of: board))
+            attach(Self.sources(of: board), at: selectedRange())
             return
         }
         let plain = board.string(forType: .string)
         // A board with no string (HTML alone, say) gives the text of the rich text it holds, read from this board and never from the general one.
-        guard let string = plain ?? (board.readObjects(forClasses: [NSAttributedString.self])?.first as? NSAttributedString)?.string, let storage = textStorage else { return }
-        if let plain, !plain.contains("\u{FFFC}") {
+        guard let string = plain ?? (board.readObjects(forClasses: [NSAttributedString.self])?.first as? NSAttributedString)?.string, textStorage != nil else { return }
+        if let plain, !Self.holdsPicture(plain) {
             _ = readSelection(from: board, type: .string)
             return
         }
@@ -340,32 +530,32 @@ final class ComposerTextView: NSTextView {
         let range = selectedRange()
         // The whole paste is refused, the pictures with it.
         guard !refuses(text, replacing: range) else { return }
-        guard shouldChangeText(in: range, replacementString: text) else { return }
-        breakUndoCoalescing()
-        storage.replaceCharacters(in: range, with: NSAttributedString(string: text, attributes: typingAttributes))
-        didChangeText()
+        guard insert(text, replacing: range) else { return }
         undoManager?.setActionName("Paste")
-        setSelectedRange(NSRange(location: range.location + (text as NSString).length, length: 0))
         scrollRangeToVisible(selectedRange())
         // After the edit, which takes the notice away.
-        if string.contains("\u{FFFC}") { attachPictures(of: board) }
+        if Self.holdsPicture(string) { attachPictures(of: board) }
     }
 
     // A field that accepts no edits takes no drop either: no badge, and nothing attached or typed.
+    /// A drag of a selection that holds a marker, out of this field and back into it: a marker is not moved inside the text (images in place design, 4.1, accepted out).
+    private func dragsOwnMarker(_ sender: any NSDraggingInfo) -> Bool { sender.draggingSource as AnyObject? === self && selectionHoldsPicture }
+
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        guard isEditable else { return [] }
+        guard isEditable, !dragsOwnMarker(sender) else { return [] }
         return Self.holdsFile(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        guard isEditable else { return [] }
+        guard isEditable, !dragsOwnMarker(sender) else { return [] }
         return Self.holdsFile(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard isEditable else { return false }
+        guard isEditable, !dragsOwnMarker(sender) else { return false }
         if Self.holdsFile(sender.draggingPasteboard) {
-            coordinator?.parent.model.attach(Self.sources(of: sender.draggingPasteboard))
+            // An image lands at the drop point.
+            attach(Self.sources(of: sender.draggingPasteboard), at: NSRange(location: characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)), length: 0))
             return true
         }
         // Text from another view goes in as plain text at the drop point, with none of the formatting it carries but the block it lands in; a drag inside
@@ -389,7 +579,7 @@ final class ComposerTextView: NSTextView {
             storage.replaceCharacters(in: range, with: dropped)
             didChangeText()
             setSelectedRange(NSRange(location: range.location + (text as NSString).length, length: 0))
-            if string.contains("\u{FFFC}") { attachPictures(of: sender.draggingPasteboard) }
+            if Self.holdsPicture(string) { attachPictures(of: sender.draggingPasteboard) }
             return true
         }
         return super.performDragOperation(sender)
@@ -443,11 +633,31 @@ struct ComposerView: View {
     let model: ComposerModel
     /// The bots' mark images, as the conversation above draws them (`Naming.botIcons`): the `@` list shows them.
     var icons: [Data: NSImage] = [:]
+    /// Whether this is the composer's window (`ComposerWindow`): the field fills the window and there is no button or key to open it again.
+    var inWindow = false
+    @Environment(\.openWindow) private var openWindow
     @State private var height: CGFloat = 34
     @State private var chipWidth: CGFloat = 0
     @State private var scroll: CGFloat = 0
 
+    /// The height the window's views ask for: all of it. The small composer asks for its lines.
+    private var fill: CGFloat? { inWindow ? CGFloat.infinity : nil }
+
+    /// Ctrl+G in the small field opens the window; the window's own field has nothing to open.
+    private var expand: (() -> Void)? { inWindow ? nil : { showWindow() } }
+
+    /// Opens the place's window, or brings it to the front when it is open (`openWindow` with a value already shown).
+    private func showWindow() { openWindow(id: WindowID.composer, value: model.place) }
+
     var body: some View {
+        if model.inWindow && !inWindow {
+            WindowStub(show: showWindow)
+        } else {
+            composer
+        }
+    }
+
+    private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
             if model.picking {
                 BotList(model: model, icons: icons)
@@ -455,6 +665,13 @@ struct ComposerView: View {
             if let line = model.disabledLine {
                 Text(line).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted)
             }
+            card
+        }
+        // The card alone on the messages' ground, the same in the conversation and in the thread panel so that the two cards' lower borders sit at one height.
+        .padding(.horizontal, PardnerMetrics.margin).padding(.bottom, PardnerMetrics.margin)
+    }
+
+    private var card: some View {
             VStack(spacing: 0) {
                 if let notice = model.notice {
                     ComposerNotice(text: notice, count: model.noticeCount, close: model.closeNotice)
@@ -466,7 +683,7 @@ struct ComposerView: View {
                     FormattingRow(model: model)
                     Rectangle().fill(PardnerColor.line).frame(height: 1)
                 }
-                if !model.attachments.isEmpty { AttachmentChips(model: model) }
+                if !model.chips.isEmpty { AttachmentChips(model: model) }
                 if !model.references.isEmpty { ReferenceChips(model: model) }
                 // The chip is laid over the field, and the text's first line starts after it and its next lines under it (#167).
                 let indent = model.label == nil ? 0 : chipWidth + PardnerMetrics.gap
@@ -474,7 +691,10 @@ struct ComposerView: View {
                     if model.text.isEmpty {
                         ComposerHint(suggestion: model.suggestion, placeholder: model.placeholder, indent: indent)
                     }
-                    ComposerField(model: model, height: $height, scroll: $scroll, indent: indent).id("\(model.channel.base64EncodedString())/\(model.thread ?? "")").frame(height: height)
+                    ComposerField(model: model, height: $height, scroll: $scroll, indent: indent, fills: inWindow, expand: expand)
+                        .id("\(model.channel.base64EncodedString())/\(model.thread ?? "")")
+                        // The window's field takes the window's height; the small one is as high as its lines.
+                        .frame(height: inWindow ? nil : height).frame(maxHeight: fill)
                     if let label = model.label {
                         // Not hit-tested, so no hover word here: the chip lets the click through to the field; VoiceOver says the dot's word.
                         HStack(spacing: 4) {
@@ -492,6 +712,7 @@ struct ComposerView: View {
                 }
                 .clipped()
                 .padding(.vertical, 12).padding(.horizontal, 14)
+                .frame(maxHeight: fill)
                 Rectangle().fill(PardnerColor.line).frame(height: 1)
                 // The hint goes first when the box is wide enough for it, then the Commands button's word; the buttons stay.
                 ViewThatFits(in: .horizontal) {
@@ -502,13 +723,30 @@ struct ComposerView: View {
                 .padding(.horizontal, PardnerMetrics.gap).padding(.vertical, 6)
                 }
                 .opacity(model.availability == .ready ? 1 : 0.5)
+                .frame(maxHeight: fill)
             }
+            .frame(maxHeight: fill)
             // The shadow is the ground's alone: on the card it would fall under every glyph and rule inside it.
             .background(RoundedRectangle(cornerRadius: PardnerMetrics.containerRadius).fill(PardnerColor.surface)
                 .shadow(color: PardnerColor.composerShadow, radius: 1, y: 1))
             .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.containerRadius).stroke(PardnerColor.composerLine))
+    }
+}
+
+/// The small composer's place while its window is open: one line and a link to the window, so that one draft is never in two fields.
+struct WindowStub: View {
+    let show: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "square.and.pencil").font(.system(size: 12)).accessibilityHidden(true)
+            Text("Writing in a window.")
+            Button("Show", action: show).buttonStyle(.clickable).foregroundStyle(PardnerColor.brand).accessibilityLabel("Show the window")
+            Spacer(minLength: 0)
         }
-        // The card alone on the messages' ground, the same in the conversation and in the thread panel so that the two cards' lower borders sit at one height.
+        .font(PardnerFont.ui(size: 13, weight: .regular)).foregroundStyle(PardnerColor.muted)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .overlay(RoundedRectangle(cornerRadius: PardnerMetrics.containerRadius).stroke(PardnerColor.composerLine, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         .padding(.horizontal, PardnerMetrics.margin).padding(.bottom, PardnerMetrics.margin)
     }
 }
@@ -520,7 +758,7 @@ extension ComposerView {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.begin { response in
-            if response == .OK { model.attach(panel.urls.map(AttachmentSource.file)) }
+            if response == .OK { model.attachChosen(panel.urls.map(AttachmentSource.file)) }
         }
     }
 
@@ -543,6 +781,9 @@ extension ComposerView {
             if hint {
                 Text("Return to send").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1).fixedSize()
                     .padding(.horizontal, 6)
+            }
+            if !inWindow {
+                ComposerTool(symbol: "arrow.up.left.and.arrow.down.right", label: "Write in a window (\u{2303}G)", off: model.availability == .ready ? nil : "", action: showWindow)
             }
             Button { model.submit() } label: {
                 // Filled in the brand colour while Return would send, a grey chip while it would not.
@@ -798,7 +1039,7 @@ struct AttachmentChips: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) { ForEach(model.attachments) { chip($0) } }
+            HStack(spacing: 8) { ForEach(model.chips) { chip($0) } }
                 .padding(.horizontal, 14).padding(.top, 12)
         }
     }

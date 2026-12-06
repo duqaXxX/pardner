@@ -1,7 +1,9 @@
 // What the bot setup window does (bot setup design 3.3 and 3.4): the first mention of a bot opens it with the message held, the folder field and its
 // list under the root, the order of the flow (`/bind`, then each value that differs, then the message), what a refusal or a closed window does with
 // the message, and Change… in Channel Settings. Over a stand-in sender and the answers the test reads back; no controller runs.
+import AppKit
 import Conversation
+import CryptoKit
 import Foundation
 import ProtocolHost
 @testable import Relay
@@ -528,16 +530,79 @@ final class BotSetupModelTests: XCTestCase {
         XCTAssertEqual(w.composer.label, mini)
     }
 
+    /// The first prompt to a new bot with an image at its place in the text (images in place design, 4.1): the held message keeps its marker and its image, and
+    /// `sendHeld` sends `outgoing()` of the held state, the text with its words and the `images` entry that says where the image sits.
+    func testAFirstPromptWithAnImageKeepsItAtItsPlaceThroughSetUpAndSend() async throws {
+        let w = world()
+        let c = w.composer
+        let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(red: 0.7, green: 0.2, blue: 0.1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        let png = try XCTUnwrap(NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage())).representation(using: .png, properties: [:]))
+        c.edited("@")
+        c.pick(mini)
+        let id = UUID()
+        c.edited("see \u{FFFC} now", markers: [id])
+        await c.attach(.image(png), marker: id).value
+        XCTAssertNil(c.submit())
+        let model = try XCTUnwrap(w.channels.setup)
+        model.folder = "/srv/code/work/api"
+        let flow = try XCTUnwrap(model.submit())
+        await until("the bind") { sent.count == 1 }
+        XCTAssertEqual(c.text, "", "the message is held, out of the composer")
+        XCTAssertEqual(c.markers, [])
+        XCTAssertTrue(c.attachments.isEmpty)
+        answer(w, 0, bound())
+        await until("the model") { sent.count == 2 }
+        answer(w, 1, took())
+        await until("the effort") { sent.count == 3 }
+        answer(w, 2, took())
+        await until("the mode") { sent.count == 4 }
+        answer(w, 3, took())
+        await flow.value
+        await until("the message") { sent.count == 5 }
+        let message = sent[4].1
+        let body = fields(message)
+        XCTAssertEqual(body["text"] as? String, "see [Image 1] now")
+        let entries = try XCTUnwrap(body["images"] as? [[String: Any]])
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries.first?["at"] as? Int, 13)
+        XCTAssertEqual(entries.first?["sha256"] as? String, SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined())
+        XCTAssertEqual(message.files.map(\.bytes), [png])
+        XCTAssertEqual(entries.first?["name"] as? String, message.files.first?.name)
+    }
+
+    func testAHeldMessageGivenBackKeepsItsMarkerWithItsImage() async throws {
+        let w = world()
+        let c = w.composer
+        let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        let png = try XCTUnwrap(NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage())).representation(using: .png, properties: [:]))
+        c.edited("@")
+        c.pick(mini)
+        let id = UUID()
+        c.edited("a \u{FFFC}", markers: [id])
+        await c.attach(.image(png), marker: id).value
+        let held = try XCTUnwrap(c.hold(for: mini))
+        c.putBack(held)
+        XCTAssertEqual(c.text, "a \u{FFFC}")
+        XCTAssertEqual(c.markers, [id])
+        XCTAssertEqual(c.attachments.compactMap(\.marker), [id])
+        XCTAssertTrue(c.canSend)
+    }
+
     func testTheFilesOfTheHeldMessageAndOfTheNewDraftAreJoined() {
         let w = world()
         let c = w.composer
         let file = { (name: String) in Attachment(name: name, type: "text/plain", data: Data(count: 3), thumbnail: nil) }
-        let held = ComposerModel.Held(text: "", label: mini, attachments: [file("a.txt")])
+        let held = ComposerModel.Held(text: "", markers: [], label: mini, attachments: [file("a.txt")])
         c.edited("typed")
         c.putBack(held)
         XCTAssertEqual(c.text, "typed", "a held message of files alone adds no blank lines")
         XCTAssertEqual(c.attachments.map(\.name), ["a.txt"])
-        c.putBack(ComposerModel.Held(text: "t", label: mini, attachments: [file("b.txt")]))
+        c.putBack(ComposerModel.Held(text: "t", markers: [], label: mini, attachments: [file("b.txt")]))
         XCTAssertEqual(c.attachments.map(\.name), ["b.txt", "a.txt"], "the held files first")
         XCTAssertEqual(c.text, "t\n\ntyped")
     }
@@ -546,7 +611,7 @@ final class BotSetupModelTests: XCTestCase {
         let w = world()
         let c = w.composer
         mention(c, "typed", bot: pico)
-        c.putBack(ComposerModel.Held(text: "held", label: mini, attachments: []))
+        c.putBack(ComposerModel.Held(text: "held", markers: [], label: mini, attachments: []))
         XCTAssertEqual(c.label, mini)
         XCTAssertEqual(c.text, "held\n\ntyped")
     }
@@ -880,7 +945,7 @@ final class BotSetupModelTests: XCTestCase {
         XCTAssertEqual(w.composer.text, long, "it stays in the field")
         // sendHeld on a bot that is not set up gives the message back.
         let other = world()
-        XCTAssertNil(other.composer.sendHeld(ComposerModel.Held(text: "back", label: mini, attachments: [])))
+        XCTAssertNil(other.composer.sendHeld(ComposerModel.Held(text: "back", markers: [], label: mini, attachments: [])))
         XCTAssertEqual(other.composer.text, "back")
         XCTAssertEqual(other.composer.label, mini)
         XCTAssertEqual(sent.count, 1)

@@ -76,7 +76,7 @@ enum ComposerMarkdown {
 
     /// The attributes the field's text may carry: its marks, and what `style` derives from them.
     private static let kept: Set<NSAttributedString.Key> = [
-        .font, .foregroundColor, .backgroundColor, .paragraphStyle, .strikethroughStyle, .link,
+        .font, .foregroundColor, .backgroundColor, .paragraphStyle, .strikethroughStyle, .link, .attachment,
         .composerStrong, .composerEmphasis, .composerCode, .composerBlock,
     ]
 
@@ -307,13 +307,16 @@ enum ComposerMarkdown {
 
     // MARK: from Markdown
 
-    /// The field's text for `text` as it was typed: no Markdown in it is read.
-    static func plain(_ text: String) -> NSAttributedString { NSAttributedString(string: text, attributes: base(firstLineIndent: 0)) }
+    /// The field's text for `text` as it was typed: no Markdown in it is read. `markers` is the model's (one entry for each U+FFFC, in order): each id goes back on its
+    /// U+FFFC as an `ImageMarker`, and a nil one stays bare.
+    static func plain(_ text: String, markers: [UUID?] = []) -> NSAttributedString {
+        ImageMarker.putting(markers, in: NSAttributedString(string: text, attributes: base(firstLineIndent: 0)))
+    }
 
-    /// The field's text for a Markdown the model gives back: read as Markdown when writing it again gives the same text, else as typed.
-    static func restored(from markdown: String) -> NSAttributedString {
+    /// The field's text for a Markdown the model gives back: read as Markdown when writing it again gives the same text, else as typed. `markers` as for `plain`.
+    static func restored(from markdown: String, markers: [UUID?] = []) -> NSAttributedString {
         let read = attributed(from: markdown)
-        return self.markdown(from: read) == markdown ? read : plain(markdown)
+        return self.markdown(from: read) == markdown ? ImageMarker.putting(markers, in: read) : plain(markdown, markers: markers)
     }
 
     /// The field's text for `markdown`, styled. A text Foundation refuses to read stays as typed.
