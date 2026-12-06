@@ -6,7 +6,7 @@ import Relay
 @MainActor @Observable
 public final class SettingsModel {
     public enum Pane: String, CaseIterable, Identifiable {
-        case general = "General", profile = "Profile", devices = "Devices", relay = "Relay", bots = "Bots"
+        case general = "General", profile = "Profile", devices = "Devices", relay = "Relay", bots = "Bots", notifications = "Notifications"
         public var id: String { rawValue }
     }
 
@@ -19,6 +19,8 @@ public final class SettingsModel {
     let profile: ProfileModel
     /// The Relay pane's address edit: it goes when the pane is left, with the window and with a reset.
     let relay: RelayPaneModel
+    /// The notifier, whose `access` the Notifications pane reads for the line shown when macOS refuses (set by `PairingModel`).
+    @ObservationIgnored weak var notifier: SessionNotifier?
 
     public init(devices: DevicesModel, controller: PairingController? = nil) { (self.devices, profile, relay) = (devices, ProfileModel(controller: controller), RelayPaneModel(controller: controller)) }
 

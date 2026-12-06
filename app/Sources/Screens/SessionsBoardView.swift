@@ -245,13 +245,7 @@ struct SessionsBoardView: View {
     /// set is incomplete, the ended group while the history has more to load), and the heading stands alone.
     @ViewBuilder private func group(_ title: String, _ rows: [SessionsBoard.Row], of count: Int?, first: Bool) -> some View {
         if !rows.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(PardnerFont.ui(size: 13, weight: .semibold))
-                if let count { Text("\(count)").font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.muted) }
-            }
-            .frame(minHeight: 18)
-            .padding(.horizontal, 12).padding(.bottom, 6).padding(.top, first ? 0 : 22)
-            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+            BoardGroupHeading(title: title, count: count, first: first)
             ForEach(rows) { row in
                 // The room between two rows is outside the row, so that the band, the hover and the click stay on the 48 points of the row itself.
                 SessionRowView(row: row, compact: compact, actions: .of(row, composers: composers, open: { focused = true; picked = nil; open(row) }, openChannel: { goToChannel(row) }), look: look, chosen: selected == row.location)
@@ -296,6 +290,23 @@ struct SessionsBoardView: View {
                 .buttonStyle(.clickable).padding(.top, 8)
             }
         }
+    }
+}
+
+/// A group's heading with its count beside it, 22 points above it but the first; the menu bar panel draws the same.
+struct BoardGroupHeading: View {
+    let title: String
+    let count: Int?
+    let first: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(PardnerFont.ui(size: 13, weight: .semibold))
+            if let count { Text("\(count)").font(PardnerFont.ui(size: 13, weight: .semibold)).foregroundStyle(PardnerColor.muted) }
+        }
+        .frame(minHeight: 18)
+        .padding(.horizontal, 12).padding(.bottom, 6).padding(.top, first ? 0 : 22)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -71,6 +71,10 @@ public final class PairingModel {
     public let sections: SectionsModel
     /// What the owner has read of each session on this Mac: the board's unread dot.
     public let readMarks: ReadMarks
+    /// An opening asked from outside the main window (the menu bar panel's row, a notification's click): the window applies it.
+    public let navigation = Navigation()
+    /// The notifications of the app (menu bar item design 4): it belongs to the model, not to the menu bar scene, so they go on with the item off.
+    public let notifier: SessionNotifier
     /// The composers of the main window, beside the channel acts: they learn each outbox from the same state.
     public let composers: Composers
     /// The file windows' model: a click on a call's path, a file row, and the fetch.
@@ -113,6 +117,8 @@ public final class PairingModel {
         // The Profile pane clears the edits and the values in flight that a `profile-write` effect shows saved (person profile design 8.2, 8.4).
         conversation.onProfileWrite = { [weak settings] in settings?.profile.written($0) }
         (self.controller, storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers, self.link) = (controller, true, devices, settings, channels, conversation, composers, link)
+        notifier = SessionNotifier(conversation: conversation, composers: composers, navigation: navigation, centre: SystemNotificationCentre())
+        wireNotifier()
     }
 
     /// This Mac's name as System Settings shows it. Read when the join form opens: the lookup can wait on the network, so it is not made at launch.
@@ -162,7 +168,15 @@ public final class PairingModel {
         (controller, self.phase, showForm, showJoin, self.refused, cancelNote, self.storesOpen, self.devices, self.settings, self.channels, self.conversation, self.composers) =
             (nil, phase, form, join, refused, note, storesOpen, devices, SettingsModel(devices: devices), channels, conversation, composers)
         self.link = link
+        notifier = SessionNotifier(conversation: conversation, composers: composers, navigation: navigation, centre: SystemNotificationCentre())
+        wireNotifier()
         if case .recovering(.typeKey(let request)) = phase { entry = RecoveryEntryModel(request: request) } // a fixed phase has no controller to apply it
+    }
+
+    /// The notifier follows the main window's gate (`screen == .paired`), and the Notifications pane reads its access.
+    private func wireNotifier() {
+        notifier.isPaired = { [weak self] in self?.screen == .paired }
+        settings.notifier = notifier
     }
 
     /// The model over this Mac's own stores. A folder that cannot be opened (another Pardner holds it, a link where a folder

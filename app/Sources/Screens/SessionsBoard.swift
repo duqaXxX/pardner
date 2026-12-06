@@ -277,6 +277,22 @@ struct SessionsBoard {
         }
     }
 
+    /// The size of the running group of the listed channels, as the board's rows say it (a turn that runs, a prompt sent and not taken) but without building them: the menu bar icon reads it at every delivery.
+    static func runningTotal(in reading: ReadingModel) -> Int {
+        MainWindow.ordered(reading).reduce(0) { total, id in
+            total + (reading.channels[id]?.threads.values.filter(Self.runs).count ?? 0)
+        }
+    }
+
+    private static func runs(_ thread: MessageThread) -> Bool {
+        guard thread.isSession, thread.root != nil else { return false }
+        switch thread.state {
+        case .waiting: return false
+        case .running: return true
+        case .idle: return newestPrompt(of: thread).map { $0.1 == .sent && thread.awaitsBot($0.0.ref) } ?? false
+        }
+    }
+
     /// The newest prompt of the thread by position, and where it stands: the last of its items that is one, else the opening prompt.
     private static func newestPrompt(of thread: MessageThread) -> (Message, PromptStatus)? {
         for item in thread.items.reversed() {
@@ -310,7 +326,7 @@ struct SessionsBoard {
 
     private static let replyCharacters = 240
 
-    private static func chip(of kind: OwnerRequest?) -> Chip {
+    static func chip(of kind: OwnerRequest?) -> Chip {
         switch kind {
         case .permission?, .shell?: .needsApproval
         case .question?: .asked
@@ -341,7 +357,7 @@ struct SessionsBoard {
 
     /// A permission's tool and what it touches, a command as the card draws it, a question's first text in curly quotes; any other request has none.
     /// Every text goes through the marks the card writes (#178), and a long one is cut as the card's subject is; a command and a subject are one line, with a mark for each line break (`oneLine`).
-    private static func detail(of kind: OwnerRequest, thread: MessageThread, in channel: Channel) -> Detail? {
+    static func detail(of kind: OwnerRequest, thread: MessageThread, in channel: Channel) -> Detail? {
         switch kind {
         case .permission(let p):
             let folder = thread.bot.flatMap { channel.bound[$0]?.bind.folder }
