@@ -125,10 +125,32 @@ final class ScrollBarView: NSView {
     /// Answers only on the drawn knob and track, so that the content under the strip keeps its clicks; nothing while it is not shown, and nothing for a scroll wheel
     /// event, so that the wheel over the knob or the track still scrolls the view behind.
     override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = probedHitTest(point)
+        ScrollProbe.log(probeHitLine(point, hit: hit))
+        return hit
+    }
+
+    private func probedHitTest(_ point: NSPoint) -> NSView? {
         guard isShown, NSApplication.shared.currentEvent?.type != .scrollWheel, let knob = drawnKnob else { return nil }
         let local = convert(point, from: superview)
         guard bounds.contains(local) else { return nil }
         return wide || knobRect(knob).contains(local) ? self : nil
+    }
+
+    /// PROBE (#397, never merged): the line of the log for a hit test, with the guard that refused it read again from the state the guards read, the point in the bar's
+    /// own coordinates, the bar's geometry and the knob's rect as the hit test uses it.
+    private func probeHitLine(_ point: NSPoint, hit: NSView?) -> String {
+        let event = NSApplication.shared.currentEvent?.type
+        let local = convert(point, from: superview)
+        let rect = drawnKnob.map { "\(knobRect($0))" } ?? "nil"
+        var line = "probe bar hitTest axis=\(axis) point=\(point) local=\(local) bounds=\(bounds) frame=\(frame) knobRect=\(rect) alpha=\(alphaValue) hidden=\(isHidden) window=\(window == nil ? "nil" : "set") "
+        line += "result=\(hit == nil ? "nil" : "bar") event=\(event?.rawValue.description ?? "nil") isShown=\(isShown) wide=\(wide) knob=\(knob != nil)"
+        if hit == nil {
+            let reason: String
+            if !isShown { reason = "not shown" } else if event == .scrollWheel { reason = "wheel" } else if !bounds.contains(local) { reason = "outside the bounds" } else { reason = "outside the knob or track" }
+            line += " refused=\(reason)"
+        }
+        return line
     }
 
     override func updateTrackingAreas() {
@@ -137,16 +159,26 @@ final class ScrollBarView: NSView {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
-    override func mouseEntered(with event: NSEvent) { overStrip = true }
-    override func mouseExited(with event: NSEvent) { overStrip = false }
+    override func mouseEntered(with event: NSEvent) {
+        ScrollProbe.log("probe bar mouseEntered axis=\(axis) isShown=\(isShown) wide=\(wide)")
+        overStrip = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        ScrollProbe.log("probe bar mouseExited axis=\(axis) isShown=\(isShown) wide=\(wide)")
+        overStrip = false
+    }
 
     override func mouseDown(with event: NSEvent) {
+        ScrollProbe.log("probe bar mouseDown axis=\(axis) at=\(event.locationInWindow) isShown=\(isShown) wide=\(wide) knob=\(knob != nil) geometry=\(geometry)")
         guard let knob else { return }
         let pointer = along(convert(event.locationInWindow, from: nil))
         if let target = knob.page(toward: pointer, offset: geometry.offset, container: geometry.container) {
+            ScrollProbe.log("probe bar mouseDown branch=page axis=\(axis) pointer=\(pointer) target=\(target) onMove=\(onMove != nil) onGrab=\(onGrab != nil)")
             let travel = geometry.content - geometry.container
             onMove?(ScrollMove(offset: target, travel: travel), travel)
         } else {
+            ScrollProbe.log("probe bar mouseDown branch=grab axis=\(axis) pointer=\(pointer) onMove=\(onMove != nil) onGrab=\(onGrab != nil)")
             grab = ScrollGrab(knob: knob, content: geometry.content, container: geometry.container, track: track, pointer: pointer)
             grabbedStart = knob.start
             settle()
@@ -155,15 +187,17 @@ final class ScrollBarView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let grab else { return }
         let pointer = along(convert(event.locationInWindow, from: nil))
+        guard let grab else { return ScrollProbe.log("probe bar mouseDragged axis=\(axis) grab=false pointer=\(pointer) onMove=\(onMove != nil)") }
         grabbedStart = grab.start(at: pointer)
         let (move, travel) = grab.move(at: pointer)
+        ScrollProbe.log("probe bar mouseDragged axis=\(axis) grab=true pointer=\(pointer) move=\(move) travel=\(travel) onMove=\(onMove != nil)")
         onMove?(move, travel)
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
+        ScrollProbe.log("probe bar mouseUp axis=\(axis) grab=\(grab != nil) at=\(event.locationInWindow)")
         grab = nil
         settle()
     }

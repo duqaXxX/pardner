@@ -40,8 +40,6 @@ struct ScrollSnapshot: Equatable, Sendable {
     var pointerInView = false
     // PROBE (#397, never merged): what the fixes of `ScrollProbe` keep between reports.
     @ObservationIgnored var born = ContinuousClock.now
-    @ObservationIgnored var following = true
-    @ObservationIgnored var lastSizes: (content: CGFloat, container: CGFloat)?
     @ObservationIgnored var probed = false
 }
 
@@ -58,7 +56,7 @@ struct AppScrollView<Content: View>: View {
     private let content: Content
     @State private var position: ScrollPosition
     @State private var bar = ScrollBarState()
-    // PROBE (#397): the trailing margin the `rewidth` fix puts on the content once the first report is in.
+    // PROBE (#397): the trailing margin the margin fixes (`rewidth`, `nudge1`, `nudge15`, `narrow1`) put on the content; set in `init` and changed once, after the first report.
     @State private var probeMargin: CGFloat = 0
 
     init(_ axes: Axis.Set = .vertical, bars: Bool = true, end: String? = nil, reveal: ScrollReveal? = nil,
@@ -70,12 +68,13 @@ struct AppScrollView<Content: View>: View {
         self.onBarMove = onBarMove
         self.content = content()
         _position = State(initialValue: end.map { ScrollPosition(id: $0, anchor: .bottom) } ?? ScrollPosition())
+        if end != nil { _probeMargin = State(initialValue: ScrollProbe.fix == .nudge1 ? 1 : ScrollProbe.fix == .nudge15 ? 15 : 0) }
     }
 
     var body: some View {
         if bars {
             ScrollView(axes) { content }
-                .modifier(ProbeMargin(width: probe == .rewidth ? probeMargin : nil))
+                .modifier(ProbeMargin(width: [.rewidth, .nudge1, .nudge15, .narrow1].contains(probe) ? probeMargin : nil))
                 .scrollIndicators(probe == .system ? .automatic : .never)
                 .scrollPosition($position, anchor: end == nil ? nil : .bottom)
                 .onScrollGeometryChange(for: ScrollSnapshot.self, of: { ScrollSnapshot($0) }) { _, new in
@@ -93,8 +92,6 @@ struct AppScrollView<Content: View>: View {
                 .overlay(alignment: .bottom) { if axes.contains(.horizontal) { layer(.horizontal) } }
                 // A change of the value only: the one the view is made with moves nothing, since a pane outlives the thread it last revealed a row of.
                 .onChange(of: reveal) { _, new in
-                    // PROBE (#397): a row the pane asks for takes the view off its end, so `repin` stops following until the view rests at the end again.
-                    if new != nil, probe == .repin { bar.following = false }
                     if let new { position.scrollTo(id: new.id, anchor: new.anchor) }
                 }
         } else {
@@ -107,7 +104,6 @@ struct AppScrollView<Content: View>: View {
     private func layer(_ axis: Axis) -> some View {
         // The vertical bar leaves the corner to the horizontal one in a view that scrolls both ways.
         ScrollBarLayer(state: bar, axis: axis, corner: both ? ScrollBarView.strip : 0, move: { move, travel in
-            probeBarMove(move)
             move.apply(to: &position, axis: axis, travel: travel, other: both ? bar.snapshot.offset(of: axis == .vertical ? .horizontal : .vertical) : nil, endID: end)
         }, grab: onBarMove)
     }
@@ -120,32 +116,16 @@ extension AppScrollView {
     private static func f(_ v: CGFloat) -> String { String(format: "%.1f", Double(v)) }
 
     private func probeGeometry(_ new: ScrollSnapshot) {
-        guard let end else { return }
+        guard end != nil else { return }
         let t = ScrollProbe.ms(since: bar.born)
         ScrollProbe.log("probe geom fix=\(probe.rawValue) t=\(t) offset=\(Self.f(new.offset.y)) content=\(Self.f(new.content.height)) container=\(Self.f(new.container.height)) width=\(Self.f(new.container.width))")
         switch probe {
-        case .repin:
-            // A rest within 1 pt of the end of the travel puts the pane back to following; a changed pair of sizes while it follows assigns the end position, once for the pair.
-            if !bar.scrolling, new.offset.y >= new.content.height - new.container.height - 1 { bar.following = true }
-            let changed = bar.lastSizes?.content != new.content.height || bar.lastSizes?.container != new.container.height
-            if changed {
-                bar.lastSizes = (new.content.height, new.container.height)
-                if bar.following {
-                    ScrollProbe.log("probe repin fix=repin t=\(t) content=\(Self.f(new.content.height)) container=\(Self.f(new.container.height))")
-                    position = ScrollPosition(id: end, anchor: .bottom)
-                }
-            }
-        case .kick:
+        case .rewidth, .nudge1, .nudge15, .narrow1:
             if !bar.probed {
                 bar.probed = true
-                ScrollProbe.log("probe kick fix=kick t=\(t)")
-                Task { @MainActor in position = ScrollPosition(id: end, anchor: .bottom) }
-            }
-        case .rewidth:
-            if !bar.probed {
-                bar.probed = true
-                ScrollProbe.log("probe rewidth fix=rewidth t=\(t) margin=15")
-                probeMargin = 15
+                let margin: CGFloat = probe == .rewidth ? 15 : probe == .narrow1 ? 1 : 0
+                ScrollProbe.log("probe \(probe.rawValue) fix=\(probe.rawValue) t=\(t) margin=\(Int(margin))")
+                probeMargin = margin
             }
         case .none, .system, .eager: break
         }
@@ -154,19 +134,10 @@ extension AppScrollView {
     private func probePhase(_ old: ScrollPhase, _ new: ScrollPhase) {
         guard end != nil else { return }
         ScrollProbe.log("probe phase fix=\(probe.rawValue) t=\(ScrollProbe.ms(since: bar.born)) \(old) -> \(new)")
-        guard probe == .repin else { return }
-        let snapshot = bar.snapshot
-        if new != .idle { bar.following = false } else if snapshot.offset.y >= snapshot.content.height - snapshot.container.height - 1 { bar.following = true }
-    }
-
-    private func probeBarMove(_ move: ScrollMove) {
-        guard end != nil, probe == .repin else { return }
-        bar.following = move == .end
-        ScrollProbe.log("probe bar-move fix=repin t=\(ScrollProbe.ms(since: bar.born)) following=\(bar.following)")
     }
 }
 
-/// PROBE (#397): the `rewidth` fix's margin; no modifier at all for any other fix.
+/// PROBE (#397): the margin fixes' margin; no modifier at all for any other fix.
 private struct ProbeMargin: ViewModifier {
     let width: CGFloat?
 

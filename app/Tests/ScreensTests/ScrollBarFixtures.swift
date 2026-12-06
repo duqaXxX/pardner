@@ -196,13 +196,17 @@ enum BarHost {
         let event = NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                            context: nil, eventNumber: 0, trackingNumber: number, userData: nil)!
         XCTAssertTrue(event.trackingArea === area, "the event carries the area it was made for", file: file, line: line)
+        logEvent("pointer", event, in: window)
         return event
     }
 
     /// The tracking area an `AppNSScrollView` keeps for the pointer over itself. AppKit makes it when it next updates the tracking areas, which an offscreen window
     /// may not have done yet.
     static func pointerArea(of scroll: AppNSScrollView) -> NSTrackingArea? {
-        if scroll.trackingAreas.isEmpty { scroll.updateTrackingAreas() }
+        if scroll.trackingAreas.isEmpty {
+            ScrollProbe.log("probe scroll updateTrackingAreas by hand")
+            scroll.updateTrackingAreas()
+        }
         return scroll.trackingAreas.first { $0.owner === scroll }
     }
 
@@ -211,7 +215,19 @@ enum BarHost {
     static func send(_ event: NSEvent, to window: NSWindow) {
         NSApp.postEvent(event, atStart: true)
         guard let next = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(1), inMode: .default, dequeue: true) else { return XCTFail("the event did not come out of the queue") }
+        logEvent("send", next, in: window)
         window.sendEvent(next)
+    }
+
+    /// PROBE (#397, never merged): one line for an event the helpers hand to a window, with the state of the window and of the application that decides whether the
+    /// event reaches a view; before a mouse-down or a scroll wheel event, the class of the view the window's own hit test gives for its place. Written only where `PARDNER_SCROLL_GRID` is set.
+    static func logEvent(_ how: String, _ event: NSEvent, in window: NSWindow) {
+        ScrollProbe.log({
+            let at = event.locationInWindow
+            var line = "probe event how=\(how) type=\(event.type.rawValue) at=\(at) style=\(window.styleMask.rawValue) key=\(window.isKeyWindow) visible=\(window.isVisible) onScreen=\(window.screen != nil) appActive=\(NSApp.isActive)"
+            if event.type == .leftMouseDown || event.type == .scrollWheel { line += " hit=\(hit(at, in: window).map { String(describing: type(of: $0)) } ?? "nil")" }
+            return line
+        }())
     }
 
     /// A scroll wheel event that an earlier test took out of the queue stays `NSApp.currentEvent` until another comes: the bar's hit test reads it and answers

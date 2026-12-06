@@ -27,9 +27,9 @@ enum EndGridCell {
         try XCTSkipUnless(enabled, "the grid runs only where PARDNER_SCROLL_GRID is set")
     }
 
-    /// The reset is skipped off the main thread, never trapped on: the next class sets its own cell before it builds a panel.
+    /// The reset goes back to the probe's starting fix (`PARDNER_SCROLL_FIX`, or none), and is skipped off the main thread, never trapped on: the next class sets its own cell before it builds a panel.
     nonisolated static func reset() {
-        if Thread.isMainThread { MainActor.assumeIsolated { ScrollProbe.fix = .none; ScrollProbe.shown = false } }
+        if Thread.isMainThread { MainActor.assumeIsolated { ScrollProbe.fix = ScrollProbe.start; ScrollProbe.shown = false } }
     }
 }
 
@@ -77,20 +77,6 @@ final class EndGrid_system_MainTests: EndGrid_none_MainTests {
     override class var fix: ScrollProbe.Fix { .system }
 }
 
-final class EndGrid_repin_ViewerTests: EndGrid_none_ViewerTests {
-    override class var fix: ScrollProbe.Fix { .repin }
-}
-final class EndGrid_repin_MainTests: EndGrid_none_MainTests {
-    override class var fix: ScrollProbe.Fix { .repin }
-}
-
-final class EndGrid_kick_ViewerTests: EndGrid_none_ViewerTests {
-    override class var fix: ScrollProbe.Fix { .kick }
-}
-final class EndGrid_kick_MainTests: EndGrid_none_MainTests {
-    override class var fix: ScrollProbe.Fix { .kick }
-}
-
 final class EndGrid_rewidth_ViewerTests: EndGrid_none_ViewerTests {
     override class var fix: ScrollProbe.Fix { .rewidth }
 }
@@ -103,4 +89,25 @@ final class EndGrid_eager_ViewerTests: EndGrid_none_ViewerTests {
 }
 final class EndGrid_eager_MainTests: EndGrid_none_MainTests {
     override class var fix: ScrollProbe.Fix { .eager }
+}
+
+final class EndGrid_nudge1_ViewerTests: EndGrid_none_ViewerTests {
+    override class var fix: ScrollProbe.Fix { .nudge1 }
+}
+final class EndGrid_nudge1_MainTests: EndGrid_none_MainTests {
+    override class var fix: ScrollProbe.Fix { .nudge1 }
+}
+
+final class EndGrid_nudge15_ViewerTests: EndGrid_none_ViewerTests {
+    override class var fix: ScrollProbe.Fix { .nudge15 }
+}
+final class EndGrid_nudge15_MainTests: EndGrid_none_MainTests {
+    override class var fix: ScrollProbe.Fix { .nudge15 }
+}
+
+final class EndGrid_narrow1_ViewerTests: EndGrid_none_ViewerTests {
+    override class var fix: ScrollProbe.Fix { .narrow1 }
+}
+final class EndGrid_narrow1_MainTests: EndGrid_none_MainTests {
+    override class var fix: ScrollProbe.Fix { .narrow1 }
 }

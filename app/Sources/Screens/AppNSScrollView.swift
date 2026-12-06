@@ -102,8 +102,10 @@ class AppNSScrollView: NSScrollView {
         pointerArea = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(pointerArea!)
         // A view made under the pointer gets no `mouseEntered`: the area's installation is the moment to read where the pointer is.
-        let over = isPointerOver(window?.mouseLocationOutsideOfEventStream)
+        let read = window?.mouseLocationOutsideOfEventStream
+        let over = isPointerOver(read)
         bars.forEach { $0.pointerInView = over }
+        ScrollProbe.log("probe scroll updateTrackingAreas point=\(read.map { "\($0)" } ?? "nil") isPointerOver=\(over) windowKey=\(window?.isKeyWindow ?? false) pointerInView=\(bars.map { "\($0.pointerInView)" }.joined(separator: ","))")
     }
 
     /// Whether `point`, in window coordinates (nil with no window), is over the part of the view that shows.
@@ -114,10 +116,12 @@ class AppNSScrollView: NSScrollView {
 
     /// Only the view's own area counts: the enter and exit of a subview's area go up the responder chain to here while the pointer is still over the view.
     override func mouseEntered(with event: NSEvent) {
+        ScrollProbe.log("probe scroll mouseEntered own=\(event.trackingArea === pointerArea)")
         if event.trackingArea === pointerArea { bars.forEach { $0.pointerInView = true } } else { super.mouseEntered(with: event) }
     }
 
     override func mouseExited(with event: NSEvent) {
+        ScrollProbe.log("probe scroll mouseExited own=\(event.trackingArea === pointerArea)")
         if event.trackingArea === pointerArea { bars.forEach { $0.pointerInView = false } } else { super.mouseExited(with: event) }
     }
 }

@@ -132,17 +132,18 @@ jobs:
           DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
   # PROBE for issue #397, never merged: the thread's scroll cases once for each candidate fix (`ScrollProbe`) where no system scroll bar takes width, on the floor and on the
-  # latest runner, in the viewer's layout and the main window's. The existing jobs above run the whole branch and are part of what this run measures.
+  # latest runner, in the viewer's layout and the main window's; then the bar's own tests, run to learn why they fail on the runners. The existing jobs above run the whole
+  # branch and are part of what this run measures.
   thread-end-grid-macos-15:
     name: Thread end grid (macOS 15)
     runs-on: macos-15
-    timeout-minutes: 80
+    timeout-minutes: 160
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The controls first, in a step of their own that lets the job go on (the branch's own arrangement, and the system's bar left in place), with the build: a red
-      # control must not cost the other cells. Then the other five cells (`shown`, `repin`, `kick`, `rewidth`, `eager`). XCTest goes on after a failing case, so the log names every cell's result.
+      # control must not cost the other cells. Then the other cells (`shown`, `rewidth`, `eager`, `nudge1`, `nudge15`, `narrow1`). XCTest goes on after a failing case, so the log names every cell's result.
       - continue-on-error: true
         run: cd app && perl -e 'alarm 1800; exec @ARGV' swift test --filter 'EndGrid_(none|system)_'
         env:
@@ -152,17 +153,87 @@ jobs:
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
           PARDNER_SCROLL_GRID: 1
+      # Why the bar's own tests fail on the runners (round two, part B). Each step goes on when it fails, and runs after a red thread step (`!cancelled()`), with the
+      # probe's lines of the bar, the scroll view and the tests' events in the log (`PARDNER_SCROLL_GRID`), and no `--parallel`. Every class in one process, the
+      # classes one after another, but the three that host a long channel (a second one in a process is drawn blank), which run each alone after it:
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: bar in series
+        run: cd app && perl -e 'alarm 900; exec @ARGV' swift test --filter '(ScrollBarWindowTests|ScrollBarViewTests|FileViewerTests|ThreadBarTests)'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: channel class ChannelBarTests alone
+        run: cd app && perl -e 'alarm 300; exec @ARGV' swift test --filter 'ChannelBarTests'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: channel class ChannelKnobRevealTests alone
+        run: cd app && perl -e 'alarm 300; exec @ARGV' swift test --filter 'ChannelKnobRevealTests'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: channel class ChannelTrackRevealTests alone
+        run: cd app && perl -e 'alarm 300; exec @ARGV' swift test --filter 'ChannelTrackRevealTests'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+      # Each of the failing tests as the first test of a fresh process, each run whatever the one before did; the step is red if any was.
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: bar alone
+        run: |
+          cd app
+          rc=0
+          for t in \
+            'ScrollBarWindowTests/testADragOfTheKnobMovesTheContent' \
+            'ScrollBarWindowTests/testAClickInTheTrackOfTheAppKitViewMovesOnePage' \
+            'ScrollBarWindowTests/testTheBarReportsADragAtItsStartAndAClickInTheTrack' \
+            'ScrollBarWindowTests/testThePointerOverTheAppKitViewShowsItsBarsUntilItLeaves' \
+            'ScrollBarWindowTests/testTheWheelOverTheKnobOfTheAppKitViewScrollsIt' \
+            'FileViewerTests/testTheWheelStillScrollsAMagnifiedImageAndTheKnobFollowsIt' \
+            'ChannelKnobRevealTests/testAKnobDragEndsAPendingReveal'; do
+            echo "=== $t"
+            perl -e 'alarm 240; exec @ARGV' swift test --filter "$t" || rc=1
+          done
+          exit $rc
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+      # The bar's window tests with the thread's view made under a fix: two of them use a pane with an end row and fail on both runners.
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: bar under the fix rewidth
+        run: cd app && perl -e 'alarm 600; exec @ARGV' swift test --filter 'ScrollBarWindowTests'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+          PARDNER_SCROLL_FIX: rewidth
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: bar under the fix nudge1
+        run: cd app && perl -e 'alarm 600; exec @ARGV' swift test --filter 'ScrollBarWindowTests'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+          PARDNER_SCROLL_FIX: nudge1
 
   thread-end-grid-macos-26:
     name: Thread end grid (macOS 26)
     runs-on: macos-latest
-    timeout-minutes: 80
+    timeout-minutes: 160
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The controls first, in a step of their own that lets the job go on (the branch's own arrangement, and the system's bar left in place), with the build: a red
-      # control must not cost the other cells. Then the other five cells (`shown`, `repin`, `kick`, `rewidth`, `eager`). XCTest goes on after a failing case, so the log names every cell's result.
+      # control must not cost the other cells. Then the other cells (`shown`, `rewidth`, `eager`, `nudge1`, `nudge15`, `narrow1`). XCTest goes on after a failing case, so the log names every cell's result.
       - continue-on-error: true
         run: cd app && perl -e 'alarm 1800; exec @ARGV' swift test --filter 'EndGrid_(none|system)_'
         env:
@@ -170,3 +241,66 @@ jobs:
       - run: cd app && perl -e 'alarm 2400; exec @ARGV' swift test --filter 'EndGrid_' --skip 'EndGrid_(none|system)_'
         env:
           PARDNER_SCROLL_GRID: 1
+      # Why the bar's own tests fail on the runners (round two, part B). Each step goes on when it fails, and runs after a red thread step (`!cancelled()`), with the
+      # probe's lines of the bar, the scroll view and the tests' events in the log (`PARDNER_SCROLL_GRID`), and no `--parallel`. Every class in one process, the
+      # classes one after another, but the three that host a long channel (a second one in a process is drawn blank), which run each alone after it:
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: bar in series
+        run: cd app && perl -e 'alarm 900; exec @ARGV' swift test --filter '(ScrollBarWindowTests|ScrollBarViewTests|FileViewerTests|ThreadBarTests)'
+        env:
+          PARDNER_SCROLL_GRID: 1
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: channel class ChannelBarTests alone
+        run: cd app && perl -e 'alarm 300; exec @ARGV' swift test --filter 'ChannelBarTests'
+        env:
+          PARDNER_SCROLL_GRID: 1
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: channel class ChannelKnobRevealTests alone
+        run: cd app && perl -e 'alarm 300; exec @ARGV' swift test --filter 'ChannelKnobRevealTests'
+        env:
+          PARDNER_SCROLL_GRID: 1
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: channel class ChannelTrackRevealTests alone
+        run: cd app && perl -e 'alarm 300; exec @ARGV' swift test --filter 'ChannelTrackRevealTests'
+        env:
+          PARDNER_SCROLL_GRID: 1
+      # Each of the failing tests as the first test of a fresh process, each run whatever the one before did; the step is red if any was.
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: bar alone
+        run: |
+          cd app
+          rc=0
+          for t in \
+            'ScrollBarWindowTests/testADragOfTheKnobMovesTheContent' \
+            'ScrollBarWindowTests/testAClickInTheTrackOfTheAppKitViewMovesOnePage' \
+            'ScrollBarWindowTests/testTheBarReportsADragAtItsStartAndAClickInTheTrack' \
+            'ScrollBarWindowTests/testThePointerOverTheAppKitViewShowsItsBarsUntilItLeaves' \
+            'ScrollBarWindowTests/testTheWheelOverTheKnobOfTheAppKitViewScrollsIt' \
+            'FileViewerTests/testTheWheelStillScrollsAMagnifiedImageAndTheKnobFollowsIt' \
+            'ChannelKnobRevealTests/testAKnobDragEndsAPendingReveal'; do
+            echo "=== $t"
+            perl -e 'alarm 240; exec @ARGV' swift test --filter "$t" || rc=1
+          done
+          exit $rc
+        env:
+          PARDNER_SCROLL_GRID: 1
+      # The bar's window tests with the thread's view made under a fix: two of them use a pane with an end row and fail on both runners.
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: bar under the fix rewidth
+        run: cd app && perl -e 'alarm 600; exec @ARGV' swift test --filter 'ScrollBarWindowTests'
+        env:
+          PARDNER_SCROLL_GRID: 1
+          PARDNER_SCROLL_FIX: rewidth
+      - if: ${{ !cancelled() }}
+        continue-on-error: true
+        name: bar under the fix nudge1
+        run: cd app && perl -e 'alarm 600; exec @ARGV' swift test --filter 'ScrollBarWindowTests'
+        env:
+          PARDNER_SCROLL_GRID: 1
+          PARDNER_SCROLL_FIX: nudge1
