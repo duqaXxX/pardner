@@ -27,6 +27,8 @@ enum ScrollGrid {
         case anewEdge
         /// `anewEnd` taking the moves a test sends through `moves`.
         case anewMoved
+        /// `anewMoved`, where a move to the end assigns a new position at the end row in place of `scrollTo(id:anchor:)` on the held one.
+        case anewFresh
     }
 
     /// What sits on the scroll view beside the position.
@@ -226,19 +228,23 @@ private struct GridNovember: ViewModifier {
 struct GridAnewList<Content: View>: View {
     let end: String
     let moved: Bool
+    let fresh: Bool
     let content: Content
     @State private var position: ScrollPosition
 
-    init(first: ScrollPosition, end: String, moved: Bool, content: Content) {
+    init(first: ScrollPosition, end: String, moved: Bool, fresh: Bool = false, content: Content) {
         self.end = end
         self.moved = moved
+        self.fresh = fresh
         self.content = content
         _position = State(initialValue: first)
     }
 
     var body: some View {
         if moved {
-            content.gridBar($position, end: end).onReceive(ScrollGrid.moves) { $0.apply(to: &position, endID: end) }
+            content.gridBar($position, end: end).onReceive(ScrollGrid.moves) { move in
+                if fresh, move == .end { position = ScrollPosition(id: end, anchor: .bottom) } else { move.apply(to: &position, endID: end) }
+            }
         } else {
             content.gridBar($position, end: end)
         }

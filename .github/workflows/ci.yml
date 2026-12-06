@@ -150,6 +150,32 @@ jobs:
         env:
           PARDNER_SCROLL_GRID: 1
 
+  # PROBE, never merged: seventeen of the grid's cells with "Show scroll bars" set to "When scrolling" for the test process, so overlay bars
+  # where the runners' own setting gives legacy ones. It separates the system's release from the scroller style in the grid's results.
+  thread-position-grid-overlay:
+    name: Thread position grid, overlay bars (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.os == 'macos-15'
+        run: cd app && perl -e 'alarm 3000; exec @ARGV' swift test --filter 'ThreadScrollGrid_(today_none|today_never|today_november|anewEnd_none|anewEnd_never|anewEnd_november|anewMoved_none|anewMoved_november|anewFresh_none|anewFresh_november|main_today_none|main_today_never|main_today_november|main_anewEnd_none|main_anewEnd_never|main_anewEnd_november|main_anewFresh_november)/'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+          PARDNER_SCROLL_BARS: WhenScrolling
+      - if: matrix.os != 'macos-15'
+        run: cd app && perl -e 'alarm 3000; exec @ARGV' swift test --filter 'ThreadScrollGrid_(today_none|today_never|today_november|anewEnd_none|anewEnd_never|anewEnd_november|anewMoved_none|anewMoved_november|anewFresh_none|anewFresh_november|main_today_none|main_today_never|main_today_november|main_anewEnd_none|main_anewEnd_never|main_anewEnd_november|main_anewFresh_november)/'
+        env:
+          PARDNER_SCROLL_GRID: 1
+          PARDNER_SCROLL_BARS: WhenScrolling
+
   # The app's floor is macOS 15, and the split view's setup order (the autosave name set before the items are added) is not documented by
   # Apple: the tests that drive it run there, as well as on the latest runner above. No Node: the split's tests need none of the scripts.
   app-macos-15:

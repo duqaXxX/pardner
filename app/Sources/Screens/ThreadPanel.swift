@@ -184,10 +184,10 @@ struct ThreadPanel: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 .defaultScrollAnchor(.top, for: .alignment)
-        case .anewEnd, .anewMoved, .anewEmpty, .anewEdge:
+        case .anewEnd, .anewMoved, .anewFresh, .anewEmpty, .anewEdge:
             let cell = ScrollGrid.cell.position
             let first = cell == .anewEmpty ? ScrollPosition(idType: String.self) : cell == .anewEdge ? ScrollPosition(edge: .bottom) : ScrollPosition(id: Self.end, anchor: .bottom)
-            GridAnewList(first: first, end: Self.end, moved: cell == .anewMoved, content: scroll)
+            GridAnewList(first: first, end: Self.end, moved: cell == .anewMoved || cell == .anewFresh, fresh: cell == .anewFresh, content: scroll)
                 .id(thread.key)
                 .defaultScrollAnchor(.bottom)
                 .defaultScrollAnchor(.top, for: .alignment)

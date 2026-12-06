@@ -330,7 +330,7 @@ class ThreadScrollTests: XCTestCase {
     /// end row brings the end back, and a send after it is followed.
     func testAnOffsetMoveIsFollowed() throws {
         _ = mainWindow // a grid class sets its cell where this is read
-        try XCTSkipUnless(ScrollGrid.cell.position == .anewMoved, "only the grid's cell that takes moves")
+        try XCTSkipUnless(ScrollGrid.cell.position == .anewMoved || ScrollGrid.cell.position == .anewFresh, "only the grid's cells that take moves")
         var s = ScrollFixture()
         let root = longThread(&s)
         let hosting = ScrollHost.host(panel(s, root))
