@@ -343,18 +343,22 @@ final class GithubItemTests: XCTestCase {
         ["name": name, "workflow": workflow, "state": state, "startedAt": started, "completedAt": completed, "url": url]
     }
 
-    func testAPullRequestsChecksLineCarriesTheListAndAnOlderBotsAnswerHasNone() throws {
+    func testAPullRequestsAnswerCarriesTheListAndAnOlderBotsAnswerHasNone() throws {
         let list = [check("build", "fail"), check("lint", "pass")]
-        let with = try XCTUnwrap(read(detail("pull", 8, ["checkList": list]))).lines
-        XCTAssertEqual(with[2].checks.map(\.name), ["build", "lint"])
-        XCTAssertEqual(with[2].checks.map(\.state), ["fail", "pass"])
-        XCTAssertEqual(with[2].checks[0].workflow, "CI")
-        XCTAssertEqual(with[2].text, "Checks: passed \u{00B7} +12 \u{2212}3 in 2 files", "the summary stays")
+        let item = try XCTUnwrap(read(detail("pull", 8, ["checkList": list])))
+        XCTAssertEqual(item.checkList?.map(\.name), ["build", "lint"])
+        XCTAssertEqual(item.checkList?.map(\.state), ["fail", "pass"])
+        XCTAssertEqual(item.checkList?[0].workflow, "CI")
+        XCTAssertEqual(item.lines[2].text, "Checks: passed \u{00B7} +12 \u{2212}3 in 2 files", "the summary stays")
         let older = try XCTUnwrap(read(detail("pull", 8)))
         XCTAssertNil(older.checkList, "a bot that sends no list still decodes")
-        XCTAssertEqual(older.lines[2].checks, [])
         XCTAssertFalse(older.hasPendingCheck)
-        XCTAssertEqual(try XCTUnwrap(read(detail("issue", 8))).lines.flatMap(\.checks), [])
+    }
+
+    func testAnIssuesAnswerThatCarriesAListHasNoPendingCheck() throws {
+        let issue = try XCTUnwrap(read(detail("issue", 8, ["checkList": [check("build", "pending", completed: "")]])))
+        XCTAssertEqual(issue.checkList?.count, 1, "the field decodes, whatever the item")
+        XCTAssertFalse(issue.hasPendingCheck, "an issue has no checks: its card never asks again for one")
     }
 
     func testACheckRowSaysItsMarkToneTimeAndAddress() throws {
@@ -425,7 +429,67 @@ final class GithubItemTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(read(detail("pull", 8, ["checks": "pending 1/2"]))).hasPendingCheck, "the summary alone is not the list")
     }
 
-    func testTheCardDrawsTheChecksRowsUnderTheChecksLine() async throws {
+    /// Pull request 18 answered with `extra`, laid out.
+    private func card(_ extra: [String: Any]) async throws -> NSHostingView<AnyView> {
+        let r = try await listed()
+        r.github.open(pull: try XCTUnwrap(r.github.list?.prs.first))
+        await answer(r, number: 18, detail("pull", 18, extra))
+        return host(r)
+    }
+
+    func testTheCardDrawsEveryChecksRowInItsBodyAndTheHeaderHoldsNone() async throws {
+        let list = (1...12).map { check("job-\($0)", $0 % 2 == 0 ? "pass" : "fail") }
+        // A body taller than the card, so that the scroll's content is what the blocks make of it and not the window's height.
+        let body = (1...60).map { "Paragraph \($0)." }.joined(separator: "\n\n")
+        let with = try await card(["body": body, "checkList": list])
+        let without = try await card(["body": body])
+        XCTAssertEqual(views(NSScrollView.self, in: with).count, 1, "the card's body scrolls and no box of the rows does")
+        func scroll(_ hosting: NSView) -> NSScrollView? { views(NSScrollView.self, in: hosting).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) } }
+        XCTAssertEqual(scroll(with)?.frame, scroll(without)?.frame, "the header is as high with the rows as without: it holds none")
+        let rows = (scroll(with)?.documentView?.frame.height ?? 0) - (scroll(without)?.documentView?.frame.height ?? 0)
+        XCTAssertGreaterThanOrEqual(rows, 12 * 20, "all twelve rows, at 20 points each, are in the body's content: the card holds no cap of its own")
+    }
+
+    func testAnIssueCardDrawsNoChecksRowsWhateverItsAnswerCarries() async throws {
+        func card(_ extra: [String: Any]) async throws -> NSHostingView<AnyView> {
+            let r = try await listed()
+            r.github.open(issue: try XCTUnwrap(r.github.issues.first))
+            await answer(r, number: 4, detail("issue", 4, extra))
+            return host(r)
+        }
+        func height(_ hosting: NSView) -> CGFloat { views(NSScrollView.self, in: hosting).map { $0.documentView?.frame.height ?? 0 }.max() ?? 0 }
+        let body = (1...60).map { "Paragraph \($0)." }.joined(separator: "\n\n")
+        let list = (1...12).map { check("job-\($0)", "fail") }
+        let with = try await card(["body": body, "checkList": list])
+        let without = try await card(["body": body])
+        XCTAssertGreaterThan(height(without), 0, "the body is drawn in a scroll")
+        XCTAssertLessThan(abs(height(with) - height(without)), 20, "twelve rows at 20 points each would be 240 points more: an issue draws none")
+    }
+
+    /// The height of the card's scrolling content: a body taller than the card makes it what the blocks add up to.
+    private func contentHeight(_ hosting: NSView) -> CGFloat { views(NSScrollView.self, in: hosting).map { $0.documentView?.frame.height ?? 0 }.max() ?? 0 }
+
+    func testAPullRequestsChecksHaveTheirHeadingAboveTheRowsAndAnIssueAndAnEmptyListHaveNone() async throws {
+        let body = (1...60).map { "Paragraph \($0)." }.joined(separator: "\n\n")
+        let bare = contentHeight(try await card(["body": body]))
+        XCTAssertGreaterThan(bare, 0, "the body is drawn in a scroll")
+        let one = contentHeight(try await card(["body": body, "checkList": [check("build", "fail")]]))
+        // The row (20 points) and the block's gaps (two of the card's spacing: before the block, and between the heading and the row) leave the heading its own line of the 13 point font.
+        XCTAssertGreaterThanOrEqual(one - bare, 20 + 2 * PardnerMetrics.gap * 1.5 + 12, "a pull request with checks draws the heading above its rows")
+        let empty = contentHeight(try await card(["body": body, "checkList": [[String: Any]]()]))
+        XCTAssertEqual(empty, bare, accuracy: 1, "an empty list draws no heading")
+        let r = try await listed()
+        r.github.open(issue: try XCTUnwrap(r.github.issues.first))
+        await answer(r, number: 4, detail("issue", 4, ["body": body, "checkList": [check("build", "fail")]]))
+        let issueRows = contentHeight(host(r))
+        let r2 = try await listed()
+        r2.github.open(issue: try XCTUnwrap(r2.github.issues.first))
+        await answer(r2, number: 4, detail("issue", 4, ["body": body]))
+        let issueBare = contentHeight(host(r2))
+        XCTAssertEqual(issueRows, issueBare, accuracy: 1, "an issue draws no heading, whatever its answer carries")
+    }
+
+    func testARowIsDrawnOtherThanTheSummaryAloneAndAPendingRowOtherThanAFinishedOne() async throws {
         // One card for each picture: a card on screen settles answers on its own task too, which a second answer in the test would race.
         func card(_ extra: [String: Any]) async throws -> Data {
             let r = try await listed()
@@ -435,7 +499,7 @@ final class GithubItemTests: XCTestCase {
         }
         let summary = try await card([:])
         let running = try await card(["checkList": [check("build", "fail"), check("lint", "pending", completed: "")]])
-        XCTAssertNotEqual(summary, running, "the rows are drawn under the Checks: line")
+        XCTAssertNotEqual(summary, running, "the rows are drawn")
         let finished = try await card(["checkList": [check("build", "fail"), check("lint", "pass")]])
         XCTAssertNotEqual(running, finished, "a pending row is drawn other than a finished one")
     }

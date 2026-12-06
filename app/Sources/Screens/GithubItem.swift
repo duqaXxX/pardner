@@ -158,8 +158,6 @@ struct ItemDetail: Decodable, Equatable, Sendable {
 /// One line of a card's header: pills, then words.
 struct ItemLine: Equatable {
     var pills: [GithubPill] = []
-    /// The rows drawn under the line: a pull request's checks.
-    var checks: [ItemDetail.Check] = []
     let text: String
 }
 
@@ -271,8 +269,8 @@ extension ItemDetail {
     /// How many files changed that `files` does not list: gh gives at most 100.
     var moreFiles: Int { max(0, (changedFiles ?? 0) - (files?.count ?? 0)) }
 
-    /// Whether a check is still running, which keeps the card asking.
-    var hasPendingCheck: Bool { checkList?.contains { $0.state == "pending" } == true }
+    /// Whether a pull request's check is still running, which keeps the card asking; an issue has no checks, whatever its answer carries.
+    var hasPendingCheck: Bool { key?.kind == .pull && checkList?.contains { $0.state == "pending" } == true }
 
     var earlierWords: String { "\(earlier) earlier comment\(earlier == 1 ? "" : "s") not shown" }
 
@@ -292,7 +290,7 @@ extension ItemDetail {
         return [
             ItemLine(pills: pills, text: head.isEmpty || base.isEmpty ? "" : "\(head) \u{2192} \(base)"),
             ItemLine(text: [ItemLines.opened(author, createdAt), ended ?? ItemLines.updated(updatedAt)].compactMap { $0 }.joined(separator: " \u{00B7} ")),
-            ItemLine(checks: checkList ?? [], text: ["Checks: \(checks ?? "none")", review, size].compactMap { $0 }.joined(separator: " \u{00B7} ")),
+            ItemLine(text: ["Checks: \(checks ?? "none")", review, size].compactMap { $0 }.joined(separator: " \u{00B7} ")),
             fields,
         ]
     }
@@ -507,7 +505,6 @@ struct GithubItemView: View {
                     if !line.text.isEmpty { Text(verbatim: line.text).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1) }
                     Spacer(minLength: 0)
                 }
-                if !line.checks.isEmpty { ItemChecks(checks: line.checks) }
             }
             note
         }
@@ -575,21 +572,20 @@ struct GithubItemView: View {
     }
 }
 
-/// The rows of a pull request's checks, under its `Checks:` line: a mark in the state's token, the name (a click opens its page), the workflow, and the time. Past `shown` rows it scrolls.
+/// The rows of a pull request's checks under a `Checks` heading, as the `Files` block's, the first block of the card's body: a mark in the state's token, the name (a click opens its page), the workflow, and the time. Every row is drawn: the body scrolls, the rows do not.
 private struct ItemChecks: View {
     let checks: [ItemDetail.Check]
     @Environment(\.openURL) private var openURL
 
     static let rowHeight: CGFloat = 20
-    static let shown = 6
 
     var body: some View {
-        ScrollView {
+        VStack(alignment: .leading, spacing: PardnerMetrics.gap * 1.5) {
+            Text(verbatim: "Checks").font(PardnerFont.ui(size: 13, weight: .semibold))
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(checks.enumerated()), id: \.offset) { _, check in row(check) }
             }
         }
-        .frame(height: CGFloat(min(checks.count, Self.shown)) * Self.rowHeight)
     }
 
     private func color(_ tone: ItemDetail.Check.Tone) -> Color {
@@ -620,7 +616,7 @@ private struct ItemChecks: View {
     }
 }
 
-/// What the answer holds below the header: the references, the body, a pull request's files, the earlier-comments line and the comments.
+/// What the answer holds below the header: a pull request's checks, the references, the body, a pull request's files, the earlier-comments line and the comments.
 private struct ItemContent: View {
     let detail: ItemDetail
     let viewer: GithubViewer
@@ -631,6 +627,7 @@ private struct ItemContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PardnerMetrics.gap * 1.5) {
+            if detail.key?.kind == .pull, let checks = detail.checkList, !checks.isEmpty { ItemChecks(checks: checks) }
             if !detail.references.isEmpty { references }
             piece(detail.body, cut: detail.bodyCut, empty: ItemWords.noBody)
             if detail.key?.kind == .pull { files }
