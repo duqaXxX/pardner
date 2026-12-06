@@ -36,6 +36,18 @@ final class ConversationModelTests: XCTestCase {
         XCTAssertEqual(model.reading, ReadingModel(), "nothing of the last connection or pairing stays drawn")
     }
 
+    func testEachResetRaisesTheGenerationAndNothingElseDoes() {
+        let model = ConversationModel()
+        XCTAssertEqual(model.generation, 0)
+        model.apply(.delivered([text("hello", at: 0)]))
+        model.apply(.loaded)
+        XCTAssertEqual(model.generation, 0, "a message and the start set's end are no new start of the connection")
+        model.apply(.reset)
+        XCTAssertEqual(model.generation, 1)
+        model.apply(.reset)
+        XCTAssertEqual(model.generation, 2, "the notifier tells a new start by the change, so each reset counts, also one over an empty reading")
+    }
+
     func testANewConnectionRebuildsFromEmpty() {
         // The controller yields `reset` before a new connection reads from position 0: the model is rebuilt, never patched.
         let model = ConversationModel()

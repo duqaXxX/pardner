@@ -6,13 +6,20 @@ import ProtocolHost
 @testable import Screens
 import XCTest
 
-/// Channels with alice (the owner) and her bot, built message by message as the link would deliver them; times are seconds after `t0`.
-private struct Deck {
+/// Channels with alice (the owner) and her bot, built message by message as the link would deliver them; times are seconds after `t0`. Shared with `MenuBarIconTests`.
+struct Deck {
     static let t0: Double = 1_700_000_000
     let alice = Data(repeating: 2, count: 32)
     let bot = Data(repeating: 3, count: 32)
     var model = ReadingModel()
     private var next = 1
+    /// The views `send` made since the last `drain`, as the link would deliver them: a test of the notifier feeds them to a `ConversationModel`.
+    private var undelivered: [HostValue] = []
+
+    mutating func drain() -> [HostValue] {
+        defer { undelivered = [] }
+        return undelivered
+    }
 
     static func at(_ seconds: Double) -> Date { Date(timeIntervalSince1970: t0 + seconds) }
 
@@ -32,6 +39,7 @@ private struct Deck {
             view["thread"] = headerThread(json)
         }
         model.take(view: .object(view))
+        undelivered.append(.object(view))
         return MessageRef(device: sender, name: name)
     }
 

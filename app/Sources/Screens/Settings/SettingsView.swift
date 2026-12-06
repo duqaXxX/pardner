@@ -34,6 +34,7 @@ public struct SettingsPanel: View {
                 case .devices?: DevicesPane(model: model.devices, renameThisMac: renameThisMac)
                 case .relay?: RelayPane(model: model.relay)
                 case .bots?: BotsPane(model: model.devices, bots: bots, usage: usage, apiBots: apiBots, icons: icons, edit: editBot)
+                case .notifications?: NotificationsPane(notifier: model.notifier)
                 case nil: EmptyView()
                 }
             }
@@ -79,6 +80,7 @@ public struct SettingsPanel: View {
         case .devices: Image(systemName: "laptopcomputer")
         case .relay: Image(systemName: "network")
         case .bots: Avatar(name: "Bots", isBot: true, icon: nil, size: 16)
+        case .notifications: Image(systemName: "bell")
         }
     }
 }
@@ -102,27 +104,21 @@ struct PaneHeader<Action: View>: View {
     }
 }
 
-/// General: Appearance, the setting the View menu's picker writes too, and the GitHub panel's Yes or No.
+/// General: Appearance, the setting the View menu's picker writes too, and the Yes or No of the GitHub panel and the menu bar item. The three controls are one width (`SegmentedPicker`).
 struct GeneralPane: View {
     @AppStorage(Theme.storageKey) private var theme = Theme.fallback.rawValue
     @AppStorage(GithubPanelSetting.storageKey) private var githubPanel = true
+    @AppStorage(MenuBarSetting.storageKey) private var menuBarItem = true
 
     var body: some View {
         VStack(spacing: 0) {
             PaneHeader(title: "General", subtitle: "How Pardner looks and what its panels show.") {}
             GeneralRow(label: "Appearance") {
-                Picker("Appearance", selection: $theme) {
-                    ForEach(Theme.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }
-                }
-                .pickerStyle(.segmented).labelsHidden().clickable().frame(width: 180)
+                SegmentedPicker(label: "Appearance", options: Theme.allCases.map { ($0.rawValue, $0.rawValue) }, selection: $theme)
+                    .clickable()
             }
-            GeneralRow(label: "GitHub panel", detail: "Pull requests, issues and commits of a channel's repository, read with the bot's GitHub credentials. This Mac only.") {
-                Picker("GitHub panel", selection: $githubPanel) {
-                    Text("Yes").tag(true)
-                    Text("No").tag(false)
-                }
-                .pickerStyle(.segmented).labelsHidden().clickable().frame(width: 180)
-            }
+            GeneralRow(label: "GitHub panel") { YesNoPicker(label: "GitHub panel", isOn: $githubPanel) }
+            GeneralRow(label: "Menu bar item") { YesNoPicker(label: "Menu bar item", isOn: $menuBarItem) }
             Spacer()
         }
     }

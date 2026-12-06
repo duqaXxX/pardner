@@ -45,7 +45,7 @@ public struct Logo: View {
     }
 
     /// The bubble: a rounded rectangle from (12.5, 29) to (51.5, 53) with corners of 9, and its tail.
-    private static let bubble: Path = {
+    static let bubble: Path = {
         var p = Path()
         p.move(to: CGPoint(x: 21.5, y: 29))
         p.addLine(to: CGPoint(x: 42.5, y: 29))
@@ -62,8 +62,8 @@ public struct Logo: View {
         return p
     }()
 
-    /// The hat, before its transform.
-    private static let hat: Path = {
+    /// The hat, before its transform. The bubble and the hat are also what the menu bar icon's mascot draws (`MenuBarMascot`).
+    static let hat: Path = {
         var p = Path()
         p.move(to: CGPoint(x: 4, y: 40))
         p.addCurve(to: CGPoint(x: 32, y: 49), control1: CGPoint(x: 10, y: 46), control2: CGPoint(x: 22, y: 49))

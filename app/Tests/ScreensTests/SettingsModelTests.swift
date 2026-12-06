@@ -114,7 +114,7 @@ final class SettingsModelTests: XCTestCase {
     }
 
     func testThePanelHasAPaneForEachSetting() {
-        XCTAssertEqual(SettingsModel.Pane.allCases.map(\.rawValue), ["General", "Profile", "Devices", "Relay", "Bots"], "Relay after Devices (design 4.3, D4)")
+        XCTAssertEqual(SettingsModel.Pane.allCases.map(\.rawValue), ["General", "Profile", "Devices", "Relay", "Bots", "Notifications"], "Relay after Devices (design 4.3, D4); Notifications, the sixth, after Bots (menu bar item design 2.4)")
         let settings = SettingsModel(devices: DevicesModel())
         settings.present = {}
         settings.open(.profile)

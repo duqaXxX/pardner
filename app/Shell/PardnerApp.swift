@@ -3,6 +3,7 @@ import DesignSystem
 import os
 import Screens
 import SwiftUI
+import UserNotifications
 
 /// Holds the pairing model, ends the controller on quit (which runs whether or not a window is open) and keeps the standard Mac
 /// behaviour of a main window: closing it leaves the app running, and the Dock icon opens it again. A single `Window` scene would quit
@@ -19,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The main window, found from its view: a Dock click shows it when it is not visible, whatever other window is.
     weak var mainWindow: NSWindow?
     private var replied = false
+    /// The notification centre's delegate: the centre keeps its delegate weakly, so it lives here.
+    private var responder: NotificationResponder?
     /// The frame size each scene's last placement produced: a hidden `.contentSize` window keeps a collapsed frame, so a move at reopening sizes its rule from this.
     private var placedFrameSizes: [String: CGSize] = [:]
 
@@ -48,6 +51,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func moveKeptWindow(_ id: String, _ rule: MainScreen.Rule) {
         guard let target = MainScreen.target(of: mainWindow) else { return }
         _ = MainScreen.moveKept(id: id, in: NSApp.windows, to: target.display, primary: target.primary, rule: rule, placedSize: placedFrameSizes[id])
+    }
+
+    /// The notifications belong to the pairing model, not to the menu bar scene: they go on with the item off and every window closed. The centre's delegate is set before launch ends, so that a press which launched
+    /// the app reaches it.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let responder = NotificationResponder(notifier: pairing.notifier)
+        UNUserNotificationCenter.current().delegate = responder
+        self.responder = responder
+        // A click brings Pardner forward and shows the main window when it is closed; one that launched the app finds the window opening, and its opening applied as it appears.
+        pairing.notifier.show = { [weak self] in
+            NSApp.activate()
+            self?.showMainWindowIfHidden()
+        }
+        pairing.notifier.start()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -95,6 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct PardnerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @AppStorage(Theme.storageKey) private var theme = Theme.fallback.rawValue
+    /// Whether the menu bar item is in the menu bar: the General pane's `Menu bar item` row binds the same key. The scene sets it to false when the owner drags the item out.
+    @AppStorage(MenuBarSetting.storageKey) private var menuBarShown = true
     @Environment(\.openWindow) private var openWindow
 
     init() {
@@ -130,7 +149,7 @@ struct PardnerApp: App {
         // secure-input flag. The scene has no New Window command.
         Window("Pardner", id: "main") {
             // The pairing screens until this Mac is paired; then the main window over what the link delivered.
-            PairingRoot(model: delegate.pairing) { LiveMainWindow(conversation: delegate.pairing.conversation, devices: delegate.pairing.devices, settings: delegate.pairing.settings, channels: delegate.pairing.channels, sections: delegate.pairing.sections, readMarks: delegate.pairing.readMarks, composers: delegate.pairing.composers, link: delegate.pairing.link) }
+            PairingRoot(model: delegate.pairing) { LiveMainWindow(conversation: delegate.pairing.conversation, devices: delegate.pairing.devices, settings: delegate.pairing.settings, channels: delegate.pairing.channels, sections: delegate.pairing.sections, readMarks: delegate.pairing.readMarks, composers: delegate.pairing.composers, link: delegate.pairing.link, navigation: delegate.pairing.navigation) }
                 .frame(minHeight: MainWindow.leastHeight)
                 .environment(delegate.pairing.files)
                 .environment(delegate.pairing.filesPanel)
@@ -183,6 +202,10 @@ struct PardnerApp: App {
                 }
             }
         }
+        // The menu bar item (menu bar item design 3.1): `isInserted:` because the other initialiser defines the app's primary scene. Its panel opens the main window with the scene's own `openWindow`,
+        // which is there before the main window has appeared (`delegate.showWindow` is not).
+        MenuBarExtra(isInserted: $menuBarShown) { MenuBarPanel(pairing: delegate.pairing) } label: { MenuBarIcon(pairing: delegate.pairing) }
+            .menuBarExtraStyle(.window)
         // Settings and the forms are windows of their own, closed by the window's controls (app windows design 3). The Window menu would list
         // them and open them empty, so they carry no commands; nothing is restored at launch.
         Window("Settings", id: WindowID.settings) {

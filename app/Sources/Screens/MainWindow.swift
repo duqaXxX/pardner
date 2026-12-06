@@ -16,16 +16,17 @@ public struct LiveMainWindow: View {
     let readMarks: ReadMarks?
     let composers: Composers
     let link: LinkModel
+    let navigation: Navigation
 
-    public init(conversation: ConversationModel, devices: DevicesModel, settings: SettingsModel, channels: ChannelsModel, sections: SectionsModel, readMarks: ReadMarks?, composers: Composers, link: LinkModel) {
-        (self.conversation, self.devices, self.settings, self.channels, self.sections, self.readMarks, self.composers, self.link) = (conversation, devices, settings, channels, sections, readMarks, composers, link)
+    public init(conversation: ConversationModel, devices: DevicesModel, settings: SettingsModel, channels: ChannelsModel, sections: SectionsModel, readMarks: ReadMarks?, composers: Composers, link: LinkModel, navigation: Navigation) {
+        (self.conversation, self.devices, self.settings, self.channels, self.sections, self.readMarks, self.composers, self.link, self.navigation) = (conversation, devices, settings, channels, sections, readMarks, composers, link, navigation)
     }
 
     @State private var covered = !StartCover.done
 
     public var body: some View {
         ZStack {
-            MainWindow(model: conversation.reading, devices: devices, settings: settings, channels: channels, sections: sections, readMarks: readMarks, composers: composers, history: conversation.history, link: link)
+            MainWindow(model: conversation.reading, devices: devices, settings: settings, channels: channels, sections: sections, readMarks: readMarks, composers: composers, history: conversation.history, link: link, navigation: navigation)
                 .accessibilityHidden(covered)
             if covered { StartCover().transition(.opacity) }
         }
@@ -85,6 +86,8 @@ public struct MainWindow: View {
     let link: LinkModel?
     /// What asks for older pages and shows their progress; nil in the samples, which hold all they show.
     let history: HistoryModel?
+    /// Openings asked from outside the window (the menu bar panel, a notification's click); nil in the samples, which have none.
+    let navigation: Navigation?
     /// The clock the usage boxes count from; nil is the real one (the screenshots fix it).
     let now: Date?
     @State private var channel: Data?
@@ -105,8 +108,9 @@ public struct MainWindow: View {
     @State private var viewerPanelHidden = false
 
     /// The window over `model`, with a channel and a thread open when given, or on the board.
-    public init(model: ReadingModel, devices: DevicesModel? = nil, settings: SettingsModel? = nil, channels: ChannelsModel? = nil, sections: SectionsModel? = nil, readMarks: ReadMarks? = nil, composers: Composers? = nil, history: HistoryModel? = nil, link: LinkModel? = nil, channel: Data? = nil, thread: String? = nil, onBoard: Bool = false, now: Date? = nil) {
+    public init(model: ReadingModel, devices: DevicesModel? = nil, settings: SettingsModel? = nil, channels: ChannelsModel? = nil, sections: SectionsModel? = nil, readMarks: ReadMarks? = nil, composers: Composers? = nil, history: HistoryModel? = nil, link: LinkModel? = nil, channel: Data? = nil, thread: String? = nil, onBoard: Bool = false, now: Date? = nil, navigation: Navigation? = nil) {
         self.model = model
+        self.navigation = navigation
         self.history = history
         self.now = now
         self.devices = devices
@@ -157,17 +161,21 @@ public struct MainWindow: View {
     }
 
     /// `#channel` on a row of the board: its thread opens in the panel and its channel shows, the board left, as `Go to #channel` does for the panel's thread.
-    private func goTo(_ row: SessionsBoard.Row) {
-        open(row)
-        show(row.channel)
-        reveal = row.key
+    private func goTo(_ row: SessionsBoard.Row) { goTo(row.location) }
+
+    private func goTo(_ place: ThreadPlace) {
+        open(place)
+        show(place.channel)
+        reveal = place.key
     }
 
     /// A row of the board opened: its channel and its thread in one change, so that the panel it opens is in the channel shown (`.onChange(of: shown?.id)`).
-    private func open(_ row: SessionsBoard.Row) {
-        channel = row.channel
-        thread = ThreadPlace(channel: row.channel, key: row.key)
-        side = SidePanel.afterThread(row.key, was: side)
+    private func open(_ row: SessionsBoard.Row) { open(ThreadPlace(channel: row.channel, key: row.key)) }
+
+    private func open(_ place: ThreadPlace) {
+        channel = place.channel
+        thread = place
+        side = SidePanel.afterThread(place.key, was: side)
     }
 
     /// A channel of the sidebar chosen, or `Go to #channel`: the board is left for it.
@@ -281,6 +289,12 @@ public struct MainWindow: View {
             if on { enterBoard() } else if was { leaveBoard() }
         }
         .onChange(of: openPlace, initial: true) { _, place in history?.open(thread: place.map { HistoryModel.Key(channel: $0.channel, thread: $0.key) }) }
+        // An opening asked from outside (the menu bar panel, a notification's click) is a board row's opening, or its `#channel`'s; `initial` covers a window that was closed and appears for it.
+        .onChange(of: navigation?.pending, initial: true) { _, opening in
+            guard let opening else { return }
+            if opening.inChannel { goTo(opening.place) } else { open(opening.place) }
+            navigation?.pending = nil
+        }
         // A main window that appears again (the Dock) opens on a channel of its own: a file shown before it closed is not drawn over it.
         .onAppear { opener?.hide(); githubPanel?.viewer.close() }
         // A file shown after the viewer closed draws its thread's panel again.

@@ -8,6 +8,8 @@ import Relay
 @MainActor @Observable
 public final class ConversationModel {
     public private(set) var reading: ReadingModel
+    /// How many times a reset emptied the reading: the notifier tells a new start of the connection from a message by it (menu bar item design 4.2).
+    public private(set) var generation = 0
     /// The paged history: what asks for older pages, and what the start's cover and the progress rows read (paged-history design 5).
     public let history = HistoryModel()
     /// The message search: its run, its results and its cache of opened texts (search design 4.3). Emptied on a reset, never replaced.
@@ -100,6 +102,7 @@ public final class ConversationModel {
         case .reset:
             history.reset()
             search.reset()
+            generation += 1
             reading = ReadingModel()
             reading.setOwnDevices(own)
             reading.setOwnBots(ownBots)
