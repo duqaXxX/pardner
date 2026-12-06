@@ -305,7 +305,7 @@ final class ComposerFieldTests: XCTestCase {
     /// The bounds notification comes while the scroll view lays out, where SwiftUI state is not written.
     func testTheScrollOffsetIsWrittenAfterTheNotification() {
         var written: CGFloat = 0
-        let field = ComposerField(model: model(label: false), height: .constant(0), scroll: Binding(get: { written }, set: { written = $0 }))
+        let field = ComposerField(model: model(label: false), height: .constant(0), scroll: Binding(get: { written }, set: { written = $0 }), drop: .constant(0))
         let clip = NSClipView()
         clip.bounds.origin.y = 30
         ComposerField.Coordinator(field).clipMoved(Notification(name: NSView.boundsDidChangeNotification, object: clip))

@@ -150,10 +150,73 @@ final class ComposerImagesTests: XCTestCase {
         let layout = try XCTUnwrap(field.layoutManager)
         layout.ensureLayout(for: try XCTUnwrap(field.textContainer))
         XCTAssertEqual(layout.attachmentSize(forGlyphAt: 0).width, bounds.width, accuracy: 0.5)
-        let reading = bounds.width
         holdsAll(model, 1)
+        turn()
         let read = marker.attachmentBounds(for: field.textContainer, proposedLineFragment: CGRect(x: 0, y: 0, width: 300, height: 20), glyphPosition: .zero, characterIndex: 0)
-        XCTAssertLessThan(read.width, reading, "the ellipsis goes when the image is read")
+        XCTAssertEqual(read.size, CGSize(width: ImageMarker.pictureHeight, height: ImageMarker.pictureHeight), "a square image read is a square thumbnail about three lines high")
+        XCTAssertEqual(try XCTUnwrap(marker.image(forBounds: read, textContainer: field.textContainer, characterIndex: 0)).size, read.size)
+        layout.ensureLayout(for: try XCTUnwrap(field.textContainer))
+        XCTAssertEqual(layout.attachmentSize(forGlyphAt: 0).height, ImageMarker.pictureHeight, accuracy: 0.5, "the field lays the thumbnail out once the read ends")
+        XCTAssertEqual(marker.words(in: field.textContainer, at: 0), "Image 1", "copy still writes its words")
+    }
+
+    func testAThumbnailKeepsItsImagesShapeWithinBounds() throws {
+        let model = model()
+        let (_, field) = try show(model)
+        let context = try XCTUnwrap(CGContext(data: nil, width: 400, height: 50, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(red: 0.1, green: 0.1, blue: 0.8, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 50))
+        paste(try XCTUnwrap(NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage())).representation(using: .png, properties: [:])), in: field)
+        holdsAll(model, 1)
+        let marker = try XCTUnwrap(field.textStorage!.attribute(.attachment, at: 0, effectiveRange: nil) as? ImageMarker)
+        let bounds = marker.attachmentBounds(for: field.textContainer, proposedLineFragment: CGRect(x: 0, y: 0, width: 300, height: 20), glyphPosition: .zero, characterIndex: 0)
+        XCTAssertEqual(bounds.width, ImageMarker.pictureHeight * 3, "an image eight times as wide as high is cut to a thumbnail three times as wide")
+    }
+
+    func testATallImageIsCutToAThumbnailHalfAsWideAsHigh() throws {
+        let model = model()
+        let (_, field) = try show(model)
+        let context = try XCTUnwrap(CGContext(data: nil, width: 50, height: 400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(red: 0.1, green: 0.8, blue: 0.1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 50, height: 400))
+        paste(try XCTUnwrap(NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage())).representation(using: .png, properties: [:])), in: field)
+        holdsAll(model, 1)
+        let marker = try XCTUnwrap(field.textStorage!.attribute(.attachment, at: 0, effectiveRange: nil) as? ImageMarker)
+        let bounds = marker.attachmentBounds(for: field.textContainer, proposedLineFragment: CGRect(x: 0, y: 0, width: 300, height: 20), glyphPosition: .zero, characterIndex: 0)
+        XCTAssertEqual(bounds.width, ImageMarker.pictureHeight * 0.5, "an image eight times as high as wide is cut to a thumbnail half as wide as high")
+    }
+
+    /// The small field's height binding, which the composer sizes its frame by.
+    private func height(of field: ComposerTextView) throws -> CGFloat { try XCTUnwrap(field.coordinator).parent.height }
+
+    func testTheSmallFieldGrowsToHoldTheThumbnailWhenTheReadEnds() throws {
+        let model = model()
+        let (_, field) = try show(model)
+        paste(try png(), in: field)
+        XCTAssertLessThan(try height(of: field), ImageMarker.pictureHeight, "the one-line chip fits the two lines of the field at rest")
+        holdsAll(model, 1)
+        // A tolerance of a few points: the line's own height beside the picture is the font's, which no pixel value here depends on.
+        XCTAssertGreaterThan(try height(of: field), ImageMarker.pictureHeight - 4, "the field holds the thumbnail's line without a keystroke")
+    }
+
+    func testTheBotsLabelFollowsTheFirstLinesTextWhenAThumbnailLowersIt() throws {
+        let model = model(bot: true)
+        XCTAssertNotNil(model.label)
+        let (_, field) = try show(model)
+        turn()
+        XCTAssertEqual(try XCTUnwrap(field.coordinator).parent.drop, 0, accuracy: 0.5, "plain text sits on a plain line")
+        paste(try png(), in: field)
+        holdsAll(model, 1)
+        let line = try XCTUnwrap(field.layoutManager).defaultLineHeight(for: ComposerMarkdown.font(strong: false, emphasis: false, code: false, block: nil))
+        // The drop is written on a later turn of the main queue.
+        try wait("the label follows the words down", until: { try XCTUnwrap(field.coordinator).parent.drop > 10 })
+        XCTAssertEqual(try XCTUnwrap(field.coordinator).parent.drop, ImageMarker.pictureHeight - line, accuracy: 6, "the words start below the thumbnail's top by what it adds to a line")
+        // Taking the picture out leaves the line plain again.
+        field.setSelectedRange(NSRange(location: 0, length: 1))
+        field.delete(nil)
+        try wait("the label is back at the top", until: { try XCTUnwrap(field.coordinator).parent.drop < 0.5 })
     }
 
     private func chipWords(_ field: ComposerTextView, at index: Int) throws -> String {
