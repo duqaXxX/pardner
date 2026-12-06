@@ -405,13 +405,13 @@ final class SessionNotifierTests: XCTestCase {
 
     // MARK: what a notification says
 
-    func testAPermissionRequestsNotificationHasItsBotChannelChipCommandAndButtons() async {
+    func testAPermissionRequestsNotificationHasItsSessionChipBotChannelCommandAndButtons() async {
         await rig.open()
         let (root, request) = rig.waiting(at: 600)
         await rig.until { !rig.centre.added.isEmpty }
         let note = rig.centre.added.first
-        XCTAssertEqual(note?.title, "03030303 \u{00B7} #11111111")
-        XCTAssertEqual(note?.subtitle, "Needs approval")
+        XCTAssertEqual(note?.title, "deploy", "the session's title")
+        XCTAssertEqual(note?.subtitle, "Needs approval \u{00B7} 03030303 \u{00B7} #11111111")
         XCTAssertEqual(note?.body, "Bash npm run deploy")
         XCTAssertEqual(note?.category, "permission")
         XCTAssertEqual(note?.group, "\(NotifierRig.hex(one))/\(root.hex)")
@@ -419,14 +419,37 @@ final class SessionNotifierTests: XCTestCase {
         XCTAssertEqual(note?.id, "\(NotifierRig.hex(one))/\(root.hex)/\(request.hex)")
     }
 
-    func testAShellCommandHasItsOwnCategoryAndAQuestionHasNone() async {
+    func testAShellCommandAndAHeldReplyHaveTheirOwnCategoryAndAQuestionHasNone() async throws {
         await rig.open()
         rig.waiting(["type": "shell", "command": "make test", "folder": "/work"], at: 600)
         rig.waiting(["type": "question", "questions": [["header": "Pick", "text": "Which?", "multiSelect": false, "options": [["label": "A"]]]]], at: 700)
-        await rig.until { rig.centre.added.count == 2 }
-        XCTAssertEqual(rig.centre.added.map(\.category), ["shell", nil])
-        XCTAssertEqual(rig.centre.added.map(\.subtitle), ["Needs approval", "Asked you"])
+        // The session at work in the same folder, which the held reply names by its thread.
+        let busy = rig.deck.prompt("build the app", in: one, at: 750)
+        rig.deck.start(busy, in: one, at: 751)
+        rig.waiting(["type": "hold", "other": ["channel": NotifierRig.hex(one), "thread": busy.hex], "link": "thread `\(busy.hex)`"], at: 800)
+        await rig.until { rig.centre.added.count == 3 }
+        XCTAssertEqual(rig.centre.added.map(\.category), ["shell", nil, "hold"])
+        XCTAssertEqual(rig.centre.added.map(\.subtitle), ["Needs approval", "Asked you", "Asks to send"].map { $0 + " \u{00B7} 03030303 \u{00B7} #11111111" })
+        XCTAssertEqual(rig.centre.added.last?.body, "Another session is working in this folder: build the app", "the busy session by its title, not the relay's thread id")
         XCTAssertEqual(rig.centre.added.first?.body, "make test")
+        let held = try XCTUnwrap(rig.conversation.reading.channels[one]?.threads.values.first { thread in
+            thread.items.contains { if case .message(let m) = $0, case .hold? = m.ownerRequest { true } else { false } }
+        })
+        let request = try XCTUnwrap(held.items.lazy.compactMap { item -> Message? in if case .message(let m) = item, case .hold? = m.ownerRequest { m } else { nil } }.first)
+        XCTAssertEqual(rig.composers.composer(channel: one, thread: held.key).card(for: request).busy, "Another session is working in this folder: build the app", "the card names it as the notification does")
+        XCTAssertEqual(Naming.busy(nil, in: rig.conversation.reading), "Another session is working in this folder.", "an `other` this Mac cannot read")
+        XCTAssertEqual(Naming.busy(BusyThread(channel: one, key: "abcd"), in: rig.conversation.reading), "Another session is working in this folder.", "a thread this Mac does not hold")
+    }
+
+    func testASessionWithNoTitleIsHeadedByItsBotAndChannelOnce() async {
+        await rig.open()
+        let root = rig.deck.prompt("", in: one, at: 600)
+        rig.deck.start(root, in: one, at: 601)
+        rig.deck.request(rig.bash("npm run deploy"), root: root, in: one, at: 602)
+        rig.feed()
+        await rig.until { !rig.centre.added.isEmpty }
+        XCTAssertEqual(rig.centre.added.first?.title, "03030303 \u{00B7} #11111111")
+        XCTAssertEqual(rig.centre.added.first?.subtitle, "Needs approval", "the bot and the channel are the title: not written again under it")
     }
 
     func testWorkDoneNamesTheSessionAndHowLongTheTurnTook() async {
@@ -437,8 +460,9 @@ final class SessionNotifierTests: XCTestCase {
         rig.deck.answer(root, root: root, in: one, at: 30)
         rig.feed()
         await rig.until { !rig.centre.added.isEmpty }
-        XCTAssertEqual(rig.centre.added.first?.title, "03030303 \u{00B7} #11111111")
-        XCTAssertEqual(rig.centre.added.first?.body, "Done: fix the login \u{00B7} 29s")
+        XCTAssertEqual(rig.centre.added.first?.title, "fix the login")
+        XCTAssertEqual(rig.centre.added.first?.subtitle, "03030303 \u{00B7} #11111111")
+        XCTAssertEqual(rig.centre.added.first?.body, "Done \u{00B7} 29s")
         XCTAssertNil(rig.centre.added.first?.category)
     }
 
@@ -461,7 +485,7 @@ final class SessionNotifierTests: XCTestCase {
         rig.notifier.pass()
         work(at: 700)
         await rig.until { rig.centre.added.count == 1 }
-        XCTAssertEqual(rig.centre.added.map(\.body).first?.hasPrefix("Done: "), true, "Waiting for you is off, Work done is on")
+        XCTAssertEqual(rig.centre.added.map(\.body).first?.hasPrefix("Done"), true, "Waiting for you is off, Work done is on")
         rig.defaults.set(false, forKey: NotificationSetting.all.storageKey)
         rig.defaults.set(true, forKey: NotificationSetting.waiting.storageKey)
         rig.waiting(at: 800)
@@ -719,6 +743,7 @@ final class SystemNotificationsTests: XCTestCase {
     func testTheCategoriesHoldTheCardsOwnWordsAndNeedTheMacUnlocked() throws {
         let rig = NotifierRig()
         let permission = rig.waiting(at: 0), shell = rig.waiting(["type": "shell", "command": "make", "folder": "/w"], at: 10)
+        let hold = rig.waiting(["type": "hold", "link": "https://example.com"], at: 20)
         func controls(_ ref: (root: MessageRef, request: MessageRef)) throws -> (primary: String, secondary: String) {
             let thread = try XCTUnwrap(rig.conversation.reading.channels[NotifierRig.one]?.threads[ref.root.hex])
             let request = try XCTUnwrap(thread.items.compactMap { item -> Message? in if case .message(let m) = item, m.ref == ref.request { m } else { nil } }.first)
@@ -726,16 +751,18 @@ final class SystemNotificationsTests: XCTestCase {
             let shown = try XCTUnwrap(card.controls)
             return (shown.primary.title, try XCTUnwrap(shown.secondary).title)
         }
-        let allow = try controls(permission), run = try controls(shell)
+        let allow = try controls(permission), run = try controls(shell), send = try controls(hold)
         XCTAssertEqual(NotificationCategories.titles[NotificationCategories.permission]?.primary, allow.primary)
         XCTAssertEqual(NotificationCategories.titles[NotificationCategories.permission]?.secondary, allow.secondary)
         XCTAssertEqual(NotificationCategories.titles[NotificationCategories.shell]?.primary, run.primary)
         XCTAssertEqual(NotificationCategories.titles[NotificationCategories.shell]?.secondary, run.secondary)
+        XCTAssertEqual(NotificationCategories.titles[NotificationCategories.hold]?.primary, send.primary)
+        XCTAssertEqual(NotificationCategories.titles[NotificationCategories.hold]?.secondary, send.secondary)
         let categories = NotificationCategories.all()
-        XCTAssertEqual(Set(categories.map(\.identifier)), ["permission", "shell"])
+        XCTAssertEqual(Set(categories.map(\.identifier)), ["permission", "shell", "hold"])
         for category in categories {
             XCTAssertEqual(category.actions.map(\.identifier), ["primary", "secondary"])
-            XCTAssertTrue(category.actions.allSatisfy { $0.options.contains(.authenticationRequired) }, "all four need the unlock")
+            XCTAssertTrue(category.actions.allSatisfy { $0.options.contains(.authenticationRequired) }, "every button needs the unlock")
             XCTAssertEqual(category.actions.map { $0.options.contains(.destructive) }, [false, true], "the second of each is destructive")
         }
     }

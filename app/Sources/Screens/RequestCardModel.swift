@@ -121,6 +121,12 @@ public final class RequestCardModel {
         return composer.reading.channels[composer.channel]?.threads[key]
     }
 
+    /// What a held message waits on, as its notification says it; nil for any other request.
+    var busy: String? {
+        guard case .hold(_, let other)? = owner, let composer else { return nil }
+        return Naming.busy(other, in: composer.reading)
+    }
+
     /// The request's status in the reading, `open` until it says otherwise.
     var status: RequestStatus { thread?.requests[request.ref] ?? .open }
 

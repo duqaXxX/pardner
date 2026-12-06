@@ -130,27 +130,57 @@ final class MenuBarIconTests: XCTestCase {
         XCTAssertFalse(State.idle.dimmed)
     }
 
-    /// The dot follows the bar's look (P2): a dynamic colour, the dark value on a dark bar.
-    func testTheDotsColourFollowsTheBarsLook() throws {
-        func hex(_ dot: MenuBarIcon.Dot, _ name: NSAppearance.Name) throws -> String {
-            var read = ""
-            try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
-                let c = dot.color.usingColorSpace(.sRGB)!
-                read = String(format: "%02X%02X%02X", Int(round(c.redComponent * 255)), Int(round(c.greenComponent * 255)), Int(round(c.blueComponent * 255)))
-            }
-            return read
-        }
-        XCTAssertEqual(try hex(.waiting, .aqua), "A9321F")
-        XCTAssertEqual(try hex(.waiting, .darkAqua), "EE8B7A")
-        XCTAssertEqual(try hex(.running, .aqua), "2A56A6")
-        XCTAssertEqual(try hex(.running, .darkAqua), "7FA9F0")
+    private func hex(_ c: NSColor) -> String {
+        let c = c.usingColorSpace(.sRGB)!
+        return String(format: "%02X%02X%02X", Int(round(c.redComponent * 255)), Int(round(c.greenComponent * 255)), Int(round(c.blueComponent * 255)))
     }
 
-    /// The template image the menu bar draws: 18 points, a template, a face of its own for each state, and fainter when dimmed.
-    func testTheMascotIsAnEighteenPointTemplateWithAFaceForEachStateAndFainterWhenDimmed() throws {
+    /// The dot follows the bar's look: the dark value on a dark bar.
+    func testTheDotsColourFollowsTheBarsLook() {
+        XCTAssertEqual(hex(MenuBarIcon.Dot.waiting.color(dark: false)), "A9321F")
+        XCTAssertEqual(hex(MenuBarIcon.Dot.waiting.color(dark: true)), "EE8B7A")
+        XCTAssertEqual(hex(MenuBarIcon.Dot.running.color(dark: false)), "2A56A6")
+        XCTAssertEqual(hex(MenuBarIcon.Dot.running.color(dark: true)), "7FA9F0")
+    }
+
+    /// The dot is inside the image, 3 points after the 18 point mascot and 7 wide (the menu bar drew no `Circle` of the label), in the colour of the bar's look the image is drawn in; the mascot's ink follows it too.
+    /// Pixels are compared with a swatch drawn into a bitmap of the same kind, so that the bitmap's colour space does not enter the comparison.
+    func testTheDotIsDrawnInTheImageInTheBarsLook() throws {
+        func render(width: CGFloat, height: CGFloat, _ name: NSAppearance.Name, _ draw: (NSRect) -> Void) throws -> NSBitmapImageRep {
+            let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width) * 2, pixelsHigh: Int(height) * 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                     isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                draw(NSRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            return rep
+        }
+        func swatch(_ color: NSColor) throws -> String {
+            let rep = try render(width: 1, height: 1, .aqua) { rect in color.setFill(); rect.fill() }
+            return hex(try XCTUnwrap(rep.colorAt(x: 0, y: 0)))
+        }
+        let image = MenuBarMascot.image(.dots, dimmed: false, dot: .running)
+        XCTAssertFalse(image.isTemplate, "a template would draw the dot in the mascot's one colour")
+        XCTAssertEqual(image.size, NSSize(width: 28, height: 18))
+        XCTAssertEqual(MenuBarMascot.image(.closed, dimmed: false).size, NSSize(width: 18, height: 18), "no dot, no room for one")
+        for (name, dark) in [(NSAppearance.Name.aqua, false), (.darkAqua, true)] {
+            let rep = try render(width: 28, height: 18, name) { image.draw(in: $0) }
+            // The dot's centre, at 24.5 and 9 points, in pixels (two to a point).
+            let centre = try XCTUnwrap(rep.colorAt(x: 49, y: 18))
+            XCTAssertEqual(hex(centre), try swatch(MenuBarIcon.Dot.running.color(dark: dark)), "the running dot on a \(dark ? "dark" : "light") bar")
+            // Every opaque pixel of the mascot's 18 points is its ink.
+            var inks: Set<String> = []
+            for y in 0..<rep.pixelsHigh { for x in 0..<36 { if let c = rep.colorAt(x: x, y: y), c.alphaComponent > 0.99 { inks.insert(hex(c)) } } }
+            XCTAssertEqual(inks, [try swatch(dark ? .white : .black)], "the mascot's ink on a \(dark ? "dark" : "light") bar")
+        }
+    }
+
+    /// The mascot the menu bar draws: 18 points, a face of its own for each state, and fainter when dimmed.
+    func testTheMascotIsEighteenPointsWithAFaceForEachStateAndFainterWhenDimmed() throws {
         func bitmap(_ face: MenuBarIcon.Face, dimmed: Bool = false) throws -> NSBitmapImageRep {
             let image = MenuBarMascot.image(face, dimmed: dimmed)
-            XCTAssertTrue(image.isTemplate)
             XCTAssertEqual(image.size, NSSize(width: 18, height: 18))
             let cg = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
             return NSBitmapImageRep(cgImage: cg)
@@ -184,11 +214,14 @@ final class MenuBarIconTests: XCTestCase {
     }
 
     /// The label asks for an image at every delivery: the same image comes back.
-    func testTheMascotsSixImagesAreBuiltOnce() {
+    func testTheMascotsImagesAreBuiltOnce() {
         for face in [MenuBarIcon.Face.open, .dots, .closed] {
-            for dimmed in [false, true] { XCTAssertTrue(MenuBarMascot.image(face, dimmed: dimmed) === MenuBarMascot.image(face, dimmed: dimmed)) }
+            for dimmed in [false, true] {
+                for dot in [nil, MenuBarIcon.Dot.waiting, .running] { XCTAssertTrue(MenuBarMascot.image(face, dimmed: dimmed, dot: dot) === MenuBarMascot.image(face, dimmed: dimmed, dot: dot)) }
+            }
         }
         XCTAssertFalse(MenuBarMascot.image(.open, dimmed: false) === MenuBarMascot.image(.open, dimmed: true))
+        XCTAssertFalse(MenuBarMascot.image(.open, dimmed: false) === MenuBarMascot.image(.open, dimmed: false, dot: .waiting))
     }
 
     /// `NSImage.h`: a drawing handler "may be invoked whenever and on whatever thread the image itself is drawn on". A handler that carries the main actor's check traps there (the review of unit U1, R1).

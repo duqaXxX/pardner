@@ -79,6 +79,8 @@ struct RequestCardView: View {
         switch card.owner {
         case .setup?: "Set up this session"
         case .shell?: "Run this command?"
+        // The bot's own question names the busy session by the relay's thread id: the line under it names it by its title.
+        case .hold?: "Send anyway?"
         case .permission? where card.asksCommand: "Allow this command?"
         default: title
         }
@@ -132,7 +134,7 @@ struct RequestCardView: View {
                 mono(shown.command)
                 line("in \(shown.folder)", PardnerColor.muted)
             }
-        case .hold(let link)?: line(CodeMarks.shown(link), PardnerColor.text)
+        case .hold?: if let busy = card.busy { line(busy, PardnerColor.text) }
         case .terminal, nil: EmptyView()
         }
     }

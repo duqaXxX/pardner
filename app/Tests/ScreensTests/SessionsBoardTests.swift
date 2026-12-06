@@ -24,10 +24,11 @@ struct Deck {
     static func at(_ seconds: Double) -> Date { Date(timeIntervalSince1970: t0 + seconds) }
 
     @discardableResult
-    mutating func send(_ kind: Int, in channel: Data, from sender: Data, _ json: [String: Any]?, at seconds: Double, to: Data? = nil, re: MessageRef? = nil) -> MessageRef {
+    mutating func send(_ kind: Int, in channel: Data, from sender: Data, _ json: [String: Any]?, at seconds: Double, to: Data? = nil, re: MessageRef? = nil,
+                       name given: Data? = nil) -> MessageRef {
         let place = next
         next += 1
-        let name = Data(repeating: UInt8(place % 256), count: 16)
+        let name = given ?? Data(repeating: UInt8(place % 256), count: 16)
         var view: [String: HostValue] = [
             "do": .string("message"), "position": .number(Double(place)), "channel": .bytes(channel), "sender": .bytes(sender),
             "name": .bytes(name), "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number((Self.t0 + seconds) * 1000),
@@ -53,8 +54,14 @@ struct Deck {
     mutating func cut(_ prompt: MessageRef, in channel: Data, at seconds: Double) { send(6, in: channel, from: bot, [:], at: seconds, re: prompt) }
     mutating func notRead(_ prompt: MessageRef, in channel: Data, at seconds: Double) { send(7, in: channel, from: bot, [:], at: seconds, re: prompt) }
 
-    mutating func answer(_ prompt: MessageRef, root: MessageRef, in channel: Data, at seconds: Double) {
-        send(5, in: channel, from: bot, ["thread": root.hex, "markdown": "Done."], at: seconds, re: prompt)
+    /// `name` is the answer's when its parts came first (`part`); an empty `markdown` keeps the parts' text, as the bot's answer after its parts does.
+    mutating func answer(_ prompt: MessageRef, root: MessageRef, in channel: Data, at seconds: Double, name: Data? = nil, markdown: String = "Done.") {
+        send(5, in: channel, from: bot, ["thread": root.hex, "markdown": markdown], at: seconds, re: prompt, name: name)
+    }
+
+    /// A part of the answer named `answer`, which the bot sends while it writes the turn's text, before the answer itself.
+    mutating func part(_ markdown: String, of answer: Data, root: MessageRef, in channel: Data, at seconds: Double) {
+        send(4, in: channel, from: bot, ["thread": root.hex, "markdown": markdown], at: seconds, re: MessageRef(device: bot, name: answer))
     }
 
     @discardableResult
