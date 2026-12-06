@@ -19,8 +19,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The main window, found from its view: a Dock click shows it when it is not visible, whatever other window is.
     weak var mainWindow: NSWindow?
     private var replied = false
+    /// The frame size each scene's last placement produced: a hidden `.contentSize` window keeps a collapsed frame, so a move at reopening sizes its rule from this.
+    private var placedFrameSizes: [String: CGSize] = [:]
 
     func showMainWindowIfHidden() { if !(mainWindow?.isVisible ?? false) { showWindow?() } }
+
+    /// What `defaultWindowPlacement` returns for a window of `content` size: the position and the content size under `rule`, in the visible rect of the
+    /// main window's screen when the main window is visible, else in `fallback` (the default display's). `bar` says how the frame and the size relate (measured
+    /// 2026-12-06): the hidden-title-bar scenes' frame is the size plus the title bar, the table window's frame is the size, which then holds the bar
+    /// (its root is flexible), and a reply or file window's size is the frame with no bar to add.
+    func place(_ scene: String, _ rule: MainScreen.Rule, content: CGSize, bar: MainScreen.Bar, fallback: CGRect) -> (position: CGPoint, size: CGSize) {
+        let target = MainScreen.target(of: mainWindow)
+        let rect = MainScreen.visibleRect(main: target?.display, primary: target?.primary ?? .zero, fallback: fallback)
+        let placed = MainScreen.placement(rule, content: content, titleBar: bar == .frame ? 0 : MainScreen.titleBar, barInSize: bar == .inSize, in: rect)
+        placedFrameSizes[scene] = MainScreen.frameSize(placed.size, bar: bar, titleBar: MainScreen.titleBar)
+        return placed
+    }
+
+    /// Before a kept window is shown again: it goes to the main window's screen when it is hidden on another (a closed `Window` scene's window reopens at
+    /// its last frame, with no placement call). A first opening has no kept window, and the scene's placement does it.
+    func moveKeptWindow(_ id: String, _ rule: MainScreen.Rule) {
+        guard let target = MainScreen.target(of: mainWindow) else { return }
+        _ = MainScreen.moveKept(id: id, in: NSApp.windows, to: target.display, primary: target.primary, rule: rule, placedSize: placedFrameSizes[id])
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
@@ -78,7 +99,19 @@ struct PardnerApp: App {
         FileOpener.sweepViewerFiles()
     }
 
+    /// The sizes of the reply and file windows, which they open at and which place them (the placement closure sees no size of theirs: the roots fill any room).
+    private static let replySize = CGSize(width: 640, height: 520)
+    private static let fileSize = CGSize(width: 760, height: 600)
+
+    /// A scene's `defaultWindowPlacement`: the rule on the main window's screen (`AppDelegate.place`). The closure runs on the main thread, off the actor's checking: measured (probe5, macOS 27.2), not documented by the SDK.
+    private nonisolated static func placement(_ scene: String, _ rule: MainScreen.Rule, _ delegate: AppDelegate, content: CGSize, bar: MainScreen.Bar, _ context: WindowPlacementContext) -> WindowPlacement {
+        let fallback = context.defaultDisplay.visibleRect
+        let placed = MainActor.assumeIsolated { delegate.place(scene, rule, content: content, bar: bar, fallback: fallback) }
+        return WindowPlacement(placed.position, size: placed.size)
+    }
+
     var body: some Scene {
+        let appDelegate = delegate
         // One window: the pairing model and the recovery sheet are single, and a second window over them would share one entry and one
         // secure-input flag. The scene has no New Window command.
         Window("Pardner", id: "main") {
@@ -95,9 +128,9 @@ struct PardnerApp: App {
                 .background(WindowReader { delegate.mainWindow = $0 }.frame(width: 0, height: 0))
                 .onAppear {
                     delegate.showWindow = { openWindow(id: "main") }
-                    delegate.pairing.settings.present = { openWindow(id: WindowID.settings) }
-                    delegate.pairing.channels.present = { openWindow(id: WindowID.form) }
-                    delegate.pairing.githubPanel.present = { openWindow(id: WindowID.issue) }
+                    delegate.pairing.settings.present = { delegate.moveKeptWindow(WindowID.settings, .centered); openWindow(id: WindowID.settings) }
+                    delegate.pairing.channels.present = { delegate.moveKeptWindow(WindowID.form, .centered); openWindow(id: WindowID.form) }
+                    delegate.pairing.githubPanel.present = { delegate.moveKeptWindow(WindowID.issue, .top); openWindow(id: WindowID.issue) }
                     delegate.pairing.onLeftPaired = { [weak delegate] in delegate?.showMainWindowIfHidden() }
                 }
                 .onChange(of: theme) { _, value in (Theme(rawValue: value) ?? Theme.fallback).apply() }
@@ -143,6 +176,10 @@ struct PardnerApp: App {
                 .environment(\.link, delegate.pairing.link)
         }
         .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
+        // Every window is born on the main window's screen (windows on the main window's screen design, 3); a kept one is moved at its reopening, in `present`.
+        .defaultWindowPlacement { content, context in
+            Self.placement(WindowID.settings, .centered, appDelegate, content: content.sizeThatFits(.unspecified), bar: .aboveSize, context)
+        }
         // The GitHub panel's New issue form: a window of its own beside the other forms.
         Window("New issue", id: WindowID.issue) {
             LiveIssueWindow(panel: delegate.pairing.githubPanel)
@@ -150,39 +187,38 @@ struct PardnerApp: App {
         .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
         .defaultWindowPlacement { content, context in
             // It opens short (`Waiting for <bot>…`) and grows downward as the templates and the form's fields come, so it starts near the top of the visible area: centred at its first
-            // height, the form ran off the bottom edge. A size over the visible area is cut to it, the 40 points of the top margin taken off the height, so the window ends inside.
-            let screen = context.defaultDisplay.visibleRect
-            let fit = content.sizeThatFits(.unspecified)
-            let size = CGSize(width: min(fit.width, screen.width), height: min(fit.height, screen.height - 40))
-            return WindowPlacement(CGPoint(x: max(screen.minX, screen.midX - size.width / 2), y: screen.minY + 40), size: size)
+            // height, the form ran off the bottom edge. A size over the visible area is cut to it, the 40 points of the top margin and the title bar taken off the height, so the window ends inside.
+            Self.placement(WindowID.issue, .top, appDelegate, content: content.sizeThatFits(.unspecified), bar: .aboveSize, context)
         }
         Window("Form", id: WindowID.form) {
             LiveFormWindow(conversation: delegate.pairing.conversation, channels: delegate.pairing.channels)
         }
         .windowStyle(.hiddenTitleBar).windowResizability(.contentSize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
         // Each form opens centred on the screen at its own size: a tall one (bot setup) opened where a short one stood ran off the bottom.
-        // A size over the visible area is cut to it, and the position (the top left, y growing down) never leaves it, so the title bar stays reachable.
+        // A size over the visible area is cut to it, the title bar counted, and the position never leaves it, so the title bar stays reachable.
         .defaultWindowPlacement { content, context in
-            let screen = context.defaultDisplay.visibleRect
-            let fit = content.sizeThatFits(.unspecified)
-            let size = CGSize(width: min(fit.width, screen.width), height: min(fit.height, screen.height))
-            return WindowPlacement(CGPoint(x: max(screen.minX, screen.midX - size.width / 2), y: max(screen.minY, screen.midY - size.height / 2)), size: size)
+            Self.placement(WindowID.form, .centered, appDelegate, content: content.sizeThatFits(.unspecified), bar: .aboveSize, context)
         }
         // A reply read whole (turn work C1, 3.4): one window per reply, closed by the window's controls.
         WindowGroup("Reply", id: WindowID.reply, for: ReplyContent.self) { $content in
             ReplyWindow(content: content)
         }
-        .defaultSize(width: 640, height: 520).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
+        .defaultSize(Self.replySize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
+        .defaultWindowPlacement { _, context in Self.placement(WindowID.reply, .centered, appDelegate, content: Self.replySize, bar: .frame, context) }
         // A file read whole (file-content design, 3.7): one window per path and thread, closed by the window's controls.
         WindowGroup("File", id: WindowID.file, for: FileWindowContent.self) { $content in
             FileWindow(content: content, opener: delegate.pairing.files)
         }
-        .defaultSize(width: 760, height: 600).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
+        .defaultSize(Self.fileSize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
+        .defaultWindowPlacement { _, context in Self.placement(WindowID.file, .centered, appDelegate, content: Self.fileSize, bar: .frame, context) }
         // A wide table read whole (wide-table preview): one window per table, as wide as the table within the screen, closed by the window's controls.
         WindowGroup("Table", id: WindowID.table, for: TableContent.self) { $content in
             TableWindow(content: content)
         }
         .windowResizability(.contentMinSize).restorationBehavior(.disabled).commandsRemoved().windowManagerRole(.associated)
+        .defaultWindowPlacement { content, context in
+            Self.placement(WindowID.table, .centered, appDelegate, content: content.sizeThatFits(.unspecified), bar: .inSize, context)
+        }
     }
 }
 
