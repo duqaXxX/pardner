@@ -134,6 +134,30 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertEqual(changes(old, deck.model), [.done(place(one, root), message(root, in: deck.model, one))])
     }
 
+    func testATurnWhoseTextCameInPartsRaisesDoneAtItsAnswer() {
+        var deck = Deck()
+        let root = deck.prompt("fix it", in: one, at: 0)
+        deck.start(root, in: one, at: 1)
+        let answer = Data(repeating: 0xAA, count: 16)
+        deck.part("Fixed the test.", of: answer, root: root, in: one, at: 20)
+        let old = deck.model
+        XCTAssertEqual(old.channels[one]?.threads[root.hex]?.state, .running)
+        deck.answer(root, root: root, in: one, at: 30, name: answer, markdown: "")
+        XCTAssertEqual(deck.model.channels[one]?.threads[root.hex]?.items.count, old.channels[one]?.threads[root.hex]?.items.count, "the answer joins the part: no new item")
+        XCTAssertEqual(changes(old, deck.model), [.done(place(one, root), message(root, in: deck.model, one))], "the answer that ends the turn is live, though it adds no item")
+    }
+
+    func testAMessageOfAnotherThreadDoesNotEndASessionFilledInFromHistory() {
+        var deck = Deck()
+        let root = deck.prompt("fix it", in: one, at: 0)
+        deck.start(root, in: one, at: 1)
+        let old = deck.model
+        deck.answer(root, root: root, in: one, at: 30)
+        let seen = [one: deck.position(of: root, in: one) + 2]
+        deck.prompt("other", in: one, at: 40)
+        XCTAssertEqual(changes(old, deck.model, seen: seen), [], "the channel is live by another thread's message; the session's own end is below `seen`")
+    }
+
     func testAnInterruptedSessionRaisesNoDone() {
         var deck = Deck()
         let root = deck.prompt("fix it", in: one, at: 0)

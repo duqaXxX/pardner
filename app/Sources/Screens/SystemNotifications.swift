@@ -4,14 +4,16 @@
 import Foundation
 @preconcurrency import UserNotifications
 
-/// The two categories a request's notification takes, by the card's own words (`RequestCardModel.controls`): Allow and Deny for a permission, Run and Don't run for a shell command. A press needs the Mac unlocked.
+/// The categories a request's notification takes, by the card's own words (`RequestCardModel.controls`): Allow and Deny for a permission, Run and Don't run for a shell command, Send anyway and Don't send for a reply
+/// the bot holds. A press needs the Mac unlocked.
 enum NotificationCategories {
-    static let permission = "permission", shell = "shell"
-    /// The identifiers of the two buttons, the same in both categories.
+    static let permission = "permission", shell = "shell", hold = "hold"
+    /// The identifiers of the two buttons, the same in every category.
     static let primary = "primary", secondary = "secondary"
     static let titles: [String: (primary: String, secondary: String)] = [
         permission: ("Allow", "Deny"),
         shell: ("Run", "Don\u{2019}t run"),
+        hold: ("Send anyway", "Don\u{2019}t send"),
     ]
 
     static func all() -> Set<UNNotificationCategory> {

@@ -1,6 +1,6 @@
 // The menu bar item's icon (menu bar item design 2.1, variant B of the prototype): the mascot whose face tells the state, a coloured dot and the count of sessions that wait.
-// The label is a SwiftUI stack of a template image, a `Circle` and a `Text`: the probe (design 5, P1 and P2) measured that `MenuBarExtra` redraws it when the state changes and keeps the dot's colour,
-// which an AppKit status item with the same image did not.
+// The label is a SwiftUI stack of one image, the mascot with the dot, and a `Text` for the count: the menu bar drew the label's `Text` but no `Circle` (hand test of #406, 2026-12-06), so the dot is
+// drawn inside the image, as the probe's one-image label (design 5, P2) drew it.
 import AppKit
 import Conversation
 import Relay
@@ -19,13 +19,11 @@ public struct MenuBarIcon: View {
     enum Dot {
         case waiting, running
 
-        /// A dynamic colour: the light value on a light bar, the dark one on a dark bar (`#A9321F` and `#EE8B7A`, `#2A56A6` and `#7FA9F0`).
-        var color: NSColor {
-            let (light, dark): (UInt32, UInt32) = self == .waiting ? (0xA9321F, 0xEE8B7A) : (0x2A56A6, 0x7FA9F0)
-            return NSColor(name: nil) { appearance in
-                let hex = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-                return NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-            }
+        /// The light value on a light bar, the dark one on a dark bar (`#A9321F` and `#EE8B7A`, `#2A56A6` and `#7FA9F0`).
+        func color(dark: Bool) -> NSColor {
+            let (light, darkHex): (UInt32, UInt32) = self == .waiting ? (0xA9321F, 0xEE8B7A) : (0x2A56A6, 0x7FA9F0)
+            let hex = dark ? darkHex : light
+            return NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         }
     }
 
@@ -94,22 +92,24 @@ public struct MenuBarIcon: View {
     public var body: some View {
         let state = State.of(light: pairing.link.light, reading: pairing.conversation.reading, paired: pairing.screen == .paired)
         HStack(spacing: 3) {
-            Image(nsImage: MenuBarMascot.image(state.face, dimmed: state.dimmed))
-            if let dot = state.dot { Circle().fill(Color(nsColor: dot.color)).frame(width: 7, height: 7) }
+            Image(nsImage: MenuBarMascot.image(state.face, dimmed: state.dimmed, dot: state.dot))
             if let count = state.count { Text("\(count)") }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel(state.words)
+        // The label as the hand test of #409 saw it draw the count; it had no `.accessibilityElement(children: .ignore)`.
+        .accessibilityLabel(state.words)
     }
 }
 
-/// The mascot (the logo's bubble and hat) as an 18 point template image: the hat's outline, the eyes and the mouth are cut out of it, so that the menu bar's own colour shows through them and the image follows its look.
+/// The mascot (the logo's bubble and hat), 18 points high, with the state's dot after it: the hat's outline, the eyes and the mouth are cut out of it, so that the menu bar's own colour shows through them. A template
+/// image is drawn in one colour, which would lose the dot's, so the image is drawn at draw time in the bar's look: black on a light bar, white on a dark one.
 enum MenuBarMascot {
     static let side: CGFloat = 18
 
-    /// A face and whether it is dimmed: the six images the label shows.
+    /// A face, whether it is dimmed, and its dot.
     private struct Variant: Hashable {
         let face: MenuBarIcon.Face
         let dimmed: Bool
+        let dot: MenuBarIcon.Dot?
     }
 
     /// Built once, when the first label asks: the label is made again at every delivery, and a new image each time is wasted work.
@@ -118,34 +118,46 @@ enum MenuBarMascot {
         let (bubble, hat) = (Logo.bubble.cgPath, Logo.hat.cgPath)
         var images: [Variant: NSImage] = [:]
         for face in [MenuBarIcon.Face.open, .dots, .closed] {
-            for dimmed in [false, true] { images[Variant(face: face, dimmed: dimmed)] = makeImage(face, dimmed: dimmed, bubble: bubble, hat: hat) }
+            for dimmed in [false, true] {
+                for dot in [nil, MenuBarIcon.Dot.waiting, .running] {
+                    images[Variant(face: face, dimmed: dimmed, dot: dot)] = makeImage(face, dimmed: dimmed, dot: dot, bubble: bubble, hat: hat)
+                }
+            }
         }
         return images
     }()
 
     @MainActor
-    static func image(_ face: MenuBarIcon.Face, dimmed: Bool) -> NSImage { images[Variant(face: face, dimmed: dimmed)]! }
+    static func image(_ face: MenuBarIcon.Face, dimmed: Bool, dot: MenuBarIcon.Dot? = nil) -> NSImage { images[Variant(face: face, dimmed: dimmed, dot: dot)]! }
 
     /// Nonisolated on purpose: `NSImage.h` lets AppKit run the handler on whatever thread draws the image, and a handler formed in a main-actor function would carry the main actor's check and trap there.
-    /// A dimmed face is drawn whole in a transparency layer that is composited at 0.4, so that the parts overlap and the cut-outs clear as they do at full strength.
-    private nonisolated static func makeImage(_ face: MenuBarIcon.Face, dimmed: Bool, bubble: CGPath, hat: CGPath) -> NSImage {
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
+    /// A dimmed face is drawn whole in a transparency layer that is composited at 0.4, so that the parts overlap and the cut-outs clear as they do at full strength. The look is the drawing appearance AppKit sets
+    /// when it draws the image, the menu bar's.
+    private nonisolated static func makeImage(_ face: MenuBarIcon.Face, dimmed: Bool, dot: MenuBarIcon.Dot?, bubble: CGPath, hat: CGPath) -> NSImage {
+        let image = NSImage(size: NSSize(width: side + (dot == nil ? 0 : 3 + 7), height: side), flipped: true) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ctx.saveGState()
             ctx.setAlpha(dimmed ? 0.4 : 1)
             ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-            draw(face, bubble: bubble, hat: hat, in: ctx)
+            draw(face, ink: dark ? .white : .black, bubble: bubble, hat: hat, in: ctx)
             ctx.endTransparencyLayer()
+            ctx.restoreGState()
+            if let dot {
+                ctx.setFillColor(dot.color(dark: dark).cgColor)
+                ctx.fillEllipse(in: CGRect(x: side + 3, y: (side - 7) / 2, width: 7, height: 7))
+            }
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = false
         return image
     }
 
     /// Draws the mascot at the context's origin in the logo's 64 unit space (the bubble from 12.5 to 51.5, the hat above it), cropped to the 54 units that hold it.
-    private nonisolated static func draw(_ face: MenuBarIcon.Face, bubble: CGPath, hat: CGPath, in ctx: CGContext) {
+    private nonisolated static func draw(_ face: MenuBarIcon.Face, ink: NSColor, bubble: CGPath, hat: CGPath, in ctx: CGContext) {
         ctx.scaleBy(x: side / 54, y: side / 54)
         ctx.translateBy(x: -3, y: -7)
-        ctx.setFillColor(NSColor.black.cgColor)
+        ctx.setFillColor(ink.cgColor)
         ctx.addPath(bubble)
         ctx.fillPath()
         // rotate(-14 27 29) translate(4.6 -3.3) scale(0.7), as the logo's hat.

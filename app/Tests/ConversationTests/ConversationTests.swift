@@ -769,7 +769,9 @@ extension ConversationTests {
         XCTAssertEqual(q[0].options.map(\.label), ["a"])
         XCTAssertEqual(q[0].options[0].description, "A")
         XCTAssertEqual(request(["type": "shell", "command": "ls\npwd", "folder": "docs"]), .shell(command: "ls\npwd", folder: "docs"))
-        XCTAssertEqual(request(["type": "hold", "other": ["channel": "c", "thread": "t"], "link": "the other session"]), .hold(link: "the other session"))
+        XCTAssertEqual(request(["type": "hold", "other": ["channel": "c", "thread": "t"], "link": "the other session"]), .hold(link: "the other session", other: nil), "a channel that is not hex")
+        XCTAssertEqual(request(["type": "hold", "other": ["channel": "0aff", "thread": "t"], "link": "x"]), .hold(link: "x", other: BusyThread(channel: Data([0x0A, 0xFF]), key: "t")))
+        XCTAssertEqual(request(["type": "hold", "link": "x"]), .hold(link: "x", other: nil))
         XCTAssertEqual(request(["type": "terminal", "state": "move", "running": "a turn", "command": NSNull()]),
                        .terminal(state: "move", running: "a turn", command: nil))
         XCTAssertNil(request(["type": "unknown"]), "a type this device does not know has no controls")

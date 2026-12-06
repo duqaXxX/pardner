@@ -5,6 +5,13 @@ import Conversation
 import Foundation
 
 enum Naming {
+    /// What a held message waits on: the session at work in the same folder, by its title when this Mac holds its thread (the bot's link is `thread <id>` on the relay, which names nothing).
+    static func busy(_ other: BusyThread?, in reading: ReadingModel) -> String {
+        let words = "Another session is working in this folder"
+        guard let other, let title = reading.channels[other.channel]?.threads[other.key]?.shownTitle, !title.isEmpty else { return words + "." }
+        return words + ": " + title
+    }
+
     /// The first eight hex digits of an id: enough to tell apart the few devices and channels of one person.
     static func short(_ id: Data) -> String { id.prefix(4).map { String(format: "%02x", $0) }.joined() }
 

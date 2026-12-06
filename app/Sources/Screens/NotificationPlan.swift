@@ -42,7 +42,10 @@ enum NotificationPlan {
                         if !raised.contains(request.ref), request.position > floor || again.contains(request.ref) { inChannel.append(.waiting(place, request)) }
                     }
                 case .idle where live:
-                    guard old.channels[id]?.threads[thread.key]?.state == .running, thread.items.contains(where: { $0.position > floor }),
+                    // A message of the thread itself is live: the answer that ends a turn joins the parts already shown and adds no item, and a page of older
+                    // history that fills in the thread brings none above `floor`.
+                    guard old.channels[id]?.threads[thread.key]?.state == .running,
+                          channel.messages.contains(where: { $0.position > floor && channel.thread(of: $0.ref)?.key == thread.key }),
                           let prompt = answeredPrompt(of: thread) else { continue }
                     inChannel.append(.done(place, prompt))
                 case .idle, .running: break

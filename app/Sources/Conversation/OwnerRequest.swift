@@ -44,6 +44,14 @@ public struct RequestOption: Sendable, Equatable {
     public let preview: String?
 }
 
+/// The thread of the session at work that a hold names (`other`): its channel and its root, as the app keys a thread.
+public struct BusyThread: Sendable, Equatable {
+    public let channel: Data
+    public let key: String
+
+    public init(channel: Data, key: String) { (self.channel, self.key) = (channel, key) }
+}
+
 public struct RequestQuestion: Sendable, Equatable {
     public let header: String
     /// The question, which also names it in the answer.
@@ -57,7 +65,8 @@ public enum OwnerRequest: Sendable, Equatable {
     case permission(PermissionRequest)
     case question([RequestQuestion])
     case shell(command: String, folder: String)
-    case hold(link: String)
+    /// `other` is nil when the bot's `other` does not read as a channel and a thread of the relay.
+    case hold(link: String, other: BusyThread?)
     case terminal(state: String, running: String?, command: String?)
 
     /// The request of a kind 9 body (`{request, title}`), or nil when it does not read as one of the six types.
@@ -101,7 +110,9 @@ public enum OwnerRequest: Sendable, Equatable {
             self = .shell(command: command, folder: folder)
         case "hold":
             guard let link = r["link"] as? String else { return nil }
-            self = .hold(link: link)
+            let other = r["other"] as? [String: Any]
+            let channel = (other?["channel"] as? String).flatMap(Data.init(hex:)), thread = other?["thread"] as? String
+            self = .hold(link: link, other: channel.flatMap { c in thread.map { BusyThread(channel: c, key: $0) } })
         case "terminal":
             guard let state = r["state"] as? String else { return nil }
             self = .terminal(state: state, running: r["running"] as? String, command: r["command"] as? String)

@@ -340,12 +340,21 @@ public final class SessionNotifier {
     /// A request's notification is named by its place and the request: the same name replaces it, and `gone` removes it.
     static func id(of ref: MessageRef, at place: ThreadPlace) -> String { "\(hex(place.channel))/\(place.key)/\(ref.hex)" }
 
-    private static func title(of thread: MessageThread, at place: ThreadPlace, in reading: ReadingModel) -> String {
-        let bot = thread.bot.map { Naming.botName($0, in: reading) } ?? "Pardner"
-        return bot + " \u{00B7} " + Naming.channel(place.channel, in: reading)
+    /// `<bot> · #<channel>`: the line under the session's title.
+    private static func botAndChannel(of thread: MessageThread?, at place: ThreadPlace, in reading: ReadingModel) -> String {
+        let channel = Naming.channel(place.channel, in: reading)
+        guard let thread else { return channel }
+        return (thread.bot.map { Naming.botName($0, in: reading) } ?? "Pardner") + " \u{00B7} " + channel
     }
 
-    /// The board row's chip and detail for the request, under the bot and the channel; the buttons are the card's for a permission and a shell command, and none for any other kind.
+    /// The title over the line under it: the session's title over the bot and the channel, or, for a thread with no title, the bot and the channel alone over nothing, so that they are not written twice.
+    private static func heading(of thread: MessageThread?, at place: ThreadPlace, in reading: ReadingModel) -> (title: String, under: String?) {
+        let title = thread?.shownTitle ?? "", names = botAndChannel(of: thread, at: place, in: reading)
+        return title.isEmpty ? (names, nil) : (title, names)
+    }
+
+    /// The session's title, then the board row's chip with the bot and the channel, then its detail; the buttons are the card's for a permission, a shell command and a held reply, and none for any other kind. A held
+    /// reply's row has no detail: its body names the session at work, which the bot's link (`thread <id>` on the relay) does not.
     static func note(of request: Message, at place: ThreadPlace, in reading: ReadingModel) -> AppNotification {
         let channel = reading.channels[place.channel], thread = channel?.threads[place.key]
         let kind = request.ownerRequest
@@ -353,20 +362,24 @@ public final class SessionNotifier {
         let category: String? = switch kind {
         case .permission?: NotificationCategories.permission
         case .shell?: NotificationCategories.shell
+        case .hold?: NotificationCategories.hold
         default: nil
         }
-        return AppNotification(id: id(of: request.ref, at: place), title: thread.map { title(of: $0, at: place, in: reading) } ?? Naming.channel(place.channel, in: reading),
-                    subtitle: SessionsBoard.chip(of: kind).rawValue, body: [detail?.lead, detail?.text].compactMap { $0 }.joined(separator: " "),
+        let body = if case .hold(_, let other)? = kind { Naming.busy(other, in: reading) } else { [detail?.lead, detail?.text].compactMap { $0 }.joined(separator: " ") }
+        let heading = heading(of: thread, at: place, in: reading)
+        return AppNotification(id: id(of: request.ref, at: place), title: heading.title,
+                    subtitle: ([SessionsBoard.chip(of: kind).rawValue] + [heading.under].compactMap { $0 }).joined(separator: " \u{00B7} "), body: body,
                     group: "\(hex(place.channel))/\(place.key)", category: category,
                     info: ["channel": hex(place.channel), "thread": place.key, "request": request.ref.hex])
     }
 
-    /// `Done: <session title>`, then how long the turn took when the bot said when it started.
+    /// The session's title over the bot and the channel, and `Done`, then how long the turn took when the bot said when it started.
     static func doneNote(of prompt: Message, at place: ThreadPlace, in reading: ReadingModel) -> AppNotification {
         let thread = reading.channels[place.channel]?.threads[place.key]
-        var body = "Done: " + (thread?.shownTitle ?? "")
+        var body = "Done"
         if let start = thread?.started[prompt.ref], let end = thread?.lastReply { body += " \u{00B7} " + Naming.elapsed(end.timeIntervalSince(start)) }
-        return AppNotification(id: "done/\(hex(place.channel))/\(place.key)/\(UUID().uuidString)", title: thread.map { title(of: $0, at: place, in: reading) } ?? Naming.channel(place.channel, in: reading),
-                    subtitle: nil, body: body, group: "\(hex(place.channel))/\(place.key)", category: nil, info: ["channel": hex(place.channel), "thread": place.key])
+        let heading = heading(of: thread, at: place, in: reading)
+        return AppNotification(id: "done/\(hex(place.channel))/\(place.key)/\(UUID().uuidString)", title: heading.title, subtitle: heading.under, body: body, group: "\(hex(place.channel))/\(place.key)", category: nil,
+                    info: ["channel": hex(place.channel), "thread": place.key])
     }
 }
