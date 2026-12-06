@@ -242,8 +242,9 @@ struct ComposerField: NSViewRepresentable {
             switch selector {
             case #selector(NSResponder.insertNewline(_:)):
                 let shift = NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false
-                if model.returnPressed(shift: shift, marked: textView.hasMarkedText()) { return true }
-                // Shift-Return: the field's own newline carries a list item or a code line on; the cases it does not are the field's to handle.
+                // The window's field never sends on Return (Command-Return does, `ComposerTextView.performKeyEquivalent`): the list still picks, the rest is a new line.
+                if model.returnPressed(shift: shift, marked: textView.hasMarkedText(), sends: !parent.fills) { return true }
+                // Shift-Return, and Return in the window: the field's own newline carries a list item or a code line on; the cases it does not are the field's to handle.
                 guard !textView.hasMarkedText(), (textView as? ComposerTextView)?.insertLineInBlock() == true else { return false }
                 refreshActive(textView)
                 return true
@@ -291,7 +292,8 @@ struct ComposerField: NSViewRepresentable {
 /// An `NSTextView` that takes a pasted or dropped file, and a pasted image, as attachments of the message.
 final class ComposerTextView: NSTextView {
     /// The text view registers these again whenever it is made editable, which drops any type registered by hand: the files and pictures are asked for here.
-    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + [.fileURL, .png, .tiff] }
+    /// The files, and the types a paste takes as an image (`holdsFile`), so that a drop and a paste agree.
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + [.fileURL] + Self.imageTypes }
 
     weak var coordinator: ComposerField.Coordinator?
     /// The board a paste reads: the general one in the app, a board of its own in a test, which then shares nothing with the Mac.
@@ -322,10 +324,17 @@ final class ComposerTextView: NSTextView {
         if key == "g" { expand?() } else { paste(nil) }
     }
 
-    /// Command-B and Command-I, which the field's text has no menu item for.
+    /// Command-B and Command-I, which the field's text has no menu item for, and Command-Return in the composer's window, where it sends as Return does in the small field.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // Caps Lock, the numeric pad and the function key are no part of the shortcut.
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        // The Return key and the keypad's Enter. The key sends as the button does and never picks: the bot list is Return's own, and the button is off while it is open.
+        // While an input method composes, the key is its own.
+        if coordinator?.parent.fills == true, isEditable, window?.firstResponder === self, flags == .command, ["\r", "\u{3}"].contains(event.charactersIgnoringModifiers),
+           !hasMarkedText(), let model = coordinator?.parent.model {
+            model.submit()
+            return true
+        }
         guard isEditable, window?.firstResponder === self, flags == .command,
               let format = [("b", ComposerFormat.strong), ("i", .emphasis)].first(where: { $0.0 == event.charactersIgnoringModifiers?.lowercased() })?.1
         else { return super.performKeyEquivalent(with: event) }
@@ -333,17 +342,44 @@ final class ComposerTextView: NSTextView {
         return true
     }
 
-    /// A file URL on a pasteboard (Finder also puts the file's name there as a string), or an image with no text beside it.
+    /// The types a paste or a drop takes as an image: the ones `NSImage.imageTypes` lists (JPEG, HEIC, GIF, WebP, PDF, SVG...; the page of `NSImage.imageTypes`, read 2026-12-06).
+    static let imageTypes = NSImage.imageTypes.map { NSPasteboard.PasteboardType(rawValue: $0) }
+    /// The types of the images `ImageFile.make` keeps as they are, which a board's own bytes are read for first: a JPEG is not encoded again and a GIF keeps its frames.
+    private static let keptTypes = [UTType.jpeg, .gif, .webP, .png].map { NSPasteboard.PasteboardType(rawValue: $0.identifier) }
+
+    /// A file URL on a pasteboard (Finder also puts the file's name there as a string), or an image of any type `NSImage.imageTypes` lists with no text beside it. The types
+    /// themselves are asked, as `NSPasteboard.availableType(from:)` does (its page, read 2026-12-06): `canReadObject(forClasses:options:)` with `NSImage` also answers for the
+    /// readers a class has beside its own types. The board's own TIFF translation comes for the raster types and not for PDF or SVG (measured 2026-12-06 on macOS 27.2).
     static func holdsFile(_ board: NSPasteboard) -> Bool {
         board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
-            || (board.availableType(from: [.png, .tiff]) != nil && board.string(forType: .string) == nil)
+            || (board.availableType(from: imageTypes) != nil && board.string(forType: .string) == nil)
     }
 
-    /// What a pasteboard holds to attach: its files, else its image as PNG when it holds PNG, else as TIFF.
+    /// What a pasteboard holds to attach: its files, else a PDF with no other image beside it as a PDF file (the whole document, never a picture of its first page: a graphic
+    /// copied from a drawing app carries its PDF beside raster forms and stays a picture), else its image by the board's own bytes (JPEG, GIF, WebP, PNG, which `ImageFile.make` keeps
+    /// as they are), else as TIFF (which the board offers for the raster types), else any other image AppKit reads, as the TIFF of its `NSImage`. `ImageFile.make` reads each
+    /// again and writes a TIFF as PNG. Empty when the board gives nothing: an SVG with no size, say.
     static func sources(of board: NSPasteboard) -> [AttachmentSource] {
         let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         if !urls.isEmpty { return urls.map(AttachmentSource.file) }
-        return (board.data(forType: .png) ?? board.data(forType: .tiff)).map { [.image($0)] } ?? []
+        let bytes = { (type: NSPasteboard.PasteboardType) in board.data(forType: type).flatMap { $0.isEmpty ? nil : $0 } }
+        if board.availableType(from: imageTypes.filter { $0 != .pdf }) == nil, let pdf = bytes(.pdf) { return [.named(pdf, "Pasted.pdf")] }
+        for type in keptTypes + [.tiff] {
+            if let data = bytes(type) { return [.image(data)] }
+        }
+        return ((board.readObjects(forClasses: [NSImage.self]) as? [NSImage])?.first?.tiffRepresentation).map { [.image($0)] } ?? []
+    }
+
+    /// Takes what `board` holds as the message's files at `range`; the owner is told, and false comes back, when it holds an image that cannot be read at all.
+    @discardableResult
+    private func attachFiles(of board: NSPasteboard, at range: NSRange) -> Bool {
+        let sources = Self.sources(of: board)
+        guard !sources.isEmpty else {
+            coordinator?.parent.model.tell(Attachment.unreadableImage)
+            return false
+        }
+        attach(sources, at: range)
+        return true
     }
 
     /// The pictures and files a text view's copy holds: its text has a U+FFFC for each, and the board's RTFD has them. Each goes in under its name, which
@@ -506,6 +542,17 @@ final class ComposerTextView: NSTextView {
         pasteAsPlainText(sender)
     }
 
+    /// Cmd+V is the Edit menu's Paste, which AppKit enables through the target's `validateUserInterfaceItem(_:)` (`NSUserInterfaceValidations`, the page of
+    /// `NSUserInterfaceValidations`, read 2026-12-06). The text view's own answer reads the general board against `readablePasteboardTypes`, which lists no image type
+    /// for a rich text field (measured 2026-12-06), so a picture alone left Paste off and Cmd+V did nothing, while Ctrl+V, which calls `paste` itself, worked.
+    /// The three pastes are valid when the field takes edits and the board it pastes from holds a file, a picture, a text or a rich text (asked for by type, never read); any other item keeps `super`'s answer.
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        guard let action = item.action, [#selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(pasteAsRichText(_:))].contains(action) else {
+            return super.validateUserInterfaceItem(item)
+        }
+        return isEditable && (Self.holdsFile(pasteboard) || pasteboard.availableType(from: [.string]) != nil || pasteboard.canReadObject(forClasses: [NSAttributedString.self]))
+    }
+
     /// The text of a paste or a drop without the U+FFFC a picture stands for, so that the bot never gets that character; nil for a picture alone.
     static func withoutPictures(_ text: String) -> String? {
         guard holdsPicture(text) else { return text }
@@ -521,7 +568,7 @@ final class ComposerTextView: NSTextView {
         guard isEditable else { return }
         let board = pasteboard
         guard !Self.holdsFile(board) else {
-            attach(Self.sources(of: board), at: selectedRange())
+            attachFiles(of: board, at: selectedRange())
             return
         }
         let plain = board.string(forType: .string)
@@ -563,8 +610,7 @@ final class ComposerTextView: NSTextView {
         guard isEditable, !dragsOwnMarker(sender) else { return false }
         if Self.holdsFile(sender.draggingPasteboard) {
             // An image lands at the drop point.
-            attach(Self.sources(of: sender.draggingPasteboard), at: NSRange(location: characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)), length: 0))
-            return true
+            return attachFiles(of: sender.draggingPasteboard, at: NSRange(location: characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)), length: 0))
         }
         // Text from another view goes in as plain text at the drop point, with none of the formatting it carries but the block it lands in; a drag inside
         // the field is its own.
@@ -651,6 +697,9 @@ struct ComposerView: View {
 
     /// The height the window's views ask for: all of it. The small composer asks for its lines.
     private var fill: CGFloat? { inWindow ? CGFloat.infinity : nil }
+
+    /// The words beside the send button: the key that sends. In the window Return is a new line and Command-Return sends; the small composers send on Return.
+    var sendHint: String { inWindow ? "\u{2318}Return to send" : "Return to send" }
 
     /// Ctrl+G in the small field opens the window; the window's own field has nothing to open.
     private var expand: (() -> Void)? { inWindow ? nil : { showWindow() } }
@@ -788,7 +837,7 @@ extension ComposerView {
             Spacer(minLength: PardnerMetrics.gap)
             if model.thread != nil { SessionSettingsButton(model: model) }
             if hint {
-                Text("Return to send").font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1).fixedSize()
+                Text(sendHint).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).lineLimit(1).fixedSize()
                     .padding(.horizontal, 6)
             }
             if !inWindow {

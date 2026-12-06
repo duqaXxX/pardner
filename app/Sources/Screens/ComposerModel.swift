@@ -374,11 +374,13 @@ public final class ComposerModel {
         return true
     }
 
-    /// Return: the list picks, else the text is sent. Shift-Return and a Return that commits an input method's marked text are the field's own.
+    /// Return: the list picks, else the text is sent. Shift-Return and a Return that commits an input method's marked text are the field's own, and so is a Return
+    /// with no `sends`: the composer's window, where Return is a new line (only the list still picks) and Command-Return sends.
     /// True when the key was taken here.
-    public func returnPressed(shift: Bool, marked: Bool) -> Bool {
+    public func returnPressed(shift: Bool, marked: Bool, sends: Bool = true) -> Bool {
         if shift || marked { return false }
         if pickHighlighted() { return true }
+        guard sends else { return false }
         submit()
         return true
     }
@@ -521,7 +523,7 @@ public final class ComposerModel {
 
     // MARK: sending
 
-    /// Whether Return sends: the composer is ready, no file is being read, the field holds text beyond blanks (a label alone has none) or a file, and the bot list is closed (Return picks there). Return gets the
+    /// Whether the composer sends (Return in the small composers, Command-Return or the send button in the window): the composer is ready, no file is being read, the field holds text beyond blanks (a label alone has none) or a file, and the bot list is closed (Return picks there). Return gets the
     /// field's live marked state itself (`returnPressed`), so `submit` never reads `hasMarkedText`.
     public var canSend: Bool {
         availability == .ready && attaching == 0 && !picking

@@ -72,11 +72,14 @@ public struct Attachment: Identifiable, Sendable, Equatable {
         return nil
     }
 
+    /// The notice for an image that cannot be read, also said by the field for a board it can take no image from.
+    static let unreadableImage = "Pardner could not read this image."
+
     /// The attachment of `source`, or the notice for a source that cannot be read. `number` names an image that has no name.
     static func read(_ source: AttachmentSource, number: Int) -> Result<Attachment, ReadFailure> {
         switch source {
         case .image(let data):
-            guard let image = ImageFile.make(data, name: "image-\(number).png") else { return .failure(ReadFailure("Pardner could not read this image.")) }
+            guard let image = ImageFile.make(data, name: "image-\(number).png") else { return .failure(ReadFailure(unreadableImage)) }
             return .success(Attachment(image))
         case .file(let url):
             let name = url.lastPathComponent

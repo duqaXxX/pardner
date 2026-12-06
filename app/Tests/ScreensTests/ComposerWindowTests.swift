@@ -224,6 +224,18 @@ final class ComposerWindowTests: XCTestCase {
         XCTAssertEqual(opened, 2, "Control and g alone")
     }
 
+    /// The key as the application delivers it to its key window (`deliverKey`).
+    func testCtrlGDeliveredAsTheApplicationDoesOpensTheWindow() throws {
+        let window = host(ComposerView(model: model()), size: CGSize(width: 500, height: 300))
+        let field = try XCTUnwrap(Self.field(in: window.contentView!))
+        window.makeFirstResponder(field)
+        var opened = 0
+        field.expand = { opened += 1 }
+        window.deliverKey(try key("\u{07}", ignoring: "g", flags: .control, in: window))
+        XCTAssertEqual(opened, 1)
+        XCTAssertEqual(field.string, "", "the key types nothing")
+    }
+
     func testCtrlGWhileAnInputMethodHoldsMarkedTextLeavesTheTextAlone() throws {
         let window = host(ComposerView(model: model()), size: CGSize(width: 500, height: 300))
         let field = try XCTUnwrap(Self.field(in: window.contentView!))
@@ -323,6 +335,107 @@ final class ComposerWindowTests: XCTestCase {
         model.address(to: mini)
         XCTAssertFalse(model.backspaceAtStart())
         XCTAssertEqual(model.label, mini)
+    }
+
+    // MARK: Return is a new line in the window, and Cmd+Return sends
+
+    private func press(_ characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags = [], in window: NSWindow) throws {
+        window.deliverKey(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                         context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)))
+    }
+
+    private func pressReturn(_ flags: NSEvent.ModifierFlags = [], in window: NSWindow) throws { try press("\r", keyCode: 36, flags: flags, in: window) }
+
+    /// The window's content with its field holding `text` and the keyboard.
+    private func windowField(_ model: ComposerModel, text: String, close: @escaping () -> Void = {}) throws -> (window: NSWindow, field: ComposerTextView) {
+        let window = host(ComposerWindowContent(model: model, close: close))
+        let field = try XCTUnwrap(Self.field(in: window.contentView!))
+        window.makeFirstResponder(field)
+        field.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        return (window, field)
+    }
+
+    func testReturnAndShiftReturnInTheWindowsFieldAreANewLineAndSendNothing() throws {
+        let model = model()
+        var closed = 0
+        let (window, field) = try windowField(model, text: "hello", close: { closed += 1 })
+        try pressReturn(in: window)
+        try pressReturn(.shift, in: window)
+        field.insertText("world", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(field.string, "hello\n\nworld", "each is a new line")
+        XCTAssertEqual(model.sentCount, 0)
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(closed, 0)
+    }
+
+    func testCommandReturnInTheWindowsFieldSendsAndClosesTheWindow() throws {
+        let model = model()
+        var closed = 0
+        let (window, _) = try windowField(model, text: "hello", close: { closed += 1 })
+        try pressReturn(.command, in: window)
+        XCTAssertEqual(model.sentCount, 1)
+        try wait("the message is queued") { sent.count == 1 }
+        try wait("the window ends") { closed == 1 }
+        XCTAssertEqual(model.text, "", "the draft went")
+    }
+
+    func testCommandReturnSendsExactlyWhenTheSendButtonDoes() throws {
+        let model = model()
+        var closed = 0
+        let (window, field) = try windowField(model, text: "  ", close: { closed += 1 })
+        XCTAssertFalse(model.canSend)
+        try pressReturn(.command, in: window)
+        XCTAssertEqual(model.sentCount, 0, "blanks are no message")
+        field.insertText("hello", replacementRange: NSRange(location: NSNotFound, length: 0))
+        field.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        try pressReturn(.command, in: window)
+        XCTAssertEqual(model.sentCount, 0, "the key belongs to the input method while it composes")
+        XCTAssertTrue(field.hasMarkedText())
+        field.unmarkText()
+        try pressReturn(.command, in: window)
+        XCTAssertEqual(model.sentCount, 1, "and once it is committed the same key sends")
+        try wait("the window ends") { closed == 1 }
+    }
+
+    func testReturnInTheWindowStillPicksFromTheBotList() throws {
+        let model = model()
+        let (window, field) = try windowField(model, text: "@")
+        XCTAssertTrue(model.picking)
+        try pressReturn(in: window)
+        XCTAssertNotNil(model.label, "the list's own key picks the bot")
+        XCTAssertFalse(field.string.contains("\n"), "and the pick is no new line")
+        XCTAssertEqual(model.sentCount, 0)
+    }
+
+    func testCommandReturnWithTheBotListOpenPicksNoBotAndSendsOnlyAsTheButtonDoes() throws {
+        let model = model()
+        let (window, field) = try windowField(model, text: "@")
+        XCTAssertTrue(model.picking)
+        try pressReturn(.command, in: window)
+        XCTAssertNil(model.label, "no pick: only Return picks")
+        XCTAssertTrue(model.picking, "the list is still open")
+        XCTAssertEqual(field.string, "@")
+        XCTAssertEqual(model.sentCount, 0, "the send button is off while the list is open, and the key does as it does")
+        XCTAssertTrue(sent.isEmpty)
+    }
+
+    func testReturnInTheSmallFieldStillSendsAndShiftReturnIsANewLine() throws {
+        let model = model()
+        let window = host(ComposerView(model: model), size: CGSize(width: 500, height: 300))
+        let field = try XCTUnwrap(Self.field(in: window.contentView!))
+        window.makeFirstResponder(field)
+        field.insertText("hello", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try pressReturn(.shift, in: window)
+        XCTAssertEqual(field.string, "hello\n")
+        XCTAssertEqual(model.sentCount, 0)
+        try pressReturn(in: window)
+        XCTAssertEqual(model.sentCount, 1, "Return sends there")
+        try wait("the message is queued") { sent.count == 1 }
+    }
+
+    func testTheHintBesideTheSendButtonNamesTheKeyThatSends() {
+        XCTAssertEqual(ComposerView(model: model()).sendHint, "Return to send")
+        XCTAssertEqual(ComposerView(model: model(), inWindow: true).sendHint, "\u{2318}Return to send")
     }
 
     // MARK: the window ends only with a queued message

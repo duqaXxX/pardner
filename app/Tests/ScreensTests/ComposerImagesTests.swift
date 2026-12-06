@@ -10,6 +10,7 @@ import ProtocolHost
 @testable import Relay
 @testable import Screens
 import SwiftUI
+import UniformTypeIdentifiers
 import XCTest
 
 @MainActor
@@ -38,12 +39,15 @@ final class ComposerImagesTests: XCTestCase {
         return model
     }
 
-    private func show(_ model: ComposerModel) throws -> (window: NSWindow, field: ComposerTextView) {
+    /// The thumbnail's height in the small field and in the composer's window, the owner's decision of 2026-12-06.
+    private let smallHeight: CGFloat = 54, windowHeight: CGFloat = 162
+
+    private func show(_ model: ComposerModel, width: CGFloat = 360, inWindow: Bool = false) throws -> (window: NSWindow, field: ComposerTextView) {
         _ = NSApplication.shared
         _ = PardnerFonts.register()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: ComposerView(model: model).frame(width: 360, height: 240))
+        window.contentView = NSHostingView(rootView: ComposerView(model: model, inWindow: inWindow).frame(width: width, height: 240))
         window.contentView?.layoutSubtreeIfNeeded()
         addTeardownBlock { window.close() }
         let field = try XCTUnwrap(Self.field(in: window.contentView!))
@@ -86,6 +90,15 @@ final class ComposerImagesTests: XCTestCase {
                                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         context.setFillColor(red: red, green: 0.1, blue: 0.1, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        return try XCTUnwrap(NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage())).representation(using: .png, properties: [:]))
+    }
+
+    /// A PNG of `width` x `height` pixels.
+    private func png(width: Int, height: Int) throws -> Data {
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(red: 0.1, green: 0.1, blue: 0.8, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         return try XCTUnwrap(NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage())).representation(using: .png, properties: [:]))
     }
 
@@ -153,10 +166,10 @@ final class ComposerImagesTests: XCTestCase {
         holdsAll(model, 1)
         turn()
         let read = marker.attachmentBounds(for: field.textContainer, proposedLineFragment: CGRect(x: 0, y: 0, width: 300, height: 20), glyphPosition: .zero, characterIndex: 0)
-        XCTAssertEqual(read.size, CGSize(width: ImageMarker.pictureHeight, height: ImageMarker.pictureHeight), "a square image read is a square thumbnail about three lines high")
+        XCTAssertEqual(read.size, CGSize(width: smallHeight, height: smallHeight), "a square image read is a square thumbnail 54 points high in the small field")
         XCTAssertEqual(try XCTUnwrap(marker.image(forBounds: read, textContainer: field.textContainer, characterIndex: 0)).size, read.size)
         layout.ensureLayout(for: try XCTUnwrap(field.textContainer))
-        XCTAssertEqual(layout.attachmentSize(forGlyphAt: 0).height, ImageMarker.pictureHeight, accuracy: 0.5, "the field lays the thumbnail out once the read ends")
+        XCTAssertEqual(layout.attachmentSize(forGlyphAt: 0).height, smallHeight, accuracy: 0.5, "the field lays the thumbnail out once the read ends")
         XCTAssertEqual(marker.words(in: field.textContainer, at: 0), "Image 1", "copy still writes its words")
     }
 
@@ -171,7 +184,7 @@ final class ComposerImagesTests: XCTestCase {
         holdsAll(model, 1)
         let marker = try XCTUnwrap(field.textStorage!.attribute(.attachment, at: 0, effectiveRange: nil) as? ImageMarker)
         let bounds = marker.attachmentBounds(for: field.textContainer, proposedLineFragment: CGRect(x: 0, y: 0, width: 300, height: 20), glyphPosition: .zero, characterIndex: 0)
-        XCTAssertEqual(bounds.width, ImageMarker.pictureHeight * 3, "an image eight times as wide as high is cut to a thumbnail three times as wide")
+        XCTAssertEqual(bounds.width, smallHeight * 3, "an image eight times as wide as high is cut to a thumbnail three times as wide")
     }
 
     func testATallImageIsCutToAThumbnailHalfAsWideAsHigh() throws {
@@ -185,7 +198,7 @@ final class ComposerImagesTests: XCTestCase {
         holdsAll(model, 1)
         let marker = try XCTUnwrap(field.textStorage!.attribute(.attachment, at: 0, effectiveRange: nil) as? ImageMarker)
         let bounds = marker.attachmentBounds(for: field.textContainer, proposedLineFragment: CGRect(x: 0, y: 0, width: 300, height: 20), glyphPosition: .zero, characterIndex: 0)
-        XCTAssertEqual(bounds.width, ImageMarker.pictureHeight * 0.5, "an image eight times as high as wide is cut to a thumbnail half as wide as high")
+        XCTAssertEqual(bounds.width, smallHeight * 0.5, "an image eight times as high as wide is cut to a thumbnail half as wide as high")
     }
 
     /// The small field's height binding, which the composer sizes its frame by.
@@ -195,10 +208,99 @@ final class ComposerImagesTests: XCTestCase {
         let model = model()
         let (_, field) = try show(model)
         paste(try png(), in: field)
-        XCTAssertLessThan(try height(of: field), ImageMarker.pictureHeight, "the one-line chip fits the two lines of the field at rest")
+        let atRest = try height(of: field)
+        XCTAssertLessThan(atRest, smallHeight, "the one-line chip fits the two lines of the field at rest")
         holdsAll(model, 1)
-        // A tolerance of a few points: the line's own height beside the picture is the font's, which no pixel value here depends on.
-        XCTAssertGreaterThan(try height(of: field), ImageMarker.pictureHeight - 4, "the field holds the thumbnail's line without a keystroke")
+        let layout = try XCTUnwrap(field.layoutManager)
+        let line = layout.defaultLineHeight(for: ComposerMarkdown.font(strong: false, emphasis: false, code: false, block: nil))
+        // The thumbnail is about three lines, within the eight the field grows to: it grows without a keystroke and holds the thumbnail's whole line, so that nothing of it is cut.
+        XCTAssertGreaterThan(try height(of: field), atRest + line, "the field grows by lines without a keystroke")
+        XCTAssertGreaterThanOrEqual(try height(of: field), layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height - 0.5, "the field holds the thumbnail's whole line")
+        XCTAssertLessThanOrEqual(try height(of: field), line * 8 + 0.5, "and no more than eight lines")
+    }
+
+    func testTheWindowsFieldDrawsTheThumbnail162PointsHigh() throws {
+        let model = model()
+        let (_, field) = try show(model, inWindow: true)
+        paste(try png(), in: field)
+        holdsAll(model, 1)
+        let marker = try XCTUnwrap(field.textStorage!.attribute(.attachment, at: 0, effectiveRange: nil) as? ImageMarker)
+        let bounds = marker.attachmentBounds(for: field.textContainer, proposedLineFragment: CGRect(x: 0, y: 0, width: 300, height: 20), glyphPosition: .zero, characterIndex: 0)
+        XCTAssertEqual(bounds.size, CGSize(width: windowHeight, height: windowHeight), "a square image read is a square thumbnail 162 points high in the window")
+        let layout = try XCTUnwrap(field.layoutManager)
+        layout.ensureLayout(for: try XCTUnwrap(field.textContainer))
+        XCTAssertEqual(layout.attachmentSize(forGlyphAt: 0).height, windowHeight, accuracy: 0.5, "the window's field lays it out as it is")
+    }
+
+    // MARK: never wider than the field
+
+    func testAThumbnailIsNeverWiderThanTheLineAndKeepsItsShape() throws {
+        let model = model()
+        let (_, field) = try show(model)
+        paste(try png(width: 300, height: 100), in: field)
+        holdsAll(model, 1)
+        let marker = try XCTUnwrap(field.textStorage!.attribute(.attachment, at: 0, effectiveRange: nil) as? ImageMarker)
+        func bounds(room: CGFloat) -> CGRect { marker.attachmentBounds(for: field.textContainer, proposedLineFragment: CGRect(x: 0, y: 0, width: room, height: 20), glyphPosition: .zero, characterIndex: 0) }
+        XCTAssertEqual(bounds(room: 400).size, CGSize(width: smallHeight * 3, height: smallHeight), "a line with room for it leaves it as it is")
+        let narrow = bounds(room: 100)
+        XCTAssertEqual(narrow.width, 100, accuracy: 1, "cut to the line")
+        XCTAssertEqual(narrow.width / narrow.height, 3, accuracy: 0.1, "the height follows, so that the shape holds")
+        let tiny = bounds(room: 4)
+        XCTAssertGreaterThanOrEqual(tiny.width, 24, "never so small that its number cannot be read")
+        XCTAssertGreaterThanOrEqual(tiny.height, 24)
+    }
+
+    func testAWideThumbnailInANarrowFieldStaysInsideIt() throws {
+        let model = model()
+        // The window's field: a 3:1 thumbnail 162 points high asks for 486, and the composer holds no field narrower than about 270 (the row of buttons under it sets that).
+        let (_, field) = try show(model, width: 300, inWindow: true)
+        paste(try png(width: 300, height: 100), in: field)
+        holdsAll(model, 1)
+        let layout = try XCTUnwrap(field.layoutManager)
+        layout.ensureLayout(for: try XCTUnwrap(field.textContainer))
+        let room = try XCTUnwrap(field.textContainer).size.width
+        XCTAssertLessThan(room, windowHeight * 3, "the field is narrower than the thumbnail's natural width")
+        XCTAssertLessThanOrEqual(layout.attachmentSize(forGlyphAt: 0).width, room + 0.5, "the thumbnail's right side is not cut")
+        XCTAssertLessThanOrEqual(layout.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil).maxX, room + 0.5)
+    }
+
+    /// A list item and a quote start their text after a bullet or a bar, which a paragraph style's indent makes room for; TextKit 1 still proposes the container's whole width
+    /// (measured 2026-12-06), so the thumbnail takes the indent off it. The 3:1 picture asks for 486 points in the window's field.
+    func testAWideThumbnailInAListItemOrAQuoteStaysInsideTheField() throws {
+        for block in [ComposerMarkdown.Block.bullet, .quote] {
+            let model = model()
+            let (_, field) = try show(model, width: 300, inWindow: true)
+            type("x", in: field)
+            field.setSelectedRange(NSRange(location: 0, length: 1))
+            model.format(.block(block), nil)
+            turn()
+            field.setSelectedRange(NSRange(location: 0, length: 0))
+            paste(try png(width: 300, height: 100), in: field)
+            holdsAll(model, 1)
+            let storage = try XCTUnwrap(field.textStorage)
+            XCTAssertEqual(ComposerMarkdown.block(in: storage, at: 0), block, "the picture is the first thing of the item")
+            XCTAssertEqual(try XCTUnwrap(storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle).headIndent, block.indent, accuracy: 0.5)
+            let layout = try XCTUnwrap(field.layoutManager)
+            layout.ensureLayout(for: try XCTUnwrap(field.textContainer))
+            let room = try XCTUnwrap(field.textContainer).size.width
+            XCTAssertLessThan(room - block.indent, windowHeight * 3, "what is left of the line is narrower than the thumbnail asks for")
+            // The used rect is cut to the container: the thumbnail's own right edge is where it starts (after the indent) plus its width.
+            XCTAssertLessThanOrEqual(layout.location(forGlyphAt: 0).x + layout.attachmentSize(forGlyphAt: 0).width, room + 0.5, "\(block): the thumbnail ends inside the field")
+        }
+    }
+
+    func testAWideThumbnailOnTheFirstLineLeavesRoomForTheBotsLabel() throws {
+        let model = model(bot: true)
+        let (_, field) = try show(model, width: 300, inWindow: true)
+        // The label's width is measured by the view a turn after it is drawn.
+        try wait("the label's room", until: { field.firstLineIndent > 0 })
+        paste(try png(width: 300, height: 100), in: field)
+        holdsAll(model, 1)
+        let layout = try XCTUnwrap(field.layoutManager)
+        layout.ensureLayout(for: try XCTUnwrap(field.textContainer))
+        let room = try XCTUnwrap(field.textContainer).size.width
+        XCTAssertLessThan(room - field.firstLineIndent, windowHeight * 3, "what is left of the first line is narrower than the thumbnail asks for")
+        XCTAssertLessThanOrEqual(layout.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil).maxX, room + 0.5, "the thumbnail starts after the label and ends inside the field")
     }
 
     func testTheBotsLabelFollowsTheFirstLinesTextWhenAThumbnailLowersIt() throws {
@@ -212,7 +314,7 @@ final class ComposerImagesTests: XCTestCase {
         let line = try XCTUnwrap(field.layoutManager).defaultLineHeight(for: ComposerMarkdown.font(strong: false, emphasis: false, code: false, block: nil))
         // The drop is written on a later turn of the main queue.
         try wait("the label follows the words down", until: { try XCTUnwrap(field.coordinator).parent.drop > 10 })
-        XCTAssertEqual(try XCTUnwrap(field.coordinator).parent.drop, ImageMarker.pictureHeight - line, accuracy: 6, "the words start below the thumbnail's top by what it adds to a line")
+        XCTAssertEqual(try XCTUnwrap(field.coordinator).parent.drop, smallHeight - line, accuracy: 6, "the words start below the thumbnail's top by what it adds to a line")
         // Taking the picture out leaves the line plain again.
         field.setSelectedRange(NSRange(location: 0, length: 1))
         field.delete(nil)
@@ -848,6 +950,179 @@ final class ComposerImagesTests: XCTestCase {
         XCTAssertEqual(model.chips.map(\.name), ["shot.png"])
     }
 
+    // MARK: an image of any type the system reads
+
+    /// `png()` written as `type` ("public.jpeg", ...) by ImageIO.
+    private func encoded(as type: UTType) throws -> Data {
+        let image = try XCTUnwrap(NSBitmapImageRep(data: try png(side: 40))?.cgImage)
+        let out = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return out as Data
+    }
+
+    /// A one-page PDF, which NSImage reads and the board offers no TIFF for (measured 2026-12-06 on macOS 27.2: it does for JPEG, HEIC and GIF).
+    private func pdf() throws -> Data {
+        let out = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 80, height: 40)
+        let context = try XCTUnwrap(CGContext(consumer: try XCTUnwrap(CGDataConsumer(data: out)), mediaBox: &box, nil))
+        context.beginPDFPage(nil)
+        context.setFillColor(red: 0.2, green: 0.6, blue: 0.2, alpha: 1)
+        context.fill(box)
+        context.endPDFPage()
+        context.closePDF()
+        return out as Data
+    }
+
+    func testAnImageOfAnotherTypeAloneOnTheBoardIsPastedAsAMarker() throws {
+        for (type, data) in [(NSPasteboard.PasteboardType("public.jpeg"), try encoded(as: .jpeg)), (.init("public.heic"), try encoded(as: .heic)), (.init("com.compuserve.gif"), try encoded(as: .gif))] {
+            let model = model()
+            let (_, field) = try show(model)
+            field.pasteboard.setData(data, forType: type)
+            field.paste(nil)
+            XCTAssertEqual(model.markers.count, 1, type.rawValue)
+            XCTAssertTrue(field.string.contains("\u{FFFC}"), type.rawValue)
+            holdsAll(model, 1)
+            XCTAssertNil(model.notice, type.rawValue)
+        }
+    }
+
+    func testCtrlVPastesAnImageOfAnotherTypeToo() throws {
+        let model = model()
+        let (window, field) = try show(model)
+        field.pasteboard.setData(try encoded(as: .jpeg), forType: NSPasteboard.PasteboardType("public.jpeg"))
+        window.deliverKey(try key(.control, in: window))
+        holdsAll(model, 1)
+        XCTAssertEqual(model.markers.count, 1)
+    }
+
+    func testAnImageOfAnotherTypeBesideATextIsPastedAsTheText() throws {
+        let model = model()
+        let (_, field) = try show(model)
+        field.pasteboard.setData(try encoded(as: .jpeg), forType: NSPasteboard.PasteboardType("public.jpeg"))
+        field.pasteboard.setString("hello", forType: .string)
+        field.paste(nil)
+        XCTAssertEqual(model.text, "hello", "a copy of a cell or a web page carries a picture of itself too: the text wins, as before")
+        XCTAssertTrue(model.markers.isEmpty)
+    }
+
+    func testABoardWithNoImageAndNoTextPastesNothing() throws {
+        let model = model()
+        let (_, field) = try show(model)
+        field.pasteboard.setData(Data("<b>x</b>".utf8), forType: .html)
+        field.paste(nil)
+        XCTAssertTrue(model.markers.isEmpty)
+        XCTAssertTrue(model.attachments.isEmpty)
+    }
+
+    private static let svgWithNoSize = Data("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8)
+    private let svg = NSPasteboard.PasteboardType("public.svg-image")
+
+    /// An SVG with no size is a type `NSImage` reads (the board counts as an image) and yields no picture and no TIFF (measured 2026-12-06 on macOS 27.2).
+    func testAnImageTheBoardCannotGiveTellsTheOwnerOnPasteAndAddsNothing() throws {
+        let model = model()
+        let (_, field) = try show(model)
+        field.pasteboard.setData(Self.svgWithNoSize, forType: svg)
+        XCTAssertTrue(ComposerTextView.holdsFile(field.pasteboard), "it counts as an image")
+        field.paste(nil)
+        XCTAssertEqual(model.notice, "Pardner could not read this image.")
+        XCTAssertEqual(field.string, "")
+        XCTAssertTrue(model.markers.isEmpty)
+        XCTAssertTrue(model.attachments.isEmpty)
+    }
+
+    func testAnImageTheBoardCannotGiveTellsTheOwnerOnDropAndTheDropFails() throws {
+        let model = model()
+        let (window, field) = try show(model)
+        let dropped = board()
+        dropped.setData(Self.svgWithNoSize, forType: svg)
+        let drop = Drop(dropped, in: window, at: field.convert(NSPoint(x: 5, y: 5), to: nil))
+        XCTAssertEqual(field.draggingEntered(drop), .copy)
+        XCTAssertFalse(field.performDragOperation(drop), "nothing was taken")
+        XCTAssertEqual(model.notice, "Pardner could not read this image.")
+        XCTAssertEqual(field.string, "")
+        XCTAssertTrue(model.attachments.isEmpty)
+    }
+
+    /// A URL (a link copied from a browser) is a type `NSImage` could read as a file's address, but is no image type of `NSImage.imageTypes`.
+    func testALinkAloneOnTheBoardIsNoImageAndPastesNothingSilently() throws {
+        let model = model()
+        let (_, field) = try show(model)
+        field.pasteboard.setData(Data("https://example.com/a.png".utf8), forType: NSPasteboard.PasteboardType("public.url"))
+        XCTAssertFalse(ComposerTextView.holdsFile(field.pasteboard))
+        field.paste(nil)
+        XCTAssertNil(model.notice)
+        XCTAssertTrue(model.attachments.isEmpty)
+    }
+
+    // MARK: a PDF is a file
+
+    func testAPDFAloneOnTheBoardIsAttachedAsAPDFFileAboveTheFieldNeverAsAPicture() throws {
+        let model = model()
+        let (_, field) = try show(model)
+        let pdf = try pdf()
+        field.pasteboard.setData(pdf, forType: .pdf)
+        field.paste(nil)
+        wait("the PDF is a chip", until: { model.chips.count == 1 })
+        XCTAssertEqual(model.chips.first?.name, "Pasted.pdf")
+        XCTAssertEqual(model.chips.first?.type, "application/pdf")
+        XCTAssertEqual(model.chips.first?.data, pdf, "whole, as it was")
+        XCTAssertNil(model.chips.first?.thumbnail)
+        XCTAssertEqual(field.string, "", "no marker in the text")
+        XCTAssertTrue(model.markers.isEmpty)
+    }
+
+    /// A graphic copied from a drawing app carries its PDF beside its raster forms: it is the picture that the owner meant.
+    func testAPDFBesideARasterFormOfTheSameGraphicIsPastedAsThePicture() throws {
+        let model = model()
+        let (_, field) = try show(model)
+        field.pasteboard.setData(try pdf(), forType: .pdf)
+        field.pasteboard.setData(try png(), forType: .png)
+        field.paste(nil)
+        XCTAssertEqual(model.markers.count, 1)
+        holdsAll(model, 1)
+        XCTAssertTrue(model.chips.isEmpty)
+    }
+
+    // MARK: the board's own bytes
+
+    func testAGIFOrAJPEGOnTheBoardGoesAsItsOwnBytes() throws {
+        for (type, kind, mime) in [(NSPasteboard.PasteboardType("com.compuserve.gif"), UTType.gif, "image/gif"), (.init("public.jpeg"), .jpeg, "image/jpeg")] {
+            let model = model()
+            let (_, field) = try show(model)
+            let data = try encoded(as: kind)
+            field.pasteboard.setData(data, forType: type)
+            field.paste(nil)
+            holdsAll(model, 1)
+            XCTAssertEqual(model.attachments.first?.data, data, "\(mime) is kept as it is: its frames stay and it is not encoded again")
+            XCTAssertEqual(model.attachments.first?.type, mime)
+        }
+    }
+
+    // MARK: a drop takes what a paste takes
+
+    func testTheFieldAcceptsADragOfEveryTypeAPasteTakes() throws {
+        let (_, field) = try show(model())
+        let accepted = field.acceptableDragTypes
+        for type in NSImage.imageTypes.map({ NSPasteboard.PasteboardType($0) }) + [.pdf, .fileURL, .png, .tiff] {
+            XCTAssertTrue(accepted.contains(type), type.rawValue)
+        }
+    }
+
+    func testADroppedPDFAloneIsAttachedAsAFile() throws {
+        let model = model()
+        let (window, field) = try show(model)
+        let dropped = board()
+        dropped.setData(try pdf(), forType: .pdf)
+        let drop = Drop(dropped, in: window, at: field.convert(NSPoint(x: 5, y: 5), to: nil))
+        XCTAssertEqual(field.draggingEntered(drop), .copy)
+        XCTAssertTrue(field.performDragOperation(drop))
+        wait("the PDF is a chip", until: { model.chips.count == 1 })
+        XCTAssertEqual(model.chips.first?.name, "Pasted.pdf")
+        XCTAssertEqual(field.string, "")
+    }
+
     // MARK: Ctrl+V
 
     private func key(_ flags: NSEvent.ModifierFlags, in window: NSWindow, character: String = "v") throws -> NSEvent {
@@ -868,6 +1143,16 @@ final class ComposerImagesTests: XCTestCase {
         }
     }
 
+    /// The key as the application delivers it to its key window (`deliverKey`): offered to the views as a key equivalent, then to the first responder's `keyDown`, where the text system's key bindings read it.
+    func testCtrlVDeliveredAsTheApplicationDoesPastesAsCommandVDoes() throws {
+        let model = model()
+        let (window, field) = try show(model)
+        field.pasteboard.setData(try png(), forType: .png)
+        window.deliverKey(try key(.control, in: window))
+        XCTAssertEqual(model.markers.count, 1, "Ctrl+V pastes the image")
+        XCTAssertTrue(field.string.contains("\u{FFFC}"))
+    }
+
     func testCtrlVWhileAnInputMethodHoldsMarkedTextAndInAFieldThatAcceptsNoEditsDoesNothing() throws {
         let image = try png()
         let model = model()
@@ -881,6 +1166,55 @@ final class ComposerImagesTests: XCTestCase {
         field.keyDown(with: try key(.control, in: window))
         XCTAssertEqual(field.string, "ni", "no edit in a field that takes none")
         XCTAssertTrue(model.markers.isEmpty)
+    }
+
+    // MARK: Cmd+V through the Edit menu
+
+    /// A menu item of `action` aimed at `field`, validated as AppKit validates an item of the Edit menu (`NSMenu.update` asks the target's `validateUserInterfaceItem`).
+    /// This test host has no main menu and sends no key equivalent through one: what Cmd+V reaches is this validation, and then `paste(_:)`, which the other tests call.
+    private func enabled(_ action: Selector, in field: ComposerTextView) -> Bool {
+        let item = NSMenuItem(title: "item", action: action, keyEquivalent: "")
+        item.target = field
+        let menu = NSMenu(title: "Edit")
+        menu.autoenablesItems = true
+        menu.addItem(item)
+        menu.update()
+        return item.isEnabled
+    }
+
+    /// The window's Cmd+V is the Edit menu's Paste, which AppKit disables when the text view can read nothing on the board (measured 2026-12-06: `readablePasteboardTypes`
+    /// of a rich text field has no `public.png` or `public.tiff`), so the field validates its pastes against its own board.
+    func testThePasteItemsAreOnForAPictureAloneAndForATextAndOffForAnEmptyBoard() throws {
+        let (_, field) = try show(model())
+        let pastes = [#selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)), #selector(NSTextView.pasteAsRichText(_:))]
+        for action in pastes { XCTAssertFalse(enabled(action, in: field), "\(action): an empty board") }
+        field.pasteboard = board()
+        field.pasteboard.setData(try png(), forType: .png)
+        for action in pastes { XCTAssertTrue(enabled(action, in: field), "\(action): a picture alone") }
+        field.pasteboard = board()
+        field.pasteboard.setString("hello", forType: .string)
+        for action in pastes { XCTAssertTrue(enabled(action, in: field), "\(action): a text") }
+        field.pasteboard = board()
+        field.pasteboard.setString("hello", forType: .string)
+        field.pasteboard.setData(try png(), forType: .png)
+        for action in pastes { XCTAssertTrue(enabled(action, in: field), "\(action): a text with a picture beside it") }
+        field.pasteboard = board()
+        field.pasteboard.setData(Data("<b>hello</b>".utf8), forType: .html)
+        for action in pastes { XCTAssertTrue(enabled(action, in: field), "\(action): rich text with no string") }
+        field.pasteboard = board()
+        field.pasteboard.setData(Data(repeating: 1, count: 4), forType: NSPasteboard.PasteboardType("com.example.unknown"))
+        for action in pastes { XCTAssertFalse(enabled(action, in: field), "\(action): a type nothing reads") }
+    }
+
+    func testThePasteItemsAreOffInAFieldThatAcceptsNoEditsAndOtherItemsKeepTheirOwnValidation() throws {
+        let (_, field) = try show(model())
+        field.pasteboard.setData(try png(), forType: .png)
+        XCTAssertTrue(enabled(#selector(NSText.paste(_:)), in: field))
+        XCTAssertTrue(enabled(#selector(NSText.selectAll(_:)), in: field), "an item that is not a paste")
+        XCTAssertFalse(enabled(#selector(NSText.copy(_:)), in: field), "nothing selected: the text view's own answer")
+        field.isEditable = false
+        XCTAssertFalse(enabled(#selector(NSText.paste(_:)), in: field), "no edit in a field that takes none")
+        XCTAssertFalse(enabled(#selector(NSTextView.pasteAsPlainText(_:)), in: field))
     }
 
     func testCtrlVPastesATextAsCommandVDoes() throws {
