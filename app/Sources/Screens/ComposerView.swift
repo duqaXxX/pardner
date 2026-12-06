@@ -43,8 +43,10 @@ struct ComposerField: NSViewRepresentable {
         }
         model.inlineReadEnded = { [weak view, weak coordinator = context.coordinator] in
             guard let view, let coordinator else { return }
-            // `Image N…` is now the thumbnail, or the marker is one that stands for no image.
+            // `Image N…` is now the thumbnail, or the marker is one that stands for no image. The thumbnail's line is taller than the chip's: the field is measured
+            // again here, since no SwiftUI update is owed to come after this one (the CI runner showed the field left at its old height).
             coordinator.refreshMarkers(view)
+            coordinator.measure(view)
             coordinator.removeOrphansSoon(view)
         }
         model.attachAtCaret = { [weak view, weak model] sources in
