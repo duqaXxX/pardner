@@ -367,9 +367,9 @@ final class SessionsBoardWindowTests: XCTestCase {
     }
 
     /// A model of one channel with a message in it and no session.
-    private func quietModel() -> ReadingModel {
+    private func quietModel(ago: Double = 3600) -> ReadingModel {
         var model = ReadingModel()
-        model.take(view: message(1, 1, in: demo, from: Samples.alice, ["text": "hello"]).view)
+        model.take(view: message(1, 1, in: demo, from: Samples.alice, ["text": "hello"], ago: ago).view)
         return model
     }
 
@@ -432,7 +432,7 @@ final class SessionsBoardWindowTests: XCTestCase {
     }
 
     /// The buttons a row has in `group`: Allow, Deny and Stop on a command approval, Stop while it runs or waits to start, none once it ended.
-    private static func buttons(_ group: SessionsBoard.Group) -> Int { switch group { case .waiting: 3; case .running: 1; case .ended: 0 } }
+    private static func buttons(_ group: SessionsBoard.Group) -> Int { switch group { case .waiting: 3; case .running: 1; case .recent, .ended: 0 } }
 
     /// A board of one session that moves from `start` to `end` when `build`'s messages arrive, hosted as the window draws it: the row is the one row of `end` with that chip (state), another
     /// item of the list than it was (the identity the `ForEach` hands the `LazyVStack`), and the window draws the new state's buttons, and not the old one's.
@@ -443,7 +443,7 @@ final class SessionsBoardWindowTests: XCTestCase {
         let hosting = host(channel: nil, onBoard: true, model: model)
         func rows(_ group: SessionsBoard.Group) -> [SessionsBoard.Row] {
             let board = SessionsBoard(reading: conversation.reading, history: history, now: fixtureNow)
-            return switch group { case .waiting: board.waiting; case .running: board.running; case .ended: board.ended }
+            return switch group { case .waiting: board.waiting; case .running: board.running; case .recent: board.recent; case .ended: board.ended }
         }
         // An ended row shows once the channel's first page is read (the stand-in answers it at once, on a later turn).
         XCTAssertTrue(wait { !rows(start.group).isEmpty }, "precondition: the session is in \(start.group)", line: line)
@@ -465,12 +465,12 @@ final class SessionsBoardWindowTests: XCTestCase {
 
     /// A3: after Stop the session is no longer running, and its row is the ended row of a session that opened that way, with no spinner, no `Running` and no `Turn`.
     func testARunningRowThatIsStoppedDrawsAsAnEndedRowDoes() throws {
-        try assertMovedRow(from: (.running, .running), to: (.ended, .interrupted)) { [self] prompt in [message(6, 4, in: demo, from: Samples.mini, [:], re: prompt).view] }
+        try assertMovedRow(from: (.running, .running), to: (.recent, .interrupted)) { [self] prompt in [message(6, 4, in: demo, from: Samples.mini, [:], re: prompt).view] }
     }
 
     /// The way back: an ended session that is sent a new prompt waits to start, in `Running`, drawn as a row that was there with the prompt.
     func testAnEndedRowThatIsSentAPromptDrawsAsAQueuedRowDoes() throws {
-        try assertMovedRow(from: (.ended, .ended), to: (.running, .queued), before: { [self] prompt in [message(5, 4, in: demo, from: Samples.mini, ["thread": prompt.hex, "markdown": "Done."], re: prompt).view] }) { [self] prompt in
+        try assertMovedRow(from: (.recent, .ended), to: (.running, .queued), before: { [self] prompt in [message(5, 4, in: demo, from: Samples.mini, ["thread": prompt.hex, "markdown": "Done."], re: prompt).view] }) { [self] prompt in
             [message(2, 5, in: demo, from: Samples.alice, ["text": "Run it again.", "thread": prompt.hex], to: Samples.mini).view]
         }
     }
@@ -532,14 +532,15 @@ final class SessionsBoardWindowTests: XCTestCase {
 
     // MARK: Show N more and the list's width
 
-    /// A model of `demo` with `count` ended sessions, all answered at the same time.
-    private func endedSessions(_ count: Int) -> ReadingModel {
-        var model = quietModel()
+    /// A model of `demo` with `count` ended sessions, all answered at the same time, `ago` seconds ago: by default seven hours, older than the Recent group's six, so that they are `Ended`'s rows. The channel's first message is an hour
+    /// before them, which is the floor's time of the tests that hold the history back (the default has Recent's set complete there).
+    private func endedSessions(_ count: Int, ago: Double = 7 * 3600) -> ReadingModel {
+        var model = quietModel(ago: ago + 3600)
         for n in 0..<count {
-            let prompt = message(2, 10 + 3 * n, in: demo, from: Samples.alice, ["text": "Session \(n)"], to: Samples.mini)
+            let prompt = message(2, 10 + 3 * n, in: demo, from: Samples.alice, ["text": "Session \(n)"], to: Samples.mini, ago: ago + 20)
             model.take(view: prompt.view)
-            model.take(view: message(3, 11 + 3 * n, in: demo, from: Samples.mini, [:], re: prompt.ref).view)
-            model.take(view: message(5, 12 + 3 * n, in: demo, from: Samples.mini, ["thread": prompt.ref.hex, "markdown": "Done \(n)."], re: prompt.ref).view)
+            model.take(view: message(3, 11 + 3 * n, in: demo, from: Samples.mini, [:], re: prompt.ref, ago: ago + 10).view)
+            model.take(view: message(5, 12 + 3 * n, in: demo, from: Samples.mini, ["thread": prompt.ref.hex, "markdown": "Done \(n)."], re: prompt.ref, ago: ago).view)
         }
         return model
     }
@@ -562,18 +563,18 @@ final class SessionsBoardWindowTests: XCTestCase {
         return controls.first { $0.minY >= last && $0.height < 24 }
     }
 
-    func testTheEndedGroupShowsFiveRowsAndShowNMoreShowsTheRestAndMountsTheEndRowAndLeavingFoldsItAgain() throws {
-        let hosting = host(channel: nil, onBoard: true, loaded: false, model: endedSessions(8))
+    func testTheEndedGroupShowsTenRowsAndShowNMoreShowsTheRestAndMountsTheEndRowAndLeavingFoldsItAgain() throws {
+        let hosting = host(channel: nil, onBoard: true, loaded: false, model: endedSessions(13))
         holdingBack()
         conversation.apply(.loaded)
-        XCTAssertTrue(wait { SessionsBoard(reading: conversation.reading, history: history, now: fixtureNow).ended.count == 8 }, "the board holds the 8 ended rows")
-        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 5 && showMoreLink(hosting) != nil }, "five ended rows and the link are drawn: \(endedRowsDrawn(hosting))")
+        XCTAssertTrue(wait { SessionsBoard(reading: conversation.reading, history: history, now: fixtureNow).ended.count == 13 }, "the board holds the 13 ended rows")
+        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 10 && showMoreLink(hosting) != nil }, "ten ended rows and the link are drawn: \(endedRowsDrawn(hosting))")
         settle(hosting, 0.3)
-        XCTAssertEqual(endedRowsDrawn(hosting), 5, "and no more")
+        XCTAssertEqual(endedRowsDrawn(hosting), 10, "and no more")
         XCTAssertEqual(history.boardAtEnd, 0, "before the click no end row is mounted")
 
         try click(hosting, at: CGPoint(x: try XCTUnwrap(showMoreLink(hosting)).midX, y: try XCTUnwrap(showMoreLink(hosting)).midY))
-        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 8 }, "every loaded ended row shows: \(endedRowsDrawn(hosting))")
+        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 13 }, "every loaded ended row shows: \(endedRowsDrawn(hosting))")
         XCTAssertNil(showMoreLink(hosting), "the link is gone")
         XCTAssertTrue(wait { history.boardAtEnd == 1 }, "the end row is mounted: scrolling to the end loads further pages")
 
@@ -581,12 +582,12 @@ final class SessionsBoardWindowTests: XCTestCase {
         try clickAround(hosting, area: CGRect(x: 100, y: 144, width: 40, height: 28), until: { !history.onBoard })
         XCTAssertFalse(history.onBoard)
         try openBoard(hosting)
-        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 5 && showMoreLink(hosting) != nil }, "folded again: \(endedRowsDrawn(hosting)) rows")
+        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 10 && showMoreLink(hosting) != nil }, "folded again: \(endedRowsDrawn(hosting)) rows")
     }
 
     /// With Ended folded the end row is not mounted, so the board's go shows nowhere: a small progress stands beside `Show N more` while it runs, and goes with it.
     func testAProgressStandsBesideShowNMoreWhileTheBoardGoRuns() throws {
-        let hosting = host(channel: nil, onBoard: true, loaded: false, model: endedSessions(8))
+        let hosting = host(channel: nil, onBoard: true, loaded: false, model: endedSessions(13))
         holdingBack()
         link?.holdFrom = 1
         conversation.apply(.loaded)
@@ -601,11 +602,23 @@ final class SessionsBoardWindowTests: XCTestCase {
         XCTAssertNotNil(showMoreLink(hosting), "the link stays")
     }
 
-    func testFiveEndedRowsHaveNoLinkAndTheEndRowStandsAsItDid() throws {
-        let hosting = host(channel: nil, onBoard: true, loaded: false, model: endedSessions(5))
+    /// Recent is never folded: twelve sessions that ended an hour ago are twelve rows, with no `Show N more` (the link is Ended's, whose fold is ten), and the end row asks the history for more.
+    func testRecentShowsEverySessionOfTheLastSixHoursWithNoLink() throws {
+        let hosting = host(channel: nil, onBoard: true, loaded: false, model: endedSessions(12, ago: 3600))
         holdingBack()
         conversation.apply(.loaded)
-        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 5 }, "five rows: \(endedRowsDrawn(hosting))")
+        XCTAssertTrue(wait { SessionsBoard(reading: conversation.reading, history: history, now: fixtureNow).recent.count == 12 }, "the board holds the 12 recent rows")
+        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 12 }, "twelve rows are drawn, none folded: \(endedRowsDrawn(hosting))")
+        settle(hosting, 0.3)
+        XCTAssertEqual(endedRowsDrawn(hosting), 12)
+        XCTAssertNil(showMoreLink(hosting), "Recent has no link, and Ended has no row to fold")
+    }
+
+    func testTenEndedRowsHaveNoLinkAndTheEndRowStandsAsItDid() throws {
+        let hosting = host(channel: nil, onBoard: true, loaded: false, model: endedSessions(10))
+        holdingBack()
+        conversation.apply(.loaded)
+        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 10 }, "ten rows: \(endedRowsDrawn(hosting))")
         settle(hosting, 0.3)
         XCTAssertNil(showMoreLink(hosting), "nothing to show")
         XCTAssertTrue(wait { history.boardAtEnd == 1 }, "with no link the end row is mounted, so that a short list keeps loading")
@@ -627,15 +640,15 @@ final class SessionsBoardWindowTests: XCTestCase {
         return false
     }
 
-    /// A count only when it is the total: while the history has more to load the group says `Ended` and the link `Show more`; once every page is loaded, `Ended 8` and `Show 3 more`. The link is
+    /// A count only when it is the total: while the history has more to load the group says `Ended` and the link `Show more`; once every page is loaded, `Ended 13` and `Show 3 more`. The link is
     /// read by its width (a number widens it), the heading by the ink where its count stands, past the word `Ended` and its gap.
     func testTheEndedCountAndTheLinkSayNoNumberWhileTheHistoryHasMoreAndTheTotalOnceItIsAllLoaded() throws {
-        let hosting = host(channel: nil, onBoard: true, loaded: false, model: endedSessions(8))
+        let hosting = host(channel: nil, onBoard: true, loaded: false, model: endedSessions(13))
         holdingBack()
         link?.floorMoves = true // the pages move the floor: the opening goes on past the first
         link?.holdFrom = 2 // the first page is answered, the second waits: the history has more
         conversation.apply(.loaded)
-        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 5 && showMoreLink(hosting) != nil && link?.asked.count == 2 }, "five ended rows, the link, and a page waiting")
+        XCTAssertTrue(wait { endedRowsDrawn(hosting) == 10 && showMoreLink(hosting) != nil && link?.asked.count == 2 }, "ten ended rows, the link, and a page waiting")
         FocusProxies.settle(hosting)
         let first = try XCTUnwrap(rowFrames(hosting).first)
         // The heading's line: 6 points above the first row, 18 high; its count would stand after the word (about 40 points) and the gap of 8, from the row's 12 of padding.
@@ -650,7 +663,7 @@ final class SessionsBoardWindowTests: XCTestCase {
         FocusProxies.settle(hosting)
         let total = try XCTUnwrap(showMoreLink(hosting)).width
         XCTAssertGreaterThan(total, partial + 4, "`Show 3 more` is wider than `Show more`: a number stands in it")
-        XCTAssertTrue(try hasInk(hosting, in: count), "the heading says `Ended 8`")
+        XCTAssertTrue(try hasInk(hosting, in: count), "the heading says `Ended 13`")
     }
 
     /// The rows of a group stand 8 points apart (their frames are 48 high), the headings keep their own space, and a click in the gap between two rows opens nothing.
@@ -820,32 +833,41 @@ final class SessionsBoardWindowTests: XCTestCase {
         XCTAssertEqual(try bands(hosting), [2], "the band is back on the row that was clicked")
     }
 
+    /// A model of `demo` with a session that waits on a command and `count` ended ones (`endedSessions`: `Ended`'s rows), so that the board is the waiting row and Ended's fold of ten.
+    private func waitingWithEnded(_ count: Int) -> (model: ReadingModel, waiting: MessageRef) {
+        var model = endedSessions(count)
+        let prompt = message(2, 500, in: demo, from: Samples.alice, ["text": "Approve this"], to: Samples.mini, ago: 200)
+        model.take(view: prompt.view)
+        model.take(view: message(3, 501, in: demo, from: Samples.mini, [:], re: prompt.ref, ago: 190).view)
+        let request: [String: Any] = ["type": "permission", "toolName": "Bash", "title": NSNull(), "description": NSNull(), "plan": NSNull(), "input": ["command": "touch x"]]
+        model.take(view: message(9, 502, in: demo, from: Samples.mini, ["thread": prompt.ref.hex, "request": request, "title": "Waiting"], re: prompt.ref, ago: 180).view)
+        return (model, prompt.ref)
+    }
+
     /// A row the arrows moved to that leaves the rows on screen is no selection: the band goes back to the panel's row, and the next arrow starts again from it.
     func testARowTheArrowsMovedToThatLeavesTheBoardIsNoSelection() throws {
-        var model = board.model
-        // Four more ended sessions: nine in all, five show before `Show N more`.
-        for n in 0..<4 {
-            let prompt = message(2, 900 + 3 * n, in: demo, from: Samples.alice, ["text": "Older \(n)"], to: Samples.mini, ago: 100_000 + Double(n))
-            model.take(view: prompt.view)
-            model.take(view: message(5, 901 + 3 * n, in: demo, from: Samples.mini, ["thread": prompt.ref.hex, "markdown": "Done."], re: prompt.ref, ago: 99_000 + Double(n)).view)
-        }
+        // The waiting row and eleven ended sessions: ten show before `Show N more`.
+        let (model, waiting) = waitingWithEnded(11)
         let hosting = host(channel: nil, onBoard: true, model: model)
-        try openFirstRow(hosting)
+        try click(hosting, at: CGPoint(x: 700, y: try XCTUnwrap(rowFrames(hosting).first, "the waiting row is drawn").midY))
+        wait { history.thread != nil }
+        XCTAssertEqual(history.thread, HistoryModel.Key(channel: demo, thread: waiting.hex), "the row opened its thread")
+        settle(hosting)
         awaitKeyboard(hosting)
         func visible() -> [SessionsBoard.Row] { SessionsBoard(reading: conversation.reading, history: history, now: Date()).visible(showingAllEnded: false) }
-        wait { visible().count == 12 }
+        wait { visible().count == 11 }
         try press(hosting, .down, times: 20)
-        XCTAssertEqual(try bands(hosting), [11], "precondition: the arrows reached the last row on screen")
+        XCTAssertEqual(try bands(hosting, rows: 11), [10], "precondition: the arrows reached the last row on screen")
         let last = try XCTUnwrap(visible().last).location
-        // A newer ended session takes the group's first place, and the oldest of its five goes off the screen.
-        let prompt = message(2, 950, in: demo, from: Samples.alice, ["text": "Newest"], to: Samples.mini, ago: 80_000)
-        conversation.apply(.delivered([prompt.view, message(5, 951, in: demo, from: Samples.mini, ["thread": prompt.ref.hex, "markdown": "Done."], re: prompt.ref, ago: 79_000).view]))
+        // A newer ended session takes the group's first place, and the oldest of its ten goes off the screen.
+        let prompt = message(2, 950, in: demo, from: Samples.alice, ["text": "Newest"], to: Samples.mini, ago: 23_500)
+        conversation.apply(.delivered([prompt.view, message(5, 951, in: demo, from: Samples.mini, ["thread": prompt.ref.hex, "markdown": "Done."], re: prompt.ref, ago: 23_400).view]))
         hosting.rootView = AnyView(MainWindow(model: conversation.reading, composers: composers, history: conversation.history, channel: nil, thread: nil, onBoard: true).environment(\.columnsStore, columns))
         XCTAssertTrue(wait { !visible().map(\.location).contains(last) }, "the last row left the screen")
         settle(hosting, 0.3)
-        XCTAssertEqual(try bands(hosting), [2], "the band is back on the panel's row, not lost with the row that left")
+        XCTAssertEqual(try bands(hosting, rows: 11), [0], "the band is back on the panel's row, not lost with the row that left")
         try press(hosting, .down)
-        XCTAssertEqual(try bands(hosting), [3], "the next arrow moves on from the panel's row")
+        XCTAssertEqual(try bands(hosting, rows: 11), [1], "the next arrow moves on from the panel's row")
     }
 
     func testAnArrowMovesTheSelectionFromThePanelsRowWhenTheListHasTheKeyboard() throws {
@@ -892,19 +914,13 @@ final class SessionsBoardWindowTests: XCTestCase {
     }
 
     func testTheListIsReachedAcrossTheGroupsAndAFoldedEndedRowIsNot() throws {
-        var model = board.model
-        // Four more ended sessions: nine in all, five show before `Show N more`.
-        for n in 0..<4 {
-            let prompt = message(2, 900 + 3 * n, in: demo, from: Samples.alice, ["text": "Older \(n)"], to: Samples.mini, ago: 100_000 + Double(n))
-            model.take(view: prompt.view)
-            model.take(view: message(5, 901 + 3 * n, in: demo, from: Samples.mini, ["thread": prompt.ref.hex, "markdown": "Done."], re: prompt.ref, ago: 99_000 + Double(n)).view)
-        }
-        let hosting = host(channel: nil, onBoard: true, model: model)
+        // The waiting row, and eleven ended sessions: ten show before `Show N more`.
+        let hosting = host(channel: nil, onBoard: true, model: waitingWithEnded(11).model)
         awaitKeyboard(hosting)
         func visible() -> [SessionsBoard.Row] { SessionsBoard(reading: conversation.reading, history: history, now: Date()).visible(showingAllEnded: false) }
-        wait { visible().count == 12 }
+        wait { visible().count == 11 }
         let rows = visible()
-        XCTAssertEqual(rows.count, 12, "three waiting, four running, five ended")
+        XCTAssertEqual(rows.count, 11, "one waiting, ten ended")
         try press(hosting, .down, times: 20)
         try press(hosting, .return)
         wait { history.thread != nil }
@@ -960,7 +976,7 @@ final class SessionsBoardWindowTests: XCTestCase {
         let marks = readMarks()
         let hosting = host(channel: nil, onBoard: true, readMarks: marks)
         awaitKeyboard(hosting)
-        func ended() -> [SessionsBoard.Row] { SessionsBoard(reading: conversation.reading, history: history, now: Date(), readMarks: marks).ended }
+        func ended() -> [SessionsBoard.Row] { let board = SessionsBoard(reading: conversation.reading, history: history, now: Date(), readMarks: marks); return board.recent + board.ended }
         XCTAssertTrue(wait { ended().count == 5 })
         XCTAssertEqual(ended().map(\.unread), [true, true, true, true, true], "every ended row has a reply nobody read")
         // The oldest ended row is the twelfth of the board: eleven arrows after the first.
