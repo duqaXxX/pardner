@@ -92,6 +92,21 @@ final class FakeLink: RelayLinking, @unchecked Sendable { // one test thread at 
     }
     func floor(channel: Data, root: MessageReference?) async -> Int? { floorAnswer }
     func drop(channel: Data, upTo: Int, keep: [MessageReference]) async { droppedBy.append((channel, upTo, keep)) }
+    /// The search calls the controller made (search design 4.2), and what each is answered.
+    var searchesListed: [(scope: SearchScope, filters: SearchFilters)] = []
+    var searchesOpened: [(run: Int, positions: [Int])] = []
+    var searchesStopped: [Int] = []
+    var searchList = SearchListOutcome.refused("not-ready")
+    var searchOpenOutcome = SearchOpenOutcome.asked
+    func searchCandidates(scope: SearchScope, filters: SearchFilters) async -> SearchListOutcome {
+        searchesListed.append((scope, filters))
+        return searchList
+    }
+    func searchOpen(run: Int, positions: [Int]) async -> SearchOpenOutcome {
+        searchesOpened.append((run, positions))
+        return searchOpenOutcome
+    }
+    func searchStop(run: Int) async { searchesStopped.append(run) }
     var named: [(kind: Int, target: Data?, text: String)] = []
     func setName(kind: Int, target: Data?, text: String) async throws -> SendOutcome {
         named.append((kind, target, text))
@@ -420,6 +435,45 @@ final class PairingControllerTests: XCTestCase {
         rig.harness.link.emit(.unreached(otherKey: false))
         let given = await readings(rig.controller, 6)
         XCTAssertEqual(given, [.reset, .delivered([message]), .page(page), .loaded, .dropped(dropped), .unreached])
+        await rig.controller.shutdown()
+    }
+
+    /// A `found` effect reaches the model's input in the connection's order, between the batches of views around it (search design 4.2).
+    func testAFoundEffectReachesTheReadingsInTheOrderOfTheDeliveriesAroundIt() async throws {
+        let rig = try rig(keys: true, state: stored(.enrolling))
+        await rig.controller.launch()
+        let first = HostValue.object(["do": .string("message"), "position": .number(1)])
+        let found = HostValue.object(["do": .string("found"), "run": .number(4), "position": .number(1), "text": .string("{}")])
+        let deletion = HostValue.object(["do": .string("deletion"), "channel": .bytes(Data(repeating: 1, count: 32)), "scope": .string("channel"), "covered": .array([])])
+        rig.harness.link.emit(.delivered([first]))
+        rig.harness.link.emit(.found(found))
+        rig.harness.link.emit(.delivered([deletion]))
+        let given = await readings(rig.controller, 4)
+        XCTAssertEqual(given, [.reset, .delivered([first]), .found(found), .delivered([deletion])])
+        await rig.controller.shutdown()
+    }
+
+    func testTheSearchCallsGoToTheRunningConnectionAndNothingRunsBeforeIt() async throws {
+        let rig = try rig(keys: true, state: stored(.enrolling))
+        let channel = Data(repeating: 1, count: 32)
+        let none = await rig.controller.searchCandidates(scope: .channel(channel), filters: SearchFilters())
+        let noOpen = await rig.controller.searchOpen(run: 1, positions: [3])
+        await rig.controller.searchStop(run: 1)
+        XCTAssertEqual(none, .ended, "no connection runs before launch")
+        XCTAssertEqual(noOpen, .ended)
+        await rig.controller.launch()
+        let link = rig.harness.link
+        link.searchList = .candidates([])
+        let filters = SearchFilters(from: [Data(repeating: 2, count: 32)], since: Date(timeIntervalSince1970: 5))
+        let listed = await rig.controller.searchCandidates(scope: .everywhere, filters: filters)
+        let opened = await rig.controller.searchOpen(run: 2, positions: [9, 5])
+        await rig.controller.searchStop(run: 2)
+        XCTAssertEqual(listed, .candidates([]))
+        XCTAssertEqual(opened, .asked)
+        XCTAssertEqual(link.searchesListed.map(\.scope), [.everywhere])
+        XCTAssertEqual(link.searchesListed.map(\.filters), [filters])
+        XCTAssertEqual(link.searchesOpened.map(\.positions), [[9, 5]])
+        XCTAssertEqual(link.searchesStopped, [2])
         await rig.controller.shutdown()
     }
 

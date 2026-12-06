@@ -2,6 +2,7 @@
 // among the other events (paged history design 8a). No relay: the effects are given to `perform` as a test of the recovery host gives them.
 // Needs PARDNER_APP_SCRIPT, as the controller's tests do.
 import Foundation
+import os
 @testable import Platform
 @testable import ProtocolHost
 @testable import Relay
@@ -151,5 +152,66 @@ final class RelayConnectionBatchTests: XCTestCase {
         await connection.drop(channel: channel, upTo: 1, keep: [])
         XCTAssertEqual(after, .ended, "a stopped connection asks nothing")
         XCTAssertNil(afterFloor)
+    }
+
+    // MARK: the message search (search design 3.2, 4.2)
+
+    /// A `found` effect is an event of its own: the pending batch of views goes first, and what comes after it is another batch, so a deletion told after a found message
+    /// reaches the model after it.
+    func testAFoundEffectFlushesThePendingBatchAndIsAnEventInTheListsOrder() async throws {
+        let connection = try await connection()
+        let found = HostValue.object(["do": .string("found"), "run": .number(2), "position": .number(1), "text": .string("{}")])
+        let end = HostValue.object(["do": .string("found"), "run": .number(2), "done": .bool(true)])
+        try await connection.perform([deliver("message", 0), found, deliver("deletion", 1), deliver("message", 2), end])
+        await connection.stop()
+        var got: [RelayEvent] = []
+        for await event in connection.events { got.append(event) }
+        guard got.count == 4, case .delivered(let first) = got[0], case .found(let one) = got[1], case .delivered(let second) = got[2], case .found(let last) = got[3] else {
+            return XCTFail("a batch, the found, a batch, the end: \(got)")
+        }
+        XCTAssertEqual(first, [view("message", 0)])
+        XCTAssertEqual(one, found)
+        XCTAssertEqual(second, [view("deletion", 1), view("message", 2)])
+        XCTAssertEqual(last, end)
+    }
+
+    /// Through the real link of the joined script: before `loaded` the candidates and a batch are refused (`not-ready`), a stop answers nothing, and a stopped connection asks nothing.
+    func testTheSearchCallsReachTheLinkAndAStoppedConnectionAsksNothing() async throws {
+        let connection = try await connection()
+        connection.start()
+        let channel = Data(repeating: 1, count: 32)
+        let root = MessageReference(device: Data(repeating: 2, count: 32), name: Data(repeating: 3, count: 16))
+        let filters = SearchFilters(from: [Data(repeating: 5, count: 32)], since: Date(timeIntervalSince1970: 1_700_000_000))
+        let everywhere = await connection.searchCandidates(scope: .everywhere, filters: filters)
+        let thread = await connection.searchCandidates(scope: .thread(channel: channel, root: root), filters: SearchFilters())
+        let open = await connection.searchOpen(run: 1, positions: [4, 2])
+        await connection.searchStop(run: 1)
+        await connection.stop()
+        XCTAssertEqual(everywhere, .refused("not-ready"))
+        XCTAssertEqual(thread, .refused("not-ready"))
+        XCTAssertEqual(open, .refused("not-ready"))
+        let after = await connection.searchCandidates(scope: .everywhere, filters: SearchFilters())
+        let afterOpen = await connection.searchOpen(run: 2, positions: [1])
+        await connection.searchStop(run: 2)
+        XCTAssertEqual(after, .ended)
+        XCTAssertEqual(afterOpen, .ended)
+    }
+
+    /// A search call that is queued when the connection ends is answered like one made after it, and none hangs: the stop of the run returns too.
+    func testTheSearchCallsQueuedWhenTheConnectionEndsAreAnswered() async throws {
+        let connection = try await connection() // not started: `stop()` ends it for good, draining what is queued
+        let answers = OSAllocatedUnfairLock(initialState: [String]())
+        let calls = [
+            Task { let r = await connection.searchCandidates(scope: .everywhere, filters: SearchFilters()); answers.withLock { $0.append("list \(r)") } },
+            Task { let r = await connection.searchOpen(run: 1, positions: [1]); answers.withLock { $0.append("open \(r)") } },
+            Task { await connection.searchStop(run: 1); answers.withLock { $0.append("stop") } },
+        ]
+        // The calls queue their events before they wait; nothing shows that they have, so the connection ends after they had the time to.
+        try await Task.sleep(for: .milliseconds(200))
+        await connection.stop()
+        for _ in 0..<400 where answers.withLock({ $0.count }) < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        let got = answers.withLock { $0.sorted() }
+        XCTAssertEqual(got, ["list ended", "open ended", "stop"], "every queued search call returned")
+        _ = calls
     }
 }

@@ -10,12 +10,15 @@ public final class ConversationModel {
     public private(set) var reading: ReadingModel
     /// The paged history: what asks for older pages, and what the start's cover and the progress rows read (paged-history design 5).
     public let history = HistoryModel()
+    /// The message search: its run, its results and its cache of opened texts (search design 4.3). Emptied on a reset, never replaced.
+    public let search = SearchModel()
     @ObservationIgnored private let controller: PairingController?
     @ObservationIgnored private var watching: Task<Void, Never>?
 
     public init(controller: PairingController) {
         (self.controller, reading) = (controller, ReadingModel())
         history.source = controller
+        search.source = controller
         history.reading = { [weak self] in self?.reading ?? ReadingModel() }
     }
 
@@ -77,6 +80,7 @@ public final class ConversationModel {
         switch event {
         case .delivered(let views):
             history.take(views: views)
+            search.take(views: views)
             // Only a message or a deletion changes what is read: a `rest` or an incarnation draws nothing again (design 5.5).
             if views.contains(where: { ["message", "deletion"].contains($0["do"]?.stringValue) }) { reading.take(views: views) }
         case .profile(let profile): reading.take(profile: profile)
@@ -86,12 +90,16 @@ public final class ConversationModel {
         case .profileWrite(let write):
             reading.take(profileWrite: write)
             onProfileWrite?(reading.profileShown)
-        case .loaded: history.takeLoaded()
+        case .loaded:
+            history.takeLoaded()
+            search.takeLoaded()
         case .page(let effect): history.take(page: effect)
+        case .found(let effect): search.take(found: effect)
         case .dropped(let effect): reading.take(dropped: effect)
         case .unreached: history.unreached()
         case .reset:
             history.reset()
+            search.reset()
             reading = ReadingModel()
             reading.setOwnDevices(own)
             reading.setOwnBots(ownBots)
