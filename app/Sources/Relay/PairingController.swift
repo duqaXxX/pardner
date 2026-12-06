@@ -27,6 +27,8 @@ public enum ReadingEvent: Sendable, Equatable {
     case loaded
     /// A page of a channel or a thread is answered, as `RelayEvent.page` carries it.
     case page(HostValue)
+    /// A search's `found` effect, as `RelayEvent.found` carries it: in the order of the deliveries around it.
+    case found(HostValue)
     /// What a drop took from the link, as `RelayEvent.dropped` carries it: the screens drop the same.
     case dropped(HostValue)
     /// A dial ended without reaching the relay (or reached one with another key): the start may never read (design 5.1 point 4).
@@ -57,6 +59,9 @@ public protocol RelayLinking: AnyObject, Sendable {
     func page(channel: Data, root: MessageReference?) async -> PageOutcome
     func floor(channel: Data, root: MessageReference?) async -> Int?
     func drop(channel: Data, upTo: Int, keep: [MessageReference]) async
+    func searchCandidates(scope: SearchScope, filters: SearchFilters) async -> SearchListOutcome
+    func searchOpen(run: Int, positions: [Int]) async -> SearchOpenOutcome
+    func searchStop(run: Int) async
     func holdRecovery(id: Data, receiving: String) async -> Bool
     func recoveryReading() async -> RecoveryReading?
 }
@@ -659,6 +664,23 @@ public actor PairingController {
         await link?.drop(channel: channel, upTo: upTo, keep: keep)
     }
 
+    /// The messages a search would open, newest first (search design 3.1), through the running connection.
+    public func searchCandidates(scope: SearchScope, filters: SearchFilters) async -> SearchListOutcome {
+        guard let link else { return .ended }
+        return await link.searchCandidates(scope: scope, filters: filters)
+    }
+
+    /// Opens a batch of a search's candidates (design 3.2): its messages come as `found` readings.
+    public func searchOpen(run: Int, positions: [Int]) async -> SearchOpenOutcome {
+        guard let link else { return .ended }
+        return await link.searchOpen(run: run, positions: positions)
+    }
+
+    /// Drops the search `run` (design 3.5).
+    public func searchStop(run: Int) async {
+        await link?.searchStop(run: run)
+    }
+
     /// The screen took these refused items of `channel` (`ChannelsState.undelivered`): they are not kept any longer.
     public func acknowledgeUndelivered(channel: Data, names: Set<Data>) {
         guard let kept = channels.undelivered[channel] else { return }
@@ -699,6 +721,7 @@ public actor PairingController {
         case .profileWrite(let write): readingOut.yield(.profileWrite(write))
         case .loaded: readingOut.yield(.loaded)
         case .page(let effect): readingOut.yield(.page(effect))
+        case .found(let effect): readingOut.yield(.found(effect))
         case .dropped(let effect): readingOut.yield(.dropped(effect))
         case .unreached: readingOut.yield(.unreached)
         default: break
@@ -764,7 +787,7 @@ public actor PairingController {
             await stopConnection()
             phase = .fault(.failed, PairingPhase.storeFailedAdvice)
         case .faulted(let message): await hostFaulted(message)
-        case .profile, .usage, .names, .arrangement, .profileWrite, .outbox, .creating, .channelRefused, .channelFault, .channelFaultDropped, .loaded, .page, .dropped: break
+        case .profile, .usage, .names, .arrangement, .profileWrite, .outbox, .creating, .channelRefused, .channelFault, .channelFaultDropped, .loaded, .page, .found, .dropped: break
         }
     }
 

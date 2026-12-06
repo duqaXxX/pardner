@@ -111,6 +111,9 @@ public enum RelayEvent: Sendable {
     case loaded
     /// A page asked by `page` is answered, after its messages: the link's `page` effect, with `page`, `channel`, `root` (a thread's page) and `done` (design 5.2).
     case page(HostValue)
+    /// A message a search opened, one it could not, the end of its batch or the stop of its run: the link's `found` effect (search design 3.2, 4.2). An event of its own, so
+    /// it stands in the order of the deliveries before it and after it: a deletion told after it covers the message it names.
+    case found(HostValue)
     /// A `drop` the connection made: `channel` and `gone`, the references the link gave back for the screens to drop (design 5.4). An event of the stream, so it stands in the order of the deliveries before it.
     case dropped(HostValue)
     /// A write of the app's outbox failed: nothing is created or sent from here, and the owner ends the connection (new channel design 3.1).
@@ -237,6 +240,9 @@ enum Event: Sendable {
     case fetch(channel: Data, blob: Data, CheckedContinuation<FetchOutcome, Never>)
     case page(channel: Data, root: MessageReference?, CheckedContinuation<PageOutcome, Never>)
     case floor(channel: Data, root: MessageReference?, CheckedContinuation<Int?, Never>)
+    case searchCandidates(SearchScope, SearchFilters, CheckedContinuation<SearchListOutcome, Never>)
+    case searchOpen(run: Int, positions: [Int], CheckedContinuation<SearchOpenOutcome, Never>)
+    case searchStop(run: Int, CheckedContinuation<Void, Never>)
     case drop(channel: Data, upTo: Int, keep: [MessageReference], CheckedContinuation<Void, Never>)
     case stop
 }
@@ -560,6 +566,27 @@ public final class RelayConnection: @unchecked Sendable {
         }
     }
 
+    /// The messages a search of `scope` and `filters` would open, newest first (search design 3.1); `.ended` when the connection has ended.
+    public func searchCandidates(scope: SearchScope, filters: SearchFilters) async -> SearchListOutcome {
+        await withCheckedContinuation { continuation in
+            if case .terminated = feed.yield(.searchCandidates(scope, filters, continuation)) { continuation.resume(returning: .ended) }
+        }
+    }
+
+    /// Asks the link to open a batch of `positions` for the search `run` (design 3.2); its messages and its end come as `found` events.
+    public func searchOpen(run: Int, positions: [Int]) async -> SearchOpenOutcome {
+        await withCheckedContinuation { continuation in
+            if case .terminated = feed.yield(.searchOpen(run: run, positions: positions, continuation)) { continuation.resume(returning: .ended) }
+        }
+    }
+
+    /// Drops the search `run` the link holds (design 3.5): returns once the link did, and nothing when the connection has ended.
+    public func searchStop(run: Int) async {
+        await withCheckedContinuation { continuation in
+            if case .terminated = feed.yield(.searchStop(run: run, continuation)) { continuation.resume() }
+        }
+    }
+
     /// The floor of `channel`, or of its thread `root`: every message of it at or above is held (design 5.2); nil when the connection has ended.
     public func floor(channel: Data, root: MessageReference?) async -> Int? {
         await withCheckedContinuation { continuation in
@@ -748,6 +775,40 @@ public final class RelayConnection: @unchecked Sendable {
                 }
             } catch {
                 continuation.resume(returning: .ended)
+                throw error
+            }
+        case .searchCandidates(let scope, let filters, let continuation):
+            do {
+                let answer = try await call("searchCandidates", [scope.hostValue, filters.hostValue])
+                if let list = answer.arrayValue {
+                    let candidates = list.compactMap(SearchCandidate.init)
+                    continuation.resume(returning: candidates.count == list.count ? .candidates(candidates) : .refused("malformed"))
+                } else {
+                    continuation.resume(returning: answer.stringValue.map(SearchListOutcome.refused) ?? .ended)
+                }
+            } catch {
+                continuation.resume(returning: .ended)
+                throw error
+            }
+        case .searchOpen(let run, let positions, let continuation):
+            do {
+                let answer = try await call("searchOpen", [.number(Double(run)), .array(positions.map { .number(Double($0)) })])
+                if let effects = answer["effects"]?.arrayValue {
+                    try await perform(effects)
+                    continuation.resume(returning: .asked)
+                } else {
+                    continuation.resume(returning: answer.stringValue.map(SearchOpenOutcome.refused) ?? .ended)
+                }
+            } catch {
+                continuation.resume(returning: .ended)
+                throw error
+            }
+        case .searchStop(let run, let continuation):
+            do {
+                _ = try await call("searchStop", [.number(Double(run))])
+                continuation.resume()
+            } catch {
+                continuation.resume()
                 throw error
             }
         case .floor(let channel, let root, let continuation):
@@ -985,6 +1046,7 @@ public final class RelayConnection: @unchecked Sendable {
                 pending.removeValue(forKey: Int(request))?.resume(returning: outcome)
             case "loaded": out.yield(.loaded)
             case "page": out.yield(.page(fx))
+            case "found": out.yield(.found(fx)) // after the flush above: the pending batch of views goes first
             default: throw HostError.faulted("the link answered an effect this driver does not know")
             }
         }
@@ -1106,6 +1168,9 @@ public final class RelayConnection: @unchecked Sendable {
             case .arrange(_, let continuation): continuation.resume(returning: .ended)
             case .delete(_, _, let continuation): continuation.resume(returning: .ended)
             case .fetch(_, _, let continuation): continuation.resume(returning: .ended)
+            case .searchCandidates(_, _, let continuation): continuation.resume(returning: .ended)
+            case .searchOpen(_, _, let continuation): continuation.resume(returning: .ended)
+            case .searchStop(_, let continuation): continuation.resume()
             default: break
             }
         }

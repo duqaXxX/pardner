@@ -74,6 +74,13 @@ type WholeGot = {
   sig: Uint8Array;
 };
 const messages = (outs: Out[]) => outs.filter((o) => o.do === "message");
+/** A message the way a whole read gives it: a got adds the request that asked it (search design 3.2), which a pass never names. */
+const unasked = (outs: Out[]) =>
+  outs.map((o) => {
+    if (o.do !== "message") return o;
+    const { request: _request, ...whole } = o;
+    return whole;
+  });
 const names = (outs: Out[]) =>
   messages(outs).map((o) => (o.do === "message" ? toHex(o.message.header.name).slice(0, 2) : ""));
 const fault = (outs: Out[]) => outs.find((o) => o.do === "fault");
@@ -210,7 +217,13 @@ test("a got is taken for a position asked and delivers the message the whole rea
   assert.equal(r.ask(7, [a, b]).ok, true);
   const second = play(r, [t.s.wire.got(7, b)]);
   const first = play(r, [t.s.wire.got(7, a), { type: "result", request: 7, code: 0 }]);
-  assert.deepEqual([...first, ...second], [...expected]);
+  assert.deepEqual(unasked([...first, ...second]), [...expected], "every Out, the request apart");
+  const got = messages([...first, ...second]);
+  assert.deepEqual(
+    got.map((o) => o.do === "message" && o.request),
+    [7, 7],
+    "each names the request that asked it",
+  );
   assert.equal(r.state, "rest");
   assert.equal(r.kept.ids.length, t.s.wire.items.length, "nothing is added to what was read");
 });
@@ -619,7 +632,7 @@ test("a got is opened and placed as a whole read places it, by the epoch and the
   const { r } = t.light();
   assert.equal(r.ask(1, [a, c]).ok, true);
   const got = messages(play(r, [t.s.wire.got(1, a), t.s.wire.got(1, c)]));
-  assert.deepEqual(got, whole, "each at its own epoch, member, key and log length");
+  assert.deepEqual(unasked(got), whole, "each at its own epoch, member, key and log length");
   const [old] = got;
   assert.ok(old?.do === "message");
   assert.deepEqual(old.place.epoch, t.epoch.id, "the epoch of its position, not the newest");

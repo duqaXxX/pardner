@@ -87,6 +87,7 @@ import {
 import type { Identity, Kept, Out, Stub } from "./reading.ts";
 import type { RecoverOptions } from "./recover.ts";
 import { fail, type PlatformError, type Result } from "./result.ts";
+import { candidatesOf, type SearchCandidate, type SearchFilters } from "./search.ts";
 import { plausibleRange } from "./time-range.ts";
 
 // The first device's entry 0 (design 3.5): the app calls it through `ProtocolHost.callExported`, before any `AppLink` exists.
@@ -299,6 +300,7 @@ export type AppEffect =
   | { do: "loaded" }
   /** A page `page` asked by `AppLink.page` is answered, after its messages: `done` when nothing older is left to ask in that channel (or, with `root`, thread). A page a relay restart cuts is told ended with `done: false` and no floor moved. */
   | { do: "page"; page: number; channel: Bytes; root?: Reference; done: boolean }
+  | FoundEffect
   | { do: "outbox"; channel: Bytes; items: OutboxView[] }
   | { do: "channel-refused"; channel: Bytes; code: number }
   | { do: "channel-fault"; channel: Bytes }
@@ -405,6 +407,28 @@ interface Ask {
   request?: number;
 }
 
+/**
+ * What a search tells the screens of its run (search design 3.2): a message opened (`text` is its body as the sender wrote it), one that could not be
+ * (`no-key`: this device holds no key of its epoch; `unopened`: the body does not open under the key held), the end of the batch (`unsearched`: the
+ * positions a refusal left unheard), or the run stopped by a changed incarnation. Told as heard, in the order of the `deliver` effects.
+ */
+export type FoundEffect =
+  | { do: "found"; run: number; position: number; text: string }
+  | { do: "found"; run: number; position: number; unread: "no-key" | "unopened" }
+  | { do: "found"; run: number; done: true; unsearched?: number }
+  | { do: "found"; run: number; stopped: true };
+
+/** What `AppLink.searchOpen` answers: `not-ready` before `loaded`, `bad-input` for a batch that is empty, over 256 or holds a position that is no stub, `busy` while the run's last batch is not over. */
+export type SearchAnswer = "not-ready" | "bad-input" | "busy" | { effects: AppEffect[] };
+
+/** Where a search looks (search design 3.1): everywhere with neither field, one channel, or the thread rooted at `root` in `channel`. */
+export interface SearchScope {
+  channel?: Bytes;
+  root?: Reference;
+}
+
+export type { SearchCandidate, SearchFilters };
+
 /** What `AppLink.page` answers: `not-ready` before `loaded`, `busy` while a page of that channel or thread is in flight, `bad-input` for a channel not read, the space, or a root the channel holds none of. */
 export type PageAnswer =
   | "not-ready"
@@ -488,6 +512,11 @@ export class AppLink {
   #phase = 0; // the start set's steps: 0 not chosen yet, 1 asked, 2 the states before an unreadable newest asked, 3 the threads a state names working asked; `#loaded` follows
   #asks: Ask[] = []; // the `get`s owed, in order; one lost with its connection is asked again at the next rest
   #batchOf = new Map<number, Batch>(); // position -> the batch asking it: a position is asked once
+  // The message search (design 3.2, 3.5): its run, its one batch kept outside `#asks` (`left`: the positions not heard, ascending), and the requests of its `get`s until answered, a stopped run's too.
+  #searchRun: number | undefined;
+  #searchLast: number | undefined; // the highest run number seen: a run number never comes back once passed or stopped (design 4.3)
+  #searchAsk: { left: Set<number>; request?: number } | undefined;
+  #searchSinks = new Set<number>();
   #onScreen = new Map<number, Held>(); // the conversation messages the screens hold, by position: held once their view is told, at the end of the batch that asked them
   #again = new Map<number, boolean | undefined>(); // the positions asked again at the first rest after a relay restart (5.5): `opened` for one the screens held, which is asked silently; `undefined` for one heard into a batch the restart cut, which they were never told
   #silent = new Map<number, boolean>(); // those asked silently, by whether the screens' view was opened: a view that differs from it is told again
@@ -994,6 +1023,8 @@ export class AppLink {
 
   #reduce(fx: Effect): AppEffect[] {
     if (fx.do === "close") this.#reached = false; // the link ended its connection itself: a deadline, a bad frame
+    if (fx.do === "answer" && this.#searchSinks.has(fx.request))
+      return this.#searched(fx.request, fx.code);
     if (fx.do === "answer") {
       const undo = this.#asked.get(fx.request);
       if (undo) {
@@ -1026,6 +1057,10 @@ export class AppLink {
         batch.done?.(false);
       }
       this.#asks = [];
+      // The search's waiting ask and its run belong to the old incarnation too; its requests answer `unanswered` already and stay sinks until then (search design 3.2).
+      if (this.#searchRun !== undefined)
+        this.#notes.push({ do: "found", run: this.#searchRun, stopped: true });
+      this.#searchRun = this.#searchAsk = undefined;
       this.#batchOf.clear();
       this.#silent.clear();
       this.#paging.clear();
@@ -1049,7 +1084,52 @@ export class AppLink {
       else if (this.#phase === 0) this.#startSet();
     }
     if (out.do === "deletion") return this.#read(out.channel, out.deletion);
+    // A search's message is the search's, never the screens' (design 3.2): routed by its request before `#heard` can take it for a page's.
+    if (out.do === "message" && out.request !== undefined && this.#searchSinks.has(out.request))
+      return this.#found(out, out.request);
     return out.do === "message" ? this.#heard(out) : [{ do: "deliver", out }];
+  }
+
+  /**
+   * A message a search's `get` brought, opened as the reading's checks left it and told at once, never held: the screens, their files and the side models see nothing of it (design 3.2).
+   * One of a stopped run, or of a batch a new run replaced, is dropped.
+   */
+  #found(out: Extract<Out, { do: "message" }>, request: number): AppEffect[] {
+    const ask = this.#searchAsk;
+    const run = this.#searchRun;
+    if (!ask || run === undefined || ask.request !== request) return [];
+    const { position, message } = out;
+    ask.left.delete(position);
+    const key = this.#link.reading.key(message.header.channel, message.header.epoch);
+    if (!key) return [{ do: "found", run, position, unread: "no-key" }];
+    const body = openMessage(this.#platform, key, message);
+    return [
+      body.ok
+        ? { do: "found", run, position, text: body.value.content }
+        : { do: "found", run, position, unread: "unopened" },
+    ];
+  }
+
+  /**
+   * The answer to a search's `get` (design 3.2's table): 0 ends the batch; `unanswered` keeps it, with the positions not heard, for the next rest to ask again under a new request
+   * (every heard ends it); any other code ends it with the positions not heard counted. The answer of a stopped run's request ends nothing.
+   */
+  #searched(request: number, code: number | "unanswered"): AppEffect[] {
+    this.#searchSinks.delete(request);
+    const ask = this.#searchAsk;
+    if (!ask || this.#searchRun === undefined || ask.request !== request) return [];
+    ask.request = undefined;
+    if (code === "unanswered" && ask.left.size) return [];
+    return this.#searchEnd(code !== 0 && code !== "unanswered");
+  }
+
+  /** Ends the search's batch: with `refused`, the positions it left unheard are counted. */
+  #searchEnd(refused: boolean): AppEffect[] {
+    const [ask, run] = [this.#searchAsk, this.#searchRun];
+    if (!ask || run === undefined) return [];
+    this.#searchAsk = undefined;
+    const unsearched = refused ? ask.left.size : 0;
+    return [{ do: "found", run, done: true, ...(unsearched > 0 && { unsearched }) }];
   }
 
   /**
@@ -1206,6 +1286,73 @@ export class AppLink {
     return gone;
   }
 
+  /** A conversation channel a search may open: neither the space nor the Panels channel the sections name. */
+  #searchable(c: Bytes): boolean {
+    const view = this.#link.reading.channel(c);
+    return !!view && !view.space && toHex(c) !== this.#arrangementTold.panels;
+  }
+
+  /**
+   * The messages a search opens (search design 3.1), newest first: of the conversation channels (never the space or the Panels channel the sections name),
+   * or of one channel (`channel`), or of the thread rooted at `root` in it. `not-ready` before `loaded`, `bad-input` for a channel nobody read, the space or the Panels channel, a
+   * root with no member or a root without its channel.
+   */
+  searchCandidates(
+    scope: SearchScope,
+    filters: SearchFilters,
+    _now: number,
+  ): SearchCandidate[] | "not-ready" | "bad-input" {
+    const r = this.#link.reading;
+    if (!this.#loaded) return "not-ready";
+    const { channel, root } = scope;
+    if (root && !channel) return "bad-input";
+    const channels = channel ? [channel] : r.channels();
+    if (channel && !this.#searchable(channel)) return "bad-input";
+    if (root && !membersOf(r.headers(channel as Bytes), root).length) return "bad-input";
+    return channels
+      .filter((c) => this.#searchable(c))
+      .flatMap((c) => candidatesOf(r.headers(c), filters, root))
+      .sort((a, b) => b.position - a.position);
+  }
+
+  /**
+   * Opens a batch of a search's candidates (design 3.2): 1 to 256 positions, each a stub the reading holds, asked ascending whatever order they come in; each message the
+   * relay gives comes out as a `found` effect with `run`, the end of the batch as the `found` with `done`. One batch of a run at a time (`busy`); a batch of another run replaces
+   * the old run's, whose `get` in flight stays asked and its answers are discarded. A positions list with a stub of any channel the candidates do not list (the space, its spares, the Panels channel, a deleted channel) is `bad-input`, and so is a run number
+   * below the highest seen, or that one once stopped (a stopped run never comes back).
+   */
+  searchOpen(run: number, positions: readonly number[], now: number): SearchAnswer {
+    if (!this.#loaded) return "not-ready";
+    // A run number already passed, or the last one once stopped, cannot come back: a stopped run's candidates may be of another sequence (design 4.3).
+    if (
+      this.#searchLast !== undefined &&
+      (run < this.#searchLast || (run === this.#searchLast && this.#searchRun !== run))
+    )
+      return "bad-input";
+    const list = [...new Set(positions)].sort((a, b) => a - b);
+    const r = this.#link.reading;
+    if (!r.listed(list)) return "bad-input";
+    // A conversation channel's stubs only, from the same channels `searchCandidates` lists: an allow-list, since the reading holds stubs of
+    // channels it does not list (a spare of the space, a deleted channel).
+    const allowed = new Set(
+      r
+        .channels()
+        .filter((c) => this.#searchable(c))
+        .flatMap((c) => r.headers(c).map((h) => h.position)),
+    );
+    if (list.some((p) => !allowed.has(p))) return "bad-input";
+    if (this.#searchRun === run && this.#searchAsk) return "busy";
+    this.#searchRun = this.#searchLast = run;
+    this.#searchAsk = { left: new Set(list) };
+    return { effects: this.#view([], now) };
+  }
+
+  /** Stops `run` when it is the current one (design 3.5): its waiting batch is dropped, and the answers of the `get` in flight are discarded. */
+  searchStop(run: number): void {
+    if (this.#searchRun !== run) return;
+    this.#searchRun = this.#searchAsk = undefined;
+  }
+
   #answerOf(prompt: Stub): string {
     let name = this.#answers.get(prompt);
     if (name === undefined) {
@@ -1249,7 +1396,7 @@ export class AppLink {
    */
   #fetch(now: number): AppEffect[] {
     const sent: Effect[] = [];
-    let flying = this.#asks.filter((a) => a.request !== undefined).length;
+    let flying = this.#asks.filter((a) => a.request !== undefined).length + this.#searchSinks.size; // the search's one get in flight takes a slot of the window until its answer, a stopped run's too
     for (let i = 0; i < this.#asks.length; ) {
       const ask = this.#asks[i] as Ask;
       if (ask.request !== undefined) {
@@ -1268,6 +1415,19 @@ export class AppLink {
       ask.request = got.request;
       sent.push(...got.effects);
       this.#asked.set(got.request, (code) => this.#answeredGet(ask, code));
+    }
+    // The search's one batch goes after every page ask (design 3.5): the loop above leaves one unsent only for a full window or a link not ready, which stop the search's too.
+    // It goes only when no search get is in flight, a stopped run's included, so a page waits behind one search get at most however fast the runs change.
+    const search = this.#searchAsk;
+    if (search && search.request === undefined && !this.#searchSinks.size && flying < GET_WINDOW) {
+      const got = this.#link.get([...search.left], now);
+      if (got === "bad-input")
+        return [...sent.flatMap((fx) => this.#reduce(fx)), ...this.#searchEnd(true)];
+      if (got !== "busy") {
+        search.request = got.request;
+        this.#searchSinks.add(got.request);
+        sent.push(...got.effects);
+      }
     }
     return sent.flatMap((fx) => this.#reduce(fx));
   }

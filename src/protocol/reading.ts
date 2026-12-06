@@ -79,7 +79,8 @@ export type State = "reading" | "rest" | "giving-back" | "refused" | "put-back" 
 export type Out =
   | { do: "read"; from: number; light?: true }
   | { do: "incarnation"; incarnation: Bytes; first: boolean; changed: boolean }
-  | { do: "message"; message: Message; place: Place; position: number }
+  /** `request`: the `get` a light reading took the message from, absent for one read in a pass (message search design 3.2: the caller routes by it). */
+  | { do: "message"; message: Message; place: Place; position: number; request?: number }
   | { do: "deletion"; channel: Bytes; deletion: Deletion; position: number }
   | { do: "rest"; first: boolean }
   /** The bots of the person the relay says are connected, as it says it (bot lights design 3.4): an app's alone, a bot's link never reaches it. */
@@ -605,7 +606,9 @@ export class Reading {
       !bytesEqual(encodeHeader(decoded.value.header), stub.header)
     )
       return wrong();
-    return this.#message(f.signed, f.sig, f.position, stub);
+    return this.#message(f.signed, f.sig, f.position, stub).map((o) =>
+      o.do === "message" ? { ...o, request: f.request } : o,
+    );
   }
 
   /** The answer to a `get`: a position left unanswered under result 0 is a fault; any other result ends the request, asked again by no one here. */
