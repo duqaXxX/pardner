@@ -320,9 +320,12 @@ public struct MainWindow: View {
                           background: PardnerColor.side, foreground: PardnerColor.sideText, underTitleBar: true),
             conversation: pane(Group {
                 if let board {
-                    SessionsBoardView(board: board, look: SessionRowLook(model: model, icons: icons, now: now, sections: sections), composers: composers, history: history, channels: Self.ordered(model),
-                                      firstChannel: order.first, chosen: openPlace, compact: panelOpen, open: open, show: show, goToChannel: goTo)
-                        .padding(.top, Columns.headerHeight)
+                    // Recent's rows move to Ended with time: the clock hands the board each minute's `now` (`BoardClock`).
+                    BoardClock(now: now) { at in
+                        SessionsBoardView(board: board.regrouped(at: at), look: SessionRowLook(model: model, icons: icons, now: now, sections: sections), composers: composers, history: history, channels: Self.ordered(model),
+                                          firstChannel: order.first, chosen: openPlace, compact: panelOpen, open: open, show: show, goToChannel: goTo)
+                    }
+                    .padding(.top, Columns.headerHeight)
                 } else if let c = shown {
                     // The header stands over this column from the top: the list starts under it.
                     ChannelView(model: model, icons: icons, channel: c, channels: channels, composers: composers, history: history, thread: threadBinding, reveal: $reveal)

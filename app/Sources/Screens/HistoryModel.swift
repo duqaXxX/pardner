@@ -29,15 +29,21 @@ public final class HistoryModel {
     enum End { case done, more, stuck }
 
     /// A go asks pages until the channel's timeline holds this many rows (on opening) or this many more (scrolling), its first message is held, or `pagesPerGo` were asked.
-    /// Proposals for the hand test (design 5.2). The board's go aims at `endedRows` more shown ended rows (sessions board design, 4.3).
-    static let rows = 30, pagesPerGo = 5, endedRows = 20
+    /// Proposals for the hand test (design 5.2). The end row's board go aims at `endedRows` more loaded ended sessions (Recent's and Ended's, sessions board design, 4.3); the opening aims at `endedRows` in all and
+    /// `openingEnded` of them in Ended (the maintainer, 2026-12-06).
+    static let rows = 30, pagesPerGo = 5, endedRows = 20, openingEnded = SessionsBoard.endedFirst
 
-    /// What the board go reads of the board, which the window builds (the board's model is not this file's): the listed channels, the ended rows shown now, and the channel whose
-    /// next page moves the horizon (`nil` when every listed channel holds its first message).
-    struct BoardInputs {
+    /// What the board go reads of the board, which the window builds (the board's model is not this file's): the listed channels, the ended sessions loaded (`shownEnded`: Recent's and Ended's), how many of
+    /// them are Recent's, whether Recent's set is complete, and the channel whose next page moves the horizon (`nil` when every listed channel holds its first message).
+    @MainActor struct BoardInputs {
         var channels: [Data]
         var shownEnded: Int
+        var recent: Int
+        var recentComplete: Bool
         var horizonChannel: Data?
+
+        /// The opening goal is not met: Recent's set is not complete, or fewer than `endedRows` ended sessions are loaded, or fewer than `openingEnded` of them are in Ended.
+        var lacksOpeningGoal: Bool { !recentComplete || shownEnded < HistoryModel.endedRows || shownEnded - recent < HistoryModel.openingEnded }
     }
 
     /// The start set is answered (`loaded` effect), until a relay restart asks again.
@@ -349,15 +355,16 @@ public final class HistoryModel {
         if homes[channel] != nil { boardPaged.insert(channel) }
     }
 
-    /// One board go (design 4.3): one page of each listed channel with no home or no floor, one after the other, then pages of the horizon channel while fewer than the goal's ended rows are shown, `pagesPerGo` at most.
-    /// It runs while the board is shown and ends on a page nothing answered; another follows while fewer than `endedRows` ended rows are shown (the opening goal, the end row on screen or not), or, past it, when the end row asked
+    /// One board go (design 4.3): one page of each listed channel with no home or no floor, one after the other, then pages of the horizon channel, `pagesPerGo` at most, while the opening goal is not met (a go that
+    /// began without it) or, for the end row's go, while fewer than `endedRows` more ended sessions are loaded.
+    /// It runs while the board is shown and ends on a page nothing answered; another follows while the opening goal is not met (the end row on screen or not), or, past it, when the end row asked
     /// meanwhile or the go ended on its cap or goal with the row on screen and no row added.
     private func boardGo() {
         guard loaded, onBoard, !isBoardAsking, let inputs = board?() else { return }
         boardRun += 1
         let run = boardRun
         isBoardAsking = true
-        let (before, listed) = (inputs.shownEnded, inputs.channels)
+        let (before, listed, opens) = (inputs.shownEnded, inputs.channels, inputs.lacksOpeningGoal)
         Task { [self] in
             var last = End.stuck
             defer {
@@ -369,14 +376,15 @@ public final class HistoryModel {
                     runDrops()
                     let scrolled = boardScrolledDuringGo
                     boardScrolledDuringGo = false
-                    let shownNow = board?().shownEnded ?? 0
+                    let after = board?()
+                    let shownNow = after?.shownEnded ?? 0
                     let added = shownNow > before
                     // A row on screen that was made for a shorter list than the go leaves is one the window has yet to draw over: the rows the last page brought push it off screen or make it
                     // again, and a row made again that is on screen asks by its own appearance. Its place is the old list's, so it asks for no go here.
                     let current = boardEndShown.map { $0 == shownNow } ?? true
-                    // Opening: the goal's ended rows are not shown yet, and the end row is not asked for (the folded group never mounts it): the goes go on by themselves until they are shown, the history has no more,
-                    // or a page nothing answered ends the chain. Each go asks at least a page, which moves a floor or ends a channel, so the chain ends with the history.
-                    let opening = last != .stuck && shownNow < Self.endedRows
+                    // Opening: the goal is not met yet (Recent's set complete, `endedRows` ended sessions loaded, `openingEnded` of them in Ended), and the end row is not asked for (the folded group never mounts it): the goes go
+                    // on by themselves until it is, the history has no more, or a page nothing answered ends the chain. Each go asks at least a page, which moves a floor or ends a channel, so the chain ends with the history.
+                    let opening = last != .stuck && (after?.lacksOpeningGoal ?? false)
                     if onBoard, boardHasMore, opening || (boardAtEnd > 0 && current && (scrolled || (last != .stuck && !added))) { boardGo() }
                 }
             }
@@ -390,7 +398,7 @@ public final class HistoryModel {
                 if homes[channel] == nil, let home = await source?.floor(channel: channel, root: nil), run == boardRun, homes[channel] == nil { homes[channel] = home }
             }
             var pages = 0
-            while !unanswered, onBoard, run == boardRun, pages < Self.pagesPerGo, let now = board?(), now.shownEnded < before + Self.endedRows, let channel = now.horizonChannel {
+            while !unanswered, onBoard, run == boardRun, pages < Self.pagesPerGo, let now = board?(), opens ? now.lacksOpeningGoal : now.shownEnded < before + Self.endedRows, let channel = now.horizonChannel {
                 takeBoardPage(of: channel)
                 let end = await older(Key(channel: channel))
                 pages += 1

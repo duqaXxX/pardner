@@ -1,4 +1,4 @@
-// The sessions board's views (sessions board design 2, 6 and 7, and the revision's spec, 2026-12-05): its header, the three groups of rows, `Show more`, the end row that asks the older pages, the empty board and the
+// The sessions board's views (sessions board design 2, 6 and 7, and the revision's spec, 2026-12-05): its header, the four groups of rows, `Show more`, the end row that asks the older pages, the empty board and the
 // row itself. The row reads nothing of `MainWindow`: it takes the board's row, a compact flag and closures, so that the menu bar panel (#180) draws the same row.
 // Every value is the prototype's (actions' sessions board prototype spec), with the app's colour tokens in place of its light greys (design, D7).
 import AppKit
@@ -23,10 +23,25 @@ extension SessionsBoard {
     static func inputs(history: HistoryModel, now: Date) -> HistoryModel.BoardInputs {
         let reading = history.reading()
         let board = SessionsBoard(reading: reading, history: history, now: now)
-        return HistoryModel.BoardInputs(channels: MainWindow.ordered(reading), shownEnded: board.ended.count, horizonChannel: board.horizonChannel)
+        return HistoryModel.BoardInputs(channels: MainWindow.ordered(reading), shownEnded: board.endedLoaded, recent: board.recent.count, recentComplete: board.recentComplete, horizonChannel: board.horizonChannel)
     }
 
-    var isEmpty: Bool { waiting.isEmpty && running.isEmpty && ended.isEmpty }
+    var isEmpty: Bool { waiting.isEmpty && running.isEmpty && recent.isEmpty && ended.isEmpty }
+}
+
+/// The clock the board's groups are cut by: `content` is built with the real time and again at every minute's tick, so that a row older than six hours moves from Recent to Ended with no message (a fixed `now`, the
+/// screenshots', does not tick). The minute is the row times' own tick (`RowTime`): a row crosses within a minute of its sixth hour.
+struct BoardClock<Content: View>: View {
+    let now: Date?
+    @ViewBuilder let content: (Date) -> Content
+
+    static var interval: TimeInterval { 60 }
+
+    var body: some View {
+        if let now { content(now) } else {
+            TimelineView(.periodic(from: .now, by: Self.interval)) { content($0.date) }
+        }
+    }
 }
 
 /// The header over the board, as high as a channel's: `Sessions` and the summary, which the board's model words.
@@ -80,7 +95,7 @@ struct SessionRowActions {
     @MainActor
     static func of(_ row: SessionsBoard.Row, composers: Composers?, open: @escaping () -> Void, openChannel: (() -> Void)? = nil) -> SessionRowActions {
         var actions = SessionRowActions(open: open, openChannel: openChannel)
-        guard let composers, row.group != .ended else { return actions }
+        guard let composers, !row.group.isEnded else { return actions }
         let composer = composers.composer(channel: row.channel, thread: row.key)
         actions.stop = { composer.command("/stop") }
         actions.canStop = { composer.canCommand }
@@ -101,7 +116,7 @@ struct SessionRowActions {
     }
 }
 
-/// The board's groups, each a heading over its rows, then the end row; or the empty board, or a spinner while the first pages are read.
+/// The board's groups (waiting, running, recent, ended), each a heading over its rows, then the end row; or the empty board, or a spinner while the first pages are read.
 struct SessionsBoardView: View {
     let board: SessionsBoard
     let look: SessionRowLook
@@ -154,9 +169,10 @@ struct SessionsBoardView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     group("Waiting for you", board.waiting, of: board.waiting.count, first: true)
                     group("Running", board.running, of: board.running.count, first: board.waiting.isEmpty)
-                    group("Ended", showsAllEnded ? board.ended : Array(board.collapsedEnded), of: board.endedCount(more: historyHasMore), first: board.waiting.isEmpty && board.running.isEmpty)
+                    group("Recent", board.recent, of: board.recentCount, first: board.waiting.isEmpty && board.running.isEmpty)
+                    group("Ended", showsAllEnded ? board.ended : Array(board.collapsedEnded), of: board.endedCount(more: historyHasMore), first: board.waiting.isEmpty && board.running.isEmpty && board.recent.isEmpty)
                     showMore
-                    // Before the click no end row is mounted: scrolling to the end of five rows would load further pages for rows nobody asked to see. Five rows or fewer have no link, so the row stands as it did.
+                    // Before the click no end row is mounted: scrolling to the end of ten rows would load further pages for rows nobody asked to see. Ten rows or fewer have no link, so the row stands as it did.
                     if showsAllEnded || board.endedHidden == 0 { end }
                 }
                 .frame(maxWidth: Self.listWidth, alignment: .leading)
@@ -180,7 +196,7 @@ struct SessionsBoardView: View {
             picked = nil
             if now == nil { takeFocus() }
         }
-        // A row the arrows moved to that leaves the rows on screen (it ended and the group's five moved on, the board went away from it) is no selection: the band goes back to the panel's thread, and Return has no row to open.
+        // A row the arrows moved to that leaves the rows on screen (a session ended, or a row crossed from Recent to Ended, and pushed it past Ended's tenth place; the board went away from it) is no selection: the band goes back to the panel's thread, and Return has no row to open.
         .onChange(of: board.visible(showingAllEnded: showsAllEnded).map(\.location)) { _, rows in
             if let place = picked, !rows.contains(place) { picked = nil }
         }
@@ -225,8 +241,8 @@ struct SessionsBoardView: View {
         }
     }
 
-    /// A heading with the group's count beside it, over its rows; 22 points above it but the first. `of` is the group's whole count, which the rows shown may be fewer than; nil when it is not known (the
-    /// ended group while the history has more to load), and the heading stands alone.
+    /// A heading with the group's count beside it, over its rows; 22 points above it but the first. `of` is the group's whole count, which the rows shown may be fewer than; nil when it is not known (Recent while its
+    /// set is incomplete, the ended group while the history has more to load), and the heading stands alone.
     @ViewBuilder private func group(_ title: String, _ rows: [SessionsBoard.Row], of count: Int?, first: Bool) -> some View {
         if !rows.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -245,7 +261,7 @@ struct SessionsBoardView: View {
     }
 
     @ViewBuilder private var end: some View {
-        if let history { BoardEndRow(history: history, channels: channels, shown: board.ended.count) }
+        if let history { BoardEndRow(history: history, channels: channels, shown: board.endedLoaded) }
     }
 
     /// The spinner or the empty board's words, over the end row. The end row stays mounted when the two swap: a row made at each swap would ask the next go at each, so that a go that ended
@@ -284,12 +300,12 @@ struct SessionsBoardView: View {
 }
 
 /// The end of the ended group, like `OlderRow`: a spinner while a board go runs, nothing once every listed channel holds its first message, else an empty row whose appearance asks the
-/// next go (design 4.3). Made again when the ended group grows or a channel is listed or unlisted (`.id`), so that a list that grew with the row still on screen, or a channel that arrived over
+/// next go (design 4.3). Made again when the ended sessions loaded grow or a channel is listed or unlisted (`.id`), so that a list that grew with the row still on screen, or a channel that arrived over
 /// the empty board, asks again; the old one disappears after the new appears, which `HistoryModel` counts.
 struct BoardEndRow: View {
     let history: HistoryModel
     let channels: [Data]
-    /// The ended rows shown.
+    /// The ended sessions loaded (Recent's and Ended's).
     let shown: Int
 
     /// What the row is made again for.
@@ -447,7 +463,7 @@ struct SessionRowView: View {
     static func pathWords(_ sections: [String]) -> String { sections.map { $0 + " \u{203A} " }.joined() }
 
     /// The title's weight: 600 while the session waits or runs, and for an ended one with a reply not read; 400 for an ended one read.
-    static func titleWeight(of row: SessionsBoard.Row) -> InterWeight { row.group != .ended || row.unread ? .semibold : .regular }
+    static func titleWeight(of row: SessionsBoard.Row) -> InterWeight { !row.group.isEnded || row.unread ? .semibold : .regular }
 
     /// The dot of an unread reply, 7 points (spec C), and the gap between it and the title.
     static let dotSize: CGFloat = 7, dotGap: CGFloat = 6
@@ -667,7 +683,7 @@ private struct RowIcon: View {
         switch row.group {
         case .waiting: "Waiting for you"
         case .running: row.chip.rawValue
-        case .ended: row.chip.rawValue
+        case .recent, .ended: row.chip.rawValue
         }
     }
 }

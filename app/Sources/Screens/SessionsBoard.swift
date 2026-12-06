@@ -1,5 +1,5 @@
-// The sessions board (sessions board design, 3 and 4.2): every session of the listed channels as a row in one of three groups, waiting for the owner,
-// running and ended, with the words and the order each group shows. A pure value over the reading model: no view, no async. The board's view and the
+// The sessions board (sessions board design, 3 and 4.2): every session of the listed channels as a row in one of four groups, waiting for the owner,
+// running, recent (ended in the last six hours) and ended, with the words and the order each group shows. A pure value over the reading model: no view, no async. The board's view and the
 // menu bar panel read the same rows. Which buttons a row offers is the view's: the row carries the request message and its kind.
 import Conversation
 import Foundation
@@ -7,7 +7,14 @@ import Foundation
 // Main actor: it reads the sidebar's waiting count and the request card's marks, which are the views' own.
 @MainActor
 struct SessionsBoard {
-    enum Group: Equatable { case waiting, running, ended }
+    enum Group: Equatable {
+        case waiting, running
+        /// A session that ended within `recentSpan` of the board's `now`; `ended` is one that ended before.
+        case recent, ended
+
+        /// A session at rest, in either of its two groups: no buttons on its row, and the unread dot.
+        var isEnded: Bool { self == .recent || self == .ended }
+    }
 
     /// The words of a row's state chip. `waiting` is a request this device cannot read, which still waits for the owner.
     enum Chip: String, Equatable {
@@ -61,7 +68,8 @@ struct SessionsBoard {
         let key: String
         let title: String
         let bot: Data?
-        let group: Group
+        /// `recent` or `ended` for an ended session, which `regrouped(at:)` moves as time passes.
+        fileprivate(set) var group: Group
         let chip: Chip
         let detail: Detail?
         let time: Time
@@ -70,7 +78,7 @@ struct SessionsBoard {
         let kind: OwnerRequest?
         /// An ended row whose thread has a reply the owner has not read and is not the thread the right column draws: the title in weight 600 and a dot before it (spec C; read marks design).
         let unread: Bool
-        /// The time the ended group's order and the horizon use: the newest reply of the session's bot, else its opening message's.
+        /// The time the recent and ended groups' order, the split between them and the horizon use: the newest reply of the session's bot, else its opening message's.
         fileprivate let at: Date
         /// The place of its channel in the list, which breaks a tie.
         fileprivate let place: Int
@@ -80,11 +88,68 @@ struct SessionsBoard {
         var location: ThreadPlace { ThreadPlace(channel: channel, key: key) }
     }
 
-    let waiting: [Row], running: [Row], ended: [Row]
+    /// `recent` is never folded; `ended` holds only the rows older than `recentSpan`. Both are cut by the board's `now`.
+    let waiting: [Row], running: [Row]
+    private(set) var recent: [Row], ended: [Row]
+    /// How far back an ended session still counts as recent (the maintainer, 2026-12-06).
+    static let recentSpan: TimeInterval = 6 * 3600
     /// The ended rows the group shows before the link under it is clicked, and the count of the rest.
-    static let endedFirst = 5
+    static let endedFirst = 10
     var collapsedEnded: ArraySlice<Row> { ended.prefix(Self.endedFirst) }
     var endedHidden: Int { max(0, ended.count - Self.endedFirst) }
+
+    /// Every ended session loaded, Recent's and Ended's: what the history's goes count.
+    var endedLoaded: Int { recent.count + ended.count }
+
+    /// Whether the history holds every session of the last `recentSpan`: Recent's set is complete.
+    private(set) var recentComplete: Bool
+    /// The clock the groups are cut by, whether a listed channel not done has no floor time yet, and the newest message of a thread whose root is not held in a channel not done (which `recentComplete` needs again at another `now`).
+    private(set) var now: Date
+    private let lacksFloor: Bool
+    private let unrootedAt: Date?
+
+    /// The count beside the Recent heading: only when Recent's set is complete, since the rows loaded are a part before.
+    var recentCount: Int? { recentComplete ? recent.count : nil }
+
+    /// Whether the history loaded reaches back past `now` minus `recentSpan` in every listed channel (or holds its first message), which is where the Recent set is complete. `horizon` is the newest floor
+    /// time of the channels not done (nil when every one is done), `lacksFloor` that a listed channel not done has no floor time yet, so that nothing is known of how far back it reaches. A session at the horizon exactly is held.
+    /// `unrootedAt` is the newest message of a thread whose root is not held, in a channel not done: that thread's session has no row until its root is paged in, and one at the span exactly is recent.
+    static func recentIsComplete(horizon: Date?, lacksFloor: Bool, unrootedAt: Date?, now: Date) -> Bool {
+        guard !lacksFloor else { return false }
+        let cut = now.addingTimeInterval(-recentSpan)
+        return (horizon.map { $0 <= cut } ?? true) && (unrootedAt.map { $0 < cut } ?? true)
+    }
+
+    /// The time of the newest message of a thread of `channel` whose root is not held: a page can end between a thread's root and its replies (a reply that came after the start, a thread the follow did not fetch whole),
+    /// and a thread without its root has no row and no `lastReply` (the bot is known through the root). nil when every thread held has its root.
+    private static func newestUnrooted(in channel: Channel) -> Date? {
+        guard channel.threads.values.contains(where: { $0.root == nil }) else { return nil }
+        return channel.messages.compactMap { m in channel.thread(of: m.ref).flatMap { $0.root == nil ? m.time : nil } }.max()
+    }
+
+    /// Whether a session whose last reply was at `at` is recent at `now`: a reply after `now` (the bot's clock runs ahead) is, and one exactly `recentSpan` back still is.
+    static func isRecent(_ at: Date, now: Date) -> Bool { at >= now.addingTimeInterval(-recentSpan) }
+
+    /// The same board at a later `now`: the rows older than `recentSpan` by then move from Recent to Ended, and Recent's completeness is read again, with no message and no page. An earlier `at` than the board's own is
+    /// the board's own `now` (a view that was handed a stale tick after the model changed does not move a row back).
+    func regrouped(at later: Date) -> SessionsBoard {
+        guard later > now else { return self }
+        var board = self
+        board.now = later
+        (board.recent, board.ended) = Self.split(recent + ended, now: later)
+        board.recentComplete = Self.recentIsComplete(horizon: horizon, lacksFloor: lacksFloor, unrootedAt: unrootedAt, now: later)
+        return board
+    }
+
+    /// The ended rows, newest first, as Recent's and Ended's: each moved to its group by `now`.
+    private static func split(_ rows: [Row], now: Date) -> (recent: [Row], ended: [Row]) {
+        var (recent, ended): ([Row], [Row]) = ([], [])
+        for var row in rows {
+            row.group = isRecent(row.at, now: now) ? .recent : .ended
+            if row.group == .recent { recent.append(row) } else { ended.append(row) }
+        }
+        return (recent, ended)
+    }
 
     /// The count beside the Ended heading: only when it is the total, that is when the history has no more to load (`more` false); nil while `more`, since the ended rows loaded are a part.
     func endedCount(more: Bool) -> Int? { more ? nil : ended.count }
@@ -92,8 +157,8 @@ struct SessionsBoard {
     /// The words of the link under the folded group: `Show N more` when N is the total, `Show more` while the history has more to load; nil when no row is hidden.
     func showMoreWords(more: Bool) -> String? { endedHidden == 0 ? nil : more ? "Show more" : "Show \(endedHidden) more" }
 
-    /// The rows on screen, top to bottom: the waiting and the running ones, then the ended ones the group shows (the folded group's hidden rows are not reachable by the keyboard).
-    func visible(showingAllEnded: Bool) -> [Row] { waiting + running + (showingAllEnded ? ended : Array(collapsedEnded)) }
+    /// The rows on screen, top to bottom: the waiting and the running ones, the recent ones, then the ended ones the group shows (the folded group's hidden rows are not reachable by the keyboard).
+    func visible(showingAllEnded: Bool) -> [Row] { waiting + running + recent + (showingAllEnded ? ended : Array(collapsedEnded)) }
 
     /// The selection after an arrow: `step` rows from `current` among `rows`, held at the first and the last; with no selection, or one that is not among the rows, the first row (the selection starts there).
     static func moved(from current: ThreadPlace?, by step: Int, in rows: [ThreadPlace]) -> ThreadPlace? {
@@ -111,7 +176,8 @@ struct SessionsBoard {
 
     /// `channels` is the list the sidebar shows (no Panels channel), `done` the channels whose first message is held, `floors` each channel's link floor
     /// (a position: every message of it at or above is held). `readMarks` says which ended rows carry a reply not read (nil: none does), except the thread `drawn`
-    /// by the right column, whose replies the panel shows as they come, so that the dot cannot flash between a reply and the mark it writes.
+    /// by the right column, whose replies the panel shows as they come, so that the dot cannot flash between a reply and the mark it writes. `now` is the clock the groups are cut by: the same messages
+    /// built at a later `now` move a row from Recent to Ended.
     init(model: ReadingModel, channels: [Data], done: Set<Data>, floors: [Data: Int], now: Date, readMarks: ReadMarks? = nil, drawn: ThreadPlace? = nil) {
         var rows: [Row] = []
         var total = 0
@@ -127,12 +193,14 @@ struct SessionsBoard {
 
         // The horizon: a channel not done holds every message above its floor's time and some below it, so the newest of those times is where the
         // ended sessions are complete. A listed channel with no floor time yet leaves no ended row.
-        var horizon: Date?, from: Data?, lacking = false
+        // A thread whose root is not held, in such a channel, has a session with no row yet: Recent is not complete while one of its messages is within the span.
+        var horizon: Date?, from: Data?, lacking = false, unrooted: Date?
         for id in channels where !done.contains(id) {
             guard let channel = model.channels[id], let floor = floors[id], let time = channel.messages.first(where: { $0.position >= floor })?.time else {
                 lacking = true
                 continue
             }
+            if let at = Self.newestUnrooted(in: channel), at > unrooted ?? .distantPast { unrooted = at }
             if horizon.map({ time > $0 }) ?? true { (horizon, from) = (time, id) }
         }
         (self.horizon, horizonChannel) = lacking ? (nil, nil) : (horizon, from)
@@ -156,7 +224,9 @@ struct SessionsBoard {
             }
         }
         let cut = lacking ? nil : horizon
-        ended = lacking ? [] : rows.filter { $0.group == .ended && $0.at >= (cut ?? .distantPast) }.sorted(by: Self.newest)
+        (recent, ended) = Self.split(lacking ? [] : rows.filter { $0.group == .ended && $0.at >= (cut ?? .distantPast) }.sorted(by: Self.newest), now: now)
+        recentComplete = Self.recentIsComplete(horizon: horizon, lacksFloor: lacking, unrootedAt: unrooted, now: now)
+        (self.now, lacksFloor, unrootedAt) = (now, lacking, unrooted)
     }
 
     /// The header's words under `Sessions`: the groups' counts and the channels they stand in, parts of zero left out.
@@ -179,7 +249,7 @@ struct SessionsBoard {
         let at = thread.lastReply ?? root.time
         func make(_ group: Group, _ chip: Chip, _ time: Time, detail: Detail? = nil, request: Message? = nil, kind: OwnerRequest? = nil) -> Row {
             Row(channel: channel.id, key: thread.key, title: thread.shownTitle, bot: thread.bot, group: group, chip: chip, detail: detail, time: time,
-                request: request, kind: kind, unread: group == .ended && isUnread(thread), at: at, place: place)
+                request: request, kind: kind, unread: group.isEnded && isUnread(thread), at: at, place: place)
         }
         switch thread.state {
         case .waiting:

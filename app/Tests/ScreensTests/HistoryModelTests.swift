@@ -795,15 +795,15 @@ final class HistoryModelTests: XCTestCase {
 
     /// The board's inputs as the window would build them: the shown ended rows are the held rows over `perEnded` (a page of 10 rows adds 10 / `perEnded`; with 4, the eight pages of a go bring the opening goal's 20), and the horizon is the
     /// channel whose first message is not held and whose floor stands highest (the first of them on a tie), the stand-in's times growing with position.
-    private func provide(_ model: ConversationModel, _ source: FakeHistory, _ channels: [Data], perEnded: Int = 2) {
+    private func provide(_ model: ConversationModel, _ source: FakeHistory, _ channels: [Data], perEnded: Int = 2, minus: Int = 0) {
         model.history.board = { [weak model, weak source] in
-            guard let model, let source else { return HistoryModel.BoardInputs(channels: [], shownEnded: 0, horizonChannel: nil) }
+            guard let model, let source else { return HistoryModel.BoardInputs(channels: [], shownEnded: 0, recent: 0, recentComplete: true, horizonChannel: nil) }
             let rows = channels.reduce(0) { $0 + (model.reading.channels[$1]?.timeline.count ?? 0) }
             var horizon: Data?
             for channel in channels where !model.history.holdsFirst(HistoryModel.Key(channel: channel)) {
                 if horizon == nil || (source.floors[HistoryModel.Key(channel: channel)] ?? 100) > (source.floors[HistoryModel.Key(channel: horizon!)] ?? 100) { horizon = channel }
             }
-            return HistoryModel.BoardInputs(channels: channels, shownEnded: rows / perEnded, horizonChannel: horizon)
+            return HistoryModel.BoardInputs(channels: channels, shownEnded: max(rows - minus, 0) / perEnded, recent: 0, recentComplete: true, horizonChannel: horizon)
         }
     }
 
@@ -835,12 +835,12 @@ final class HistoryModelTests: XCTestCase {
         model.history.showBoard()
         await settle(source)
         XCTAssertEqual(model.history.boardAtEnd, 0, "the end row is not mounted: Ended is folded")
-        XCTAssertEqual(source.asked.count, 13, "the go of eight pages, then one of five that reaches 26 ended rows")
+        XCTAssertEqual(source.asked.count, 10, "the go of eight pages, then one of two that reaches the goal's 20 ended rows and stops there")
         XCTAssertGreaterThanOrEqual(model.history.board?().shownEnded ?? 0, HistoryModel.endedRows)
         XCTAssertFalse(model.history.isBoardAsking)
         // Past the goal the end row alone asks: nothing follows on its own.
         await settle(source)
-        XCTAssertEqual(source.asked.count, 13, "20 ended rows are shown: no third go without the end row")
+        XCTAssertEqual(source.asked.count, 10, "20 ended rows are shown: no third go without the end row")
     }
 
     /// A history of fewer ended sessions than the goal: the goes go on until the history has no more, and then stop.
@@ -938,7 +938,7 @@ final class HistoryModelTests: XCTestCase {
         for endRowOnScreen in [false, true] {
             let (model, source) = rig()
             let channels = [channel, second]
-            model.history.board = { HistoryModel.BoardInputs(channels: channels, shownEnded: 0, horizonChannel: nil) }
+            model.history.board = { HistoryModel.BoardInputs(channels: channels, shownEnded: 0, recent: 0, recentComplete: true, horizonChannel: nil) }
             model.history.showBoard()
             if endRowOnScreen { model.history.reachedBoardEnd() }
             await settle(source)
@@ -1069,12 +1069,129 @@ final class HistoryModelTests: XCTestCase {
         XCTAssertEqual(source.asked.count, 8)
     }
 
+    // MARK: the opening goal (Recent and Ended)
+
+    private func openingInputs(recent: Int, ended: Int, complete: Bool) -> HistoryModel.BoardInputs {
+        HistoryModel.BoardInputs(channels: [channel], shownEnded: recent + ended, recent: recent, recentComplete: complete, horizonChannel: channel)
+    }
+
+    /// The opening goal is a function of the board's inputs: Recent complete, 20 ended sessions in all (Recent and Ended), at least 10 of them in Ended.
+    func testTheOpeningGoalNeedsRecentCompleteTwentyRowsAndTenInEnded() {
+        func lacks(_ recent: Int, _ ended: Int, complete: Bool = true) -> Bool { openingInputs(recent: recent, ended: ended, complete: complete).lacksOpeningGoal }
+        XCTAssertEqual(HistoryModel.openingEnded, SessionsBoard.endedFirst, "Ended's fold is the least it holds")
+        XCTAssertTrue(lacks(10, 10, complete: false), "Recent is not complete: 20 rows are not enough")
+        XCTAssertTrue(lacks(0, 25, complete: false))
+        XCTAssertFalse(lacks(10, 10), "complete, 20 rows, 10 in Ended")
+        XCTAssertFalse(lacks(0, 20))
+        XCTAssertFalse(lacks(40, 10), "any number of Recent rows, once complete")
+        XCTAssertTrue(lacks(11, 9), "20 rows but 9 in Ended")
+        XCTAssertTrue(lacks(25, 9), "Recent holds the rows, Ended is short")
+        XCTAssertTrue(lacks(10, 9), "19 rows")
+        XCTAssertTrue(lacks(0, 19))
+        XCTAssertTrue(lacks(0, 0), "nothing loaded")
+        XCTAssertTrue(lacks(0, 0, complete: false))
+    }
+
+    /// The board's inputs for the opening chain: `recent` Recent rows and one more Ended row for each page asked, complete once `pages` were asked; the horizon is the first channel whose first message is not held.
+    private func provideOpening(_ model: ConversationModel, _ source: FakeHistory, _ channels: [Data], recent: Int, completeAfter pages: Int) {
+        model.history.board = { [weak model, weak source] in
+            guard let model, let source else { return HistoryModel.BoardInputs(channels: [], shownEnded: 0, recent: 0, recentComplete: true, horizonChannel: nil) }
+            var horizon: Data?
+            for channel in channels where !model.history.holdsFirst(HistoryModel.Key(channel: channel)) {
+                if horizon == nil || (source.floors[HistoryModel.Key(channel: channel)] ?? 100) > (source.floors[HistoryModel.Key(channel: horizon!)] ?? 100) { horizon = channel }
+            }
+            return HistoryModel.BoardInputs(channels: channels, shownEnded: recent + source.asked.count, recent: recent, recentComplete: source.asked.count >= pages, horizonChannel: horizon)
+        }
+    }
+
+    /// Recent incomplete with 20 rows loaded: the chain goes on, past the 20 rows, until the pages reach back past six hours, and not a page further.
+    func testTheOpeningBoardGoesOnWhileRecentIsIncompleteAndStopsOnItsLastPage() async {
+        let (model, source) = rig()
+        provideOpening(model, source, [channel, second, third], recent: 20, completeAfter: 14)
+        model.history.showBoard()
+        await settle(source)
+        XCTAssertGreaterThanOrEqual(model.history.board?().shownEnded ?? 0, HistoryModel.endedRows, "precondition: 20 rows were loaded from the start")
+        XCTAssertEqual(source.asked.count, 14, "goes of eight, five and one page: the one that makes Recent complete is the last")
+        XCTAssertFalse(model.history.isBoardAsking)
+        await settle(source)
+        XCTAssertEqual(source.asked.count, 14, "Recent is complete and Ended holds 11: nothing follows on its own")
+    }
+
+    /// Recent complete, 20 rows and 10 in Ended from the start: the board go is the one of the first pages and its five, and no go follows.
+    func testTheOpeningBoardStopsWhenRecentIsCompleteAndEndedHoldsTen() async {
+        let (model, source) = rig()
+        model.history.board = { [weak model] in
+            guard let model else { return HistoryModel.BoardInputs(channels: [], shownEnded: 0, recent: 0, recentComplete: true, horizonChannel: nil) }
+            let open = [self.channel, self.second, self.third].first { !model.history.holdsFirst(HistoryModel.Key(channel: $0)) }
+            return HistoryModel.BoardInputs(channels: [self.channel, self.second, self.third], shownEnded: 20, recent: 10, recentComplete: true, horizonChannel: open)
+        }
+        model.history.showBoard()
+        await settle(source)
+        XCTAssertEqual(source.asked.count, 8, "the three first pages and the cap of five: no chain")
+        XCTAssertFalse(model.history.isBoardAsking)
+    }
+
+    /// Recent complete and the 20 rows loaded, but fewer than 10 in Ended: the chain goes on until Ended holds 10.
+    func testTheOpeningBoardGoesOnWhileEndedHoldsFewerThanTenRowsWhateverRecentHolds() async {
+        let (model, source) = rig()
+        provideOpening(model, source, [channel, second, third], recent: 15, completeAfter: 0)
+        model.history.showBoard()
+        await settle(source)
+        XCTAssertEqual(source.asked.count, 10, "one Ended row for each page asked: the tenth page is the last, though 25 rows were shown from the fifth")
+        XCTAssertEqual(model.history.board?().shownEnded, 25)
+        XCTAssertFalse(model.history.isBoardAsking)
+    }
+
+    /// A history that ends before Recent is complete ends the chain: the last page lands, and nothing is asked after it.
+    func testTheOpeningBoardStopsWhenTheHistoryEndsWithRecentIncomplete() async {
+        let (model, source) = rig()
+        source.script = { _ in (10, source.asked.count >= 12) }
+        provideOpening(model, source, [channel, second, third], recent: 20, completeAfter: 1000)
+        model.history.showBoard()
+        await until("every channel holds its first message") { [self.channel, self.second, self.third].allSatisfy { model.history.holdsFirst(self.key($0)) } }
+        await settle(source)
+        XCTAssertFalse(model.history.isBoardAsking)
+        let asked = source.asked.count
+        await settle(source)
+        XCTAssertEqual(source.asked.count, asked, "nothing more is asked once every channel holds its first message")
+        XCTAssertLessThan(asked, 40, "the chain ended with the history, not by a cap")
+    }
+
+    /// A page nothing answered ends the chain even while Recent is incomplete.
+    func testTheOpeningBoardDoesNotGoOnAfterAStuckPageWhileRecentIsIncomplete() async {
+        let (model, source) = rig()
+        source.moves = false
+        provideOpening(model, source, [channel, second, third], recent: 20, completeAfter: 1000)
+        model.history.showBoard()
+        await settle(source)
+        XCTAssertEqual(source.asked.count, 1)
+        XCTAssertFalse(model.history.isBoardAsking)
+    }
+
+    /// Leaving the board mid-chain ends it, with Recent incomplete.
+    func testLeavingTheBoardEndsTheOpeningGoesWhileRecentIsIncomplete() async {
+        let (model, source) = rig()
+        provideOpening(model, source, [channel, second, third], recent: 20, completeAfter: 1000)
+        source.holdBack = true
+        model.history.showBoard()
+        await until("page 1") { source.asked.count == 1 }
+        model.history.show(second)
+        source.holdBack = false
+        source.release()
+        await settle(source)
+        XCTAssertFalse(model.history.isBoardAsking)
+        let asked = source.asked.count
+        XCTAssertLessThan(asked, 8)
+        await settle(source)
+        XCTAssertEqual(source.asked.count, asked)
+    }
+
     /// The board's inputs with the opening goal reached (20 ended rows shown) and kept: only the end row asks the goes now, whatever the pages add.
     private func provideGoalReached(_ model: ConversationModel, _ channels: [Data]) {
         model.history.board = { [weak model] in
-            guard let model else { return HistoryModel.BoardInputs(channels: [], shownEnded: 0, horizonChannel: nil) }
+            guard let model else { return HistoryModel.BoardInputs(channels: [], shownEnded: 0, recent: 0, recentComplete: true, horizonChannel: nil) }
             let open = channels.first { !model.history.holdsFirst(HistoryModel.Key(channel: $0)) }
-            return HistoryModel.BoardInputs(channels: channels, shownEnded: HistoryModel.endedRows, horizonChannel: open)
+            return HistoryModel.BoardInputs(channels: channels, shownEnded: HistoryModel.endedRows, recent: 0, recentComplete: true, horizonChannel: open)
         }
     }
 
@@ -1266,10 +1383,10 @@ final class HistoryModelTests: XCTestCase {
         box.list = [channel, second]
         source.script = { key in (10, (source.floors[key] ?? 100) <= 30) } // each channel's first message is 70 positions down
         model.history.board = { [weak model] in
-            guard let model else { return HistoryModel.BoardInputs(channels: [], shownEnded: 0, horizonChannel: nil) }
+            guard let model else { return HistoryModel.BoardInputs(channels: [], shownEnded: 0, recent: 0, recentComplete: true, horizonChannel: nil) }
             let done = Set(box.list.filter { model.history.holdsFirst(HistoryModel.Key(channel: $0)) })
             let board = SessionsBoard(model: model.reading, channels: box.list, done: done, floors: model.history.floors, now: Date())
-            return HistoryModel.BoardInputs(channels: box.list, shownEnded: board.ended.count, horizonChannel: board.horizonChannel)
+            return HistoryModel.BoardInputs(channels: box.list, shownEnded: board.endedLoaded, recent: board.recent.count, recentComplete: board.recentComplete, horizonChannel: board.horizonChannel)
         }
         model.history.reachedBoardEnd() // the end row is on screen from the first draw
         model.history.showBoard()
@@ -1292,7 +1409,7 @@ final class HistoryModelTests: XCTestCase {
     /// `loaded` skips its first page.
     func testARestartWhileTheBoardReadsAHomeAsksThatChannelsFirstPageAgain() async {
         let (model, source) = rig()
-        model.history.board = { HistoryModel.BoardInputs(channels: [self.channel, self.second], shownEnded: 0, horizonChannel: nil) }
+        model.history.board = { HistoryModel.BoardInputs(channels: [self.channel, self.second], shownEnded: 0, recent: 0, recentComplete: true, horizonChannel: nil) }
         source.holdBack = true
         model.history.showBoard()
         await until("page 1") { source.asked.count == 1 }
@@ -1320,9 +1437,9 @@ final class HistoryModelTests: XCTestCase {
         source.script = { key in (10, source.asked.filter { $0 == key }.count >= 6) } // a channel's first message is held by its sixth page
         let listed = [channel, second]
         model.history.board = { [weak model] in
-            guard let model else { return HistoryModel.BoardInputs(channels: [], shownEnded: 0, horizonChannel: nil) }
+            guard let model else { return HistoryModel.BoardInputs(channels: [], shownEnded: 0, recent: 0, recentComplete: true, horizonChannel: nil) }
             let open = listed.first { !model.history.holdsFirst(HistoryModel.Key(channel: $0)) }
-            return HistoryModel.BoardInputs(channels: listed, shownEnded: HistoryModel.endedRows, horizonChannel: open)
+            return HistoryModel.BoardInputs(channels: listed, shownEnded: HistoryModel.endedRows, recent: 0, recentComplete: true, horizonChannel: open)
         }
         model.history.reachedBoardEnd()
         model.history.showBoard()
@@ -1359,7 +1476,7 @@ final class HistoryModelTests: XCTestCase {
     /// ending on its goal must not drop the pages the board shows.
     func testTheLeftChannelsGoEndingAfterTheBoardPagedItLeavesNoDropWhenTheBoardGoEnds() async {
         let (model, source) = rig()
-        provide(model, source, [channel], perEnded: 1)
+        provide(model, source, [channel], perEnded: 1, minus: 10) // 20 ended rows from the third page
         source.holdBack = true
         model.history.show(channel)
         await until("page 1") { source.asked.count == 1 }
@@ -1634,7 +1751,7 @@ private struct HostedBoard: View {
                           channels: MainWindow.ordered(reading), firstChannel: nil, chosen: nil, compact: false, open: { _ in }, show: { _ in })
             .onAppear {
                 model.history.board = { [weak model] in
-                    model.map { SessionsBoard.inputs(history: $0.history, now: Date()) } ?? HistoryModel.BoardInputs(channels: [], shownEnded: 0, horizonChannel: nil)
+                    model.map { SessionsBoard.inputs(history: $0.history, now: Date()) } ?? HistoryModel.BoardInputs(channels: [], shownEnded: 0, recent: 0, recentComplete: true, horizonChannel: nil)
                 }
                 model.history.showBoard()
             }
