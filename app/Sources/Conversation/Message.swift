@@ -4,6 +4,7 @@
 import CryptoKit
 import Foundation
 import ProtocolHost
+import UniformTypeIdentifiers
 
 /// How one message names another (PD 6.4 `re`): its sender and its name.
 public struct MessageRef: Hashable, Sendable {
@@ -174,6 +175,9 @@ public struct FileInfo: Sendable, Equatable {
 
     /// The same file under another name.
     public func named(_ name: String) -> FileInfo { FileInfo(blob: blob, size: size, type: type, name: name) }
+
+    /// The types that go as images; the thread draws a file of one as a thumbnail, and the composer sends one as an image (`Attachment.imageTypes`).
+    public static let imageTypes = Set([UTType.png, .jpeg, .gif, .webP].compactMap(\.preferredMIMEType))
 }
 
 /// What a body says, by kind. Requests and replies keep their JSON as written: the screen of questions and
@@ -347,12 +351,14 @@ public struct Message: Sendable, Equatable {
         if let device = view["re"]?["device"]?.bytesValue, let n = view["re"]?["name"]?.bytesValue {
             re = MessageRef(device: device, name: n)
         } else { re = nil }
-        files = (view["files"]?.arrayValue ?? []).compactMap { f in
+        let held: [FileInfo] = (view["files"]?.arrayValue ?? []).compactMap { f in
             guard let blob = f["blob"]?.bytesValue, let size = f["size"]?.numberValue, let type = f["type"]?.stringValue,
                   let name = f["name"]?.stringValue else { return nil }
             return FileInfo(blob: blob, size: Int(size), type: type, name: name)
         }
         let fields = view["text"]?.stringValue.flatMap(Self.object)
+        // The body writes its files by blob id, so the order the owner placed the images in is the content's `images` (images in place design, 4.4).
+        files = kind == 2 ? Self.placed(held, by: fields) : held
         opened = fields != nil
         if let device = view["thread"]?["device"]?.bytesValue, let n = view["thread"]?["name"]?.bytesValue {
             thread = MessageRef(device: device, name: n).hex
@@ -370,6 +376,34 @@ public struct Message: Sendable, Equatable {
         modified = kind == 5 ? (fields?["modified"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } : nil
         noSession = kind == 5 && fields?["session"] as? Bool == false
         body = fields.map { Self.body(kind: Int(kind), $0, text: view["text"]?.stringValue ?? "") } ?? .unreadable
+    }
+
+    /// `files` with the images a prompt's `images` names first, in the order of its entries, then the others as they were; `files` as they were when any entry is
+    /// malformed (the bot's rules of `images`: a list of `{at, sha256}` with `at` an integer inside the text and on no half of a surrogate pair, offsets
+    /// rising, `sha256` 64 lowercase hex digits) or its `name` is not the name of exactly one file of the message, of an image type, which no other entry names.
+    static func placed(_ files: [FileInfo], by fields: [String: Any]?) -> [FileInfo] {
+        guard let list = fields?["images"] as? [Any], let text = (fields?["text"] as? String).map({ Array($0.utf16) }) else { return files }
+        var named: [FileInfo] = []
+        var last = -1
+        for case let entry as [String: Any] in list {
+            guard let at = integer(entry["at"]), at > last, at <= text.count, let hash = entry["sha256"] as? String, hash.utf8.count == 64,
+                  hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                  !(at > 0 && at < text.count && UTF16.isLeadSurrogate(text[at - 1]) && UTF16.isTrailSurrogate(text[at])),
+                  let name = entry["name"] as? String, !named.contains(where: { $0.name == name }),
+                  case let matching = files.filter({ $0.name == name }), matching.count == 1, FileInfo.imageTypes.contains(matching[0].type)
+            else { return files }
+            (last, named) = (at, named + matching)
+        }
+        // An entry that is no object is malformed too: the loop skipped it.
+        guard named.count == list.count else { return files }
+        return named + files.filter { file in !named.contains { $0.blob == file.blob } }
+    }
+
+    /// A JSON number with a whole value (`5` and `5.0`, as `Number.isInteger` reads them), not a boolean.
+    private static func integer(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(), number.doubleValue == number.doubleValue.rounded(),
+              abs(number.doubleValue) < 1e15 else { return nil }
+        return number.intValue
     }
 
     /// A JSON boolean: `1` is not one.

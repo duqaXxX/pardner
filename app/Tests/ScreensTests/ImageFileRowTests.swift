@@ -345,6 +345,35 @@ final class ImageFileRowTests: XCTestCase {
         XCTAssertEqual(name, "shot.png", "an arrow onto the image opens the content a click on it opens")
     }
 
+    /// The names of the files the viewer's arrows pass in the thread of an owner's prompt whose body holds `files` in blob order and whose content is `content`.
+    private func arrowOrder(_ content: [String: Any], files: [FileInfo]) throws -> [String] {
+        var model = ReadingModel()
+        model.setOwnDevices([person])
+        let root = MessageRef(device: person, name: Data(repeating: 1, count: 16))
+        model.take(view: .object([
+            "do": .string("message"), "position": .number(1), "channel": .bytes(channel), "sender": .bytes(person), "name": .bytes(Data(repeating: 1, count: 16)),
+            "epoch": .bytes(Data(repeating: 9, count: 32)), "time": .number(1_700_000_001_000), "kind": .number(2), "to": .bytes(bot), "blobs": .array([]), "again": .bool(false),
+            "files": .array(files.map { .object(["blob": .bytes($0.blob), "size": .number(Double($0.size)), "type": .string($0.type), "name": .string($0.name)]) }),
+            "re": .null, "thread": .null, "text": .string(String(decoding: try JSONSerialization.data(withJSONObject: content), as: UTF8.self)),
+        ]))
+        let o = FileOpener(conversation: ConversationModel(reading: model), devices: DevicesModel(state: DevicesState()), send: { _, _ in .ended }, fetch: { _, _ in .gone })
+        let first = try XCTUnwrap(files.first)
+        let sequence = o.sequence(of: FileWindowContent(channel: channel, thread: root.hex, bot: person, source: .sent(blob: first.blob, name: first.name, size: first.size, type: first.type, at: at)))
+        return sequence.compactMap { if case .sent(_, let name, _, _, _) = $0.source { name } else { nil } }
+    }
+
+    func testTheViewersArrowsFollowTheOrderOfTheMarkersOfAnOwnersPrompt() throws {
+        // Images in place design, 4.4 (D7): the body holds the files by blob id, which the markers' order replaces for the arrows as it does for the thread.
+        let files = [info(0x31, "b.png", type: "image/png"), info(0x32, "a.png", type: "image/png"), info(0x33, "notes.txt", type: "text/plain")]
+        let hash = String(repeating: "a", count: 64)
+        let entries: [[String: Any]] = [["at": 9, "sha256": hash, "name": "a.png"], ["at": 18, "sha256": hash, "name": "b.png"]]
+        XCTAssertEqual(try arrowOrder(["text": "[Image 1][Image 2]", "images": entries], files: files), ["a.png", "b.png", "notes.txt"])
+        // Any malformed entry (here an offset past the text) leaves the order the body has, said nowhere.
+        let bad: [[String: Any]] = [["at": 9, "sha256": hash, "name": "a.png"], ["at": 40, "sha256": hash, "name": "b.png"]]
+        XCTAssertEqual(try arrowOrder(["text": "[Image 1][Image 2]", "images": bad], files: files), ["b.png", "a.png", "notes.txt"])
+        XCTAssertEqual(try arrowOrder(["text": "[Image 1][Image 2]"], files: files), ["b.png", "a.png", "notes.txt"], "an older app's prompt")
+    }
+
     // MARK: a file's type in words
 
     func testAnOctetStreamFileIsNamedByItsNamesExtensionAndATypedFileByItsType() {

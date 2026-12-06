@@ -203,4 +203,89 @@ final class MainScreenTests: XCTestCase {
         XCTAssertEqual(MainScreen.frameSize(CGSize(width: 640, height: 520), bar: .frame, titleBar: 32), CGSize(width: 640, height: 520))
         XCTAssertEqual(MainScreen.frameSize(CGSize(width: 400, height: 301), bar: .inSize, titleBar: 32), CGSize(width: 400, height: 301))
     }
+
+    // MARK: the composer's window (expanded composer design, 3)
+
+    func testTheComposersWindowIsSixtyPercentOfTheMainWindowCentredOverIt() {
+        // The main window's AppKit frame on the primary: 1280 by 800, its top 100 points under the top of the display.
+        let main = CGRect(x: 200, y: 1080 - 100 - 800, width: 1280, height: 800)
+        let frame = MainScreen.centred(share: 0.6, over: MainScreen.placementRect(main, primary: primary.frame), in: rect(primary))
+        XCTAssertEqual(frame.size, CGSize(width: 768, height: 480))
+        XCTAssertEqual(frame.midX, 200 + 640, accuracy: 0.001)
+        XCTAssertEqual(frame.midY, 100 + 400, accuracy: 0.001)
+    }
+
+    func testTheComposersWindowIsCutToTheVisibleRectAndStaysInside() {
+        let target = rect(primary)
+        // A main window larger than the display and past its bottom edge: 60% of it is cut to the rect, and the frame slides back inside.
+        let main = CGRect(x: -100, y: 1080 - 500 - 2000, width: 4000, height: 2000)
+        let frame = MainScreen.centred(share: 0.6, over: MainScreen.placementRect(main, primary: primary.frame), in: target)
+        XCTAssertEqual(frame.size, target.size, "2400 by 1200 is cut to the visible rect")
+        XCTAssertTrue(target.contains(frame), "\(frame) is not inside \(target)")
+    }
+
+    func testTheComposersWindowOfAMainWindowPartlyOffTheDisplayStaysInsideIt() {
+        let target = rect(primary)
+        let main = CGRect(x: 1500, y: 700, width: 1000, height: 700)
+        let frame = MainScreen.centred(share: 0.6, over: MainScreen.placementRect(main, primary: primary.frame), in: target)
+        XCTAssertEqual(frame.size, CGSize(width: 600, height: 420))
+        XCTAssertTrue(target.contains(frame), "\(frame) is not inside \(target)")
+    }
+
+    func testWithNoMainWindowTheComposersWindowIsSixtyPercentOfTheRectCentred() {
+        let target = rect(nil)
+        let frame = MainScreen.centred(share: 0.6, over: nil, in: target)
+        XCTAssertEqual(frame, CGRect(x: 384, y: 31 + 988 * 0.2, width: 1152, height: 988 * 0.6))
+    }
+
+    func testTheComposersWindowOnAnotherDisplayFollowsTheMainWindowThere() {
+        // The main window on the display to the right: the window is centred over it, in that display's coordinates.
+        let main = CGRect(x: 2200, y: 200, width: 1000, height: 600)
+        let frame = MainScreen.centred(share: 0.6, over: MainScreen.placementRect(main, primary: primary.frame), in: rect(right))
+        XCTAssertEqual(frame.size, CGSize(width: 600, height: 360))
+        XCTAssertEqual(frame.midX, 2700, accuracy: 0.001)
+        XCTAssertEqual(frame.midY, 1080 - 500, accuracy: 0.001)
+    }
+
+    /// A visible titled window on the first screen of this machine, `frame` in AppKit coordinates.
+    private func shown(at frame: CGRect) throws -> NSWindow {
+        _ = NSApplication.shared
+        try XCTSkipIf(NSScreen.screens.isEmpty, "no display to place a window on")
+        let window = NSWindow(contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.setFrame(frame, display: false)
+        window.orderFront(nil)
+        addTeardownBlock { window.close() }
+        return window
+    }
+
+    func testTheRealMainWindowsFrameGivesTheComposersWindowAtEveryOpening() throws {
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let visible = screen.visibleFrame
+        let main = try shown(at: CGRect(x: visible.minX + 50, y: visible.minY + 50, width: visible.width * 0.5, height: visible.height * 0.5))
+        let fallback = MainScreen.placementRect(visible, primary: screen.frame)
+        let first = MainScreen.composerFrame(over: main, fallback: fallback)
+        XCTAssertEqual(first.width, main.frame.width * 0.6, accuracy: 0.5)
+        XCTAssertEqual(first.height, main.frame.height * 0.6, accuracy: 0.5)
+        // Centred over the main window, in placement coordinates (y down from the primary's top).
+        XCTAssertEqual(first.midX, main.frame.midX, accuracy: 0.5)
+        XCTAssertEqual(first.midY, screen.frame.maxY - main.frame.midY, accuracy: 0.5)
+        // The owner moved and resized the main window, and the window the first opening made is gone: the next opening follows the main window as it is now.
+        main.setFrame(CGRect(x: visible.minX + 100, y: visible.minY + 20, width: visible.width * 0.4, height: visible.height * 0.4), display: false)
+        let second = MainScreen.composerFrame(over: main, fallback: fallback)
+        XCTAssertEqual(second.width, main.frame.width * 0.6, accuracy: 0.5)
+        XCTAssertEqual(second.height, main.frame.height * 0.6, accuracy: 0.5)
+        XCTAssertEqual(second.midX, main.frame.midX, accuracy: 0.5)
+        XCTAssertNotEqual(first, second)
+        // Asked again with nothing changed, it gives the same frame.
+        XCTAssertEqual(MainScreen.composerFrame(over: main, fallback: fallback), second)
+    }
+
+    func testAMainWindowThatIsNotVisibleLeavesTheComposersWindowSixtyPercentOfTheFallbackRect() throws {
+        _ = NSApplication.shared
+        let closed = hidden("main", at: CGRect(x: 100, y: 300, width: 900, height: 500))
+        let fallback = CGRect(x: 0, y: 31, width: 1920, height: 988)
+        XCTAssertEqual(MainScreen.composerFrame(over: closed, fallback: fallback), MainScreen.centred(share: 0.6, over: nil, in: fallback))
+        XCTAssertEqual(MainScreen.composerFrame(over: nil, fallback: fallback), MainScreen.centred(share: 0.6, over: nil, in: fallback))
+    }
 }
