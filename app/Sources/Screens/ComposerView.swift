@@ -14,6 +14,8 @@ struct ComposerField: NSViewRepresentable {
     @Binding var height: CGFloat
     /// How far the field is scrolled, which the chip over its first line follows.
     @Binding var scroll: CGFloat
+    /// How far the first line's text sits below a plain line's, which a thumbnail on that line causes: the chip over the line follows its words down.
+    @Binding var drop: CGFloat
     /// The room of the bot's chip, which the first line of the text starts after.
     var indent: CGFloat = 0
     /// Whether the field fills the room it is given (the composer's window) instead of growing from two lines to eight.
@@ -41,8 +43,10 @@ struct ComposerField: NSViewRepresentable {
         }
         model.inlineReadEnded = { [weak view, weak coordinator = context.coordinator] in
             guard let view, let coordinator else { return }
-            // `Image N…` is now `Image N`, or the marker is one that stands for no image.
+            // `Image N…` is now the thumbnail, or the marker is one that stands for no image. The thumbnail's line is taller than the chip's: the field is measured
+            // again here, since no SwiftUI update is owed to come after this one (the CI runner showed the field left at its old height).
             coordinator.refreshMarkers(view)
+            coordinator.measure(view)
             coordinator.removeOrphansSoon(view)
         }
         model.attachAtCaret = { [weak view, weak model] sources in
@@ -265,7 +269,7 @@ struct ComposerField: NSViewRepresentable {
         }
 
         /// The field's height: two lines at rest, its lines up to eight, then the scroll view scrolls.
-        func measure(_ view: NSTextView) {
+        @MainActor func measure(_ view: NSTextView) {
             guard let layout = view.layoutManager, let container = view.textContainer else { return }
             layout.ensureLayout(for: container)
             let line = layout.defaultLineHeight(for: ComposerMarkdown.font(strong: false, emphasis: false, code: false, block: nil))
@@ -274,6 +278,10 @@ struct ComposerField: NSViewRepresentable {
                 let wanted = min(max(layout.usedRect(for: container).height, line * 2), line * 8)
                 if abs(parent.height - wanted) > 0.5 { parent.height = wanted }
             }
+            // The label sits where a plain first line's text does: a thumbnail on that line lowers the words, and the label with them. Written on a later turn, as the scroll offset is.
+            var drop: CGFloat = 0
+            if layout.numberOfGlyphs > 0 { drop = max(layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height - line, 0) }
+            DispatchQueue.main.async { [self] in if parent.drop != drop { parent.drop = drop } }
             // A field made again for another composer starts at the top, with no notice of it.
             scrolled(to: view.enclosingScrollView?.contentView.bounds.origin.y ?? 0)
         }
@@ -639,6 +647,7 @@ struct ComposerView: View {
     @State private var height: CGFloat = 34
     @State private var chipWidth: CGFloat = 0
     @State private var scroll: CGFloat = 0
+    @State private var drop: CGFloat = 0
 
     /// The height the window's views ask for: all of it. The small composer asks for its lines.
     private var fill: CGFloat? { inWindow ? CGFloat.infinity : nil }
@@ -691,7 +700,7 @@ struct ComposerView: View {
                     if model.text.isEmpty {
                         ComposerHint(suggestion: model.suggestion, placeholder: model.placeholder, indent: indent)
                     }
-                    ComposerField(model: model, height: $height, scroll: $scroll, indent: indent, fills: inWindow, expand: expand)
+                    ComposerField(model: model, height: $height, scroll: $scroll, drop: $drop, indent: indent, fills: inWindow, expand: expand)
                         .id("\(model.channel.base64EncodedString())/\(model.thread ?? "")")
                         // The window's field takes the window's height; the small one is as high as its lines.
                         .frame(height: inWindow ? nil : height).frame(maxHeight: fill)
@@ -706,7 +715,7 @@ struct ComposerView: View {
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(PardnerColor.mentionBg, in: RoundedRectangle(cornerRadius: PardnerMetrics.controlRadius))
                             .onGeometryChange(for: CGFloat.self, of: \.size.width) { chipWidth = $0 }
-                            .offset(y: -scroll)
+                            .offset(y: drop - scroll)
                             .allowsHitTesting(false)
                     }
                 }
