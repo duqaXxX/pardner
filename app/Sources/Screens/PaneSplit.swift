@@ -266,6 +266,9 @@ final class WindowColumnsController: NSViewController {
         super.viewDidLoad()
         columns.loadViewIfNeeded() // its items, and so the sidebar's view, exist from here
         header.sizingOptions = [] // the constraints below size it; its content's own size would fight them
+        // The header stands at the window's top edge, so its host would take the title bar's 32 point inset as its safe area, and the pane's `ignoresSafeArea` would then make
+        // the content 32 points taller than the host and centre it: the header's background ended 16 points under the header and covered the panel's top and the divider.
+        header.safeAreaRegions = []
         for child in [columns, header] {
             addChild(child)
             view.addSubview(child.view)

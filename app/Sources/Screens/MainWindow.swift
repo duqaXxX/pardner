@@ -265,8 +265,9 @@ public struct MainWindow: View {
             if let opener, let content = opener.shown { viewer(content, opener: opener, icons: icons) } else if let issues = githubPanel?.viewer, issues.isOpen { issueCard(issues) }
         }
         .frame(minWidth: Self.leastWidth(panelOpen: panelOpen))
-        // The window's top edge is the window's own, under the hidden title bar. Each pane's host has a 32 point inset there (measured, macOS 27):
-        // the three columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights.
+        // The window's top edge is the window's own, under the hidden title bar. The sidebar's and the conversation's hosts have a 32 point inset there
+        // (measured, macOS 27): the columns draw their headers from the top edge, as the design does, and the sidebar's header leaves room for the traffic lights. The channel's
+        // header's host takes no safe area (`WindowColumnsController`), so its pane's `ignoresSafeArea` has nothing to extend.
         .ignoresSafeArea(.container, edges: .top)
         // The panel stays while its thread is in the channel now shown: a row of the board opens its thread with its channel, and `Go to #channel` shows the thread's own.
         .onChange(of: shown?.id) { _, now in
@@ -336,7 +337,8 @@ public struct MainWindow: View {
             panel: pane(Group {
                 if let c = shown, let side = shownSide { sidePanel(side, channel: c, icons: icons, github: github) }
             }),
-            // One header over the conversation and the panel; it goes through `pane` for the font, the environment (`deletions`) and Escape.
+            // One header over the conversation and the panel; it goes through `pane` for the font, the environment (`deletions`) and Escape. Its host takes no safe area
+            // (`WindowColumnsController`), so `underTitleBar` extends nothing here.
             header: pane(Group {
                 if let board {
                     BoardHeader(summary: board.summary)
