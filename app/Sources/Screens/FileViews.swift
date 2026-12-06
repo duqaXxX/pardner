@@ -93,19 +93,19 @@ struct ImageFileView: NSViewRepresentable {
         }
     }
 
-    final class Scroll: NSScrollView {
+    final class Scroll: AppNSScrollView {
         var fitted = false
         /// Told the magnification each time the view changes it itself (a pinch, the fit to the view).
         var magnified: ((CGFloat) -> Void)?
         /// The bar's zoom as of the last update, so that only a change of it is applied: a stale update never undoes what the view has just told.
         var seen: CGFloat = 1
 
-        override init(frame: NSRect) {
-            super.init(frame: frame)
+        init() {
+            super.init(axes: [.vertical, .horizontal])
             NotificationCenter.default.addObserver(self, selector: #selector(pinched), name: NSScrollView.didEndLiveMagnifyNotification, object: self)
         }
 
-        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError("ImageFileView.Scroll is made in code") }
 
         /// The size the view was last fitted at and the magnification the fit gave: a view that grows or shrinks while it still shows that magnification (the owner
         /// has not zoomed) is fitted again, as when the viewer's thread panel closes.
@@ -134,10 +134,6 @@ struct ImageFileView: NSViewRepresentable {
         scroll.minMagnification = 0.1
         scroll.maxMagnification = 8
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = true
-        // A scroll bar set to show always takes room beside the fitted image and would show with nothing to scroll (the maintainer's screenshot, 2026-11-30).
-        scroll.autohidesScrollers = true
         scroll.documentView = NSImageView(frame: NSRect(origin: .zero, size: image.size))
         update(scroll)
         return scroll

@@ -260,7 +260,7 @@ struct BotsPane: View {
                     Button("Back") { model.back() }.buttonStyle(PardnerButton(prominent: false)).accessibilityLabel("Back to the bots")
                 }
             }
-            ScrollView {
+            AppScrollView {
                 VStack(alignment: .leading, spacing: PardnerMetrics.gap * 1.5) {
                     switch page {
                     case .list: list

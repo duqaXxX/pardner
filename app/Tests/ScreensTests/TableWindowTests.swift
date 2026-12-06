@@ -19,19 +19,19 @@ final class TableWindowTests: XCTestCase {
         return ([header, rule] + body).joined(separator: "\n")
     }
 
-    /// The ideal size of `root` laid out `width` wide (nil: unconstrained) in an offscreen window, and how many of its scroll views have a horizontal scroller.
-    private func measure<V: View>(_ root: V, width: CGFloat? = nil) -> (size: CGSize, scrollers: Int) {
+    /// The ideal size of `root` laid out `width` wide (nil: unconstrained) in an offscreen window, how many horizontal bars of the app's own it holds, and how many scroll
+    /// views of any kind hold a document wider than their view (a sideways scroll with no bar of ours is one).
+    private func measure<V: View>(_ root: V, width: CGFloat? = nil) -> (size: CGSize, bars: Int, sideways: Int) {
         _ = NSApplication.shared
         PardnerFonts.register()
         let hosting = ScrollHost.host(root.frame(width: width))
         defer { hosting.window?.orderOut(nil) }
         hosting.layoutSubtreeIfNeeded()
-        return (hosting.fittingSize, horizontalScrollers(in: hosting))
-    }
-
-    private func horizontalScrollers(in view: NSView) -> Int {
-        let own = (view as? NSScrollView).map { $0.hasHorizontalScroller ? 1 : 0 } ?? 0
-        return own + view.subviews.reduce(0) { $0 + horizontalScrollers(in: $1) }
+        func sideways(_ view: NSView) -> Int {
+            let own = (view as? NSScrollView).map { ($0.documentView?.frame.width ?? 0) > $0.contentView.bounds.width + 1 ? 1 : 0 } ?? 0
+            return own + view.subviews.reduce(0) { $0 + sideways($1) }
+        }
+        return (hosting.fittingSize, BarHost.bars(in: hosting).filter { $0.axis == .horizontal }.count, sideways(hosting))
     }
 
     // MARK: which columns are drawn
@@ -68,8 +68,9 @@ final class TableWindowTests: XCTestCase {
 
     func testATableThatDoesNotFitHasNoSideScrollAndStandsOnItsRowsAndAFooter() {
         let wide = grid(columns: 20, cell: "abcdefghijklmnopqrst")
-        let (size, scrollers) = measure(MarkdownView(text: wide), width: 400)
-        XCTAssertEqual(scrollers, 0, "no sideways scroll view, so no bar")
+        let (size, bars, sideways) = measure(MarkdownView(text: wide), width: 400)
+        XCTAssertEqual(bars, 0, "no sideways scroll view, so no bar")
+        XCTAssertEqual(sideways, 0, "and no scroll view of another kind with a document wider than its view")
         let height = size.height
         XCTAssertGreaterThan(height, 98 + 12, "the rows and a footer under them")
         XCTAssertLessThan(height, 98 + 60, "the rows are not wrapped: every row is one line")
@@ -167,7 +168,22 @@ final class TableWindowTests: XCTestCase {
         XCTAssertLessThanOrEqual(window.size.width, screen.width, "within the screen")
         // No cell wraps: the three rows are one line each.
         XCTAssertLessThan(window.size.height, 98 + 80)
-        XCTAssertGreaterThan(window.scrollers, 0, "past the screen it scrolls with the system's bars (and this count sees a horizontal scroller)")
+        XCTAssertGreaterThan(window.bars, 0, "past the screen it scrolls with the app's bars (and this count sees a horizontal one)")
         XCTAssertGreaterThan(measure(MarkdownView(text: wide, only: 0)).size.width, 400, "the table is not fitted to the width it is offered")
+    }
+
+    func testTheWindowsBarsLieOverTheTableAndTakeNoRoomFromIt() throws {
+        _ = NSApplication.shared
+        PardnerFonts.register()
+        let hosting = ScrollHost.host(TableWindow(content: TableContent(text: grid(columns: 20, cell: "abcdefghijklmnopqrst"), piece: 0)))
+        defer { hosting.window?.orderOut(nil) }
+        hosting.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(ScrollHost.scrollView(in: hosting))
+        scroll.scrollerStyle = .legacy
+        scroll.tile()
+        scroll.layoutSubtreeIfNeeded()
+        XCTAssertNotNil(BarHost.bar(.horizontal, in: hosting), "the app's own bar of each way the table scrolls")
+        XCTAssertNotNil(BarHost.bar(.vertical, in: hosting))
+        XCTAssertEqual(scroll.contentView.frame.size, scroll.frame.size, "the system's bars take no room, whatever the system setting says")
     }
 }

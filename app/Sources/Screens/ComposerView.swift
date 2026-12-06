@@ -25,8 +25,8 @@ struct ComposerField: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+    func makeNSView(context: Context) -> AppNSScrollView {
+        let scroll = AppNSScrollView()
         let view = ComposerTextView()
         // The markers are drawn by their attachments' own bounds and image, which TextKit 1 asks of them: the field is on it from the start, as its first pass of `measure` puts it.
         _ = view.layoutManager
@@ -67,19 +67,17 @@ struct ComposerField: NSViewRepresentable {
         model.hasMarkedText = false
         scroll.documentView = view
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.clipMoved(_:)), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         return scroll
     }
 
-    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+    static func dismantleNSView(_ scroll: AppNSScrollView, coordinator: Coordinator) {
         coordinator.parent.model.hasMarkedText = false
         NotificationCenter.default.removeObserver(coordinator)
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
+    func updateNSView(_ scroll: AppNSScrollView, context: Context) {
         guard let view = scroll.documentView as? NSTextView else { return }
         context.coordinator.parent = self
         view.isEditable = model.availability == .ready
@@ -884,7 +882,7 @@ struct FormattingRow: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             row
-            ScrollView(.horizontal, showsIndicators: false) { row }
+            AppScrollView(.horizontal, bars: false) { row }
         }
         .padding(.horizontal, PardnerMetrics.gap).padding(.vertical, 4)
     }
@@ -1038,7 +1036,7 @@ struct AttachmentChips: View {
     let model: ComposerModel
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        AppScrollView(.horizontal, bars: false) {
             HStack(spacing: 8) { ForEach(model.chips) { chip($0) } }
                 .padding(.horizontal, 14).padding(.top, 12)
         }
@@ -1072,7 +1070,7 @@ struct ReferenceChips: View {
     let model: ComposerModel
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        AppScrollView(.horizontal, bars: false) {
             HStack(spacing: 6) { ForEach(model.references, id: \.self) { chip($0) } }
                 .padding(.horizontal, 14).padding(.top, 12)
         }

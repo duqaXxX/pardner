@@ -82,7 +82,7 @@ struct FilesContent: View {
                     partial(list)
                 }
             } else {
-                ScrollView {
+                AppScrollView {
                     LazyVStack(spacing: 4) {
                         ForEach(rows) { row in
                             FilesRowView(row: row, label: FilesWords.changed(scope: list.scope), ticked: ticked(row), tickable: composer != nil,

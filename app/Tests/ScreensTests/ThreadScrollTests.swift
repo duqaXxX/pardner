@@ -9,20 +9,21 @@ import ProtocolHost
 import SwiftUI
 import XCTest
 
+/// What the thread tests share: the panel as the window builds it, a long thread and what is measured of it.
 @MainActor
-class ThreadScrollTests: XCTestCase {
+class ThreadScrollCase: XCTestCase {
     /// Whether the panel is built as the main window builds it, with the selector in its header (`ThreadScrollMainWindowTests`), or as the file viewer does, with the title row.
     var mainWindow: Bool { false }
 
     /// The thread's panel, with its composer when given, in the branch under test.
-    private func build(_ s: ScrollFixture, _ root: MessageRef, composer: ComposerModel? = nil) -> ThreadPanel {
+    func build(_ s: ScrollFixture, _ root: MessageRef, composer: ComposerModel? = nil) -> ThreadPanel {
         let selector: (options: [SidePanel.Pick], selection: Binding<SidePanel.Pick>)? = mainWindow ? ([.thread, .files, .github], .constant(.thread)) : nil
         return ThreadPanel(model: s.model, icons: [:], thread: s.model.channels[s.channel]!.threads[root.hex]!, close: {}, composer: composer, channel: composer == nil ? nil : s.channel, selector: selector)
     }
 
     /// A thread of ten questions with long answers, the last one still running; `tag` makes its names differ from another thread's.
     /// With `task`, an agent's line that stays open sits under the first question.
-    private func longThread(_ s: inout ScrollFixture, tag: UInt8 = 0, task: Bool = false) -> MessageRef {
+    func longThread(_ s: inout ScrollFixture, tag: UInt8 = 0, task: Bool = false) -> MessageRef {
         let root = s.put(2, s.alice, ["text": "start the work \(tag)"], to: s.bot)
         s.put(3, s.bot, [:], re: root)
         for i in 0..<10 {
@@ -38,9 +39,9 @@ class ThreadScrollTests: XCTestCase {
         return root
     }
 
-    private func panel(_ s: ScrollFixture, _ root: MessageRef) -> ThreadPanel { build(s, root) }
+    func panel(_ s: ScrollFixture, _ root: MessageRef) -> ThreadPanel { build(s, root) }
 
-    private func send(_ s: inout ScrollFixture, _ root: MessageRef, _ text: String, answer: UInt8) -> MessageRef {
+    func send(_ s: inout ScrollFixture, _ root: MessageRef, _ text: String, answer: UInt8) -> MessageRef {
         let prompt = s.put(2, s.alice, ["text": text, "thread": root.hex], to: s.bot)
         s.put(3, s.bot, [:], re: prompt)
         let running = MessageRef(device: s.bot, name: Data(repeating: answer, count: 16))
@@ -49,7 +50,7 @@ class ThreadScrollTests: XCTestCase {
     }
 
     /// The frame, in the scroll view's document, of the text view of the newest row, found by a word of its text; nil while that row is not built.
-    private func newestRow(_ hosting: NSView, holding word: String) -> (frame: CGRect, visible: CGRect, documentHeight: CGFloat)? {
+    func newestRow(_ hosting: NSView, holding word: String) -> (frame: CGRect, visible: CGRect, documentHeight: CGFloat)? {
         guard let scroll = ScrollHost.scrollView(in: hosting), let document = scroll.documentView else { return nil }
         func found(_ view: NSView) -> MessageTextView? {
             if let text = view as? MessageTextView, text.string.contains(word) { return text }
@@ -61,7 +62,7 @@ class ThreadScrollTests: XCTestCase {
 
     /// Asserts that the newest row (the text view holding `newest`) is in view at its bottom, and that rows are drawn. The owner sees the newest
     /// reply; the offset of the visible area to the end of the document is SwiftUI's and differs between macOS releases.
-    private func assertAtEnd(_ hosting: NSView, _ step: String, newest: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    func assertAtEnd(_ hosting: NSView, _ step: String, newest: String, file: StaticString = #filePath, line: UInt = #line) throws {
         let m = try XCTUnwrap(ScrollHost.measure(hosting), file: file, line: line)
         let note = "\(step): visible \(m.visible), document \(m.documentHeight), drawn \(m.drawn)"
         XCTAssertGreaterThan(m.drawn, 1000, "drawn rows, \(note)", file: file, line: line)
@@ -70,7 +71,7 @@ class ThreadScrollTests: XCTestCase {
         XCTAssertLessThanOrEqual(row.frame.maxY, row.visible.maxY, "the newest row ends in view, row \(row.frame), \(note)", file: file, line: line)
     }
 
-    private func wheelUp(_ scroll: NSScrollView, turns: Int) throws {
+    func wheelUp(_ scroll: NSScrollView, turns: Int) throws {
         for _ in 0..<turns {
             let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 400, wheel2: 0, wheel3: 0))
             scroll.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
@@ -78,7 +79,10 @@ class ThreadScrollTests: XCTestCase {
         }
         ScrollHost.spin(0.5)
     }
+}
 
+@MainActor
+class ThreadScrollTests: ThreadScrollCase {
     /// The visible area of the thread panel holds drawn rows at the end of the thread after a send, at 0.2 s and 1 s, after a second send and
     /// while the running answer grows.
     func testPanelShowsRowsAfterASend() throws {
@@ -287,9 +291,62 @@ class ThreadScrollTests: XCTestCase {
         }
     }
 
+    /// The frame and the visible area of the row of the first question, found by its text; nil while that row is not built.
+    private func firstQuestion(_ hosting: NSView) -> (frame: CGRect, visible: CGRect)? {
+        newestRow(hosting, holding: "question 0:").map { ($0.frame, $0.visible) }
+    }
+
+    /// A thread hosted at its end: the newest row is built and the view has stopped moving.
+    private func atEnd(_ hosting: NSView) {
+        BarHost.wait("the thread's end row to be built", until: { self.newestRow(hosting, holding: "Section 99") != nil })
+        PaneBar.rest(hosting, "the thread at its end")
+    }
+
+    /// A click on a task of the list brings the task's line into view: the panel's `reveal`, which the click calls, moves the view from the end of a long thread to the
+    /// line under the first question. The popover of an offscreen window takes no event, so the function is called as the click calls it.
+    func testATaskClickBringsItsLineIntoView() throws {
+        var s = ScrollFixture()
+        let root = longThread(&s, task: true)
+        let thread = s.model.channels[s.channel]!.threads[root.hex]!
+        let open = try XCTUnwrap(thread.openLines.first)
+        let view = panel(s, root)
+        let hosting = ScrollHost.host(view)
+        defer { hosting.window?.orderOut(nil) }
+        atEnd(hosting)
+        try assertAtEnd(hosting, "the opening", newest: "Section 99")
+        XCTAssertNil(firstQuestion(hosting), "the first question is far above the view")
+
+        view.reveal(open)
+        BarHost.wait("the first question to be built", until: { self.firstQuestion(hosting) != nil })
+        PaneBar.rest(hosting, "the view after the click")
+        let question = try XCTUnwrap(firstQuestion(hosting), "the first question is built after the click")
+        XCTAssertTrue(question.visible.contains(question.frame), "the line's row is in view, with the first question above it: question \(question.frame), visible \(question.visible)")
+    }
+
+    /// A click on a task in one thread, then another thread opened: the other opens at its end, and the click the panel keeps does not move it.
+    func testAnotherThreadOpensAtItsEndAfterATaskClick() throws {
+        var s = ScrollFixture()
+        let a = longThread(&s, task: true)
+        let b = longThread(&s, tag: 1, task: true)
+        let open = try XCTUnwrap(s.model.channels[s.channel]!.threads[a.hex]!.openLines.first)
+        let view = panel(s, a)
+        let hosting = ScrollHost.host(view)
+        defer { hosting.window?.orderOut(nil) }
+        atEnd(hosting)
+        view.reveal(open)
+        BarHost.wait("the first question to be built", until: { self.firstQuestion(hosting) != nil })
+        PaneBar.rest(hosting, "the view after the click")
+        XCTAssertNotNil(firstQuestion(hosting), "the click moved the first thread up")
+
+        hosting.rootView = panel(s, b)
+        BarHost.wait("the other thread's end row to be built", until: { self.firstQuestion(hosting) == nil && self.newestRow(hosting, holding: "Section 99") != nil })
+        PaneBar.rest(hosting, "the other thread at its end")
+        try assertAtEnd(hosting, "the other thread", newest: "Section 99")
+    }
+
     /// The id a click on a task of the list gives the scroll position (C2 3.3) is the id of that line's row, early in a long thread. The click
-    /// itself is not driven (a popover of an offscreen window takes no event here); the position's reaction to a later change of `scrolledID` was
-    /// measured once with a delayed assignment (the view went from the end to the top of a 10,750-point thread).
+    /// itself is not driven (a popover of an offscreen window takes no event here); the panel's `reveal`, which the click calls, is driven by
+    /// `testATaskClickBringsItsLineIntoView`, which moves the view from the end of the thread to that row.
     func testTheIdOfATasksLineNamesItsRowInTheLazyStack() throws {
         var s = ScrollFixture()
         let root = longThread(&s, task: true)
@@ -307,6 +364,6 @@ class ThreadScrollTests: XCTestCase {
 
 /// The same cases with the thread's panel built as the main window builds it (the selector in its header, one frame with the Files and GitHub panels).
 @MainActor
-final class ThreadScrollMainWindowTests: ThreadScrollTests {
+class ThreadScrollMainWindowTests: ThreadScrollTests {
     override var mainWindow: Bool { true }
 }

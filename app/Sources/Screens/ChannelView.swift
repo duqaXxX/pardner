@@ -44,7 +44,7 @@ struct ChannelView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PardnerMetrics.margin).padding(.vertical, PardnerMetrics.gap)
             }
             ScrollViewReader { proxy in
-                ScrollView {
+                AppScrollView(onBarMove: { revealing = nil }) {
                     LazyVStack(alignment: .leading, spacing: PardnerMetrics.messageGap) {
                         if let history { OlderRow(history: history, key: HistoryModel.Key(channel: channel.id), rows: channel.timeline.count) }
                         ForEach(channel.timeline, id: \.self) { position in

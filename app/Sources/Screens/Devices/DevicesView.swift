@@ -30,7 +30,7 @@ struct DevicesPane: View {
                     Button("Back") { model.back() }.buttonStyle(PardnerButton(prominent: false)).accessibilityLabel("Back to the devices")
                 }
             }
-            ScrollView {
+            AppScrollView {
                 VStack(alignment: .leading, spacing: PardnerMetrics.gap * 2) {
                     switch page {
                     case .list: DeviceList(model: model, rename: renameThisMac)

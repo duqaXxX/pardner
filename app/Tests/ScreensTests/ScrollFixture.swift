@@ -72,10 +72,14 @@ enum ScrollHost {
     /// Hosts `root` in an offscreen window; the window is closed by the caller through the returned view's window.
     static func host<V: View>(_ root: V) -> NSHostingView<V> {
         let hosting = NSHostingView(rootView: root)
-        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -3000, y: -3000), size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        // PROBE (#397, never merged): `ScrollProbe.shown` puts the window on screen, ordered front before the panel is hosted.
+        let shown = ScrollProbe.shown
+        let window = NSWindow(contentRect: NSRect(origin: shown ? NSPoint(x: 40, y: 40) : NSPoint(x: -3000, y: -3000), size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        if shown { window.orderFront(nil) }
         window.contentView = hosting
         hosting.frame = NSRect(origin: .zero, size: size)
         window.orderFront(nil)
+        if shown { ScrollProbe.log("probe window frame=\(window.frame) visible=\(window.isVisible) onScreen=\(window.screen != nil) screen=\(window.screen?.visibleFrame ?? .zero)") }
         return hosting
     }
 

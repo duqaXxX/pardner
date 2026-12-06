@@ -76,7 +76,7 @@ public struct MenuBarPanel: View {
 
     @ViewBuilder private func rows(_ board: SessionsBoard, look: SessionRowLook) -> some View {
         if !board.waiting.isEmpty || !board.running.isEmpty {
-            ScrollView {
+            AppScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     group("Waiting for you", board.waiting, look: look, first: true)
                     group("Running", board.running, look: look, first: board.waiting.isEmpty)

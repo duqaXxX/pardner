@@ -266,7 +266,7 @@ struct GithubCommitView: View {
             header(entry)
             Divider()
             ZStack {
-                ScrollView { content.id(entry.sha) }
+                AppScrollView { content.id(entry.sha) }
                 ViewerArrows(noun: "commit", previous: window.canMove(-1) ? { viewer.move(-1) } : nil, next: window.canMove(1) ? { viewer.move(1) } : nil)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

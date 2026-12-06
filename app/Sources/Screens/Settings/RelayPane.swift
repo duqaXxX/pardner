@@ -15,7 +15,7 @@ struct RelayPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PaneHeader(title: "Relay", subtitle: "The relay this Mac talks to.") {}
-            ScrollView {
+            AppScrollView {
                 VStack(alignment: .leading, spacing: PardnerMetrics.gap * 2.5) {
                     if let link {
                         if let relay = link.relay { address(relay.address) }

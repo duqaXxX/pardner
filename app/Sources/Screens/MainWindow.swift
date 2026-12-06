@@ -657,7 +657,7 @@ struct Sidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             SidebarHeader(link: link)
-            ScrollView { list(tree).padding(PardnerMetrics.gap * 1.5).padding(.top, Self.listTopPadding) }
+            AppScrollView { list(tree).padding(PardnerMetrics.gap * 1.5).padding(.top, Self.listTopPadding) }
             VStack(spacing: PardnerMetrics.gap * 1.5) {
                 UsageBoxes(model: model, bots: usageBots, now: now)
                 userRow

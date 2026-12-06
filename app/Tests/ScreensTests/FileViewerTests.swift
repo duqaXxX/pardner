@@ -5,6 +5,7 @@ import AppKit
 import SwiftUI
 @testable import Conversation
 import CoreServices
+import DesignSystem
 import Foundation
 import ProtocolHost
 @testable import Relay
@@ -120,27 +121,140 @@ final class FileViewerTests: XCTestCase {
         XCTAssertEqual(try scroll(small).magnification, 1, "a small image is not enlarged")
     }
 
-    func testAFittedImageShowsNoScrollBarWithScrollBarsThatAlwaysShow() throws {
-        // the maintainer's screenshot of 2026-11-30: with the scroll bars set to show always, a 1600 by 900 image fitted to the view had a horizontal scroll bar.
-        guard case .image(let image) = content("photo.png", encoded(1600, 900, as: .png)) else { return XCTFail("png") }
-        let host = NSHostingView(rootView: ImageFileView(image: image, magnification: .constant(1)))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 677, height: 391), styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        func find(_ view: NSView) -> NSScrollView? { (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first }
-        let scroll = try XCTUnwrap(find(host))
+    /// The image viewer hosted in a real window of the size of the maintainer's screenshot, with the system's bars set to show always: the setting that took room
+    /// beside a fitted image.
+    private func hostedImage(_ width: Int, _ height: Int, magnification: Binding<CGFloat> = .constant(1)) throws -> (window: NSWindow, scroll: ImageFileView.Scroll) {
+        guard case .image(let image) = content("photo.png", encoded(width, height, as: .png)) else { throw XCTSkip("the fixture is no image") }
+        let host = BarHost.host(ImageFileView(image: image, magnification: magnification), size: NSSize(width: 677, height: 391))
+        let window = try XCTUnwrap(host.window)
+        addTeardownBlock { window.contentView = nil; window.close() }
+        let scroll = try XCTUnwrap(ScrollHost.scrollView(in: host) as? ImageFileView.Scroll)
         scroll.scrollerStyle = .legacy
         scroll.tile()
         scroll.layoutSubtreeIfNeeded()
-        XCTAssertTrue(scroll.horizontalScroller?.isHidden ?? true, "the fitted image is as wide as the view: no horizontal scroll bar")
-        XCTAssertTrue(scroll.verticalScroller?.isHidden ?? true, "nor a vertical one")
+        return (window, scroll)
+    }
+
+    /// How far the image's top is above the view's: 0 when the view shows the top of the document (a non-flipped one, an image's).
+    private func fromTop(_ scroll: NSScrollView) -> CGFloat {
+        (scroll.documentView?.frame.maxY ?? 0) - scroll.documentVisibleRect.maxY
+    }
+
+    func testAFittedImageShowsNoBarOfTheAppsAndLosesNoRoomToASystemBar() throws {
+        // the maintainer's screenshot of 2026-11-30: with the scroll bars set to show always, a 1600 by 900 image fitted to the view had a horizontal scroll bar.
+        let (_, scroll) = try hostedImage(1600, 900)
+        XCTAssertFalse(scroll.hasVerticalScroller || scroll.hasHorizontalScroller, "the system's scrollers are off")
+        XCTAssertEqual(scroll.contentView.frame.size, scroll.bounds.size, "no system bar takes room beside the fitted image")
+        XCTAssertEqual(scroll.magnification, 0.423, accuracy: 0.01, "fitted to the view")
+        for axis in [Axis.vertical, .horizontal] {
+            let bar = try XCTUnwrap(BarHost.bar(axis, in: scroll), "the app's \(axis) bar is in the view")
+            XCTAssertLessThanOrEqual(bar.geometry.content, bar.geometry.container + 1, "the fitted image has nothing to scroll along \(axis)")
+            bar.scrolled()
+            XCTAssertFalse(bar.isShown, "no bar shows over a fitted image, even while the view scrolls")
+        }
+    }
+
+    /// Fitted, the clip view's size in the document's coordinates is the image's less a floating-point remainder for many sizes (1600 by 900 in a 640 by 480 view:
+    /// 1599.9999999999998), which is no travel: no bar may show there, whatever the image and the view.
+    func testNoFittedImageShowsABarWhateverItsSizeAndTheViews() throws {
+        let views = [NSSize(width: 677, height: 391), NSSize(width: 640, height: 480), NSSize(width: 801, height: 533), NSSize(width: 1013, height: 719), NSSize(width: 523, height: 611)]
+        let images = [(1600, 900), (3000, 2000), (4032, 3024), (1234, 777), (999, 2001), (2560, 1440), (1366, 768), (777, 1999), (3333, 1111), (1921, 1081)]
+        var shown = [String]()
+        for size in views {
+            for (width, height) in images {
+                guard case .image(let image) = content("photo.png", encoded(width, height, as: .png)) else { throw XCTSkip("the fixture is no image") }
+                let host = BarHost.host(ImageFileView(image: image, magnification: .constant(1)), size: size)
+                let window = try XCTUnwrap(host.window)
+                defer { window.contentView = nil; window.close() }
+                let scroll = try XCTUnwrap(ScrollHost.scrollView(in: host) as? ImageFileView.Scroll)
+                scroll.layoutSubtreeIfNeeded()
+                XCTAssertTrue(scroll.fitted, "\(width) by \(height) is fitted to \(size)")
+                for bar in BarHost.bars(in: scroll) {
+                    bar.scrolled()
+                    if bar.isShown { shown.append("\(width)x\(height) in \(Int(size.width))x\(Int(size.height)) \(bar.axis): content \(bar.geometry.content), container \(bar.geometry.container)") }
+                }
+            }
+        }
+        XCTAssertEqual(shown, [], "no bar over a fitted image")
+    }
+
+    func testAMagnifiedImageShowsTheAppsBarsAndAKnobDragMovesIt() throws {
+        let (window, scroll) = try hostedImage(1600, 900)
         scroll.magnification = 2
+        let vertical = try XCTUnwrap(BarHost.showBar(.vertical, in: scroll))
+        let horizontal = try XCTUnwrap(BarHost.showBar(.horizontal, in: scroll))
+        XCTAssertEqual(vertical.geometry.container, scroll.contentView.bounds.height, accuracy: 1, "the bar's lengths are the document's, as the clip view shows it")
+        XCTAssertEqual(vertical.geometry.content, 900, accuracy: 1)
+        XCTAssertEqual(horizontal.geometry.content, 1600, accuracy: 1)
+        XCTAssertEqual(scroll.contentView.frame.size, scroll.bounds.size, "the bars sit over the image and take no room")
+        let barIndex = try XCTUnwrap(scroll.subviews.firstIndex(of: vertical)), clipIndex = try XCTUnwrap(scroll.subviews.firstIndex(of: scroll.contentView))
+        XCTAssertGreaterThan(barIndex, clipIndex, "the bar is drawn above the centring clip view that replaced the first one")
+        let top = fromTop(scroll), left = scroll.documentVisibleRect.minX
+        let middle = BarHost.knobMiddle(of: vertical)
+        BarHost.drag(from: BarHost.place(in: vertical, along: middle), through: [BarHost.place(in: vertical, along: middle + 40)], in: window)
+        BarHost.wait("the image to follow the vertical knob", until: { self.fromTop(scroll) > top + 50 })
+        XCTAssertEqual(scroll.documentVisibleRect.minX, left, accuracy: 1, "the other axis stays")
+        let sideways = BarHost.knobMiddle(of: horizontal)
+        BarHost.drag(from: BarHost.place(in: horizontal, along: sideways), through: [BarHost.place(in: horizontal, along: sideways + 40)], in: window)
+        BarHost.wait("the image to follow the horizontal knob", until: { scroll.documentVisibleRect.minX > left + 50 })
+    }
+
+    func testTheWheelStillScrollsAMagnifiedImageAndTheKnobFollowsIt() throws {
+        let (window, scroll) = try hostedImage(1600, 900)
+        scroll.magnification = 2
+        let bar = try XCTUnwrap(BarHost.showBar(.vertical, in: scroll))
+        let before = fromTop(scroll)
+        BarHost.wheel(at: scroll.convert(NSPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: nil), dy: -120, in: window)
+        BarHost.wait("the wheel to move the image", until: { abs(self.fromTop(scroll) - before) > 20 })
+        BarHost.wait("the knob to follow", until: { abs(bar.geometry.offset - self.fromTop(scroll)) < 1 })
+    }
+
+    func testAPinchThatEndsTellsTheMagnificationAndTheFitIsToldToo() throws {
+        final class Told { var values = [CGFloat]() }
+        let told = Told()
+        let (_, scroll) = try hostedImage(1600, 900, magnification: Binding(get: { told.values.last ?? 1 }, set: { told.values.append($0) }))
+        BarHost.wait("the fit to be told", until: { !told.values.isEmpty })
+        XCTAssertEqual(try XCTUnwrap(told.values.last), 0.423, accuracy: 0.01, "the fit")
+        scroll.magnification = 3
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveMagnifyNotification, object: scroll)
+        BarHost.wait("the pinch to be told", until: { abs((told.values.last ?? 0) - 3) < 0.01 })
+        let bar = try XCTUnwrap(BarHost.showBar(.vertical, in: scroll))
+        XCTAssertEqual(bar.geometry.container, 391 / 3, accuracy: 2, "the bar follows the magnification the pinch gave")
+    }
+
+    func testThePlainTextViewerScrollsWithTheAppsBarAndKeepsItsTextViewsProperties() throws {
+        let text = (0..<400).map { "line \($0)" }.joined(separator: "\n")
+        let scroll = MonospaceTextView.scroll(text)
+        scroll.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
         scroll.layoutSubtreeIfNeeded()
-        XCTAssertFalse(scroll.horizontalScroller?.isHidden ?? true, "an image zoomed past the view scrolls")
+        XCTAssertFalse(scroll.hasVerticalScroller || scroll.hasHorizontalScroller, "the system's scrollers are off")
+        let bar = try XCTUnwrap(BarHost.bar(.vertical, in: scroll), "the app's bar is in the view")
+        XCTAssertNil(BarHost.bar(.horizontal, in: scroll), "the text wraps: no sideways bar")
+        let view = try XCTUnwrap(scroll.documentView as? NSTextView)
+        XCTAssertEqual(view.string, text)
+        XCTAssertFalse(view.isEditable)
+        XCTAssertTrue(view.isSelectable)
+        XCTAssertFalse(view.drawsBackground || scroll.drawsBackground)
+        XCTAssertEqual(view.textContainerInset, NSSize(width: PardnerMetrics.gap * 1.5, height: PardnerMetrics.gap))
+        XCTAssertEqual(scroll.contentView.frame.width, scroll.frame.width, "no scroller takes room")
+        XCTAssertGreaterThan(view.frame.height, 300, "the text view grows with its text")
+        XCTAssertEqual(view.frame.width, scroll.contentSize.width, accuracy: 1, "and follows the view's width")
+        XCTAssertGreaterThan(bar.geometry.content, bar.geometry.container, "the bar has a travel")
+        // Plain text, as `scrollableTextView()` gave: a copy carries the characters and no RTF with the app's font and resolved colour (a paste into Mail in Dark mode).
+        XCTAssertFalse(view.isRichText)
+        XCTAssertFalse(view.usesRuler)
+        view.setSelectedRange(NSRange(location: 0, length: 11))
+        let board = NSPasteboard(name: NSPasteboard.Name("pardner-test-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        XCTAssertTrue(view.writeSelection(to: board, types: view.writablePasteboardTypes))
+        XCTAssertEqual(board.string(forType: .string), "line 0\nline")
+        XCTAssertNil(board.data(forType: .rtf), "a copy writes no RTF: \(board.types?.map(\.rawValue) ?? [])")
     }
 
     func testTheImageViewFitsOnlyOnceItsHeightAndTheImagesSizeAreKnown() {
-        let scroll = ImageFileView.Scroll(frame: NSRect(x: 0, y: 0, width: 400, height: 0))
+        let scroll = ImageFileView.Scroll()
+        scroll.frame = NSRect(x: 0, y: 0, width: 400, height: 0)
         scroll.documentView = NSImageView(frame: NSRect(x: 0, y: 0, width: 1000, height: 500))
         scroll.layoutSubtreeIfNeeded()
         scroll.layout()

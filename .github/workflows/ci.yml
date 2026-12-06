@@ -125,6 +125,48 @@ jobs:
           persist-credentials: false
       # The floor is the system the app runs on, not the compiler: the image's default Xcode (16.4) fails to compile the package
       # (sendability and actor-isolation checks), so the job builds with the image's Xcode 26.3, a 26.x Xcode as on the macOS 26 runner.
-      - run: cd app && perl -e 'alarm 900; exec @ARGV' swift test --filter 'ScreensTests/(testAFirstLaunch|testADragged|testTheFirstThread|testAPanel|testThePanelGrows|testANarrowedWindow|testTheSplitItems|testEachFirstLaunch|testThePanelsDefault|testTheRealWindow|testTheHeaderFollowsTheSidebarsWidth|testVoiceOverReadsTheHeaderBetweenTheSidebarAndTheConversation)' && perl -e 'alarm 600; exec @ARGV' swift test --filter '(ThreadScrollTests|ChannelScrollTests|ChannelHeaderTests|SectionNameClickTests)' && perl -e 'alarm 600; exec @ARGV' swift test --filter 'FileOverlayTests/(testTheViewerCoversTheSidebar|testThePanelsClose|testAFileOutsideEveryThreadHasTheHeadersClose|testTheFilesWindowHasNoClose|testEscClosesTheViewer|testAClickOnTheScrim)'
+      # The shared scroll bar's window tests run on the floor too (it is the reference for scrolling). A long channel hosted a second time in one process is drawn
+      # blank (`ChannelRevealTests`), so the three classes that host one each run in an invocation of their own, after the invocation that holds `ChannelScrollTests`.
+      - run: cd app && perl -e 'alarm 900; exec @ARGV' swift test --filter 'ScreensTests/(testAFirstLaunch|testADragged|testTheFirstThread|testAPanel|testThePanelGrows|testANarrowedWindow|testTheSplitItems|testEachFirstLaunch|testThePanelsDefault|testTheRealWindow|testTheHeaderFollowsTheSidebarsWidth|testVoiceOverReadsTheHeaderBetweenTheSidebarAndTheConversation)' && perl -e 'alarm 600; exec @ARGV' swift test --filter '(ThreadScrollTests|ChannelScrollTests|ChannelHeaderTests|SectionNameClickTests|ScrollBarWindowTests|ScrollBarViewTests|ThreadBarTests|FileViewerTests/(testAFittedImageShowsNoBar|testAMagnifiedImage|testTheWheelStillScrolls|testAPinchThatEnds))' && perl -e 'alarm 300; exec @ARGV' swift test --filter 'ChannelBarTests' && perl -e 'alarm 300; exec @ARGV' swift test --filter 'ChannelKnobRevealTests' && perl -e 'alarm 300; exec @ARGV' swift test --filter 'ChannelTrackRevealTests' && perl -e 'alarm 600; exec @ARGV' swift test --filter 'FileOverlayTests/(testTheViewerCoversTheSidebar|testThePanelsClose|testAFileOutsideEveryThreadHasTheHeadersClose|testTheFilesWindowHasNoClose|testEscClosesTheViewer|testAClickOnTheScrim)'
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+
+  # PROBE for issue #397, never merged: the thread's scroll cases once for each candidate fix (`ScrollProbe`) where no system scroll bar takes width, on the floor and on the
+  # latest runner, in the viewer's layout and the main window's. The existing jobs above run the whole branch and are part of what this run measures.
+  thread-end-grid-macos-15:
+    name: Thread end grid (macOS 15)
+    runs-on: macos-15
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The controls first, in a step of their own that lets the job go on (the branch's own arrangement, and the system's bar left in place), with the build: a red
+      # control must not cost the other cells. Then the other five cells (`shown`, `repin`, `kick`, `rewidth`, `eager`). XCTest goes on after a failing case, so the log names every cell's result.
+      - continue-on-error: true
+        run: cd app && perl -e 'alarm 1800; exec @ARGV' swift test --filter 'EndGrid_(none|system)_'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+      - run: cd app && perl -e 'alarm 2400; exec @ARGV' swift test --filter 'EndGrid_' --skip 'EndGrid_(none|system)_'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+          PARDNER_SCROLL_GRID: 1
+
+  thread-end-grid-macos-26:
+    name: Thread end grid (macOS 26)
+    runs-on: macos-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The controls first, in a step of their own that lets the job go on (the branch's own arrangement, and the system's bar left in place), with the build: a red
+      # control must not cost the other cells. Then the other five cells (`shown`, `repin`, `kick`, `rewidth`, `eager`). XCTest goes on after a failing case, so the log names every cell's result.
+      - continue-on-error: true
+        run: cd app && perl -e 'alarm 1800; exec @ARGV' swift test --filter 'EndGrid_(none|system)_'
+        env:
+          PARDNER_SCROLL_GRID: 1
+      - run: cd app && perl -e 'alarm 2400; exec @ARGV' swift test --filter 'EndGrid_' --skip 'EndGrid_(none|system)_'
+        env:
+          PARDNER_SCROLL_GRID: 1

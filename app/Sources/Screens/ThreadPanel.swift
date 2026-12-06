@@ -5,6 +5,11 @@ import DesignSystem
 import AppKit
 import SwiftUI
 
+/// The row a task click asked for, in a reference: the panel's `reveal`, which the click calls, then works on a copy of the panel as well as on the one in the window.
+@Observable @MainActor private final class RevealedRow {
+    var row: ScrollReveal?
+}
+
 struct ThreadPanel: View {
     let model: ReadingModel
     let icons: [Data: NSImage]
@@ -26,9 +31,8 @@ struct ThreadPanel: View {
     @FocusState private var focus: MessageRef?
     /// Only makes the view draw again when the day, the time zone or the clock changes; the day words are computed from the moment of drawing.
     @State private var redraw = 0
-    /// The row the scroll view keeps in view; the end of the thread until the owner scrolls away. A lazy stack counts the rows it has not built
-    /// with an estimate, so `defaultScrollAnchor` alone leaves the view over rows never built when rows are added to a long thread.
-    @State private var scrolledID: String? = ThreadPanel.end
+    /// The row a click on a task asked for. The panel is not keyed by thread, so the last one outlives a thread switch: the scroll view moves on a change of it alone.
+    @State private var revealed: RevealedRow
     /// The ids of the lines of the folds the owner opened (`CallFold.isOpen`): a rebuild that changes the run's first line keeps the fold open.
     @State private var opened: Set<String> = []
     /// The devices the device log names bots: a notice of one is a system event even before its profile is read (#177).
@@ -38,7 +42,26 @@ struct ThreadPanel: View {
     /// The connection's lights and the person's active bots, for the offline line of a prompt its bot has not taken (connection notices design 4.4).
     @Environment(\.link) private var link
     @Environment(\.activeBotDevices) private var activeBots
+    /// The id of the end row, where the scroll view starts and which it follows: a lazy stack counts the rows it has not built with an estimate, so
+    /// `defaultScrollAnchor` alone leaves the view over rows never built when rows are added to a long thread.
     private static let end = "end"
+
+    init(model: ReadingModel, icons: [Data: NSImage], thread: MessageThread, close: @escaping () -> Void, closeLabel: String = "Close the thread", composer: ComposerModel? = nil,
+         channel: Data? = nil, history: HistoryModel? = nil, selector: (options: [SidePanel.Pick], selection: Binding<SidePanel.Pick>)? = nil, goTo: (title: String, action: () -> Void)? = nil) {
+        self.model = model
+        self.icons = icons
+        self.thread = thread
+        self.close = close
+        self.closeLabel = closeLabel
+        self.composer = composer
+        self.channel = channel
+        self.history = history
+        self.selector = selector
+        self.goTo = goTo
+        // The one reference every copy of this panel shares, whichever of them SwiftUI makes the state of.
+        let revealed = RevealedRow()
+        _revealed = State(initialValue: revealed)
+    }
 
     var body: some View {
         let _ = redraw // read, so that a change draws the day words again
@@ -89,60 +112,74 @@ struct ThreadPanel: View {
 
     /// The thread's entries in a scroll view that follows the end.
     @ViewBuilder private func list(rows: [ThreadRow], days: [String?], queued: Set<MessageRef>) -> some View {
-        ScrollView {
+        AppScrollView(end: Self.end, reveal: revealed.row) {
             // Lazy, as the conversation is: a turn of hundreds of lines and a diff of thousands build the rows on screen alone.
-            LazyVStack(alignment: .leading, spacing: ThreadRow.stack) {
-                if let history, let channel { OlderRow(history: history, key: HistoryModel.Key(channel: channel, thread: thread.key), rows: rows.count) }
-                if let day = days[0] { DaySeparator(label: day) }
-                if let root = thread.root {
-                    MessageRow(model: model, icons: icons, message: root, queued: queued.contains(root.ref), offline: link?.offlineLine(for: root, in: thread, active: activeBots, reading: model), mark: .thread, place: place)
-                    // The count of replies between the opening message and the replies, as the conversation's summary says it; none while
-                    // nothing has answered.
-                    if !rows.isEmpty, let words = Naming.dividerWords(thread.replies) {
-                        Text(words).font(PardnerFont.ui(size: 12, weight: .semibold)).foregroundStyle(PardnerColor.muted)
-                    }
-                }
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    if let day = days[index + 1] { DaySeparator(label: day) }
-                    Group {
-                        switch row.content {
-                        case .message(let m): entry(m, row: row, queued: queued)
-                        case .unreadable(let count, let first): UnreadableRow(model: model, icons: icons, message: first, count: count, joins: row.joins, duration: row.duration)
-                        case .segment(let a): AnswerRow(model: model, icons: icons, answer: a, whole: thread.text(of: a), joins: row.joins, duration: row.duration, thread: thread)
-                        case .line(let l) where row.showsHead:
-                            HeadedLine(model: model, icons: icons, line: l, duration: row.duration) {
-                                LineRow(line: l, state: thread.state(of: l), indent: 0, place: place, folder: folder, images: thread.images[l.ref] ?? [])
-                            }
-                            .exchangeMenu(of: l.prompt, in: thread, model: model)
-                        case .line(let l):
-                            LineRow(line: l, state: thread.state(of: l), place: place, folder: folder, images: thread.images[l.ref] ?? [])
-                                .exchangeMenu(of: l.prompt, in: thread, model: model)
-                        case .fold(let f) where row.showsHead:
-                            HeadedLine(model: model, icons: icons, line: f.lines[0], duration: row.duration) {
-                                foldRow(f, indent: 0)
-                            }
-                            .exchangeMenu(of: f.lines[0].prompt, in: thread, model: model)
-                        case .fold(let f): foldRow(f)
-                        case .body(let l, let i): LineBodyRow(line: l, index: i, stack: ThreadRow.stack, place: place).exchangeMenu(of: l.prompt, in: thread, model: model)
-                        }
-                    }
-                    .padding(.top, row.offset)
-                }
-                if let composer { PendingRows(model: composer, mark: .thread, icon: Naming.personIcon(model)) }
-                // The end of the thread, the row the scroll position names while the view follows it; its spacing is the room under the last row.
-                Color.clear.frame(height: 1).id(Self.end)
-            }
-            .scrollTargetLayout()
-            .padding(.horizontal, PardnerMetrics.margin).padding(.top, PardnerMetrics.listEnd)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            stack { entries(rows: rows, days: days, queued: queued) }
+                .padding(.horizontal, PardnerMetrics.margin).padding(.top, PardnerMetrics.listEnd)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // One identity per thread: the anchor is read when the scroll view is made, so a thread opened after another would keep its offset.
+        // One identity per thread: the scroll view's position is made anew with it, at the end row, so a thread opened after another would not keep its offset.
         .id(thread.key)
-        .scrollPosition(id: $scrolledID, anchor: .bottom)
-        .onChange(of: thread.key) { scrolledID = Self.end }
         // The newest entry in view, and a short thread starting under its header.
         .defaultScrollAnchor(.bottom)
         .defaultScrollAnchor(.top, for: .alignment)
+    }
+
+    // PROBE (#397, never merged): the `eager` fix builds the rows in a `VStack`; every other fix and `.none` keep the `LazyVStack`.
+    @ViewBuilder private func stack<Rows: View>(@ViewBuilder _ rows: () -> Rows) -> some View {
+        if ScrollProbe.fix == .eager {
+            VStack(alignment: .leading, spacing: ThreadRow.stack) { rows() }.scrollTargetLayout()
+        } else {
+            LazyVStack(alignment: .leading, spacing: ThreadRow.stack) { rows() }.scrollTargetLayout()
+        }
+    }
+
+    /// The thread's rows, in the stack above.
+    @ViewBuilder private func entries(rows: [ThreadRow], days: [String?], queued: Set<MessageRef>) -> some View {
+        if let history, let channel { OlderRow(history: history, key: HistoryModel.Key(channel: channel, thread: thread.key), rows: rows.count) }
+        if let day = days[0] { DaySeparator(label: day) }
+        if let root = thread.root {
+            MessageRow(model: model, icons: icons, message: root, queued: queued.contains(root.ref), offline: link?.offlineLine(for: root, in: thread, active: activeBots, reading: model), mark: .thread, place: place)
+            // The count of replies between the opening message and the replies, as the conversation's summary says it; none while
+            // nothing has answered.
+            if !rows.isEmpty, let words = Naming.dividerWords(thread.replies) {
+                Text(words).font(PardnerFont.ui(size: 12, weight: .semibold)).foregroundStyle(PardnerColor.muted)
+            }
+        }
+        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            if let day = days[index + 1] { DaySeparator(label: day) }
+            Group {
+                switch row.content {
+                case .message(let m): entry(m, row: row, queued: queued)
+                case .unreadable(let count, let first): UnreadableRow(model: model, icons: icons, message: first, count: count, joins: row.joins, duration: row.duration)
+                case .segment(let a): AnswerRow(model: model, icons: icons, answer: a, whole: thread.text(of: a), joins: row.joins, duration: row.duration, thread: thread)
+                case .line(let l) where row.showsHead:
+                    HeadedLine(model: model, icons: icons, line: l, duration: row.duration) {
+                        LineRow(line: l, state: thread.state(of: l), indent: 0, place: place, folder: folder, images: thread.images[l.ref] ?? [])
+                    }
+                    .exchangeMenu(of: l.prompt, in: thread, model: model)
+                case .line(let l):
+                    LineRow(line: l, state: thread.state(of: l), place: place, folder: folder, images: thread.images[l.ref] ?? [])
+                        .exchangeMenu(of: l.prompt, in: thread, model: model)
+                case .fold(let f) where row.showsHead:
+                    HeadedLine(model: model, icons: icons, line: f.lines[0], duration: row.duration) {
+                        foldRow(f, indent: 0)
+                    }
+                    .exchangeMenu(of: f.lines[0].prompt, in: thread, model: model)
+                case .fold(let f): foldRow(f)
+                case .body(let l, let i): LineBodyRow(line: l, index: i, stack: ThreadRow.stack, place: place).exchangeMenu(of: l.prompt, in: thread, model: model)
+                }
+            }
+            .padding(.top, row.offset)
+        }
+        if let composer { PendingRows(model: composer, mark: .thread, icon: Naming.personIcon(model)) }
+        // The end of the thread, the row the scroll position names while the view follows it; its spacing is the room under the last row.
+        Color.clear.frame(height: 1).id(Self.end)
+    }
+
+    /// Brings a task's line into view; the counter makes the same line asked twice a new value.
+    func reveal(_ line: WorkLine) {
+        revealed.row = ScrollReveal(id: ThreadRows.id(of: line), anchor: .bottom, count: (revealed.row?.count ?? 0) + 1)
     }
 
     /// The session's activity and the composer, pinned at the panel's foot.
@@ -150,9 +187,7 @@ struct ThreadPanel: View {
         if let composer {
             if let bot = thread.bot {
                 // A click on a task of the list brings its line into view through the scroll position, which stops following the end.
-                ActivityRow(model: model, icons: icons, bot: bot, state: thread.state, tasks: thread.openLines.filter(\.fields.task), composer: composer) {
-                    scrolledID = ThreadRows.id(of: $0)
-                }
+                ActivityRow(model: model, icons: icons, bot: bot, state: thread.state, tasks: thread.openLines.filter(\.fields.task), composer: composer, show: reveal)
             }
             ComposerView(model: composer, icons: icons)
         }
@@ -414,7 +449,7 @@ struct TaskList: View {
     let choose: (WorkLine) -> Void
 
     var body: some View {
-        ScrollView {
+        AppScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(tasks, id: \.ref) { line in
                     Button { choose(line) } label: {

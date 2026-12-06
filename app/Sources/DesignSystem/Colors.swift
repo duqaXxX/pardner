@@ -156,6 +156,12 @@ public enum PardnerColor {
     public static let codeInline = Tokens.color("code-inline")
     /// The faint ground of a table's header row.
     public static let tableHead = Tokens.color("table-head")
+    /// The knob of the scroll bar every scrolling view draws, at rest.
+    public static let scrollbarKnob = Tokens.color("scrollbar-knob")
+    /// The knob while the pointer is over the bar's strip or the knob is dragged.
+    public static let scrollbarKnobHover = Tokens.color("scrollbar-knob-hover")
+    /// The faint track behind the knob while the pointer is over the strip.
+    public static let scrollbarTrack = Tokens.color("scrollbar-track")
     /// The ground of the bot's `@name` in a prompt, and its text.
     public static let mentionBg = Tokens.color("mention-bg")
     public static let mentionText = Tokens.color("mention-text")

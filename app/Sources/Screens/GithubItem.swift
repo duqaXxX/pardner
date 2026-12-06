@@ -463,7 +463,7 @@ struct GithubItemView: View {
                     // As a file over the bound is drawn (`FileContent`): one SwiftUI `Text` of the whole body would be rebuilt at every message the relay delivers.
                     MonospaceTextView(text: issue.body).padding(.horizontal, PardnerMetrics.gap + ViewerArrows.width).id(issue.number)
                 } else {
-                    ScrollView { content }.id(key)
+                    AppScrollView { content }.id(key)
                 }
                 ViewerArrows(noun: key?.noun ?? "issue", previous: viewer.canMove(-1) ? { viewer.move(-1) } : nil, next: viewer.canMove(1) ? { viewer.move(1) } : nil)
             }

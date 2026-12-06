@@ -266,7 +266,7 @@ private struct FileBody: View {
             case .image(let image): ImageFileView(image: image, magnification: $zoom)
             case .quickLook(let file): QuickLookFileView(file: file)
             case .markdown(let text):
-                ScrollView {
+                AppScrollView {
                     MarkdownView(text: text, copy: { Clipboard.copy(text) }).designLines()
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(PardnerMetrics.gap * 2)
                 }
@@ -291,16 +291,29 @@ struct MonospaceTextView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> AppNSScrollView {
         context.coordinator.shown = text
         return Self.scroll(text)
     }
 
-    static func scroll(_ text: String) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        guard let view = scroll.documentView as? NSTextView else { return scroll }
+    static func scroll(_ text: String) -> AppNSScrollView {
+        let scroll = AppNSScrollView()
+        // A text view in a scroll view as AppKit documents it ("Putting an NSTextView object in an NSScrollView"): it grows with its text and follows the view's width.
+        let size = scroll.contentSize
+        let view = NSTextView(frame: NSRect(origin: .zero, size: size))
+        view.minSize = NSSize(width: 0, height: size.height)
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.textContainer?.containerSize = NSSize(width: size.width, height: CGFloat.greatestFiniteMagnitude)
+        view.textContainer?.widthTracksTextView = true
+        scroll.documentView = view
         view.isEditable = false
         view.isSelectable = true
+        // `NSTextView(frame:)` is rich text with a ruler; `scrollableTextView()` is plain, and a copy of rich text carries the app's font and the resolved colour.
+        view.isRichText = false
+        view.usesRuler = false
         view.drawsBackground = false
         view.font = PardnerFont.monoCT(size: 12, weight: .regular) as NSFont
         view.textColor = NSColor(PardnerColor.text)
@@ -311,7 +324,7 @@ struct MonospaceTextView: NSViewRepresentable {
     }
 
     /// A view SwiftUI keeps for another file takes that file's text; the same text is left as it is (a redraw must not reset the scroll).
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
+    func updateNSView(_ scroll: AppNSScrollView, context: Context) {
         guard context.coordinator.shown != text, let view = scroll.documentView as? NSTextView else { return }
         context.coordinator.shown = text
         view.string = text

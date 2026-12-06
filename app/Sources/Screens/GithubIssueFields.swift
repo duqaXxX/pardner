@@ -21,7 +21,7 @@ private struct CappedScroll<Content: View>: View {
     @State private var height: CGFloat = 0
 
     var body: some View {
-        ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 } }.frame(height: min(height, cap))
+        AppScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 } }.frame(height: min(height, cap))
     }
 }
 

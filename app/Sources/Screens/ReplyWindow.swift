@@ -25,7 +25,7 @@ public struct ReplyWindow: View {
     public var body: some View {
         if let content {
             VStack(spacing: 0) {
-                ScrollView {
+                AppScrollView {
                     MarkdownView(text: content.output, copy: { Clipboard.copy(content.output) }).designLines()
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(PardnerMetrics.gap * 2)
                 }

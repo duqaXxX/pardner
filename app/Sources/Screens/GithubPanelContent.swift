@@ -71,7 +71,7 @@ struct GithubContent: View {
         if let alert = github.alert {
             GithubAlert(text: alert)
         } else if let list {
-            ScrollView {
+            AppScrollView {
                 LazyVStack(alignment: .leading, spacing: GithubRowSpace.between) {
                     if let status = github.status { Text(verbatim: status).font(PardnerFont.ui(size: 12, weight: .regular)).foregroundStyle(PardnerColor.muted).padding(.horizontal, 12).padding(.bottom, 6) }
                     if let failure = github.failure(of: github.tab) { GithubAlert(text: failure) }

@@ -89,7 +89,7 @@ public struct TableWindow: View {
     public var body: some View {
         if let content, content.table != nil {
             VStack(spacing: 0) {
-                ScrollView([.horizontal, .vertical]) {
+                AppScrollView([.horizontal, .vertical]) {
                     MarkdownView(text: content.text, size: content.size, only: content.piece).textSelection(.enabled).padding(PardnerMetrics.gap * 2)
                 }
                 .frame(maxWidth: Self.room.width, maxHeight: Self.room.height)

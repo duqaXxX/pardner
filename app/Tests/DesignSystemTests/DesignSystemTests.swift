@@ -27,10 +27,12 @@ final class DesignSystemTests: XCTestCase {
         ("side-del-text", PardnerColor.sideDelText), ("side-light-on", PardnerColor.sideLightOn), ("side-light-wait", PardnerColor.sideLightWait),
         ("side-light-off", PardnerColor.sideLightOff), ("viewer-ground", PardnerColor.viewerGround),
         ("viewer-scrim", PardnerColor.viewerScrim),
+        ("scrollbar-knob", PardnerColor.scrollbarKnob), ("scrollbar-knob-hover", PardnerColor.scrollbarKnobHover),
+        ("scrollbar-track", PardnerColor.scrollbarTrack),
     ]
 
-    func testFortyEightTokensEachWithBothValues() {
-        XCTAssertEqual(Tokens.pairs.count, 48)
+    func testFiftyOneTokensEachWithBothValues() {
+        XCTAssertEqual(Tokens.pairs.count, 51)
         XCTAssertEqual(Set(Self.members.map(\.0)), Set(Tokens.pairs.keys))
     }
 
@@ -87,6 +89,18 @@ final class DesignSystemTests: XCTestCase {
             XCTAssertEqual(pair.dark, RGBA(hex), name)
         }
         XCTAssertNotEqual(Tokens.pairs["side-light-wait"]?.light, Tokens.pairs["agent"]?.light, "the agent's amber means a mention or a bot")
+    }
+
+    /// The scroll bar's three tokens (approved 2026-11-27): the grey of the muted text at 40 and 65 percent for the knob, 10 for the track in the light
+    /// theme; the dark theme's grey at 35, 60 and 8.
+    func testTheScrollBarTokens() {
+        let want = ["scrollbar-knob": ("rgba(91,102,118,.4)", "rgba(166,166,166,.35)"),
+                    "scrollbar-knob-hover": ("rgba(91,102,118,.65)", "rgba(166,166,166,.6)"),
+                    "scrollbar-track": ("rgba(91,102,118,.1)", "rgba(166,166,166,.08)")]
+        for (name, values) in want {
+            XCTAssertEqual(Tokens.pairs[name]?.light, RGBA(values.0), name)
+            XCTAssertEqual(Tokens.pairs[name]?.dark, RGBA(values.1), name)
+        }
     }
 
     func testParser() {

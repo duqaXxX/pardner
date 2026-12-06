@@ -165,7 +165,7 @@ struct SessionsBoardView: View {
 
     private var list: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            AppScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     group("Waiting for you", board.waiting, of: board.waiting.count, first: true)
                     group("Running", board.running, of: board.running.count, first: board.waiting.isEmpty)
@@ -627,7 +627,7 @@ private struct RowCardPopover: View {
     private static let tallest: CGFloat = 480
 
     var body: some View {
-        ScrollView {
+        AppScrollView {
             RequestCardView(card: card, focus: $focus)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
         }

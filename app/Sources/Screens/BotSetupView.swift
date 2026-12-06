@@ -69,7 +69,7 @@ public struct BotSetupView: View {
     }
 
     private var list: some View {
-        ScrollView {
+        AppScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(model.rows, id: \.self) { path in
                     FolderRow(path: path, chosen: path == model.highlighted) { model.pick(folder: path) }
