@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import {
   attribute,
+  becomes,
   computed,
   enter,
   hover,
@@ -17,6 +18,7 @@ import {
   tabTo,
 } from "./components.ts";
 import type { Page } from "./page-driver.ts";
+import { waitFor } from "./wait.ts";
 
 let page: Page;
 before(async () => {
@@ -101,7 +103,7 @@ test("a click and Enter choose the row", async () => {
 test("the keyboard's focus draws a ring inside the row", async () => {
   await showGallery(page);
   await tabTo(page, "#row-rest .pd-row-main");
-  assert.ok(await matches(page, "#row-rest .pd-row-main", ":focus-visible"));
+  await becomes(page, "#row-rest .pd-row-main", ":focus-visible");
   assert.equal(await page.style("#row-rest .pd-row-main", "outline-style"), "solid");
   assert.equal(
     await page.style("#row-rest .pd-row-main", "outline-color"),
@@ -146,10 +148,13 @@ test("the action shows when the keyboard reaches the row or the action, and not 
   assert.equal(await opacity("#row-action .pd-row-action"), "1");
   await tabTo(page, "#row-action .pd-row-action button");
   assert.equal(await opacity("#row-action .pd-row-action"), "1");
-  assert.ok(await matches(page, "#row-action .pd-row-action button", ":focus-visible"));
+  await becomes(page, "#row-action .pd-row-action button", ":focus-visible");
   await showGallery(page);
   // The focus a click gave is not shown as the keyboard's, and a script's focus() after it is not either.
   await page.click("#row-rest .pd-row-main");
+  await waitFor("the click's focus", () =>
+    page.eval("document.activeElement === document.querySelector('#row-rest .pd-row-main')"),
+  );
   await page.eval("document.querySelector('#row-action .pd-row-main').focus()");
   assert.ok(!(await matches(page, "#row-action .pd-row-main", ":focus-visible")));
   assert.equal(

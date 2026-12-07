@@ -6,15 +6,17 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import {
   attribute,
+  becomes,
   computed,
   enter,
-  focused,
+  focusOn,
   hover,
   logged,
   matches,
   openGallery,
   pointAway,
   showGallery,
+  styleIs,
 } from "./components.ts";
 import type { Page } from "./page-driver.ts";
 
@@ -85,16 +87,22 @@ test("a button is a button with a name: its text, or the label of an icon button
 test("under the pointer an icon button shows the hover ground, a plain one keeps its own, and moving away undoes it", async () => {
   await showGallery(page);
   await page.click("#b-icon");
-  assert.ok(await matches(page, "#b-icon", ":hover"));
-  assert.equal(
-    await page.style("#b-icon", "background-color"),
+  await becomes(page, "#b-icon", ":hover");
+  await styleIs(
+    page,
+    "#b-icon",
+    "background-color",
     await computed(page, "background-color", "var(--color-hover)"),
   );
   await pointAway(page);
-  assert.equal(await page.style("#b-icon", "background-color"), "rgba(0, 0, 0, 0)");
+  await becomes(page, "#b-icon", ":hover", false);
+  await styleIs(page, "#b-icon", "background-color", "rgba(0, 0, 0, 0)");
   await page.click("#b-plain");
-  assert.equal(
-    await page.style("#b-plain", "background-color"),
+  await becomes(page, "#b-plain", ":hover");
+  await styleIs(
+    page,
+    "#b-plain",
+    "background-color",
     await computed(page, "background-color", "var(--color-raised)"),
   );
 });
@@ -106,27 +114,31 @@ test("pressed, a button is dimmed to 0.8, read while the mouse button is down", 
       el.dataset.down = String(el.matches(":active")) + " " + getComputedStyle(el).opacity; }, true)`,
   );
   await page.click("#b-plain");
+  await page.until("document.getElementById('b-plain').dataset.down !== undefined");
   assert.equal(await page.eval("document.getElementById('b-plain').dataset.down"), "true 0.8");
   await page.click("#b-icon");
+  await page.until("document.getElementById('b-icon').dataset.down !== undefined");
   assert.equal(await page.eval("document.getElementById('b-icon').dataset.down"), "true 0.8");
-  assert.equal(await page.style("#b-plain", "opacity"), "1");
+  await styleIs(page, "#b-plain", "opacity", "1");
 });
 
 test("the real Tab key focuses a button and draws a ring, and a mouse click does not", async () => {
   await showGallery(page);
   assert.equal(await page.style("#b-plain", "outline-style"), "none");
   await page.press("Tab");
-  assert.equal(await focused(page), "b-plain");
-  assert.ok(await matches(page, "#b-plain", ":focus-visible"));
-  assert.equal(await page.style("#b-plain", "outline-style"), "solid");
-  assert.equal(await page.style("#b-plain", "outline-width"), "2px");
-  assert.equal(
-    await page.style("#b-plain", "outline-color"),
+  await focusOn(page, "b-plain");
+  await becomes(page, "#b-plain", ":focus-visible");
+  await styleIs(page, "#b-plain", "outline-style", "solid");
+  await styleIs(page, "#b-plain", "outline-width", "2px");
+  await styleIs(
+    page,
+    "#b-plain",
+    "outline-color",
     await computed(page, "color", "var(--color-brand)"),
   );
   await showGallery(page);
   await page.click("#b-prominent");
-  assert.equal(await focused(page), "b-prominent");
+  await focusOn(page, "b-prominent");
   assert.ok(!(await matches(page, "#b-prominent", ":focus-visible")));
 });
 
@@ -146,11 +158,13 @@ test("a disabled button is dimmed to 0.4, skipped by Tab, and a click on it does
   assert.equal(await page.style("#b-icon-off", "opacity"), "0.4");
   await page.press("Tab");
   await page.press("Tab");
-  assert.equal(await focused(page), "b-icon", "b-plain-off, between them, is passed over");
+  await focusOn(page, "b-icon", "b-plain-off, between them, is passed over");
   await page.click("#b-plain-off");
   await hover(page, "#b-icon-off");
-  assert.equal(
-    await page.style("#b-icon-off", "background-color"),
+  await styleIs(
+    page,
+    "#b-icon-off",
+    "background-color",
     "rgba(0, 0, 0, 0)",
     "no hover ground while disabled",
   );

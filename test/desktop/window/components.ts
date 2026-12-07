@@ -2,8 +2,10 @@
  * What the shared components' page tests have in common: the gallery page, a `load` that waits for it,
  * and the readings of a page they all make. A component's file opens a page in `before`, as the sample's does.
  */
+import assert from "node:assert/strict";
 import { openPage, type Page } from "./page-driver.ts";
 import { testPages } from "./pages.ts";
+import { waitFor } from "./wait.ts";
 
 export const openGallery = (): Promise<Page> => openPage({ pages: testPages() });
 
@@ -28,9 +30,60 @@ export const computed = (page: Page, property: string, value: string): Promise<s
 export const matches = (page: Page, selector: string, pseudo: string): Promise<boolean> =>
   page.eval(`${first(selector)}.matches(${json(pseudo)})`);
 
+/**
+ * Waits until the first element of `selector` matches a pseudo-class, or stops matching it (`expected` false), and
+ * fails with what it waited for after 10 s. A pointer or key event the driver sends reaches the page on a later turn
+ * of its loop, and the engine updates `:hover` and `:focus-visible` after it: a read right after the action sees the
+ * old state on a slow runner (`:hover` was false on the hosted macOS runner, 2026-12-07).
+ */
+export const becomes = (
+  page: Page,
+  selector: string,
+  pseudo: string,
+  expected = true,
+): Promise<void> =>
+  waitFor(
+    `${selector} ${expected ? "to match" : "to stop matching"} ${pseudo}`,
+    async () => (await matches(page, selector, pseudo)) === expected,
+  );
+
 /** The `id` of the element that holds the focus, or its tag when it has none. */
 export const focused = (page: Page): Promise<string> =>
   page.eval("document.activeElement?.id || document.activeElement?.tagName");
+
+/** Waits until `focused` is `expected` (a key or a click moves the focus on a later turn), then fails with what held it instead. */
+export async function focusOn(page: Page, expected: string, message?: string): Promise<void> {
+  try {
+    await waitFor(`the focus on ${expected}`, async () => (await focused(page)) === expected);
+  } catch (error) {
+    assert.equal(await focused(page), expected, message ?? (error as Error).message);
+  }
+}
+
+/**
+ * Waits until a computed style of the first element of `selector` is `expected`, and fails with the value it held
+ * instead after 10 s: the style that follows a pointer or key action is read once the engine has applied the action.
+ */
+export async function styleIs(
+  page: Page,
+  selector: string,
+  property: string,
+  expected: string,
+  message?: string,
+): Promise<void> {
+  try {
+    await waitFor(
+      `${selector} ${property} to be ${expected}`,
+      async () => (await page.style(selector, property)) === expected,
+    );
+  } catch {
+    assert.equal(
+      await page.style(selector, property),
+      expected,
+      message ?? `${selector} ${property}`,
+    );
+  }
+}
 
 /** The gallery's log: what its components reported, in order, joined by `,`. */
 export const logged = (page: Page): Promise<string> => page.text("#log");
@@ -44,13 +97,13 @@ export const attribute = (page: Page, selector: string, name: string): Promise<s
 /** A real mouse move onto the element (the driver's click puts the pointer there and leaves it), and the wait for the engine to see it. */
 export async function hover(page: Page, selector: string): Promise<void> {
   await page.click(selector);
-  await page.until(`${first(selector)}.matches(":hover")`);
+  await becomes(page, selector, ":hover");
 }
 
 /** Moves the mouse onto a neutral element, so that nothing else is under it. */
 export async function pointAway(page: Page): Promise<void> {
   await page.click("#title");
-  await page.until("document.getElementById('title').matches(':hover')");
+  await becomes(page, "#title", ":hover");
 }
 
 /**
@@ -68,7 +121,7 @@ export async function tab(page: Page): Promise<void> {
     );
   const was = await moves();
   await page.press("Tab");
-  await page.until(`globalThis.__moves > ${was}`);
+  await waitFor("the focus to move after Tab", async () => (await moves()) > was);
 }
 
 /** Presses Tab until the focus is on the element `selector` names; throws when `limit` presses did not reach it. */

@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import {
   attribute,
+  becomes,
   computed,
+  focusOn,
   hover,
   matches,
   openGallery,
@@ -70,7 +72,7 @@ test("the keyboard's focus shows it, moving on hides it, and Escape hides it", a
   await showGallery(page);
   await tabTo(page, "#tip-target");
   await shown("#tip-target");
-  assert.ok(await matches(page, "#tip-target", ":focus-visible"));
+  await becomes(page, "#tip-target", ":focus-visible");
   await page.press("Escape");
   await page.until("document.querySelector('#tip-target + [role=tooltip]').hidden");
   assert.ok(
@@ -84,6 +86,7 @@ test("the keyboard's focus shows it, moving on hides it, and Escape hides it", a
 test("a focus the mouse gave does not call it, and the keyboard's, on the same control, does", async () => {
   await showGallery(page);
   await page.click("#b-plain");
+  await focusOn(page, "b-plain");
   await page.eval("document.getElementById('tip-fast').focus()");
   assert.ok(!(await matches(page, "#tip-fast", ":focus-visible")));
   await new Promise((resolve) => setTimeout(resolve, 200));
