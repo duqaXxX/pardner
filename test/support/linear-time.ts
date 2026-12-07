@@ -12,8 +12,12 @@ export const LIMIT_MS = 10_000;
 const GROWTH = 4;
 /** What the 4x input may cost over the 1x one: a linear path gives about 4, a quadratic one about 16. */
 const RATIO = 10;
-/** A time under this is noise (a collection, a scheduler pause): the ratio of two such times says nothing. */
-const FLOOR_MS = 25;
+/**
+ * A time under this is noise (a collection, a scheduler pause): the ratio of two such times says nothing. The value is
+ * 50 since a macOS runner (3 cores) read 23 ms for a million NUL characters and 285 ms for four million, a ratio of 12
+ * on a path that is linear (CI of 2026-12-07); a quadratic path costs seconds at a million characters, far over it.
+ */
+const FLOOR_MS = 50;
 /** The 4x input is run up to this many times and its best time counts, so that a pause of the machine does not fail a linear path. */
 const ROUNDS = 3;
 
