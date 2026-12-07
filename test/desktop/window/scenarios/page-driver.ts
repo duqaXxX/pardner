@@ -155,6 +155,12 @@ export default async function (running: Running, params: { preload: string; answ
       for (const type of ["keyDown", "keyUp"] as const)
         contents.sendInputEvent({ type, keyCode: key, modifiers });
     },
+    keys: (
+      events: { type: "keyDown" | "char" | "keyUp"; keyCode: string; modifiers?: string[] }[],
+    ) => {
+      contents.focus();
+      for (const event of events) contents.sendInputEvent(event as never);
+    },
     type: (text: string) => {
       contents.focus();
       for (const keyCode of text)
