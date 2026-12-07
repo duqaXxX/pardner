@@ -140,6 +140,13 @@ export default async function (running: Running) {
   let mainRaised = 0;
   main.focus = () => void mainRaised++;
   const shown = await ask(main, `host.showMain({ channel: "${ID}", thread: "t1" })`);
+  // Each target is pulled before the next is asked: the content is the window's single latest one, so
+  // a pull that comes after the second ask would take that one and the first would be lost (a slow
+  // runner did this, the page answering the second pull with null: the accepted case of the ledger).
+  await waitFor("the main window to pull the first target", async () => {
+    const heard = (await main.webContents.executeJavaScript("heard")) as unknown[];
+    return heard.length >= 1;
+  });
   const viaOpen = await ask(
     settings ?? main,
     `host.openWindow(${JSON.stringify({ content: { kind: "main", channel: ID } })})`,
