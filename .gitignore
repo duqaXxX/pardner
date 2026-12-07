@@ -2,6 +2,9 @@
 /dist/
 /build/
 
+# What `npm run build:pages` writes: the Electron app's pages.
+/desktop/out/
+
 # Secrets. pardner reads its configuration from ~/.config/pardner/, never from
 # the repository; these lines only catch a copy made here by mistake.
 .env

@@ -111,9 +111,9 @@ export function declares(text: string, name: string): boolean {
 /** A row of a table that names what it rests on: a limit or a feature. */
 export interface Resting {
   readonly name: string;
-  /** A row of `docs/features.md`: an added name asks to check the row, not to lift a limit. */
+  /** A function of `docs/features/`: an added name asks to check the function, not to lift a limit. */
   readonly feature?: boolean;
-  /** SDK names and `/commands`, as the `Rests on` cell wrote them (the slash kept). */
+  /** SDK names and `/commands`, as the `Rests on` field wrote them (the slash kept). */
   readonly restsOn: readonly string[];
 }
 

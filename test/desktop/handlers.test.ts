@@ -1,0 +1,402 @@
+/**
+ * The main process's handlers (`desktop/main/handlers.ts`), on fakes of the two things they reach:
+ * the window manager and the system (Electron's dialogs, menu, clipboard and browser). Each handler
+ * has its happy path; each rule of the main process (the link's scheme, the path, the names, what a
+ * refusal says) has its refusals.
+ */
+import assert from "node:assert/strict";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { type Content, type Events, REQUESTS } from "../../desktop/host-interface.ts";
+import {
+  createMainHandlers,
+  type LoginItem,
+  type System,
+  type Windows,
+} from "../../desktop/main/handlers.ts";
+import { createPrefs } from "../../desktop/main/prefs.ts";
+import { Refusal, type Sender } from "../../desktop/main/router.ts";
+import { tempDirSync } from "../support/temp.ts";
+
+const from: Sender = { id: 7, kind: "main", binding: null };
+const ID = "ab".repeat(32);
+/** The argument of a request that takes none: the router passes nothing. */
+const NONE = undefined as never;
+/** What no refusal may say: a marker inside an argument. */
+const MARK = "mkmark-secret";
+
+/** Handlers over fakes that record every call, and the answers a test sets. */
+function harness(stageName?: () => string) {
+  const folder = tempDirSync("pardner-handlers-");
+  const calls: [string, ...unknown[]][] = [];
+  const delivered: [string, unknown][] = [];
+  const answers = {
+    take: null as Content | null,
+    menu: null as number | null,
+    files: [] as string[],
+    savePath: undefined as string | undefined,
+    login: "not-registered" as LoginItem,
+  };
+  const windows: Windows = {
+    open: async (content) => void calls.push(["open", content]),
+    take: (id) => {
+      calls.push(["take", id]);
+      return answers.take;
+    },
+    fit: (id, height) => void calls.push(["fit", id, height]),
+    close: (id) => void calls.push(["close", id]),
+    showMain: async (target) => void calls.push(["showMain", target]),
+  };
+  const system: System = {
+    openInBrowser: async (url) => void calls.push(["openInBrowser", url]),
+    writeText: async (text) => void calls.push(["writeText", text]),
+    showEmoji: () => void calls.push(["showEmoji"]),
+    pickFiles: async (id, purpose) => {
+      calls.push(["pickFiles", id, purpose]);
+      return answers.files;
+    },
+    pickSavePath: async (id, name) => {
+      calls.push(["pickSavePath", id, name]);
+      return answers.savePath;
+    },
+    popMenu: async (id, labels) => {
+      calls.push(["popMenu", id, labels]);
+      return answers.menu;
+    },
+    loginItem: () => answers.login,
+    setLoginItem: (on) => {
+      calls.push(["setLoginItem", on]);
+      answers.login = on ? "enabled" : "not-registered";
+      return answers.login;
+    },
+  };
+  const prefs = createPrefs(join(folder, "data", "prefs.json"));
+  const router = {
+    deliver: (event: keyof Events, payload: unknown) => void delivered.push([event, payload]),
+  };
+  const handlers = createMainHandlers({ windows, system, prefs, router, stageName });
+  return { handlers, calls, delivered, answers, folder };
+}
+
+const refusal = (channel: string, cause: string) => (error: unknown) => {
+  assert.ok(error instanceof Refusal);
+  assert.equal(error.message, `refused: ${channel} (${cause})`);
+  return true;
+};
+
+test("the table has a method for each request the main process answers, but the app's own", () => {
+  const wanted = Object.values(REQUESTS)
+    .filter((request) => request.to === "main" && request.as !== "appInfo")
+    .map((request) => request.as)
+    .sort();
+  assert.deepEqual(Object.keys(harness().handlers).sort(), wanted);
+});
+
+test("a window opens with its content, and a file's path is checked before anything opens", async () => {
+  const { handlers, calls } = harness();
+  const file = (path: string): Content => ({
+    kind: "file",
+    channel: ID,
+    thread: "t",
+    bot: ID,
+    source: { is: "path", path },
+  });
+  const settings: Content = { kind: "settings", pane: "Relay" };
+  await handlers.openWindow(from, { content: settings });
+  await handlers.openWindow(from, { content: file("/srv/p/ünï cödé/a b.txt") });
+  const sent: Content = {
+    ...file("x"),
+    source: { is: "sent", blob: ID, name: "../../a", size: 1, type: "text/plain", at: 1 },
+  } as Content;
+  await handlers.openWindow(from, { content: sent }); // a sent file names a blob, not a path
+  assert.equal(calls.length, 3);
+  for (const path of [
+    "rel/a",
+    "/a/../b",
+    "/a//b",
+    "/a/./b",
+    "/a\0b",
+    `/${"a".repeat(4096)}`,
+    "~/a",
+  ])
+    await assert.rejects(
+      async () => handlers.openWindow(from, { content: file(path) }),
+      refusal("window:open", "wrong shape"),
+    );
+  assert.equal(calls.length, 3, "none of the refused opened a window");
+});
+
+test("a window pulls its content, fits to its page's height, closes and shows the main window", async () => {
+  const { handlers, calls, answers, delivered } = harness();
+  answers.take = { kind: "table", text: "t", piece: 0, size: 12 };
+  assert.deepEqual(handlers.windowContent(from, NONE), answers.take);
+  await handlers.fitWindow(from, { height: 321 });
+  await handlers.closeWindow(from, NONE);
+  assert.deepEqual(calls, [
+    ["take", 7],
+    ["fit", 7, 321],
+    ["close", 7],
+  ]);
+  calls.length = 0;
+  await handlers.showMain(from, {});
+  await handlers.showMain(from, { channel: ID });
+  await handlers.showMain(from, { channel: ID, thread: "t1" });
+  // The thread to show is the main window's content, which its page pulls: no event carries it.
+  assert.deepEqual(calls, [
+    ["showMain", undefined],
+    ["showMain", { kind: "main", channel: ID }],
+    ["showMain", { kind: "main", channel: ID, thread: "t1" }],
+  ]);
+  assert.deepEqual(delivered, []);
+});
+
+test("a menu answers the id of the item chosen, and null when none or a separator or nothing was", async () => {
+  const { handlers, calls, answers } = harness();
+  const items = [
+    { is: "item", id: "open", label: "Open" },
+    { is: "separator" },
+    { is: "item", id: "delete", label: "Delete", danger: true },
+  ] as const;
+  answers.menu = 2;
+  assert.equal(await handlers.popMenu(from, { items: [...items] }), "delete");
+  assert.deepEqual(calls[0], ["popMenu", 7, ["Open", null, "Delete"]]);
+  answers.menu = 0;
+  assert.equal(await handlers.popMenu(from, { items: [...items] }), "open");
+  for (const chosen of [null, 1, 3, -1]) {
+    answers.menu = chosen;
+    assert.equal(await handlers.popMenu(from, { items: [...items] }), null, String(chosen));
+  }
+  calls.length = 0;
+  assert.equal(await handlers.popMenu(from, { items: [] }), null);
+  assert.deepEqual(calls, [], "no menu with nothing in it");
+});
+
+test("the clipboard gets the text, and the emoji panel is asked for", async () => {
+  const { handlers, calls } = harness();
+  await handlers.writeClipboard(from, { text: "héllo\n\0" });
+  handlers.showEmoji(from, NONE);
+  assert.deepEqual(calls, [["writeText", "héllo\n\0"], ["showEmoji"]]);
+});
+
+test("a link opens as the normalised address, and every other scheme is refused without a word of it", async () => {
+  const { handlers, calls } = harness();
+  await handlers.openLink(from, { url: " HTTPS://Example.com/a b " });
+  await handlers.openLink(from, { url: "http://example.com" });
+  assert.deepEqual(calls, [
+    ["openInBrowser", "https://example.com/a%20b"],
+    ["openInBrowser", "http://example.com/"],
+  ]);
+  calls.length = 0;
+  for (const url of [
+    `file:///etc/${MARK}`,
+    `javascript:alert('${MARK}')`,
+    `data:text/html,${MARK}`,
+    `x-${MARK}:1`,
+    MARK,
+  ])
+    await assert.rejects(
+      async () => handlers.openLink(from, { url }),
+      (error: unknown) => {
+        refusal("link:open", "not allowed")(error);
+        assert.equal((error as Error).message.includes(MARK), false);
+        return true;
+      },
+    );
+  assert.deepEqual(calls, [], "the system's browser never heard of them");
+});
+
+test("the open panel answers the chosen files with their bytes, null when cancelled", async () => {
+  const { handlers, calls, answers, folder } = harness();
+  mkdirSync(join(folder, "f"));
+  writeFileSync(join(folder, "f", "a.png"), "png");
+  writeFileSync(join(folder, "f", "b.txt"), "text");
+  answers.files = [join(folder, "f", "a.png"), join(folder, "f", "b.txt")];
+  const got = await handlers.openPanel(from, { purpose: "attachments" });
+  assert.deepEqual(
+    got?.map((file) => [file.name, file.type, Buffer.from(file.bytes).toString()]),
+    [
+      ["a.png", "image/png", "png"],
+      ["b.txt", "text/plain", "text"],
+    ],
+  );
+  assert.deepEqual(calls, [["pickFiles", 7, "attachments"]]);
+  answers.files = [];
+  assert.equal(await handlers.openPanel(from, { purpose: "picture" }), null);
+  assert.deepEqual(calls[1], ["pickFiles", 7, "picture"]);
+  answers.files = [join(folder, "f")]; // a folder: refused whole, with no path in the answer
+  await assert.rejects(
+    async () => handlers.openPanel(from, { purpose: "attachments" }),
+    (error: unknown) => {
+      refusal("dialog:open", "not a regular file")(error);
+      assert.equal((error as Error).message.includes(folder), false);
+      return true;
+    },
+  );
+});
+
+test("an unreadable chosen file and a settings write that fails reach the page with no path", async () => {
+  const { handlers, delivered, answers, folder } = harness();
+  const file = join(folder, "private-folder", "unreadable.txt");
+  mkdirSync(join(folder, "private-folder"));
+  writeFileSync(file, "x");
+  chmodSync(file, 0o000);
+  answers.files = [file];
+  await assert.rejects(
+    async () => handlers.openPanel(from, { purpose: "attachments" }),
+    (error: unknown) => {
+      refusal("dialog:open", "not read")(error);
+      assert.equal((error as Error).message.includes("private-folder"), false);
+      return true;
+    },
+  );
+  // A file where the settings' folder should be: the settings cannot be written, and nothing is announced.
+  writeFileSync(join(folder, "data"), "");
+  await assert.rejects(
+    async () => handlers.setPrefs(from, { appearance: "Dark" }),
+    (error: unknown) => {
+      refusal("prefs:set", "not saved")(error);
+      assert.equal((error as Error).message.includes(folder), false);
+      return true;
+    },
+  );
+  assert.deepEqual(delivered, []);
+});
+
+test("the save panel replaces the chosen file whole: its mode stays, no temporary file is left, a long name", async () => {
+  const { handlers, answers, folder } = harness();
+  mkdirSync(join(folder, "out"));
+  const target = join(folder, "out", "existing.bin");
+  writeFileSync(target, "old");
+  chmodSync(target, 0o640);
+  answers.savePath = target;
+  await handlers.savePanel(from, { name: "a", bytes: new Uint8Array([9]) });
+  assert.deepEqual([...readFileSync(target)], [9]);
+  assert.equal(statSync(target).mode & 0o777, 0o640, "the mode of the replaced file stays");
+  // A name at the file system's limit: a staged `<name>.<uuid>.tmp` beside it would be too long.
+  const long = join(folder, "out", `${"a".repeat(250)}.b`);
+  answers.savePath = long;
+  assert.equal(await handlers.savePanel(from, { name: "a", bytes: new Uint8Array([7]) }), true);
+  assert.deepEqual([...readFileSync(long)], [7]);
+  assert.deepEqual(readdirSync(join(folder, "out")).sort(), [
+    `${"a".repeat(250)}.b`,
+    "existing.bin",
+  ]);
+});
+
+test("a save that fails leaves the existing file as it was and no temporary file", async () => {
+  const { handlers, answers, folder } = harness();
+  const out = join(folder, "out");
+  mkdirSync(out);
+  const target = join(out, "report.txt");
+  writeFileSync(target, "the person's existing work");
+  answers.savePath = target;
+  const save = async () => handlers.savePanel(from, { name: "a", bytes: new Uint8Array(64) });
+  const notSaved = (error: unknown) => {
+    refusal("dialog:save", "not saved")(error);
+    assert.equal((error as Error).message.includes(folder), false);
+    return true;
+  };
+  // The staged file cannot be made (a folder that takes no new file): a write in place would
+  // have emptied the target and written the new bytes anyway, so only a staged write fails here.
+  chmodSync(out, 0o555);
+  try {
+    await assert.rejects(save, notSaved);
+  } finally {
+    chmodSync(out, 0o755);
+  }
+  assert.equal(readFileSync(target, "utf8"), "the person's existing work");
+  assert.deepEqual(readdirSync(out), ["report.txt"]);
+  // The staged file is made but cannot take the place of the target (a folder is there): it goes.
+  const taken = join(out, "taken");
+  mkdirSync(join(taken, "inside"), { recursive: true });
+  answers.savePath = taken;
+  await assert.rejects(save, notSaved);
+  assert.deepEqual(readdirSync(out).sort(), ["report.txt", "taken"]);
+});
+
+test("a save over a symlink replaces the link, as the settings' rename does, and the target of the link stays", async () => {
+  const { handlers, answers, folder } = harness();
+  mkdirSync(join(folder, "out"));
+  const real = join(folder, "out", "real.txt");
+  const link = join(folder, "out", "link.txt");
+  writeFileSync(real, "kept");
+  symlinkSync(real, link);
+  answers.savePath = link;
+  await handlers.savePanel(from, { name: "a", bytes: new Uint8Array([5]) });
+  assert.equal(lstatSync(link).isSymbolicLink(), false);
+  assert.deepEqual([...readFileSync(link)], [5]);
+  assert.equal(readFileSync(real, "utf8"), "kept");
+});
+
+test("the save panel is offered a name with no folder, writes the bytes to the place chosen and says so", async () => {
+  const { handlers, calls, answers, folder } = harness();
+  mkdirSync(join(folder, "out")); // the panel's folder exists
+  const target = join(folder, "out", "ünï.bin");
+  answers.savePath = target;
+  assert.equal(
+    await handlers.savePanel(from, { name: "../x/a.bin", bytes: new Uint8Array([1, 2]) }),
+    true,
+  );
+  assert.deepEqual(calls, [["pickSavePath", 7, ".._x_a.bin"]]);
+  assert.deepEqual([...readFileSync(target)], [1, 2]);
+  answers.savePath = undefined;
+  assert.equal(await handlers.savePanel(from, { name: "a", bytes: new Uint8Array(1) }), false);
+  // A place that cannot be written: the answer is a refusal that names no path.
+  answers.savePath = join(folder, "out", "ünï.bin", "inside");
+  await assert.rejects(
+    async () => handlers.savePanel(from, { name: "a", bytes: new Uint8Array(1) }),
+    (error: unknown) => {
+      refusal("dialog:save", "not saved")(error);
+      assert.equal((error as Error).message.includes(folder), false);
+      return true;
+    },
+  );
+});
+
+test("the settings are read, changed, kept and announced to every window", async () => {
+  const { handlers, delivered } = harness();
+  assert.equal((await handlers.prefs(from, NONE)).appearance, "Light");
+  await handlers.setPrefs(from, { appearance: "Dark", columns: { panel: 300 } });
+  const now = await handlers.prefs(from, NONE);
+  assert.equal(now.appearance, "Dark");
+  assert.deepEqual(delivered, [["prefs:changed", now]]);
+  await handlers.setPrefs(from, { notifyDone: false });
+  assert.equal(delivered.length, 2);
+  assert.deepEqual((delivered[1]?.[1] as typeof now | undefined)?.columns, { panel: 300 });
+});
+
+test("the login item is read and set, and the notification access is the one answer the platform gives", async () => {
+  const { handlers, calls, answers } = harness();
+  assert.equal(handlers.loginItem(from, NONE), "not-registered");
+  assert.equal(handlers.setLoginItem(from, { on: true }), "enabled");
+  answers.login = "requires-approval";
+  assert.equal(handlers.loginItem(from, NONE), "requires-approval");
+  assert.deepEqual(calls, [["setLoginItem", true]]);
+  // Electron has no call for the authorisation (the page says "undecided" and asks nothing more).
+  assert.equal(await handlers.notificationAccess(from, NONE), "undecided");
+});
+
+test("a save whose stage name is taken fails and leaves the other file where it was", async () => {
+  const { handlers, answers, folder } = harness(() => ".taken.tmp");
+  const target = join(folder, "report.txt");
+  const other = join(folder, ".taken.tmp");
+  writeFileSync(other, "another program's file");
+  answers.savePath = target;
+  await assert.rejects(
+    async () => handlers.savePanel(from, { name: "a", bytes: new Uint8Array(3) }),
+    refusal("dialog:save", "not saved"),
+  );
+  assert.equal(readFileSync(other, "utf8"), "another program's file");
+  assert.equal(existsSync(target), false);
+});

@@ -21,7 +21,7 @@ pardner update
 ```
 
 `pardner relay init`, `pardner relay serve --listen <host>:<port>` and `pardner relay service install --listen
-<host>:<port>` make a relay on this Mac and run it in the foreground or as a service ([setup guide](https://github.com/duqaXxX/pardner/blob/v{{VERSION}}/docs/setup.md#a-relay-on-this-mac)).
+<host>:<port>` make a relay on this Mac and run it in the foreground or as a service ([setup guide](https://github.com/duqaXxX/pardner/blob/v{{VERSION}}/docs/setup/relay.md#a-relay-on-this-mac)).
 
 ## More
 

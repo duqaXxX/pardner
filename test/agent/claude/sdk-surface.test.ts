@@ -12,7 +12,7 @@
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { test } from "node:test";
 import { CLAIMS } from "../../../probe/claims.ts";
 import { kindOf, TRANSLATED_KINDS, UNREAD_KINDS } from "../../../src/agent/claude/translate.ts";
@@ -67,44 +67,91 @@ function cells(line: string): string[] {
  * a broken row is an error, never a row left out of the checks.
  */
 export function surface(text: string, name = basename(SURFACE)): Row[] {
-  const table: string[][] = [];
-  for (const line of text.split("\n")) {
-    const row = line.startsWith("|") ? cells(line) : null;
-    if (table.length > 0 && row === null) break; // the table ended: the file may hold others
-    if (row !== null && (table.length > 0 || row.join("|") === COLUMNS.join("|"))) table.push(row);
+  return surfaceOf([text], name);
+}
+
+/**
+ * The pages of the table: `docs/sdk-surface.md` links them as `sdk-surface/<name>.md`, and the
+ * table is read page by page in the order of the links. A target counts as the file it names
+ * (`./sdk-surface/a.md`, `<sdk-surface/a.md>` and `../docs/sdk-surface/a.md` are one page); a link
+ * in a code span or a fenced block is an example. A copy of `pagesOf` in `probe/doc-pages.ts`.
+ */
+export function pagesOf(path: string, text: string): string[] {
+  const folder = resolve(dirname(path), basename(path, ".md"));
+  const prose = text
+    .replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[^\n]*$/gm, "")
+    .replace(/(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g, "");
+  const found = new Set<string>();
+  for (const [, angled, bare] of prose.matchAll(/\[[^\]]*\]\(\s*(?:<([^>]+)>|([^)\s]+))[^)]*\)/g)) {
+    const target = (angled ?? bare ?? "").split("#")[0] ?? "";
+    if (!target.endsWith(".md") || /^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+    const page = resolve(dirname(path), target);
+    if (page.startsWith(folder + sep) && !page.slice(folder.length + 1).includes(sep)) {
+      found.add(page);
+    }
   }
-  if (table.length === 0) throw new Error(`${name}: no table with the columns ${COLUMNS}`);
+  return [...found];
+}
+
+/** The rows of the table of `docs/sdk-surface.md`, which is on the pages it links. */
+export function loadRows(path: string = SURFACE): Row[] {
+  const text = readFileSync(path, "utf8");
+  const pages = pagesOf(path, text);
+  return surfaceOf(
+    pages.map((page) => readFileSync(page, "utf8")),
+    basename(path),
+  );
+}
+
+/**
+ * The rows of the first table with the six columns of each text, one text per page, in order.
+ * A row is listed once over all of them.
+ */
+export function surfaceOf(texts: readonly string[], name: string): Row[] {
   const rows: Row[] = [];
-  for (const row of table.slice(2)) {
-    const [owner, member, kind, usedIn, source, checked] = row;
-    if (
-      row.length !== COLUMNS.length ||
-      owner === undefined ||
-      member === undefined ||
-      kind === undefined ||
-      usedIn === undefined ||
-      source === undefined ||
-      checked === undefined
-    ) {
-      throw new Error(`${name}: ${row.length} cells, not ${COLUMNS.length}, in ${row.slice(0, 2)}`);
+  for (const text of texts) {
+    const table: string[][] = [];
+    for (const line of text.split("\n")) {
+      const row = line.startsWith("|") ? cells(line) : null;
+      if (table.length > 0 && row === null) break; // the table ended: the file may hold others
+      if (row !== null && (table.length > 0 || row.join("|") === COLUMNS.join("|"))) {
+        table.push(row);
+      }
     }
-    if (!(KINDS as readonly string[]).includes(kind)) {
-      throw new Error(`${name}: kind ${kind} in ${row.slice(0, 2)}`);
+    if (table.length === 0) throw new Error(`${name}: no table with the columns ${COLUMNS}`);
+    for (const row of table.slice(2)) {
+      const [owner, member, kind, usedIn, source, checked] = row;
+      if (
+        row.length !== COLUMNS.length ||
+        owner === undefined ||
+        member === undefined ||
+        kind === undefined ||
+        usedIn === undefined ||
+        source === undefined ||
+        checked === undefined
+      ) {
+        throw new Error(
+          `${name}: ${row.length} cells, not ${COLUMNS.length}, in ${row.slice(0, 2)}`,
+        );
+      }
+      if (!(KINDS as readonly string[]).includes(kind)) {
+        throw new Error(`${name}: kind ${kind} in ${row.slice(0, 2)}`);
+      }
+      if (!(SOURCES as readonly string[]).includes(source)) {
+        throw new Error(`${name}: source ${source} in ${row.slice(0, 2)}`);
+      }
+      rows.push({
+        owner: owner.replaceAll("`", ""),
+        member: member.replaceAll("`", ""),
+        kind,
+        usedIn: usedIn
+          .split(";")
+          .map((place) => place.trim())
+          .filter((place) => place !== ""),
+        source,
+        claims: checked.match(/\bP\d+\b/g) ?? [],
+      });
     }
-    if (!(SOURCES as readonly string[]).includes(source)) {
-      throw new Error(`${name}: source ${source} in ${row.slice(0, 2)}`);
-    }
-    rows.push({
-      owner: owner.replaceAll("`", ""),
-      member: member.replaceAll("`", ""),
-      kind,
-      usedIn: usedIn
-        .split(";")
-        .map((place) => place.trim())
-        .filter((place) => place !== ""),
-      source,
-      claims: checked.match(/\bP\d+\b/g) ?? [],
-    });
   }
   const keys = new Set(rows.map((row) => `${row.owner}\n${row.member}\n${row.kind}`));
   if (keys.size !== rows.length) throw new Error(`${name}: a row is listed twice`);
@@ -751,7 +798,7 @@ export function report(result: Check, full = false): string {
 
 // Tests.
 
-const ROWS = surface(readFileSync(SURFACE, "utf8"));
+const ROWS = loadRows();
 const id = (row: Row): string => `${row.kind}:${nameOf(row)}`.slice(0, 70);
 
 test("every sdk name the source imports has a row and no row is left over", () => {
@@ -963,6 +1010,40 @@ test("a changed header or a bad cell is an error not a shorter map", () => {
     },
   ]);
   assert.equal(basename(SURFACE), "sdk-surface.md");
+});
+
+test("a link to a page counts in every form that names the file, and not inside code", () => {
+  const index = join("/scratch", "docs", "sdk-surface.md");
+  const page = (name: string) => join("/scratch", "docs", "sdk-surface", name);
+  const text = [
+    "[a](sdk-surface/a.md) [b](./sdk-surface/b.md#x) [c](<sdk-surface/c.md>)",
+    "[d](../docs/sdk-surface/d.md) [`e`](sdk-surface/e.md)",
+    "`[f](sdk-surface/f.md)` [g](../sdk-surface/g.md) [h](sdk-surface/deeper/h.md)",
+    "```",
+    "[i](sdk-surface/i.md)",
+    "```",
+  ].join("\n");
+  assert.deepEqual(pagesOf(index, text), ["a.md", "b.md", "c.md", "d.md", "e.md"].map(page));
+});
+
+test("the table is the rows of the two pages the file links, and a row is listed once over both", () => {
+  const index = readFileSync(SURFACE, "utf8");
+  assert.deepEqual(
+    pagesOf(SURFACE, index).map((page) => basename(page)),
+    ["messages.md", "api.md"],
+  );
+  const header =
+    "| Owner | Member | Kind | Used in | Source | Checked by |\n|---|---|---|---|---|---|\n";
+  const one = `${header}| \`A\` | \`b\` | field | a.ts: x | measured | none |\n`;
+  const other = `${header}| \`C\` | \`d\` | field | a.ts: y | measured | none |\n`;
+  assert.deepEqual(
+    surfaceOf([one, other], "x").map((row) => row.owner),
+    ["A", "C"],
+  );
+  // The same row on two pages is one row listed twice.
+  assert.throws(() => surfaceOf([one, one], "x"), /listed twice/);
+  // A page with no table is an error, not an empty page.
+  assert.throws(() => surfaceOf([one, "# Empty\n"], "x"), /no table/);
 });
 
 test("a value row below a member that is an array is resolved against its element type", () => {

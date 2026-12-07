@@ -16,7 +16,7 @@ instead of a terminal.
   channel it serves is bound to a project folder, and each thread holds a session.
 - The relay (`src/relay/`) stores and passes the messages, which it cannot read. It is meant for a
   machine of yours; `pardner relay init` and `pardner relay serve` start it
-  ([setup](docs/setup.md#a-relay-on-this-mac)).
+  ([setup](docs/setup/relay.md#a-relay-on-this-mac)).
 - The app is where you read and write: for macOS, not released yet.
 - The protocol the three speak is in `src/protocol/`.
 
@@ -72,14 +72,14 @@ The steps from the package to a paired daemon are in [docs/setup.md](docs/setup.
 
 Some of these words need features the relay chat does not offer yet; [docs/limits.md](docs/limits.md) lists which.
 
-Every command with its answers and limits: [docs/setup.md](docs/setup.md#using-it).
+Every command with its answers and limits: [docs/setup/using-it.md](docs/setup/using-it.md#using-it).
 
 ## Security model
 
 The bot obeys the person it was paired with and nobody else. Every message is checked on its own,
 and a session starts only in a folder you have trusted in Claude Code. See
 [SECURITY.md](SECURITY.md) and the checklist in
-[docs/setup.md](docs/setup.md#part-5-security-checklist).
+[docs/setup/security-checklist.md](docs/setup/security-checklist.md#part-5-security-checklist).
 
 ## Documentation
 

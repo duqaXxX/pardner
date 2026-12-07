@@ -1,0 +1,47 @@
+/* The button (PardnerButton in RecoverySheetView.swift, PanelIconButton in SidePanel.swift). Its colours are
+   custom properties a holder may set (`--button-icon-color`, `--button-icon-hover`, `--button-icon-size`),
+   as the sidebar's row does for its trailing action. */
+.pd-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: 7px calc(var(--space-gap) * 2);
+  background: var(--color-raised);
+  color: var(--color-text);
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.pd-button-prominent {
+  background: var(--color-brand);
+  color: var(--color-brand-ink);
+}
+
+.pd-button-icon {
+  width: var(--button-icon-size, var(--icon-button-size));
+  height: var(--button-icon-size, var(--icon-button-size));
+  padding: 0;
+  background: transparent;
+  color: var(--button-icon-color, var(--color-muted));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pd-button-icon:hover:not(:disabled) {
+  background: var(--button-icon-hover, var(--color-hover));
+}
+
+.pd-button:active:not(:disabled) {
+  opacity: 0.8;
+}
+
+.pd-button:disabled {
+  opacity: 0.4;
+}
+
+.pd-button:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--color-brand));
+  outline-offset: 2px;
+}

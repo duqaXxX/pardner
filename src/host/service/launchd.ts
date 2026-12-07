@@ -37,7 +37,7 @@ export function labelOf(instance: string | null): string {
 }
 
 // After `ExitTimeOut` seconds launchd kills a job that `bootout` stopped; macOS 27.0 caps it at
-// 60 (measured 2026-09-26, `docs/setup.md`, Restarts and shutdown).
+// 60 (measured 2026-09-26, `docs/setup/reference.md`, Restarts and shutdown).
 export const EXIT_TIMEOUT_SECONDS = 60;
 
 // Folders a session's commands find as a terminal's do, after Node's and npm's (`servicePath`).

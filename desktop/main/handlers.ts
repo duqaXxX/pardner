@@ -1,0 +1,149 @@
+import { randomBytes } from "node:crypto";
+import { chmod, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { Content, Events, Results } from "../host-interface.ts";
+import { checkedLink, checkedPath, safeName } from "./checks.ts";
+import { readChosenAll } from "./files.ts";
+import type { PrefsStore } from "./prefs.ts";
+import { type MainHandlers, Refusal, type Router } from "./router.ts";
+
+/** What the main window is opened with: the thread it shows. */
+export type MainTarget = Extract<Content, { kind: "main" }>;
+
+export type LoginItem = Results["login-item:get"];
+
+/** The windows the main process keeps: the handlers say which, the manager (`windows.ts`) makes them. */
+export interface Windows {
+  /** Opens the window of the content's kind, or raises the one that exists for a kind that has only one. */
+  open(content: Content): Promise<void>;
+  /** The content the window `id` was opened with, once. */
+  take(id: number): Content | null;
+  fit(id: number, height: number): void;
+  close(id: number): void;
+  /** Raises the main window, opening it when it is closed (resolves when it has loaded), and gives it the thread to show. */
+  showMain(target?: MainTarget): Promise<unknown>;
+}
+
+/** What Electron does for a page, behind one seam: a test replaces it, and no handler names Electron. */
+export interface System {
+  openInBrowser(url: string): Promise<void>;
+  writeText(text: string): Promise<void>;
+  showEmoji(): void;
+  /** The paths chosen in the open panel of the window `id`; none when it was cancelled. */
+  pickFiles(id: number, purpose: "picture" | "attachments"): Promise<string[]>;
+  /** The path chosen in the save panel, or undefined when it was cancelled. */
+  pickSavePath(id: number, name: string): Promise<string | undefined>;
+  /** Pops a menu of these labels (null: a separator); the index chosen, or null. */
+  popMenu(id: number, labels: (string | null)[]): Promise<number | null>;
+  loginItem(): LoginItem;
+  setLoginItem(on: boolean): LoginItem;
+}
+
+/**
+ * The handlers of every request the main process answers but `app:info` (design 3.5). A page's
+ * argument has passed the router's shape check; what a handler checks here is what a shape cannot:
+ * a link's scheme, a path's form, a file's size.
+ */
+export function createMainHandlers(deps: {
+  windows: Windows;
+  system: System;
+  prefs: PrefsStore;
+  router: Pick<Router, "deliver">;
+  /** The name of a save's stage; tests pin it to make two saves meet. */
+  stageName?: () => string;
+}): Omit<MainHandlers, "appInfo"> {
+  const { windows, system, prefs, router } = deps;
+  const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
+  const deliver = <E extends Parameters<Router["deliver"]>[0]>(event: E, payload: Events[E]) =>
+    router.deliver(event, payload);
+  return {
+    openWindow: async (_from, { content }) => {
+      if (
+        content.kind === "file" &&
+        content.source.is === "path" &&
+        !checkedPath(content.source.path)
+      )
+        throw new Refusal("window:open", "wrong shape");
+      await windows.open(content);
+    },
+    windowContent: (from) => windows.take(from.id),
+    fitWindow: (from, { height }) => {
+      windows.fit(from.id, height);
+    },
+    closeWindow: (from) => {
+      windows.close(from.id);
+    },
+    showMain: async (_from, { channel, thread }) => {
+      await windows.showMain(
+        channel === undefined
+          ? undefined
+          : { kind: "main", channel, ...(thread === undefined ? {} : { thread }) },
+      );
+    },
+    popMenu: async (from, { items }) => {
+      if (items.length === 0) return null;
+      const chosen = await system.popMenu(
+        from.id,
+        items.map((item) => (item.is === "item" ? item.label : null)),
+      );
+      const item = chosen === null ? undefined : items[chosen];
+      return item?.is === "item" ? item.id : null;
+    },
+    writeClipboard: async (_from, { text }) => {
+      await system.writeText(text);
+    },
+    openPanel: async (from, { purpose }) => {
+      const paths = await system.pickFiles(from.id, purpose);
+      return paths.length === 0 ? null : readChosenAll(paths);
+    },
+    savePanel: async (from, { name, bytes }) => {
+      const path = await system.pickSavePath(from.id, safeName(name));
+      if (path === undefined) return false;
+      // Staged beside the target under a short name of its own (the target's name may be at the
+      // file system's limit), then renamed over it: a failure midway leaves the person's file as it
+      // was. The stage is created with the target's mode, so that a private file is never readable by
+      // others while it is written. Where the target is a symlink the rename replaces the link, as
+      // the rename of `prefs.json` would. The error of the disk names the place they chose: the page
+      // hears only that it failed.
+      const staged = join(dirname(path), stageName());
+      let made = false;
+      try {
+        const mode = await stat(path).then(
+          (info) => info.mode & 0o777,
+          () => undefined,
+        );
+        // `wx` fails on a name that exists: only a file this save made is ever removed below.
+        await writeFile(staged, bytes, { flag: "wx", mode: mode ?? 0o666 });
+        made = true;
+        if (mode !== undefined) await chmod(staged, mode);
+        await rename(staged, path);
+      } catch {
+        if (made) await rm(staged, { force: true }).catch(() => {});
+        throw new Refusal("dialog:save", "not saved");
+      }
+      return true;
+    },
+    showEmoji: () => {
+      system.showEmoji();
+    },
+    openLink: async (_from, { url }) => {
+      const href = checkedLink(url);
+      if (href === undefined) throw new Refusal("link:open", "not allowed");
+      await system.openInBrowser(href);
+    },
+    prefs: () => prefs.get(),
+    setPrefs: async (_from, change) => {
+      // The error of the disk names the data folder: the page hears only that it failed.
+      const next = await prefs.set(change).catch(() => {
+        throw new Refusal("prefs:set", "not saved");
+      });
+      deliver("prefs:changed", next);
+    },
+    loginItem: () => system.loginItem(),
+    setLoginItem: (_from, { on }) => system.setLoginItem(on),
+    // Electron documents no call for the notification authorisation (only `Notification.isSupported()`),
+    // and the contract has no "unknown": the platform's answer is not known here, so this is the
+    // word for "not asked". The Notifications pane is P10's, and it needs a word or a request added.
+    notificationAccess: () => "undecided",
+  };
+}

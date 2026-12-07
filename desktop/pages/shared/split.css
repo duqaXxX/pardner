@@ -1,0 +1,23 @@
+/* The divider is 1 px wide (`--divider`); its pointer area reaches 2 px past it each side, as the Swift split's does. */
+.pd-divider {
+  margin: 0;
+  border: 0;
+  /* An `hr` clips what overflows it, which the hit area does. */
+  overflow: visible;
+  position: relative;
+  z-index: 1;
+  background: var(--color-line);
+  touch-action: none;
+  user-select: none;
+}
+
+.pd-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 -2px;
+}
+
+.pd-divider:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--color-brand));
+  outline-offset: 0;
+}

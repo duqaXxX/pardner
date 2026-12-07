@@ -182,8 +182,8 @@ export function summary(verdicts: readonly Verdict[]): string {
 
 /**
  * The claims grouped by case, `changed` first. `baseline` names the release compared with (null:
- * none stored); `featuresOf` gives the names of the `docs/features.md` rows tied to a claim and
- * `limitsOf` the `docs/limits.md` rows it checks, as `name: what the chat does`.
+ * none stored); `featuresOf` gives the names of the functions of `docs/features/` tied to a claim
+ * and `limitsOf` the rows of `docs/limits/` it checks, as `name: what the chat does`.
  */
 export function groupedReport(
   verdicts: readonly Verdict[],

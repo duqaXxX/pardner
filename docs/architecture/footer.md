@@ -1,0 +1,145 @@
+# Architecture: the footer
+
+Back to [Architecture](../architecture.md).
+
+The sections of this page:
+
+- [Footer](#footer)
+
+## Footer
+
+The footer is one context line, shown once when the session has ended everything it was doing,
+and at a forced end (`/stop`, a restart, a lost process, an error). The session decides it and
+no provider does: `ThreadSession.showFooterIfEnded` runs at that moment, right after the
+checkmark (`ThreadSession.reactDoneIfIdle`), at the forced ends (`ThreadSession.abandon`, which a
+close and a lost process reach, and the end of a turn or of a task that `/stop` cut), and when
+what held the end back goes without a turn's end: a reply's end that failed for good
+(`ThreadSession.awaitLanding`) or a prompt that could not start. One definition of the end serves the checkmark
+and the footer, `ThreadSession.sessionEnded`: nobody to answer, no unlanded reply, and
+`ThreadSession.quiet`, so a condition added to it reaches both. An error does not hold the footer
+back as it holds the checkmark. The footer goes under the reply the session's latest work wrote
+into (`ThreadSession.footerOwedTo`: a turn that started, a report, a standalone update), through
+`Reply.showFooter`, and stays owed until the chat says it landed there. The relay chat draws it as a text of its own below the reply (`say` `footer`): the work's length, then the session's line (the fields below in the footer's order, each left out when not known, `effort high` or `effort auto (medium)`, `⏸ plan` in place of `⚡ bypass`, the folder's last two names), written by `footer.footerFields` and `footer.valueWithDetail` as `/status` writes them, and in a channel of the owner's alone the 5-hour and weekly limits as numbers and `FooterFields.sessionCost`: the latest non-null `turn_ended.cost` of the session, null for an account the agent reported with a plan when it connected (the plan the bot's profile carries, never the limits' account, which a reading kept from before a login switch can still name), kept in memory and reset with the tokens at a new client. The cost is money and stays out of `footerFields`, so neither the session's line nor `/status` carries it. The account's email and plan are not written: the app reads the plan from the bot's profile. Work that starts while the footer
+is read owes its own, on its own reply, and the read is dropped. It goes on a reply and never on a
+line of the daemon's own: after `/stop` it stays on the reply the stop ended, with the line that
+says the stop below it. A prompt that could not start wrote no work and is never named, so it
+gets none, and a reply whose end did not land takes none. A footer drawn before stays where it
+is, and a reply keeps the first footer drawn on it. No reply's end carries the footer, so a reply that rests for background work shows none
+(`Reply.rest`), and a turn's end never predicts the session's. A forced end reads what it can:
+the agent is not asked for the context usage then, so its footer carries the model and context share of the last read (none when no read was ever made),
+and the footer is left out only when nothing at all can be read. When the core expects a report
+that never comes (a misattributed turn), the footer waits for `constants.INJECTED_TURN_WAIT`. The footer is handed over as fields
+(`FooterFields`, from `ThreadSession.footerData`), and the provider writes the line: first the work it closes (`FooterFields.work`), from the prompt that began
+it, or the first turn of a report when no prompt did, to the moment the session ended everything,
+background reports included, written as the terminal writes a turn's length
+(`footer.formatWorkDuration`) and `done` with the end time (a chat may draw it as a date, which each reader's
+client shows in its own time zone); the start is kept in memory only, so a daemon restart
+begins a new count at the next prompt or turn, and `/status` never has it. Then `⚡ bypass` when bypass is on, the model from `AgentSession.contextUsage`
+(the SDK's `getContextUsage()`, named by the display name of the agent's model list, `core/models.ts`;
+after a model switch, the id of the latest `model_changed` until a turn that went to the model ends
+or the usage names that id, `ThreadSession.modelSwitched`; a switch inside a turn waits for the next one), the advisor model the agent's settings name (`AgentSession.advisor`, with the `advisor` capability; read at every footer and `/status`), the effort level, the name of the folder this thread was opened in,
+the git branch and the uncommitted changes of the folder the session works in, the session's tokens
+from the turn's `turn_ended` event (the `modelUsage` of the `result` record, summed by
+`footer.sessionTokens`), the context percentage from the same `contextUsage`, the 5-hour and
+weekly limits with the time to each reset, and last the account the agent is logged in to.
+With limits, that account is the one they were read for (`UsageLimits.account`), so that a login
+switched since the thread connected never shows one account's limits beside another's name;
+without them it is the account the thread's process reported at its connect (`AgentInfo.account`).
+For Claude both are the email of the initialize answer's `account`, which the SDK reads once, when
+the process starts; both are kept in memory only. `/status` shows the account's plan beside
+it; the footer does not. The folder the session works in is the `cwd` of the
+latest hook input, which follows a `cd` and a worktree (`ThreadSession.workingDirectory`, set by the
+event `folder_changed`): the back end registers a `Stop` hook, and a `PostToolUse` hook after every
+tool, so a turn stopped or failed before its `Stop` still moves it. Until a hook reports it, and
+again after the agent process restarts, it is the thread's own folder. The changes are the lines
+inserted and deleted since the last commit, staged and unstaged, untracked files not counted, as
+ccstatusline's git-changes counts them. They come from plumbing commands
+(`git diff-files --shortstat` and `git diff-index --cached --shortstat HEAD`, the empty tree before
+a first commit), which never write the index: `git diff` refreshes it under `index.lock`, and a diff
+killed at `footer.GIT_TIMEOUT` would leave the lock behind and stop every commit. The branch and the
+changes show only where that folder is in a repository the daemon's git may run in
+(`AgentBackend.trustedRepository`, for Claude `trust.trustedRepository`: one the owner trusted in
+Claude Code by its own key, since a trusted folder does not stand for a repository inside it);
+anywhere else no git runs and the footer leaves both out (`/bind` and `/status` name the
+repositories below the folder still to trust: `AgentBackend.untrustedRepository`, for Claude
+`trust.untrustedRepository`, and `listing.untrustedRepositories`, at most
+`directory.UNTRUSTED_ROWS`, each with `AgentWords.trust` at its key),
+since a diff runs the `clean` filters a repository's config names. git is given the repository with
+`--git-dir` and started at the repository's root (`footer.runGit`), so it searches for nothing from
+the folder: a planted `.git` file, a bare layout or a `core.worktree` there is never read.
+`core.fsmonitor` is off, and `--ignore-submodules=dirty` keeps git out of every nested repository
+the index names, so a submodule counts by its checked-out commit alone, also one set to
+`ignore = all`. Inside the repository's own `.git` directory the branch alone shows. All the git
+calls of one footer share `footer.GIT_TIMEOUT` (`footer.gitState`), and a git process still running
+when it passes is killed. The effort level is the one Claude Code reports in the input of the `Stop`
+hook (`effort.level`, the event `effort_observed`); `/effort` and `/model` run no hook, so after one
+of them the footer follows the event `effort_changed`, which the Claude back end reads from the
+output of the command (`Set effort level to ...`, `translate.effortChanged`) in the result that
+names the command in `local_command`. A model change that names no level says null.
+The model follows the event `model_changed`, which the Claude back end reads from the `to_model` of
+the `PostModelSwitch` hook, run before the command's result: `getContextUsage()` still names the
+model before the command after it (measured 2026-10-16, Claude Code 2.1.301). Every `source` of the
+hook counts, since each is a change of the model the footer names. A connect to a new process drops
+the event's model: a new client starts from its own state, and the `PostModelSwitch` of a resume, if
+the hook runs on one, sets it again.
+The core keeps the owner's setting (`ThreadSession.effortSetting`: a fixed level, or null for the
+agent's default) apart from the level the last turn ran at (`ThreadSession.effort`), and
+`ThreadSession.effortFields` builds the footer from both. A fixed level shows as itself (the level
+a turn reports instead, if it differs, since that ran). With the default, the footer shows the
+agent's word for it (`Capabilities.effortDefault`; Claude: `auto`) in `FooterFields.effort`, and
+the observed level in `FooterFields.effortObserved`, which the footer draws as
+`auto (medium)`, as the terminal's `/effort` reads `auto (currently medium)`. Once a turn has
+reported that the model takes no effort (`effort_observed` with a null level), the footer shows
+`not supported` (`texts.EFFORT_NOT_SUPPORTED`) whatever the setting, until a turn reports a level
+or a command changes the effort or the model. An agent with no default word shows the observed level
+alone, left out until reported, unless the daemon itself just set a stored level, and `not supported` once a
+turn reports a model that takes none. The limits come from the agent (`AgentBackend.usageLimits`, present with the
+capability `usageLimits`); for Claude they are Claude Code's `/usage`, sent on a session of its own
+that each read starts and closes, never kept on disk (`persistSession` false), so that the limits
+and the account come from one process started for the read,
+started in the home directory with none of the owner's setting sources, without the
+permission to bypass and without the Chrome flag (`UsageProbe`, over `ClaudeBackend.startBare`).
+The core caches them for five minutes (`footer.UsageCache`, `footer.USAGE_TTL`); the event `limits_changed`, which
+the back end makes of the SDK's rate-limit record, invalidates the cache. A turn starts a read in the
+background. When the session has ended and a read is still on its way, the footer waits for it in a
+task of its own (`footerWait`, up to `constants.USAGE_WAIT`, 10 seconds) while the reader goes on, then
+draws the footer owed at that moment; `/status` waits the same way inline. The cache dates the limits
+(`readAt`), the footer hands that time to the chat as `limitsReadAt` when a limit is known, and an
+`invalidate` during a read leaves the cache stale. A probe with no answer
+within `usage.USAGE_TIMEOUT` gives up and closes its session. The limit fields exist only with a
+claude.ai subscription. A field that cannot be read is left out.
+The git fields and the trust verdict come from one lookup, `directory.verdictBy` (the agent's
+`trustedRepository`, then, with `folderTrust` declared and no trusted repository, its `untrustedRepository`;
+neither runs git; an error from either is logged and gives no verdict), made by `footer.gitReading` under `footer.GIT_TIMEOUT` with the git calls: a lookup that
+stalls gives no mark and no git fields. Where the agent says the repository holding the folder lacks only
+the owner's trust, `ThreadSession.footerData` passes `FooterFields.gitUntrusted` and the provider draws a
+mark in place of the git fields (`git: not trusted`); `/status` shows `Git: not trusted` and names that
+repository, read from the folder the session works in and so possibly outside the bound folder, with the line that asks for the trust. A repository
+with no work tree git can list, a lookup that fails (logged) and an agent without `folderTrust` give no mark.
+The lookup runs at every footer, so trusting the repository in the agent's terminal gives a normal footer on
+the next turn with no restart.
+
+`/status`, sent inside a session's thread, lists the same values one per line (`Model: ...`,
+`Context: ...`), read by the same `ThreadSession.footerData` and written from the same list,
+`footer.footerFields`, as the footer writes them (`footer.formatStatusFields`), then the running
+tasks; bypass and the folder are left out, since its Mode and Directory lines show them. When the
+session works in another folder than the one it was opened in, a `Working in:` line names it before
+the values. Once the thread has a session id, a `Terminal:` line under `Session:` gives
+`cd <folder> && claude --resume <id>` (`directory.terminalLine`), which continues the same session
+in the terminal: a session created through the SDK stays out of the terminal's picker
+([Continuing a session in the terminal](../setup/using-it.md#continuing-a-session-in-the-terminal)). While a turn or background work runs,
+warnings follow it (`ThreadSession.terminalWarnings`). For a back end with a login folder of
+its own (`CLAUDE_CONFIG_DIR`) the command carries `CLAUDE_CONFIG_DIR=<folder>` before `claude`,
+since `AgentBackend.words` is built from the folder the back end resolved. The folder is the
+thread's own, quoted for the shell; the id is stored from the
+first turn's `session_started` event, so the line shows during that turn too. A command holding a
+backtick is written as escaped text, since a code span cannot hold one, and the line is left out
+when the folder cannot be used (`DirectoryUnavailable`). It starts the thread's agent process when
+none is running, since the model and the context come from it (the context usage is answered before
+a session's first turn and during a turn; measured: "Usage before first turn"). The session tokens
+are those of the process's last result, left out until its first turn and after a result that
+reports none (`/usage`, `/clear`). Claude Code's version comes with a turn's `init` record and not
+with the start (measured: "Version on init"), so a process started by `/status` shows
+`started, version shown after the first turn`. When the directory is missing, unreadable or not
+trusted, the status ends with the message a prompt would get there; when the process fails to start
+for another reason, it ends with the error line a prompt would get.

@@ -17,5 +17,14 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test", "probe"]
+  "include": [
+    "src",
+    "test",
+    "probe",
+    "desktop/*.ts",
+    "desktop/build",
+    "desktop/main",
+    "desktop/preload"
+  ],
+  "exclude": ["test/desktop/window/pages"]
 }

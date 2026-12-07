@@ -1,0 +1,122 @@
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import { Button } from "./button.tsx";
+import "./dialog.css";
+
+export interface DialogProps {
+  open: boolean;
+  title: string;
+  /** The message, or a form: its first control takes the focus when the dialog opens. */
+  children: ReactNode;
+  confirmLabel: string;
+  cancelLabel?: string;
+  /** The deletion tone: the default action is drawn in the deletion colour and the focus starts on Cancel. */
+  destructive?: boolean;
+  /** `alertdialog` for a question that must be answered (Delete or Cancel), `dialog` for a form. */
+  role?: "dialog" | "alertdialog";
+  confirmDisabled?: boolean;
+  onConfirm(): void;
+  onCancel(): void;
+}
+
+/** The kinds of `input` that hold text: what `base.css` gives the text cursor. */
+const TEXT_INPUTS = new Set(["text", "search", "email", "url", "tel", "password", "number"]);
+const CONTROLS = ".pd-dialog-body :is(input, textarea, select, button, a[href], [tabindex])";
+
+/**
+ * A modal dialog (NameSheet, the deletion alerts) on the platform's `<dialog>`: the page behind it is
+ * inert and the focus stays inside it, Escape cancels, Enter outside a button runs the default action,
+ * and the opener gets the focus back when it closes. The owner keeps `open` and answers both callbacks.
+ */
+export function Dialog({
+  open,
+  title,
+  children,
+  confirmLabel,
+  cancelLabel = "Cancel",
+  destructive = false,
+  role = "dialog",
+  confirmDisabled = false,
+  onConfirm,
+  onCancel,
+}: DialogProps) {
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const el = dialog.current;
+    if (el === null) return;
+    if (!open && el.open) el.close(); // gives the focus back to what had it before
+    if (open && !el.open) {
+      el.showModal();
+      // The first control of a form has it already; a plain question starts on its default action.
+      if (!destructive && el.querySelector(CONTROLS) === null) confirm.current?.focus();
+    }
+  }, [open, destructive]);
+  // Unmounted while open: the page behind must not stay inert, and the opener gets the focus back. A
+  // layout effect's cleanup runs while the element is still in the page; a passive one runs after it
+  // was removed, when `close()` no longer restores the focus.
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    return () => el?.close();
+  }, []);
+
+  function onKeyDown(event: KeyboardEvent) {
+    // Only a text field and the dialog itself take Enter as the default action: a button takes it
+    // itself, a text area keeps it for a new line, and a link, a select or a checkbox has its own use
+    // of it. A composition ends with it.
+    const target = event.target;
+    const decides =
+      target === event.currentTarget ||
+      (target instanceof HTMLInputElement && TEXT_INPUTS.has(target.type));
+    if (event.key !== "Enter" || !decides || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (!confirmDisabled) onConfirm();
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      role={role}
+      aria-modal="true"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-body`}
+      className={`pd-dialog${destructive ? " pd-dialog-destructive" : ""}`}
+      // Escape: the dialog stays until its owner closes it.
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+      // A second Escape before the page has the focus again, or any other close the platform makes: the
+      // element is closed while `open` is still true, and the owner decides what that means.
+      onClose={(event) => {
+        if (open && !event.currentTarget.open) onCancel();
+      }}
+      onKeyDown={onKeyDown}
+    >
+      {open && (
+        <>
+          <h2 id={`${id}-title`} className="pd-dialog-title">
+            {title}
+          </h2>
+          <div id={`${id}-body`} className="pd-dialog-body scroll">
+            {children}
+          </div>
+          <div className="pd-dialog-actions">
+            <Button onClick={onCancel}>{cancelLabel}</Button>
+            <Button ref={confirm} kind="prominent" disabled={confirmDisabled} onClick={onConfirm}>
+              {confirmLabel}
+            </Button>
+          </div>
+        </>
+      )}
+    </dialog>
+  );
+}

@@ -851,7 +851,8 @@ export class ThreadSession {
    * own settings start in bypass sets the default one (so the folder's bypass does not return
    * silently), never chosen leaves the agent's own mode. Bypass is the product's word for the mode the
    * agent declares as `permissionModes.bypass`; an agent may not restore it on resume (Claude
-   * Code does not: "Resume and bypass" in `docs/architecture.md`).
+   * Code does not: "Resume and bypass" in `docs/architecture/measured.md`, and the section
+   * "Bypass" of `docs/architecture/turns.md`).
    * Bypass and the effort level belong to the thread, not to the agent's session id, so a
    * session `/resume` opens starts with both unset.
    */
@@ -4751,7 +4752,7 @@ export class ThreadSession {
    * therefore names the turn's prompt, whatever was awaited. And when a task's notification is
    * waiting to be reported, a turn that opens with words (`worded`) and no replay is that
    * report, not the plain prompt that waits beside it (measured: "Prompt replay" and "Prompt
-   * sent before a notification" in `docs/architecture.md`).
+   * sent before a notification" in `docs/architecture/measured.md`).
    *
    * Everywhere else the answer is the older guess, which `settle` corrects at the turn's end.
    * No recording covers those turns: one that opens with a compaction starts before its

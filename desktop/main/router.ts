@@ -1,0 +1,189 @@
+import type { IpcMain, IpcMainInvokeEvent } from "electron";
+import {
+  type ArgOf,
+  type Binding,
+  bindingOf,
+  type Channel,
+  type Content,
+  EVENT_STATE,
+  type Events,
+  type Phase,
+  REQUESTS,
+  type Results,
+  senderMayCall,
+  WINDOWS,
+  type WindowKind,
+} from "../host-interface.ts";
+
+/** What a handler learns of the window that sent a message: the router has checked it. */
+export interface Sender {
+  id: number;
+  kind: WindowKind;
+  /** The channel and bot of a `file` or `issue` window; null for any other kind. */
+  binding: Binding | null;
+}
+
+export type Methods<To extends "main" | "link"> = {
+  [C in Channel as (typeof REQUESTS)[C]["to"] extends To ? (typeof REQUESTS)[C]["as"] : never]: (
+    from: Sender,
+    argument: ArgOf<C>,
+  ) => Results[C] | Promise<Results[C]>;
+};
+/** What the main process answers, one method per request that is its own (B3b implements it). */
+export type MainHandlers = Methods<"main">;
+/** What the link answers, one method per request that is its own (P1 implements it). */
+export type LinkInterface = Methods<"link">;
+
+/** A message the router refused. Its text names the channel and the cause, never the argument. */
+export class Refusal extends Error {
+  override name = "Refusal";
+  constructor(channel: Channel | undefined, cause: string) {
+    super(channel === undefined ? `refused: ${cause}` : `refused: ${channel} (${cause})`);
+  }
+}
+
+/** A table of handlers that refuse every request of `to` with a typed error: the part that builds it replaces its methods. */
+export function unbuilt<To extends "main" | "link">(to: To): Methods<To> {
+  return Object.fromEntries(
+    Object.entries(REQUESTS)
+      .filter(([, request]) => request.to === to)
+      .map(([channel, request]) => [
+        request.as,
+        () => {
+          throw new Refusal(channel as Channel, "not built");
+        },
+      ]),
+  ) as unknown as Methods<To>;
+}
+
+/** What a window needs of its `WebContents`: its id, its events, when its page has loaded and when it ends. */
+export interface Target {
+  id: number;
+  send(channel: string, payload: unknown): void;
+  once(event: "destroyed", listener: () => void): unknown;
+  /** Each load: a page that loads again has lost what it was told. */
+  on(event: "did-finish-load", listener: () => void): unknown;
+}
+
+/** The events `deliver` does not take: `publishPhase` sends them, so that the gate and the sheet follow the phase. */
+type Published = "link:phase" | "link:gate";
+
+/** A copy that nothing can change: the window's binding and content outlive every handler that reads them. */
+function frozen<T>(value: T): T {
+  const copy = structuredClone(value);
+  const freeze = (inner: unknown): void => {
+    if (typeof inner !== "object" || inner === null) return;
+    Object.values(inner).forEach(freeze);
+    Object.freeze(inner);
+  };
+  freeze(copy);
+  return copy;
+}
+
+/** The origin of each kind: a frame's origin is looked up whole, never parsed. */
+const KIND_OF = new Map(
+  Object.entries(WINDOWS).map(([kind, window]) => [window.origin as string, kind as WindowKind]),
+);
+
+/** What the menu panel needs of a phase (design 3.5): the Swift panel followed the main window's gate the same way. */
+export function gateOf(phase: Phase): Events["link:gate"] {
+  return phase.is === "paired" || phase.is === "starting" ? phase.is : "not-ready";
+}
+
+export interface Router {
+  /**
+   * Registers a window before its page loads, so that its first message is heard, and so that the
+   * last state it hears of (`EVENT_STATE`) reaches it when the page has loaded; a window added after
+   * its load is told nothing. The binding of a `file` or `issue` window is computed from its content
+   * here and kept with it, the content itself is not (the page takes it with `window:content`,
+   * once); a bound window added with no content has no binding and may send nothing.
+   */
+  add(target: Target, kind: WindowKind, content?: Content): void;
+  /** Checks and answers one message; throws a `Refusal` for each that fails a check. */
+  route(
+    from: { id: number; origin: string | undefined },
+    channel: string,
+    args: unknown[],
+  ): Promise<unknown>;
+  /** Registers every request of the contract on the ipc. */
+  install(ipc: Pick<IpcMain, "handle">): void;
+  /** Sends an event to every window whose kind hears it, and to no other; a state is kept for the windows opened later. */
+  deliver<E extends Exclude<keyof Events, Published>>(event: E, payload: Events[E]): void;
+  /** Sends an event to one window, if its kind hears it: an announcement that is that window's alone, and never kept. */
+  deliverTo<E extends Exclude<keyof Events, Published>>(
+    id: number,
+    event: E,
+    payload: Events[E],
+  ): void;
+  /** Delivers the phase (the main window's alone) and the gate derived from it (the panel's). */
+  publishPhase(phase: Phase): void;
+}
+
+/** The router (design 3.5, 4.1): sender, shape, kind and binding are checked before a handler hears of a message. */
+export function createRouter(handlers: { main: MainHandlers; link: LinkInterface }): Router {
+  const windows = new Map<number, Sender & { target: Target }>();
+  // The last payload of each state event, replaced by the next, for the windows opened later.
+  const last = new Map<keyof Events, unknown>();
+
+  const route: Router["route"] = async (from, name, args) => {
+    // The name is the sender's: only an own property of the table is a channel.
+    if (!Object.hasOwn(REQUESTS, name)) throw new Refusal(undefined, "unknown channel");
+    const channel = name as Channel;
+    const request = REQUESTS[channel];
+    const window = windows.get(from.id);
+    const kind = from.origin === undefined ? undefined : KIND_OF.get(from.origin);
+    if (window === undefined || kind !== window.kind) throw new Refusal(channel, "wrong sender");
+    const [argument] = args;
+    const fits = request.arg === null ? argument === undefined : request.arg.is(argument);
+    if (!fits || args.length > (request.arg === null ? 0 : 1))
+      throw new Refusal(channel, "wrong shape");
+    if (!senderMayCall(kind, window.binding, channel, argument))
+      throw new Refusal(channel, "not allowed");
+    // The recovery key is answered only while a sheet shows: no other phase asks the link for it.
+    if (channel === "pairing:recovery-key" && (last.get("link:phase") as Phase)?.is !== "sheet")
+      return null;
+    const table = handlers[request.to] as Record<string, (...call: unknown[]) => unknown>;
+    const handle = table[request.as];
+    if (handle === undefined) throw new Refusal(channel, "not built");
+    const { target: _, ...sender } = window;
+    return handle(sender, argument);
+  };
+
+  const hears = (kind: WindowKind, event: string) =>
+    (WINDOWS[kind].hears as readonly string[]).includes(event);
+  const send = <E extends keyof Events>(event: E, payload: Events[E]) => {
+    if (EVENT_STATE[event]) last.set(event, payload);
+    for (const { kind, target } of windows.values())
+      if (hears(kind, event)) target.send(event, payload);
+  };
+
+  return {
+    add(target, kind, content) {
+      if (content !== undefined && content.kind !== kind)
+        throw new Error(`a ${kind} window cannot hold the content of a ${content.kind} one`);
+      const own = content === undefined ? null : frozen(content);
+      const binding = own === null ? null : Object.freeze(bindingOf(own));
+      windows.set(target.id, { id: target.id, kind, binding, target });
+      target.once("destroyed", () => windows.delete(target.id));
+      target.on("did-finish-load", () => {
+        for (const [event, payload] of last) if (hears(kind, event)) target.send(event, payload);
+      });
+    },
+    route,
+    install(ipc) {
+      for (const channel of Object.keys(REQUESTS))
+        ipc.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) =>
+          route({ id: event.sender.id, origin: event.senderFrame?.origin }, channel, args),
+        );
+    },
+    deliver: send,
+    deliverTo(id, event, payload) {
+      const window = windows.get(id);
+      if (window !== undefined && hears(window.kind, event)) window.target.send(event, payload);
+    },
+    publishPhase(phase) {
+      send("link:phase", phase);
+      send("link:gate", gateOf(phase));
+    },
+  };
+}

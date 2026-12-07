@@ -1,0 +1,43 @@
+import { join } from "node:path";
+import { BrowserWindow } from "electron";
+import { type Content, WINDOWS, type WindowKind } from "../host-interface.ts";
+import type { Router } from "./router.ts";
+
+/** The page's process (design 4.1, layer 4). `webSecurity` and `nodeIntegration` keep their safe defaults. */
+export const WEB_PREFERENCES = {
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false,
+  preload: join(import.meta.dirname, "..", "out", "preload", "index.cjs"),
+} as const;
+
+/**
+ * A window of `kind` on the page its origin serves, registered with the router before the page
+ * loads (its first message may come while it loads). It is the one place a window is made, so the
+ * page's process settings are the same for every kind; the contents' refusals come from
+ * `lockContents`, which the app applies to every `WebContents` as it is created. A test run keeps
+ * the window hidden and awake. `loaded` ends when the page has loaded.
+ */
+export function createWindow(options: {
+  kind: WindowKind;
+  size: { width: number; height: number };
+  hidden: boolean;
+  router: Router;
+  content?: Content;
+}): { window: BrowserWindow; loaded: Promise<void> } {
+  const { kind, size, hidden, router, content } = options;
+  const spec = WINDOWS[kind];
+  const window = new BrowserWindow({
+    ...size,
+    // With `useContentSize`, Electron reads the least size as the page's too.
+    ...("least" in spec ? { minWidth: spec.least.width, minHeight: spec.least.height } : {}),
+    // The table's sizes are the page's own, and `window:fit` sets the same measure.
+    useContentSize: true,
+    show: false,
+    webPreferences: { ...WEB_PREFERENCES, backgroundThrottling: !hidden },
+  });
+  router.add(window.webContents, kind, content);
+  if (!hidden) window.once("ready-to-show", () => window.show());
+  const url = `${WINDOWS[kind].origin}/`;
+  return { window, loaded: window.loadURL(url) };
+}

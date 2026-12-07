@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
 import { CLAIMS } from "../probe/claims.ts";
+import { pagesOf, sectionOf, type Table, tablesOf } from "../probe/doc-pages.ts";
 import { features } from "../probe/features.ts";
 import { readLimits } from "../probe/limits.ts";
 import { WORDS } from "../src/agent/claude/backend.ts";
@@ -24,7 +25,7 @@ const SRC = join(ROOT, "src");
 const README = join(ROOT, "README.md");
 const SETUP = join(ROOT, "docs", "setup.md");
 const LIMITS = join(ROOT, "docs", "limits.md");
-// A feature's row is a name to scan: what it does in full is in docs/setup.md or under Details.
+// A feature's name is a heading to scan: what it does in full is in docs/setup.md or under Details.
 // Raise this when a name cannot be said in fewer characters.
 const FEATURE_NAME_LIMIT = 300;
 // The README is the landing page: a feature's detail goes in docs/setup.md. The limit sits a
@@ -114,7 +115,7 @@ function slug(heading: string): string {
     .trim()
     .toLowerCase()
     .replace(/[^\p{L}\p{N}_\s-]/gu, "")
-    .replace(/\s+/g, "-");
+    .replace(/\s/g, "-"); // GitHub turns each space into its own hyphen: a run is not collapsed
 }
 
 function anchors(path: string): Set<string> {
@@ -174,6 +175,15 @@ for (const doc of PROSE_DOCS) {
   });
 }
 
+/** Every `.md` file under a folder, at any depth. */
+function docsUnder(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return docsUnder(path);
+    return entry.name.endsWith(".md") ? [path] : [];
+  });
+}
+
 test("no orphan doc", () => {
   const linked = new Set<string>();
   for (const doc of DOCS) {
@@ -182,11 +192,109 @@ test("no orphan doc", () => {
       if (filePart && !/^[a-z]+:/.test(filePart)) linked.add(resolve(dirname(doc), filePart));
     }
   }
-  const orphans = readdirSync(join(ROOT, "docs"))
-    .filter((name) => name.endsWith(".md"))
-    .filter((name) => !linked.has(join(ROOT, "docs", name)));
+  // The pages of a split document (`docs/limits/*.md`) are docs too: each one is linked from its index.
+  const orphans = docsUnder(join(ROOT, "docs"))
+    .filter((path) => !linked.has(path))
+    .map((path) => relative(join(ROOT, "docs"), path));
   assert.deepEqual(orphans, [], `docs nobody links to: ${orphans}`);
 });
+
+// A split document is an index `docs/<name>.md` and the pages of `docs/<name>/`, which the readers
+// (`probe/`, the tests) find by the index's links alone. A page the index does not link is read by
+// no reader and by no check, and the orphan test above accepts a link from any doc: this one holds
+// each folder to its index.
+// `limits` is held to its sections below.
+const SPLIT_DOCS = ["architecture", "features", "sdk-surface", "setup"];
+
+/** The pages (`.md` files) of `docs/<name>/`, absolute, sorted. */
+function pagesOfFolder(name: string): string[] {
+  return readdirSync(join(ROOT, "docs", name))
+    .filter((file) => file.endsWith(".md"))
+    .map((file) => join(ROOT, "docs", name, file))
+    .toSorted();
+}
+
+for (const name of SPLIT_DOCS) {
+  test(`the pages of docs/${name}/ are the pages docs/${name}.md links`, () => {
+    const index = join(ROOT, "docs", `${name}.md`);
+    const linked = pagesOf(index, read(index)).toSorted();
+    assert.deepEqual(
+      linked.map((page) => docId(page)),
+      pagesOfFolder(name).map((page) => docId(page)),
+      `docs/${name}.md must link every page of docs/${name}/, and only those`,
+    );
+  });
+}
+
+// A document is read in one piece (Claude Code's Read returns 25,000 tokens a call), and a table cell
+// a person can read at a glance: the changelog quotes history and is exempt from both.
+const SIZE_LIMIT = 40_000;
+const CELL_LIMIT = 400;
+const SIZED = PROSE_DOCS.filter((doc) => {
+  const id = docId(doc).split(sep).join("/");
+  return id.startsWith("docs/") || id === "README.md" || id === "CONTRIBUTING.md";
+});
+
+/** The cells of the table rows of a text, split at every `|` that is not escaped (as GitHub does). */
+function tableCells(text: string): string[] {
+  const cells: string[] = [];
+  let fenced = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trimStart().startsWith("```") || line.trimStart().startsWith("~~~")) fenced = !fenced;
+    if (fenced || !line.trimStart().startsWith("|")) continue;
+    cells.push(
+      ...line
+        .trimStart()
+        .split(/(?<!\\)\|/)
+        .map((cell) => cell.trim()),
+    );
+  }
+  return cells;
+}
+
+test("the size test reads the pages of docs/ and the two files at the root", () => {
+  const ids = SIZED.map((doc) => docId(doc).split(sep).join("/"));
+  assert.ok(ids.includes("README.md") && ids.includes("CONTRIBUTING.md"));
+  assert.ok(ids.includes("docs/limits.md") && ids.includes("docs/limits/relay-chat-app.md"));
+  assert.ok(!ids.includes("docs/CHANGELOG.md") && !ids.includes("SECURITY.md"));
+});
+
+test("a table cell over the limit is found, and an escaped bar does not split one", () => {
+  const long = "x".repeat(CELL_LIMIT + 1);
+  assert.deepEqual(
+    tableCells(`| a | ${long} |\n|---|---|\n| \`a \\| b\` | c |\n`)
+      .filter((cell) => cell.length > CELL_LIMIT)
+      .map((cell) => cell.length),
+    [CELL_LIMIT + 1],
+  );
+  assert.ok(tableCells("| \\| a | b |").includes("\\| a"));
+  assert.deepEqual(tableCells("```\n| a | b |\n```\n"), []);
+});
+
+test("a table indented inside a list item is read, and an indented fenced one is not", () => {
+  const long = "x".repeat(CELL_LIMIT + 1);
+  assert.deepEqual(
+    tableCells(`- Step:\n\n  | a | ${long} |\n  |---|---|\n`).filter(
+      (cell) => cell.length > CELL_LIMIT,
+    ),
+    [long],
+  );
+  assert.deepEqual(tableCells("- Step:\n\n  ```\n  | a | b |\n  ```\n"), []);
+});
+
+for (const doc of SIZED) {
+  test(`a document stays under ${SIZE_LIMIT} bytes [${docId(doc)}]`, () => {
+    const bytes = Buffer.byteLength(read(doc), "utf8");
+    assert.ok(bytes <= SIZE_LIMIT, `${docId(doc)}: ${bytes} bytes, over ${SIZE_LIMIT}: split it`);
+  });
+
+  test(`a table cell stays under ${CELL_LIMIT} characters [${docId(doc)}]`, () => {
+    const long = tableCells(read(doc))
+      .filter((cell) => cell.length > CELL_LIMIT)
+      .map((cell) => `${cell.length}: ${cell.slice(0, 50)}`);
+    assert.deepEqual(long, [], `${docId(doc)}: cells over ${CELL_LIMIT} characters`);
+  });
+}
 
 /** The README's text under one `##` heading, up to the next one. */
 function readmeSection(title: string): string {
@@ -473,7 +581,8 @@ for (const doc of PROSE_DOCS) {
 }
 
 test("the setup guide names every variable scope and word", () => {
-  const text = read(SETUP);
+  // The guide is `setup.md` and the pages it links, in the order of its list.
+  const text = [SETUP, ...pagesOf(SETUP, read(SETUP))].map(read).join("\n");
   const read_ = [
     ...read(join(SRC, "core", "config.ts")).matchAll(/\bvalues(?:\.([A-Z_]+)|\["([A-Z_]+)"\])/g),
   ].map((m) => m[1] ?? m[2] ?? "");
@@ -491,17 +600,13 @@ test("the setup guide names every variable scope and word", () => {
   assert.deepEqual(missing, [], `docs/setup.md has no row for ${missing}`);
 });
 
-test("the features table can be scanned", () => {
+test("the names of the features can be scanned", () => {
   const long = Object.fromEntries(
     features()
       .filter((f) => f.name.length > FEATURE_NAME_LIMIT)
       .map((f) => [f.name.slice(0, 40), f.name.length]),
   );
-  assert.deepEqual(
-    long,
-    {},
-    `docs/features.md: feature names over ${FEATURE_NAME_LIMIT} characters`,
-  );
+  assert.deepEqual(long, {}, `docs/features/: feature names over ${FEATURE_NAME_LIMIT} characters`);
 });
 
 test("the readme stays a landing page", () => {
@@ -522,37 +627,57 @@ const MODULE_LIMITS = [...Object.values(REGISTRY.agents), REGISTRY.chat].map(
 // Claude's section is the one the probe checks, with the recorded server info and its words.
 const CLAUDE_LIMITS = REGISTRY.agents.claude?.limitsHeading ?? "";
 
-/** The header cells of the table under `heading` in docs/limits.md. */
-function limitsHeader(heading: string): string[] {
-  const section = (read(LIMITS).split(`## ${heading}\n`)[1] ?? "").split("\n## ")[0] ?? "";
-  const line = section.split("\n").find((text) => text.startsWith("|")) ?? "";
-  return line
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((cell) => cell.trim());
+/**
+ * The tables of the section `heading` of docs/limits.md: those of the pages the section links, in
+ * the order of its links, then the section's own.
+ */
+function limitsTables(heading: string): Table[] {
+  const section = sectionOf(read(LIMITS), heading) ?? "";
+  return [
+    ...pagesOf(LIMITS, section).flatMap((page) => tablesOf(read(page))),
+    ...tablesOf(section),
+  ];
 }
 
-/** The cells of each row of the table under `heading` in docs/limits.md. */
+/** The cells of each row of every table of the section `heading` of docs/limits.md. */
 function limitsRows(heading: string): string[][] {
-  const section = (read(LIMITS).split(`## ${heading}\n`)[1] ?? "").split("\n## ")[0] ?? "";
-  return section
-    .split("\n")
-    .filter((line) => line.startsWith("|"))
-    .slice(2)
-    .map((row) =>
-      row
-        .replace(/^\||\|$/g, "")
-        .split("|")
-        .map((cell) => cell.trim()),
-    );
+  return limitsTables(heading).flatMap((table) => table.rows.map((row) => [...row]));
 }
+
+// The probe reads the limits of a module from the pages its `## Limits of ...` section links, so
+// the pages are the sections' alone, each page in one of them.
+test("every page of docs/limits/ is linked by exactly one Limits of section", () => {
+  const text = read(LIMITS);
+  const bySection = MODULE_LIMITS.map((heading) => ({
+    heading,
+    pages: pagesOf(LIMITS, sectionOf(text, heading) ?? ""),
+  }));
+  const counts = new Map<string, string[]>();
+  for (const { heading, pages } of bySection) {
+    for (const page of pages) counts.set(page, [...(counts.get(page) ?? []), heading]);
+  }
+  const twice = [...counts].filter(([, headings]) => headings.length > 1).map(([page]) => page);
+  assert.deepEqual(
+    twice.map((page) => docId(page)),
+    [],
+    "a page linked by two Limits of sections",
+  );
+  assert.deepEqual(
+    [...counts.keys()].toSorted().map((page) => docId(page)),
+    pagesOfFolder("limits").map((page) => docId(page)),
+    "docs/limits.md: the Limits of sections must link every page of docs/limits/, and only those",
+  );
+});
 
 // The page of a chat module is `docs/<registry name>-provider.md`, and architecture.md links to it:
 // the core's account stays neutral, so the provider's own calls and measurements need that page.
+// A link is resolved from the folder of the file that holds it (a page of architecture.md is in
+// `docs/architecture/`).
 test("each chat module has its provider page, and architecture.md links to it", () => {
+  const architecture = join(ROOT, "docs", "architecture.md");
   const linked = new Set(
-    targetsOf(read(join(ROOT, "docs", "architecture.md"))).map((target) =>
-      resolve(ROOT, "docs", target.split("#")[0] ?? ""),
+    [architecture, ...pagesOf(architecture, read(architecture))].flatMap((doc) =>
+      targetsOf(read(doc)).map((target) => resolve(dirname(doc), target.split("#")[0] ?? "")),
     ),
   );
   const { name } = REGISTRY.chat;
@@ -605,12 +730,15 @@ test("every limit says whether an issue looks into it", () => {
   assert.ok(tables.length >= 4, `${headings}`);
   const issue = /^\[#(\d+)\]\(https:\/\/github\.com\/duqaXxX\/pardner\/issues\/\1\)$/;
   for (const heading of tables) {
-    // The column is found by its header: a table may carry others beside it.
-    const column = limitsHeader(heading).indexOf("Looked into");
-    assert.ok(column >= 0, `${heading}: no Looked into column`);
-    for (const row of limitsRows(heading)) {
-      const cell = row[column] ?? "";
-      assert.ok(cell === "none" || issue.test(cell), `${heading}: ${row[0]}: ${cell}`);
+    // Every table of the section, on its pages or in it: the column is found by its header, since
+    // a table may carry others beside it.
+    for (const table of limitsTables(heading)) {
+      const column = table.header.indexOf("Looked into");
+      assert.ok(column >= 0, `${heading}: no Looked into column`);
+      for (const row of table.rows) {
+        const cell = row[column] ?? "";
+        assert.ok(cell === "none" || issue.test(cell), `${heading}: ${row[0]}: ${cell}`);
+      }
     }
   }
 });

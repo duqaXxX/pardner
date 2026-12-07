@@ -1,6 +1,6 @@
 /**
- * The SDK surface map in `docs/sdk-surface.md`: every type, field, value, method and
- * option of `@anthropic-ai/claude-agent-sdk` the daemon depends on, and where each is known from.
+ * The SDK surface map in `docs/sdk-surface.md` (its table is on the two pages it links): every
+ * type, field, value, method and option of `@anthropic-ai/claude-agent-sdk` the daemon depends on, and where each is known from.
  * `test/agent/claude/sdk-surface.test.ts` keeps it in step with the source and the installed
  * package; the probe checks it against the release it runs on and against the published
  * reference, before it spends a token.
@@ -14,6 +14,7 @@
  */
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { basename, join } from "node:path";
+import { pagesOf } from "./doc-pages.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const PACKAGE = "@anthropic-ai/claude-agent-sdk";
@@ -63,44 +64,58 @@ function cells(line: string): string[] {
  * a broken row is an error, never a row left out of the checks.
  */
 export function surface(text: string, name = basename(SURFACE)): Row[] {
-  const table: string[][] = [];
-  for (const line of text.split("\n")) {
-    const row = line.startsWith("|") ? cells(line) : null;
-    if (table.length > 0 && row === null) break; // the table ended: the file may hold others
-    if (row !== null && (table.length > 0 || row.join("|") === COLUMNS.join("|"))) table.push(row);
-  }
-  if (table.length === 0) throw new Error(`${name}: no table with the columns ${COLUMNS}`);
+  return surfaceOf([text], name);
+}
+
+/**
+ * The rows of the first table with the six columns of each text (one text per page), in the order
+ * of the texts. A row is listed once over all of them.
+ */
+function surfaceOf(texts: readonly string[], name: string): Row[] {
   const rows: Row[] = [];
-  for (const row of table.slice(2)) {
-    const [owner, member, kind, usedIn, source, checked] = row;
-    if (
-      row.length !== COLUMNS.length ||
-      owner === undefined ||
-      member === undefined ||
-      kind === undefined ||
-      usedIn === undefined ||
-      source === undefined ||
-      checked === undefined
-    ) {
-      throw new Error(`${name}: ${row.length} cells, not ${COLUMNS.length}, in ${row.slice(0, 2)}`);
+  for (const text of texts) {
+    const table: string[][] = [];
+    for (const line of text.split("\n")) {
+      const row = line.startsWith("|") ? cells(line) : null;
+      if (table.length > 0 && row === null) break; // the table ended: the file may hold others
+      if (row !== null && (table.length > 0 || row.join("|") === COLUMNS.join("|"))) {
+        table.push(row);
+      }
     }
-    if (!(KINDS as readonly string[]).includes(kind)) {
-      throw new Error(`${name}: kind ${kind} in ${row.slice(0, 2)}`);
+    if (table.length === 0) throw new Error(`${name}: no table with the columns ${COLUMNS}`);
+    for (const row of table.slice(2)) {
+      const [owner, member, kind, usedIn, source, checked] = row;
+      if (
+        row.length !== COLUMNS.length ||
+        owner === undefined ||
+        member === undefined ||
+        kind === undefined ||
+        usedIn === undefined ||
+        source === undefined ||
+        checked === undefined
+      ) {
+        throw new Error(
+          `${name}: ${row.length} cells, not ${COLUMNS.length}, in ${row.slice(0, 2)}`,
+        );
+      }
+      if (!(KINDS as readonly string[]).includes(kind)) {
+        throw new Error(`${name}: kind ${kind} in ${row.slice(0, 2)}`);
+      }
+      if (!(SOURCES as readonly string[]).includes(source)) {
+        throw new Error(`${name}: source ${source} in ${row.slice(0, 2)}`);
+      }
+      rows.push({
+        owner: owner.replaceAll("`", ""),
+        member: member.replaceAll("`", ""),
+        kind,
+        usedIn: usedIn
+          .split(";")
+          .map((place) => place.trim())
+          .filter((place) => place !== ""),
+        source,
+        claims: checked.match(/\bP\d+\b/g) ?? [],
+      });
     }
-    if (!(SOURCES as readonly string[]).includes(source)) {
-      throw new Error(`${name}: source ${source} in ${row.slice(0, 2)}`);
-    }
-    rows.push({
-      owner: owner.replaceAll("`", ""),
-      member: member.replaceAll("`", ""),
-      kind,
-      usedIn: usedIn
-        .split(";")
-        .map((place) => place.trim())
-        .filter((place) => place !== ""),
-      source,
-      claims: checked.match(/\bP\d+\b/g) ?? [],
-    });
   }
   const keys = new Set(rows.map((row) => `${row.owner}\n${row.member}\n${row.kind}`));
   if (keys.size !== rows.length) throw new Error(`${name}: a row is listed twice`);
@@ -745,9 +760,17 @@ export function cliReport(
   return `Bundled CLI: BROKEN, no longer names ${missing.join(", ")}`;
 }
 
-/** The table of `docs/sdk-surface.md`. */
+/**
+ * The table of `docs/sdk-surface.md`: the tables of the pages it links, in the order of its list;
+ * with no page linked, the table of the file itself.
+ */
 export function loadSurface(path: string = SURFACE): Row[] {
-  return surface(readFileSync(path, "utf8"), basename(path));
+  const text = readFileSync(path, "utf8");
+  const pages = pagesOf(path, text);
+  return surfaceOf(
+    pages.length > 0 ? pages.map((page) => readFileSync(page, "utf8")) : [text],
+    basename(path),
+  );
 }
 
 /**

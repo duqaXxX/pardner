@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 #
 # Runs the whole suite on Linux, in a container, as a way to find what a Linux host would change
-# (CI runs the tests on macOS alone and claims no Linux support): Node 26,
-# `npm ci` on a clean copy (no node_modules, dist, build or .git), and a user that is not root,
-# since root ignores file permissions and some tests depend on them. A test that passes on macOS
+# (CI runs the tests on macOS alone and claims no Linux support): the project's Node
+# (the version in `.node-version`), `npm ci` on a clean copy (no node_modules, dist, build or
+# .git), and a user that is not root, since root ignores file permissions and some tests depend on them. A test that passes on macOS
 # can still fail on Linux, where every lock is a listening socket instead of a `flock`.
 #
 #   npm run test:linux                  the working tree, uncommitted changes included
 #   npm run test:linux -- --ref <rev>   one commit, as git has it (what a push sends)
 #
 # Needs Docker. Exits 2 when Docker cannot be reached, else with the status of `npm test`.
-# PARDNER_LINUX_IMAGE picks another image (default `node:26`).
+# PARDNER_LINUX_IMAGE picks another image (default `node:` and the content of `.node-version`).
 
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-image="${PARDNER_LINUX_IMAGE:-node:26}"
+image="${PARDNER_LINUX_IMAGE:-node:$(tr -d '[:space:]' < "$root/.node-version")}"
 ref=""
 if [ "${1:-}" = "--ref" ]; then
   ref="${2:?--ref needs a revision}"

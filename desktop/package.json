@@ -1,0 +1,9 @@
+{
+  "name": "pardner-desktop",
+  "productName": "Pardner Dev",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "main/index.ts",
+  "identifier": "io.github.duqaxxx.pardner.desktop.dev"
+}

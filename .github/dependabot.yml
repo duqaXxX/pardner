@@ -26,13 +26,16 @@ updates:
     assignees:
       - duqaXxX
     # The SDK gets a pull request of its own: its bump changes the bundled CLI and so the message
-    # shapes the fixtures record. The rest travels together.
+    # shapes the fixtures record. Electron gets one too: its bump changes the Chromium and the Node
+    # the app runs on, and it is taken as one unit with the desktop tests and the hostile text suite
+    # (design 4.5 of the Electron transition). The rest travels together.
     groups:
       npm:
         patterns:
           - '*'
         exclude-patterns:
           - '@anthropic-ai/claude-agent-sdk'
+          - electron
     # The types of Node stay on the major of the oldest Node the package accepts (`engines` in
     # package.json), so that the type check refuses an API that Node lacks.
     ignore:

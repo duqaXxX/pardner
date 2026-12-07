@@ -1,0 +1,42 @@
+# pardner runs one Node, the version in `.node-version`: CI, the bot, the relay and development.
+# This asks, every day, whether a newer release of that major is out, and keeps one issue while
+# there is one, a security release named first. It opens no pull request: an update follows the
+# rule for libraries (a security release at once, the rest weekly) and starts from a pull request
+# that changes `.node-version`.
+#
+# One job, with the one permission that writes an issue. It installs nothing and runs no code of
+# the project: it reads nodejs.org's release index, and node-release-report.mjs refuses any text
+# of that index that is not a version or a date before it reaches the issue.
+name: Node release watch
+
+on:
+  schedule:
+    # Daily, in the evening in Europe/Rome (17:37 UTC is 18:37 or 19:37 there). A scheduled run
+    # can slip or be dropped under load: the state lives in the issue, so the next run catches up.
+    - cron: "37 17 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-release-watch
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner's own `node` runs the report: plain JavaScript over Node's standard library.
+      - name: Open the issue, bring it up to date, or close it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: bash .github/scripts/watch-node-release.sh
