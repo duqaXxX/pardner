@@ -1,0 +1,163 @@
+import { CodeBlock } from "./code-block.tsx";
+import { Runs } from "./inline.tsx";
+import { type Gap, gaps } from "./layout.ts";
+import { LinkQuestion } from "./link-question.tsx";
+import { read } from "./read.ts";
+import { styled } from "./spans.ts";
+import { Table } from "./table.tsx";
+import type { Body, Piece } from "./tree.ts";
+import "./view.css";
+
+/** A piece with the space above it and its place among the pieces, which names its code block. */
+interface Entry {
+  piece: Piece;
+  index: number;
+  space: ReturnType<typeof gaps>;
+}
+
+/** The pieces of one list: items, each its first piece (the one with the marker) and the pieces that follow it. */
+type Items = Entry[][];
+
+const gapClass = (gap: Gap | null) => (gap === null ? "" : ` pd-md-gap-${gap}`);
+/** How many levels of list a piece is in: what its depth holds beyond its quote bars. */
+const listLevels = (piece: Piece) => Math.max(piece.depth - piece.bars, 0);
+
+/**
+ * The entries as the page draws them: a piece outside any list on its own, and each run of pieces inside lists as
+ * one flat `ul` of `li`s, whatever the levels: a screen reader hears a list and its items, not a nesting. The Swift
+ * view is flat too (never a view nested per level), and the levels are the rows' indents.
+ */
+function arrange(entries: Entry[]): (Entry | Items)[] {
+  const out: (Entry | Items)[] = [];
+  let list: Items | undefined;
+  for (const entry of entries) {
+    if (listLevels(entry.piece) === 0) {
+      list = undefined;
+      out.push(entry);
+      continue;
+    }
+    if (list === undefined) {
+      list = [];
+      out.push(list);
+    }
+    // A marker opens an item; a piece with none is the next paragraph, code block or table of the item before it.
+    const item = list[list.length - 1];
+    if (item === undefined || entry.piece.marker !== null) list.push([entry]);
+    else item.push(entry);
+  }
+  return out;
+}
+
+function BodyView({
+  body,
+  links,
+  foldKey,
+}: {
+  body: Body;
+  links: readonly string[];
+  foldKey: string | undefined;
+}) {
+  switch (body.type) {
+    case "paragraph":
+      return (
+        <p>
+          <Runs inlines={body.inlines} links={links} />
+        </p>
+      );
+    case "heading": {
+      const Tag = `h${Math.min(Math.max(body.level, 1), 6)}` as "h1";
+      return (
+        <Tag>
+          <Runs inlines={body.inlines} links={links} />
+        </Tag>
+      );
+    }
+    case "code":
+      return <CodeBlock language={body.language} text={body.text} foldKey={foldKey} />;
+    case "table":
+      return <Table table={body.table} links={links} />;
+    case "rule":
+      return <hr className="pd-md-rule" />;
+  }
+}
+
+/** One piece, a row: its quote bars, its list indent and marker, then its body, each with the space the piece has above it. */
+function Row({
+  entry,
+  links,
+  foldKey,
+}: {
+  entry: Entry;
+  links: readonly string[];
+  foldKey: string | undefined;
+}) {
+  const { piece, space } = entry;
+  const lists = listLevels(piece);
+  return (
+    <div className="pd-md-row">
+      {space.bars.map((gap, bar) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a row's bars are told apart by their place alone
+        <span key={bar} className={`pd-md-bar${gapClass(gap)}`} aria-hidden="true" />
+      ))}
+      {lists > 0 &&
+        Array.from({ length: lists - 1 }, (_, level) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the indent steps are alike
+          <span key={level} className="pd-md-indent" />
+        ))}
+      {lists > 0 && (
+        <span className={`pd-md-marker${gapClass(space.content)}`}>{piece.marker}</span>
+      )}
+      <div className={`pd-md-body${gapClass(space.content)}`}>
+        <BodyView
+          body={piece.body}
+          links={links}
+          foldKey={foldKey === undefined ? undefined : `${foldKey}#${entry.index}`}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A message's text as the thread draws it (`MarkdownView`, design 5.1): the pieces `parse` reads, one row each in a
+ * flat column; a text the bounds refuse is drawn as written with its code spans as code. Text reaches the page only
+ * as React children, and a link is inline text with the link role that asks first (`LinkQuestion`) and then has the host
+ * open the address of the parse result's list.
+ * `foldKey` names the message or answer the text is of, so that its long code blocks keep their open state; without
+ * it every block is drawn whole.
+ */
+export function Markdown({ text, foldKey }: { text: string; foldKey?: string }) {
+  const decision = read(text);
+  if (decision.type === "refused")
+    return (
+      <div className="pd-md pd-md-plain">
+        <Runs inlines={styled(text)} links={[]} />
+      </div>
+    );
+  const entries = decision.pieces.map((piece, index) => ({
+    piece,
+    index,
+    space: gaps(decision.pieces[index - 1], piece),
+  }));
+  return (
+    <LinkQuestion>
+      <div className="pd-md">
+        {arrange(entries).map((one) =>
+          Array.isArray(one) ? (
+            <ul key={one[0]?.[0]?.index} className="pd-md-list">
+              {one.map((item) => (
+                <li key={item[0]?.index}>
+                  {item.map((entry) => (
+                    <Row key={entry.index} entry={entry} links={decision.links} foldKey={foldKey} />
+                  ))}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Row key={one.index} entry={one} links={decision.links} foldKey={foldKey} />
+          ),
+        )}
+      </div>
+    </LinkQuestion>
+  );
+}

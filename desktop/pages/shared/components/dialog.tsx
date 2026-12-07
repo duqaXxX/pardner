@@ -69,6 +69,14 @@ export function Dialog({
   }, []);
 
   function onKeyDown(event: KeyboardEvent) {
+    // A held key repeats its keydown, and the platform clicks the focused button for it: a question that a held key
+    // opened would be answered by the same key. A text field keeps its repeats (they are typing).
+    if (
+      event.repeat &&
+      (event.key === "Enter" || event.key === " ") &&
+      event.target instanceof HTMLButtonElement
+    )
+      return event.preventDefault();
     // Only a text field and the dialog itself take Enter as the default action: a button takes it
     // itself, a text area keeps it for a new line, and a link, a select or a checkbox has its own use
     // of it. A composition ends with it.
