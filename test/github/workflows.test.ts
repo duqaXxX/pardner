@@ -10,6 +10,13 @@
  *   and no `docker run` there mounts the job's workspace (`$GITHUB_WORKSPACE`,
  *   `${{ github.workspace }}` or the working directory): the release's code could write the files
  *   that git and the post step of `actions/checkout` read and run there.
+ * - `node-release-watch.yml` writes issues only: `issues: write` is the one write permission it
+ *   holds, and no step of it or of its script opens a pull request.
+ *
+ * And one Node for the project: every `actions/setup-node` step reads `node-version-file:
+ * .node-version` and has no `node-version` input (that input would win over the file), and
+ * `.node-version` holds an exact version of the major `engines.node` names, at least its floor; and
+ * every `node:<version>` image of `sdk-release-watch.yml` is that floor.
  *
  * The workflows are read as text: the repository has no YAML parser and takes no dependency. The
  * test does not follow YAML anchors, reusable workflows, a cache an action opens that these
@@ -172,6 +179,33 @@ function workspaceMounts(text: string): string[] {
   );
 }
 
+/** What in a workflow's text lets a setup-node step run a Node other than the one in `.node-version`. */
+function nodeVersionProblems(text: string): string[] {
+  const problems: string[] = [];
+  for (const step of stepsUsing(codeOf(text), "actions/setup-node")) {
+    if (!sets(step, "node-version-file", ".node-version")) {
+      problems.push(`setup-node without \`node-version-file: .node-version\`:\n${step.join("\n")}`);
+    }
+    if (step.some((line) => entry(line)?.key === "node-version")) {
+      problems.push(
+        `setup-node with a \`node-version\` input, which wins over the file:\n${step.join("\n")}`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** The permissions a workflow's text grants with write access, as `name: write`. */
+function writePermissions(text: string): string[] {
+  return codeOf(text).flatMap((line) => {
+    const found = entry(line);
+    if (found?.key === "permissions" && found.value === "write-all") {
+      return ["permissions: write-all"];
+    }
+    return found?.value === "write" ? [`${found.key}: write`] : [];
+  });
+}
+
 const WITH_SETUP_NODE = (inputs: string): string =>
   `jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@abc\n        with:\n${inputs}`;
 
@@ -184,6 +218,143 @@ for (const name of WORKFLOWS) {
     assert.deepEqual(cacheProblems(readFileSync(join(DIR, name), "utf8")), []);
   });
 }
+
+for (const name of WORKFLOWS) {
+  test(`${name} runs the Node of .node-version`, () => {
+    assert.deepEqual(nodeVersionProblems(readFileSync(join(DIR, name), "utf8")), []);
+  });
+}
+
+test("the workflows hold the setup-node steps the Node check reads", () => {
+  const count = WORKFLOWS.map((name) =>
+    stepsUsing(codeOf(readFileSync(join(DIR, name), "utf8")), "actions/setup-node"),
+  ).reduce((all, steps) => all + steps.length, 0);
+  assert.ok(count >= 6, `${count} setup-node steps found`);
+});
+
+// Fixtures: each of these runs a Node the file does not name, and must be found.
+const OTHER_NODE: Record<string, string> = {
+  "a node-version input": WITH_SETUP_NODE("          node-version: 26\n"),
+  "a quoted node-version input": WITH_SETUP_NODE('          "node-version": "26"\n'),
+  "the file and a node-version input": WITH_SETUP_NODE(
+    "          node-version-file: .node-version\n          node-version: 26\n",
+  ),
+  "another version file": WITH_SETUP_NODE("          node-version-file: package.json\n"),
+  "no version at all": WITH_SETUP_NODE("          package-manager-cache: false\n"),
+  "with: before uses:":
+    "      - with:\n          node-version: 26\n        uses: actions/setup-node@abc\n",
+};
+
+for (const [what, text] of Object.entries(OTHER_NODE)) {
+  test(`a setup-node step with ${what} is refused`, () => {
+    assert.notDeepEqual(nodeVersionProblems(text), []);
+  });
+}
+
+test("a setup-node step that reads .node-version passes", () => {
+  assert.deepEqual(
+    nodeVersionProblems(WITH_SETUP_NODE("          node-version-file: .node-version\n")),
+    [],
+  );
+  assert.deepEqual(
+    nodeVersionProblems(
+      '      - uses: "actions/setup-node@abc"\n        with:\n          "node-version-file": ".node-version" # why\n',
+    ),
+    [],
+  );
+  // A comment that names the input is not the input.
+  assert.deepEqual(
+    nodeVersionProblems(
+      WITH_SETUP_NODE("          # node-version: 26\n          node-version-file: .node-version\n"),
+    ),
+    [],
+  );
+});
+
+const ROOT = join(import.meta.dirname, "..", "..");
+
+/** The version `engines.node` names as its floor, read from `package.json`. */
+function enginesFloor(): string {
+  const engines = (
+    JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { engines: { node: string } }
+  ).engines.node;
+  const floor = /^>=([0-9]+\.[0-9]+\.[0-9]+)$/.exec(engines);
+  assert.ok(floor, `engines.node is not a floor: ${engines}`);
+  return floor[1] as string;
+}
+
+/** Whether `version` is `floor` or newer, comparing the three numbers. */
+function atLeast(version: string, floor: string): boolean {
+  const left = version.split(".").map(Number);
+  const right = floor.split(".").map(Number);
+  for (let at = 0; at < 3; at++) {
+    if ((left[at] as number) !== (right[at] as number)) {
+      return (left[at] as number) > (right[at] as number);
+    }
+  }
+  return true;
+}
+
+/** The `node:<version>` images of a workflow's code that are not `floor`. */
+function imagesOtherThan(text: string, floor: string): string[] {
+  const images = [
+    ...codeOf(text)
+      .join("\n")
+      .matchAll(/\bnode:([^\s"']+)/g),
+  ];
+  return images.map((found) => found[1] as string).filter((version) => version !== floor);
+}
+
+test(".node-version holds an exact version of the major engines.node names, at least its floor", () => {
+  const pinned = readFileSync(join(ROOT, ".node-version"), "utf8").trim();
+  assert.match(pinned, /^[0-9]+\.[0-9]+\.[0-9]+$/);
+  const floor = enginesFloor();
+  assert.equal(pinned.split(".")[0], floor.split(".")[0]);
+  assert.ok(atLeast(pinned, floor), `.node-version ${pinned} is under engines.node ${floor}`);
+});
+
+test("a version is compared with the floor on all three numbers", () => {
+  assert.equal(atLeast("26.4.0", "26.5.1"), false);
+  assert.equal(atLeast("26.5.0", "26.5.1"), false);
+  assert.equal(atLeast("25.9.9", "26.5.1"), false);
+  assert.equal(atLeast("26.5.1", "26.5.1"), true);
+  assert.equal(atLeast("26.14.0", "26.5.1"), true);
+  assert.equal(atLeast("27.0.0", "26.5.1"), true);
+});
+
+test("sdk-release-watch.yml runs the floor of engines.node in its containers", () => {
+  const text = readFileSync(join(DIR, "sdk-release-watch.yml"), "utf8");
+  assert.ok(/\bnode:[0-9]/.test(codeOf(text).join("\n")), "no node image found");
+  assert.deepEqual(imagesOtherThan(text, enginesFloor()), []);
+});
+
+test("an image other than the floor is found", () => {
+  assert.deepEqual(imagesOtherThan("docker run --rm node:26.4.0 npm test", "26.5.1"), ["26.4.0"]);
+  assert.deepEqual(imagesOtherThan("docker run --rm node:26 npm test", "26.5.1"), ["26"]);
+  assert.deepEqual(imagesOtherThan("docker run --rm node:26.5.1 npm test", "26.5.1"), []);
+  assert.deepEqual(imagesOtherThan("# node:26.4.0\ndocker run node:26.5.1 npm", "26.5.1"), []);
+});
+
+test("node-release-watch.yml writes issues only and opens no pull request", () => {
+  const text = readFileSync(join(DIR, "node-release-watch.yml"), "utf8");
+  const script = readFileSync(join(DIR, "..", "scripts", "watch-node-release.sh"), "utf8");
+  assert.deepEqual(writePermissions(text), ["issues: write"]);
+  assert.match(text, /\bworkflow_dispatch:/);
+  for (const source of [codeOf(text).join("\n"), script.replace(/^\s*#.*$/gm, "")]) {
+    assert.doesNotMatch(source, /pull-requests|\bgh\s+pr\b|\bgh\s+api\b|\/pulls\b|\bgit\s+push\b/);
+  }
+});
+
+test("write permissions are found whatever their spacing", () => {
+  assert.deepEqual(writePermissions("permissions:\n  contents: read\n  issues: write\n"), [
+    "issues: write",
+  ]);
+  assert.deepEqual(writePermissions('permissions:\n  "pull-requests": "write" # why\n'), [
+    "pull-requests: write",
+  ]);
+  assert.deepEqual(writePermissions("permissions: write-all\n"), ["permissions: write-all"]);
+  assert.deepEqual(writePermissions("permissions:\n  contents: read\n"), []);
+});
 
 test("sdk-release-watch.yml runs its npm commands only in a container", () => {
   const text = readFileSync(join(DIR, "sdk-release-watch.yml"), "utf8");

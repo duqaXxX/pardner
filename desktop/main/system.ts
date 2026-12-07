@@ -1,0 +1,63 @@
+import { app, BrowserWindow, clipboard, dialog, Menu, shell, webContents } from "electron";
+import type { LoginItem, System } from "./handlers.ts";
+
+/** The window that holds the page `id` (its contents' id), or undefined when it is gone. */
+function windowOf(id: number): BrowserWindow | undefined {
+  const contents = webContents.fromId(id);
+  return contents === undefined
+    ? undefined
+    : (BrowserWindow.fromWebContents(contents) ?? undefined);
+}
+
+/** The platform's three words for the login item: `not-found` is what a login item that was never made reports. */
+const loginItem = (): LoginItem => {
+  const { status } = app.getLoginItemSettings();
+  return status === "enabled" || status === "requires-approval" ? status : "not-registered";
+};
+
+const IMAGES = { name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp"] };
+
+/**
+ * What Electron does for a page, as the handlers' `System`: the dialogs sheet on the asking window
+ * (design 3.5), the menu pops where the pointer is, and `openExternal` is given an address the
+ * main process has already checked (`checkedLink`), never a page's string.
+ */
+export function electronSystem(): System {
+  return {
+    openInBrowser: (url) => shell.openExternal(url),
+    writeText: (text) => clipboard.writeText(text),
+    showEmoji: () => app.showEmojiPanel(),
+    async pickFiles(id, purpose) {
+      const window = windowOf(id);
+      if (window === undefined) return [];
+      const { filePaths } = await dialog.showOpenDialog(window, {
+        properties: purpose === "picture" ? ["openFile"] : ["openFile", "multiSelections"],
+        ...(purpose === "picture" ? { filters: [IMAGES] } : {}),
+      });
+      return filePaths;
+    },
+    async pickSavePath(id, name) {
+      const window = windowOf(id);
+      if (window === undefined) return undefined;
+      const { filePath } = await dialog.showSaveDialog(window, { defaultPath: name });
+      return filePath === "" ? undefined : filePath;
+    },
+    popMenu: (id, labels) =>
+      new Promise((resolve) => {
+        const window = windowOf(id);
+        if (window === undefined) return resolve(null);
+        const menu = Menu.buildFromTemplate(
+          labels.map((label, index) =>
+            label === null ? { type: "separator" } : { label, click: () => resolve(index) },
+          ),
+        );
+        // The callback runs when the menu closes, after a choice too: the first answer stands.
+        menu.popup({ window, callback: () => setImmediate(() => resolve(null)) });
+      }),
+    loginItem,
+    setLoginItem(on) {
+      app.setLoginItemSettings({ openAtLogin: on });
+      return loginItem();
+    },
+  };
+}

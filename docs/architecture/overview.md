@@ -1,0 +1,217 @@
+# Architecture: overview
+
+Back to [Architecture](../architecture.md).
+
+The sections of this page:
+
+- [Overview](#overview)
+
+## Overview
+
+One chat thread is one agent session, which is one `ThreadSession` in the daemon holding one live
+`AgentSession`: for Claude, a `ClaudeSession`, a single `query()` of the Claude Agent SDK with
+streaming input. A message in a thread goes to that thread's session, and what the session sends
+back is written into the same thread. Threads of different channels run side by side on the one
+event loop, and each thread keeps the folder it was opened in.
+
+A module is a directory of the source that implements one seam and exports one entry for the
+registry. The agent module (`src/agent/claude/`) implements the agent seam; the chat module
+(under `src/chat/`) implements the chat seam. The source is three layers and a registry, wired by
+`daemon.run` (`src/main.ts` loads it). Six files sit above them and any layer imports them: `src/clock.ts`, `src/log.ts`,
+`src/text.ts` (Python's whitespace and its order of strings, where JavaScript's differ),
+`src/values.ts` (reading a parsed value or a caught error by what it is), `src/semver.ts` (whether a text is a version and which of two is newer) and `src/version.ts` (the
+version that runs, `version.installedVersion`, and the address of a section of its setup guide on
+GitHub, `version.setupGuide`, which the texts that send the owner to the guide use, since the
+package does not carry `docs/`). Beside the layers,
+`src/host/` holds what concerns the machine pardner is installed on: none of the layers imports it
+and it imports none of them; the entry files (`src/daemon.ts`, `src/cli.ts`, `src/updates-host.ts`) do. `test/imports.test.ts`
+reads the imports of every source file and fails on one the table does not allow. The rules are
+written by layer, so that they hold for a module that is not there yet: the core imports no
+module, a module imports no other module, only `src/daemon.ts` imports `src/registry.ts`, only
+`src/main.ts` imports `src/daemon.ts` and nothing imports `src/main.ts`, the host layer and the three layers do not import each other, and
+a package is imported only by the module that lists it in
+`LIBRARIES` (`@anthropic-ai/claude-agent-sdk` for `agent/claude`; `host` lists none).
+The scan reads a specifier written as a string or a plain template, and fails on an `import()` or
+`require()` whose specifier is not a literal and on `createRequire`, which it cannot read.
+
+| Layer | Holds | Imports |
+|---|---|---|
+| `src/agent/` | the agent seam (`src/agent/seam.ts`) and the Claude back end (`src/agent/claude/`): the SDK's query with its options, hooks and permission callback, the translation of its records into events, folder trust, the session listing, the usage probe | the back end is the only code that imports `@anthropic-ai/claude-agent-sdk`; nothing of the core or of the chat layer |
+| `src/core/` | the sessions, the flows (`src/core/flows/`: a message, a word, a request to the owner, a list, the crash repair), the port a provider calls (`src/core/port.ts`), `state.json`, the model of a reply, the pending requests and holds, the daemon's words and texts, the configuration and the wizard that writes it (`wizard.answerWizard`), the lock | the two seams; neither library, and nothing under `src/agent/claude/` or of the chat module |
+| `src/chat/` | the chat seam (`src/chat/seam.ts`) and the relay chat provider: the connection to the relay, the reading of the owner's messages, the outbox, the pairing | the agent seam's types and, of the core, the port alone; never the back end |
+| `src/registry.ts` | the agents the daemon can run, by name, and its one chat | the two modules: the one file outside them that names them |
+| `src/host/` | the machine pardner is installed on: the program a service starts, the service behind `host/service/seam.ServiceManager`, the commands it runs, npm, the terminal `pardner setup` asks on, and the relay's program and LaunchAgent [More](#srchost) | Node's built-ins, `src/log.ts`, `src/semver.ts` and `src/version.ts`; none of the layers |
+| `src/cli.ts` | the command line: no argument runs the daemon; `--version`, `--help`, `service install\|uninstall\|status\|restart\|stop\|start\|list`, `update [--check] [--yes]`, `setup [--instance <name>]` and `relay init\|serve` and `relay service install\|uninstall\|list` answer and end; any other argument is refused with status 2 | the host layer (`host/prompter` among it), `src/version.ts`, `src/semver.ts`, `src/registry.ts` (the modules `setup` offers), and from the core `core/config.CONFIG_DIR`, which `service uninstall` names, `core/lock.updateLock`, `core/lock.UpdateUnderWay`, `core/lock.directoryHeld`, `core/lock.updateDirectory` and `core/wizard.answerWizard` |
+| `src/module-setup.ts` | the types of what `pardner setup` asks for a module (`ModuleSetup`, `SetupQuestion`, `Check`), which both seams use | imports nothing; `src/agent/seam.ts`, `src/agent/claude/module.ts`, the chat module, `src/core/port.ts` and `src/core/wizard.ts` import it |
+| `src/updates-host.ts` | the daemon's adapter from the host layer (npm, the service manager, the update lock) to the questions the core asks of the machine (`core/port/updates.UpdatesHost`) | the host layer, the core's port and lock; one of the entry files, since it imports both sides |
+| `src/main.ts` | the entry the package's `bin` and the LaunchAgent name: it has no static import, checks the Node against `node-version.MINIMUM_NODE`, prints a refusal and ends with status 1 on an older one, else loads `src/daemon.ts` | `src/node-version.ts`, `src/log.ts`, `src/daemon.ts` (dynamic imports) |
+| `src/daemon.ts` | the startup order and the shutdown | the registry, the core, the command line; neither module |
+
+The core talks to the two libraries through the seams alone. No type of the Agent SDK appears in
+`src/agent/seam.ts` and no type of a chat library in `src/chat/seam.ts`. The same holds for
+words: `test/vocabulary.test.ts` fails on an identifier or a string outside the module directories
+(`src/agent/<name>/`, `src/chat/<name>/`, read from the disk) and `src/registry.ts` that names an
+agent, a chat or what only one of them has (`src/protocol/` and `src/relay/`, the relay chat's
+protocol and server, may name `relay` and nothing else, and so may `src/cli.ts`, `src/host/relay-child.ts` and `src/host/service/relay.ts`, which
+start the relay's program and are listed by path): the name of each module directory, and the words of
+`MODULE_WORDS` in that test (library names and what a chat calls a thread, a message or a
+workspace; comments are exempt). A text of the core that names the agent or the chat takes the name from the
+module (`texts.Named`, `texts.named`, `texts.namesOf`).
+
+What crosses the agent seam:
+
+| Crossing | Direction | What |
+|---|---|---|
+| commands | core to back end | on `AgentBackend`: `start`, `listSessions`, `datedSessions` and the other methods the core calls on it [More](#commands) |
+| events | back end to core | `SessionEvent`, read in order from `AgentSession.events`, from the session's id and version to a lost process [More](#events) |
+| requests | back end to core, which answers | `RequestHandler.permission` and `RequestHandler.question`: each resolves once, for as long as the owner takes, with a `PermissionAnswer` or a `QuestionAnswer` |
+| declarations | read by the core | `AgentBackend.name`, `AgentBackend.words`, `AgentBackend.tools`, the names of the commands the core treats on its own, and `AgentBackend.capabilities` [More](#declarations) |
+
+What crosses the chat seam, in both directions:
+
+| Crossing | Direction | What |
+|---|---|---|
+| a reply | core to provider | `ReplySink`: `text`, `task`, `finish`, `closeOut`, `waitLanded`, `settle`. A session holds it as a `Reply`, which adds `rest`, `last`, `overtaken` and `showFooter`. A tool's line crosses as a `TaskUpdate`, which carries `path` when the tool names a file (`ToolVocabulary.files`), and the footer as `FooterFields`, which the provider formats |
+| a thread | core to provider | `ThreadChat`, one per thread from `ChatProvider.thread`: what the core draws and asks in a thread, from `openReply` to `close` [More](#a-thread) |
+| a channel | core to provider | `ChannelChat`, from `ChatProvider.channel`: `notice`, `say`, `open`, `tell`, `rewrite` and the lists a word posts [More](#a-channel) |
+| the provider | core to provider | `ChatProvider`: `name`, `capabilities`, `escape`, `channelName`, `openedAt`, `channelState`, `threadState` and the other members the core calls on it [More](#the-provider) |
+| a request | core to provider | typed by what it asks, never by how it is drawn: `OwnerRequest` is a `PermissionRequest`, a `QuestionRequest`, a `HoldRequest`, a `ShellRequest` or a `TerminalRequest`; a list is an `OwnerList`, of folders, of sessions or the update of pardner |
+| an owner's act | provider to core | `ChatInbound`: `message`, `answer`, `picked`, `openFile`, the calls of the Files and GitHub panels, `unbound`, `rootGone`, `deleted` and `stop` [More](#an-owners-act) |
+| a failure | provider to core | `ChatError`, whose name is the provider's code for the failed call |
+
+The core decides what is asked, which choices exist and what follows an answer; the provider
+decides how each is drawn, and checks that it was the owner who acted before it calls
+`ChatInbound`. A provider reaches the core through `CorePort` (`src/core/port.ts`) and nothing
+else of it.
+
+| Part | Owns |
+|---|---|
+| `daemon.run` (`src/daemon.ts`; `src/main.ts` only checks the Node and starts it) | the startup order, the instance's folders, the single-instance lock, the build of both modules from the registry, signals and the shutdown drain |
+| `registry.REGISTRY` | the agents and the chats by name, and the two names taken when `.env` selects none |
+| `flows.buildFlows`, `Inbound` | the core's side of `ChatInbound`: what a message, an answer, a pick and an unbound channel mean and what follows each (`src/core/flows/`: `messages`, `words`, `status`, `asking`, `lists`, `open`, `resume`, `bind`, `repair`, `notices`), all answering the owner through `Talk` |
+| `CorePort` | what a provider may call and read of the core: the live sessions, `state.json`, the pending requests and holds, the agent's name, words and session listing |
+| `SessionManager` | the live `ThreadSession` objects, one per open thread, and what spans them: `/bind`, `/resume`, the drain |
+| `ThreadSession` | one thread: its agent session, prompt queue, turns, requests, status and idle close |
+| `ClaudeBackend`, `ClaudeSession` | the Claude Code process of a session and everything read from Claude Code's own records |
+| `Translator` | turns the records of the SDK's stream into session events |
+| `TurnRenderer` | turns the session events into a model of one reply |
+| `RelayProvider`, `Inbound`, `Outbox` | the relay chat as the seam sees it: the connection, the reading of the owner's messages (they call `ChatInbound`), the writing of a reply as parts, the turn's lines, a file and an answer, and the epochs and history seals the outbox takes from the keeper ([relay-provider.md](../relay-provider.md)) |
+| `keeper` (`src/protocol/keeper.ts`) | what one device owes after reading its person's logs: the epochs it starts and the history seals it gives; the bot's outbox and the app's link run it at each rest |
+| `commands` | the `/word` parser and the daemon's own words |
+| `Approvals`, `Holds` | the questions the daemon puts to the owner and keeps while it waits: tool permission, a same-folder hold, a shell command's confirmation |
+| `StateStore` | `state.json`: the channels, their threads and what crash repair needs |
+
+One message's way from the chat to the agent and back, with Claude Code:
+
+1. The chat delivers the event to the provider's listener.
+2. The listener checks that the owner acted, and reads the payload into an
+   `InboundMessage`. A provider hands over the messages of one thread in the order it received them,
+   although its checks take longer for one than for another.
+3. The listener calls `ChatInbound.message`. The message flow (`messages.messages`) reads a message
+   that starts with `/` or `!` with `commands.parseCommand`, as one of the daemon's words (`words.wordFlow`)
+   or as a passthrough to a command of the agent. Anything else is a prompt. A prompt, a command and a `/fork` hold an in-flight ticket
+   (`InFlight`, `src/core/flows/in-flight.ts`) until they reach the session's queue; a stop of their
+   thread or channel aborts it and the message says `Not sent.`. A `/fork`'s ticket is released
+   before the copy is made, and the copy's prompt takes one in the copy's thread. A message refused
+   before it reaches the session (`hostOnly`, a thread that is not a session's, a file that could
+   not be read) says its refusal, not `Not sent.`. A top-level message
+   opens a session (`SessionManager.open`); a reply in a thread gets that thread's session
+   (`SessionManager.get`), rebuilt when a restart or an idle close dropped it. Before the prompt is
+   sent, it can wait for the owner: a prompt that would wake an idle session for the same-folder hold,
+   when another session is working in that folder (a first prompt starts the session with its
+   settings first and asks nothing).
+4. `ThreadSession.submit` queues the prompt. The session's worker sends each to its `AgentSession`
+   (`ClaudeSession.send`) at once for an agent that declares `promptDuringTurn`, and one at a time,
+   after the previous turn ended, for one that does not. One reader task follows `AgentSession.events`.
+5. In the back end, `Translator.translate` makes session events of each record the SDK's stream
+   yields. The reader gives each event to a `TurnRenderer`, which keeps the model of the reply. The
+   `ReplySink` the session got from `ThreadChat.openReply` writes that model into the thread and
+   ends the reply. The footer is the session's: once the session has ended everything, it goes
+   under the reply that holds the session's latest work (`Reply.showFooter`).
+6. When Claude Code needs permission, the SDK calls `canUseTool`. The back end makes a request of it
+   (`requests.toRequest`) and asks the session's `RequestHandler`; the session posts it through
+   `ThreadChat.ask`, as a message with Approve and Deny buttons. The click comes back through
+   steps 1 and 2, read into an `OwnerAnswer` and given to `ChatInbound.answer`, where the answers
+   flow (`answers.answersFlow`) checks it against the request it names and settles it.
+
+```mermaid
+flowchart LR
+    Chat["Chat"] -->|"event"| App["provider listeners"]
+    App -->|"owner checks"| Guards["guards"]
+    App -->|"ChatInbound"| Flows["flows (src/core/flows/)"]
+    Flows --> Manager["SessionManager"]
+    Manager --> Thread["ThreadSession (one per thread)"]
+    Thread -->|"AgentSession.send"| Client["ClaudeSession (one per thread)"]
+    Client -->|"SessionEvent"| Thread
+    Thread --> Renderer["TurnRenderer"]
+    Renderer --> Sink["ReplySink"]
+    Sink -->|"writes"| Chat
+    Client -->|"RequestHandler"| Thread
+    Thread -->|"ThreadChat.ask"| Provider["ThreadChat"]
+    Provider -->|"Approve and Deny buttons"| Chat
+    Thread <--> Approvals["Approvals, Holds"]
+    Thread <--> State["StateStore (state.json)"]
+```
+
+Terms used throughout:
+
+| Term | Meaning |
+|---|---|
+| module | An agent or a chat: a directory that implements a seam and exports an entry the registry holds under a name |
+| entry | What the registry holds for a module: the variables it reads and the function that builds it (`AgentEntry`, `ChatEntry`) |
+| capability | A way modules differ that the core adapts to, declared by the module (`Capabilities`, `ChatCapabilities`); a feature a module does not declare is not offered |
+| flow | Behaviour of the core outside a session's turns, in `src/core/flows/`: what a message, an answer or a pick means, and the repair after a crash. It reaches the owner through the chat seam |
+| port | The core as a provider reaches it: `CorePort` and the types under `src/core/port/` |
+| thread | A thread of the chat, named by a `ThreadRef` that only the provider can read: what a top-level message opens, named when the provider delivers that message (`InboundMessage.topLevel`), and by the id of the opening message or by a name of its own. The core assumes neither, and the chat conformance suite runs a memory chat of each kind. |
+| session | An agent conversation, named by a session id. `ThreadSession` is its live side in the daemon |
+| turn | One prompt sent to the agent, and what it does until its result arrives |
+| reply | What the daemon writes in the thread for a turn |
+| report turn | A turn the agent starts by itself to report a finished background task |
+| bypass | The permission mode that skips permission requests (`bypassPermissions` in Claude Code), kept per thread and set with `/bypass` |
+| root status | The session's state as the chat shows it on the thread's root message: working, waiting for the owner, ended, error, or a restart waiting for it. |
+| drain | The wait at shutdown for the turns already sent to finish |
+| record | One object of the SDK's stream, as Claude Code wrote it |
+| event | A `SessionEvent` of the agent seam, which the back end makes from records and hook inputs |
+
+To learn what the daemon does and what it refuses, read this overview, then "Who may talk to it",
+"Approvals", "Rendering" and the opening of "Sessions". To add or read a module, read "Modules".
+The other sections are internals for someone changing the code: "Startup", "State and the
+single-instance lock", "Footer" and the rest of "Sessions". The limits those sections quote from
+the SDK are gathered, with their dates and versions, in "Measured platform behaviour" at
+the end. For when a channel or a thread leaves the state file, read "When a thread leaves
+`state.json`".
+
+The relay chat's page, [relay-provider.md](../relay-provider.md), says how the bot writes a reply as
+parts and an answer, and when the core is done with a prompt.
+
+### `src/host/`
+
+the machine pardner is installed on: the program a service starts (`host/program.programOf`), the service itself behind `host/service/seam.ServiceManager`, implemented for launchd (`host/service/launchd.Launchd`: the LaunchAgent `local.pardner`), the commands it runs (`host/run.runCommand`, and `host/run.runAsync` for npm), what it asks of npm (`host/npm`, see [Updating pardner](updating.md#updating-pardner)), the terminal `pardner setup` asks on (`host/prompter.askTerminal`, `host/prompter.chooseTerminal`), the relay's program as a child process with the relay's folder (`host/relay-child.runRelayChild`, `host/relay-child.relayDirOf`), and the relay's LaunchAgent `local.pardner-relay` (`host/service/relay.RelayLaunchd`)
+
+### commands
+
+on `AgentBackend`: `start`, `listSessions` and `datedSessions` (with `sessionListing`), `folderTrusted`, `trustedRepository` and `untrustedRepository` (with `folderTrust`), `usageLimits`, `tagSession`, `forkSession` (with `sessionForks`), `prompts` (with `fileRestore` or `conversationRewind`), `touched` (optional: whether a call of a session named a file and ended with no error; Claude reads the session's transcript and its subagents' in `src/agent/claude/touched.ts` and matches absolute paths), `changedBy` (optional: the absolute paths a successful call of a writing tool, `ToolVocabulary.writes`, named in the session's transcript and its subagents', or null when the record cannot be read; the same file holds the reader, which keeps the set of the last 16 sessions keyed on the size and time of each file and the subagents' listing, taken before the read), `sessionPlace` (optional: where a session works now, the newest `cwd` of its transcript that still names a directory, and when it began, the SDK's `createdAt`, left out when the call says `startedAt: false`, and null when the session has no start; when the SDK rejects the read it is null with `startRead: false`, which makes the panel's list partial; `src/agent/claude/place.ts`), `sessionTitle` and `close`. On the `AgentSession` a start returns: `send`, `interrupt`, `stopTask` (with `subagents` or `backgroundTasks`), `setPermissionMode`, `setModel`, `setEffort` (with `liveEffort`), `contextUsage`, `restoreFiles` (with `fileRestore`), `loaded` (with `loadedContext`), `info`, `close`
+
+### events
+
+`SessionEvent`, read in order from `AgentSession.events`: the session's id and version, a message's start and end, text as pieces or whole, a call's start and end, a task's life, a compaction, a change of permission mode, effort or folder, a prompt the agent took, word that the coming turn reports a background task (`report_started`), word that the running turn took a task's notification (`notification_folded`), a message from another of the owner's sessions (`peer_message`), a message a background subagent sent while it ran (`subagent_message`), usage limits gone stale, a turn's end, an error message of the agent's, a lost process. A turn has no start event, and `turn_ended` is an event like the others, never the answer to `send`
+
+### declarations
+
+`AgentBackend.name` and `AgentBackend.words`, which the texts take, and `AgentBackend.tools`, the `ToolVocabulary` of the tools the terminal shows in words or a preview of its own (also on the `AgentEntry`, readable without a back end; `NO_TOOL_WORDS` for an agent with none), which `Previews` of `src/core/reply/previews.ts` draws and every other tool shows generically (its `files` names the input key of each tool that names a file), with the names of the commands the core treats on its own (`AgentWords.newSession`, `AgentWords.login`, `AgentWords.logout`: an agent with none leaves a list empty or a name null, and the core refuses and answers nothing for it); `AgentBackend.capabilities`, what the back end supports (`capabilities.CAPABILITIES` for Claude), listed under "Modules"
+
+### a thread
+
+`ThreadChat`, one per thread from `ChatProvider.thread`: `openReply`, the root's status (`showStatus`, `clearStatus`, `settleStatus`), the activity line under the last message (`showActivity`, which takes an `Activity` and leaves its words to the provider, `activityRefused`, `written`), the list of what still runs (`showRunning`), the loop card of scheduled runs (`showLoop`, `endLoop`), the daemon's own lines (`notice`, `withdrawableNotice`, which resolves with the message's id or null and is for the one line the session takes back, `tell`, `say`, `rewrite`, `acknowledge`, `link`), a request put to the owner (`ask`, `withdraw`, `keepAnswers`), a list with a control per row (`offer`, with `threadLists`) and a shared file (`share`, with `fileUpload`; `unshare`, which deletes it, is optional under `fileUpload`), a reply a stop left open (`endReply`) and `close`
+
+### a channel
+
+`ChannelChat`, from `ChatProvider.channel`: `notice` (which resolves with the id of the message posted, null when the chat cannot say; it also takes `bind`, the folder a `/bind` answer reports and its state, which only the relay chat writes) and `say`, each taking the top-level prompt of the owner's it answers when there is one, `open` (with `threadOpen`: a message that starts a thread, which `/fork` posts), `tell`, `rewrite`, and the lists a word posts (`offer`, `withdraw`)
+
+### the provider
+
+`ChatProvider`: `name`, `capabilities`, `escape` and `channelName` (what a core text relies on to write a name and a channel for the chat's markup, beside `ThreadChat.link`), `openedAt`, `channelState`, `threadState`, `cleanupControl` (the chat's control that runs the cleanup at once, which a refused resume names), `index`, `openFile` (the typed `/open` with a picker of its own; a chat with `fileUpload` and none has the core share the file through `ThreadChat.share`), `tagThread`, `titleThread` and `statusMark` where declared, `agentAccount` (the account a session's agent reported when it connected, for a chat that shows its bot's account), `agentModels` (the models it listed, for a chat that tells its app) and `agentFolders` (the folders under the allowed root, kept current by the daemon's watch, for a chat that tells its app) with `agentFolderRules` (how many it takes and which paths; the daemon scans only for a chat that has both) where present, and `start`, `stop` and `close`
+
+### an owner's act
+
+`ChatInbound`: `message` (an `InboundMessage`), `answer` (an `OwnerAnswer` to the request `requestId` names), `picked` (a `ListPick` from an `OwnerList`), `openFile` (an `OpenedFile`, or a refusal, for the owner's click on a call's line: the core always provides it, and answers `texts.OPEN_UNAVAILABLE` when the chat has no `fileUpload` or `fileLimit`), `panelFiles` and `panelOpen` (the owner opened the Files panel of a channel or thread, or a file from it: a `FilesPanel` or an `OpenedFile`, or a refusal, served from `state.json`, the live sessions and `sessionPlace` for the channel and thread `about` names, with no session or turn; `src/core/flows/files-panel.ts`), `panelGithub`, `panelIssueTemplates`, `panelIssue`, `panelCommit` and `panelGithubItem` (the GitHub panel of a channel's repository, the issue templates of its New issue window, a new issue made from it, from a template or not, one commit of its list with its files and diffs read by git alone, and one issue or pull request with its fields and comments read by gh: a `GithubPanel`, an `IssueTemplates`, a `CreatedIssue`, a `GithubCommitDetail` or a `GithubItemDetail`, or a refusal; `src/core/flows/github-panel.ts`, the commit's parser in `commit-detail.ts`, the item's in `github-item.ts`), `unbound` (the owner wrote in a channel bound to no folder: the core tells how to bind), `rootGone`, `deleted` (optional: what the owner deleted, a `Gone` of threads to stop, threads to forget and channels to forget; `src/core/flows/deleted.ts`) and `stop` (the owner used the chat's control that stops a thread's session, answered as `/stop` is; true when something was stopped). The provider calls them for the owner alone, and hands over the messages and stops of one channel in the order the owner sent them (a typed `/stop` is a message); a stop acts on every message handed over before it that has not reached the agent (`InFlight`, `src/core/flows/in-flight.ts`)

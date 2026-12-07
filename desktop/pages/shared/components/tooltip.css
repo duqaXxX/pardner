@@ -1,0 +1,24 @@
+/* The tooltip: the inverse of the page's ground, so that it reads in both themes, under its control. */
+.pd-tooltip-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.pd-tooltip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 10;
+  width: max-content;
+  max-width: 280px;
+  padding: 4px var(--space-gap);
+  border-radius: var(--radius-control);
+  background: var(--color-text);
+  color: var(--color-bg);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+  transform: translateX(-50%);
+  /* Never the pointer's target: a tooltip that is hovered would keep itself open. */
+  pointer-events: none;
+}

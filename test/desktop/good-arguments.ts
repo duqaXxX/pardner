@@ -1,0 +1,233 @@
+/**
+ * Arguments for the tests of the contract (`desktop/host-interface.ts`) and of the router: a good
+ * argument for every request that takes one, and the wrong ones made from it. The wrong shapes are
+ * made from the good ones, so that a shape that stops checking a field fails: at every node of a
+ * good argument the value is replaced by what no shape takes, and an unknown key is added.
+ */
+export const ID = "ab".repeat(32);
+export const OTHER = "cd".repeat(32);
+export const REF = { device: ID, name: "cd".repeat(16) };
+export const FILE = { bytes: new Uint8Array(3), type: "image/png", name: "a.png" };
+export const ABOUT = { channel: ID, thread: "t" };
+export const PERSON = { address: "relay.example:7443", relayKey: "04ab", person: "p" };
+
+/** A good argument, or several where the shape is a union, for each request that takes one. */
+export const GOOD: Record<string, unknown[]> = {
+  "pairing:set-up": [{ address: PERSON.address, relayKey: "04ab", secret: "s", name: "Mac" }],
+  "pairing:retype-secret": [{ text: "s" }],
+  "pairing:cancel": [{ confirmedUnreachable: true }],
+  "pairing:join": [{ address: PERSON.address, relayKey: "04ab", person: "p", name: "Mac" }],
+  "pairing:recover": [PERSON],
+  "pairing:answer-devices": [{ someoneElse: false }],
+  "pairing:answer-new-key": [{ make: true }],
+  "pairing:give-up": [{ key: ID }],
+  "pairing:change-relay": [{ address: PERSON.address }],
+  "pairing:sheet-answer": [{ confirmed: true }],
+  "pairing:key-answer": [{ key: "typed" }, {}],
+  "devices:inspect": [{ pairingString: "pairing" }],
+  "devices:confirm-add": [{ token: "t" }],
+  "devices:confirm-removal": [{ chosen: [ID], clicked: ID }],
+  "bots:set-note": [
+    { bot: ID, name: "Bot", description: "d", avatar: new Uint8Array(2) },
+    { bot: ID, avatar: "remove" },
+  ],
+  "channels:create": [{ name: "general", quiet: true }],
+  "channels:alone": [{ channel: ID }],
+  "channels:own-alone-named": [{ name: "general" }],
+  "channels:set-name": [
+    { what: "channel", target: ID, text: "new" },
+    { what: "device", text: "new" },
+  ],
+  "channels:person-name-fits": [{ name: "Ana" }],
+  "channels:send": [
+    { message: { is: "text", channel: ID, thread: REF, text: "hi", files: [FILE] } },
+    {
+      message: {
+        is: "prompt",
+        channel: ID,
+        bot: ID,
+        thread: REF,
+        text: "do",
+        files: [],
+        images: [{ at: 2, name: "a.png" }],
+        control: false,
+        open: false,
+        panel: "files",
+        about: ABOUT,
+      },
+    },
+    ...[
+      { type: "setup", selection: { model: "m", effort: "e", bypass: false } },
+      { type: "permission", allow: true },
+      { type: "question", answers: { q: ["a"] }, notes: { q: "n" } },
+      { type: "question", answers: { q: "a" }, notes: {} },
+      { type: "shell", run: false },
+      { type: "hold", send: true },
+      { type: "terminal", go: true },
+    ].map((answer) => ({
+      message: { is: "reply", channel: ID, request: REF, thread: REF, answer },
+    })),
+  ],
+  "channels:delete-messages": [{ channel: ID, targets: [REF] }],
+  "channels:delete": [{ channel: ID }],
+  "channels:acknowledge": [{ channel: ID, names: [REF.name] }],
+  "profile:set": [{ name: "Ana", picture: new Uint8Array(2) }, { picture: "remove" }],
+  "sections:arrange": [
+    { act: { is: "new", name: "s", channel: ID, parent: ID } },
+    { act: { is: "rename", section: ID, name: "s" } },
+    { act: { is: "move", section: ID, parent: ID, before: ID } },
+    { act: { is: "remove", section: ID } },
+    { act: { is: "move-channel", channel: ID, section: ID, before: ID } },
+    { act: { is: "panels", channel: ID } },
+  ],
+  "files:fetch": [{ channel: ID, blob: ID }],
+  "history:page": [{ channel: ID, root: REF }, { channel: ID }],
+  "history:floor": [{ channel: ID, root: REF }],
+  "history:drop": [{ channel: ID, upTo: 12, keep: [REF] }],
+  "search:candidates": [
+    { scope: { is: "everywhere" }, from: [ID], since: 1_700_000_000_000 },
+    { scope: { is: "channel", channel: ID }, from: [] },
+    { scope: { is: "thread", channel: ID, root: REF }, from: [] },
+  ],
+  "search:open": [{ run: 1, positions: [0, 1] }],
+  "search:stop": [{ run: 1 }],
+  "window:open": [
+    { content: { kind: "settings", pane: "Bots" } },
+    { content: { kind: "form", form: { is: "create" } } },
+    { content: { kind: "form", form: { is: "setup", channel: ID, bot: ID, mode: "first" } } },
+    { content: { kind: "form", form: { is: "rename", what: "device", current: "Mac" } } },
+    { content: { kind: "form", form: { is: "settings", channel: ID } } },
+    { content: { kind: "form", form: { is: "edit-bot", bot: ID } } },
+    { content: { kind: "issue", channel: ID, bot: ID, thread: "t", repository: "a/b" } },
+    { content: { kind: "reply", title: "t", output: "o" } },
+    {
+      content: {
+        kind: "file",
+        channel: ID,
+        thread: "t",
+        bot: ID,
+        source: { is: "sent", blob: ID, name: "a", size: 1, type: "text/plain", at: 1 },
+        about: ABOUT,
+      },
+    },
+    {
+      content: {
+        kind: "file",
+        channel: ID,
+        thread: "",
+        bot: ID,
+        source: { is: "path", path: "/a" },
+      },
+    },
+    { content: { kind: "table", text: "|a|", piece: 0, size: 14 } },
+    { content: { kind: "composer", channel: ID, thread: "t", panel: false } },
+    { content: { kind: "main", channel: ID, thread: "t" } },
+    { content: { kind: "main", channel: ID } },
+  ],
+  "window:fit": [{ height: 300 }],
+  "window:show-main": [{ channel: ID, thread: "t" }, {}],
+  "menu:pop": [
+    {
+      items: [
+        { is: "item", id: "copy", label: "Copy" },
+        { is: "separator" },
+        { is: "item", id: "delete", label: "Delete", danger: true },
+      ],
+    },
+  ],
+  "clipboard:write": [{ text: "t" }],
+  "dialog:open": [{ purpose: "picture" }],
+  "dialog:save": [{ name: "a.txt", bytes: new Uint8Array(1) }],
+  "link:open": [{ url: "https://example.com/" }],
+  "prefs:set": [
+    {
+      appearance: "Dark",
+      githubPanel: true,
+      menuBarItem: false,
+      notifications: true,
+      notifyWaiting: true,
+      notifyDone: false,
+      folded: [ID],
+      columns: { sidebar: 240, panel: 360 },
+    },
+    {},
+  ],
+  "login-item:set": [{ on: true }],
+};
+
+/** What a shape never takes at any node: no kind of value of the shapes in use. */
+export const WRONG = [
+  null,
+  Number.NaN,
+  Symbol("wrong"),
+  [Symbol("wrong")],
+  { constructor: Symbol("x") },
+];
+
+/** Every value `good` reaches, as a path from it, so that each can be replaced in a copy. */
+export function paths(value: unknown, prefix: (string | number)[] = []): (string | number)[][] {
+  if (value instanceof Uint8Array || typeof value !== "object" || value === null) return [prefix];
+  const entries = Array.isArray(value) ? value.map((_, i) => i) : Object.keys(value);
+  return [prefix, ...entries.flatMap((key) => paths((value as never)[key], [...prefix, key]))];
+}
+
+export function at(value: unknown, path: (string | number)[]): Record<string | number, unknown> {
+  return path.reduce((node, key) => (node as never)[key], value) as never;
+}
+
+/** A copy of `value` with the node at `path` made by `change`, which gets its parent and key. */
+export function changed(
+  value: unknown,
+  path: (string | number)[],
+  change: (parent: never, key: never) => void,
+) {
+  const copy = structuredClone(value);
+  if (path.length === 0) {
+    const holder = { copy };
+    change(holder as never, "copy" as never);
+    return holder.copy;
+  }
+  change(at(copy, path.slice(0, -1)) as never, path[path.length - 1] as never);
+  return copy;
+}
+
+/** Every wrong argument made from `good`: a wrong value at each node, and an unknown key in each object. */
+export function* wrongShapes(good: unknown): Generator<{ where: string; bad: unknown }> {
+  for (const path of paths(good)) {
+    const where = path.join(".");
+    for (const wrong of WRONG)
+      yield {
+        where,
+        bad: changed(good, path, (parent, key) => {
+          parent[key] = wrong as never;
+        }),
+      };
+    const node = at(good, path.slice(0, -1));
+    const here = path.length === 0 ? good : node[path[path.length - 1] as never];
+    if (here instanceof Uint8Array || typeof here !== "object" || here === null) continue;
+    if (!Array.isArray(here))
+      yield {
+        where: `${where} (unknown key)`,
+        bad: changed(good, path, (parent, key) => {
+          (parent[key] as Record<string, unknown>).unknown = 1;
+        }),
+      };
+  }
+}
+
+export const BOUND = ["file", "issue"] as const;
+export const OWN = { channel: ID, bot: ID };
+/** What each bound page sends (`FileOpener.open`, `PanelExchange.ask`), and the panel it names. */
+export const FORM = {
+  file: { is: "prompt", channel: ID, bot: ID, text: "/open /a b/c.txt", files: [], open: true },
+  issue: {
+    is: "prompt",
+    channel: ID,
+    bot: ID,
+    text: "/issue",
+    files: [],
+    open: true,
+    panel: "issue",
+  },
+} as const;
+export const PANEL = { file: "open", issue: "issue" } as const;

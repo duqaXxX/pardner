@@ -1,0 +1,59 @@
+/**
+ * The main script of a test run: Electron runs it in place of `desktop/main/index.ts`, starts the
+ * app the way the product does (with the options of the run), then hands the running app to a
+ * scenario and writes what it returns. The run's settings come in `PARDNER_TEST_RUN`; the product's
+ * entry reads no variable, so none of this reaches a release build.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { app, BrowserWindow } from "electron";
+import { type Options, start } from "../../../desktop/main/app.ts";
+
+const run: {
+  options: Options;
+  scenario: string;
+  params: unknown;
+  result: string;
+  /** The run ends itself after this long (code 124): the test's own limit kills it first unless the test is gone. */
+  limitMs?: number;
+  holdReady?: boolean;
+} = JSON.parse(process.env.PARDNER_TEST_RUN ?? "{}");
+if (run.limitMs !== undefined) setTimeout(() => app.exit(124), run.limitMs).unref();
+
+/**
+ * What the app had when `ready` was over, in a run with `holdReady`: the app then waits until a
+ * second instance has started, so the window is still to be made when that event comes (Electron
+ * emits it only after `ready`), with no timing to race. A file in the data folder tells the test
+ * that the lock is held and the wait begun.
+ */
+const held: { listeners: number; windows: number } | undefined = run.holdReady
+  ? { listeners: 0, windows: 0 }
+  : undefined;
+if (held !== undefined) {
+  const whenReady = app.whenReady.bind(app);
+  app.whenReady = () =>
+    whenReady().then(() => {
+      held.listeners = app.listenerCount("second-instance");
+      held.windows = BrowserWindow.getAllWindows().length;
+      mkdirSync(app.getPath("userData"), { recursive: true });
+      writeFileSync(join(app.getPath("userData"), "hold-ready"), "");
+      return new Promise<void>((resolve) => app.once("second-instance", () => resolve()));
+    });
+}
+
+// No top-level `await`: Electron emits `ready` only once the entry module has been evaluated.
+start(run.options)
+  .then(async (started) => {
+    if (started === undefined) throw new Error("the app did not start: another instance holds it");
+    const scenario = await import(pathToFileURL(run.scenario).href);
+    writeFileSync(
+      run.result,
+      JSON.stringify((await scenario.default(started, run.params, held)) ?? null),
+    );
+    app.quit();
+  })
+  .catch((error) => {
+    writeFileSync(run.result, JSON.stringify({ error: String(error) }));
+    app.exit(1);
+  });

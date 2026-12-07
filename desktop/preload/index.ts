@@ -1,0 +1,125 @@
+// The sandboxed preload (design 3.2, 4.1 layer 4): built to CommonJS by `npm run build:preload`.
+// One method per message of the contract and no generic call: each names its own channel, and
+// `test/desktop/main.test.ts` checks them against `desktop/host-interface.ts`. No `ipcRenderer`
+// (and no event) is in the page's reach (checklist item 20).
+import { contextBridge, ipcRenderer } from "electron";
+import type { HostApi } from "../host-interface.ts";
+
+/** What a page's listener gets of an event: the payload alone, never the event that names its frame. */
+const hearing =
+  <T>(listener: (payload: T) => void) =>
+  (_event: unknown, payload: T) =>
+    listener(payload);
+
+const host: HostApi = {
+  appInfo: () => ipcRenderer.invoke("app:info"),
+  setUp: (argument) => ipcRenderer.invoke("pairing:set-up", argument),
+  retypeSecret: (argument) => ipcRenderer.invoke("pairing:retype-secret", argument),
+  cancel: (argument) => ipcRenderer.invoke("pairing:cancel", argument),
+  pairAgain: () => ipcRenderer.invoke("pairing:pair-again"),
+  retry: () => ipcRenderer.invoke("pairing:retry"),
+  join: (argument) => ipcRenderer.invoke("pairing:join", argument),
+  recover: (argument) => ipcRenderer.invoke("pairing:recover", argument),
+  answerDevices: (argument) => ipcRenderer.invoke("pairing:answer-devices", argument),
+  answerNewKey: (argument) => ipcRenderer.invoke("pairing:answer-new-key", argument),
+  anotherKey: () => ipcRenderer.invoke("pairing:another-key"),
+  quitRecovery: () => ipcRenderer.invoke("pairing:quit-recovery"),
+  recoveryDone: () => ipcRenderer.invoke("pairing:recovery-done"),
+  earlierKey: () => ipcRenderer.invoke("pairing:earlier-key"),
+  giveUp: (argument) => ipcRenderer.invoke("pairing:give-up", argument),
+  changeRelay: (argument) => ipcRenderer.invoke("pairing:change-relay", argument),
+  sheetAnswer: (argument) => ipcRenderer.invoke("pairing:sheet-answer", argument),
+  keyAnswer: (argument) => ipcRenderer.invoke("pairing:key-answer", argument),
+  recoveryKey: () => ipcRenderer.invoke("pairing:recovery-key"),
+  inspectDevice: (argument) => ipcRenderer.invoke("devices:inspect", argument),
+  confirmAdd: (argument) => ipcRenderer.invoke("devices:confirm-add", argument),
+  confirmRemoval: (argument) => ipcRenderer.invoke("devices:confirm-removal", argument),
+  handoff: () => ipcRenderer.invoke("devices:handoff"),
+  setBotNote: (argument) => ipcRenderer.invoke("bots:set-note", argument),
+  createChannel: (argument) => ipcRenderer.invoke("channels:create", argument),
+  aloneIn: (argument) => ipcRenderer.invoke("channels:alone", argument),
+  ownAloneNamed: (argument) => ipcRenderer.invoke("channels:own-alone-named", argument),
+  setName: (argument) => ipcRenderer.invoke("channels:set-name", argument),
+  personNameFits: (argument) => ipcRenderer.invoke("channels:person-name-fits", argument),
+  send: (argument) => ipcRenderer.invoke("channels:send", argument),
+  deleteMessages: (argument) => ipcRenderer.invoke("channels:delete-messages", argument),
+  deleteChannel: (argument) => ipcRenderer.invoke("channels:delete", argument),
+  acknowledgeUndelivered: (argument) => ipcRenderer.invoke("channels:acknowledge", argument),
+  setProfile: (argument) => ipcRenderer.invoke("profile:set", argument),
+  arrange: (argument) => ipcRenderer.invoke("sections:arrange", argument),
+  fetchFile: (argument) => ipcRenderer.invoke("files:fetch", argument),
+  page: (argument) => ipcRenderer.invoke("history:page", argument),
+  floor: (argument) => ipcRenderer.invoke("history:floor", argument),
+  drop: (argument) => ipcRenderer.invoke("history:drop", argument),
+  searchCandidates: (argument) => ipcRenderer.invoke("search:candidates", argument),
+  searchOpen: (argument) => ipcRenderer.invoke("search:open", argument),
+  searchStop: (argument) => ipcRenderer.invoke("search:stop", argument),
+  openWindow: (argument) => ipcRenderer.invoke("window:open", argument),
+  windowContent: () => ipcRenderer.invoke("window:content"),
+  fitWindow: (argument) => ipcRenderer.invoke("window:fit", argument),
+  closeWindow: () => ipcRenderer.invoke("window:close"),
+  showMain: (argument) => ipcRenderer.invoke("window:show-main", argument),
+  popMenu: (argument) => ipcRenderer.invoke("menu:pop", argument),
+  writeClipboard: (argument) => ipcRenderer.invoke("clipboard:write", argument),
+  openPanel: (argument) => ipcRenderer.invoke("dialog:open", argument),
+  savePanel: (argument) => ipcRenderer.invoke("dialog:save", argument),
+  showEmoji: () => ipcRenderer.invoke("emoji:show"),
+  openLink: (argument) => ipcRenderer.invoke("link:open", argument),
+  prefs: () => ipcRenderer.invoke("prefs:get"),
+  setPrefs: (argument) => ipcRenderer.invoke("prefs:set", argument),
+  loginItem: () => ipcRenderer.invoke("login-item:get"),
+  setLoginItem: (argument) => ipcRenderer.invoke("login-item:set", argument),
+  notificationAccess: () => ipcRenderer.invoke("notifications:access"),
+  onPhase: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("link:phase", heard);
+    return () => void ipcRenderer.off("link:phase", heard);
+  },
+  onGate: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("link:gate", heard);
+    return () => void ipcRenderer.off("link:gate", heard);
+  },
+  onLight: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("link:light", heard);
+    return () => void ipcRenderer.off("link:light", heard);
+  },
+  onPresent: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("link:present", heard);
+    return () => void ipcRenderer.off("link:present", heard);
+  },
+  onRelay: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("link:relay", heard);
+    return () => void ipcRenderer.off("link:relay", heard);
+  },
+  onDevices: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("link:devices", heard);
+    return () => void ipcRenderer.off("link:devices", heard);
+  },
+  onChannels: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("link:channels", heard);
+    return () => void ipcRenderer.off("link:channels", heard);
+  },
+  onReading: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("link:reading", heard);
+    return () => void ipcRenderer.off("link:reading", heard);
+  },
+  onContentChanged: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("window:content-changed", heard);
+    return () => void ipcRenderer.off("window:content-changed", heard);
+  },
+  onPrefs: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("prefs:changed", heard);
+    return () => void ipcRenderer.off("prefs:changed", heard);
+  },
+};
+
+contextBridge.exposeInMainWorld("host", host);

@@ -1,0 +1,67 @@
+/*
+ * The main window's grid: sidebar | divider | conversation | divider | panel, the header over the last three
+ * columns. The width of a column is its default or the one the person chose. A window too narrow for them takes
+ * from the panel first, down to its least, then from the sidebar, and never from the conversation below its
+ * least, as `PaneSplit.swift` does.
+ * The limits are `base.css`'s constants (from `PaneSplit.swift`).
+ */
+.pd-frame {
+  display: grid;
+  grid-template-columns:
+    max(
+      var(--sidebar-least),
+      min(
+        var(--sidebar-width, var(--sidebar-default)),
+        calc(100% - 2 * var(--divider) - var(--conversation-least) - var(--panel-least))
+      )
+    )
+    var(--divider)
+    minmax(var(--conversation-least), 1fr)
+    var(--divider)
+    minmax(var(--panel-least), var(--panel-width, var(--panel-default)));
+  grid-template-rows: var(--space-channel-header-height) minmax(0, 1fr);
+  height: 100vh;
+  min-height: var(--window-least-height);
+  background: var(--color-bg);
+}
+
+.pd-column {
+  min-width: 0;
+  min-height: 0;
+}
+
+.pd-sidebar {
+  grid-row: 1 / -1;
+  grid-column: 1;
+  background: var(--color-side);
+}
+
+/* The dividers are the grid's second and fourth columns; the first one runs the window's height, the second under the header. */
+.pd-frame > .pd-divider:nth-of-type(1) {
+  grid-row: 1 / -1;
+  grid-column: 2;
+}
+
+.pd-frame > .pd-divider:nth-of-type(2) {
+  grid-row: 2;
+  grid-column: 4;
+}
+
+.pd-header {
+  grid-row: 1;
+  grid-column: 3 / -1;
+  background: var(--color-frame);
+  border-bottom: var(--divider) solid var(--color-line);
+}
+
+.pd-conversation {
+  grid-row: 2;
+  grid-column: 3;
+  background: var(--color-bg);
+}
+
+.pd-panel {
+  grid-row: 2;
+  grid-column: 5;
+  background: var(--color-panel);
+}

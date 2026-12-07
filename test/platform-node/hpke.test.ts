@@ -4,7 +4,6 @@
  * platform never lets a caller do.
  */
 import assert from "node:assert/strict";
-import { ECDH } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -19,6 +18,7 @@ import {
   seal,
   sealWith,
 } from "../../src/platform-node/hpke.ts";
+import { pointInForm } from "../support/p256-points.ts";
 
 const { vector: v } = JSON.parse(
   readFileSync(join(import.meta.dirname, "..", "protocol", "vectors", "hpke-rfc9180.json"), "utf8"),
@@ -94,13 +94,24 @@ test("the recipient opens the vector's first encryption", () => {
 // RFC 9180, 7.1.1: a P-256 public key is the 65-byte uncompressed point, and nothing else. Node
 // parses the compressed and the hybrid forms of the same point too; CryptoKit refuses them.
 const forms = ["compressed", "hybrid"] as const;
-const pointIn = (form: (typeof forms)[number], point: Buffer) =>
-  Buffer.from(ECDH.convertKey(point, "prime256v1", undefined, undefined, form) as Buffer);
+
+test("the hybrid point the tests build is SEC 1's: the compressed prefix plus 4, then x and y", () => {
+  for (let at = 0; at < 20; at += 1) {
+    const { pk } = generateKeyPair();
+    const hybrid = pointInForm("hybrid", pk);
+    const compressed = pointInForm("compressed", pk);
+    // 0x02 (even y) and 0x03 (odd y) of the compressed form are 0x06 and 0x07 of the hybrid one.
+    assert.equal(hybrid.length, 65);
+    assert.equal(hybrid[0], (compressed[0] ?? 0) + 4);
+    assert.deepEqual(hybrid.subarray(1), pk.subarray(1));
+    assert.deepEqual(compressed.subarray(1), pk.subarray(1, 33));
+  }
+});
 
 test("a recipient key that is not an uncompressed point is refused by seal", () => {
   const recipient = generateKeyPair();
   for (const form of forms) {
-    const other = pointIn(form, recipient.pk);
+    const other = pointInForm(form, recipient.pk);
     assert.throws(() => seal(other, hex("00"), hex("00"), hex("00")), form);
   }
   assert.throws(() => seal(recipient.pk.subarray(0, 64), hex("00"), hex("00"), hex("00")));
@@ -113,7 +124,7 @@ test("an enc that is not an uncompressed point is refused by open, though its se
   assert.doesNotThrow(() => open(recipient, good.enc, hex("00"), hex("00"), good.sealed));
   for (const form of forms) {
     // The same ephemeral key, its point written in another form and bound into the seal as such.
-    const written = { sk: sender.sk, pk: pointIn(form, sender.pk) };
+    const written = { sk: sender.sk, pk: pointInForm(form, sender.pk) };
     const sealed = sealWith(written, recipient.pk, hex("00"), hex("00"), hex("00"));
     assert.throws(() => open(recipient, sealed.enc, hex("00"), hex("00"), sealed.sealed), form);
   }

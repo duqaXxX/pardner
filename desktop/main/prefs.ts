@@ -1,0 +1,65 @@
+import { readFile } from "node:fs/promises";
+import { type ArgOf, type Prefs, REQUESTS } from "../host-interface.ts";
+import { writeAtomic } from "./files.ts";
+
+/** What a Mac with no file has: the Swift app's own defaults (`UserDefaults` read with these fallbacks). */
+export const DEFAULT_PREFS: Prefs = {
+  appearance: "Light",
+  githubPanel: true,
+  menuBarItem: true,
+  notifications: true,
+  notifyWaiting: true,
+  notifyDone: true,
+  folded: [],
+  columns: {},
+};
+
+export interface PrefsStore {
+  get(): Promise<Prefs>;
+  /** Merges the change into the settings (the columns one width at a time), writes the file and answers the result. */
+  set(change: ArgOf<"prefs:set">): Promise<Prefs>;
+}
+
+const defined = <T extends object>(value: T | undefined): Partial<T> =>
+  Object.fromEntries(Object.entries(value ?? {}).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+const merge = (base: Prefs, change: ArgOf<"prefs:set">): Prefs => ({
+  ...base,
+  ...defined(change),
+  columns: { ...base.columns, ...defined(change.columns) },
+});
+
+/**
+ * This Mac's settings (design 4.3: the pages hold no storage of their own): the `Prefs` of the
+ * contract in one file of the app's data folder and nothing else. A file that cannot be read, or
+ * holds anything but those fields, is the defaults; writes are made one after another.
+ */
+export function createPrefs(file: string): PrefsStore {
+  let loaded: Promise<Prefs> | undefined;
+  let queue: Promise<unknown> = Promise.resolve();
+  const read = async (): Promise<Prefs> => {
+    try {
+      const stored: unknown = JSON.parse(await readFile(file, "utf8"));
+      return REQUESTS["prefs:set"].arg.is(stored) ? merge(DEFAULT_PREFS, stored) : DEFAULT_PREFS;
+    } catch {
+      return DEFAULT_PREFS;
+    }
+  };
+  const get = () => {
+    loaded ??= read();
+    return loaded;
+  };
+  return {
+    get,
+    set(change) {
+      const run = queue.then(async () => {
+        const next = merge(await get(), change);
+        await writeAtomic(file, `${JSON.stringify(next)}\n`);
+        loaded = Promise.resolve(next);
+        return next;
+      });
+      queue = run.catch(() => {});
+      return run;
+    },
+  };
+}

@@ -42,7 +42,7 @@ may find a seam that needs a change: open an issue before writing one.
    the prefix of its commands (`commandPrefix`), and the names of its own commands that start a new session, log in and log out, which the core
    answers itself, the shell lines that continue a session (null with no terminal) and open the agent to trust a folder,
    and the commands of its terminal that a session does not offer, which the core answers too, the names a bot built on it may not carry (`brand`), and the tools its terminal shows in words or a preview of its own (`ToolVocabulary`, on the back end and the entry as `tools`; `NO_TOOL_WORDS` when it has none). The rules the core relies on beside the types, and which of them a conformance
-   check holds, are in [docs/architecture.md](docs/architecture.md), under "What an agent must do
+   check holds, are in [docs/architecture/module-contracts.md](docs/architecture/module-contracts.md), under "What an agent must do
    that the types do not say" and "What a chat must do that the types do not say".
 2. Declare the capabilities truthfully (`Capabilities`, `ChatCapabilities`). A capability left
    false means the feature is not offered; the conformance suite checks the declarations it can
@@ -158,7 +158,8 @@ npm run check
 
 `npm run check` runs Biome (`biome check .`), `tsc --noEmit` and `tsc -p src/protocol/tsconfig.json
 --noEmit` (the protocol package, apart), and the tests. They need Node 26.5.1 or
-later, the `engines` of `package.json` that the installed package needs too. Node runs the tests
+later, the `engines` of `package.json` that the installed package needs too; CI runs the exact
+version in `.node-version`, and a test holds it at or above that floor. Node runs the tests
 from the sources, with the types stripped, so they need no build; they start no Claude Code process
 and open no connection. One file: `node --test test/config.test.ts`. `npm run format` applies
 Biome's fixes, and `npm run build` compiles `src/` to `dist/`.
@@ -181,7 +182,7 @@ own, `App tests (macOS)`, and `Tests (macOS)` skips it. `App on macOS 15` runs a
 subset of the app's tests (the list is the job's `--filter`) on the app's floor, and `Sensitive-data scan` checks the pushed diff for secrets and private
 text (`.github/scripts/scan-sensitive-diff.sh`). CodeQL (`codeql.yml`) and `published-text-scan.yml`,
 which scans the text of issues, pull requests and comments, are workflows of their own. A pull
-request is ready once every job is green. `npm run test:linux` runs the suite in Docker (Node 26, a clean copy, a user that is not
+request is ready once every job is green. `npm run test:linux` runs the suite in Docker (the Node of `.node-version` unless `PARDNER_LINUX_IMAGE` names another image, a clean copy, a user that is not
 root) to find what a Linux host would change; `npm run test:linux -- --ref <rev>` runs it on one
 commit. CI does not run it. A test whose subject exists on some systems only says so with `skip` and
 the reason.
@@ -213,6 +214,78 @@ xcodebuild -project app/Pardner.xcodeproj -scheme Pardner -configuration Release
 
 The app icon is rendered from `Screens/AppIcon.swift`, the mark on the macOS icon grid. After a change to the mark or the
 colours, run `swift run icon-render` from `app/` to rewrite the PNGs in `app/Shell/Assets.xcassets/AppIcon.appiconset`.
+
+### Building the Electron app
+
+The new app is in `desktop/`: `desktop/pages/` holds the screens (React and TypeScript, built by Vite
+into `desktop/out/pages/`, which git ignores), `desktop/main/` the main process, `desktop/preload/` the
+sandboxed preload (built by Vite into `desktop/out/preload/index.cjs`), `desktop/build/` the scripts that
+build, pack and test it, and `test/desktop/` its tests. In a development run Electron 45 runs the main
+process as TypeScript with no build step: its Node 24.23 strips types by itself (Node's v24 page "Modules:
+TypeScript", on by default and stable since 24.12.0, read 2026-12-07), so a main file is plain erasable
+TypeScript with `.ts` imports. The packed app holds that code compiled by `tsc` (`desktop/main/tsconfig.json`,
+with `rewriteRelativeImportExtensions`) and no `.ts` file. `react`, `react-dom`, `vite` and `electron` are development
+dependencies: the npm package `pardner` ships none of them. The Swift app above stays until the
+Electron app replaces it.
+
+```bash
+npm ci
+npm run electron:fetch
+npm run build:desktop
+```
+
+`npx electron desktop` runs the app unpackaged, with the data folder of `Pardner Dev` (the identifier in
+`desktop/package.json`).
+
+`npm ci` does not download the Electron binary, 253 MB. `npm run electron:fetch` runs the package's
+own `install.js`, which downloads it into `node_modules/electron/dist/` and checks it against the
+SHA-256 sums in the package's `checksums.json`, which ship with the pinned version; a second run
+finds the binary and stops. `npm run test:desktop` and `npm run test:electron-node` fail with one
+line when the binary is missing.
+
+Two runs of tests belong to the app:
+
+- `timeout -k 10 600 npm run test:desktop` builds the pages and the preload, then runs `test/desktop/`:
+  the source rules (a page imports nothing of Electron or Node, makes no HTML from a string, keeps
+  nothing in the engine's storage; the main process reads no variable), the scheme's path containment
+  and headers, the fuse flips, and the real-window suites of `test/desktop/window/*.window.ts`, which
+  drive the app's own main process in hidden windows: the hostile text and attacker suites, the network
+  cases read from Chromium's network log, downloads, a pasted HTML case, the settings read off the live
+  app, and the packed app of both sets. `npm test` runs the `.test.ts` files and none of the windows.
+  Each run has its own data folder through the test entry's option `userData`: the product's entry
+  (`desktop/main/index.ts`) starts the app with no option and reads no variable or argument, so a
+  release build cannot be pointed elsewhere. The suite takes about 20 s.
+- `timeout -k 10 600 npm run test:electron-node` runs `test/protocol`, `test/platform-node` and
+  `test/chat/relay` a second time on Electron's own Node (24, with BoringSSL), the binary run as
+  plain Node with `ELECTRON_RUN_AS_NODE=1`, since the app's link process runs there while the
+  repository's suite runs on Node 26 with OpenSSL. It takes about 160 s. The tests that build the
+  Swift app are skipped. A test that cannot pass on that Node for a cause in the test says so with
+  `skipOnElectronNode(cause)` (`test/support/electron-node.ts`): four are marked, for an RSA-PSS
+  certificate, a memory counter that does not see Electron's buffers (two tests) and `v8.queryObjects`,
+  which ends the process. The point forms BoringSSL cannot build are written by hand in
+  `test/support/p256-points.ts`, so those tests run on both Nodes.
+
+`npm run pack:desktop -- release` or `-- dev` packs `Pardner` (`io.github.duqaxxx.pardner.desktop`) or
+`Pardner Dev` (`.desktop.dev`) into `desktop/out/` as Electron's page on application distribution
+describes: a clone of the prebuilt `Electron.app`, the app in `Contents/Resources/app` (the pages and the
+preload built by Vite and the main process compiled by `tsc`, all made by the pack in a folder it removes
+after, so it needs no earlier `npm run build:desktop` and packs no stale build), the names in
+`Info.plist`, the executable renamed, the fuses `runAsNode`, `nodeOptions`, `nodeCliInspect` and
+`grantFileProtocolExtraPrivileges` off and read back, then an ad hoc signature. Each `.app` is about 250
+MB; delete it when it is no longer needed. Both sets keep the data folder
+`~/Library/Application Support/<identifier>`.
+
+`npm run typecheck` and `npm run lint` cover `desktop/` and `test/desktop/`. A page is checked with
+the DOM's types and no Node type (`desktop/pages/tsconfig.json`); the other folders of `desktop/` with
+Node's. Biome's React rules apply to `desktop/pages/` only: they read a method named `use...` as a
+hook, so `biome.json` turns them off for the rest of the repository.
+
+Install scripts of dependencies never run. `.npmrc` sets `strict-allow-scripts=true` and the
+`allowScripts` field of `package.json` denies the one package that has one (`fsevents`, optional, not
+needed by a build), so a new dependency with an install script fails `npm ci` until the policy names
+it. The package's own `prepack`, which `npm pack` runs, is not an install script and still runs. This
+needs the npm that Node 26.5.1 ships (11.17); `npm ci --ignore-scripts` still works and overrides
+the policy.
 
 ### Running your own build
 
@@ -276,13 +349,13 @@ The release is certified, and its version
 added to `probe/certified-versions.json` (with the ids of the limit claims that fell, under `fell`),
 only when every gesture claim holds or is retired. What
 the run could not prove is printed as a checklist of things to try in a chat, followed by the By
-hand column of [docs/features.md](docs/features.md), which maps every feature to its tests, its
-probe claims and what nothing checks automatically; a new feature or claim adds its row there.
+hand field of the functions in [docs/features.md](docs/features.md), whose pages map every feature to its tests, its
+probe claims and what nothing checks automatically; a new feature or claim adds its section there.
 A feature that rests on the SDK (what it does depends on what the SDK or the CLI emits, accepts
-or lists) has a claim in its Probe cell, or `by hand: <why>` when a probe cannot see it (the Chrome
+or lists) has a claim in its Probe field, or `by hand: <why>` when a probe cannot see it (the Chrome
 extension, for one), which the checklist prints; a feature that does not rest on it (the chat, the
 daemon's own words, npm, the LaunchAgent) reads `n/a: <reason>` of a few words. `none`, an
-empty cell, a mix of the forms and a reason that names a claim fail `test/probe/features.test.ts`.
+empty field, a mix of the forms and a reason that names a claim fail `test/probe/features.test.ts`.
 A failure of the machine rather than the SDK (a turn past its time limit, the network) leaves its
 claims UNPROVEN.
 
@@ -297,7 +370,7 @@ again from the stored files, at no cost:
 
 | Group | Meaning |
 |---|---|
-| Changed | the claim holds on other facts than the baseline's; the lines that differ are printed (`+` added, `-` removed, `~` changed) with the `docs/features.md` rows tied to the claim |
+| Changed | the claim holds on other facts than the baseline's; the lines that differ are printed (`+` added, `-` removed, `~` changed) with the `docs/features.md` functions tied to the claim |
 | No longer supported | BROKEN |
 | Newly supported | FELL: the `docs/limits.md` row the claim checks is printed beside it, and the run ends by asking for the page to change |
 | Not proven | UNPROVEN, with its entry in the hand checklist; the kind shows whether it blocks certification (a `gesture` claim does, a `model` or `limit` claim does not) |
@@ -342,8 +415,8 @@ A `--latest` run also prints what the release adds beside what it could change: 
 to the SDK" and "Removed from the SDK". The names are the exported declarations, the members of
 each object type and interface as `Type.member` (`Options.model`, `SDKCompactBoundaryMessage.uuid`),
 the members of the `SDKMessage` union and the `subtype` of each system message
-(`system:task_started`). A limit row of `docs/limits.md` and a feature row of `docs/features.md` may
-name in a `Rests on` cell the SDK names and the `/commands` it depends on, in backticks, or leave
+(`system:task_started`). A limit row of `docs/limits.md` and a feature function of `docs/features.md` may
+name in a `Rests on` cell or field the SDK names and the `/commands` it depends on, in backticks, or leave
 the cell empty when nothing in the SDK would show a change. A cell names only names that exist in
 the pinned release, so matching is by name and by owner type: a row that names a type
 (`SDKToolProgressMessage`, `Options`) is printed as a candidate when that type gains or loses a
@@ -411,6 +484,12 @@ the checks left to do by hand (`.github/scripts/watch-sdk-release.sh`,
 `.github/scripts/sdk-release-report.mjs`). The body is rewritten on each run; a comment is added
 once per new version and whenever the suite does not pass. Close the issue once the release is checked: a closed issue with the same title is not
 opened again.
+
+The **Node release watch** workflow (`.github/workflows/node-release-watch.yml`) reads, every day,
+Node's release index and keeps one issue labelled `node release` while a newer release of the
+major in `.node-version` is out, with `priority: high` when a security release is among those
+between (`.github/scripts/watch-node-release.sh`, `.github/scripts/node-release-report.mjs`). A
+pull request moves `.node-version`; the watch closes the issue once the pin is the latest.
 
 ## Releases
 

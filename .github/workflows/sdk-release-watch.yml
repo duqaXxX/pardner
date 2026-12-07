@@ -37,10 +37,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The runner's Node here is the project's (`.node-version`); the container below runs the floor.
       # No npm cache here: a cache this job saved would be on the scope the other workflows read.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26
+          node-version-file: .node-version
           package-manager-cache: false
 
       # `npm view <package> version` prints the release the registry tags `latest`
@@ -87,7 +88,8 @@ jobs:
         # package.json on the pin. The suite asks for the pinned release's probe observations,
         # which only the certifying run on the owner's machine writes: with the pin moved here,
         # every new release failed on that alone, and a real failure read the same. The image is
-        # the Node release `engines` in package.json names. `--init` puts at PID 1 a process that
+        # the Node release `engines` in package.json names, the floor on purpose, where every other job
+        # runs the version of `.node-version`. `--init` puts at PID 1 a process that
         # reaps the ones a test leaves behind: without it `npm` is PID 1, an ended test process
         # stays a zombie, and a check that a stopped run left no process alive counts it (#284).
         run: |

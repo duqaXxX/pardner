@@ -232,8 +232,8 @@ function declarationsOf(root: string): string {
 
 /**
  * What the installed release adds to or removes from the declarations in `from`, and the limit
- * and feature rows that rest on a changed name or command; empty when nothing differs, null when
- * a file or a cell could not be read (one line says why).
+ * and feature functions that rest on a changed name or command; empty when nothing differs, null
+ * when a file or a field could not be read (one line says why).
  */
 export function addedToSdk(from: string, found: Changes): string | null {
   // Never a reason to stop a run or to change its status: the block is a look, so a file or a

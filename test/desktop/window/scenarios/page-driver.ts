@@ -1,0 +1,187 @@
+import { createInterface } from "node:readline";
+import { BrowserWindow, ipcMain, session } from "electron";
+import { WINDOWS } from "../../../../desktop/host-interface.ts";
+import type { Running } from "../../../../desktop/main/app.ts";
+import { WEB_PREFERENCES } from "../../../../desktop/main/window.ts";
+import { decode, encode } from "../wire.ts";
+
+/**
+ * The main-process half of the page driver (`page-driver.ts` is the other and documents the API):
+ * a window of the product's own settings and scheme whose preload is the fake host's, steered by
+ * commands read from stdin, one at a time, each answered on stdout. A line is a message of `wire.ts`.
+ */
+export default async function (running: Running, params: { preload: string; answerMs: number }) {
+  // What the fake host in the next page is made with: the answers, and the window it stands for.
+  let setup: unknown = { fixtures: {}, window: {} };
+  ipcMain.on("driver:fixtures", (event) => {
+    event.returnValue = setup;
+  });
+  const window = new BrowserWindow({
+    show: false,
+    width: 800,
+    height: 600,
+    // Not throttled in the background, so that the page runs while the Mac's screen is locked.
+    webPreferences: { ...WEB_PREFERENCES, preload: params.preload, backgroundThrottling: false },
+  });
+  running.window.destroy(); // the app's own window, which no test looks at
+  const contents = window.webContents;
+
+  // What the fake host in the page answers, once the page has done what it was told.
+  const done = new Map<number, (value: unknown) => void>();
+  ipcMain.on("driver:done", (_event, id: number, value: unknown) => done.get(id)?.(value));
+  let last = 0;
+  let loaded = false;
+  let held: "left" | "right" | null = null; // the button that is down: a move then is a drag
+  // A page that is gone, hung or not loaded yet would hold the command for ever: it fails with the op.
+  const tell = (op: string, data?: unknown) =>
+    new Promise((resolve, reject) => {
+      if (!loaded) return reject(new Error(`${op}: no page is loaded`));
+      const id = ++last;
+      const timer = setTimeout(() => {
+        done.delete(id);
+        reject(new Error(`${op}: the page did not answer in ${params.answerMs} ms`));
+      }, params.answerMs);
+      done.set(id, (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      });
+      contents.send("driver:op", id, op, data);
+    });
+
+  const commands: Record<string, (args: never) => unknown> = {
+    load: async ({
+      page,
+      fixtures,
+      window: as,
+    }: {
+      page: string;
+      fixtures: unknown;
+      window: unknown;
+    }) => {
+      // The page is served from the origin the kind's real window has (the main window's by default).
+      const url = `${WINDOWS[(as as { kind?: keyof typeof WINDOWS }).kind ?? "main"].origin}/${page}`;
+      // The scheme answers a missing page with an empty 404, which a window shows as a blank page.
+      const found = await session.defaultSession.fetch(url);
+      if (!found.ok) throw new Error(`no page ${page}: the scheme answered ${found.status}`);
+      setup = { fixtures, window: as };
+      loaded = false;
+      await window.loadURL(url);
+      loaded = true;
+    },
+    set: (fixtures: unknown) => tell("set", fixtures),
+    emit: (event: unknown) => tell("emit", event),
+    calls: () => tell("calls"),
+    settings: () => ({
+      throttling: contents.getBackgroundThrottling(),
+      windows: BrowserWindow.getAllWindows().length,
+    }),
+    // Electron says only that a script threw: the message is caught here and thrown again outside.
+    eval: async (expression: string) => {
+      const run = (await contents.executeJavaScript(
+        `(async () => { try { return { value: await (${expression}) }; }
+          catch (error) { return { error: String(error?.message ?? error) }; } })()`,
+      )) as { value?: unknown; error?: string };
+      if (run.error !== undefined) throw new Error(run.error);
+      return run.value;
+    },
+    click: ({ x, y }: { x: number; y: number }) => {
+      contents.focus();
+      contents.sendInputEvent({ type: "mouseMove", x, y });
+      contents.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
+      contents.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
+    },
+    mouse: ({
+      type,
+      x,
+      y,
+      clicks,
+      button,
+    }: {
+      type: "move" | "down" | "up";
+      x: number;
+      y: number;
+      clicks: number;
+      button?: "left" | "right" | "none";
+    }) => {
+      contents.focus();
+      if (type === "move") {
+        // `none` is a move after a release the page never heard: no button is down in the event.
+        const down = button === "none" ? null : (button ?? held);
+        contents.sendInputEvent({
+          type: "mouseMove",
+          x,
+          y,
+          modifiers: down === null || down === undefined ? undefined : [`${down}buttondown`],
+        });
+      } else {
+        held = type === "down" ? (button === "right" ? "right" : "left") : null;
+        const event = {
+          x,
+          y,
+          button: button === "right" ? ("right" as const) : ("left" as const),
+          clickCount: clicks,
+        };
+        contents.sendInputEvent({ type: type === "down" ? "mouseDown" : "mouseUp", ...event });
+      }
+    },
+    wheel: ({ x, y, deltaY }: { x: number; y: number; deltaY: number }) => {
+      contents.focus();
+      contents.sendInputEvent({ type: "mouseMove", x, y });
+      contents.sendInputEvent({
+        type: "mouseWheel",
+        x,
+        y,
+        deltaX: 0,
+        deltaY,
+        wheelTicksY: Math.sign(deltaY),
+        canScroll: true,
+        hasPreciseScrollingDeltas: true,
+      });
+    },
+    resize: ({ width, height }: { width: number; height: number }) => {
+      window.setContentSize(width, height);
+      const [wide = 0, high = 0] = window.getContentSize();
+      return { width: wide, height: high };
+    },
+    // A key's own events (`keydown`, `keyup`); `type` is for text.
+    press: ({
+      key,
+      modifiers,
+    }: {
+      key: string;
+      modifiers: ("shift" | "control" | "alt" | "meta")[];
+    }) => {
+      contents.focus();
+      for (const type of ["keyDown", "keyUp"] as const)
+        contents.sendInputEvent({ type, keyCode: key, modifiers });
+    },
+    type: (text: string) => {
+      contents.focus();
+      for (const keyCode of text)
+        for (const type of ["keyDown", "char", "keyUp"] as const)
+          contents.sendInputEvent({ type, keyCode });
+    },
+  };
+
+  const reply = (message: object) => process.stdout.write(`@@driver ${encode(message)}\n`);
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { id, op, args } = decode(line) as {
+      id: number;
+      op: string;
+      args: never;
+    };
+    if (op === "close") {
+      reply({ id });
+      break;
+    }
+    try {
+      reply({
+        id,
+        value: await (commands[op] ?? (() => Promise.reject(new Error(`no op ${op}`))))(args),
+      });
+    } catch (error) {
+      reply({ id, error: String(error) });
+    }
+  }
+  return "closed";
+}

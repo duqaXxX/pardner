@@ -1,0 +1,818 @@
+/**
+ * Every message between a page, the main process and the link (design 3.5), written once: the
+ * requests, each with the shape of its argument (the router checks a page's argument with it, and
+ * the page's type is read off it) and the type of its answer; the events a page receives; and the
+ * window kinds, with the messages each may send and hear. The main side reads the tables; a page
+ * imports types only (`HostApi` is what `window.host` is). The preload is written by hand against
+ * `HostApi`, and a test checks it against these tables. A page that needs a message this file lacks
+ * stops its part: the change is a unit of the base (design 3.5).
+ *
+ * Derived from what the Swift app exchanged with its link: `PairingController` and its extensions,
+ * `RelayLinking`, the models of `Screens/`, the platform's `showRecovery` and `enterRecovery` of
+ * `ProtocolHost/Recovery.swift` (the sheet and the key entry below) and the system calls of
+ * `Screens/` and `Shell/`. The source of each message is in a private table (the plan's notes).
+ *
+ * An id is lowercase hex (a channel, device, bot, person or blob 32 bytes, a message's name 16),
+ * bytes cross as `Uint8Array` and a time is milliseconds since the epoch. What the Swift answered
+ * with an enum or threw for a refusal is a union on the word `is`.
+ */
+import {
+  bytes,
+  flag,
+  hex,
+  int,
+  list,
+  maybe,
+  type Of,
+  object,
+  record,
+  type Shape,
+  text,
+  union,
+  word,
+} from "./shape.ts";
+
+const MAX_TEXT = 1_048_576; // the protocol's frame limit, in bytes: more units never fit
+export const MAX_FILE = (100 << 20) - 16; // the relay's largest blob less the seal's tag
+const MAX_PICTURE = 65_536; // a profile's or a bot's picture (`MAX_ICON`)
+const id = hex(32);
+const ref = object({ device: id, name: hex(16) });
+const file = object({ bytes: bytes(MAX_FILE), type: text(255, 1), name: text(255, 1) });
+const about = maybe(object({ channel: id, thread: maybe(text(200)) })); // a panel request's subject
+const address = text(255, 1);
+const relayKey = text(200, 1);
+const person = text(256, 1);
+const inChannel = object({ channel: id });
+const inPlace = object({ channel: id, root: maybe(ref) });
+const picture = maybe(union(word("remove"), bytes(MAX_PICTURE))); // absent keeps it
+
+export type Ref = Of<typeof ref>;
+export type Json = null | boolean | number | string | Uint8Array | Json[] | { [key: string]: Json };
+
+/** A message a page asks the link to write: the link makes the content and the header's `thread`. */
+const outgoing = union(
+  // Kind 1, a text (`ComposerModel`, a composer with no bot)
+  object({
+    is: word("text"),
+    channel: id,
+    thread: maybe(ref),
+    text: text(MAX_TEXT),
+    files: list(file, 256),
+  }),
+  // Kind 2, a prompt to a bot; `images` puts an inline image after `at` UTF-16 units of the text
+  object({
+    is: word("prompt"),
+    channel: id,
+    bot: id,
+    thread: maybe(ref),
+    text: text(MAX_TEXT),
+    files: list(file, 256),
+    images: maybe(list(object({ at: int(0, MAX_TEXT), name: text(255, 1) }), 256)),
+    control: maybe(flag), // a word of the channel, such as `/bind`
+    open: maybe(flag),
+    panel: maybe(text(64)), // a panel's request, through the Panels channel
+    about,
+  }),
+  // Kind 10, the owner's answer to a bot's request, in a card's own words (`RequestCardModel`)
+  object({
+    is: word("reply"),
+    channel: id,
+    request: ref,
+    thread: maybe(ref),
+    answer: union(
+      object({
+        type: word("setup"),
+        selection: object({ model: text(128, 1), effort: text(64, 1), bypass: flag }),
+      }),
+      object({ type: word("permission"), allow: flag }),
+      object({
+        type: word("question"),
+        answers: maybe(record(union(text(MAX_TEXT), list(text(MAX_TEXT), 16)), 16)), // absent skips
+        notes: record(text(MAX_TEXT), 16),
+      }),
+      object({ type: word("shell"), run: flag }),
+      object({ type: word("hold"), send: flag }),
+      object({ type: word("terminal"), go: flag }),
+    ),
+  }),
+);
+
+/**
+ * What a window is opened with, by value: the page of that kind asks for it with `window:content`,
+ * when it loads and each time `window:content-changed` tells it that a window of a kind that has
+ * one was opened again. The main window's is the thread to show (`channel`, `thread`).
+ */
+const content = union(
+  object({
+    kind: word("settings"),
+    pane: maybe(word("General", "Profile", "Devices", "Relay", "Bots", "Notifications")),
+  }),
+  object({
+    kind: word("form"),
+    form: union(
+      object({ is: word("create") }),
+      object({ is: word("setup"), channel: id, bot: id, mode: word("first", "change") }),
+      object({
+        is: word("rename"),
+        what: word("channel", "device"),
+        target: maybe(id),
+        current: maybe(text(64)),
+      }),
+      object({ is: word("settings"), channel: id }),
+      object({ is: word("edit-bot"), bot: id }),
+    ),
+  }),
+  object({
+    kind: word("issue"),
+    channel: id,
+    bot: id,
+    thread: maybe(text(200)),
+    repository: maybe(text(256)),
+  }),
+  object({ kind: word("reply"), title: text(512), output: text(MAX_TEXT) }),
+  object({
+    kind: word("file"),
+    channel: id,
+    thread: text(200),
+    bot: id,
+    source: union(
+      // Only a length is checked here: the main process's `openWindow` handler owns the rest (B3b)
+      object({ is: word("path"), path: text(4096, 1) }),
+      object({
+        is: word("sent"),
+        blob: id,
+        name: text(255),
+        size: int(0, 2 ** 40),
+        type: text(255),
+        at: int(0, 2 ** 52),
+      }),
+    ),
+    about,
+  }),
+  object({ kind: word("table"), text: text(MAX_TEXT), piece: int(0, 100_000), size: int(8, 64) }),
+  object({ kind: word("composer"), channel: id, thread: maybe(text(200)), panel: flag }),
+  object({ kind: word("main"), channel: id, thread: maybe(text(200)) }),
+);
+export type Content = Of<typeof content>;
+
+const menuItem = union(
+  object({ is: word("item"), id: text(32, 1), label: text(64, 1), danger: maybe(flag) }),
+  object({ is: word("separator") }),
+);
+
+// Requests
+
+// `to` keeps its literal type: `MainHandlers` and `LinkInterface` select the requests by it.
+const request =
+  <const T extends "main" | "link">(to: T) =>
+  <const N extends string, A extends Shape<unknown> | null>(as: N, arg: A) =>
+    ({ to, as, arg }) as const;
+const toMain = request("main");
+const toLink = request("link");
+
+/**
+ * Every request, by channel: who answers (`to`: the main process's handlers, or the link, to which
+ * the router forwards; the link is P1's), the page's method, and the shape of its one argument
+ * (`null`: none). Its answer is in `Results`.
+ */
+export const REQUESTS = {
+  "app:info": toMain("appInfo", null),
+
+  // Pairing (`PairingController` and its extensions): a first device, a joining one, a recovery
+  "pairing:set-up": toLink(
+    "setUp",
+    object({ address, relayKey, secret: text(256, 1), name: maybe(text(64, 1)) }),
+  ),
+  "pairing:retype-secret": toLink("retypeSecret", object({ text: text(256, 1) })),
+  "pairing:cancel": toLink("cancel", object({ confirmedUnreachable: flag })),
+  "pairing:pair-again": toLink("pairAgain", null),
+  "pairing:retry": toLink("retry", null),
+  "pairing:join": toLink("join", object({ address, relayKey, person, name: text(64, 1) })),
+  "pairing:recover": toLink("recover", object({ person, address, relayKey })),
+  "pairing:answer-devices": toLink("answerDevices", object({ someoneElse: flag })),
+  "pairing:answer-new-key": toLink("answerNewKey", object({ make: flag })),
+  "pairing:another-key": toLink("anotherKey", null),
+  "pairing:quit-recovery": toLink("quitRecovery", null),
+  "pairing:recovery-done": toLink("recoveryDone", null),
+  "pairing:earlier-key": toLink("earlierKey", null),
+  "pairing:give-up": toLink("giveUp", object({ key: id })),
+  "pairing:change-relay": toLink("changeRelay", object({ address })),
+  // The person's answers to what the platform asks (phase `sheet`, step `type-key`)
+  "pairing:sheet-answer": toLink("sheetAnswer", object({ confirmed: flag })),
+  "pairing:key-answer": toLink("keyAnswer", object({ key: maybe(text(512, 1)) })), // absent declines
+  // The recovery key of phase `sheet`: no event carries it, so that only the window that shows it holds it
+  "pairing:recovery-key": toLink("recoveryKey", null),
+
+  // Devices and bots (`PairingController+Devices`)
+  "devices:inspect": toLink("inspectDevice", object({ pairingString: text(4096, 1) })),
+  "devices:confirm-add": toLink("confirmAdd", object({ token: text(64, 1) })),
+  "devices:confirm-removal": toLink(
+    "confirmRemoval",
+    object({ chosen: list(id, 256), clicked: id }),
+  ),
+  "devices:handoff": toLink("handoff", null),
+  // An absent name or description clears it
+  "bots:set-note": toLink(
+    "setBotNote",
+    object({
+      bot: id,
+      name: maybe(text(64, 1)),
+      description: maybe(text(1024, 1)),
+      avatar: picture,
+    }),
+  ),
+
+  // Channels, messages, the profile and the sidebar's sections (`PairingController`, `Channels`, `Sections`)
+  "channels:create": toLink("createChannel", object({ name: text(64, 1), quiet: maybe(flag) })),
+  "channels:alone": toLink("aloneIn", inChannel),
+  "channels:own-alone-named": toLink("ownAloneNamed", object({ name: text(64, 1) })),
+  "channels:set-name": toLink(
+    "setName",
+    object({ what: word("channel", "device"), target: maybe(id), text: text(64, 1) }),
+  ),
+  "channels:person-name-fits": toLink("personNameFits", object({ name: text(64) })),
+  "channels:send": toLink("send", object({ message: outgoing })),
+  "channels:delete-messages": toLink(
+    "deleteMessages",
+    object({ channel: id, targets: list(ref, 4096) }),
+  ),
+  "channels:delete": toLink("deleteChannel", inChannel),
+  "channels:acknowledge": toLink(
+    "acknowledgeUndelivered",
+    object({ channel: id, names: list(hex(16), 4096) }),
+  ),
+  "profile:set": toLink("setProfile", object({ name: maybe(text(64)), picture })),
+  "sections:arrange": toLink(
+    "arrange",
+    object({
+      act: union(
+        object({ is: word("new"), name: text(64, 1), channel: maybe(id), parent: maybe(id) }),
+        object({ is: word("rename"), section: id, name: text(64, 1) }),
+        object({ is: word("move"), section: id, parent: maybe(id), before: maybe(id) }),
+        object({ is: word("remove"), section: id }),
+        object({ is: word("move-channel"), channel: id, section: maybe(id), before: maybe(id) }),
+        object({ is: word("panels"), channel: id }),
+      ),
+    }),
+  ),
+  "files:fetch": toLink("fetchFile", object({ channel: id, blob: id })),
+
+  // History and search (`HistoryModel`, `SearchModel`)
+  "history:page": toLink("page", inPlace),
+  "history:floor": toLink("floor", inPlace),
+  "history:drop": toLink(
+    "drop",
+    object({ channel: id, upTo: int(0, 2 ** 40), keep: list(ref, 4096) }),
+  ),
+  "search:candidates": toLink(
+    "searchCandidates",
+    object({
+      scope: union(
+        object({ is: word("everywhere") }),
+        object({ is: word("channel"), channel: id }),
+        object({ is: word("thread"), channel: id, root: ref }),
+      ),
+      from: list(id, 64),
+      since: maybe(int(0, 2 ** 52)),
+    }),
+  ),
+  "search:open": toLink(
+    "searchOpen",
+    object({ run: int(0, 2 ** 31), positions: list(int(0, 2 ** 31), 256) }),
+  ),
+  "search:stop": toLink("searchStop", object({ run: int(0, 2 ** 31) })),
+
+  // Windows (`Shell/PardnerApp`, `Screens/Windows`)
+  "window:open": toMain("openWindow", object({ content })),
+  "window:content": toMain("windowContent", null), // what this window was opened with
+  "window:fit": toMain("fitWindow", object({ height: int(100, 4000) })), // a `fits` window follows its page
+  "window:close": toMain("closeWindow", null),
+  "window:show-main": toMain("showMain", object({ channel: maybe(id), thread: maybe(text(200)) })),
+
+  // What the system does for a page: panels, pasteboard, menus, the browser
+  "menu:pop": toMain("popMenu", object({ items: list(menuItem, 16) })),
+  "clipboard:write": toMain("writeClipboard", object({ text: text(MAX_TEXT) })),
+  "dialog:open": toMain("openPanel", object({ purpose: word("picture", "attachments") })),
+  "dialog:save": toMain("savePanel", object({ name: text(255, 1), bytes: bytes(MAX_FILE) })),
+  "emoji:show": toMain("showEmoji", null),
+  "link:open": toMain("openLink", object({ url: text(2048, 1) })),
+
+  // This Mac's own settings (`UserDefaults`, the login item, the notification centre)
+  "prefs:get": toMain("prefs", null),
+  "prefs:set": toMain(
+    "setPrefs",
+    object({
+      appearance: maybe(word("Light", "Dark")),
+      githubPanel: maybe(flag),
+      menuBarItem: maybe(flag),
+      notifications: maybe(flag),
+      notifyWaiting: maybe(flag),
+      notifyDone: maybe(flag),
+      folded: maybe(list(id, 1024)),
+      columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
+    }),
+  ),
+  "login-item:get": toMain("loginItem", null),
+  "login-item:set": toMain("setLoginItem", object({ on: flag })),
+  "notifications:access": toMain("notificationAccess", null),
+} as const;
+
+export type Channel = keyof typeof REQUESTS;
+export type LinkChannel = {
+  [C in Channel]: (typeof REQUESTS)[C]["to"] extends "link" ? C : never;
+}[Channel];
+export type MainChannel = Exclude<Channel, LinkChannel>;
+/** The argument of a request, `null` for none. */
+export type ArgOf<C extends Channel> =
+  (typeof REQUESTS)[C]["arg"] extends Shape<infer T> ? T : null;
+
+type Why = { is: "refused"; why: string };
+type Ended = { is: "ended" };
+type Kind = "app" | "bot";
+/** What a pairing form refused: the Swift `PairingInputError`. */
+export type Entered = {
+  refused?: "address" | "relayKey" | "enrolmentSecret" | "person" | "name" | "notReady";
+};
+export type Sent = { is: "queued"; name: string } | Why | Ended | { is: "not-saved" };
+export type DeviceRefusal =
+  | {
+      is:
+        | "not-a-pairing-string"
+        | "bad-name"
+        | "other-person"
+        | "already-added"
+        | "not-ready"
+        | "entry-pending"
+        | "removal-running";
+    }
+  | { is: "failed"; why: string };
+export interface Prefs {
+  appearance: "Light" | "Dark";
+  githubPanel: boolean;
+  menuBarItem: boolean;
+  notifications: boolean;
+  notifyWaiting: boolean;
+  notifyDone: boolean;
+  folded: string[];
+  columns: { sidebar?: number; panel?: number };
+}
+
+/** The answer to each request. */
+export interface Results {
+  "app:info": { name: string; version: string };
+  "pairing:set-up": Entered;
+  "pairing:retype-secret": Entered & { retyped?: boolean };
+  "pairing:cancel":
+    | {
+        is: "erased" | "abandoning" | "wait-for-answer" | "confirm-unreachable" | "not-cancellable";
+      }
+    | { is: "failed"; why: string };
+  "pairing:pair-again": boolean;
+  "pairing:retry": boolean;
+  "pairing:join": Entered;
+  "pairing:recover": Entered;
+  "pairing:answer-devices": boolean;
+  "pairing:answer-new-key": Entered;
+  "pairing:another-key": undefined;
+  "pairing:quit-recovery": boolean;
+  "pairing:recovery-done": undefined;
+  "pairing:earlier-key": undefined;
+  "pairing:give-up": undefined;
+  "pairing:change-relay": Entered;
+  "pairing:sheet-answer": undefined;
+  "pairing:key-answer": undefined;
+  "pairing:recovery-key": Uint8Array | null; // null when no sheet is showing
+  "devices:inspect":
+    | { is: "candidate"; token: string; kind: Kind; name: string; shortForm: string }
+    | { is: "refused"; refusal: DeviceRefusal };
+  "devices:confirm-add": { refused?: DeviceRefusal };
+  "devices:confirm-removal": {
+    refused?:
+      | "nothing-chosen"
+      | "this-mac"
+      | "not-active"
+      | "running"
+      | "not-ready"
+      | { failed: string };
+  };
+  "devices:handoff": { relayAddress: string; relayKey: string; person: string } | null;
+  "bots:set-note": "saved" | "not-ready" | "not-a-bot" | "not-saved";
+  "channels:create": { is: "created" | "not-saved"; channel: string } | Why | Ended;
+  "channels:alone": boolean;
+  "channels:own-alone-named": string[];
+  "channels:set-name": Sent;
+  "channels:person-name-fits": boolean;
+  "channels:send": Sent;
+  "channels:delete-messages": Sent;
+  "channels:delete": Sent;
+  "channels:acknowledge": undefined;
+  "profile:set": Sent;
+  "sections:arrange": Sent;
+  "files:fetch": { is: "file"; bytes: Uint8Array } | { is: "gone" } | Ended;
+  "history:page": { is: "asked"; page: number } | Why | Ended;
+  "history:floor": number | null;
+  "history:drop": undefined;
+  "search:candidates": { is: "candidates"; list: Candidate[] } | Why | Ended;
+  "search:open": { is: "asked" } | Why | Ended;
+  "search:stop": undefined;
+  "window:open": undefined;
+  "window:content": Content | null;
+  "window:fit": undefined;
+  "window:close": undefined;
+  "window:show-main": undefined;
+  "menu:pop": string | null; // the chosen item's id
+  "clipboard:write": undefined;
+  "dialog:open": { name: string; type: string; bytes: Uint8Array }[] | null;
+  "dialog:save": boolean;
+  "emoji:show": undefined;
+  "link:open": undefined;
+  "prefs:get": Prefs;
+  "prefs:set": undefined;
+  "login-item:get": "enabled" | "requires-approval" | "not-registered";
+  "login-item:set": "enabled" | "requires-approval" | "not-registered";
+  "notifications:access": "allowed" | "refused" | "undecided";
+}
+export interface Candidate {
+  channel: string;
+  position: number;
+  thread?: Ref;
+  sender: string;
+  time: number;
+  kind: number;
+  name: string;
+}
+
+// Events
+
+/** A pairing's state, the first screens' (`PairingPhase`). */
+export type Phase =
+  | { is: "starting" | "setting-up" | "paired" | "removed" | "keys-missing" }
+  | { is: "unpaired"; note?: "stale-sheet" | "stale-recovery-key" }
+  | { is: "sheet"; context: string } // the recovery key to write down is `pairing:recovery-key`'s; the answer, `pairing:sheet-answer`
+  | { is: "enrolling"; asksSecret: boolean }
+  | { is: "joining"; pairingString: string; shortForm: string; waiting: boolean; name: string }
+  | { is: "recovering"; step: RecoveryStep }
+  | { is: "put-back" | "link-faulted"; advice: string }
+  | {
+      is: "fault";
+      kind:
+        | "malformed-store"
+        | "newer-store"
+        | "keys-without-store"
+        | "join-mismatch"
+        | "join-unmade"
+        | "failed";
+      advice: string;
+    };
+export type RecoveryStep =
+  | { is: "starting" | "type-key" | "reading" | "ask-new-key" | "sending" | "placed" } // `type-key`: `pairing:key-answer`
+  | {
+      is: "ask-devices";
+      others: number;
+      earlier: { is: "not-active" | "unnamed" } | { is: "named"; shortForm: string };
+    }
+  | {
+      is: "opening";
+      unsealed: number;
+      refusedKey: boolean;
+      waiting: { key: string; isCurrent: boolean; epochs: Epoch[] }[];
+    }
+  | { is: "done"; destroyable: string[]; keep?: string }
+  | {
+      is: "refused";
+      why:
+        | "unknown-person"
+        | "not-current"
+        | "made-earlier"
+        | "not-the-start-key"
+        | "no-longer-current"
+        | "person-gone"
+        | "your-new-key"
+        | "not-typed";
+    };
+interface Epoch {
+  channel: string;
+  epoch: string;
+  place: number;
+  space: boolean;
+  unopened: { count: number; first?: number; last?: number };
+}
+export interface DeviceRow {
+  id: string;
+  kind: Kind;
+  label?: string;
+  shortForm: string;
+  adder: { is: "none" | "removed-device" } | { is: "device"; id: string };
+  position: number;
+  active: boolean;
+  isThisMac: boolean;
+  seenAt?: number;
+  onlyHolderEpochs: number;
+  addedWhileRemoving: boolean;
+  isEarlierKeys: boolean;
+}
+export interface DevicesState {
+  rows: DeviceRow[];
+  pendingEntry: boolean;
+  pendingAddName?: string;
+  removing: string[];
+  seenTogether: boolean;
+  notice?: {
+    is: "add-refused" | "remove-refused" | "entry-invalid";
+    subject:
+      | { is: "label"; label: string; kind: Kind; id: string }
+      | { is: "short-form"; kind: Kind; shortForm: string }
+      | { is: "unknown" };
+  };
+  notes: Record<string, { name?: string; description?: string }>;
+  avatars: Record<string, Uint8Array>;
+}
+export interface OutboxItem {
+  name: string;
+  kind: number;
+  to?: string;
+  re?: Ref;
+  thread?: Ref;
+  content: string;
+  state: "waiting" | "sent" | "refused";
+  files: { name: string; type: string }[];
+  sent?: number;
+  size?: number;
+}
+export interface ChannelsState {
+  creating?: string;
+  outboxes: Record<string, OutboxItem[]>;
+  refusal?: { channel: string; code: number };
+  faulted: string[];
+  undelivered: Record<string, OutboxItem[]>;
+}
+/** What the link read, in order (`ReadingEvent`). The values are the protocol's own (`AppEffect` of `src/protocol`), carried whole. */
+export type Reading =
+  | { is: "delivered"; views: Json[] }
+  | {
+      is:
+        | "profile"
+        | "usage"
+        | "names"
+        | "arrangement"
+        | "profile-write"
+        | "page"
+        | "found"
+        | "dropped";
+      value: Json;
+    }
+  | { is: "loaded" | "unreached" | "reset" };
+
+/** Every event, by channel: the type of its payload. */
+export interface Events {
+  "link:phase": Phase; // the main window's alone: the first screens
+  "link:gate": "paired" | "starting" | "not-ready"; // what the menu panel needs of the phase
+  "link:light": "connected" | "reconnecting" | "unreached" | "other-key" | "ended";
+  "link:present": string[] | null; // the bots the relay says are connected; null when not known
+  "link:relay": { reachable: boolean; relay?: { address: string; key: string } };
+  "link:devices": DevicesState;
+  "link:channels": ChannelsState;
+  "link:reading": Reading;
+  "window:content-changed": undefined; // a window of a kind that has one was opened again: pull `window:content`
+  "prefs:changed": Prefs;
+}
+/** The method of `window.host` that listens to each event; it returns the call that stops listening. */
+export const EVENT_METHODS = {
+  "link:phase": "onPhase",
+  "link:gate": "onGate",
+  "link:light": "onLight",
+  "link:present": "onPresent",
+  "link:relay": "onRelay",
+  "link:devices": "onDevices",
+  "link:channels": "onChannels",
+  "link:reading": "onReading",
+  "window:content-changed": "onContentChanged",
+  "prefs:changed": "onPrefs",
+} as const satisfies Record<keyof Events, string>;
+
+/**
+ * Whether an event carries the current state, which a window opened after it has not heard: the
+ * main process keeps the last payload of each and tells it to a window once its page has loaded.
+ * `link:reading` and `link:channels` are not (they carry message text, design 3.1), nor is
+ * `window:content-changed` (an announcement to one window, which holds what it announces).
+ */
+export const EVENT_STATE = {
+  "link:phase": true,
+  "link:gate": true,
+  "link:light": true,
+  "link:present": true,
+  "link:relay": true,
+  "link:devices": true,
+  // The outbox's waiting messages ride in it, with their text (design 3.1): a window opened late
+  // pulls the channels from the link (design 3.5), the main process keeps nothing of it.
+  "link:channels": false,
+  "link:reading": false,
+  "window:content-changed": false,
+  "prefs:changed": true,
+} as const satisfies Record<keyof Events, boolean>;
+
+/** What `window.host` is: one method for each request and one for each event, and nothing else. */
+export type HostApi = {
+  [C in Channel as (typeof REQUESTS)[C]["as"]]: ArgOf<C> extends null
+    ? () => Promise<Results[C]>
+    : (argument: ArgOf<C>) => Promise<Results[C]>;
+} & {
+  [E in keyof Events as (typeof EVENT_METHODS)[E]]: (
+    listener: (payload: Events[E]) => void,
+  ) => () => void;
+};
+
+// Window kinds
+
+/** Names separated by spaces, as the channels or events of a list. A test checks that each exists. */
+const names = <T extends string>(...lines: string[]) =>
+  lines.flatMap((line) => line.split(" ")) as T[];
+const SYSTEM = "window:content window:close menu:pop clipboard:write link:open prefs:get";
+const MESSAGES = "channels:send channels:delete-messages channels:acknowledge";
+const LIVE =
+  "link:light link:present link:relay link:devices link:channels link:reading prefs:changed";
+
+interface Spec {
+  /** The origin its pages are served from: the sender check of every message keys on it. */
+  origin: string;
+  /** The folder of the built pages with its `index.html`; `.` is the pages root, where B2's page stands. */
+  entry: string;
+  /** In points: a fixed size, or a share of the main window's. A `fits` window then follows its page's height. */
+  size: { width: number; height: number } | { share: number };
+  fits: boolean;
+  /** In points, as `size`: the window cannot be made smaller. Only a window whose page has columns has one. */
+  least?: { width: number; height: number };
+  /** The requests it may send and the events it hears: a message of another kind is refused. */
+  may: Channel[];
+  hears: (keyof Events)[];
+}
+const kind = (origin: string, entry: string, size: Spec["size"], fits: boolean) => ({
+  origin,
+  entry,
+  size,
+  fits,
+});
+
+/** The window kinds (`Shell/PardnerApp`'s scenes and the menu bar item's panel), by name. */
+export const WINDOWS = {
+  main: {
+    ...kind("app://main", ".", { width: 1280, height: 800 }, false),
+    // The columns at their least widths (sidebar 200, conversation 420, panel 320) and two 1 px dividers; 560 high, as the Swift window's (`Columns` in `PaneSplit.swift`).
+    least: { width: 942, height: 560 },
+    may: names<Channel>(
+      "app:info pairing:set-up pairing:retype-secret pairing:cancel pairing:pair-again pairing:retry pairing:join",
+      "pairing:recover pairing:answer-devices pairing:answer-new-key pairing:another-key pairing:quit-recovery",
+      "pairing:recovery-done pairing:earlier-key pairing:give-up pairing:change-relay pairing:sheet-answer pairing:key-answer pairing:recovery-key",
+      "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff channels:create channels:alone",
+      "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
+      "search:candidates search:open search:stop window:open window:show-main dialog:open dialog:save",
+      `emoji:show prefs:set ${SYSTEM} ${MESSAGES}`,
+    ),
+    hears: names<keyof Events>(`link:phase window:content-changed ${LIVE}`),
+  },
+  settings: {
+    ...kind("app://settings", "settings", { width: 760, height: 560 }, false),
+    may: names<Channel>(
+      "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff pairing:change-relay profile:set",
+      "channels:person-name-fits bots:set-note window:open dialog:open prefs:set login-item:get",
+      `login-item:set notifications:access ${SYSTEM}`,
+    ),
+    hears: names<keyof Events>(`window:content-changed ${LIVE}`),
+  },
+  form: {
+    ...kind("app://form", "form", { width: 480, height: 400 }, true),
+    may: names<Channel>(
+      "channels:create channels:alone channels:own-alone-named channels:set-name channels:delete bots:set-note",
+      `dialog:open window:fit ${SYSTEM} ${MESSAGES}`,
+    ),
+    hears: names<keyof Events>(LIVE),
+  },
+  issue: {
+    ...kind("app://issue", "issue", { width: 520, height: 300 }, true),
+    may: names<Channel>(`channels:send window:fit ${SYSTEM}`),
+    hears: names<keyof Events>(LIVE),
+  },
+  reply: {
+    ...kind("app://reply", "reply", { width: 640, height: 520 }, false),
+    may: names<Channel>(SYSTEM),
+    hears: names<keyof Events>("prefs:changed"),
+  },
+  file: {
+    ...kind("app://file", "file", { width: 760, height: 600 }, false),
+    // It deletes the requests it superseded (`FileOpener.sweep`); it opens no panel and acknowledges nothing.
+    may: names<Channel>(`files:fetch dialog:save channels:send channels:delete-messages ${SYSTEM}`),
+    hears: names<keyof Events>(LIVE),
+  },
+  table: {
+    ...kind("app://table", "table", { width: 640, height: 480 }, true),
+    may: names<Channel>(`window:fit ${SYSTEM}`),
+    hears: names<keyof Events>("prefs:changed"),
+  },
+  composer: {
+    ...kind("app://composer", "composer", { share: 0.6 }, false),
+    may: names<Channel>(`dialog:open emoji:show ${SYSTEM} ${MESSAGES}`),
+    hears: names<keyof Events>(LIVE),
+  },
+  "menu-panel": {
+    ...kind("app://menu-panel", "menu-panel", { width: 410, height: 480 }, true),
+    may: names<Channel>(`channels:send window:open window:show-main window:fit ${SYSTEM}`),
+    hears: names<keyof Events>(`link:gate window:content-changed ${LIVE}`),
+  },
+} as const satisfies Record<string, Spec>;
+
+export type WindowKind = keyof typeof WINDOWS;
+
+// What a window is bound to
+
+/** The channel and the bot a window was opened with, and the subject its content names (`about`), if any. */
+export interface Binding {
+  channel: string;
+  bot: string;
+  about?: { channel: string; thread?: string };
+}
+/** The prompt a bound kind may send: its text, the panels that go with that text (`undefined` for none) and whether it may carry a `thread`. */
+interface Form {
+  text: RegExp;
+  panels: (text: string) => (string | undefined)[];
+  thread: boolean;
+}
+const LINE = "[^\\p{Cc}\\u2028\\u2029]";
+/**
+ * The kinds bound to what they were opened with, each with the one prompt its Swift window sent: a
+ * daemon word in any other text (`/bypass on`, `/bind`, `!ls`) would run with no confirmation.
+ * `file` asks `/open <path>`, on one line (`FileOpener.open`); `issue` asks for the issue or its
+ * templates, with the panel of the same name and no thread (`PanelExchange.ask`).
+ */
+const BOUND: Partial<Record<WindowKind, Form>> = {
+  file: {
+    text: new RegExp(`^/open [^\\s\\p{Cc}]${LINE}{0,4095}$`, "u"),
+    panels: () => [undefined, "open"],
+    thread: true,
+  },
+  issue: { text: /^\/issue(?:-templates)?$/, panels: (text) => [text.slice(1)], thread: false },
+};
+
+/**
+ * The binding of a window opened with `content`: the main process keeps it with the window. `null`
+ * for a kind that has none. A panel's window sends to the Panels channel (`channel`) and names the
+ * channel it shows in `about`, which only a `file` content carries.
+ */
+export const bindingOf = (content: Content): Binding | null => {
+  if (content.kind !== "file" && content.kind !== "issue") return null;
+  const { channel, bot } = content;
+  return "about" in content && content.about
+    ? { channel, bot, about: content.about }
+    : { channel, bot };
+};
+
+/** Every `channel`, `bot` and `about` an argument names, at any depth (an `about` is kept whole). */
+const named = (value: unknown): [key: string, id: unknown][] =>
+  typeof value !== "object" || value === null || value instanceof Uint8Array
+    ? []
+    : Object.entries(value).flatMap(([key, inner]) =>
+        key === "channel" || key === "bot" || key === "about" ? [[key, inner]] : named(inner),
+      );
+
+/** Whether a request's `about` is the binding's own subject, or absent. */
+const aboutIs = (about: unknown, bound: Binding["about"]): boolean => {
+  if (about === undefined) return true;
+  const a = about as { channel?: unknown; thread?: unknown } | null;
+  return !!bound && !!a && a.channel === bound.channel && a.thread === bound.thread;
+};
+
+/** Whether `argument` is the one prompt of `form`: its text, a panel that goes with it, no `control` and no attachment. */
+function mayPrompt(form: Form, argument: unknown): boolean {
+  const m = (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
+  if (m.is !== "prompt" || typeof m.text !== "string" || !form.text.test(m.text)) return false;
+  return (
+    form.panels(m.text).includes(m.panel as string | undefined) &&
+    m.open === true &&
+    !m.control &&
+    (form.thread || m.thread === undefined) &&
+    (m.files as unknown[]).length === 0 &&
+    ((m.images as unknown[] | undefined) ?? []).length === 0
+  );
+}
+
+/**
+ * Whether a window of `kind`, opened with `binding`, may send `request` with this shape-checked
+ * `argument`: it is on the kind's list, and a bound kind (a page that shows a bot's file or an issue
+ * form, which a broken page could use) writes only the prompt of its `BOUND` form and names no
+ * channel or bot but its own, and no subject but the one it was opened with. A bound kind with no
+ * binding may send nothing.
+ */
+export function senderMayCall(
+  kind: WindowKind,
+  binding: Binding | null,
+  request: Channel,
+  argument: unknown,
+): boolean {
+  if (!(WINDOWS[kind].may as readonly Channel[]).includes(request)) return false;
+  const form = BOUND[kind];
+  if (!form) return true;
+  if (!binding) return false;
+  if (request === "channels:send" && !mayPrompt(form, argument)) return false;
+  return named(argument).every(([key, id]) =>
+    key === "about" ? aboutIs(id, binding.about) : id === binding[key as "channel" | "bot"],
+  );
+}

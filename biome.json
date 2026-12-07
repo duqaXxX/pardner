@@ -11,6 +11,10 @@
       "test/**/*.ts",
       "!test/fixtures/sdk-d",
       "probe/**/*.ts",
+      "desktop/**/*.ts",
+      "desktop/**/*.tsx",
+      "desktop/**/tsconfig.json",
+      "test/desktop/window/pages/**/*.tsx",
       "package.json",
       "tsconfig*.json",
       "biome.json"
@@ -25,8 +29,21 @@
     "enabled": true,
     "rules": {
       "preset": "recommended"
+    },
+    "domains": {
+      "react": "none"
     }
   },
+  "overrides": [
+    {
+      "includes": ["desktop/pages/**"],
+      "linter": {
+        "domains": {
+          "react": "recommended"
+        }
+      }
+    }
+  ],
   "assist": {
     "actions": {
       "source": {

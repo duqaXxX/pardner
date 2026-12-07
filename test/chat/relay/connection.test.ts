@@ -23,6 +23,7 @@ import type { Out } from "../../../src/protocol/reading.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { addBody, keyed, person } from "../../relay/world.ts";
+import { skipOnElectronNode } from "../../support/electron-node.ts";
 import { fakeRelay } from "../../support/scripted-device/fake-relay.ts";
 import { dial } from "../../support/scripted-device/link.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
@@ -726,7 +727,10 @@ test("a failed store write is a drop: the reading is not sendable, the bot dials
 });
 
 // CV2: the pin is the key's DER, so a certificate with any kind of key is another key, and the dial goes on.
-test("a certificate of a kind of key the pin cannot name is another key, not the end of dialing", async () => {
+test("a certificate of a kind of key the pin cannot name is another key, not the end of dialing", {
+  // `tls.createServer` with an RSA-PSS certificate fails in BoringSSL. The relay's own certificate is P-256.
+  skip: skipOnElectronNode("BoringSSL refuses an RSA-PSS key in a TLS context"),
+}, async () => {
   const folder = tempDirSync("pardner-chat-");
   const [key, cert] = [join(folder, "k.pem"), join(folder, "c.pem")];
   execFileSync(
@@ -938,7 +942,10 @@ test("a throw while the head is given back does not destroy the upload connectio
 });
 
 // I1: a connection the peer closed leaves nothing behind: no socket outlives the redials.
-test("sockets the peer closed are released", async () => {
+test("sockets the peer closed are released", {
+  // `v8.queryObjects` ends the whole process with SIGBUS in the state the earlier tests leave (Electron 45.6.1).
+  skip: skipOnElectronNode("`v8.queryObjects` crashes the process"),
+}, async () => {
   const server = createServer((socket) => socket.destroy());
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   const dir = tempDirSync("pardner-chat-");

@@ -1,0 +1,44 @@
+/* The page's own menu: a surface under its button, aligned to the button's right edge. The entry under the
+   pointer takes the focus, so that the pointer's and the keys' highlight are one. */
+.pd-menu-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.pd-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px var(--color-composer-shadow);
+}
+
+.pd-menu-item {
+  padding: 6px var(--space-preview-pad-x);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.pd-menu-item:focus {
+  outline: none;
+  background: var(--color-select);
+}
+
+.pd-menu-destructive {
+  color: var(--color-del-text);
+}
+
+.pd-menu-item[aria-disabled="true"] {
+  opacity: 0.4;
+}

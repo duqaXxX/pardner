@@ -7,8 +7,8 @@
  * - which commands are new, or gone: a new one is typed in the chat as `/name` from the day the SDK is
  *   pinned, so somebody has to see what it does there; `changes` compares the list a session is
  *   offered with `test/fixtures/sdk/server-info.json`, the list recorded when the fixtures were;
- * - whether a command the limits page calls not offered still is: `notOffered` reads the page's
- *   table, and the scene `commands not offered` sends each one (claim P23).
+ * - whether a command the limits page calls not offered still is: `notOffered` reads the tables of
+ *   the SDK section and its pages, and the scene `commands not offered` sends each one (claim P23).
  *
  * The list is asked of a session with no settings loaded, as the fixture was recorded: the owner's
  * own skills and plugins add commands of theirs, which are no business of a release. Asking starts
@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { ClaudeBackend } from "../src/agent/claude/backend.ts";
 import { LIMITS_HEADING } from "../src/agent/claude/module.ts";
 import type { PermissionAnswer, QuestionAnswer, RequestHandler } from "../src/agent/seam.ts";
+import { pagesOf, sectionOf, tablesOf, withoutMore } from "./doc-pages.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const LIMITS = join(ROOT, "docs", "limits.md");
@@ -44,24 +45,23 @@ function basename(path: string): string {
 }
 
 /**
- * The commands `docs/limits.md` names in the table of the SDK's limits, without the slash.
- * Throws when the section or its table is missing: a page that lists nothing would make the
- * claim hold on nothing.
+ * The commands `docs/limits.md` names in the tables of the SDK's limits, without the slash: those of
+ * the pages the section links, then the section's own. Throws when the section or its tables are
+ * missing: a page that lists nothing would make the claim hold on nothing.
  */
 export function notOffered(path: string = LIMITS): string[] {
   const text = readFileSync(path, "utf8");
-  const heading = `## ${SDK_SECTION}\n`;
-  if (!text.includes(heading))
-    throw new RangeError(`${basename(path)}: no section '${SDK_SECTION}'`);
-  const section = (text.split(heading)[1] ?? "").split("\n## ")[0] ?? "";
-  const rows = section
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith("|"))
-    .slice(2);
-  const names = rows.flatMap((row) => {
-    const cell = row.replace(/^\|+|\|+$/g, "").split("|")[1] ?? "";
-    return [...cell.matchAll(/`\/([a-z-]+)`/g)].map((m) => m[1] ?? "");
-  });
+  const section = sectionOf(text, SDK_SECTION);
+  if (section === null) throw new RangeError(`${basename(path)}: no section '${SDK_SECTION}'`);
+  const tables = [
+    ...pagesOf(path, section).flatMap((page) => tablesOf(readFileSync(page, "utf8"))),
+    ...tablesOf(section),
+  ];
+  const names = tables.flatMap((table) =>
+    table.rows.flatMap((row) =>
+      [...withoutMore(row[1] ?? "").matchAll(/`\/([a-z-]+)`/g)].map((m) => m[1] ?? ""),
+    ),
+  );
   if (names.length === 0) {
     throw new RangeError(`${basename(path)}: the table under '${SDK_SECTION}' names no command`);
   }

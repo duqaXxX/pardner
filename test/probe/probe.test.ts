@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -312,6 +312,22 @@ for (const [name, page] of PAGES) {
     assert.throws(() => notOffered(path), /limits\.md/);
   });
 }
+
+test("the commands of the pages the section links are read, then the section's own", () => {
+  const dir = tempDirSync("pardner-probe-test-");
+  mkdirSync(join(dir, "limits"));
+  const head = "| a | b |\n|---|---|\n";
+  writeFileSync(
+    join(dir, "limits", "one.md"),
+    `# One\n\n## The rows\n\n${head}| x | \`/rewind\` is refused. [More](#x) |\n| y | words |\n\n### x\n\nIt also names \`/hidden\`.\n`,
+  );
+  writeFileSync(join(dir, "limits", "other.md"), `# Other\n\n${head}| z | \`/branch\` |\n`);
+  writeFileSync(
+    join(dir, "limits.md"),
+    `# Limits\n\n## ${LIMITS_HEADING}\n\n- [One](limits/one.md)\n\n${head}| w | \`/plan\` |\n\n## Limits of a chat\n\n- [Other](limits/other.md)\n`,
+  );
+  assert.deepEqual(notOffered(join(dir, "limits.md")), ["rewind", "plan"]);
+});
 
 test("new and gone commands are told apart", () => {
   const found = changes(

@@ -1,0 +1,163 @@
+/*
+ * The base of every page: the three fonts, a small reset, the root colours from the tokens, the constants the
+ * Swift screens hard-code, and the pointing hand. `cursor` is set here and nowhere else (a source test of
+ * `test/desktop/sources.test.ts` fails on it), and no colour is written here: they come from `tokens.css`.
+ */
+
+/* Variable fonts: the weight range of each is its `wght` axis (`base-css.test.ts` reads it off the file), so
+   a weight inside it is drawn by the font and never synthesised. The files are the Swift app's own. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("./fonts/InterVariable.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("./fonts/InterVariable-Italic.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: block;
+  src: url("./fonts/SpaceGrotesk[wght].ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: block;
+  src: url("./fonts/JetBrainsMono[wght].ttf") format("truetype");
+}
+
+:root {
+  /* Inter for the interface, Space Grotesk for names and figures, JetBrains Mono for paths and diffs
+     (Fonts.swift, `PardnerFont`). */
+  --font-ui: "Inter", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Page constants: sizes and timings the Swift screens write into their views, not tokens (the Swift app is
+     frozen, so `tokens.json` gets nothing). Each names the Swift code it was read from, which
+     `base-css.test.ts` looks for in that file. They move into the token file when the Swift app leaves. */
+  --cover-fade: 0.2s ease-out; /* MainWindow.swift `.easeOut(duration: 0.2)`: the start cover's fade */
+  --channel-hash-column: 12px; /* MainWindow.swift `.frame(width: 12, alignment: .leading).accessibilityHidden(true)`: the `#` column of a channel row */
+  --channel-action-size: 22px; /* MainWindow.swift `static var buttonRoom: CGFloat { 22 }`: the room of a row's trailing action */
+  --pill-height: 20px; /* GithubPanelContent.swift `.lineLimit(1).padding(.horizontal, 8).frame(height: 20)`: a state pill */
+  --badge-size: 18px; /* SidebarSections.swift `.frame(minWidth: 18, minHeight: 18)`: the waiting count's least width and height */
+  --icon-button-size: 30px; /* MainWindow.swift `.frame(width: 30, height: 30).contentShape(Rectangle())`: an icon button */
+
+  /* The columns' limits and first-launch widths (`Columns`), and the window's least height. */
+  --sidebar-least: 200px; /* PaneSplit.swift `sidebarLeast: CGFloat = 200` */
+  --sidebar-default: 248px; /* PaneSplit.swift `sidebarDefault: CGFloat = 248` */
+  --sidebar-most: 360px; /* PaneSplit.swift `sidebarMost: CGFloat = 360` */
+  --conversation-least: 420px; /* PaneSplit.swift `conversationLeast: CGFloat = 420` */
+  --panel-least: 320px; /* PaneSplit.swift `panelLeast: CGFloat = 320` */
+  --panel-default: 560px; /* PaneSplit.swift `panelDefault: CGFloat = 560` */
+  --window-least-height: 560px; /* PaneSplit.swift `leastHeight: CGFloat = 560` */
+  --divider: 1px; /* PaneSplit.swift `divider: CGFloat = 1`: the thin line between two columns */
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/*
+ * The scroll bar (#397): the system's overlay bar, which takes no width and shows while scrolling. The main
+ * process sets the app's own "Show scroll bars" to "when scrolling" (`desktop/main/app.ts`), so no view draws a
+ * bar or sets `overflow` or `scrollbar-*` for itself: a view that scrolls takes `.scroll`, and the knob's colour
+ * is set here, from the tokens (a source test refuses `overflow: auto|scroll` and `scrollbar-*` elsewhere).
+ * `scrollbar-width` and `::-webkit-scrollbar` are never set: either makes a classic bar that takes room.
+ */
+:root {
+  scrollbar-color: var(--color-muted) transparent;
+}
+
+[data-ground="side"] {
+  scrollbar-color: var(--color-side-muted) transparent;
+}
+
+.scroll {
+  overflow: auto;
+}
+
+/* Messages and lists are Inter 14 on 22 (Fonts.swift, `PardnerFont.text`). */
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: 400 14px/22px var(--font-ui);
+}
+
+/* A divider between two columns: the arrow of the cursor that moves it (`shared/split.tsx`). */
+hr[aria-orientation="vertical"] {
+  cursor: col-resize;
+}
+
+/* A control starts from the page's type, not the system's. */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+/*
+ * The pointing hand (#133, as `Clickable.swift` does in Swift). The three rules never match the same element,
+ * so their order decides nothing: `:is()` and `:not()` take the most specific selector of their list, which
+ * would let `a[href]` beat a disabled rule written alone. A disabled element keeps the arrow and a text field
+ * the text cursor; anything else inherits the cursor of what holds it.
+ */
+:is(
+    button,
+    [role="button"],
+    a[href],
+    [role="menuitem"],
+    [role="tab"],
+    [role="link"],
+    [role="switch"],
+    [role="checkbox"],
+    [role="option"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    summary,
+    select,
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="file"],
+    input[type="range"]
+  ):not(:disabled, [aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+:is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+}
+
+textarea:not(:disabled, [aria-disabled="true"]),
+input:is(
+    :not([type]),
+    [type="text"],
+    [type="search"],
+    [type="email"],
+    [type="url"],
+    [type="tel"],
+    [type="password"],
+    [type="number"]
+  ):not(:disabled, [aria-disabled="true"]) {
+  cursor: text;
+}

@@ -61,11 +61,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Node 26 is the release line of the package's floor (`engines` in package.json).
+      # The Node the project runs on is the version in `.node-version`; `engines` in package.json
+      # holds the floor a person who installs the package needs.
       # No npm cache: a restored cache is code the job runs that no commit reviewed.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26
+          node-version-file: .node-version
           package-manager-cache: false
       - run: npm ci
       # Reports rather than rewrites: CI never edits the code under review.
@@ -85,11 +86,19 @@ jobs:
       # No npm cache: a restored cache is code the job runs that no commit reviewed.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26
+          node-version-file: .node-version
           package-manager-cache: false
       - run: npm ci
+      # The Electron binary is no part of `npm ci`: its download is checked against the package's checksums.json.
+      - run: npm run electron:fetch
       # The app's JavaScriptCore test runs in `app-tests` below, on a runner of its own (issue #230).
       - run: npm test -- --test-skip-pattern="^every vector file passes in JavaScriptCore on CryptoKit$"
+      # The Electron app in real hidden windows, and its packed sets.
+      - run: npm run test:desktop
+        timeout-minutes: 10
+      # The protocol, platform and relay tests a second time, on the Node that Electron ships.
+      - run: npm run test:electron-node
+        timeout-minutes: 15
       # The shell app, signed ad hoc (no identity, no team): built from the package beside it.
       - run: xcodebuild -project app/Pardner.xcodeproj -scheme Pardner -configuration Release -derivedDataPath "$RUNNER_TEMP/derived" build
       # The app pairs nothing without its protocol script, which a build phase joins into the bundle.
@@ -108,7 +117,7 @@ jobs:
       # No npm cache: a restored cache is code the job runs that no commit reviewed.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26
+          node-version-file: .node-version
           package-manager-cache: false
       - run: npm ci
       - run: node --test test/protocol/jsc.test.ts

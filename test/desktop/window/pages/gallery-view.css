@@ -1,0 +1,25 @@
+/* The gallery's layout: a wrapping row for each component, and room around it. */
+.pd-gallery {
+  padding: var(--space-margin);
+}
+
+.pd-gallery section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-gap);
+  margin-bottom: var(--space-block-gap);
+}
+
+/* The sidebar's ground and width, which a row is drawn for. */
+.pd-gallery .side {
+  display: block;
+  width: var(--sidebar-default);
+  padding: var(--space-gap);
+  background: var(--color-side);
+}
+
+/* A menu opens leftwards from its button's right edge, so its button sits at the right. */
+.pd-gallery .end {
+  justify-content: flex-end;
+}

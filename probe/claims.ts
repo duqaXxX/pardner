@@ -243,8 +243,8 @@ export const CLAIMS: readonly Claim[] = [
     "a prompt sent under a uuid is re-emitted with it (`--replay-user-messages`), before the " +
       "first stream event of its turn",
     "src/agent/claude/translate.ts#Translator.promptSent",
-    "send a message while Claude Code reports a background task, as `docs/features.md` " +
-      "describes: the reply ends with the note, or the session answers it in a turn of its own",
+    "send a message while Claude Code reports a background task, as the pages of `docs/features/` " +
+      "describe: the reply ends with the note, or the session answers it in a turn of its own",
   ),
   claim(
     "P20",
@@ -281,7 +281,7 @@ export const CLAIMS: readonly Claim[] = [
     "src/core/commands.ts#parseCommand",
     "send `/branch` in a thread; the reply is `/branch isn't available in this " +
       "environment.` A command that answers anything else is no longer a limit: take its " +
-      "row out of `docs/limits.md` and say so in the issue it names",
+      "row out of its page in `docs/limits/` and say so in the issue it names",
   ),
   claim(
     "P24",
@@ -290,7 +290,7 @@ export const CLAIMS: readonly Claim[] = [
       "`docs/limits.md` says",
     "src/agent/claude/translate.ts#Translator.translate",
     "in a folder where `/mcp` has computer use on, ask in a thread to open an app: Claude has no " +
-      "computer-use tool. If it does, the limit is gone: take its row out of `docs/limits.md`, " +
+      "computer-use tool. If it does, the limit is gone: take its row out of its page in `docs/limits/`, " +
       "say so in the issue it names, and see what the chat shows for a screenshot in a result",
   ),
   claim(
@@ -302,7 +302,7 @@ export const CLAIMS: readonly Claim[] = [
     "src/core/sessions/session.ts#ThreadSession.openingTarget",
     "in a thread, ask Claude to watch `echo tick; sleep 600` with the Monitor tool; the reply of " +
       "the turn the line `tick` opens is Claude's text alone, with no line before it. If the " +
-      "SDK now says what woke the turn, the limit is gone: take its row out of `docs/limits.md` " +
+      "SDK now says what woke the turn, the limit is gone: take its row out of its page in `docs/limits/` " +
       "and say so in the issue it names",
   ),
   claim(
@@ -323,7 +323,7 @@ export const CLAIMS: readonly Claim[] = [
       "model, as `docs/limits.md` says",
     "src/agent/claude/session.ts#ClaudeSession.setModel",
     "the scene calls the SDK's `setModel` itself, since the daemon does not. If the request now " +
-      "runs on the startup model the limit is gone: take its row out of `docs/limits.md` and say " +
+      "runs on the startup model the limit is gone: take its row out of its page in `docs/limits/` and say " +
       "so in the issue it names",
   ),
   claim(
@@ -334,7 +334,7 @@ export const CLAIMS: readonly Claim[] = [
     "src/agent/claude/session.ts#ClaudeSession.setModel",
     "the daemon hides the command's turn up to that record and the first prompt waits for its " +
       "result: with the record gone, set a model in the setup and press Start, then reply in the " +
-      "thread: the reply never shows. Read `docs/sdk-surface.md` for the rows that name it",
+      "thread: the reply never shows. Read the pages of `docs/sdk-surface/` for the rows that name it",
   ),
   claim(
     "P29",
@@ -344,7 +344,7 @@ export const CLAIMS: readonly Claim[] = [
     "src/agent/claude/module.ts#claudeAgent",
     "this scene needs no login: it writes a transcript of its own. If it fails, an instance with " +
       "`CLAUDE_CONFIG_DIR` in its `.env` lists no session in `/resume` and in the chat's " +
-      "session index: read `docs/sdk-surface.md` for the row that names the variable, and look for an " +
+      "session index: read the pages of `docs/sdk-surface/` for the row that names the variable, and look for an " +
       "option of `ListSessionsOptions` that names the folder, which would replace the write the " +
       "module makes into `process.env`",
   ),
@@ -359,7 +359,7 @@ export const CLAIMS: readonly Claim[] = [
     "src/agent/claude/session.ts#ClaudeSession",
     "the scene reads the request Claude Code wrote with `OTEL_LOG_RAW_API_BODIES`. " +
       "`CLAUDE_CODE_WEB_SEARCH_REFILLS_PER_HOUR` shows in no request, so check it by hand: " +
-      "`docs/features.md` row of the terminal's form. If the scene fails, a thread starts " +
+      "the function of the terminal's form in `docs/features/`. If the scene fails, a thread starts " +
       "with the SDK's minimal prompt, subagents choose their own mode, the owner's timeout " +
       "is ignored, or questions come without previews: compare with the terminal's real request as `CLAUDE.md` says",
   ),
@@ -371,7 +371,7 @@ export const CLAIMS: readonly Claim[] = [
     "src/agent/claude/backend.ts#ClaudeBackend.tagSession",
     "this scene needs no login: it writes a transcript of its own. If it fails, `/tag` and " +
       "`/untag` leave the agent's own tag as it was: the chat shows the tag and the owner is " +
-      "told the agent's did not change. Read `docs/sdk-surface.md` for the row that names " +
+      "told the agent's did not change. Read the pages of `docs/sdk-surface/` for the row that names " +
       "`tagSession`",
   ),
   claim(
@@ -384,7 +384,7 @@ export const CLAIMS: readonly Claim[] = [
     "the scene runs up to three Haiku turns and reads the title through the back end. Nothing is " +
       "proved when Claude Code wrote none in three turns (UNPROVEN). If it fails, the thread's " +
       "first message is never replaced by a title and `/status` has no `Title:` line: read " +
-      "`docs/sdk-surface.md` for the row that names `customTitle`, and look for the `ai-title` " +
+      "the pages of `docs/sdk-surface/` for the row that names `customTitle`, and look for the `ai-title` " +
       "entry in a transcript",
   ),
   claim(
@@ -395,7 +395,7 @@ export const CLAIMS: readonly Claim[] = [
     "src/agent/claude/goals.ts#goalChange",
     "send `/goal reply with the single word tick`; the reply ends with `✔ Goal achieved (…)` " +
       "before its footer. If it fails, the reply shows no goal line and `/stop` never says a " +
-      "goal is still active: read the `transcript.ts` entry of `docs/sdk-surface.md`, " +
+      "goal is still active: read the `transcript.ts` entry in the pages of `docs/sdk-surface/`, " +
       "and look for the `goal_status` attachments in a transcript",
   ),
   claim(
@@ -479,8 +479,8 @@ export const CLAIMS: readonly Claim[] = [
     "src/agent/claude/goals.ts#stopHookSummary",
     'in a bound folder, add a project Stop hook that prints `{"decision":"block","reason":"say ' +
       'OSPREY"}` once, send a prompt: the reply shows `Ran 1 stop hook` and `⎿ Stop hook error: ' +
-      "say OSPREY` between its two answers. If it fails, read the `transcript.ts` entry of " +
-      "`docs/sdk-surface.md`, and look for the `stop_hook_summary` entries in a transcript",
+      "say OSPREY` between its two answers. If it fails, read the `transcript.ts` entry in " +
+      "the pages of `docs/sdk-surface/`, and look for the `stop_hook_summary` entries in a transcript",
   ),
   claim(
     "P43",
@@ -493,7 +493,7 @@ export const CLAIMS: readonly Claim[] = [
       "the background, then `/fork tell me in one line whether you have a background task`: the " +
       "copy says it has one still running and names the session it was forked from, never that " +
       "the command stopped. If it fails, look for `CLAUDE_CODE_RESUME_SOURCE_ALIVE` and " +
-      "`fork-source` in the bundled CLI's strings, and read `docs/limits.md` for the row on `/fork`",
+      "`fork-source` in the bundled CLI's strings, and read the pages of `docs/limits/` for the row on `/fork`",
   ),
   claim(
     "P44",
@@ -516,7 +516,7 @@ export const CLAIMS: readonly Claim[] = [
     "in a thread give Claude a codeword, then another, send `/rewind` and pick Restore conversation " +
       "on the second prompt, then ask for every codeword: only the first is named. If the thread " +
       "reports that the agent could not rewind, the guard refused a range it should accept: read " +
-      "`docs/limits.md` for the row on restoring the conversation",
+      "the pages of `docs/limits/` for the row on restoring the conversation",
   ),
   claim(
     "P46",
@@ -528,7 +528,7 @@ export const CLAIMS: readonly Claim[] = [
     "src/agent/claude/session.ts#ClaudeSession.rename",
     "the daemon names a bare `/fork` copy with it and waits for that `completed`: with the record " +
       "gone, send `/fork` alone, then a first message in the copy's thread: the message never " +
-      "starts a turn. Read `docs/sdk-surface.md` for the rows that name it",
+      "starts a turn. Read the pages of `docs/sdk-surface/` for the rows that name it",
   ),
   claim(
     "P47",
@@ -540,7 +540,7 @@ export const CLAIMS: readonly Claim[] = [
     "in a thread ask Claude to create a file, then to change it, and send `/next` after the " +
       "second reply: it offers the words Claude Code shows grey in the terminal. If it says no " +
       "suggestion yet, look for `promptSuggestions` in `ClaudeSession.#options` and read " +
-      "`docs/limits.md` for the row on the suggested next prompt",
+      "the pages of `docs/limits/` for the row on the suggested next prompt",
   ),
   claim(
     "P48",
@@ -564,7 +564,7 @@ export const CLAIMS: readonly Claim[] = [
     "in a thread of a session whose `defaultMode` is `default`, ask Claude to show you a file of " +
       "the folder: it searches for the tool, an approval for `mcp__pardner__share_file` " +
       "comes, and the file appears in the thread. If no approval comes or the file does not, " +
-      "read `docs/sdk-surface.md` for the rows of `createSdkMcpServer` and `tool`",
+      "read the pages of `docs/sdk-surface/` for the rows of `createSdkMcpServer` and `tool`",
   ),
   claim(
     "L1",

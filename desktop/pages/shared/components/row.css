@@ -1,0 +1,83 @@
+/* ChannelRow in MainWindow.swift: the chosen row on `side-raised`, a row under the pointer on it at half
+   strength, and the trailing action in the room the row's text and badge step aside for. */
+.pd-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--space-row-height);
+  border-radius: var(--radius-control);
+  color: var(--color-side-text);
+}
+
+.pd-row:hover {
+  background: color-mix(in srgb, var(--color-side-raised) 50%, transparent);
+}
+
+.pd-row-chosen,
+.pd-row-chosen:hover {
+  background: var(--color-side-raised);
+}
+
+.pd-row-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-gap);
+  min-width: 0;
+  height: 100%;
+  padding: 0 calc(var(--space-gap) + 2px);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  text-align: left;
+}
+
+.pd-row-chosen .pd-row-main {
+  font-weight: 600;
+}
+
+.pd-row-main:focus-visible {
+  outline: 2px solid var(--color-side-brand);
+  outline-offset: -2px;
+}
+
+.pd-row-hash {
+  flex: none;
+  width: var(--channel-hash-column);
+  color: var(--color-side-muted);
+}
+
+.pd-row-chosen .pd-row-hash {
+  color: var(--color-side-brand-text);
+}
+
+.pd-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The action is in the tab order at rest, so that the keyboard reaches it; it shows when it is reached. */
+.pd-row-action {
+  --button-icon-size: var(--channel-action-size);
+  --button-icon-color: var(--color-side-muted);
+  --button-icon-hover: var(--color-side-raised);
+  --focus-ring: var(--color-side-brand);
+  position: absolute;
+  right: 4px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pd-row:hover .pd-row-action,
+.pd-row:has(:focus-visible) .pd-row-action,
+.pd-row-action:has([aria-expanded="true"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pd-row-with-action:is(:hover, :has(:focus-visible)) .pd-row-main {
+  padding-right: calc(var(--space-gap) + 2px + var(--channel-action-size));
+}

@@ -1,0 +1,667 @@
+/**
+ * The router (`desktop/main/router.ts`, design 3.5 and 4.1 layer 5): the origin of the frame that
+ * sent a message decides which kind of window speaks, the contract's shape checks the argument,
+ * `senderMayCall` the kind and the binding, and only then does a handler hear of it. Every request
+ * of the contract is tried with a good argument, each wrong shape made from it, and every kind of
+ * window that may not send it. The handlers record what reaches them.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  type Channel,
+  EVENT_METHODS,
+  EVENT_STATE,
+  type Events,
+  REQUESTS,
+  WINDOWS,
+  type WindowKind,
+} from "../../desktop/host-interface.ts";
+import {
+  createRouter,
+  gateOf,
+  type LinkInterface,
+  type MainHandlers,
+  Refusal,
+  type Sender,
+  type Target,
+  unbuilt,
+} from "../../desktop/main/router.ts";
+import { BOUND, FORM, GOOD, ID, OTHER, OWN, PANEL, REF, wrongShapes } from "./good-arguments.ts";
+
+const KINDS = Object.keys(WINDOWS) as WindowKind[];
+const CHANNELS = Object.keys(REQUESTS) as Channel[];
+/** What no handler may ever see in an error: a marker inside an argument. */
+const MARK = "mkmark-secret";
+
+interface Heard {
+  method: string;
+  from: Sender;
+  argument: unknown;
+}
+
+/** A router whose handlers record what reaches them and answer with their own method's name. */
+function harness() {
+  const heard: Heard[] = [];
+  const table = (to: "main" | "link") =>
+    Object.fromEntries(
+      Object.values(REQUESTS)
+        .filter((request) => request.to === to)
+        .map(({ as }) => [
+          as,
+          (from: Sender, argument: unknown) => {
+            heard.push({ method: as, from, argument });
+            return `answer:${as}`;
+          },
+        ]),
+    );
+  const router = createRouter({
+    main: table("main") as unknown as MainHandlers,
+    link: table("link") as unknown as LinkInterface,
+  });
+  const sent: { id: number; channel: string; payload: unknown }[] = [];
+  const destroyed = new Map<number, () => void>();
+  const loaded = new Map<number, () => void>();
+  let next = 1;
+  /** A window of `kind` (with the content a bound kind was opened with), and the origin its frame has. */
+  const open = (kind: WindowKind, content?: Parameters<typeof router.add>[2]) => {
+    const id = next++;
+    const target: Target = {
+      id,
+      send: (channel, payload) => sent.push({ id, channel, payload }),
+      once: (_event, listener) => destroyed.set(id, listener),
+      on: (_event, listener) => loaded.set(id, listener),
+    };
+    router.add(target, kind, content);
+    return { id, origin: WINDOWS[kind].origin as string | undefined };
+  };
+  return {
+    router,
+    heard,
+    sent,
+    open,
+    close: (id: number) => destroyed.get(id)?.(),
+    /** The window's page has finished loading. */
+    load: (id: number) => loaded.get(id)?.(),
+  };
+}
+
+const CONTENT = {
+  file: {
+    kind: "file",
+    channel: ID,
+    thread: "t",
+    bot: ID,
+    source: { is: "path", path: "/a" },
+  },
+  issue: { kind: "issue", channel: ID, bot: ID },
+} as const;
+
+/** The kinds that may send `channel` with no binding to hold them. */
+const free = (channel: Channel) =>
+  KINDS.filter(
+    (kind) =>
+      (WINDOWS[kind].may as readonly string[]).includes(channel) && !BOUND.includes(kind as never),
+  );
+/** One good argument per request, `undefined` for a request with none. */
+const goods = (channel: Channel): unknown[] =>
+  REQUESTS[channel].arg === null ? [undefined] : (GOOD[channel] ?? []);
+
+const refused = (promise: Promise<unknown>, pattern: RegExp) => assert.rejects(promise, pattern);
+
+test("every request of the contract reaches its handler with a good argument, once, and the answer comes back", async () => {
+  let tried = 0;
+  for (const channel of CHANNELS) {
+    const kinds = free(channel);
+    assert.ok(kinds.length > 0, `${channel} is sent by some kind with no binding`);
+    for (const kind of kinds) {
+      for (const good of goods(channel)) {
+        const h = harness();
+        const from = h.open(kind);
+        const args = good === undefined ? [] : [good];
+        // A phase of `sheet` is showing, so that the recovery key is the link's to answer.
+        h.router.publishPhase({ is: "sheet", context: "c" });
+        const answer = await h.router.route(from, channel, args);
+        const { as } = REQUESTS[channel];
+        assert.equal(answer, `answer:${as}`, `${kind} ${channel}`);
+        assert.equal(h.heard.length, 1, `${kind} ${channel}`);
+        assert.equal(h.heard[0]?.method, as);
+        assert.equal(h.heard[0]?.argument, good);
+        assert.deepEqual(h.heard[0]?.from, { id: from.id, kind, binding: null });
+        tried++;
+      }
+    }
+  }
+  assert.ok(tried > 150, `${tried} sends tried`);
+});
+
+test("a request goes to the link or the main process as the contract says", async () => {
+  const h = harness();
+  const main = h.open("main");
+  await h.router.route(main, "app:info", []);
+  await h.router.route(main, "channels:alone", [{ channel: ID }]);
+  assert.deepEqual(
+    h.heard.map((entry) => entry.method),
+    ["appInfo", "aloneIn"],
+  );
+});
+
+test("every wrong shape of every request is refused before a handler hears of it", async () => {
+  const h = harness();
+  const window = Object.fromEntries(KINDS.map((kind) => [kind, h.open(kind)])) as Record<
+    WindowKind,
+    ReturnType<typeof h.open>
+  >;
+  let tried = 0;
+  for (const channel of CHANNELS) {
+    const kind = free(channel)[0] as WindowKind;
+    for (const good of GOOD[channel] ?? []) {
+      for (const { where, bad } of wrongShapes(good)) {
+        await assert.rejects(
+          h.router.route(window[kind], channel, [bad]),
+          /\(wrong shape\)/,
+          `${channel} at ${where}`,
+        );
+        tried++;
+      }
+    }
+    // What a request that takes one needs, and one that takes none refuses.
+    const request = REQUESTS[channel];
+    const extra = request.arg === null ? [{}] : [];
+    await refused(h.router.route(window[kind], channel, extra), /\(wrong shape\)/);
+    await refused(
+      h.router.route(window[kind], channel, [...goods(channel).slice(0, 1), 1]),
+      /\(wrong shape\)/,
+    );
+    tried += 2;
+  }
+  assert.ok(tried > 2000, `${tried} wrong shapes tried`);
+  assert.deepEqual(h.heard, []);
+});
+
+test("a kind that may not send a request is refused, with a good argument and with none", async () => {
+  const h = harness();
+  let tried = 0;
+  for (const kind of KINDS) {
+    const from = h.open(kind);
+    for (const channel of CHANNELS) {
+      if ((WINDOWS[kind].may as readonly string[]).includes(channel)) continue;
+      for (const good of goods(channel)) {
+        await refused(
+          h.router.route(from, channel, good === undefined ? [] : [good]),
+          new RegExp(`refused: ${channel} \\(not allowed\\)`),
+        );
+        tried++;
+      }
+    }
+  }
+  assert.ok(tried > 400, `${tried} refusals tried`);
+  assert.deepEqual(h.heard, []);
+});
+
+test("a sender is a registered window whose frame has that kind's origin, and no other", async () => {
+  const h = harness();
+  const main = h.open("main");
+  const settings = h.open("settings");
+  const good = [] as unknown[];
+  await h.router.route(main, "app:info", good); // the control
+  for (const [what, from] of Object.entries({
+    "a frame that is gone": { id: main.id, origin: undefined },
+    "an opaque origin": { id: main.id, origin: "null" },
+    "no origin": { id: main.id, origin: "" },
+    "a prefix": { id: main.id, origin: "app://main.evil" },
+    "a port": { id: main.id, origin: "app://main:8080" },
+    "another case": { id: main.id, origin: "APP://main" },
+    "a path": { id: main.id, origin: "app://main/" },
+    "another scheme": { id: main.id, origin: "https://main" },
+    "a file": { id: main.id, origin: "file://" },
+    "a kind's name for another's window": { id: main.id, origin: WINDOWS.settings.origin },
+    "another kind's window with this origin": { id: settings.id, origin: WINDOWS.main.origin },
+    "a window nobody registered": { id: 999, origin: WINDOWS.main.origin },
+  })) {
+    await refused(h.router.route(from, "app:info", good), /refused: app:info \(wrong sender\)/);
+    assert.equal(h.heard.length, 1, what);
+  }
+});
+
+test("a channel that is no request is refused, whatever the name does to an object", async () => {
+  const h = harness();
+  const main = h.open("main");
+  for (const channel of [
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+    "valueOf",
+    "app:info ",
+    "app:info\0",
+    "APP:INFO",
+    "",
+    "x".repeat(10_000),
+  ]) {
+    await assert.rejects(h.router.route(main, channel, []), (error: Error) => {
+      assert.ok(error instanceof Refusal);
+      assert.equal(error.message, "refused: unknown channel");
+      return true;
+    });
+  }
+  assert.deepEqual(h.heard, []);
+});
+
+test("an error names the cause and carries nothing of the argument", async () => {
+  const h = harness();
+  const main = h.open("main");
+  const reply = h.open("reply");
+  const text = { text: MARK, extra: MARK };
+  const failure = (promise: Promise<unknown>) =>
+    promise.then(
+      () => assert.fail("not refused"),
+      (error: Error) => error,
+    );
+  const errors = await Promise.all([
+    failure(h.router.route(main, "pairing:retype-secret", [text])), // shape
+    failure(h.router.route(reply, "pairing:retype-secret", [{ text: MARK }])), // kind
+    failure(h.router.route({ ...main, origin: "null" }, "pairing:retype-secret", [{ text: MARK }])), // sender
+  ]);
+  for (const error of errors) {
+    assert.ok(error instanceof Refusal);
+    assert.equal(error.message.includes(MARK), false);
+    assert.equal(JSON.stringify(error).includes(MARK), false);
+    assert.ok(error.message.length < 80, error.message);
+  }
+  assert.deepEqual(
+    errors.map((error) => error.message),
+    [
+      "refused: pairing:retype-secret (wrong shape)",
+      "refused: pairing:retype-secret (not allowed)",
+      "refused: pairing:retype-secret (wrong sender)",
+    ],
+  );
+});
+
+test("a handler that is not built refuses with a typed error, and one that throws is not swallowed", async () => {
+  const router = createRouter({ main: unbuilt("main"), link: unbuilt("link") });
+  const target: Target = { id: 1, send: () => {}, once: () => {}, on: () => {} };
+  router.add(target, "main");
+  const from = { id: 1, origin: WINDOWS.main.origin as string | undefined };
+  await refused(
+    router.route(from, "window:open", [GOOD["window:open"]?.[0]]),
+    /refused: window:open \(not built\)/,
+  );
+  await refused(
+    router.route(from, "channels:alone", [{ channel: ID }]),
+    /refused: channels:alone \(not built\)/,
+  );
+  const failing = createRouter({
+    main: { ...unbuilt("main"), showEmoji: () => Promise.reject(new Error("boom")) },
+    link: unbuilt("link"),
+  });
+  failing.add(target, "main");
+  await refused(failing.route(from, "emoji:show", []), /boom/);
+});
+
+test("a table that lacks a method refuses as not built, and no handler changes a window's binding or content", async () => {
+  const target: Target = { id: 1, send: () => {}, once: () => {}, on: () => {} };
+  const from = { id: 1, origin: WINDOWS.main.origin as string | undefined };
+  const bare = createRouter({ main: {} as MainHandlers, link: {} as LinkInterface });
+  bare.add(target, "main");
+  await refused(bare.route(from, "window:close", []), /refused: window:close \(not built\)/);
+  await refused(bare.route(from, "channels:alone", [{ channel: ID }]), /\(not built\)/);
+
+  const content = { ...CONTENT.file, about: { channel: ID, thread: "t" } };
+  const attempts: string[] = [];
+  const seen: unknown[] = [];
+  const router = createRouter({
+    main: {
+      ...unbuilt("main"),
+      closeWindow: (sender: Sender) => {
+        const { binding } = sender;
+        for (const [name, change] of Object.entries<() => unknown>({
+          binding: () => ((binding as { channel: string }).channel = "x"),
+          about: () => ((binding?.about as { thread: string }).thread = "x"),
+        }))
+          try {
+            change();
+          } catch {
+            attempts.push(name);
+          }
+        seen.push({ binding });
+      },
+    },
+    link: unbuilt("link"),
+  });
+  router.add(target, "file", content);
+  const file = { id: 1, origin: WINDOWS.file.origin as string | undefined };
+  await router.route(file, "window:close", []);
+  assert.deepEqual(attempts, ["binding", "about"], "each change threw");
+  await router.route(file, "window:close", []);
+  assert.equal(attempts.length, 4);
+  assert.equal(Object.isFrozen(content), false, "the caller's own content is left alone");
+  const own = {
+    binding: { channel: ID, bot: ID, about: { channel: ID, thread: "t" } },
+  };
+  assert.deepEqual(seen, [own, own], "what the handler saw is what the window was opened with");
+});
+
+test("the router answers each of the contract's channels on the ipc, with the sender's frame", async () => {
+  const h = harness();
+  const registered = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
+  h.router.install({
+    handle: (channel, listener) => void registered.set(channel, listener as never),
+  });
+  assert.deepEqual([...registered.keys()].sort(), [...CHANNELS].sort());
+  const main = h.open("main");
+  const event = (origin: string | undefined) => ({
+    sender: { id: main.id },
+    senderFrame: origin === undefined ? null : { origin },
+  });
+  assert.equal(await registered.get("app:info")?.(event("app://main")), "answer:appInfo");
+  await refused(
+    registered.get("app:info")?.(event("app://settings")) as Promise<unknown>,
+    /wrong sender/,
+  );
+  await refused(registered.get("app:info")?.(event(undefined)) as Promise<unknown>, /wrong sender/);
+  await refused(
+    registered.get("app:info")?.(event("app://main"), 1) as Promise<unknown>,
+    /wrong shape/,
+  );
+});
+
+// What a bound window may send, through the router
+
+test("a window opened with a file or issue binding sends its one prompt and asks about its own channel", async () => {
+  for (const kind of BOUND) {
+    const h = harness();
+    const from = h.open(kind, CONTENT[kind]);
+    const prompt = (over: Record<string, unknown>) => ({ message: { ...FORM[kind], ...over } });
+    await h.router.route(from, "channels:send", [prompt({})]);
+    assert.equal(h.heard.at(-1)?.method, "send");
+    assert.deepEqual(h.heard.at(-1)?.from.binding, OWN);
+    await h.router.route(from, "window:close", []);
+    const before = h.heard.length;
+    const attacks = [
+      prompt({ text: "/bypass on" }),
+      prompt({ text: "!ls" }),
+      prompt({ control: true }),
+      prompt({ channel: OTHER }),
+      prompt({ bot: OTHER }),
+      prompt({ panel: PANEL[kind], about: { channel: OTHER } }),
+      { message: { is: "text", channel: ID, text: "t", files: [] } },
+      { message: { is: "reply", channel: ID, request: REF, answer: { type: "shell", run: true } } },
+    ];
+    for (const attack of attacks)
+      await refused(h.router.route(from, "channels:send", [attack]), /not allowed/);
+    // A file window may delete its own requests, so another channel is what refuses it; an issue
+    // window may not delete at all, whichever channel it names.
+    const deletes = (WINDOWS[kind].may as readonly string[]).includes("channels:delete-messages");
+    assert.equal(deletes, kind === "file");
+    const own = [{ channel: ID, targets: [REF] }];
+    if (deletes) {
+      await h.router.route(from, "channels:delete-messages", own);
+      assert.equal(h.heard.pop()?.method, "deleteMessages", "its own channel is answered");
+    } else await refused(h.router.route(from, "channels:delete-messages", own), /not allowed/);
+    await refused(
+      h.router.route(from, "channels:delete-messages", [{ channel: OTHER, targets: [REF] }]),
+      /not allowed/,
+    );
+    assert.equal(h.heard.length, before, kind);
+  }
+});
+
+test("a bound window with no binding is refused everything, also what its kind may send", async () => {
+  for (const kind of BOUND) {
+    const h = harness();
+    const from = h.open(kind); // opened with no content: no binding
+    for (const channel of WINDOWS[kind].may) {
+      for (const good of goods(channel)) {
+        await refused(
+          h.router.route(from, channel, good === undefined ? [] : [good]),
+          /not allowed/,
+        );
+      }
+    }
+    await refused(h.router.route(from, "window:close", []), /not allowed/);
+    assert.deepEqual(h.heard, []);
+  }
+});
+
+test("the binding is the window's own: another window of the kind, opened with other content, keeps its own", async () => {
+  const h = harness();
+  const mine = h.open("file", CONTENT.file);
+  const theirs = h.open("file", { ...CONTENT.file, channel: OTHER, bot: OTHER });
+  const prompt = { message: { ...FORM.file } };
+  await h.router.route(mine, "channels:send", [prompt]);
+  await refused(h.router.route(theirs, "channels:send", [prompt]), /not allowed/);
+  await h.router.route(theirs, "channels:send", [
+    { message: { ...FORM.file, channel: OTHER, bot: OTHER } },
+  ]);
+  assert.deepEqual(
+    h.heard.map((entry) => entry.from.binding),
+    [OWN, { channel: OTHER, bot: OTHER }],
+  );
+});
+
+test("a window's content has the kind it was opened as, and a bound kind needs its own", () => {
+  const h = harness();
+  assert.throws(() => h.open("file", CONTENT.issue), /content/);
+  assert.throws(() => h.open("main", CONTENT.file), /content/);
+});
+
+test("a window that was closed is no sender any more", async () => {
+  const h = harness();
+  const main = h.open("main");
+  await h.router.route(main, "app:info", []);
+  h.close(main.id);
+  await refused(h.router.route(main, "app:info", []), /wrong sender/);
+  h.router.publishPhase({ is: "paired" });
+  assert.deepEqual(h.sent, [], "a closed window hears nothing");
+});
+
+// The recovery key
+
+test("the recovery key is answered by the link only while a sheet is showing, null otherwise", async () => {
+  const h = harness();
+  const main = h.open("main");
+  const ask = () => h.router.route(main, "pairing:recovery-key", []);
+  assert.equal(await ask(), null, "no phase known yet");
+  h.router.publishPhase({ is: "unpaired" });
+  assert.equal(await ask(), null);
+  h.router.publishPhase({ is: "sheet", context: "c" });
+  assert.equal(await ask(), "answer:recoveryKey");
+  h.router.publishPhase({ is: "paired" });
+  assert.equal(await ask(), null, "the sheet is gone");
+  assert.equal(h.heard.filter((entry) => entry.method === "recoveryKey").length, 1);
+});
+
+test("the phase and the gate are published by publishPhase alone, so the recovery key's gate cannot go stale", async () => {
+  const h = harness();
+  const main = h.open("main");
+  h.router.publishPhase({ is: "sheet", context: "c" });
+  // @ts-expect-error `deliver` takes neither the phase nor the gate: `publishPhase` keeps them together
+  h.router.deliver("link:phase", { is: "paired" });
+  // @ts-expect-error nor the gate
+  h.router.deliver("link:gate", "paired");
+  assert.equal(await h.router.route(main, "pairing:recovery-key", []), null);
+});
+
+// Events
+
+test("an event reaches the windows of the kinds that hear it, and no other", () => {
+  const h = harness();
+  const windows = Object.fromEntries(KINDS.map((kind) => [kind, h.open(kind)])) as Record<
+    WindowKind,
+    ReturnType<typeof h.open>
+  >;
+  const twin = h.open("main");
+  for (const event of Object.keys(EVENT_METHODS) as (keyof Events)[]) {
+    h.sent.length = 0;
+    // The phase and the gate are `publishPhase`'s by type; their routing by kind is the same code.
+    h.router.deliver(event as never, { marker: event } as never);
+    const heard = KINDS.filter((kind) =>
+      (WINDOWS[kind].hears as readonly string[]).includes(event),
+    );
+    const expected = [
+      ...heard.map((kind) => windows[kind].id),
+      ...(heard.includes("main") ? [twin.id] : []),
+    ];
+    assert.deepEqual(h.sent.map((entry) => entry.id).sort(), expected.sort(), event);
+    for (const entry of h.sent) {
+      assert.equal(entry.channel, event);
+      assert.deepEqual(entry.payload, { marker: event });
+    }
+  }
+});
+
+// State a window opened late has not heard
+
+const STATES = (Object.keys(EVENT_STATE) as (keyof Events)[]).filter((event) => EVENT_STATE[event]);
+const hears = (kind: WindowKind, event: string) =>
+  (WINDOWS[kind].hears as readonly string[]).includes(event);
+
+test("a window opened after the events is told the last payload of each state it hears, once its page has loaded", () => {
+  const h = harness();
+  for (const event of Object.keys(EVENT_STATE) as (keyof Events)[]) {
+    if (event === "link:phase" || event === "link:gate") continue;
+    h.router.deliver(event, { marker: "old" } as never);
+    h.router.deliver(event, { marker: event } as never);
+  }
+  h.router.publishPhase({ is: "unpaired" });
+  h.router.publishPhase({ is: "paired" });
+  const windows = KINDS.map((kind) => ({ kind, ...h.open(kind) }));
+  assert.equal(h.sent.length, 0, "nothing is sent while the page loads");
+  for (const { kind, id } of windows) {
+    h.sent.length = 0;
+    h.load(id);
+    assert.deepEqual(
+      h.sent.map((entry) => entry.channel).sort(),
+      STATES.filter((event) => hears(kind, event)).sort(),
+      kind,
+    );
+    for (const entry of h.sent) {
+      assert.equal(entry.id, id);
+      const expected =
+        entry.channel === "link:phase"
+          ? { is: "paired" }
+          : entry.channel === "link:gate"
+            ? "paired"
+            : { marker: entry.channel };
+      assert.deepEqual(entry.payload, expected, `${kind} ${entry.channel}`);
+    }
+  }
+  // The pairing screens are the main window's alone, and whether the app is ready the panel's.
+  const heard = (kind: WindowKind, event: string) => {
+    h.sent.length = 0;
+    h.load(windows.find((window) => window.kind === kind)?.id ?? 0);
+    return h.sent.some((entry) => entry.channel === event);
+  };
+  assert.deepEqual(
+    [
+      heard("main", "link:phase"),
+      heard("settings", "link:phase"),
+      heard("menu-panel", "link:phase"),
+    ],
+    [true, false, false],
+  );
+  assert.deepEqual(
+    [heard("menu-panel", "link:gate"), heard("main", "link:gate"), heard("reply", "link:gate")],
+    [true, false, false],
+  );
+});
+
+test("the reading, the channels and the announcement are never replayed, and a page that loads again is told again", () => {
+  const h = harness();
+  h.router.deliver("link:reading", { is: "loaded" });
+  h.router.deliver("window:content-changed", undefined);
+  // The channels' state carries the outbox's waiting message text, which the main process keeps none of.
+  h.router.deliver("link:channels", { marker: "message text" } as never);
+  h.router.deliver("link:light", "connected");
+  const main = h.open("main");
+  h.load(main.id);
+  assert.deepEqual(
+    h.sent.map((entry) => entry.channel),
+    ["link:light"],
+  );
+  h.router.deliver("link:light", "ended");
+  h.sent.length = 0;
+  h.load(main.id);
+  assert.deepEqual(h.sent, [{ id: main.id, channel: "link:light", payload: "ended" }]);
+});
+
+test("an event addressed to one window reaches that window alone, if its kind hears it, and is never replayed", () => {
+  const h = harness();
+  const settings = h.open("settings");
+  const main = h.open("main");
+  const reply = h.open("reply");
+  h.router.deliverTo(settings.id, "window:content-changed", undefined);
+  assert.deepEqual(h.sent, [
+    { id: settings.id, channel: "window:content-changed", payload: undefined },
+  ]);
+  h.sent.length = 0;
+  h.router.deliverTo(reply.id, "window:content-changed", undefined); // a kind that does not hear it
+  h.router.deliverTo(999, "window:content-changed", undefined); // a window that is gone
+  h.close(settings.id);
+  h.router.deliverTo(settings.id, "window:content-changed", undefined);
+  assert.deepEqual(h.sent, []);
+  h.load(main.id);
+  assert.deepEqual(h.sent, [], "nothing of it is told to a window that loads later");
+});
+
+test("a state is replaced by the next, and a window that learns nothing is told nothing", () => {
+  const h = harness();
+  const main = h.open("main");
+  h.load(main.id);
+  assert.deepEqual(h.sent, [], "no state yet");
+  h.router.deliver("link:present", ["a"]);
+  h.router.deliver("link:present", null);
+  h.sent.length = 0;
+  h.load(main.id);
+  assert.deepEqual(h.sent, [{ id: main.id, channel: "link:present", payload: null }]);
+});
+
+test("the phase goes to the main window alone, and the panel is told whether the app is ready", () => {
+  const h = harness();
+  const main = h.open("main");
+  const panel = h.open("menu-panel");
+  const settings = h.open("settings");
+  const phase = {
+    is: "joining",
+    pairingString: "p",
+    shortForm: "s",
+    waiting: false,
+    name: "n",
+  } as const;
+  h.router.publishPhase(phase);
+  assert.deepEqual(h.sent, [
+    { id: main.id, channel: "link:phase", payload: phase },
+    { id: panel.id, channel: "link:gate", payload: "not-ready" },
+  ]);
+  assert.equal(
+    h.sent.some((entry) => entry.id === settings.id),
+    false,
+  );
+  h.sent.length = 0;
+  h.router.publishPhase({ is: "sheet", context: "c" });
+  assert.deepEqual(
+    h.sent.map((entry) => [entry.id, entry.channel, entry.payload]),
+    [
+      [main.id, "link:phase", { is: "sheet", context: "c" }],
+      [panel.id, "link:gate", "not-ready"],
+    ],
+  );
+});
+
+test("the gate is paired when the pairing is, starting while it starts, and not ready otherwise", () => {
+  assert.equal(gateOf({ is: "paired" }), "paired");
+  assert.equal(gateOf({ is: "starting" }), "starting");
+  for (const phase of [
+    { is: "setting-up" },
+    { is: "removed" },
+    { is: "keys-missing" },
+    { is: "unpaired" },
+    { is: "sheet", context: "c" },
+    { is: "enrolling", asksSecret: false },
+    { is: "put-back", advice: "a" },
+    { is: "fault", kind: "failed", advice: "a" },
+    { is: "recovering", step: { is: "starting" } },
+  ] as const)
+    assert.equal(gateOf(phase), "not-ready", phase.is);
+});

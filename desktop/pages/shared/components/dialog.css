@@ -1,0 +1,44 @@
+/* NameSheet's sheet: 420 wide on the page's ground, a 20 bold title, the buttons at the right. */
+.pd-dialog {
+  width: 420px;
+  max-width: calc(100vw - 2 * var(--space-margin));
+  max-height: calc(100vh - 2 * var(--space-margin));
+  padding: calc(var(--space-gap) * 2.5);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+/* `display` only while it is open: a closed dialog is not drawn. */
+.pd-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-gap) * 2);
+}
+
+.pd-dialog::backdrop {
+  background: var(--color-viewer-scrim);
+}
+
+.pd-dialog-title {
+  margin: 0;
+  font: 700 20px/26px var(--font-display);
+}
+
+/* A long message scrolls inside the dialog (it takes `.scroll` of base.css), so that its buttons stay in the window. */
+.pd-dialog-body {
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+
+.pd-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-gap);
+}
+
+.pd-dialog-destructive .pd-button-prominent {
+  background: var(--color-del-text);
+  color: var(--color-bg);
+}

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { ECDH, generateKeyPairSync, sign as signDer } from "node:crypto";
+import { generateKeyPairSync, sign as signDer } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { deriveKeyPair } from "../../src/platform-node/hpke.ts";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import type { Result } from "../../src/protocol/result.ts";
+import { pointInForm } from "../support/p256-points.ts";
 
 const platform = createNodePlatform();
 const bytes = (hex: string) => new Uint8Array(Buffer.from(hex, "hex"));
@@ -156,8 +157,7 @@ test("hkdf takes an info of at most 1,024 bytes and a length of 1 to 8,160", () 
 test("a malformed public key or enc is bad-input to the hpke functions", () => {
   const recipient = value(platform.makeKeyPair("f.receive", "receive"));
   // The real forms of an on-curve point: only the format check can refuse them.
-  const form = (name: "compressed" | "hybrid") =>
-    new Uint8Array(ECDH.convertKey(recipient, "prime256v1", undefined, undefined, name) as Buffer);
+  const form = (name: "compressed" | "hybrid") => new Uint8Array(pointInForm(name, recipient));
   const [compressed, hybrid] = [form("compressed"), form("hybrid")];
   for (const bad of [compressed, hybrid, recipient.slice(0, 64)]) {
     assert.deepEqual(platform.hpkeSeal(bad, text("i"), text("a"), text("p")), {
