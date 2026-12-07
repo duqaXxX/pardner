@@ -155,6 +155,38 @@ test("Enter on a button is that button's: Cancel cancels, the default action con
   assert.equal(await focused(page), "alert-open");
 });
 
+test("a held Enter or Space never clicks a button inside: the repeats of a key are ignored, a text field keeps them", async () => {
+  await showGallery(page);
+  await openAlert();
+  const key = (keyCode: string, repeat: boolean) =>
+    (["keyDown", "char", "keyUp"] as const).map((type) => ({
+      type,
+      keyCode,
+      modifiers: repeat && type !== "keyUp" ? ["isAutoRepeat"] : [],
+    }));
+  // The focus is on Cancel: a repeat of Enter or Space is not its click.
+  await page.keys(key("\r", true));
+  await page.keys(key(" ", true));
+  await tabTo(page, confirm(true));
+  await page.keys(key("\r", true));
+  await page.keys(key(" ", true));
+  await new Promise((done) => setTimeout(done, 200));
+  assert.equal(await logged(page), "", "no repeat answered the question");
+  assert.ok(
+    await page.eval("document.querySelector('dialog[role=alertdialog]').open"),
+    "the question is still open",
+  );
+  // The first press of the same key is the button's.
+  await page.keys(key("\r", false));
+  await log("delete");
+  // A held key in a text field is typing: its repeats are not taken from it.
+  await openForm();
+  await page.eval("document.getElementById('dlg-field').value = ''");
+  await page.keys(key("a", true));
+  await page.keys(key(" ", true));
+  assert.equal(await page.eval("document.getElementById('dlg-field').value"), "a ");
+});
+
 test("a close the platform makes, with no Escape the page saw, is told to the owner once, and the owner decides", async () => {
   await showGallery(page);
   await openForm();
