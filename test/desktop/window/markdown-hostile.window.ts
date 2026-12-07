@@ -10,7 +10,7 @@ import { parse } from "../../../desktop/pages/shared/markdown/parse.ts";
 import type { Inline } from "../../../desktop/pages/shared/markdown/tree.ts";
 import { fixtureTexts, hostileFixtureTexts } from "../markdown/fixture-texts.ts";
 import { problems } from "./components.ts";
-import { openPage, type Page } from "./page-driver.ts";
+import { literal, openPage, type Page } from "./page-driver.ts";
 import { EVIL_FIELD, hostileTexts } from "./pages/hostile-texts.ts";
 import { testPages } from "./pages.ts";
 
@@ -30,15 +30,6 @@ interface Found {
   links: string[];
   text: string;
 }
-
-/**
- * `value` as JavaScript source for the driver: its line reader ends a line at U+2028 and U+2029 (Node's readline does),
- * which JSON leaves as they are, so the two are written as escapes. A text of the fixtures holds both.
- */
-const literal = (value: unknown): string =>
-  JSON.stringify(value)
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
 
 /**
  * Draws each text in turn in the page and reports what the root holds: the tag of every element, every attribute as

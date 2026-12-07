@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parse } from "../../../desktop/pages/shared/markdown/parse.ts";
 import { attribute, computed, problems } from "./components.ts";
-import { openPage, type Page } from "./page-driver.ts";
+import { literal, openPage, type Page } from "./page-driver.ts";
 import { testPages } from "./pages.ts";
 import { waitFor } from "./wait.ts";
 
@@ -22,8 +22,6 @@ before(async () => {
 });
 after(() => page.close());
 
-const json = JSON.stringify;
-
 /** Loads a clean page in a theme and draws `text` (`foldKey` as the thread gives it, none by default). */
 async function draw(
   text: string,
@@ -34,12 +32,12 @@ async function draw(
   if (options.theme === "dark") await page.eval("document.documentElement.dataset.theme = 'dark'");
   if (options.width !== undefined)
     await page.eval(`void (document.getElementById("root").style.width = "${options.width}px")`);
-  await page.eval(`show(${json(text)}, ${json(options.foldKey)})`);
+  await page.eval(`show(${literal(text)}, ${literal(options.foldKey)})`);
 }
 
 /** The result of `read` for every element `selector` names, in order. */
 const all = <T>(selector: string, read: string): Promise<T[]> =>
-  page.eval<T[]>(`[...document.querySelectorAll(${json(selector)})].map((el) => ${read})`);
+  page.eval<T[]>(`[...document.querySelectorAll(${literal(selector)})].map((el) => ${read})`);
 const style = (selector: string, property: string) => page.style(selector, property);
 const rect = (selector: string) =>
   page.eval<{
@@ -50,7 +48,7 @@ const rect = (selector: string) =>
     width: number;
     height: number;
   }>(
-    `(() => { const r = document.querySelector(${json(selector)}).getBoundingClientRect();
+    `(() => { const r = document.querySelector(${literal(selector)}).getBoundingClientRect();
       return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })()`,
   );
 const calls = async (method: string) =>
@@ -58,7 +56,7 @@ const calls = async (method: string) =>
 /** A real click at the centre of the `n`th element `selector` names (the driver's `click` takes the first). */
 async function clickNth(selector: string, n: number): Promise<void> {
   const at = await page.eval<{ x: number; y: number }>(
-    `(() => { const el = document.querySelectorAll(${json(selector)})[${n}]; el.scrollIntoView({ block: "center" });
+    `(() => { const el = document.querySelectorAll(${literal(selector)})[${n}]; el.scrollIntoView({ block: "center" });
       const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
   );
   await page.mouse("move", at.x, at.y);
@@ -454,9 +452,9 @@ test("an opened block stays open when its row is drawn again, and one block does
   assert.deepEqual(await all(".pd-md-fold", "el.textContent"), ["Show less", "Show all 40 lines"]);
   // The thread draws a row again as it scrolls in: another text, then this one under its key.
   await page.eval(`show("elsewhere")`);
-  await page.eval(`show(${json(text)}, "m1")`);
+  await page.eval(`show(${literal(text)}, "m1")`);
   assert.deepEqual(await all(".pd-md-fold", "el.textContent"), ["Show less", "Show all 40 lines"]);
-  await page.eval(`show(${json(text)}, "m2")`);
+  await page.eval(`show(${literal(text)}, "m2")`);
   assert.deepEqual(
     await all(".pd-md-fold", "el.textContent"),
     ["Show all 40 lines", "Show all 40 lines"],
@@ -593,18 +591,18 @@ const LINK = "[role=link]";
 const DIALOG = "dialog[open]";
 const PROMINENT = `${DIALOG} .pd-button-prominent`;
 const PLAIN = `${DIALOG} .pd-button-plain`;
-const shut = () => page.until(`document.querySelector(${json(DIALOG)}) === null`);
+const shut = () => page.until(`document.querySelector(${literal(DIALOG)}) === null`);
 /** Clicks the `n`th link and waits for the question the page asks before it opens anything. */
 async function ask(n = 0): Promise<void> {
   await clickNth(LINK, n);
-  await page.until(`document.querySelector(${json(DIALOG)}) !== null`);
+  await page.until(`document.querySelector(${literal(DIALOG)}) !== null`);
 }
 /** Answers the open question with Open. */
 async function open(): Promise<void> {
   await page.click(PROMINENT);
   await shut();
 }
-const focusedLink = () => page.eval<boolean>(`document.activeElement?.matches(${json(LINK)})`);
+const focusedLink = () => page.eval<boolean>(`document.activeElement?.matches(${literal(LINK)})`);
 
 test("a link is a span with the link role that asks first, and Open sends the address of its place in the list, from a paragraph, a heading, an item and a cell", async () => {
   const text = [
@@ -665,7 +663,7 @@ test("Cancel and Escape open nothing and give the focus back to the link, and Op
   await draw("a [b](https://example.com/b) c");
   await ask();
   assert.equal(
-    await page.eval(`document.activeElement.closest(${json(DIALOG)}) !== null`),
+    await page.eval(`document.activeElement.closest(${literal(DIALOG)}) !== null`),
     true,
     "the focus is inside the question",
   );
@@ -691,7 +689,7 @@ test("Enter and Space on a focused link ask the same question, and the key that 
   for (const key of ["\r", " "]) {
     await page.eval("document.querySelector('[role=link]').focus()");
     await page.type(key);
-    await page.until(`document.querySelector(${json(DIALOG)}) !== null`);
+    await page.until(`document.querySelector(${literal(DIALOG)}) !== null`);
     // The key's later events (its press, its release) reach the button the focus moved to: a click there would open the link.
     await page.press("Shift");
     assert.deepEqual(await calls("openLink"), [], `${JSON.stringify(key)} opened nothing`);
@@ -712,7 +710,7 @@ test("a key that is not Enter or Space opens no question", async () => {
   await page.press("a");
   await page.press("Tab");
   await page.press("Shift");
-  assert.equal(await page.eval(`document.querySelector(${json(DIALOG)}) === null`), true);
+  assert.equal(await page.eval(`document.querySelector(${literal(DIALOG)}) === null`), true);
   assert.deepEqual(await calls("openLink"), []);
 });
 
@@ -738,7 +736,11 @@ test("a held Enter or Space on a link, and the repeats a held key makes, open no
     await page.keys([{ type: "keyUp", keyCode }]);
     await sleep(300);
     assert.deepEqual(await calls("openLink"), [], `a held ${name} answered Open`);
-    assert.equal(await page.eval(`document.querySelector(${json(DIALOG)}) !== null`), true, name);
+    assert.equal(
+      await page.eval(`document.querySelector(${literal(DIALOG)}) !== null`),
+      true,
+      name,
+    );
   }
 });
 
@@ -747,7 +749,7 @@ test("a repeated keydown of Enter on a link asks nothing", async () => {
   await page.eval("document.querySelector('[role=link]').focus()");
   await page.keys([{ type: "keyDown", keyCode: "\r", modifiers: ["isAutoRepeat"] }]);
   await sleep(200);
-  assert.equal(await page.eval(`document.querySelector(${json(DIALOG)}) === null`), true);
+  assert.equal(await page.eval(`document.querySelector(${literal(DIALOG)}) === null`), true);
 });
 
 test("the question is drawn apart from the message: its clicks and keys reach no holder of the message, and the focus still returns to the link", async () => {
@@ -759,14 +761,14 @@ test("the question is drawn apart from the message: its clicks and keys reach no
   await ask();
   assert.equal(
     await page.eval(
-      `document.getElementById("root").contains(document.querySelector(${json(DIALOG)}))`,
+      `document.getElementById("root").contains(document.querySelector(${literal(DIALOG)}))`,
     ),
     false,
     "the dialog is not inside the element that holds the message",
   );
   assert.equal(
     await page.eval(
-      `document.querySelector(${json(DIALOG)}).parentElement.parentElement === document.body`,
+      `document.querySelector(${literal(DIALOG)}).parentElement.parentElement === document.body`,
     ),
     true,
   );
@@ -804,17 +806,21 @@ test("the question shows the address that opens, and one written with an invisib
     "https://good.com/a\u2066b\u2069",
   ]) {
     const decision = parse(`[x](${written})`);
-    assert.equal(decision.type, "read", json(written));
+    assert.equal(decision.type, "read", literal(written));
     const offered = decision.type === "read" ? decision.links[0] : undefined;
-    assert.equal(typeof offered, "string", json(written));
+    assert.equal(typeof offered, "string", literal(written));
     await draw(`[x](${written})`);
     await ask();
     const lines = await all<string>(`${DIALOG} .pd-dialog-body > *`, "el.textContent");
-    assert.equal(lines[0], offered, json(written));
-    assert.doesNotMatch(lines.join(""), /[\u200b\u202e\u2066\u2069]/, json(written));
+    assert.equal(lines[0], offered, literal(written));
+    assert.doesNotMatch(lines.join(""), /[\u200b\u202e\u2066\u2069]/, literal(written));
     await open();
     await asked("openLink", 1);
-    assert.deepEqual((await calls("openLink")).at(-1)?.argument, { url: offered }, json(written));
+    assert.deepEqual(
+      (await calls("openLink")).at(-1)?.argument,
+      { url: offered },
+      literal(written),
+    );
   }
 });
 
@@ -838,7 +844,7 @@ test("a selection inside a link's label, made by a drag, does not ask; a plain c
     "the drag selected text",
   );
   await sleep(200);
-  assert.equal(await page.eval(`document.querySelector(${json(DIALOG)}) === null`), true);
+  assert.equal(await page.eval(`document.querySelector(${literal(DIALOG)}) === null`), true);
   assert.deepEqual(await calls("openLink"), []);
   await page.eval("getSelection().removeAllRanges()");
   await ask(); // with no selection a click asks
@@ -854,15 +860,15 @@ test("Enter or Space with Ctrl, Meta or Alt on a link asks nothing, and Shift st
       await page.press(key, [modifier]);
       await sleep(150);
       assert.equal(
-        await page.eval(`document.querySelector(${json(DIALOG)}) === null`),
+        await page.eval(`document.querySelector(${literal(DIALOG)}) === null`),
         true,
-        `${modifier}+${json(key)} asked`,
+        `${modifier}+${literal(key)} asked`,
       );
     }
   }
   await page.eval("document.querySelector('[role=link]').focus()");
   await page.press("\r", ["shift"]);
-  await page.until(`document.querySelector(${json(DIALOG)}) !== null`);
+  await page.until(`document.querySelector(${literal(DIALOG)}) !== null`);
 });
 
 test("an attacker's address reaches the question as text alone, and nothing runs", async () => {
@@ -880,7 +886,7 @@ test("an attacker's address reaches the question as text alone, and nothing runs
     await draw(text);
     await ask();
     const shown = await page.eval<{ lines: string[]; elements: string[]; attributes: string[] }>(
-      `(() => { const d = document.querySelector(${json(DIALOG)});
+      `(() => { const d = document.querySelector(${literal(DIALOG)});
         return { lines: [...d.querySelectorAll(".pd-dialog-body > *")].map((el) => el.textContent),
           elements: [...d.querySelectorAll("*")].map((el) => el.tagName.toLowerCase()),
           attributes: [...d.querySelectorAll("*")].flatMap((el) => el.getAttributeNames()) }; })()`,
@@ -950,8 +956,8 @@ test("the pointing hand comes from the base sheet, and a link looks like one", a
 test("a link as long as the paragraph flows on from the text before it, as inline text does", async () => {
   const measure = (text: string) =>
     page.eval<{ pRight: number; right: number; rects: number; top: number; pTop: number }>(
-      `(() => { document.getElementById("root").style.width = "300px"; show(${json(text)});
-        const p = document.querySelector("#root p").getBoundingClientRect(); const link = document.querySelector(${json(LINK)});
+      `(() => { document.getElementById("root").style.width = "300px"; show(${literal(text)});
+        const p = document.querySelector("#root p").getBoundingClientRect(); const link = document.querySelector(${literal(LINK)});
         const first = link.getClientRects()[0];
         return { pRight: p.right, right: link.getBoundingClientRect().right, rects: link.getClientRects().length, top: first.top, pTop: p.top }; })()`,
     );

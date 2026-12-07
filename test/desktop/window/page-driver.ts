@@ -54,6 +54,17 @@ function fakePreload(): string {
   return built;
 }
 
+/**
+ * `value` as JavaScript source for `eval`, safe to put inside an expression: the driver's line reader ends a line at
+ * U+2028 and U+2029 (Node's readline does), which JSON leaves as they are, and `<`, `>` and `/` are written as escapes
+ * so that a text can close no tag or comment around the code (the usual sanitiser for code built from a value).
+ */
+export const literal = (value: unknown): string =>
+  (JSON.stringify(value) ?? "undefined").replace(
+    /[<>/\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+
 /** One raw key event for `Page.keys`: `keyCode` as `press` takes it, `isAutoRepeat` among the modifiers for a held key's repeat. */
 export interface KeyEvent {
   type: "keyDown" | "char" | "keyUp";
