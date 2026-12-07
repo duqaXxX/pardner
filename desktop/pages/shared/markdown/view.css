@@ -1,0 +1,268 @@
+/*
+ * The Markdown view (`MarkdownView.swift`, `CodeBlock`, `TableCard`, `InlineCodeText`): a flat column of rows, each
+ * its quote bars, list indent and marker, and body. The colours are the design tokens'. The sizes (type sizes, line
+ * heights, paddings, the radii of the blocks, the 28 high header, the 32 high rows) are the Swift views' own literals,
+ * copied as numbers: a comment beside a rule names the Swift line it comes from where it has one, and the gaps between
+ * pieces are tokens.
+ */
+
+/* A list is a `ul` the stylesheet takes the bullets from: the marker is drawn in its row, so that the text of the
+   view's own `•` and ordinals (a list's own start) are what a person sees and a screen reader hears. */
+.pd-md-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One row of a piece. The space above a piece is on its marker and body together, so that a marker stays on its
+   text's first line, and on each bar it begins: a bar both pieces have carries none and runs through the gap. */
+.pd-md-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+.pd-md-gap-heading-before {
+  margin-top: var(--space-heading-before);
+}
+
+.pd-md-gap-heading-after {
+  margin-top: var(--space-heading-after);
+}
+
+.pd-md-gap-block-gap {
+  margin-top: var(--space-block-gap);
+}
+
+.pd-md-gap-item-gap {
+  margin-top: var(--space-item-gap);
+}
+
+.pd-md-gap-paragraph-gap {
+  margin-top: var(--space-paragraph-gap);
+}
+
+/* A quote bar and the room between it and its text. */
+.pd-md-bar {
+  flex: none;
+  align-self: stretch;
+  width: var(--space-quote-bar);
+  margin-right: var(--space-quote-pad);
+  background: var(--color-line);
+}
+
+/* A list step: the bullet hangs at its left and the text starts one step in. A marker such as `100.` keeps its
+   width and pushes the text (MarkdownView.swift: `.fixedSize().padding(.trailing, 6).frame(minWidth: listStep)`). */
+.pd-md-indent {
+  flex: none;
+  width: var(--space-list-indent);
+}
+
+.pd-md-marker {
+  flex: none;
+  min-width: var(--space-list-indent);
+  padding-right: 6px;
+  white-space: nowrap;
+}
+
+.pd-md-body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Text keeps its line ends and wraps a word that does not fit, as SwiftUI's Text does. */
+.pd-md-body p,
+.pd-md-plain {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Headings: semibold, level 1 Inter 16 on 24 and the others 14 on 22 (`PardnerFont.headingSize1`). */
+.pd-md-body :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pd-md-body h1 {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+/* Strong is one step heavier than its base: semibold on a regular one, bold on a semibold one (`MarkdownFonts`). */
+.pd-md strong {
+  font-weight: 600;
+}
+
+.pd-md :is(h1, h2, h3, h4, h5, h6, th) strong {
+  font-weight: 700;
+}
+
+.pd-md del {
+  text-decoration: line-through;
+}
+
+/* A code span: JetBrains Mono 12.5. On the ground in a paragraph or heading, widened by the code pad and the edge
+   (`InlineCodeText.inset`); in a list item or a cell it is muted with no ground. */
+.pd-md-span {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.pd-md-span-ground {
+  padding: 1px calc(var(--space-code-pad) + 1px);
+  border-radius: var(--radius-code);
+  background: var(--color-code-inline);
+}
+
+.pd-md-span-muted {
+  color: var(--color-muted);
+}
+
+/* A link: the text's own type in the brand colour, underlined. It is a span, which flows and breaks across lines as
+   the text around it does; the pointing hand comes from `base.css` by its role. */
+.pd-md-link {
+  color: var(--color-brand-text);
+  text-decoration: underline;
+}
+
+.pd-md-link:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 1px;
+}
+
+.pd-md-rule {
+  width: 100%;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--color-line);
+}
+
+/* A code block: on the code ground with a hairline (`RoundedRectangle(cornerRadius: 8)`), a 28 high header with the
+   language and the copy button. The button is 20 square (`.frame(width: 20, height: 20)`). */
+.pd-md-code {
+  --button-icon-size: 20px;
+  position: relative;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-code-bg);
+}
+
+.pd-md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 12px;
+}
+
+.pd-md-code-lang {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The text wraps at the box's width, a continuation starting at its left edge; without a header the corner button
+   takes the room at the right of the first line. */
+.pd-md-code pre {
+  margin: 0;
+  padding: 12px 34px 12px 12px;
+  font: 400 12.5px/20px var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pd-md-code pre.pd-md-pre-named {
+  padding: 2px 12px 12px;
+}
+
+.pd-md-code pre.pd-md-pre-footed {
+  padding-bottom: 6px;
+}
+
+.pd-md-copy-corner {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.pd-md-code svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+
+.pd-md-fold {
+  display: block;
+  margin: 0 0 10px 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+/* A table: a card on the container ground (`TableCard`), cells 6 above and below in rows at least 32 high, 16 between
+   columns and 12 at the card's ends; the header 12 semibold muted, a body row one point under the text. */
+.pd-md-table {
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-container);
+}
+
+.pd-md-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.pd-md-table thead tr {
+  background: var(--color-table-head);
+}
+
+.pd-md-table tbody tr {
+  border-top: 1px solid var(--color-line);
+}
+
+.pd-md-table :is(th, td) {
+  height: 32px;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.pd-md-table :is(th, td):first-child {
+  padding-left: 12px;
+}
+
+.pd-md-table :is(th, td):last-child {
+  padding-right: 12px;
+}
+
+.pd-md-table th {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pd-md-table th .pd-md-span {
+  font-size: 12px;
+}
+
+/* A column of numbers: aligned right, the digits at one width so that the figures line up. */
+.pd-md-table .pd-md-numeric {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

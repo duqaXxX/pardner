@@ -54,6 +54,13 @@ function fakePreload(): string {
   return built;
 }
 
+/** One raw key event for `Page.keys`: `keyCode` as `press` takes it, `isAutoRepeat` among the modifiers for a held key's repeat. */
+export interface KeyEvent {
+  type: "keyDown" | "char" | "keyUp";
+  keyCode: string;
+  modifiers?: string[];
+}
+
 export interface Page {
   /**
    * Loads `<page>` from the origin of the kind of `as` (the main window's, by default: `app://main/`)
@@ -78,6 +85,8 @@ export interface Page {
   type(text: string): Promise<void>;
   /** A key's own events; `modifiers` are held for them (`meta` is Cmd). */
   press(key: string, modifiers?: Array<"shift" | "control" | "alt" | "meta">): Promise<void>;
+  /** Raw key events in order, as the system makes them; `isAutoRepeat` in `modifiers` is the repeat of a held key. */
+  keys(events: KeyEvent[]): Promise<void>;
   /**
    * One real mouse event at a point of the page, in CSS pixels: a drag is a `down`, some `move`s and an `up`;
    * `clicks` is 2 on the second press and release of a double click. A `click` is all three at an element's centre.
@@ -179,6 +188,7 @@ export async function openPage(
     },
     type: (text) => send("type", text),
     press: (key, modifiers = []) => send("press", { key, modifiers }),
+    keys: (events) => send("keys", events),
     mouse: (type, x, y, { clicks = 1, button } = {}) =>
       send("mouse", { type, x, y, clicks, button }),
     wheel: (x, y, deltaY) => send("wheel", { x, y, deltaY }),
