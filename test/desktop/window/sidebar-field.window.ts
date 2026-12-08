@@ -9,6 +9,7 @@ import { attribute, computed, problems, styleIs } from "./components.ts";
 import type { Page } from "./page-driver.ts";
 import {
   acts,
+  called,
   change,
   channel,
   count,
@@ -393,6 +394,7 @@ const off = () =>
 test("a field is off while the device is not current: it takes no text and sends nothing", async () => {
   await newSection();
   await page.type("Home");
+  await page.until(`document.querySelector(${JSON.stringify(FIELD)}).value === "Home"`);
   await give(page, { current: false });
   assert.deepEqual(await off(), [true, "true"]);
   assert.equal(
@@ -423,6 +425,7 @@ test("a field opened while the device is not current has the focus, and closes w
   await page.set({ popMenu: "rename" });
   await page.eval("side.hold('popMenu')");
   await rightClick(page, `${headerOf(W)} .pd-side-fold`);
+  await called(page, "popMenu");
   await give(page, { current: false });
   await page.eval("side.release('popMenu')");
   await open();

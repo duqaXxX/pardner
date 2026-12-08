@@ -14,6 +14,7 @@ import {
   answered,
   arrangement,
   calls,
+  choose,
   chosen,
   devices,
   frames,
@@ -232,7 +233,7 @@ test("the window opens on the channel it was opened with, and follows each time 
 
 test("a deletion of the channel shown moves the choice to the one above it", async () => {
   const event = await three();
-  await page.click(`[data-channel="${THREE}"] .pd-row-main`);
+  await choose(page, THREE);
   await tell(page, event({ is: "erase", channel: THREE }));
   await page.until(`document.querySelectorAll(".pd-side-list [data-channel]").length === 2`);
   assert.equal(await chosen(page), TWO);
@@ -240,7 +241,7 @@ test("a deletion of the channel shown moves the choice to the one above it", asy
 
 test("the channel the arrangement names as the Panels channel leaves the list and the screen", async () => {
   await three();
-  await page.click(`[data-channel="${TWO}"] .pd-row-main`);
+  await choose(page, TWO);
   await tell(page, arrangement([], { panels: TWO }));
   await page.until(`document.querySelectorAll(".pd-side-list [data-channel]").length === 2`);
   assert.equal(await chosen(page), ONE);

@@ -14,6 +14,7 @@ import {
   answered,
   arrangement,
   calls,
+  choose,
   chosen,
   frames,
   names,
@@ -124,7 +125,7 @@ test("a first device: names, three sections and a move, drawn as the link told t
 
 test("a reconnection: the reset empties the list, the replay refills it, and the choice and the cover stay as they were", async () => {
   await first();
-  await page.click(`[data-channel="${FOUR}"] .pd-row-main`);
+  await choose(page, FOUR);
   await page.emit("link:light", "reconnecting");
   // The link starts the connection over: what it replays comes after a reset.
   await tell(page, { is: "reset" });
@@ -175,6 +176,7 @@ test("a reset in the middle of the work: a rename in progress closes, and a new 
   await rightClick(page, `[data-channel="${ONE}"] .pd-row-main`);
   await page.until(`document.querySelector(".pd-side-field input") !== null`);
   await page.type("Later");
+  await page.until(`document.querySelector(".pd-side-field input").value === "Later"`);
   // The link starts over again while the name is typed.
   await tell(page, { is: "reset" }, arrangement([], { current: false }));
   await page.until(`document.querySelector(".pd-side-line") !== null`);

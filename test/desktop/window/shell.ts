@@ -124,6 +124,17 @@ export const chosen = (page: Page): Promise<string | null> =>
     `document.querySelector(".pd-side-list [aria-current]")?.closest("[data-channel]")?.dataset.channel ?? null`,
   );
 
+/**
+ * Chooses a channel by a click and waits until the page has heard it: the driver's click returns before the page
+ * handles it, so what a test tells next could pass it.
+ */
+export async function choose(page: Page, channel: Hex): Promise<void> {
+  await page.click(`[data-channel="${channel}"] .pd-row-main`);
+  await page.until(
+    `document.querySelector(".pd-side-list [aria-current]")?.closest("[data-channel]")?.dataset.channel === "${channel}"`,
+  );
+}
+
 /** The arguments of the calls of `method` the page made, in order. */
 export const calls = async (page: Page, method: string): Promise<unknown[]> =>
   (await page.calls()).filter((call) => call.method === method).map((call) => call.argument);
