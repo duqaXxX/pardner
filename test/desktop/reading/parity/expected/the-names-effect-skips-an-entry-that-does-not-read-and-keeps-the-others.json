@@ -1,0 +1,65 @@
+{
+  "case" : "the-names-effect-skips-an-entry-that-does-not-read-and-keeps-the-others",
+  "snapshots" : [
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+          "0101010101010101010101010101010101010101010101010101010101010101" : "docs"
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+            "0101010101010101010101010101010101010101010101010101010101010101" : "docs"
+          },
+          "devices" : {
+            "0505050505050505050505050505050505050505050505050505050505050505" : ""
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 0
+    }
+  ]
+}

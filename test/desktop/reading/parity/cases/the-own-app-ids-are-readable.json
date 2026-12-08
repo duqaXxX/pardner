@@ -1,0 +1,14 @@
+{
+  "name": "the-own-app-ids-are-readable",
+  "from": [
+    "ConversationTests.testTheOwnAppIdsAreReadable"
+  ],
+  "steps": [
+    {
+      "own": [
+        "0606060606060606060606060606060606060606060606060606060606060606"
+      ],
+      "ownBots": []
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "name": "a-profile-carries-the-root-of-its-folders-as-one-pair",
+  "from": [
+    "ConversationTests.testAProfileCarriesTheRootOfItsFoldersAsOnePair"
+  ],
+  "steps": [
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "folders": [
+            "app"
+          ],
+          "root": "/work/my projects"
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "folders": [
+            "app"
+          ]
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "folders": [],
+          "root": "/"
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "root": "/work"
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "folders": [
+            "app"
+          ],
+          "root": 5
+        }
+      }
+    }
+  ]
+}

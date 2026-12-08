@@ -1,0 +1,245 @@
+{
+  "case" : "the-bot-names-and-avatars-of-the-pairing-store-replace-the-held-ones",
+  "snapshots" : [
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+          "0303030303030303030303030303030303030303030303030303030303030303" : "mini"
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 0
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+          "0303030303030303030303030303030303030303030303030303030303030303" : "0102"
+        },
+        "botNames" : {
+          "0303030303030303030303030303030303030303030303030303030303030303" : "mini"
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 1
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+          "0303030303030303030303030303030303030303030303030303030303030303" : "0102"
+        },
+        "botNames" : {
+          "0303030303030303030303030303030303030303030303030303030303030303" : "mini"
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 2
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+          "0303030303030303030303030303030303030303030303030303030303030303" : "0102"
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 3
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "name": "a-profile-carries-its-model-list-and-an-entry-that-does-not-read-is-left-out",
+  "from": [
+    "SessionSettingsTests.testAProfileCarriesItsModelListAndAnEntryThatDoesNotReadIsLeftOut"
+  ],
+  "steps": [
+    {
+      "event": "profile",
+      "value": {
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "models": [
+            {
+              "value": "default",
+              "name": "Default (recommended)",
+              "effort": [
+                "low",
+                "high"
+              ],
+              "default": true
+            },
+            {
+              "value": "haiku",
+              "name": "Haiku"
+            },
+            {
+              "value": "two words",
+              "name": "Not a value"
+            },
+            {
+              "name": "No value"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini"
+        }
+      }
+    }
+  ]
+}

@@ -18,6 +18,7 @@ import {
   tabTo,
 } from "./components.ts";
 import type { Page } from "./page-driver.ts";
+import { literal } from "./page-driver.ts";
 
 let page: Page;
 before(async () => {
@@ -33,7 +34,7 @@ const open = async () => {
   await page.until(`document.querySelector("${MENU}") !== null`);
 };
 const onItem = (n: number) =>
-  page.until(`document.activeElement === document.querySelector(${JSON.stringify(ITEM(n))})`);
+  page.until(`document.activeElement === document.querySelector(${literal(ITEM(n))})`);
 const gone = () => page.until(`document.querySelector("${MENU}") === null`);
 
 test("at rest only the button shows: it names the menu and says it opens one", async () => {

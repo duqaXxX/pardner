@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { attribute, openGallery, problems, showGallery } from "./components.ts";
 import type { Page } from "./page-driver.ts";
+import { literal } from "./page-driver.ts";
 import { GALLERY_HOSTILE } from "./pages/gallery-texts.ts";
 
 let page: Page;
@@ -21,8 +22,8 @@ const ALLOWED = ["BUTTON", "DIV", "SECTION", "SPAN", "P", "H2"];
 
 const stranger = (root: string) =>
   page.eval<string[]>(
-    `[...document.querySelectorAll(${JSON.stringify(`${root} *`)})]
-      .filter((el) => !${JSON.stringify(ALLOWED)}.includes(el.tagName)).map((el) => el.tagName)`,
+    `[...document.querySelectorAll(${literal(`${root} *`)})]
+      .filter((el) => !${literal(ALLOWED)}.includes(el.tagName)).map((el) => el.tagName)`,
   );
 const handlers = () =>
   page.eval<string[]>(

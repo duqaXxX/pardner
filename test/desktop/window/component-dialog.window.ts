@@ -18,6 +18,7 @@ import {
   tabTo,
 } from "./components.ts";
 import type { Page } from "./page-driver.ts";
+import { literal } from "./page-driver.ts";
 
 let page: Page;
 before(async () => {
@@ -31,7 +32,7 @@ const inside = () => page.eval<boolean>("document.activeElement.closest('dialog[
 const confirm = (alert = false) =>
   `${alert ? "dialog[role=alertdialog]" : "dialog[role=dialog]"} .pd-button-prominent`;
 const log = (expected: string) =>
-  page.until(`document.getElementById('log').textContent === ${JSON.stringify(expected)}`);
+  page.until(`document.getElementById('log').textContent === ${literal(expected)}`);
 
 async function openForm() {
   await page.click("#dlg-open");
@@ -218,7 +219,7 @@ test("Enter confirms only from a text field or the dialog itself: a link, a sele
   );
   let seen = 0;
   for (const id of ["gone-link", "gone-select", "gone-check", "gone-tab"]) {
-    await page.eval(`document.getElementById(${JSON.stringify(id)}).focus()`);
+    await page.eval(`document.getElementById(${literal(id)}).focus()`);
     await page.press("Enter");
     // The document's listener runs after the dialog's handler: once it has counted, the handler has run.
     await page.until(`globalThis.__enters === ${++seen}`);

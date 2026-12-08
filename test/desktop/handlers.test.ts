@@ -18,7 +18,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type Content, type Events, REQUESTS } from "../../desktop/host-interface.ts";
+import {
+  type Content,
+  type Events,
+  type MenuItem,
+  REQUESTS,
+} from "../../desktop/host-interface.ts";
 import {
   createMainHandlers,
   type LoginItem,
@@ -170,7 +175,11 @@ test("a menu answers the id of the item chosen, and null when none or a separato
   ] as const;
   answers.menu = 2;
   assert.equal(await handlers.popMenu(from, { items: [...items] }), "delete");
-  assert.deepEqual(calls[0], ["popMenu", 7, ["Open", null, "Delete"]]);
+  assert.deepEqual(calls[0], [
+    "popMenu",
+    7,
+    [{ label: "Open", enabled: true }, null, { label: "Delete", enabled: true }],
+  ]);
   answers.menu = 0;
   assert.equal(await handlers.popMenu(from, { items: [...items] }), "open");
   for (const chosen of [null, 1, 3, -1]) {
@@ -180,6 +189,99 @@ test("a menu answers the id of the item chosen, and null when none or a separato
   calls.length = 0;
   assert.equal(await handlers.popMenu(from, { items: [] }), null);
   assert.deepEqual(calls, [], "no menu with nothing in it");
+});
+
+test("a submenu is shown with its own entries, and the index chosen counts every entry of the menu, a submenu's in place of itself", async () => {
+  const { handlers, calls, answers } = harness();
+  const items: MenuItem[] = [
+    { is: "item", id: "rename", label: "Rename…" },
+    {
+      is: "submenu",
+      label: "Move to Section",
+      items: [
+        { is: "item", id: "to-a", label: "A" },
+        { is: "separator" },
+        { is: "item", id: "new", label: "New Section…" },
+      ],
+    },
+    { is: "item", id: "delete", label: "Delete", danger: true },
+  ];
+  const choose = async (index: number | null) => {
+    answers.menu = index;
+    return handlers.popMenu(from, { items });
+  };
+  assert.equal(await choose(0), "rename");
+  assert.deepEqual(calls[0], [
+    "popMenu",
+    7,
+    [
+      { label: "Rename…", enabled: true },
+      {
+        label: "Move to Section",
+        enabled: true,
+        items: [{ label: "A", enabled: true }, null, { label: "New Section…", enabled: true }],
+      },
+      { label: "Delete", enabled: true },
+    ],
+  ]);
+  assert.equal(await choose(1), "to-a");
+  assert.equal(await choose(3), "new");
+  assert.equal(await choose(4), "delete");
+  // The separator inside the submenu, nothing, and an index past the entries answer nothing.
+  for (const chosen of [2, null, 5, -1, 1.5])
+    assert.equal(await choose(chosen), null, String(chosen));
+  // A menu of a submenu alone is a menu.
+  answers.menu = 0;
+  const alone: MenuItem[] = [
+    { is: "submenu", label: "S", items: [{ is: "item", id: "x", label: "X" }] },
+  ];
+  assert.equal(await handlers.popMenu(from, { items: alone }), "x");
+});
+
+test("an entry that is off is shown off and answers nothing, and so does every entry of a submenu that is off", async () => {
+  const { handlers, calls, answers } = harness();
+  const items: MenuItem[] = [
+    { is: "item", id: "rename", label: "Rename…", enabled: false },
+    { is: "item", id: "copy", label: "Copy", enabled: true },
+    {
+      is: "submenu",
+      label: "Move",
+      items: [
+        { is: "item", id: "a", label: "A" },
+        { is: "item", id: "b", label: "B", enabled: false },
+      ],
+    },
+    {
+      is: "submenu",
+      label: "Off",
+      enabled: false,
+      items: [{ is: "item", id: "c", label: "C" }],
+    },
+  ];
+  const choose = async (index: number) => {
+    answers.menu = index;
+    return handlers.popMenu(from, { items });
+  };
+  await choose(0);
+  assert.deepEqual(calls[0]?.[2], [
+    { label: "Rename…", enabled: false },
+    { label: "Copy", enabled: true },
+    {
+      label: "Move",
+      enabled: true,
+      items: [
+        { label: "A", enabled: true },
+        { label: "B", enabled: false },
+      ],
+    },
+    { label: "Off", enabled: false, items: [{ label: "C", enabled: true }] },
+  ]);
+  // The system never answers an entry that is off, but a seam that did would be told nothing was chosen.
+  assert.equal(await choose(0), null, "an item that is off");
+  assert.equal(await choose(1), "copy");
+  assert.equal(await choose(2), "a");
+  assert.equal(await choose(3), null, "an item of a submenu that is off, itself off");
+  assert.equal(await choose(4), null, "an item that is on, in a submenu that is off");
 });
 
 test("the clipboard gets the text, and the emoji panel is asked for", async () => {

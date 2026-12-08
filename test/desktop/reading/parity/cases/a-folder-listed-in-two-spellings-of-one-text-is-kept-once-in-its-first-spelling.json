@@ -1,0 +1,38 @@
+{
+  "name": "a-folder-listed-in-two-spellings-of-one-text-is-kept-once-in-its-first-spelling",
+  "from": [
+    "Conversation.swift 1073-1076: `unique` is a `Set<String>`, which takes canonical equivalents for one"
+  ],
+  "steps": [
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "folders": [
+            "café",
+            "a",
+            "café",
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "folders": [
+            "café",
+            "café"
+          ]
+        }
+      }
+    }
+  ]
+}

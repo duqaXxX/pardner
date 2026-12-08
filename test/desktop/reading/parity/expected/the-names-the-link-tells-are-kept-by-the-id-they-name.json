@@ -1,0 +1,129 @@
+{
+  "case" : "the-names-the-link-tells-are-kept-by-the-id-they-name",
+  "snapshots" : [
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+          "0101010101010101010101010101010101010101010101010101010101010101" : "docs"
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+            "0101010101010101010101010101010101010101010101010101010101010101" : "docs"
+          },
+          "devices" : {
+            "0303030303030303030303030303030303030303030303030303030303030303" : "Mac one"
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "Ada"
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "personName" : "Ada",
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "name" : "Ada",
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 0
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+            "0303030303030303030303030303030303030303030303030303030303030303" : "Mac one"
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "Ada"
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "personName" : "Ada",
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "name" : "Ada",
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 1
+    }
+  ]
+}

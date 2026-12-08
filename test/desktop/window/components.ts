@@ -3,7 +3,7 @@
  * and the readings of a page they all make. A component's file opens a page in `before`, as the sample's does.
  */
 import assert from "node:assert/strict";
-import { openPage, type Page } from "./page-driver.ts";
+import { literal, openPage, type Page } from "./page-driver.ts";
 import { testPages } from "./pages.ts";
 import { waitFor } from "./wait.ts";
 
@@ -16,19 +16,18 @@ export async function showGallery(page: Page, theme: "light" | "dark" = "light")
   if (theme === "dark") await page.eval("document.documentElement.dataset.theme = 'dark'");
 }
 
-const json = JSON.stringify;
-const first = (selector: string) => `document.querySelector(${json(selector)})`;
+const first = (selector: string) => `document.querySelector(${literal(selector)})`;
 
 /** The value a CSS property takes from a declaration, as the engine computes it: a token's `var(--color-brand)` as `rgb(...)`. */
 export const computed = (page: Page, property: string, value: string): Promise<string> =>
   page.eval(
-    `(() => { const el = document.createElement("i"); el.style.setProperty(${json(property)}, ${json(value)});
-      document.body.append(el); const out = getComputedStyle(el).getPropertyValue(${json(property)}); el.remove(); return out; })()`,
+    `(() => { const el = document.createElement("i"); el.style.setProperty(${literal(property)}, ${literal(value)});
+      document.body.append(el); const out = getComputedStyle(el).getPropertyValue(${literal(property)}); el.remove(); return out; })()`,
   );
 
 /** Whether the first element of `selector` matches a pseudo-class (`:hover`, `:focus-visible`, `:active`). */
 export const matches = (page: Page, selector: string, pseudo: string): Promise<boolean> =>
-  page.eval(`${first(selector)}.matches(${json(pseudo)})`);
+  page.eval(`${first(selector)}.matches(${literal(pseudo)})`);
 
 /**
  * Waits until the first element of `selector` matches a pseudo-class, or stops matching it (`expected` false), and
@@ -92,7 +91,7 @@ export const logged = (page: Page): Promise<string> => page.text("#log");
 export const problems = (page: Page): Promise<string[]> => page.eval("globalThis.__problems");
 
 export const attribute = (page: Page, selector: string, name: string): Promise<string | null> =>
-  page.eval(`${first(selector)}.getAttribute(${json(name)})`);
+  page.eval(`${first(selector)}.getAttribute(${literal(name)})`);
 
 /** A real mouse move onto the element (the driver's click puts the pointer there and leaves it), and the wait for the engine to see it. */
 export async function hover(page: Page, selector: string): Promise<void> {
@@ -128,7 +127,7 @@ export async function tab(page: Page): Promise<void> {
 export async function tabTo(page: Page, selector: string, limit = 40): Promise<void> {
   for (let n = 0; n < limit; n++) {
     await tab(page);
-    if (await page.eval(`document.activeElement?.matches(${json(selector)}) ?? false`)) return;
+    if (await page.eval(`document.activeElement?.matches(${literal(selector)}) ?? false`)) return;
   }
   throw new Error(`Tab did not reach ${selector} in ${limit} presses`);
 }

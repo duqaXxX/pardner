@@ -30,7 +30,7 @@ test("the app's own window: the built page, a locked-down engine, the contract's
     schemeHandled: boolean;
     userData: string;
     header: Record<string, string>;
-    info: { name: unknown; version: unknown };
+    info: { name: unknown; version: unknown; computerName: unknown };
     page: { frame: number; require: string; process: string; Buffer: string; host: string[] };
   };
   assert.equal(live.url, "app://main/");
@@ -59,6 +59,9 @@ test("the app's own window: the built page, a locked-down engine, the contract's
   assert.deepEqual(live.page.host.sort(), [...HOST_METHODS].sort());
   assert.equal(typeof live.info.name, "string");
   assert.equal(typeof live.info.version, "string");
+  // The real main process answers the computer's name through the real router and preload.
+  assert.equal(typeof live.info.computerName, "string");
+  assert.ok((live.info.computerName as string).length > 0);
   assert.equal(live.header["cache-control"], "no-store");
   assert.equal(live.header["x-content-type-options"], "nosniff");
   assert.match(

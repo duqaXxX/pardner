@@ -1,0 +1,44 @@
+{
+  "name": "a-profile-carries-the-panels-the-bot-serves",
+  "from": [
+    "ConversationTests.testAProfileCarriesThePanelsTheBotServes"
+  ],
+  "steps": [
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini"
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "panels": [
+            "files",
+            "later",
+            3
+          ]
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "panels": []
+        }
+      }
+    }
+  ]
+}

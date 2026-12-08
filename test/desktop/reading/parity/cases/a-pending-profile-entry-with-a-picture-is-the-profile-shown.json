@@ -1,0 +1,36 @@
+{
+  "name": "a-pending-profile-entry-with-a-picture-is-the-profile-shown",
+  "from": [
+    "Conversation.swift 819-835: the entry this device is writing, its picture included"
+  ],
+  "steps": [
+    {
+      "event": "names",
+      "value": {
+        "do": "names",
+        "names": [
+          {
+            "kind": 15,
+            "target": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": "Ada",
+            "icon": { "$hex": "09" }
+          }
+        ]
+      }
+    },
+    {
+      "event": "profile-write",
+      "value": {
+        "do": "profile-write",
+        "current": true,
+        "behind": false,
+        "base": true,
+        "pending": {
+          "name": "Ada L",
+          "icon": { "$hex": "0405" }
+        },
+        "notApplied": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "name": "the-profile-write-flags-and-a-pending-entry-without-a-name",
+  "from": [
+    "Conversation.swift 819-835: each flag of the profile-write state, and an entry that is none"
+  ],
+  "steps": [
+    {
+      "event": "names",
+      "value": {
+        "do": "names",
+        "names": [
+          {
+            "kind": 15,
+            "target": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": "Ada"
+          }
+        ]
+      }
+    },
+    {
+      "event": "profile-write",
+      "value": {
+        "do": "profile-write",
+        "current": true,
+        "behind": true,
+        "base": false,
+        "pending": null,
+        "notApplied": true
+      }
+    },
+    {
+      "event": "profile-write",
+      "value": {
+        "do": "profile-write",
+        "current": false,
+        "behind": false,
+        "base": true,
+        "pending": {
+          "name": 5
+        },
+        "notApplied": false
+      }
+    },
+    {
+      "event": "profile-write",
+      "value": {
+        "do": "profile-write",
+        "current": false,
+        "behind": false,
+        "base": false,
+        "pending": null,
+        "notApplied": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,380 @@
+/**
+ * The page's one store of the reading model (plan 2.2 to 2.4; `ConversationModel` of the Swift app): it hears the link's readings and the
+ * device list, takes them in order through one queue, and holds one snapshot, replaced only when the model or the history's state changed.
+ * What it holds is the page's memory alone, emptied by a reset and by `stop()` (plan 3).
+ */
+import type { DevicesState, HostApi, Reading } from "../../../host-interface.ts";
+import { answerName } from "./answer-name.ts";
+import { type History, paging } from "./history.ts";
+import { type Hex, isRecord, type Ref, readBytesId, readHex, refKey } from "./ids.ts";
+import {
+  emptyReading,
+  type ReadingState,
+  setBotAvatars,
+  setBotNames,
+  setOwn,
+  takeArrangement,
+  takeDropped,
+  takeNames,
+  takeProfile,
+  takeProfileWrite,
+  takeUsage,
+  takeViews,
+} from "./reading.ts";
+
+/** Where the reading of the older history stands (`HistoryModel`'s observed fields): a key is a channel's id, or it with a thread's key. */
+export interface HistoryState {
+  /** The start set is answered, until a relay restart asks again. */
+  readonly loaded: boolean;
+  /** The link reported a state in which no read ends. */
+  readonly stopped: boolean;
+  /** Whether the start's cover may go: no read will end, or the start set is answered and there is no channel to show or the shown one's first page is. */
+  readonly startEnded: boolean;
+  readonly asking: ReadonlySet<string>;
+  readonly done: ReadonlySet<string>;
+  readonly answered: ReadonlySet<Hex>;
+  readonly floors: ReadonlyMap<Hex, number>;
+  readonly boardAsking: boolean;
+}
+
+/** What the history's pages write: the rest of `HistoryState` the store makes from the link's events. */
+export type Paging = Pick<HistoryState, "asking" | "done" | "answered" | "floors" | "boardAsking">;
+
+export interface ReadingSnapshot {
+  readonly reading: ReadingState;
+  readonly history: HistoryState;
+}
+
+/** What the store gives the history of its pages. */
+export interface HistoryDoor {
+  /** What the store holds now, the event being taken included. */
+  snapshot(): ReadingSnapshot;
+  /** Puts what the pages changed into the snapshot, told with the event being taken, if one is. Called also after `shown` changed. After `stop()` it does nothing. */
+  write(change: Partial<Paging>): void;
+}
+
+/** What the store tells the history of its pages, each in the link's order and after what the store itself took of it. */
+export interface HistoryFeed {
+  /** What the screens call, the store's `pages`. */
+  readonly screens?: History;
+  /** The channel on screen, whose first page `startEnded` waits for. */
+  readonly shown: Hex | undefined;
+  /** The views of a `delivered`, before they are folded. */
+  views(views: readonly unknown[]): void;
+  loaded(): void;
+  /** The value of a `page` event. */
+  page(effect: unknown): void;
+  unreached(): void;
+  /** The store has already put every field of `HistoryState` back to its start: what is left is the history's own state. */
+  reset(): void;
+  /** The store stopped: nothing is to be asked or written after. */
+  stop(): void;
+}
+
+/** One window's reading model. Every member works detached from the store, as `useSyncExternalStore` takes them. */
+export interface ReadingStore {
+  snapshot(): ReadingSnapshot;
+  subscribe(listener: () => void): () => void;
+  /** The older history, for the window that may ask it (`pages`): the main window's alone, which alone may send `history:*`. */
+  readonly pages?: History;
+  /** The events as they came, in order, each after it is taken. */
+  onValue(listener: (event: Reading) => void): () => void;
+  /** Empties the store for good: each `subscribe` listener is told once, of the empty snapshot, and every listener is dropped. */
+  stop(): void;
+}
+
+/** The members of `window.host` the reading uses, and no other. */
+export type ReadingHost = Pick<HostApi, "onReading" | "onDevices" | "page" | "floor" | "drop">;
+
+const START: HistoryState = {
+  loaded: false,
+  stopped: false,
+  startEnded: false,
+  asking: new Set(),
+  done: new Set(),
+  answered: new Set(),
+  floors: new Map(),
+  boardAsking: false,
+};
+
+const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+
+/** The references of the prompts among `views`, whose answer names are made before the batch is folded. */
+const promptsOf = (views: readonly unknown[]): Ref[] =>
+  views.flatMap((view) => {
+    if (!isRecord(view) || view.do !== "message" || view.kind !== 2) return [];
+    const device = readBytesId(view.sender, 32);
+    const name = readBytesId(view.name, 16);
+    return device === undefined || name === undefined ? [] : [{ device, name }];
+  });
+
+/** The answer name of each prompt, by the prompt's key. */
+const answerNames = async (prompts: readonly Ref[]): Promise<ReadonlyMap<string, Hex>> =>
+  new Map(
+    await Promise.all(prompts.map(async (ref) => [refKey(ref), await answerName(ref)] as const)),
+  );
+
+/** What a batch says of the link: a view that ends the connection says no read will end, and a new incarnation that the start set is asked again. */
+const linkOf = (views: readonly unknown[]): Partial<HistoryState> => {
+  const said = views.filter(isRecord);
+  return {
+    ...(said.some((v) => v.do === "refused" || v.do === "put-back" || v.do === "fault") && {
+      stopped: true,
+    }),
+    ...(said.some((v) => v.do === "incarnation" && v.changed === true) && { loaded: false }),
+  };
+};
+
+const deletesChannel = (view: unknown): boolean =>
+  isRecord(view) && view.do === "deletion" && view.scope === "channel";
+
+/** The entries of a record keyed by a device's id, each value read by `read`; one that does not read is left out. */
+function byDevice<V>(record: unknown, read: (value: unknown) => V | undefined): Map<Hex, V> {
+  const entries = Object.entries(isRecord(record) ? record : {});
+  return new Map(
+    entries.flatMap(([key, value]) => {
+      const id = readHex(key, 32);
+      const held = read(value);
+      return id === undefined || held === undefined ? [] : [[id, held] as const];
+    }),
+  );
+}
+
+/**
+ * One device list (`learn` of the Swift model): the person's own apps are the active ones, the own bots every one the log names, removed ones
+ * too, and the bots' display names and avatars. The avatars' bytes are the event's own, a copy made for this page: the model keeps those very
+ * arrays, so nothing here writes into them.
+ */
+function withDevices(reading: ReadingState, list: unknown): ReadingState {
+  if (!isRecord(list) || !Array.isArray(list.rows)) return reading;
+  const apps = new Set<Hex>();
+  const bots = new Set<Hex>();
+  for (const row of list.rows) {
+    if (!isRecord(row)) continue;
+    const id = readHex(row.id, 32);
+    if (id === undefined) continue;
+    if (row.kind === "bot") bots.add(id);
+    else if (row.kind === "app" && row.active === true) apps.add(id);
+  }
+  const names = byDevice(list.notes, (note) =>
+    isRecord(note) && typeof note.name === "string" ? note.name : undefined,
+  );
+  const avatars = byDevice(list.avatars, (bytes) =>
+    bytes instanceof Uint8Array ? bytes : undefined,
+  );
+  return setBotAvatars(setBotNames(setOwn(reading, apps, bots), names), avatars);
+}
+
+/** Calls each listener that `skip` lets through, also after one threw, so that none is left holding the reading; then throws the first error. */
+function callEach(listeners: readonly (() => void)[], skip = () => false): void {
+  let failed: { error: unknown } | undefined;
+  for (const listener of listeners) {
+    try {
+      if (!skip()) listener();
+    } catch (error) {
+      failed ??= { error };
+    }
+  }
+  if (failed !== undefined) throw failed.error;
+}
+
+interface Job {
+  /** The answer names the job waits for; the jobs behind it wait with it. */
+  readonly names?: Promise<ReadonlyMap<string, Hex>>;
+  run(names?: ReadonlyMap<string, Hex>): void;
+}
+
+/**
+ * Starts the window's one store, which listens before this returns: call it while the entry module is evaluated, before `createRoot`
+ * (plan 2.3). `messages: false` is a window that draws no message and so holds none; `pages` is the window that may ask older ones, and
+ * `history` makes what asks them (`history.ts`), told of every event of the link that concerns it.
+ */
+export function startReading(
+  host: ReadingHost,
+  options: { messages: boolean; pages: boolean },
+  history: (door: HistoryDoor) => HistoryFeed = (door) =>
+    paging(door, { page: host.page, floor: host.floor, drop: host.drop }),
+): ReadingStore {
+  let snapshot: ReadingSnapshot = { reading: emptyReading(), history: START };
+  let told = snapshot;
+  let stopped = false;
+  let taking = false;
+  let pages: HistoryFeed | undefined;
+  const listeners = new Set<() => void>();
+  const valueListeners = new Set<(event: Reading) => void>();
+
+  /** The snapshot with `reading` and the history's `change`: the same object when neither differs. */
+  function put(reading: ReadingState, change: Partial<HistoryState> = {}): void {
+    const held = snapshot.history;
+    const next = { ...held, ...change };
+    const shown = pages?.shown;
+    const startEnded =
+      next.stopped ||
+      (next.loaded && (reading.channels.size === 0 || (!!shown && next.answered.has(shown))));
+    const whole: HistoryState = { ...next, startEnded };
+    const same = (Object.keys(whole) as (keyof HistoryState)[]).every((k) => whole[k] === held[k]);
+    if (reading !== snapshot.reading || !same) snapshot = { reading, history: same ? held : whole };
+  }
+
+  function tell(): void {
+    if (snapshot === told) return;
+    told = snapshot;
+    callEach([...listeners], () => stopped);
+  }
+
+  function take(event: Reading, names?: ReadonlyMap<string, Hex>): void {
+    const { reading } = snapshot;
+    switch (event.is) {
+      case "delivered": {
+        const views = listOf(event.views);
+        put(reading, linkOf(views));
+        pages?.views(views);
+        // A window with no messages still takes a channel's deletion: `erased` leaves its name free.
+        const folded = options.messages ? views : views.filter(deletesChannel);
+        put(takeViews(snapshot.reading, folded, names));
+        break;
+      }
+      case "loaded":
+        put(reading, { loaded: true });
+        pages?.loaded();
+        break;
+      case "page":
+        pages?.page(event.value);
+        break;
+      case "unreached":
+        put(reading, { stopped: true });
+        pages?.unreached();
+        break;
+      case "reset": {
+        // The list and the readings are two streams: a new connection's list can come before its reset, so what it said stays.
+        const { generation, ownApps, ownBots, botNames, botAvatars } = reading;
+        const kept = { generation: generation + 1, ownApps, ownBots, botNames, botAvatars };
+        put({ ...emptyReading(), ...kept }, START);
+        pages?.reset();
+        break;
+      }
+      case "dropped":
+        put(takeDropped(reading, event.value));
+        break;
+      case "names":
+        put(takeNames(reading, event.value));
+        break;
+      case "arrangement":
+        put(takeArrangement(reading, event.value));
+        break;
+      case "profile":
+        put(takeProfile(reading, event.value));
+        break;
+      case "usage":
+        put(takeUsage(reading, event.value));
+        break;
+      case "profile-write":
+        put(takeProfileWrite(reading, event.value));
+        break;
+    }
+  }
+
+  const queue: Job[] = [];
+  let busy = false;
+
+  /** Runs the queue in order, in the same task up to a job that waits for its answer names. */
+  function pump(): void {
+    if (busy) return;
+    busy = true;
+    let waits = false;
+    try {
+      for (let job = queue.shift(); job !== undefined; job = queue.shift()) {
+        const { names, run } = job;
+        if (names === undefined) run();
+        else {
+          waits = true;
+          void names.then((made) => {
+            if (stopped) return;
+            busy = false;
+            queue.unshift({ run: () => run(made) });
+            pump();
+          });
+          return;
+        }
+      }
+    } finally {
+      if (!waits) {
+        busy = false;
+        // A job that threw left the ones behind it: they are taken in a microtask, and the error goes on up.
+        if (queue.length > 0) queueMicrotask(pump);
+      }
+    }
+  }
+
+  function enter(job: Job): void {
+    queue.push(job);
+    pump();
+  }
+
+  pages = options.pages
+    ? history({
+        snapshot: () => snapshot,
+        write(change) {
+          if (stopped) return;
+          put(snapshot.reading, change);
+          if (!taking) tell();
+        },
+      })
+    : undefined;
+
+  const offReading = host.onReading((event) => {
+    if (stopped || !isRecord(event)) return;
+    const prompts =
+      event.is === "delivered" && options.messages ? promptsOf(listOf(event.views)) : [];
+    enter({
+      ...(prompts.length > 0 && { names: answerNames(prompts) }),
+      run(names) {
+        taking = true;
+        try {
+          take(event, names);
+        } finally {
+          taking = false;
+        }
+        tell();
+        for (const listener of [...valueListeners]) if (!stopped) listener(event);
+      },
+    });
+  });
+  const offDevices = host.onDevices((list: DevicesState) => {
+    if (stopped) return;
+    enter({
+      run() {
+        put(withDevices(snapshot.reading, list));
+        tell();
+      },
+    });
+  });
+
+  return {
+    snapshot: () => snapshot,
+    ...(pages?.screens && { pages: pages.screens }),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    onValue(listener) {
+      valueListeners.add(listener);
+      return () => void valueListeners.delete(listener);
+    },
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      offReading();
+      offDevices();
+      queue.length = 0;
+      valueListeners.clear();
+      snapshot = { reading: emptyReading(), history: START };
+      told = snapshot;
+      pages?.stop();
+      // Told once, so that what a listener drew or kept of the reading goes too (plan 3).
+      const last = [...listeners];
+      listeners.clear();
+      callEach(last);
+    },
+  };
+}

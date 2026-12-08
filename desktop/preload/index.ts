@@ -48,6 +48,7 @@ const host: HostApi = {
   setProfile: (argument) => ipcRenderer.invoke("profile:set", argument),
   arrange: (argument) => ipcRenderer.invoke("sections:arrange", argument),
   fetchFile: (argument) => ipcRenderer.invoke("files:fetch", argument),
+  sync: () => ipcRenderer.invoke("link:sync"),
   page: (argument) => ipcRenderer.invoke("history:page", argument),
   floor: (argument) => ipcRenderer.invoke("history:floor", argument),
   drop: (argument) => ipcRenderer.invoke("history:drop", argument),

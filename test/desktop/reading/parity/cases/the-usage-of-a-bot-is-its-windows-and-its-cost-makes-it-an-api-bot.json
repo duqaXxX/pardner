@@ -1,0 +1,39 @@
+{
+  "name": "the-usage-of-a-bot-is-its-windows-and-its-cost-makes-it-an-api-bot",
+  "from": [
+    "BotStateTests.testTheUsageOfABotIsItsWindowsAndItsCostMakesItAnAPIBot"
+  ],
+  "steps": [
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "usage": {
+          "at": 5000,
+          "session": {
+            "percent": 40,
+            "resetsAt": null
+          },
+          "week": {
+            "percent": 10,
+            "resetsAt": null
+          }
+        }
+      }
+    },
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "bot": { "$hex": "0505050505050505050505050505050505050505050505050505050505050505" },
+        "usage": {
+          "at": 6000,
+          "session": null,
+          "week": null,
+          "cost": 1.5
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,133 @@
+{
+  "case" : "a-pending-profile-entry-with-a-picture-is-the-profile-shown",
+  "snapshots" : [
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "09"
+          },
+          "persons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "Ada"
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "personIcon" : "09",
+        "personName" : "Ada",
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "icon" : "09",
+          "name" : "Ada",
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 0
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "09"
+          },
+          "persons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "Ada"
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "personIcon" : "09",
+        "personName" : "Ada",
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : true,
+          "behind" : false,
+          "current" : true,
+          "icon" : "0405",
+          "name" : "Ada L",
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 1
+    }
+  ]
+}

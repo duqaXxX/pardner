@@ -1,0 +1,255 @@
+{
+  "case" : "the-persons-picture-is-kept-with-its-name-and-dropped-when-none-shows",
+  "snapshots" : [
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+            "0303030303030303030303030303030303030303030303030303030303030303" : "Mac one"
+          },
+          "personIcons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "010203"
+          },
+          "persons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "Ada"
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "personIcon" : "010203",
+        "personName" : "Ada",
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "icon" : "010203",
+          "name" : "Ada",
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 0
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+            "0303030303030303030303030303030303030303030303030303030303030303" : "Mac one"
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "Ada"
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "personName" : "Ada",
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "name" : "Ada",
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 1
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+            "0303030303030303030303030303030303030303030303030303030303030303" : "Mac one"
+          },
+          "personIcons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "04"
+          },
+          "persons" : {
+            "0202020202020202020202020202020202020202020202020202020202020202" : "Ada"
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "personIcon" : "04",
+        "personName" : "Ada",
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "icon" : "04",
+          "name" : "Ada",
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 2
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+            "0303030303030303030303030303030303030303030303030303030303030303" : "Mac one"
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 3
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "name": "a-usage-of-null-or-one-that-does-not-read-takes-the-bots-usage-away",
+  "from": [
+    "BotStateTests.testAUsageOfNullOrOneThatDoesNotReadTakesTheBotsUsageAway"
+  ],
+  "steps": [
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "usage": {
+          "at": 5000,
+          "session": {
+            "percent": 40,
+            "resetsAt": null
+          },
+          "week": null,
+          "cost": 1
+        }
+      }
+    },
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "usage": null
+      }
+    },
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "usage": {
+          "at": 5000,
+          "session": {
+            "percent": 40,
+            "resetsAt": null
+          },
+          "week": null
+        }
+      }
+    },
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "usage": {
+          "at": "now"
+        }
+      }
+    },
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "usage": {
+          "at": 5000,
+          "session": {
+            "percent": 40,
+            "resetsAt": null
+          },
+          "week": null
+        }
+      }
+    },
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "usage": {
+          "at": 1,
+          "session": {
+            "percent": 1,
+            "resetsAt": null
+          },
+          "week": null
+        }
+      }
+    }
+  ]
+}

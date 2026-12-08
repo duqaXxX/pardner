@@ -8,7 +8,7 @@
  * window may not send, with the router's own text.
  *
  *   const page = await openPage({ pages: testPages() });   // `pages`: built folder; default, the app's
- *   await page.load("index.html", { appInfo: { name: "Fake", version: "1" } });  // fixtures: `Fixtures`
+ *   await page.load("index.html", { appInfo: { name: "Fake", version: "1", computerName: "Mac" } });  // fixtures: `Fixtures`
  *   await page.load("index.html", fixtures, { kind: "file", content });  // a page of another kind, with its content
  *   await page.set({ prefs: {...} });          // change answers; `emit("prefs:changed", p)` pushes an event
  *   await page.click("#send");                 // real mouse events at the element's centre
@@ -164,7 +164,7 @@ export async function openPage(
       child.stdin?.write(`${encode({ id: last, op, args })}\n`);
     });
   const evaluate = <T>(expression: string) => send<T>("eval", expression);
-  const first = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
+  const first = (selector: string) => `document.querySelector(${literal(selector)})`;
 
   return {
     load: (page, fixtures = {}, as = {}) => send("load", { page, fixtures, window: as }),
@@ -184,9 +184,7 @@ export async function openPage(
     },
     text: (selector) => evaluate(`${first(selector)}?.textContent ?? null`),
     style: (selector, property) =>
-      evaluate(
-        `getComputedStyle(${first(selector)}).getPropertyValue(${JSON.stringify(property)})`,
-      ),
+      evaluate(`getComputedStyle(${first(selector)}).getPropertyValue(${literal(property)})`),
     async click(selector) {
       const at = await evaluate<{ x: number; y: number } | null>(
         `(() => { const el = ${first(selector)}; if (!el) return null;

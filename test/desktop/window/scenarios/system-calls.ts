@@ -55,6 +55,14 @@ export default async function (running: Running, params: { folder: string; picke
     menu: await ask(
       `host.popMenu({ items: [{ is: "item", id: "a", label: "A" }, { is: "separator" }, { is: "item", id: "b", label: "B" }] })`,
     ),
+    // A submenu: index 2 of the entries in order (A 0, the separator 1, B 2, C 3 is the one after).
+    submenu: await ask(
+      `host.popMenu({ items: [{ is: "submenu", label: "S", items: [{ is: "item", id: "a", label: "A" }, { is: "separator" }, { is: "item", id: "b", label: "B" }] }, { is: "item", id: "c", label: "C", enabled: false }] })`,
+    ),
+    // One level only: a submenu in a submenu is refused before the menu is made.
+    deepMenu: await ask(
+      `host.popMenu({ items: [{ is: "submenu", label: "S", items: [{ is: "submenu", label: "T", items: [{ is: "item", id: "a", label: "A" }] }] }] })`,
+    ),
     open: await ask('host.openPanel({ purpose: "attachments" })'),
     save: await ask('host.savePanel({ name: "../out.bin", bytes: new Uint8Array([7, 8, 9]) })'),
     prefsBefore: await ask("host.prefs()"),

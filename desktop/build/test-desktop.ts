@@ -1,6 +1,6 @@
 /**
  * `npm run test:desktop`: the tests of `test/desktop/`, and the ones that drive a real Electron
- * window (`test/desktop/window/*.window.ts`, which `npm test` does not run). The app's pages and
+ * window (every `*.window.ts` file under `test/desktop/`, which `npm test` does not run). The app's pages and
  * preload are built first, and a missing Electron binary ends the run with one line.
  *
  * Run it under a time limit: `timeout -k 10 600 npm run test:desktop`.

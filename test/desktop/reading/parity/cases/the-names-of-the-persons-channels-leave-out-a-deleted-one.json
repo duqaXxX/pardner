@@ -1,0 +1,55 @@
+{
+  "name": "the-names-of-the-persons-channels-leave-out-a-deleted-one",
+  "from": [
+    "ConversationTests.testTheNamesOfThePersonsChannelsLeaveOutADeletedOne"
+  ],
+  "steps": [
+    {
+      "event": "names",
+      "value": {
+        "do": "names",
+        "names": [
+          {
+            "kind": 14,
+            "target": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+            "name": "demo2"
+          },
+          {
+            "kind": 14,
+            "target": { "$hex": "7777777777777777777777777777777777777777777777777777777777777777" },
+            "name": "docs"
+          }
+        ]
+      }
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 10,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+          "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000010000,
+          "kind": 2,
+          "blobs": [],
+          "again": false,
+          "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "files": [],
+          "text": "{\"text\":\"one\"}"
+        }
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "deletion",
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "scope": "channel",
+          "covered": []
+        }
+      ]
+    }
+  ]
+}

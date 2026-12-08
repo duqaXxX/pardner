@@ -434,6 +434,38 @@
       "text": "API · $12.50 this session"
     },
     {
+      "name": "no plan, a cost that is an exact tie goes to the even cent (down)",
+      "place": "composer",
+      "profileRead": true,
+      "plan": null,
+      "windows": null,
+      "cost": {
+        "at": 1763998500000,
+        "session": null,
+        "week": null,
+        "cost": 0.125
+      },
+      "apiSeen": true,
+      "now": 1764000000000,
+      "text": "API · $0.12 this session"
+    },
+    {
+      "name": "no plan, a cost that is an exact tie goes to the even cent (up)",
+      "place": "composer",
+      "profileRead": true,
+      "plan": null,
+      "windows": null,
+      "cost": {
+        "at": 1763998500000,
+        "session": null,
+        "week": null,
+        "cost": 1.375
+      },
+      "apiSeen": true,
+      "now": 1764000000000,
+      "text": "API · $1.38 this session"
+    },
+    {
       "name": "no plan, a cost seen elsewhere, none in this thread",
       "place": "composer",
       "profileRead": true,

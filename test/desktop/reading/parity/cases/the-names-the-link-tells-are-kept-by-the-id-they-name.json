@@ -1,0 +1,44 @@
+{
+  "name": "the-names-the-link-tells-are-kept-by-the-id-they-name",
+  "from": [
+    "ConversationTests.testTheNamesTheLinkTellsAreKeptByTheIdTheyName"
+  ],
+  "steps": [
+    {
+      "event": "names",
+      "value": {
+        "do": "names",
+        "names": [
+          {
+            "kind": 14,
+            "target": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+            "name": "docs"
+          },
+          {
+            "kind": 15,
+            "target": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": "Ada"
+          },
+          {
+            "kind": 16,
+            "target": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+            "name": "Mac one"
+          }
+        ]
+      }
+    },
+    {
+      "event": "names",
+      "value": {
+        "do": "names",
+        "names": [
+          {
+            "kind": 14,
+            "target": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+            "name": null
+          }
+        ]
+      }
+    }
+  ]
+}

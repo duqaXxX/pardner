@@ -110,9 +110,11 @@ test("a colour of each length the file may hold is written", () => {
     "rgba(0,0,0,.5)",
     "rgba(10%,0,0,0.5)",
   ]) {
-    assert.match(
-      tokensCss({ colors: { x: { light: good, dark: "#000" } }, radii: {}, spacing: {} }),
-      new RegExp(`--color-x: ${good.replace(/[()]/g, "\\$&").replace(".", "\\.")};`),
+    // A literal line, not a pattern built from the colour: nothing in it needs escaping.
+    assert.ok(
+      tokensCss({ colors: { x: { light: good, dark: "#000" } }, radii: {}, spacing: {} }).includes(
+        `--color-x: ${good};`,
+      ),
     );
   }
 });

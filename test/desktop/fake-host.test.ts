@@ -36,13 +36,16 @@ test("the fake host has the contract's methods and no other", () => {
 });
 
 test("a request answers with its fixture, a copy of it, and records the call", async () => {
-  const fake = fakeHost({ appInfo: { name: "Fake", version: "1" }, setPrefs: undefined });
+  const fake = fakeHost({
+    appInfo: { name: "Fake", version: "1", computerName: "Mac" },
+    setPrefs: undefined,
+  });
   const first = await fake.host.appInfo();
-  assert.deepEqual(first, { name: "Fake", version: "1" });
+  assert.deepEqual(first, { name: "Fake", version: "1", computerName: "Mac" });
   first.name = "changed";
   assert.deepEqual(
     await fake.host.appInfo(),
-    { name: "Fake", version: "1" },
+    { name: "Fake", version: "1", computerName: "Mac" },
     "no page changes a fixture",
   );
   assert.equal(await fake.host.setPrefs({ notifyDone: true }), undefined);
@@ -51,8 +54,12 @@ test("a request answers with its fixture, a copy of it, and records the call", a
     { method: "appInfo", argument: undefined },
     { method: "setPrefs", argument: { notifyDone: true } },
   ]);
-  fake.set({ appInfo: { name: "Other", version: "2" } });
-  assert.deepEqual(await fake.host.appInfo(), { name: "Other", version: "2" });
+  fake.set({ appInfo: { name: "Other", version: "2", computerName: "Mac" } });
+  assert.deepEqual(await fake.host.appInfo(), {
+    name: "Other",
+    version: "2",
+    computerName: "Mac",
+  });
   assert.equal(await fake.host.setPrefs({}), undefined, "a fixture not named keeps its answer");
 });
 
@@ -157,7 +164,10 @@ test("every request of the contract is answered, with a good argument, by some k
 });
 
 test("a page is refused what its kind may not send, with the router's text", async () => {
-  const fixtures = { fitWindow: undefined, appInfo: { name: "x", version: "1" } } as never;
+  const fixtures = {
+    fitWindow: undefined,
+    appInfo: { name: "x", version: "1", computerName: "Mac" },
+  } as never;
   const main = fakeHost(fixtures);
   await assert.rejects(
     main.host.fitWindow({ height: 300 }),

@@ -45,7 +45,7 @@ test("a change keeps the other settings, is written to the file and read by a ne
 
 test("the columns merge one width at a time, and the folded sections are replaced whole", async () => {
   const prefs = createPrefs(join(fresh(), "prefs.json"));
-  await prefs.set({ columns: { sidebar: 240 }, folded: ["aa".repeat(32)] });
+  await prefs.set({ columns: { sidebar: 240 }, folded: ["aa".repeat(16)] });
   const after = await prefs.set({ columns: { panel: 320 } });
   assert.deepEqual(after.columns, { sidebar: 240, panel: 320 });
   assert.deepEqual((await prefs.set({ folded: [] })).folded, []);

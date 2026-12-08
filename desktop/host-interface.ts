@@ -18,6 +18,7 @@
  */
 import {
   bytes,
+  codePoints,
   flag,
   hex,
   int,
@@ -36,6 +37,9 @@ const MAX_TEXT = 1_048_576; // the protocol's frame limit, in bytes: more units 
 export const MAX_FILE = (100 << 20) - 16; // the relay's largest blob less the seal's tag
 const MAX_PICTURE = 65_536; // a profile's or a bot's picture (`MAX_ICON`)
 const id = hex(32);
+const section = hex(16); // a section's id is 16 random bytes (`HEX_ID` of `src/protocol/profile.ts`), a channel's 32
+// A channel's name is 1 to 80 ASCII characters (`CHANNEL_NAME` of `src/protocol/profile.ts`); which characters is the link's to judge.
+const channelName = text(80, 1);
 const ref = object({ device: id, name: hex(16) });
 const file = object({ bytes: bytes(MAX_FILE), type: text(255, 1), name: text(255, 1) });
 const about = maybe(object({ channel: id, thread: maybe(text(200)) })); // a panel request's subject
@@ -114,9 +118,15 @@ const content = union(
       object({ is: word("setup"), channel: id, bot: id, mode: word("first", "change") }),
       object({
         is: word("rename"),
-        what: word("channel", "device"),
+        what: word("channel"),
         target: maybe(id),
-        current: maybe(text(64)),
+        current: maybe(text(80)),
+      }),
+      object({
+        is: word("rename"),
+        what: word("device"),
+        target: maybe(id),
+        current: maybe(codePoints(64)),
       }),
       object({ is: word("settings"), channel: id }),
       object({ is: word("edit-bot"), bot: id }),
@@ -155,10 +165,33 @@ const content = union(
 );
 export type Content = Of<typeof content>;
 
-const menuItem = union(
-  object({ is: word("item"), id: text(32, 1), label: text(64, 1), danger: maybe(flag) }),
+/**
+ * A submenu holds the 64 sections of the sidebar's `Move to Section` (`MAX_SECTIONS` of the
+ * protocol), the section-less "Channels", a separator and "New Section…": 67 entries, which is
+ * what Swift's `ChannelSectionActions` shows. The 16 of a menu is the limit of its own level.
+ */
+const MAX_SUBMENU = 67;
+const leaf = union(
+  object({
+    is: word("item"),
+    id: text(32, 1), // a section's id (32) or an index is the bare id of an item
+    label: codePoints(80, 1), // a channel's name (80) or a section's (64 code points)
+    danger: maybe(flag),
+    enabled: maybe(flag), // absent is on; an item that is off cannot be chosen
+  }),
   object({ is: word("separator") }),
 );
+// One level only: the entries of a submenu are `leaf`, which has no submenu, so a deeper one is refused.
+const menuItem = union(
+  leaf,
+  object({
+    is: word("submenu"),
+    label: codePoints(80, 1), // a channel's name (80) or a section's (64 code points)
+    enabled: maybe(flag),
+    items: list(leaf, MAX_SUBMENU, 1),
+  }),
+);
+export type MenuItem = Of<typeof menuItem>;
 
 // Requests
 
@@ -181,13 +214,13 @@ export const REQUESTS = {
   // Pairing (`PairingController` and its extensions): a first device, a joining one, a recovery
   "pairing:set-up": toLink(
     "setUp",
-    object({ address, relayKey, secret: text(256, 1), name: maybe(text(64, 1)) }),
+    object({ address, relayKey, secret: text(256, 1), name: maybe(codePoints(64, 1)) }),
   ),
   "pairing:retype-secret": toLink("retypeSecret", object({ text: text(256, 1) })),
   "pairing:cancel": toLink("cancel", object({ confirmedUnreachable: flag })),
   "pairing:pair-again": toLink("pairAgain", null),
   "pairing:retry": toLink("retry", null),
-  "pairing:join": toLink("join", object({ address, relayKey, person, name: text(64, 1) })),
+  "pairing:join": toLink("join", object({ address, relayKey, person, name: codePoints(64, 1) })),
   "pairing:recover": toLink("recover", object({ person, address, relayKey })),
   "pairing:answer-devices": toLink("answerDevices", object({ someoneElse: flag })),
   "pairing:answer-new-key": toLink("answerNewKey", object({ make: flag })),
@@ -223,14 +256,17 @@ export const REQUESTS = {
   ),
 
   // Channels, messages, the profile and the sidebar's sections (`PairingController`, `Channels`, `Sections`)
-  "channels:create": toLink("createChannel", object({ name: text(64, 1), quiet: maybe(flag) })),
+  "channels:create": toLink("createChannel", object({ name: channelName, quiet: maybe(flag) })),
   "channels:alone": toLink("aloneIn", inChannel),
-  "channels:own-alone-named": toLink("ownAloneNamed", object({ name: text(64, 1) })),
+  "channels:own-alone-named": toLink("ownAloneNamed", object({ name: channelName })),
   "channels:set-name": toLink(
     "setName",
-    object({ what: word("channel", "device"), target: maybe(id), text: text(64, 1) }),
+    union(
+      object({ what: word("channel"), target: maybe(id), text: channelName }),
+      object({ what: word("device"), target: maybe(id), text: codePoints(64, 1) }),
+    ),
   ),
-  "channels:person-name-fits": toLink("personNameFits", object({ name: text(64) })),
+  "channels:person-name-fits": toLink("personNameFits", object({ name: codePoints(64) })),
   "channels:send": toLink("send", object({ message: outgoing })),
   "channels:delete-messages": toLink(
     "deleteMessages",
@@ -241,21 +277,34 @@ export const REQUESTS = {
     "acknowledgeUndelivered",
     object({ channel: id, names: list(hex(16), 4096) }),
   ),
-  "profile:set": toLink("setProfile", object({ name: maybe(text(64)), picture })),
+  "profile:set": toLink("setProfile", object({ name: maybe(codePoints(64)), picture })),
   "sections:arrange": toLink(
     "arrange",
     object({
       act: union(
-        object({ is: word("new"), name: text(64, 1), channel: maybe(id), parent: maybe(id) }),
-        object({ is: word("rename"), section: id, name: text(64, 1) }),
-        object({ is: word("move"), section: id, parent: maybe(id), before: maybe(id) }),
-        object({ is: word("remove"), section: id }),
-        object({ is: word("move-channel"), channel: id, section: maybe(id), before: maybe(id) }),
+        object({
+          is: word("new"),
+          name: codePoints(64, 1),
+          channel: maybe(id),
+          parent: maybe(section),
+        }),
+        object({ is: word("rename"), section, name: codePoints(64, 1) }),
+        object({ is: word("move"), section, parent: maybe(section), before: maybe(section) }),
+        object({ is: word("remove"), section }),
+        // `before` is a channel of the section: the channel the moved one goes before
+        object({
+          is: word("move-channel"),
+          channel: id,
+          section: maybe(section),
+          before: maybe(id),
+        }),
         object({ is: word("panels"), channel: id }),
       ),
     }),
   ),
   "files:fetch": toLink("fetchFile", object({ channel: id, blob: id })),
+  // The state of the link, said again to this window alone: a window opened late or reloaded asks (`link:sync`, P1 L0)
+  "link:sync": toLink("sync", null),
 
   // History and search (`HistoryModel`, `SearchModel`)
   "history:page": toLink("page", inPlace),
@@ -308,7 +357,7 @@ export const REQUESTS = {
       notifications: maybe(flag),
       notifyWaiting: maybe(flag),
       notifyDone: maybe(flag),
-      folded: maybe(list(id, 1024)),
+      folded: maybe(list(section, 1024)),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
     }),
   ),
@@ -359,7 +408,7 @@ export interface Prefs {
 
 /** The answer to each request. */
 export interface Results {
-  "app:info": { name: string; version: string };
+  "app:info": { name: string; version: string; computerName: string };
   "pairing:set-up": Entered;
   "pairing:retype-secret": Entered & { retyped?: boolean };
   "pairing:cancel":
@@ -409,6 +458,7 @@ export interface Results {
   "profile:set": Sent;
   "sections:arrange": Sent;
   "files:fetch": { is: "file"; bytes: Uint8Array } | { is: "gone" } | Ended;
+  "link:sync": undefined;
   "history:page": { is: "asked"; page: number } | Why | Ended;
   "history:floor": number | null;
   "history:drop": undefined;
@@ -631,6 +681,8 @@ const SYSTEM = "window:content window:close menu:pop clipboard:write link:open p
 const MESSAGES = "channels:send channels:delete-messages channels:acknowledge";
 const LIVE =
   "link:light link:present link:relay link:devices link:channels link:reading prefs:changed";
+// A window that hears LIVE can ask for the state it missed (`link:sync`): the main process keeps none of the text events.
+const SYNC = "link:sync";
 
 interface Spec {
   /** The origin its pages are served from: the sender check of every message keys on it. */
@@ -666,7 +718,7 @@ export const WINDOWS = {
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff channels:create channels:alone",
       "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
       "search:candidates search:open search:stop window:open window:show-main dialog:open dialog:save",
-      `emoji:show prefs:set ${SYSTEM} ${MESSAGES}`,
+      `emoji:show prefs:set ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
     hears: names<keyof Events>(`link:phase window:content-changed ${LIVE}`),
   },
@@ -675,7 +727,7 @@ export const WINDOWS = {
     may: names<Channel>(
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff pairing:change-relay profile:set",
       "channels:person-name-fits bots:set-note window:open dialog:open prefs:set login-item:get",
-      `login-item:set notifications:access ${SYSTEM}`,
+      `login-item:set notifications:access ${SYNC} ${SYSTEM}`,
     ),
     hears: names<keyof Events>(`window:content-changed ${LIVE}`),
   },
@@ -683,13 +735,13 @@ export const WINDOWS = {
     ...kind("app://form", "form", { width: 480, height: 400 }, true),
     may: names<Channel>(
       "channels:create channels:alone channels:own-alone-named channels:set-name channels:delete bots:set-note",
-      `dialog:open window:fit ${SYSTEM} ${MESSAGES}`,
+      `dialog:open window:fit ${SYNC} ${SYSTEM} ${MESSAGES}`,
     ),
     hears: names<keyof Events>(LIVE),
   },
   issue: {
     ...kind("app://issue", "issue", { width: 520, height: 300 }, true),
-    may: names<Channel>(`channels:send window:fit ${SYSTEM}`),
+    may: names<Channel>(`channels:send window:fit ${SYNC} ${SYSTEM}`),
     hears: names<keyof Events>(LIVE),
   },
   reply: {
@@ -700,7 +752,9 @@ export const WINDOWS = {
   file: {
     ...kind("app://file", "file", { width: 760, height: 600 }, false),
     // It deletes the requests it superseded (`FileOpener.sweep`); it opens no panel and acknowledges nothing.
-    may: names<Channel>(`files:fetch dialog:save channels:send channels:delete-messages ${SYSTEM}`),
+    may: names<Channel>(
+      `files:fetch dialog:save channels:send channels:delete-messages ${SYNC} ${SYSTEM}`,
+    ),
     hears: names<keyof Events>(LIVE),
   },
   table: {
@@ -710,12 +764,12 @@ export const WINDOWS = {
   },
   composer: {
     ...kind("app://composer", "composer", { share: 0.6 }, false),
-    may: names<Channel>(`dialog:open emoji:show ${SYSTEM} ${MESSAGES}`),
+    may: names<Channel>(`dialog:open emoji:show ${SYNC} ${SYSTEM} ${MESSAGES}`),
     hears: names<keyof Events>(LIVE),
   },
   "menu-panel": {
     ...kind("app://menu-panel", "menu-panel", { width: 410, height: 480 }, true),
-    may: names<Channel>(`channels:send window:open window:show-main window:fit ${SYSTEM}`),
+    may: names<Channel>(`channels:send window:open window:show-main window:fit ${SYNC} ${SYSTEM}`),
     hears: names<keyof Events>(`link:gate window:content-changed ${LIVE}`),
   },
 } as const satisfies Record<string, Spec>;

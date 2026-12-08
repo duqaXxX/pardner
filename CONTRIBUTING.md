@@ -219,8 +219,11 @@ colours, run `swift run icon-render` from `app/` to rewrite the PNGs in `app/She
 
 The new app is in `desktop/`: `desktop/pages/` holds the screens (React and TypeScript, built by Vite
 into `desktop/out/pages/`, which git ignores), `desktop/main/` the main process, `desktop/preload/` the
-sandboxed preload (built by Vite into `desktop/out/preload/index.cjs`), `desktop/build/` the scripts that
-build, pack and test it, and `test/desktop/` its tests. In a development run Electron 45 runs the main
+sandboxed preload (built by Vite into `desktop/out/preload/index.cjs`), `desktop/link/` the link's key store,
+`desktop/native/` the Node-API addon over CryptoKit that it loads, `desktop/build/` the scripts that
+build, pack and test it, and `test/desktop/` its tests. `desktop/native/build.sh` builds the addon with
+`swiftc` and `clang++`; the tests that need it build it into a scratch folder on macOS
+(`test/support/enclave-addon.ts`). In a development run Electron 45 runs the main
 process as TypeScript with no build step: its Node 24.23 strips types by itself (Node's v24 page "Modules:
 TypeScript", on by default and stable since 24.12.0, read 2026-12-07), so a main file is plain erasable
 TypeScript with `.ts` imports. The packed app holds that code compiled by `tsc` (`desktop/main/tsconfig.json`,
@@ -248,15 +251,16 @@ Two runs of tests belong to the app:
 - `timeout -k 10 600 npm run test:desktop` builds the pages and the preload, then runs `test/desktop/`:
   the source rules (a page imports nothing of Electron or Node, makes no HTML from a string, keeps
   nothing in the engine's storage; the main process reads no variable), the scheme's path containment
-  and headers, the fuse flips, and the real-window suites of `test/desktop/window/*.window.ts`, which
-  drive the app's own main process in hidden windows: the hostile text and attacker suites, the network
+  and headers, the fuse flips, and the real-window suites (`test/desktop/**/*.window.ts`), which
+  drive hidden windows of the app's main process, the app's own or the page test driver's (a fake host): the hostile text and attacker suites, the network
   cases read from Chromium's network log, downloads, a pasted HTML case, the settings read off the live
   app, and the packed app of both sets. `npm test` runs the `.test.ts` files and none of the windows.
-  Each run has its own data folder through the test entry's option `userData`: the product's entry
+  Each run has its own data folder, through the test entry's option `userData` or, for the packed app and the run of the product's own entry,
+  a scratch home (`CFFIXED_USER_HOME`): the product's entry
   (`desktop/main/index.ts`) starts the app with no option and reads no variable or argument, so a
-  release build cannot be pointed elsewhere. The suite takes about 20 s.
-- `timeout -k 10 600 npm run test:electron-node` runs `test/protocol`, `test/platform-node` and
-  `test/chat/relay` a second time on Electron's own Node (24, with BoringSSL), the binary run as
+  release build cannot be pointed elsewhere. The suite takes about 30 s.
+- `timeout -k 10 600 npm run test:electron-node` runs `test/protocol`, `test/platform-node`,
+  `test/chat/relay` and `test/desktop/link` a second time on Electron's own Node (24, with BoringSSL), the binary run as
   plain Node with `ELECTRON_RUN_AS_NODE=1`, since the app's link process runs there while the
   repository's suite runs on Node 26 with OpenSSL. It takes about 160 s. The tests that build the
   Swift app are skipped. A test that cannot pass on that Node for a cause in the test says so with

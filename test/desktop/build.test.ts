@@ -48,7 +48,7 @@ test("the page builds: a relative script, no inline script, the text in the one 
   );
   assert.equal(built.status, 0, built.stdout + built.stderr);
   const html = readFileSync(join(out, "index.html"), "utf8");
-  const scripts = [...html.matchAll(/<script\b([^>]*)>([^<]*)<\/script>/g)];
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([^<]*)<\/script>/gi)];
   assert.equal(scripts.length, 1);
   assert.match(scripts[0]?.[1] ?? "", /src="\.\/assets\/index-[\w-]+\.js"/);
   assert.equal(scripts[0]?.[2], "", "a script written into the page is blocked by the policy");

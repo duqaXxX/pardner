@@ -169,6 +169,32 @@ export function sealWith(
 export const seal = (recipient: Uint8Array, info: Uint8Array, aad: Uint8Array, plain: Uint8Array) =>
   sealWith(generateKeyPair(), recipient, info, aad, plain);
 
+/**
+ * Decap and open (RFC 9180, 4.1 and 5.2) with the agreement given as a function: `agree(enc)` is the
+ * 32-byte x coordinate of the recipient's private key times `enc`, which a key that never leaves
+ * the Secure Enclave makes where the scalar is not here; the array it returns is erased after use.
+ * Throws when `agree` does and on a tag that does not verify.
+ */
+export function openWith(
+  recipientPublic: Uint8Array,
+  agree: (enc: Uint8Array) => Uint8Array,
+  enc: Uint8Array,
+  info: Uint8Array,
+  aad: Uint8Array,
+  sealed: Uint8Array,
+) {
+  const kemContext = Buffer.concat([enc, recipientPublic]);
+  const dh = agree(enc);
+  try {
+    // A view of `dh`, not a copy: `Buffer.from` of a short array takes Node's shared pool, which keeps it.
+    const view = Buffer.from(dh.buffer, dh.byteOffset, dh.byteLength);
+    const { key, baseNonce } = keySchedule(sharedSecretOf(view, kemContext), info);
+    return gcmOpen(key, baseNonce, aad, sealed);
+  } finally {
+    dh.fill(0); // the agreement is key material: the caller's array is erased whatever the outcome
+  }
+}
+
 /** Throws on a point that is not on the curve and on a tag that does not verify. */
 export function open(
   recipient: KeyPair,
@@ -177,10 +203,12 @@ export function open(
   aad: Uint8Array,
   sealed: Uint8Array,
 ) {
-  const kemContext = Buffer.concat([enc, recipient.pk]);
-  const { key, baseNonce } = keySchedule(
-    sharedSecretOf(diffieHellman(recipient.sk, enc), kemContext),
+  return openWith(
+    recipient.pk,
+    (peer) => diffieHellman(recipient.sk, peer),
+    enc,
     info,
+    aad,
+    sealed,
   );
-  return gcmOpen(key, baseNonce, aad, sealed);
 }

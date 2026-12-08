@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { electronBinary } from "../../../desktop/build/electron-binary.ts";
 import { tempDirSync } from "../../support/temp.ts";
-import { openPage, type Page } from "./page-driver.ts";
+import { literal, openPage, type Page } from "./page-driver.ts";
 
 const identifier = `io.github.duqaxxx.pardner.scroll-bar-test-${process.pid}`;
 const preferences = join(homedir(), "Library", "Preferences", `${identifier}.plist`);
@@ -128,11 +128,11 @@ test("the knob's colour comes from the tokens, in Light and in Dark, and on the 
   const startsWith = (selector: string, token: string) =>
     page.eval<boolean>(`(() => {
       const probe = document.createElement("i");
-      probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(${JSON.stringify(token)});
+      probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(${literal(token)});
       document.body.append(probe);
       const colour = getComputedStyle(probe).color;
       probe.remove();
-      return getComputedStyle(document.querySelector(${JSON.stringify(selector)})).scrollbarColor.startsWith(colour);
+      return getComputedStyle(document.querySelector(${literal(selector)})).scrollbarColor.startsWith(colour);
     })()`);
   await page.eval(`(() => {
     const side = document.createElement("div");
@@ -143,7 +143,7 @@ test("the knob's colour comes from the tokens, in Light and in Dark, and on the 
   })()`);
   const seen: string[] = [];
   for (const theme of ["light", "dark"]) {
-    await page.eval(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
+    await page.eval(`document.documentElement.dataset.theme = ${literal(theme)}`);
     seen.push(
       await page.eval<string>("getComputedStyle(document.getElementById('box')).scrollbarColor"),
     );

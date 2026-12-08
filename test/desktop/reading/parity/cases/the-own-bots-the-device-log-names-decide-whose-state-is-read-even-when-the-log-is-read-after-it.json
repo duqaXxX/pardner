@@ -1,0 +1,36 @@
+{
+  "name": "the-own-bots-the-device-log-names-decide-whose-state-is-read-even-when-the-log-is-read-after-it",
+  "from": [
+    "BotStateTests.testTheOwnBotsTheDeviceLogNamesDecideWhoseStateIsReadEvenWhenTheLogIsReadAfterIt"
+  ],
+  "steps": [
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 10,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000010000,
+          "kind": 8,
+          "blobs": [],
+          "again": false,
+          "files": [],
+          "text": "{\"folder\":\"/srv/code/demo\",\"state\":\"usable\",\"defaults\":{\"model\":\"b\",\"effort\":\"b\",\"mode\":\"plan\"},\"working\":[]}"
+        }
+      ]
+    },
+    {
+      "own": [],
+      "ownBots": [
+        "0303030303030303030303030303030303030303030303030303030303030303"
+      ]
+    },
+    {
+      "own": [],
+      "ownBots": []
+    }
+  ]
+}

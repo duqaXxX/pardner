@@ -1,0 +1,55 @@
+{
+  "name": "an-answer-read-before-its-prompt-fills-the-panel-when-the-prompt-arrives",
+  "from": [
+    "PanelReadingTests.testAnAnswerReadBeforeItsPromptFillsThePanelWhenThePromptArrives"
+  ],
+  "steps": [
+    {
+      "own": [
+        "0202020202020202020202020202020202020202020202020202020202020202"
+      ],
+      "ownBots": []
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 20,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "name": { "$hex": "14141414141414141414141414141414" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000020000,
+          "kind": 5,
+          "blobs": [],
+          "again": false,
+          "re": {
+            "device": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": { "$hex": "05050505050505050505050505050505" }
+          },
+          "files": [],
+          "text": "{\"markdown\":\"This channel has no folder.\"}"
+        }
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 5,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+          "name": { "$hex": "05050505050505050505050505050505" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000005000,
+          "kind": 2,
+          "blobs": [],
+          "again": false,
+          "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "files": [],
+          "text": "{\"text\":\"/files\",\"open\":true,\"panel\":\"files\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}"
+        }
+      ]
+    }
+  ]
+}

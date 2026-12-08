@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { attribute, computed, focused, tabTo } from "./components.ts";
-import { openPage, type Page } from "./page-driver.ts";
+import { literal, openPage, type Page } from "./page-driver.ts";
 
 let page: Page;
 before(async () => {
@@ -34,7 +34,7 @@ interface Box {
 }
 const box = (selector: string) =>
   page.eval<Box>(
-    `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    `(() => { const r = document.querySelector(${literal(selector)}).getBoundingClientRect();
       return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })()`,
   );
 const widths = async () =>
@@ -43,7 +43,7 @@ const widths = async () =>
 /** A window of this content size, with the frame loaded and laid out in it. */
 async function open(width = 1280, height = 800, theme = "light") {
   await page.load("index.html");
-  await page.eval(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
+  await page.eval(`document.documentElement.dataset.theme = ${literal(theme)}`);
   await page.resize(width, height);
   await page.until(`innerWidth === ${width} && innerHeight === ${height}`);
   await settled();
@@ -79,14 +79,14 @@ async function drag(from: { x: number; y: number }, by: number, steps = 4) {
 
 const until = (selector: string, width: number) =>
   page.until(
-    `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width === ${width}`,
+    `document.querySelector(${literal(selector)}).getBoundingClientRect().width === ${width}`,
   );
 
 test("three empty columns and a header across the conversation and the panel", async () => {
   await open();
   for (const selector of [SIDEBAR, CONVERSATION, PANEL, HEADER])
     assert.equal(
-      await page.eval(`document.querySelector(${JSON.stringify(selector)}).childElementCount`),
+      await page.eval(`document.querySelector(${literal(selector)}).childElementCount`),
       0,
       selector,
     );
@@ -120,10 +120,7 @@ test("each divider is a focusable vertical separator named for the column it siz
     [PANEL_DIVIDER, "Panel width", "560", "320", "610"],
   ] as const) {
     // An `hr` has the role separator without saying it.
-    assert.equal(
-      await page.eval(`document.querySelector(${JSON.stringify(selector)}).tagName`),
-      "HR",
-    );
+    assert.equal(await page.eval(`document.querySelector(${literal(selector)}).tagName`), "HR");
     assert.equal(await attribute(page, selector, "aria-orientation"), "vertical");
     assert.equal(await attribute(page, selector, "aria-label"), name);
     assert.equal(await attribute(page, selector, "tabindex"), "0");
@@ -173,7 +170,7 @@ test("a drag with the right button leaves the sidebar where it was", async () =>
   await page.until("globalThis.__pointer !== undefined");
   assert.equal(
     await page.eval(
-      `document.querySelector(${JSON.stringify(SIDE_DIVIDER)}).hasPointerCapture(globalThis.__pointer)`,
+      `document.querySelector(${literal(SIDE_DIVIDER)}).hasPointerCapture(globalThis.__pointer)`,
     ),
     false,
     "a right press does not take the pointer",
@@ -195,7 +192,7 @@ test("a move with no button down ends a drag whose release the page never heard"
   // A move the page hears with no button down, as one after a release it missed would be: a real window ends
   // the capture itself first (measured 2026-12-07: `lostpointercapture` precedes such a move), so the event is made here.
   await page.eval(
-    `document.querySelector(${JSON.stringify(SIDE_DIVIDER)}).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 0, clientX: ${at.x + 80}, clientY: ${at.y} }))`,
+    `document.querySelector(${literal(SIDE_DIVIDER)}).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 0, clientX: ${at.x + 80}, clientY: ${at.y} }))`,
   );
   await frames();
   assert.equal((await box(SIDEBAR)).width, 288, "the move with no button did not drag");
@@ -215,7 +212,7 @@ test("a drag ends when the divider loses the pointer, though the button is still
   await page.mouse("move", at.x, at.y);
   await page.until("globalThis.__pointer !== undefined");
   await page.eval(
-    `document.querySelector(${JSON.stringify(SIDE_DIVIDER)}).releasePointerCapture(globalThis.__pointer)`,
+    `document.querySelector(${literal(SIDE_DIVIDER)}).releasePointerCapture(globalThis.__pointer)`,
   );
   // Out of the divider and back over it, button down: no capture, so only the divider's own hits count.
   // The page coalesces moves to one a frame, so each waits for the one before it.
@@ -421,9 +418,7 @@ test("a key that is no arrow, Home or End does nothing, and a click on a divider
   const at = await centre(SIDE_DIVIDER);
   await page.mouse("down", at.x, at.y);
   await page.mouse("up", at.x, at.y);
-  await page.until(
-    `document.activeElement === document.querySelector(${JSON.stringify(SIDE_DIVIDER)})`,
-  );
+  await page.until(`document.activeElement === document.querySelector(${literal(SIDE_DIVIDER)})`);
   await page.press("Up");
   await page.press("Down");
   await page.press("Enter");

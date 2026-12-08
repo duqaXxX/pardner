@@ -1,0 +1,26 @@
+{
+  "name": "the-bot-names-and-avatars-of-the-pairing-store-replace-the-held-ones",
+  "from": [
+    "Conversation.swift 1008-1018: setBotNames and setBotAvatars"
+  ],
+  "steps": [
+    {
+      "botNames": {
+        "0303030303030303030303030303030303030303030303030303030303030303": "mini"
+      }
+    },
+    {
+      "botAvatars": {
+        "0303030303030303030303030303030303030303030303030303030303030303": { "$hex": "0102" }
+      }
+    },
+    {
+      "botNames": {
+        "0303030303030303030303030303030303030303030303030303030303030303": "mini"
+      }
+    },
+    {
+      "botNames": {}
+    }
+  ]
+}

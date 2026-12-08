@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, protocol, session, systemPreferences } from "electron";
 import { WINDOWS } from "../host-interface.ts";
 import manifest from "../package.json" with { type: "json" };
+import { computerNameOnce } from "./computer-name.ts";
 import { createMainHandlers, type System } from "./handlers.ts";
 import { lockContents, lockSession } from "./lockdown.ts";
 import { createPrefs } from "./prefs.ts";
@@ -79,6 +80,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   await lockSession(session.defaultSession);
   // The table is filled once the router exists: the handlers deliver through it and the windows register with it.
   const main = unbuilt("main");
+  const ownName = computerNameOnce(); // read on first use, then the one value `app:info` answers
   const router = createRouter({ main, link: unbuilt("link") });
   router.install(ipcMain);
   const windows = createWindows({ hidden: options.hidden ?? false, router });
@@ -91,7 +93,13 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       prefs: createPrefs(join(app.getPath("userData"), "prefs.json")),
       router,
     }),
-    { appInfo: () => ({ name: app.getName(), version: app.getVersion() }) },
+    {
+      appInfo: async () => ({
+        name: app.getName(),
+        version: app.getVersion(),
+        computerName: await ownName(),
+      }),
+    },
   );
 
   const window = await windows.showMain();
