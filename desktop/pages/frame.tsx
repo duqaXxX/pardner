@@ -70,6 +70,8 @@ export interface FrameProps {
   header?: ReactNode;
   /** The conversation's column. */
   children?: ReactNode;
+  /** Under the conversation, in its column (the composer's, P7). */
+  composer?: ReactNode;
   /** The right column: with none it is closed, and its divider with it. */
   panel?: ReactNode;
   /** `Esc` with the panel open, when nothing in the page took the key (the thread panel's, P5). */
@@ -91,6 +93,7 @@ export function Frame({
   sidebar,
   header,
   children,
+  composer,
   panel,
   onClosePanel,
   columns,
@@ -170,8 +173,9 @@ export function Frame({
       <header id="pd-header" className="pd-header" data-empty={header === undefined || undefined}>
         {header}
       </header>
-      <main id="pd-conversation" className="pd-column pd-conversation scroll">
+      <main id="pd-conversation" className="pd-column pd-conversation">
         {children}
+        {composer}
       </main>
       {open && (
         <>

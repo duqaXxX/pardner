@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CodeBlock } from "./code-block.tsx";
 import { Runs } from "./inline.tsx";
 import { type Gap, gaps } from "./layout.ts";
@@ -17,6 +18,13 @@ interface Entry {
 
 /** The pieces of one list: items, each its first piece (the one with the marker) and the pieces that follow it. */
 type Items = Entry[][];
+
+/** Whether a lead can stand in `piece`'s first line: a paragraph at the column that holds no link (`MarkdownView.opens`). */
+const opens = (piece: Piece): boolean =>
+  piece.depth === 0 &&
+  piece.marker === null &&
+  piece.body.type === "paragraph" &&
+  piece.body.inlines.every((inline) => inline.link === undefined);
 
 const gapClass = (gap: Gap | null) => (gap === null ? "" : ` pd-md-gap-${gap}`);
 /** How many levels of list a piece is in: what its depth holds beyond its quote bars. */
@@ -48,19 +56,25 @@ function arrange(entries: Entry[]): (Entry | Items)[] {
   return out;
 }
 
+/** A lead and the space after it, which a copy keeps. */
+const Lead = ({ lead }: { lead: ReactNode }) => (lead === undefined ? null : <>{lead} </>);
+
 function BodyView({
   body,
   links,
   foldKey,
+  lead,
 }: {
   body: Body;
   links: readonly string[];
   foldKey: string | undefined;
+  lead: ReactNode;
 }) {
   switch (body.type) {
     case "paragraph":
       return (
         <p>
+          <Lead lead={lead} />
           <Runs inlines={body.inlines} links={links} />
         </p>
       );
@@ -86,10 +100,12 @@ function Row({
   entry,
   links,
   foldKey,
+  lead,
 }: {
   entry: Entry;
   links: readonly string[];
   foldKey: string | undefined;
+  lead?: ReactNode;
 }) {
   const { piece, space } = entry;
   const lists = listLevels(piece);
@@ -112,6 +128,7 @@ function Row({
           body={piece.body}
           links={links}
           foldKey={foldKey === undefined ? undefined : `${foldKey}#${entry.index}`}
+          lead={lead}
         />
       </div>
     </div>
@@ -125,12 +142,24 @@ function Row({
  * open the address of the parse result's list.
  * `foldKey` names the message or answer the text is of, so that its long code blocks keep their open state; without
  * it every block is drawn whole.
+ * `lead` is a node before the first paragraph, in its line; on a line of its own when the text opens with a block or
+ * with a paragraph that holds a link.
  */
-export function Markdown({ text, foldKey }: { text: string; foldKey?: string }) {
+export function Markdown({
+  text,
+  foldKey,
+  lead,
+}: {
+  text: string;
+  foldKey?: string;
+  lead?: ReactNode;
+}) {
   const decision = read(text);
-  if (decision.type === "refused")
+  // A text Markdown reads as no piece (a link reference definition) is drawn as typed, not as the lead alone.
+  if (decision.type === "refused" || (lead !== undefined && decision.pieces.length === 0))
     return (
       <div className="pd-md pd-md-plain">
+        <Lead lead={lead} />
         <Runs inlines={styled(text)} links={[]} />
       </div>
     );
@@ -139,9 +168,12 @@ export function Markdown({ text, foldKey }: { text: string; foldKey?: string }) 
     index,
     space: gaps(decision.pieces[index - 1], piece),
   }));
+  const [first] = decision.pieces;
+  const joined = first !== undefined && opens(first);
   return (
     <LinkQuestion>
       <div className="pd-md">
+        {lead !== undefined && !joined && <div className="pd-md-lead">{lead}</div>}
         {arrange(entries).map((one) =>
           Array.isArray(one) ? (
             <ul key={one[0]?.[0]?.index} className="pd-md-list">
@@ -154,7 +186,13 @@ export function Markdown({ text, foldKey }: { text: string; foldKey?: string }) 
               ))}
             </ul>
           ) : (
-            <Row key={one.index} entry={one} links={decision.links} foldKey={foldKey} />
+            <Row
+              key={one.index}
+              entry={one}
+              links={decision.links}
+              foldKey={foldKey}
+              lead={joined && one.index === 0 ? lead : undefined}
+            />
           ),
         )}
       </div>

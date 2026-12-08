@@ -1,0 +1,142 @@
+/**
+ * A message as a channel and a thread draw it (`MessageRow`, `UnreadableRow` and the segment of `Answered` of the Swift app): its sender's
+ * mark, name and time, then its text, read as Markdown whoever wrote it. The holder gives what the reading says of the sender, so that it
+ * can keep a row until one of them changes. Every name and text reaches the page as a React child or an attribute value.
+ */
+import type { ReactNode } from "react";
+import { Avatar } from "../avatar.tsx";
+import { showsFiles } from "../files/rules.ts";
+import { Runs } from "../markdown/inline.tsx";
+import { styled } from "../markdown/spans.ts";
+import { Markdown } from "../markdown/view.tsx";
+import { refKey } from "../reading/ids.ts";
+import type { Message } from "../reading/message.ts";
+import { time as clock, dateTime, shownText, unreadableWords, worked } from "../reading/naming.ts";
+import { type AnswerGroup, shownOf } from "../reading/thread.ts";
+import "./message.css";
+
+export interface BlockProps {
+  name: string;
+  pictures?: readonly Uint8Array[] | undefined;
+  bot: boolean;
+  /** Milliseconds since the epoch. */
+  time: number;
+  /** The length of the work this bot's reply ended. */
+  duration?: string | undefined;
+  /** It stands under the head above, of the same author: no mark, name or time. */
+  joins?: boolean | undefined;
+  children: ReactNode;
+}
+
+/** A sender's mark beside a column that starts with its name and time. */
+export function Block({ name, pictures, bot, time, duration, joins, children }: BlockProps) {
+  return (
+    <div className="pd-msg">
+      <div className="pd-msg-mark">
+        {!joins && <Avatar name={name} pictures={pictures} bot={bot} size={36} />}
+      </div>
+      <div className="pd-msg-column">
+        {!joins && (
+          <div className="pd-msg-head">
+            <bdi className="pd-msg-name">{name}</bdi>
+            <span className="pd-msg-time" title={dateTime(time)}>
+              {clock(time)}
+              {duration !== undefined && ` · ${worked(duration)}`}
+            </span>
+          </div>
+        )}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** A lock before the words of what this device cannot open. */
+const Unreadable = ({ words }: { words: string }) => (
+  <div className="pd-msg-unreadable">
+    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+      <rect x="3" y="7" width="10" height="7" rx="1.5" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+    </svg>
+    <span>{words}</span>
+  </div>
+);
+
+export interface MessageRowProps extends Omit<BlockProps, "time" | "children"> {
+  message: Message;
+  /** The `@name` a prompt opens with (`mention` of the naming). */
+  mention?: string | undefined;
+  /** The line under the body: `Queued`, or that the bot is offline. */
+  note?: ReactNode;
+  /** It stands on the selected band, where a code span is drawn on `surface`. */
+  tinted?: boolean | undefined;
+  /** The message's files, drawn where a message has files to show: under a person's words, or in place of a file's. */
+  files?: ReactNode;
+}
+
+/** The body of `message`: Markdown for a person and for a bot's text, code spans alone for a bot's other bodies. */
+function words(message: Message, bot: boolean, mention: string | undefined): ReactNode {
+  const text = shownText(message);
+  const { is } = message.body;
+  if (is === "unreadable") return <Unreadable words={text} />;
+  // An edit of the text is another text: the blocks the owner opened are named by its length too.
+  const foldKey = `${message.key}:${text.length}`;
+  if (!bot)
+    return (
+      <Markdown
+        text={text}
+        foldKey={foldKey}
+        lead={mention === undefined ? undefined : <span className="pd-mention">{mention}</span>}
+      />
+    );
+  if (is !== "text")
+    return (
+      <div className="pd-md pd-md-plain">
+        <Runs inlines={styled(text)} links={[]} />
+      </div>
+    );
+  return (
+    <div className="pd-msg-prose">
+      <Markdown text={text} foldKey={foldKey} />
+    </div>
+  );
+}
+
+/** One message in its block. */
+export function MessageRow({ message, mention, note, tinted, files, ...head }: MessageRowProps) {
+  return (
+    <Block {...head} time={message.time}>
+      <div className={tinted ? "pd-msg-body pd-msg-tinted" : "pd-msg-body"}>
+        {message.body.is === "file" ? files : words(message, head.bot, mention)}
+      </div>
+      {showsFiles(message.body, message.files, head.bot) && files}
+      {note !== undefined && <Note>{note}</Note>}
+    </Block>
+  );
+}
+
+/** Messages this device cannot open: one is a message as any other, `message` being the first; more are one counted line on the text's column. */
+export function UnreadableRow({ count, ...row }: MessageRowProps & { count: number }) {
+  if (count === 1) return <MessageRow {...row} />;
+  return (
+    <div className="pd-msg-run">
+      <Unreadable words={unreadableWords(count)} />
+    </div>
+  );
+}
+
+/** A segment of a bot's answer, with no head of its own. */
+export function AnswerSegment({ answer }: { answer: AnswerGroup }) {
+  return (
+    <div className="pd-msg-body pd-msg-prose">
+      {/* Every segment of one answer has the same `ref`: its place tells them apart. No length, so that a block opened
+          while the answer streams stays open. */}
+      <Markdown text={shownOf(answer)} foldKey={`${refKey(answer.ref)}@${answer.position}`} />
+    </div>
+  );
+}
+
+/** A small muted line: a prompt's state, a turn's length, a scheduled run. */
+export function Note({ children }: { children: ReactNode }) {
+  return <div className="pd-note">{children}</div>;
+}

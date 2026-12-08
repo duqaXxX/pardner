@@ -217,7 +217,8 @@ export interface Region {
 
 /** The furthest a date goes either side of the epoch: a sender's header can name a time past it, which `Intl` would throw at. */
 const FURTHEST = 8.64e15;
-const dated = (ms: number): number => Math.max(-FURTHEST, Math.min(FURTHEST, ms));
+/** `ms` brought within what a `Date` holds. */
+export const dated = (ms: number): number => Math.max(-FURTHEST, Math.min(FURTHEST, ms));
 
 /** A formatter made at each use, so that a change of the system's time zone shows at the next one. */
 const formatter = ({ locale, timeZone }: Region, options: Intl.DateTimeFormatOptions) =>

@@ -1,0 +1,166 @@
+# The Electron app: the conversation
+
+Back to [Features](../features.md).
+
+The centre column of the Electron app's main window (`desktop/pages/conversation/`): the chosen channel's header
+and its messages, the selection and the menus, and the deletion. The words, sizes and behaviours follow the Swift
+app's, in
+[The app: messages and threads](app-messages-and-threads.md).
+
+The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
+Mac is paired by the Electron app's own link. Not built yet: the thread panel, the composer and the header's Files and
+GitHub buttons. A file and a reply open nothing.
+
+The functions of this page:
+
+- [The Electron app shows a channel's messages by day, each thread with a summary under its message](#the-electron-app-shows-a-channels-messages-by-day-each-thread-with-a-summary-under-its-message)
+- [The Electron app opens a channel on its newest message and loads older ones at the top](#the-electron-app-opens-a-channel-on-its-newest-message-and-loads-older-ones-at-the-top)
+- [The Electron app marks the message whose thread is open and says what became of a prompt](#the-electron-app-marks-the-message-whose-thread-is-open-and-says-what-became-of-a-prompt)
+- [The Electron app shows what a typed word answered under it](#the-electron-app-shows-what-a-typed-word-answered-under-it)
+- [The Electron app shows a message's images and file cards](#the-electron-app-shows-a-messages-images-and-file-cards)
+- [The Electron app's channel header renames the channel from its menu](#the-electron-apps-channel-header-renames-the-channel-from-its-menu)
+- [The Electron app selects and copies the text of one message at a time](#the-electron-app-selects-and-copies-the-text-of-one-message-at-a-time)
+- [The Electron app's context menus copy a message and offer its deletion](#the-electron-apps-context-menus-copy-a-message-and-offer-its-deletion)
+- [The Electron app deletes a channel, a thread or a message after asking](#the-electron-app-deletes-a-channel-a-thread-or-a-message-after-asking)
+
+## The Electron app shows a channel's messages by day, each thread with a summary under its message
+
+- Test suite: `test/desktop/conversation/column.window.ts`, `test/desktop/conversation/model.test.ts`, `test/desktop/conversation/app.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- The channel's own messages stand oldest first, with `Today`, `Yesterday` or the date between two days. The day
+  words are read again each minute and when the window is seen again.
+- A message under one of the same author and day has no avatar and no name, unless a summary or a typed word's
+  answer stands between them, or one of the two is the open thread's.
+- A thread's summary says how many replies it has, the session's title, the time of the last reply, and `Running`
+  or `Waiting for you`. A thread between people has no avatar and no state.
+- When the link stopped sending in a channel, a line over the list says
+  `Pardner stopped sending in this channel: the relay answered what it should not.`
+- A test paints a channel of 1,000 messages in under 1 s (200 ms on an Apple silicon Mac with Electron 45.6.1,
+  2026-12-08).
+
+## The Electron app opens a channel on its newest message and loads older ones at the top
+
+- Test suite: `test/desktop/conversation/scroll.window.ts`, `test/desktop/conversation/app.window.ts`, `test/desktop/reading/history.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A channel opens on its newest message, also after a switch back to it and after a reconnection that reads it
+  again: where it was scrolled is not kept. A channel shorter than the column starts under the header.
+- While the end is in view, the list stays there as messages arrive, an answer grows or the window gets shorter.
+  A reader who scrolled up is not moved; scrolling back to the end follows again.
+- While older messages may exist, reaching the top asks for them, with a spinner that a screen reader says as
+  `Loading older messages`. The message in view stays where it is as they appear above it. When the first message
+  is held the row goes.
+
+## The Electron app marks the message whose thread is open and says what became of a prompt
+
+- Test suite: `test/desktop/conversation/column.window.ts`, `test/desktop/conversation/thread-choice.test.ts`, `test/desktop/conversation/app.window.ts`, `test/desktop/conversation/model.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A message under the pointer stands on a band across the column. A click on a summary opens its thread: the
+  message keeps a stronger band and the app loads the thread's messages. No thread panel shows them yet.
+- Choosing another channel lets the open thread go. A reconnection that reads the channel again keeps it.
+- Above a summary, `Started` or `Interrupted` stands for a prompt the bot has started, or a run has cut, with no
+  reply yet to show for it.
+- Under a prompt its bot has not taken, with the bot offline, stands
+  `<bot> is offline. It gets this message when it is back.` Nothing is said while the app does not know who is
+  connected.
+
+## The Electron app shows what a typed word answered under it
+
+- Test suite: `test/desktop/rows/thread-rows.test.ts`, `test/desktop/conversation/column.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+A typed word or a refused prompt opens no session. Its answer stands under it: the messages, the tool calls with
+their folds and previews, the images a call returned, the turn's length, and `Interrupted` or `Not run`.
+
+## The Electron app shows a message's images and file cards
+
+- Test suite: `test/desktop/files/rules.test.ts`, `test/desktop/files/store.test.ts`, `test/desktop/conversation/column.window.ts`, `test/desktop/conversation/app.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+An image stands under its name, which folds it, and is fetched when it first comes into view. Any other file is a
+card with an icon, its name and its size. The fetched images are dropped when the Mac's pairing ends.
+
+## The Electron app's channel header renames the channel from its menu
+
+- Test suite: `test/desktop/sidebar/menus.test.ts`, `test/desktop/conversation/app.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+The header shows `#` and the channel's name on one line. Its `…` menu holds `Rename…`, `Channel Settings…`, which
+is off, and `Delete Channel…`. Both `Rename…` and `Delete Channel…` are off until the device list is read, and
+`Rename…` is off in a channel the link stopped sending in.
+
+## The Electron app selects and copies the text of one message at a time
+
+- Test suite: `test/desktop/conversation/selection.window.ts`, `test/desktop/conversation/menus.test.ts`, `test/desktop/conversation/app.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A drag, a Shift-click, Shift with the arrows and Select All stay in one text: a message's, one segment of an
+  answer under a typed word, or one row of a call's preview. Select All takes the text last pressed, and nothing
+  after a press outside every text. Names, times, the header and a code block's own buttons are not selected.
+- A copy is plain text: a list item keeps its marker, a table's cells are tab separated.
+- A selection stays while the answer it is in grows. It is dropped by a press elsewhere, and when the new text
+  changes the Markdown around it so that the selected words are no longer where they were.
+
+## The Electron app's context menus copy a message and offer its deletion
+
+- Test suite: `test/desktop/conversation/menus.test.ts`, `test/desktop/conversation/context-menu.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A right click anywhere on a message, its empty room included, opens the Mac's menu: `Copy as Markdown`, or
+  `Copy` for a file, a message that cannot be read and a bot's body that is not text. On a word, which the click
+  selects, or on a selection, `Copy` of the selected text stands before `Copy as Markdown`.
+- `Copy as Markdown` on a segment of an answer takes the whole answer.
+- Where your devices may delete it, `Delete…` or `Delete Thread…` follows. A call's line, a fold and a preview
+  offer `Delete…` of their exchange alone.
+- A menu answered after its message left the channel does nothing.
+
+## The Electron app deletes a channel, a thread or a message after asking
+
+- Test suite: `test/desktop/conversation/app.window.ts`, `test/desktop/deletion/deletions.test.ts`, `test/desktop/deletion/offer.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- `Delete Channel…` is in the header's menu and in the channel's menu of the sidebar. The question, its buttons
+  and what is deleted are those of
+  [the Swift app](app-messages-and-threads.md#the-app-deletes-what-your-devices-wrote-after-asking-delete-on-a-message-or-on-a-piece-of-a-bots-reply-the-whole-exchange-goes-delete-thread-on-a-root-or-in-the-panels--menu-delete-channel-in-a-channels-menu-at-delete-it-leaves-the-screen-before-the-relay-has-it),
+  and Return answers Cancel.
+- Before a thread is deleted the app loads it whole. A deletion the link does not take says `Could not delete`, or
+  `Deletion not saved`.
+- A question or a failure still open when the Mac's pairing ends goes with it.

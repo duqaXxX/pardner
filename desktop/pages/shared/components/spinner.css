@@ -1,0 +1,15 @@
+/* The small spinner (`ProgressView().controlSize(.small)`). */
+.pd-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--color-line);
+  border-top-color: var(--color-muted);
+  border-radius: 50%;
+  animation: pd-spin 0.8s linear infinite;
+}
+
+@keyframes pd-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

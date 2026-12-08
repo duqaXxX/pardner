@@ -1,0 +1,302 @@
+/*
+ * A turn's calls (`LineViews.swift`, `CallFoldView.swift`, `LongBlockFooter`): a head of 12.5 muted text on one line, what stands under it,
+ * the fold of finished calls and a preview's body. The sizes are the Swift views' own where no token holds them. None has an indent of its
+ * own: the holder places the row. Only a preview's body can be selected, as in Swift.
+ */
+.pd-call {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  user-select: none;
+}
+
+.pd-call-head {
+  display: flex;
+  align-self: stretch;
+  align-items: baseline;
+  gap: var(--space-gap);
+  color: var(--color-muted);
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+.pd-call-mark {
+  flex: none;
+  align-self: center;
+  width: 14px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.pd-call-mark-failed {
+  color: var(--color-del-text);
+  stroke-linecap: round;
+}
+
+.pd-call-mark-stopped {
+  fill: currentColor;
+}
+
+/* The title and the words take the room the state leaves; the words are cut first. */
+.pd-call-said,
+.pd-call-open {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-gap);
+  min-width: 0;
+}
+
+.pd-call-said {
+  flex: 1;
+}
+
+.pd-call-open {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.pd-call-title {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pd-call-words {
+  flex: 0 100000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A text cut in its middle: the start gives way first, then the end. */
+.pd-cut {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: pre;
+}
+
+.pd-cut-start {
+  flex: 0 100000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-cut-end {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The verb and the subject share the title's room evenly, and the shorter takes no more than its text: a long path does not cut the verb. */
+.pd-call-title > .pd-cut {
+  flex: 1 1 0;
+  max-width: max-content;
+}
+
+.pd-call-verb {
+  font-weight: 600;
+}
+
+.pd-call-subject {
+  font-family: var(--font-mono);
+}
+
+.pd-call-state,
+.pd-call-count {
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pd-call-state {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.pd-call-agent {
+  color: var(--color-agent-text);
+}
+
+.pd-call-ok {
+  color: var(--color-ok-text);
+}
+
+.pd-call-failed {
+  color: var(--color-del-text);
+}
+
+.pd-call-text {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pd-call-show {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.pd-call-show:disabled {
+  opacity: 0.4;
+}
+
+.pd-call-show svg,
+.pd-fold-row svg {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+}
+
+.pd-call-record {
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+
+.pd-fold {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-call-gap);
+  min-width: 0;
+  user-select: none;
+}
+
+.pd-fold-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  line-height: 16px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.pd-fold-row:hover {
+  background: var(--color-hover);
+}
+
+.pd-fold-row[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.pd-fold-check {
+  color: var(--color-ok-text);
+}
+
+.pd-fold-calls {
+  display: flex;
+  align-self: stretch;
+  flex-direction: column;
+  gap: var(--space-call-gap);
+  margin-left: var(--space-tool-indent);
+  padding-left: 10px;
+  border-left: var(--space-tool-guide) solid var(--color-line);
+}
+
+/* The first row of a body stands 2 under its head, each later one right under the row above. */
+.pd-body {
+  margin-top: calc(-1 * var(--rows-gap, var(--space-gap)));
+}
+
+.pd-body-first {
+  margin-top: calc(2px - var(--rows-gap, var(--space-gap)));
+}
+
+.pd-body-text,
+.pd-diff {
+  margin: 0;
+  font: 400 12px / 16px var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pd-body-text {
+  padding: 0 var(--space-preview-pad-x);
+}
+
+.pd-body-first .pd-body-text {
+  padding-top: var(--space-preview-pad-y);
+}
+
+.pd-body-last .pd-body-text {
+  padding-bottom: var(--space-preview-pad-y);
+}
+
+/* A diff's lines are 20 apart, 2 of them above and below the text: the body's room adds the rest, inside the ground. */
+.pd-diff {
+  line-height: 20px;
+}
+
+.pd-diff-line {
+  padding: 0 var(--space-preview-pad-x);
+}
+
+.pd-body-first .pd-diff-line:first-child {
+  padding-top: calc(var(--space-preview-pad-y) - 2px);
+}
+
+.pd-body-last .pd-diff-line:last-child {
+  padding-bottom: calc(var(--space-preview-pad-y) - 2px);
+}
+
+.pd-diff-added {
+  background: var(--color-add-bg);
+  color: var(--color-add-text);
+}
+
+.pd-diff-removed {
+  background: var(--color-del-bg);
+  color: var(--color-del-text);
+}
+
+.pd-diff-number {
+  color: var(--color-muted);
+}
+
+.pd-body-fold {
+  display: block;
+  margin: 0 var(--space-preview-pad-x) var(--space-preview-pad-y);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  line-height: 16px;
+  user-select: none;
+}

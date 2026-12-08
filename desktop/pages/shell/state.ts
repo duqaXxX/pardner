@@ -3,10 +3,20 @@
  * process tells a window's state events once, when its page has loaded, and the preload keeps none, so a listener set by a component
  * would miss them. No DOM here: the appearance is shown by what the owner gives.
  */
-import type { ChannelsState, DevicesState, HostApi, Phase, Prefs } from "../../host-interface.ts";
+import type {
+  ChannelsState,
+  DevicesState,
+  Events,
+  HostApi,
+  Phase,
+  Prefs,
+} from "../../host-interface.ts";
+import { createReveal } from "../conversation/reveal.ts";
 import type { Hex } from "../shared/reading/ids.ts";
+import type { ReadingState } from "../shared/reading/reading.ts";
 import { sidebarSource } from "../shared/reading/sidebar-source.ts";
 import { startReading } from "../shared/reading/store.ts";
+import { isWord } from "../shared/reading/thread.ts";
 import { FIRST_LIGHT, type Light } from "../sidebar/model/light.ts";
 
 export interface LinkState {
@@ -16,8 +26,16 @@ export interface LinkState {
   readonly reachable: boolean;
   readonly devices?: DevicesState;
   readonly channels?: ChannelsState;
-  /** The channel the window was opened with, or opened again with: a new object each time. Its thread is the thread panel's (P5). */
+  /** The bots the relay says are connected; none before the link has said, null when it does not know. */
+  readonly present?: Events["link:present"];
+  /** The channel the window was opened with, or opened again with: a new object each time. */
   readonly target?: { readonly channel: Hex };
+}
+
+/** A thread the person chose, by its channel and its key. */
+export interface ThreadChoice {
+  readonly channel: Hex;
+  readonly root: string;
 }
 
 function held<T extends object>(initial: T) {
@@ -36,7 +54,34 @@ function held<T extends object>(initial: T) {
   };
 }
 
-function startLink(host: HostApi) {
+/** The chosen thread: a summary's click or the window's opening sets it, and only the person's choice of another channel lets it go. */
+export function threadChoice() {
+  const state = held<{ thread: ThreadChoice | undefined }>({ thread: undefined });
+  return {
+    get: () => state.get().thread,
+    subscribe: state.subscribe,
+    choose: (thread: ThreadChoice) => state.put({ thread }),
+    /** The person's choice of channel is now `channel`. Never the channel on screen, which a reset empties. */
+    follow(channel: Hex | undefined) {
+      const { thread } = state.get();
+      if (thread && channel !== undefined && thread.channel !== channel)
+        state.put({ thread: undefined });
+    },
+  };
+}
+
+/** The key of the thread the window has open: the chosen one while its channel is shown and holds it, unless it settled as a typed word. */
+export function openThread(
+  reading: ReadingState,
+  chosen: ThreadChoice | undefined,
+  shown: Hex | undefined,
+): string | undefined {
+  if (!chosen || chosen.channel !== shown) return undefined;
+  const thread = reading.channels.get(chosen.channel)?.threads.get(chosen.root);
+  return thread && !isWord(thread) ? thread.key : undefined;
+}
+
+function startLink(host: HostApi, choose: (thread: ThreadChoice) => void) {
   const state = held<LinkState>({
     phase: { is: "starting" },
     light: FIRST_LIGHT,
@@ -47,11 +92,15 @@ function startLink(host: HostApi) {
   host.onRelay(({ reachable }) => state.put({ reachable }));
   host.onDevices((devices) => state.put({ devices }));
   host.onChannels((channels) => state.put({ channels }));
+  host.onPresent((present) => state.put({ present }));
   const opened = () =>
     void host
       .windowContent()
       .then((content) => {
-        if (content?.kind === "main") state.put({ target: content });
+        if (content?.kind !== "main") return;
+        const { channel, thread } = content;
+        if (thread !== undefined) choose({ channel, root: thread });
+        state.put({ target: content });
       })
       .catch(() => {});
   host.onContentChanged(opened);
@@ -115,13 +164,18 @@ export function startLayout(
  */
 export function startShell(host: HostApi, appearance: (prefs: Prefs) => void) {
   const reading = startReading(host, { messages: true, pages: true });
+  const thread = threadChoice();
   const shell = {
     host,
-    link: startLink(host),
+    link: startLink(host, thread.choose),
+    thread,
+    reading,
     layout: startLayout(host, appearance),
     source: sidebarSource(reading),
     /** What the channel on screen tells the older history, whose first page the start cover waits for. */
     pages: reading.pages,
+    /** Sends the conversation to a thread's message (the sessions board's `#channel`, P6). */
+    reveal: createReveal(),
   };
   void host.sync().catch(() => {});
   return shell;

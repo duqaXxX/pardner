@@ -1,0 +1,54 @@
+/**
+ * A thread's summary under the message that opened it (`Summary` of the Swift app): one button of the bot's mark, the replies, the session's
+ * title, the last reply and the state word. The title is the bot's text, drawn as `shownSessionTitle` marks it.
+ */
+import { Avatar } from "../shared/avatar.tsx";
+import { Pill } from "../shared/components/pill.tsx";
+import {
+  lastReplyWords,
+  replies,
+  repliesWords,
+  shownSessionTitle,
+  statePill,
+} from "../shared/reading/naming.ts";
+import { type Thread, threadState } from "../shared/reading/thread.ts";
+import { type Sender, spokenSummary } from "./model.ts";
+
+export function Summary({
+  thread,
+  bot,
+  open,
+  onOpen,
+}: {
+  thread: Thread;
+  /** The session's bot; a thread between people has none, and so no state to write. */
+  bot: Sender | undefined;
+  /** The thread is the open one. */
+  open: boolean;
+  onOpen(): void;
+}) {
+  const title = shownSessionTitle(thread);
+  const last = lastReplyWords(thread);
+  const state = threadState(thread);
+  const word = bot && statePill(state);
+  return (
+    <button
+      type="button"
+      className="pd-summary"
+      aria-label={spokenSummary(thread, bot?.name)}
+      aria-current={open || undefined}
+      onClick={onOpen}
+    >
+      {bot && <Avatar name={bot.name} pictures={bot.pictures} bot size={18} />}
+      <span className="pd-summary-replies">{repliesWords(replies(thread))}</span>
+      {title !== undefined && <bdi className="pd-summary-title">{title}</bdi>}
+      {last !== undefined && <span className="pd-summary-last">{last}</span>}
+      {word !== undefined && (
+        <Pill tone={state === "waiting" ? "waiting" : "good"}>
+          {state === "waiting" && <span className="pd-summary-dot" />}
+          {word}
+        </Pill>
+      )}
+    </button>
+  );
+}

@@ -1,0 +1,632 @@
+/**
+ * The conversation's column as drawn (`ChannelView.swift`), on a real reading store and real Chromium: the list and its day separators, the
+ * blocks and their bands (`SelectedMessageTests`), the notes, the summary row (`MessageBlockTests`), the rows under a typed word, the files
+ * and the fault line, and which blocks render when something changes. Synthetic content.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { Fixtures } from "../fake-host.ts";
+import { fileView, hexOf } from "../reading/fixtures.ts";
+import { all, count, rect, texts } from "../rows/page.ts";
+import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
+import { literal, openPage, type Page } from "../window/page-driver.ts";
+import { testPages } from "../window/pages.ts";
+import { devices, frames, names } from "../window/shell.ts";
+import { BOT_ID, CHANNEL_ID, delivered, Talk } from "./data.ts";
+import type { Given } from "./given.ts";
+
+let page: Page;
+before(async () => {
+  page = await openPage({ pages: testPages() });
+});
+after(async () => {
+  await page.close();
+});
+
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+const block = (ref: Ref) => `.pd-block[data-message="${keyOf(ref)}"]`;
+const DAY = 86_400_000;
+
+/** The column, with the person's devices read and `talk` delivered, its channel shown. */
+async function column(talk: Talk, given: Partial<Given> = {}, fixtures: Fixtures = {}) {
+  await page.load("conversation.html", {
+    fetchFile: { is: "file", bytes: new Uint8Array(PNG) },
+    ...fixtures,
+  });
+  await page.until("document.documentElement.dataset.ready === 'true'");
+  await page.emit("link:devices", devices());
+  await page.emit("link:reading", delivered(talk));
+  await show(given);
+  const first = talk.channel.timeline[0];
+  if (first !== undefined) await page.until("document.querySelector('.pd-block') !== null");
+  await page.eval("document.fonts.ready.then(() => true)");
+}
+
+const show = (given: Partial<Given> = {}) =>
+  page.eval(`void showColumn(${literal({ channel: CHANNEL_ID, bots: [BOT_ID], ...given })})`);
+
+/** Delivers what the talk made since it held `from` views, and waits for `until`. */
+async function more(talk: Talk, from: number, until: string) {
+  await page.emit("link:reading", delivered(talk, from));
+  await page.until(until);
+}
+
+const text = (selector: string) => page.text(selector);
+const problems = () => page.eval<string[]>("globalThis.__problems");
+const has = (selector: string) => `document.querySelector(${literal(selector)}) !== null`;
+
+// MARK: the list
+
+test("the channel's own messages stand in order under their day separators", async () => {
+  const now = Date.now();
+  const fresh = emptied();
+  const old = fresh.said("long ago", ALICE, now - 30 * DAY);
+  const yesterday = fresh.said("yesterday's", ALICE, now - DAY);
+  const today = fresh.said("today's", ALICE, now);
+  await column(fresh);
+  const days = await texts(page, ".pd-day");
+  assert.equal(days.length, 3);
+  assert.deepEqual(days.slice(1), ["Yesterday", "Today"]);
+  assert.match(days[0] as string, /\d{4}/, "a short date");
+  assert.deepEqual(
+    await all(page, ".pd-block", "el.dataset.message"),
+    [old, yesterday, today].map(keyOf),
+  );
+  assert.deepEqual(await problems(), []);
+});
+
+/** A talk that holds no message yet: the session's own prompt and start are not delivered. */
+function emptied(): Talk {
+  const talk = new Talk();
+  talk.views.length = 0;
+  return talk;
+}
+
+test("a channel with nothing in it draws no words", async () => {
+  const talk = emptied();
+  await page.load("conversation.html", {});
+  await page.until("document.documentElement.dataset.ready === 'true'");
+  await page.emit("link:reading", delivered(talk));
+  await show();
+  await frames(page);
+  assert.equal(await text("main"), "");
+});
+
+test("a message under its author's own joins it, 4 apart, and others stand 20 apart", async () => {
+  const talk = emptied();
+  const one = talk.said("one");
+  const two = talk.said("two");
+  const bob = talk.said("three", 7);
+  await column(talk);
+  assert.equal(await count(page, `${block(two)} .pd-avatar`), 0, "no mark on the joined one");
+  assert.equal(await count(page, `${block(two)} .pd-msg-head`), 0);
+  const content = async (ref: Ref) => await rect(page, `${block(ref)} > .pd-msg`);
+  const [a, b, c] = [await content(one), await content(two), await content(bob)];
+  assert.equal(b.top - a.bottom, 4);
+  assert.equal(c.top - b.bottom, 20);
+  const day = await rect(page, ".pd-day");
+  const list = await rect(page, ".pd-list");
+  assert.equal(day.top - list.top, 16, "room under the header before the first");
+  assert.equal(a.top - day.bottom, 20);
+  assert.equal(a.left - list.left, 20, "the side margin");
+});
+
+// MARK: the bands
+
+const band = (ref: Ref) => page.style(block(ref), "background-color");
+const token = (name: string) =>
+  page.eval<string>(
+    `(() => { const p = document.createElement("p"); p.style.color = "var(${name})"; document.body.append(p);
+      const c = getComputedStyle(p).color; p.remove(); return c; })()`,
+  );
+const CLEAR = "rgba(0, 0, 0, 0)";
+
+/** The pointer to the middle of the block of `ref`. */
+async function over(ref: Ref) {
+  const box = await rect(page, block(ref));
+  await page.mouse(
+    "move",
+    Math.round(box.left + box.width / 2),
+    Math.round(box.top + box.height / 2),
+    {
+      button: "none",
+    },
+  );
+}
+
+test("the band is hover under the pointer and select while the thread is open, which it keeps", async () => {
+  const talk = new Talk();
+  const said = talk.said("between people", 7);
+  await column(talk);
+  assert.equal(await band(talk.prompt), CLEAR);
+  await over(talk.prompt);
+  await page.until(
+    `getComputedStyle(document.querySelector(${literal(block(talk.prompt))})).backgroundColor !== "${CLEAR}"`,
+  );
+  assert.equal(await band(talk.prompt), await token("--color-hover"));
+  assert.equal(await band(said), CLEAR);
+  await show({ open: keyOf(talk.prompt) });
+  await page.until(has(`${block(talk.prompt)}[data-selected]`));
+  assert.equal(await band(talk.prompt), await token("--color-select"), "select under the pointer");
+  assert.notEqual(await token("--color-select"), await token("--color-hover"));
+  assert.equal(await count(page, ".pd-block[data-selected]"), 1);
+  await show();
+  await page.until(`document.querySelector(".pd-block[data-selected]") === null`);
+});
+
+test("the band reaches both edges, 8 above and below, and only the gap above a joined message", async () => {
+  const talk = emptied();
+  const one = talk.said("one");
+  const two = talk.said("two");
+  await column(talk);
+  const list = await rect(page, ".pd-list");
+  for (const [ref, above] of [
+    [one, 8],
+    [two, 4],
+  ] as const) {
+    const box = await rect(page, block(ref));
+    const content = await rect(page, `${block(ref)} > .pd-msg`);
+    assert.equal(box.left, list.left);
+    assert.equal(box.right, list.right);
+    assert.equal(content.top - box.top, above);
+    assert.equal(box.bottom - content.bottom, 8);
+  }
+});
+
+test("the band moves nothing, and a message whose thread opens stands on its own", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await column(talk);
+  const places = () => all(page, ".pd-block *", "JSON.stringify(el.getBoundingClientRect())");
+  const before = await places();
+  await show({ open: keyOf(talk.prompt) });
+  await page.until(has(".pd-block[data-selected]"));
+  assert.deepEqual(await places(), before);
+});
+
+test("the open thread's message neither joins nor is joined", async () => {
+  const talk = emptied();
+  const said = talk.said("before");
+  const prompt = talk.prompted("go");
+  const after = talk.said("after");
+  talk.put(1, ALICE, { markdown: "a reply" }, { thread: after });
+  await column(talk);
+  assert.equal(await count(page, `${block(prompt)}[data-joins]`), 1);
+  await show({ open: keyOf(prompt) });
+  await page.until(has(`${block(prompt)}[data-selected]`));
+  assert.equal(await count(page, ".pd-block[data-joins]"), 0);
+  assert.equal(await count(page, `${block(said)}[data-joins]`), 0);
+});
+
+test("a code span on the selected band is drawn on surface", async () => {
+  const talk = new Talk();
+  const prompt = talk.prompted("run `ls` now");
+  await column(talk);
+  const span = `${block(prompt)} .pd-md-span-ground`;
+  assert.equal(await page.style(span, "background-color"), await token("--color-code-inline"));
+  await show({ open: keyOf(prompt) });
+  await page.until(has(`${block(prompt)}[data-selected]`));
+  assert.equal(await page.style(span, "background-color"), await token("--color-surface"));
+});
+
+// MARK: the summary row
+
+const SUMMARY = ".pd-summary";
+
+test("the summary says the replies, the title and the last reply, with no box, and opens the thread", async () => {
+  const talk = new Talk();
+  talk.answer();
+  talk.say("title", "ls -la command");
+  await column(talk);
+  const row = `${block(talk.prompt)} ${SUMMARY}`;
+  assert.equal(await text(`${row} .pd-summary-replies`), "1 reply");
+  assert.equal(await text(`${row} .pd-summary-title`), "ls -la command");
+  assert.match((await text(`${row} .pd-summary-last`)) as string, /^Last reply \d\d:\d\d/);
+  assert.equal((await rect(page, `${row} .pd-avatar`)).width, 18);
+  assert.equal(await page.style(row, "background-color"), CLEAR);
+  assert.equal(await page.style(row, "border-top-width"), "0px");
+  assert.equal(await count(page, `${row} .pd-pill`), 0, "an idle session writes no state");
+  const label = await page.eval<string>(`document.querySelector(${literal(row)}).ariaLabel`);
+  assert.match(label, /^ls -la command, .*1 reply, Last reply/);
+  const indent =
+    (await rect(page, row)).left - (await rect(page, `${block(talk.prompt)} > .pd-msg`)).left;
+  assert.equal(indent, 48);
+  await page.click(row);
+  await page.until("globalThis.__chosen.length === 1");
+  assert.deepEqual(await page.eval("globalThis.__chosen"), [
+    { channel: CHANNEL_ID, root: keyOf(talk.prompt) },
+  ]);
+});
+
+test("the open summary draws no label and is as wide as any other", async () => {
+  const talk = new Talk();
+  talk.answer();
+  talk.say("title", "ls -la command");
+  await column(talk);
+  const width = (await rect(page, SUMMARY)).width;
+  const words = await text(SUMMARY);
+  assert.equal(await count(page, `${SUMMARY}[aria-current]`), 0);
+  await show({ open: keyOf(talk.prompt) });
+  await page.until(has(`${SUMMARY}[aria-current="true"]`));
+  assert.equal((await rect(page, SUMMARY)).width, width);
+  assert.equal(await text(SUMMARY), words);
+});
+
+test("a long title wraps inside the column and one with no title stands without", async () => {
+  const bare = new Talk();
+  await column(bare);
+  assert.equal(await count(page, ".pd-summary-title"), 0);
+  assert.equal(await text(".pd-summary-replies"), "0 replies");
+  const short = (await rect(page, SUMMARY)).height;
+  const long = new Talk();
+  long.say("title", "Update the setup guide for the new store folder. ".repeat(8));
+  await column(long);
+  const box = await rect(page, SUMMARY);
+  assert.ok(box.right <= (await rect(page, ".pd-list")).right - 20, "never past its column");
+  assert.ok(box.height > short + 40, "as many lines as the title needs");
+  assert.equal(await page.eval("document.querySelector('.pd-list').scrollWidth <= 800"), true);
+});
+
+test("a title is drawn as text", async () => {
+  const talk = new Talk();
+  talk.say("title", '<img src=x onerror="__pwn(1)">');
+  await column(talk);
+  assert.equal(await count(page, `${SUMMARY} img`), 0);
+  assert.match((await text(".pd-summary-title")) as string, /<img/);
+  assert.deepEqual(await page.eval("globalThis.__hits"), []);
+});
+
+test("the pill says Running, then Waiting for you with its dot", async () => {
+  const talk = new Talk();
+  talk.typed("more");
+  talk.put(3, BOT, {}, { re: [ALICE, talk.position - 1], inThread: true });
+  await column(talk);
+  assert.equal(await text(`${SUMMARY} .pd-pill`), "Running");
+  assert.equal(await count(page, ".pd-summary-dot"), 0);
+  const from = talk.views.length;
+  talk.put(
+    9,
+    BOT,
+    { title: "Allow?", request: { type: "permission" } },
+    { re: talk.prompt, inThread: true },
+  );
+  await more(
+    talk,
+    from,
+    `document.querySelector(".pd-summary .pd-pill").textContent === "Waiting for you"`,
+  );
+  assert.equal((await rect(page, ".pd-summary-dot")).width, 7);
+});
+
+test("a thread between people has a summary with no mark and no state", async () => {
+  const talk = emptied();
+  const root = talk.said("lunch?");
+  talk.put(1, ALICE, { markdown: "yes" }, { thread: root });
+  talk.put(1, ALICE, { markdown: "at one" }, { thread: root });
+  await column(talk);
+  assert.equal(await text(".pd-summary-replies"), "2 replies");
+  assert.equal(await count(page, `${SUMMARY} .pd-avatar, ${SUMMARY} .pd-pill`), 0);
+});
+
+// MARK: the notes
+
+test("a prompt with no sign of its bot yet says Started or Interrupted above the summary", async () => {
+  const talk = emptied();
+  const started = talk.prompted("one");
+  talk.put(3, BOT, {}, { re: started });
+  const cut = talk.prompted("two");
+  talk.put(3, BOT, {}, { re: cut });
+  talk.put(6, BOT, {}, { re: cut });
+  await column(talk);
+  for (const [ref, note] of [
+    [started, "Started"],
+    [cut, "Interrupted"],
+  ] as const) {
+    assert.equal(await text(`${block(ref)} .pd-block-thread > .pd-note`), note);
+    const above = await rect(page, `${block(ref)} .pd-block-thread > .pd-note`);
+    assert.ok(above.bottom <= (await rect(page, `${block(ref)} ${SUMMARY}`)).top);
+  }
+});
+
+test("the offline line stands under a prompt its offline bot has not taken, the name isolated", async () => {
+  const talk = emptied();
+  const prompt = talk.prompted("hello");
+  await column(talk, { present: [] });
+  const note = `${block(prompt)} .pd-msg-column > .pd-note`;
+  const named = await text(`${note} bdi`);
+  assert.equal(await text(note), `${named} is offline. It gets this message when it is back.`);
+  for (const given of [
+    { present: [BOT_ID] },
+    { present: null },
+    { present: [], light: "reconnecting" as const },
+    { present: [], bots: [] },
+  ]) {
+    await show(given);
+    await page.until(`document.querySelector(".pd-note") === null`);
+    await show({ present: [] });
+    await page.until(has(note));
+  }
+});
+
+// MARK: under a typed word
+
+test("under a typed word stand the thread's rows, 8 apart, each named, with the turn's length", async () => {
+  const talk = emptied();
+  const bind = talk.put(2, ALICE, { text: "/bind /work/app" }, { to: BOT });
+  talk.put(
+    1,
+    BOT,
+    { markdown: "ok", bind: { folder: "/work/app", state: "usable" } },
+    { re: bind },
+  );
+  const word = talk.word("!ls");
+  talk.under(word, "Bash: ls", { fold: ["Ran {n} shell command", "Ran {n} shell commands"] });
+  talk.under(word, "Bash: pwd", { fold: ["Ran {n} shell command", "Ran {n} shell commands"] });
+  talk.under(word, "Read: /work/app/src/a.ts", {
+    path: "/work/app/src/a.ts",
+    status: "in_progress",
+    preview: { title: "Read: /work/app/src/a.ts", summary: "", body: "one\ntwo" },
+  });
+  talk.put(1, BOT, { markdown: "Done." }, { thread: word });
+  talk.put(1, BOT, { say: "footer", markdown: "9s" }, { thread: word });
+  await column(talk);
+  const under = `${block(word)} .pd-answered`;
+  assert.equal(await count(page, `${block(word)} ${SUMMARY}`), 0, "a word opens no session");
+  assert.equal(await text(`${under} .pd-fold-row bdi`), "Ran 2 shell commands");
+  assert.match((await text(`${under} .pd-call-subject`)) as string, /^src\/a\.ts$/);
+  const rows = `${under} > .pd-answered-row`;
+  assert.deepEqual(await all(page, rows, "Object.keys(el.dataset).join()"), [
+    "line",
+    "line",
+    "line",
+    "message",
+  ]);
+  const answer = await rect(page, under);
+  const msg = await rect(page, `${block(word)} > .pd-msg`);
+  assert.equal(answer.top - msg.bottom, 10);
+  assert.equal(answer.left - msg.left, 48);
+  const boxes = await all<{ top: number; bottom: number }>(
+    page,
+    `${rows} > *`,
+    "(({ top, bottom }) => ({ top, bottom }))(el.getBoundingClientRect())",
+  );
+  const [fold, head, body, said] = boxes as [
+    { top: number; bottom: number },
+    { top: number; bottom: number },
+    { top: number; bottom: number },
+    { top: number; bottom: number },
+  ];
+  assert.equal(head.top - fold.bottom, 8);
+  assert.equal(body.top - head.bottom, 2, "a preview's rows stay joined to their head");
+  assert.equal(said.top - body.bottom, 8);
+  assert.equal(await count(page, `${rows} .pd-msg-head`), 1, "each message draws its head");
+  assert.deepEqual(await texts(page, `${under} > .pd-note`), ["Worked for 9s"]);
+});
+
+test("a fold under a typed word opens by a click and stays open while more arrives", async () => {
+  const talk = emptied();
+  const word = talk.word("!ls");
+  talk.under(word, "Bash: ls", { fold: ["Ran {n} shell command", "Ran {n} shell commands"] });
+  await column(talk);
+  await page.click(".pd-fold-row");
+  await page.until(has(".pd-fold-calls .pd-call"));
+  assert.equal(await count(page, ".pd-fold-calls [data-line]"), 1, "each call is named");
+  const from = talk.views.length;
+  talk.under(word, "Bash: pwd", { fold: ["Ran {n} shell command", "Ran {n} shell commands"] });
+  await more(talk, from, `document.querySelectorAll(".pd-fold-calls .pd-call").length === 2`);
+});
+
+test("a call's reply length stands on a line of its own, then what became of the prompt", async () => {
+  const talk = emptied();
+  const told = talk.word("/model");
+  talk.put(1, BOT, { markdown: "Opus." }, { thread: told });
+  talk.put(1, BOT, { say: "footer", markdown: "2s" }, { thread: told });
+  const word = talk.word("!sleep 9");
+  talk.under(word, "Bash: sleep 9");
+  talk.put(1, BOT, { say: "footer", markdown: "9s" }, { thread: word });
+  const refused = talk.prompted("/nope");
+  talk.put(7, BOT, {}, { re: refused });
+  const cut = talk.prompted("/half");
+  talk.put(5, BOT, { markdown: "", session: false }, { re: cut, thread: cut });
+  talk.put(6, BOT, {}, { re: cut });
+  await column(talk);
+  assert.match(
+    (await text(`${block(told)} .pd-answered .pd-msg-time`)) as string,
+    /worked for 2s$/,
+  );
+  assert.equal(await count(page, `${block(told)} .pd-answered > .pd-note`), 0, "beside its time");
+  assert.deepEqual(await texts(page, `${block(word)} .pd-answered > .pd-note`), ["Worked for 9s"]);
+  assert.deepEqual(await texts(page, `${block(refused)} .pd-answered > .pd-note`), ["Not run"]);
+  assert.deepEqual(await texts(page, `${block(cut)} .pd-answered > .pd-note`), ["Interrupted"]);
+});
+
+test("under a typed word: a run's line, an answer's segment, a run of unreadable and a call's images", async () => {
+  const talk = emptied();
+  const word = talk.word("/loop");
+  talk.put(
+    1,
+    BOT,
+    { say: "run", at: Date.now(), markdown: "Running scheduled task" },
+    { thread: word },
+  );
+  talk.put(4, BOT, { markdown: "A part." }, { re: [BOT, 200], thread: word });
+  talk.put(1, ALICE, undefined, { re: word });
+  talk.put(1, ALICE, undefined, { re: word });
+  const shot = talk.under(word, "Read: shot.png", { path: "/work/shot.png" });
+  talk.put(
+    1,
+    BOT,
+    { say: "image", line: hexOf(shot[1], 16) },
+    {
+      thread: word,
+      files: [fileView(7, "image-1.png")],
+    },
+  );
+  await column(talk);
+  const under = `${block(word)} .pd-answered`;
+  await page.until(has(`${under} .pd-call-images img`));
+  assert.equal(await page.eval(`document.querySelector(".pd-call-images img").title`), "shot.png");
+  const notes = await texts(page, `${under} > .pd-answered-row > .pd-note`);
+  assert.match(notes[0] as string, /^Scheduled task started at /);
+  assert.equal(await text(`${under} [data-answer] .pd-md`), "A part.");
+  assert.equal(await text(`${under} .pd-msg-run`), "2 messages cannot be read on this device.");
+  assert.deepEqual(await problems(), []);
+});
+
+// MARK: the files
+
+test("a person's image shows under the words, another file is a card, and a bot's file is its body", async () => {
+  const talk = emptied();
+  const photo = talk.put(1, ALICE, { markdown: "look" }, { files: [fileView(7, "a.png")] });
+  const paper = talk.put(
+    2,
+    ALICE,
+    { text: "read it" },
+    {
+      to: BOT,
+      files: [fileView(8, "a.pdf", "application/pdf", 1500)],
+    },
+  );
+  const made = talk.put(1, BOT, { say: "file", title: "report.txt" }, {});
+  await column(talk);
+  await page.until(has(`${block(photo)} .pd-files img`));
+  assert.equal(await text(`${block(paper)} .pd-file-card`), "a.pdf2 KB");
+  assert.equal(await text(`${block(made)} .pd-file-card`), "report.txt", "the title with no blob");
+  assert.deepEqual(await problems(), []);
+});
+
+// MARK: the fault line
+
+test("a faulted channel says so above the list", async () => {
+  const talk = new Talk();
+  await column(talk);
+  assert.equal(await count(page, ".pd-fault"), 0);
+  await show({ faulted: true });
+  await page.until(has(".pd-fault"));
+  assert.equal(
+    await text(".pd-fault"),
+    "Pardner stopped sending in this channel: the relay answered what it should not.",
+  );
+  assert.ok((await rect(page, ".pd-fault")).bottom <= (await rect(page, ".pd-list")).top);
+});
+
+// MARK: the days
+
+// The page's clock a day on, still running: a frozen one would let no wait end. The minute's own reading comes after any wait here.
+const tomorrow = () =>
+  page.eval(`void (() => { const Real = Date;
+    globalThis.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(Real.now() + ${DAY}); }
+      static now() { return Real.now() + ${DAY}; } };
+  })()`);
+
+for (const [seen, event] of [
+  ["the window's focus", `window.dispatchEvent(new Event("focus"))`],
+  ["the page's return to sight", `document.dispatchEvent(new Event("visibilitychange"))`],
+] as const)
+  test(`the day words follow a change of date at ${seen}`, async () => {
+    const talk = emptied();
+    talk.said("today's", ALICE, Date.now());
+    await column(talk);
+    assert.deepEqual(await texts(page, ".pd-day"), ["Today"]);
+    await tomorrow();
+    await frames(page);
+    assert.deepEqual(await texts(page, ".pd-day"), ["Today"], "nothing has told the page");
+    await page.eval(`void ${event}`);
+    await page.until(`document.querySelector(".pd-day").textContent === "Yesterday"`);
+  });
+
+test("and at the minute, with nothing else to tell the page", async () => {
+  const talk = emptied();
+  talk.said("today's", ALICE, Date.now());
+  await page.load("conversation.html", {});
+  await page.until("document.documentElement.dataset.ready === 'true'");
+  await page.eval(
+    `void (globalThis.setInterval = (read, ms) => { globalThis.__minute = { read, ms }; return 0; })`,
+  );
+  await page.emit("link:reading", delivered(talk));
+  await show();
+  await page.until("globalThis.__minute !== undefined");
+  assert.equal(await page.eval("__minute.ms"), 60_000);
+  await tomorrow();
+  await page.eval("void __minute.read()");
+  await page.until(`document.querySelector(".pd-day").textContent === "Yesterday"`);
+});
+
+// MARK: what renders
+
+const renders = () => page.eval<string[]>("globalThis.__renders.splice(0)");
+
+test("a streamed part renders one block", async () => {
+  const talk = emptied();
+  for (let n = 0; n < 5; n++) talk.said(`message ${n}`, n % 2 ? ALICE : 7);
+  const prompt = talk.prompted("go");
+  talk.put(3, BOT, {}, { re: prompt });
+  talk.prompted("another");
+  await column(talk);
+  await renders();
+  const from = talk.views.length;
+  talk.put(4, BOT, { markdown: "A part" }, { re: [BOT, 200], thread: prompt });
+  await more(
+    talk,
+    from,
+    `document.querySelector(${literal(`${block(prompt)} .pd-summary-replies`)}).textContent === "1 reply"`,
+  );
+  assert.deepEqual(await renders(), [keyOf(prompt)]);
+});
+
+test("a part streamed under a typed word renders that block alone", async () => {
+  const talk = emptied();
+  talk.said("before");
+  const word = talk.word("!ls");
+  talk.prompted("after");
+  await column(talk);
+  await renders();
+  const from = talk.views.length;
+  talk.put(4, BOT, { markdown: "A part" }, { re: [BOT, 200], thread: word });
+  await more(talk, from, has(`${block(word)} [data-answer]`));
+  assert.deepEqual(await renders(), [keyOf(word)]);
+});
+
+test("a new name redraws its blocks and no other", async () => {
+  const talk = emptied();
+  const mine = talk.said("mine", ALICE);
+  const bob = talk.said("his", 7);
+  await column(talk);
+  await renders();
+  await page.emit("link:reading", names([], "Alice"));
+  await page.until(
+    `document.querySelector(${literal(`${block(mine)} .pd-msg-name`)}).textContent === "Alice"`,
+  );
+  assert.deepEqual(await renders(), [keyOf(mine)]);
+  await page.emit("link:devices", { ...devices(), notes: { [hexOf(7, 32)]: { name: "bobby" } } });
+  await page.until(
+    `document.querySelector(${literal(`${block(bob)} .pd-msg-name`)}).textContent === "bobby"`,
+  );
+  assert.deepEqual(await renders(), [keyOf(bob)]);
+});
+
+test("a bot's new name redraws the prompts that mention it", async () => {
+  const talk = emptied();
+  const said = talk.said("no bot here", 7);
+  const prompt = talk.prompted("go");
+  await column(talk);
+  await renders();
+  await page.emit("link:devices", { ...devices(), notes: { [BOT_ID]: { name: "mini" } } });
+  await page.until(`document.querySelector(".pd-mention")?.textContent === "@mini"`);
+  assert.deepEqual(await renders(), [keyOf(prompt)], `not ${keyOf(said)}`);
+});
+
+test("the same reading and the same day render no block", async () => {
+  const talk = new Talk();
+  await column(talk);
+  await renders();
+  await page.eval(`void window.dispatchEvent(new Event("focus"))`);
+  await page.eval(`void document.dispatchEvent(new Event("visibilitychange"))`);
+  await show({ light: "reconnecting" });
+  await frames(page);
+  assert.deepEqual(await renders(), []);
+});

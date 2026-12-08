@@ -72,6 +72,20 @@ export function channelMenu({
   ];
 }
 
+/** The entries of the channel header's `…`. `Channel Settings…` is off until its screen is built (P9). */
+export const headerMenu = ({
+  ready,
+  faulted,
+}: {
+  ready: boolean;
+  faulted: boolean;
+}): MenuItem[] => [
+  item("rename", "Rename…", ready && !faulted),
+  item("settings", "Channel Settings…", false),
+  SEPARATOR,
+  item("delete", "Delete Channel…", ready),
+];
+
 /** A section header's entries. An act in flight does not turn them off: the next one waits its turn. */
 export const sectionMenu = (current: boolean): MenuItem[] => [
   item("rename", "Rename…", current),

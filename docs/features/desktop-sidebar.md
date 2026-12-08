@@ -8,10 +8,11 @@ behaviours follow the Swift app's, in [The app: the window](app-window.md).
 
 The Electron app is not shipped. The Swift app is the app in use. The Electron app has no pairing screen yet and
 reads none of the Swift app's keys or pairing, so a Mac that starts it shows an empty window, and what this page
-describes appears only once that Mac is paired by the Electron app's own link. Not built yet: the conversation,
-the thread panel, the sessions board, the usage boxes, the settings window and the deletion alert. Until they
-are, a chosen channel shows an empty column, `Delete Channel…` does nothing, `Channel Settings…` opens a window
-that closes at once, and `Your profile` and `Settings…` open a window with nothing in it.
+describes appears only once that Mac is paired by the Electron app's own link. A chosen channel shows its
+[conversation](desktop-conversation.md), and `Delete Channel…` asks before it deletes. Not built yet: the thread
+panel, the sessions board, the usage boxes and the settings window. Until they are, the sidebar's
+`Channel Settings…` opens a window that closes at once, and `Your profile` and `Settings…` open a window with
+nothing in it.
 
 The functions of this page:
 

@@ -13,6 +13,7 @@
  *   await page.set({ prefs: {...} });          // change answers; `emit("prefs:changed", p)` pushes an event
  *   await page.click("#send");                 // real mouse events at the element's centre
  *   await page.type("hello");                  // real key events; `press("Enter")` for a key's own handlers
+ *   await page.selectAll();                    // Edit > Select All: a Command-A sent as a key event selects nothing
  *   await page.until("document.querySelector('h1')?.textContent === 'Fake'");   // inputs are asynchronous
  *   await page.eval<string>("document.title"); // an expression in the page (not statements); its value must be cloneable
  *   await page.text("h1"); await page.style("#send", "color"); // the DOM, and a computed style
@@ -94,6 +95,8 @@ export interface Page {
   /** A real click at the centre of the first element that `selector` names, scrolled into view first. */
   click(selector: string): Promise<void>;
   type(text: string): Promise<void>;
+  /** The Edit menu's Select All (`webContents.selectAll`): a Command-A sent as a key event selects nothing. */
+  selectAll(): Promise<void>;
   /** A key's own events; `modifiers` are held for them (`meta` is Cmd). */
   press(key: string, modifiers?: Array<"shift" | "control" | "alt" | "meta">): Promise<void>;
   /** Raw key events in order, as the system makes them; `isAutoRepeat` in `modifiers` is the repeat of a held key. */
@@ -102,13 +105,14 @@ export interface Page {
    * One real mouse event at a point of the page, in CSS pixels: a drag is a `down`, some `move`s and an `up`;
    * `clicks` is 2 on the second press and release of a double click. A `click` is all three at an element's centre.
    * `button` is the right one for a press and its release; for a move it says which button the event reports as
-   * down (`none` is a move after a release the page never heard), the held one by default.
+   * down (`none` is a move after a release the page never heard), the held one by default. `shift` holds Shift
+   * for a press and its release.
    */
   mouse(
     type: "move" | "down" | "up",
     x: number,
     y: number,
-    options?: { clicks?: number; button?: "left" | "right" | "none" },
+    options?: { clicks?: number; button?: "left" | "right" | "none"; shift?: boolean },
   ): Promise<void>;
   /** A real wheel event of the system, `deltaY` pixels (negative scrolls down), with the pointer moved to the point first. */
   wheel(x: number, y: number, deltaY: number): Promise<void>;
@@ -196,10 +200,11 @@ export async function openPage(
       await send("click", at);
     },
     type: (text) => send("type", text),
+    selectAll: () => send("selectAll"),
     press: (key, modifiers = []) => send("press", { key, modifiers }),
     keys: (events) => send("keys", events),
-    mouse: (type, x, y, { clicks = 1, button } = {}) =>
-      send("mouse", { type, x, y, clicks, button }),
+    mouse: (type, x, y, { clicks = 1, button, shift } = {}) =>
+      send("mouse", { type, x, y, clicks, button, shift }),
     wheel: (x, y, deltaY) => send("wheel", { x, y, deltaY }),
     resize: (width, height) => send("resize", { width, height }),
     async close() {

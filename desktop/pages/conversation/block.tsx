@@ -1,0 +1,104 @@
+/**
+ * One message of the channel with what stands under it (`ChannelView.block` and `MessageBand` of the Swift app): a word's answer, or the
+ * note of an unsettled prompt and the thread's summary. A block is memoised on everything it draws, so that a streamed part renders its own
+ * block alone: R keeps an unchanged message and thread the same object, and the senders, which are the reading's, are compared by value.
+ */
+import { createContext, memo, Profiler, type ProfilerOnRenderCallback, useContext } from "react";
+import { messageFiles } from "../shared/files/files.tsx";
+import type { FileStore } from "../shared/files/store.ts";
+import type { Hex } from "../shared/reading/ids.ts";
+import { type Message, refOf } from "../shared/reading/message.ts";
+import { isWord, showsSummary, type Thread, unsettledNote } from "../shared/reading/thread.ts";
+import { MessageRow, Note } from "../shared/rows/message.tsx";
+import { Answered } from "./answered.tsx";
+import { OFFLINE_WORDS, type Sender, type Senders, sameSenders } from "./model.ts";
+import { Summary } from "./summary.tsx";
+
+/** Told of each block that renders, by its message's key. Only React's profiling build calls it, which the app is not built with. */
+export const BlockRenders = createContext<ProfilerOnRenderCallback>(() => {});
+
+export interface BlockProps {
+  channel: Hex;
+  message: Message;
+  thread: Thread | undefined;
+  senders: Senders;
+  joins: boolean;
+  /** The message's thread is the open one. */
+  selected: boolean;
+  queued: boolean;
+  /** The name of the bot whose offline line stands under the prompt. */
+  offline: string | undefined;
+  /** The folder the channel is bound to for the thread's bot. */
+  folder: string | undefined;
+  /** The day and the time zone its times are written in: either changed, they are written again. */
+  today: string;
+  files: FileStore;
+  onOpenThread(thread: { channel: Hex; root: string }): void;
+}
+
+const sameBlock = (a: BlockProps, b: BlockProps): boolean =>
+  (Object.keys(b) as (keyof BlockProps)[]).every((key) =>
+    key === "senders" ? sameSenders(a.senders, b.senders) : Object.is(a[key], b[key]),
+  );
+
+export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
+  const { channel, message, thread, senders, joins, selected, offline, files } = props;
+  const sender = senders.by.get(message.key) as Sender;
+  const word = thread !== undefined && isWord(thread);
+  const session = thread !== undefined && showsSummary(thread, message.kind) ? thread : undefined;
+  const note = session && unsettledNote(session, refOf(message));
+  return (
+    <Profiler id={message.key} onRender={useContext(BlockRenders)}>
+      <div
+        className="pd-block"
+        data-message={message.key}
+        data-joins={joins || undefined}
+        data-selected={selected || undefined}
+      >
+        <MessageRow
+          message={message}
+          name={sender.name}
+          pictures={sender.pictures}
+          bot={sender.bot}
+          mention={sender.mention}
+          joins={joins}
+          tinted={selected}
+          files={messageFiles(message, sender.bot, { store: files, channel })}
+          note={
+            offline !== undefined ? (
+              <>
+                <bdi>{offline}</bdi> {OFFLINE_WORDS}
+              </>
+            ) : props.queued ? (
+              "Queued"
+            ) : undefined
+          }
+        />
+        {word && (
+          <div className="pd-block-word">
+            <Answered
+              channel={channel}
+              thread={thread}
+              prompt={message.key}
+              senders={senders}
+              folder={props.folder}
+              files={files}
+            />
+          </div>
+        )}
+        {session && (
+          // No sign of the bot yet keeps the summary, which opens the thread: a first turn with no text can be reached.
+          <div className="pd-block-thread" data-note={note !== undefined || undefined}>
+            {note !== undefined && <Note>{note}</Note>}
+            <Summary
+              thread={session}
+              bot={senders.session}
+              open={selected}
+              onOpen={() => props.onOpenThread({ channel, root: session.key })}
+            />
+          </div>
+        )}
+      </div>
+    </Profiler>
+  );
+}, sameBlock);
