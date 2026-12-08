@@ -4,7 +4,9 @@
  * scenario and writes what it returns. The run's settings come in `PARDNER_TEST_RUN`; the product's
  * entry reads no variable, so none of this reaches a release build.
  */
+import childProcess from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow } from "electron";
@@ -25,17 +27,25 @@ if (run.limitMs !== undefined) setTimeout(() => app.exit(124), run.limitMs).unre
  * What the app had when `ready` was over, in a run with `holdReady`: the app then waits until a
  * second instance has started, so the window is still to be made when that event comes (Electron
  * emits it only after `ready`), with no timing to race. A file in the data folder tells the test
- * that the lock is held and the wait begun.
+ * that the lock is held and the wait begun. `programs` are those the app had started by then.
  */
-const held: { listeners: number; windows: number } | undefined = run.holdReady
-  ? { listeners: 0, windows: 0 }
+const held: { listeners: number; windows: number; programs: string[] } | undefined = run.holdReady
+  ? { listeners: 0, windows: 0, programs: [] }
   : undefined;
 if (held !== undefined) {
+  const started: string[] = [];
+  const execFile = childProcess.execFile;
+  childProcess.execFile = ((file: string, ...rest: unknown[]) => {
+    started.push(file);
+    return (execFile as (...all: unknown[]) => unknown)(file, ...rest);
+  }) as typeof execFile;
+  syncBuiltinESMExports();
   const whenReady = app.whenReady.bind(app);
   app.whenReady = () =>
     whenReady().then(() => {
       held.listeners = app.listenerCount("second-instance");
       held.windows = BrowserWindow.getAllWindows().length;
+      held.programs = [...started];
       mkdirSync(app.getPath("userData"), { recursive: true });
       writeFileSync(join(app.getPath("userData"), "hold-ready"), "");
       return new Promise<void>((resolve) => app.once("second-instance", () => resolve()));

@@ -124,12 +124,18 @@ test("a second launch before the window exists is heard and ends the second inst
   const outcome = await first.done;
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
   const { held, windows, url } = outcome.result as {
-    held: { listeners: number; windows: number };
+    held: { listeners: number; windows: number; programs: string[] };
     windows: number;
     url: string;
   };
   assert.equal(held.windows, 0, "no window yet when the second instance started");
   assert.ok(held.listeners >= 1, "the app already listened for it");
+  // The link's `init` waits for the Mac's name, so the lookup runs beside `ready`, not after it.
+  assert.deepEqual(
+    held.programs,
+    ["/usr/sbin/scutil"],
+    "the name was asked for before ready ended",
+  );
   assert.equal(windows, 1, "and the first instance went on to open its window");
   assert.equal(url, "app://main/");
 });

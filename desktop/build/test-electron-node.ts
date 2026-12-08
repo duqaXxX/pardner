@@ -20,7 +20,13 @@ const SWIFT_TESTS = [
   "a second device joins, the first adds it",
 ];
 
-const FOLDERS = ["test/protocol", "test/platform-node", "test/chat/relay", "test/desktop/link"];
+const FOLDERS = [
+  "test/protocol",
+  "test/platform-node",
+  "test/chat/relay",
+  "test/relay-link",
+  "test/desktop/link",
+];
 
 const binary = electronBinaryOrExit();
 const root = join(import.meta.dirname, "..", "..");

@@ -45,6 +45,7 @@ function withConcat<T>(parts: Uint8Array[], use: (joined: Buffer) => T): T {
   }
 }
 
+/** HKDF-Expand. The result is key material in memory of its own: Node's pool would keep a copy. */
 function expand(prk: Buffer, info: Buffer, length: number): Buffer {
   const blocks: Buffer[] = [];
   let last = Buffer.alloc(0);
@@ -53,9 +54,13 @@ function expand(prk: Buffer, info: Buffer, length: number): Buffer {
     last = withConcat([previous, info, Buffer.from([i])], (joined) => hmac(prk, joined));
     blocks.push(last);
   }
-  const out = Buffer.concat(blocks);
-  for (const block of blocks) block.fill(0); // the chain's blocks are key material too
-  return out.subarray(0, length);
+  const out = Buffer.alloc(length);
+  let at = 0;
+  for (const block of blocks) {
+    at += block.copy(out, at); // cut at the length
+    block.fill(0); // the chain's blocks are key material too
+  }
+  return out;
 }
 
 const labeledExtract = (suite: Buffer, salt: Uint8Array, label: string, ikm: Uint8Array) =>
@@ -118,7 +123,11 @@ export function generateKeyPair(): KeyPair {
 
 function sharedSecretOf(dh: Buffer, kemContext: Buffer): Buffer {
   const prk = labeledExtract(kemSuite, new Uint8Array(0), "eae_prk", dh);
-  return labeledExpand(kemSuite, prk, "shared_secret", kemContext, 32);
+  try {
+    return labeledExpand(kemSuite, prk, "shared_secret", kemContext, 32);
+  } finally {
+    prk.fill(0);
+  }
 }
 
 /** DH on P-256; a public key is the 65-byte point starting with 4 and nothing else (RFC 9180, 7.1.1). */
@@ -132,10 +141,12 @@ const diffieHellman = (sk: Buffer, pk: Uint8Array) => {
 /** Encap (RFC 9180, 4.1): the encapsulated key and the shared secret under a one-time key. */
 export function encap(oneTime: KeyPair, recipient: Uint8Array) {
   const kemContext = Buffer.concat([oneTime.pk, recipient]);
-  return {
-    enc: oneTime.pk,
-    sharedSecret: sharedSecretOf(diffieHellman(oneTime.sk, recipient), kemContext),
-  };
+  const dh = diffieHellman(oneTime.sk, recipient);
+  try {
+    return { enc: oneTime.pk, sharedSecret: sharedSecretOf(dh, kemContext) };
+  } finally {
+    dh.fill(0);
+  }
 }
 
 /** KeySchedule (RFC 9180, 5.1), base mode: the context, the secret, the AEAD key and base nonce. */
@@ -152,6 +163,20 @@ export function keySchedule(sharedSecret: Buffer, info: Uint8Array) {
   };
 }
 
+/** Runs `use` under the key schedule of `sharedSecret`, then erases it and what came from it. */
+function underSchedule<T>(
+  sharedSecret: Buffer,
+  info: Uint8Array,
+  use: (key: Buffer, baseNonce: Buffer) => T,
+): T {
+  const { secret, key, baseNonce } = keySchedule(sharedSecret, info);
+  try {
+    return use(key, baseNonce);
+  } finally {
+    for (const held of [sharedSecret, secret, key, baseNonce]) held.fill(0);
+  }
+}
+
 /** The oneTime key is a parameter for the RFC's vector alone; `seal` makes a fresh one. */
 export function sealWith(
   oneTime: KeyPair,
@@ -161,13 +186,21 @@ export function sealWith(
   plain: Uint8Array,
 ) {
   const { enc, sharedSecret } = encap(oneTime, recipient);
-  const { key, baseNonce } = keySchedule(sharedSecret, info);
-  return { enc, sealed: gcmSeal(key, baseNonce, aad, plain) };
+  const sealed = underSchedule(sharedSecret, info, (key, baseNonce) =>
+    gcmSeal(key, baseNonce, aad, plain),
+  );
+  return { enc, sealed };
 }
 
-/** HPKE seal to `recipient` under a fresh one-time key. */
-export const seal = (recipient: Uint8Array, info: Uint8Array, aad: Uint8Array, plain: Uint8Array) =>
-  sealWith(generateKeyPair(), recipient, info, aad, plain);
+/** HPKE seal to `recipient` under a fresh one-time key, whose private half is erased after it. */
+export function seal(recipient: Uint8Array, info: Uint8Array, aad: Uint8Array, plain: Uint8Array) {
+  const oneTime = generateKeyPair();
+  try {
+    return sealWith(oneTime, recipient, info, aad, plain);
+  } finally {
+    oneTime.sk.fill(0);
+  }
+}
 
 /**
  * Decap and open (RFC 9180, 4.1 and 5.2) with the agreement given as a function: `agree(enc)` is the
@@ -188,8 +221,9 @@ export function openWith(
   try {
     // A view of `dh`, not a copy: `Buffer.from` of a short array takes Node's shared pool, which keeps it.
     const view = Buffer.from(dh.buffer, dh.byteOffset, dh.byteLength);
-    const { key, baseNonce } = keySchedule(sharedSecretOf(view, kemContext), info);
-    return gcmOpen(key, baseNonce, aad, sealed);
+    return underSchedule(sharedSecretOf(view, kemContext), info, (key, baseNonce) =>
+      gcmOpen(key, baseNonce, aad, sealed),
+    );
   } finally {
     dh.fill(0); // the agreement is key material: the caller's array is erased whatever the outcome
   }

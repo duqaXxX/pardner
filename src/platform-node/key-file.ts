@@ -39,20 +39,20 @@ export function readKeyFile(path: string): Record<string, StoredKey> {
 export class RenamedOnly extends Error {}
 
 /**
- * Replaces `path` with `text`: a temporary file created exclusively with mode 0600 (a leftover is
+ * Replaces `path` with `content`: a temporary file created exclusively with mode 0600 (a leftover is
  * removed first, so its mode is never inherited), flushed, renamed over `path`, then the directory
  * flushed. A failure before the rename removes the temporary file and leaves `path` as it was;
- * one after it throws `RenamedOnly`, and `path` holds `text`.
+ * one after it throws `RenamedOnly`, and `path` holds `content`.
  */
-export function writeFileAtomic(path: string, text: string): void {
+export function writeFileAtomic(path: string, content: string | Uint8Array): void {
   const temporary = `${path}.tmp`;
   rmSync(temporary, { force: true });
   try {
     const fd = openSync(temporary, "wx", 0o600);
     try {
       // `writeSync` may write less than asked (a full disk, a size limit): write the rest, or fail.
-      // The bytes may be a slice of Node's shared pool: zeroed once written.
-      const bytes = Buffer.from(text);
+      // A copy, which may be a slice of Node's shared pool: zeroed once written.
+      const bytes = typeof content === "string" ? Buffer.from(content) : Buffer.from(content);
       try {
         for (let done = 0; done < bytes.length; ) {
           const written = writeSync(fd, bytes, done);

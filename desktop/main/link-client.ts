@@ -1,0 +1,232 @@
+/**
+ * The main process's side of the link (P1 design 2.1): the `LinkInterface` of `router.ts`, each request posted to the link's process
+ * and answered by its `result`, and the link's events handed to the router. A link that ends is forked again. An argument or a payload
+ * may hold message text or a secret (design 3.4): nothing of either is kept after it went on, and nothing is printed.
+ */
+import { type LinkChannel, type Phase, REQUESTS, type Results } from "../host-interface.ts";
+import { isToMain, type ToLink, type ToMain } from "../link-wire.ts";
+import { type LinkInterface, Refusal, type Router, type Sender } from "./router.ts";
+
+/** What the client needs of Electron's `UtilityProcess`. */
+export interface LinkProcess {
+  postMessage(message: ToLink): void;
+  on(event: "message", listener: (message: unknown) => void): unknown;
+  on(event: "exit", listener: (code: number) => void): unknown;
+  on(event: "error", listener: () => void): unknown;
+  kill(): boolean;
+}
+
+export interface LinkClient {
+  /** What the router forwards the link's requests to. */
+  readonly link: LinkInterface;
+  /** The machine woke: the link dials at once. */
+  networkUp(): void;
+  /** Ends the link for good: it is asked to stop, and killed when it does not within 5 s. */
+  stop(): Promise<void>;
+}
+
+const FIRST_DELAY = 1000;
+const LONGEST_DELAY = 30_000;
+/** The link is not forked again once it ended this many times within `WINDOW`. */
+const MOST_EXITS = 5;
+const WINDOW = 60_000;
+const STOP_PATIENCE = 5000;
+
+export const STOPPED_ADVICE =
+  "Pardner's link stopped 5 times within a minute. Retry, or quit Pardner and open it again.";
+
+const NOT_READY = { refused: "notReady" } as const;
+const ENDED = { is: "ended" } as const;
+
+/** The answer to each request while no link can give one. */
+export const DOWN: { readonly [C in LinkChannel]: Results[C] } = {
+  "pairing:set-up": NOT_READY,
+  "pairing:retype-secret": NOT_READY,
+  "pairing:cancel": {
+    is: "failed",
+    why: "Pardner could not cancel: its link is not running. Retry, or quit Pardner and open it again.",
+  },
+  "pairing:pair-again": false,
+  "pairing:retry": false,
+  "pairing:join": NOT_READY,
+  "pairing:recover": NOT_READY,
+  "pairing:answer-devices": false,
+  "pairing:answer-new-key": NOT_READY,
+  "pairing:another-key": undefined,
+  "pairing:quit-recovery": false,
+  "pairing:recovery-done": undefined,
+  "pairing:earlier-key": undefined,
+  "pairing:give-up": undefined,
+  "pairing:change-relay": NOT_READY,
+  "pairing:sheet-answer": undefined,
+  "pairing:key-answer": undefined,
+  "pairing:recovery-key": null,
+  "devices:inspect": { is: "refused", refusal: { is: "not-ready" } },
+  "devices:confirm-add": { refused: { is: "not-ready" } },
+  "devices:confirm-removal": { refused: "not-ready" },
+  "devices:handoff": null,
+  "bots:set-note": "not-ready",
+  "channels:create": ENDED,
+  "channels:alone": false,
+  "channels:own-alone-named": [],
+  "channels:set-name": ENDED,
+  "channels:person-name-fits": false,
+  "channels:send": ENDED,
+  "channels:delete-messages": ENDED,
+  "channels:delete": ENDED,
+  "channels:acknowledge": undefined,
+  "profile:set": ENDED,
+  "sections:arrange": ENDED,
+  "files:fetch": ENDED,
+  "link:sync": undefined,
+  "history:page": ENDED,
+  "history:floor": null,
+  "history:drop": undefined,
+  "search:candidates": ENDED,
+  "search:open": ENDED,
+  "search:stop": undefined,
+};
+
+interface Pending {
+  channel: LinkChannel;
+  resolve(value: unknown): void;
+  reject(error: Error): void;
+}
+
+/** Forks the link and gives it `init`; call it once the app is ready. */
+export function createLinkClient(deps: {
+  fork(): LinkProcess;
+  init: Omit<Extract<ToLink, { is: "init" }>, "is">;
+  router: Pick<Router, "deliver" | "deliverTo" | "publishPhase">;
+}): LinkClient {
+  const { router } = deps;
+  const pending = new Map<number, Pending>();
+  let calls = 0;
+  let child: LinkProcess | undefined;
+  let exits: number[] = [];
+  let delay = FIRST_DELAY;
+  let restart: NodeJS.Timeout | undefined;
+  let stopping: Promise<void> | undefined;
+  let patience: NodeJS.Timeout | undefined;
+  let stopped: (() => void) | undefined;
+
+  function answerDown(): void {
+    for (const { channel, resolve } of pending.values()) resolve(DOWN[channel]);
+    pending.clear();
+  }
+
+  /** The stop is done: nothing more of the process is heard. */
+  function over(): void {
+    child = undefined;
+    clearTimeout(patience);
+    answerDown();
+    stopped?.();
+  }
+
+  function fork(): void {
+    const next = deps.fork();
+    child = next;
+    next.on("message", (message) => {
+      if (child === next) hear(next, message);
+    });
+    next.on("exit", () => {
+      if (child === next) ended();
+    });
+    // An `error` nothing listens to is thrown in the main process; the `exit` that follows it is what counts.
+    next.on("error", () => {});
+    next.postMessage({ is: "init", ...deps.init });
+  }
+
+  function hear(from: LinkProcess, message: unknown): void {
+    if (!isToMain(message)) return;
+    if (message.is === "event") tell(message);
+    else if (message.is === "stopped") {
+      if (!stopping) return;
+      from.kill();
+      over();
+    } else if (message.is === "result" || message.is === "fault") {
+      const call = pending.get(message.id);
+      if (!call) return;
+      pending.delete(message.id);
+      if (message.is === "result") call.resolve(message.value);
+      else call.reject(new Refusal(call.channel, message.why));
+    }
+  }
+
+  function tell({ event, payload, to }: Extract<ToMain, { is: "event" }>): void {
+    // The payload's type is the event's, which the wire does not hold.
+    if (event === "link:phase") {
+      // The router reads `is` to pick the gate: a payload without it would throw here.
+      if (typeof (payload as Partial<Phase> | null)?.is === "string")
+        router.publishPhase(payload as Phase);
+    } else if (to === undefined) router.deliver(event, payload as never);
+    else router.deliverTo(to, event, payload as never);
+  }
+
+  function ended(): void {
+    if (stopping) {
+      over();
+      return;
+    }
+    child = undefined;
+    answerDown();
+    router.publishPhase({ is: "starting" });
+    router.deliver("link:light", "reconnecting");
+    const now = performance.now();
+    exits = [...exits.filter((at) => now - at <= WINDOW), now];
+    if (exits.length === 1) delay = FIRST_DELAY;
+    if (exits.length >= MOST_EXITS) {
+      router.publishPhase({ is: "fault", kind: "failed", advice: STOPPED_ADVICE });
+      return;
+    }
+    restart = setTimeout(fork, delay);
+    delay = Math.min(2 * delay, LONGEST_DELAY);
+  }
+
+  /** `pairing:retry` while no process runs: the link cannot answer it, so a new one is forked now, with a new count. */
+  function retry(): boolean {
+    clearTimeout(restart);
+    exits = [];
+    router.publishPhase({ is: "starting" });
+    fork();
+    return true;
+  }
+
+  function call(channel: LinkChannel, from: Sender, argument: unknown): unknown {
+    if (stopping) return DOWN[channel];
+    const link = child;
+    if (!link) return channel === "pairing:retry" ? retry() : DOWN[channel];
+    const id = ++calls;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { channel, resolve, reject });
+      link.postMessage({ is: "call", id, channel, window: from.id, argument });
+    });
+  }
+
+  fork();
+  return {
+    link: Object.fromEntries(
+      (Object.keys(DOWN) as LinkChannel[]).map((channel) => [
+        REQUESTS[channel].as,
+        (from: Sender, argument: unknown) => call(channel, from, argument),
+      ]),
+    ) as unknown as LinkInterface,
+    networkUp() {
+      if (!stopping) child?.postMessage({ is: "network-up" });
+    },
+    stop() {
+      stopping ??= new Promise((resolve) => {
+        stopped = resolve;
+        clearTimeout(restart);
+        const link = child;
+        if (!link) return over();
+        patience = setTimeout(() => {
+          link.kill();
+          over();
+        }, STOP_PATIENCE);
+        link.postMessage({ is: "stop" });
+      });
+      return stopping;
+    },
+  };
+}

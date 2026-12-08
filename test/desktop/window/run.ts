@@ -95,11 +95,15 @@ export interface Outcome {
   userData: string;
 }
 
-/** Starts `scenario.name` in a hidden window of a fresh data folder; `done` has what it wrote. */
-export function startScenario(scenario: Scenario): {
+/**
+ * Starts `scenario.name` in a hidden window of a fresh data folder and leaves it to the caller, who
+ * ends its process group: for a test that ends the app's main process alone and watches what stays.
+ */
+export function spawnScenario(scenario: Scenario): {
   userData: string;
-  done: Promise<Outcome>;
   child: ChildProcess;
+  /** The file the scenario's return is written to. */
+  result: string;
 } {
   const folder = tempDirSync("pardner-window-");
   const userData = scenario.userData ?? join(folder, "data");
@@ -118,6 +122,16 @@ export function startScenario(scenario: Scenario): {
     { PARDNER_TEST_RUN: JSON.stringify(run) },
     scenario.interactive ? "pipe" : "ignore",
   );
+  return { userData, child, result };
+}
+
+/** Starts `scenario.name` in a hidden window of a fresh data folder; `done` has what it wrote. */
+export function startScenario(scenario: Scenario): {
+  userData: string;
+  done: Promise<Outcome>;
+  child: ChildProcess;
+} {
+  const { userData, child, result } = spawnScenario(scenario);
   const done = finish(child, scenario.limitMs).then((exit) => {
     let parsed: unknown = { error: `no result: ${exit.stderr.slice(-400)}` };
     try {

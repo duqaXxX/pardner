@@ -159,3 +159,13 @@ test("writeFileAtomic fails on a write cut short and leaves the old file", () =>
     [],
   );
 });
+
+test("writeFileAtomic writes bytes as they are, mode 0600, and leaves the caller's array", async () => {
+  const { writeFileAtomic } = await import("../../src/platform-node/key-file.ts");
+  const target = join(folder().dir, "picture");
+  const content = new Uint8Array([0, 255, 128, 10]);
+  writeFileAtomic(target, content);
+  assert.deepEqual(new Uint8Array(readFileSync(target)), new Uint8Array([0, 255, 128, 10]));
+  assert.deepEqual(content, new Uint8Array([0, 255, 128, 10]), "what is zeroed is a copy");
+  assert.equal(statSync(target).mode & 0o777, 0o600);
+});

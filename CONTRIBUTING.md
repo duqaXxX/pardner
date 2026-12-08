@@ -149,6 +149,8 @@ entry, a required field, in a `words.ts` of its directory.
 The daemon is TypeScript, in three layers: `src/agent/` (the Claude back end), `src/core/` and
 `src/chat/` (the relay chat provider), with `src/registry.ts` and `src/daemon.ts` joining them
 (`src/main.ts` is the entry: it checks the Node and loads `src/daemon.ts`).
+`src/relay-link/` is the one dial to a relay, TLS 1.3 with the relay's key pinned, which the relay chat
+and the Electron app's link both use.
 `test/imports.test.ts` fails when a layer imports what it must not. Run from the repository root:
 
 ```bash
@@ -219,7 +221,9 @@ colours, run `swift run icon-render` from `app/` to rewrite the PNGs in `app/She
 
 The new app is in `desktop/`: `desktop/pages/` holds the screens (React and TypeScript, built by Vite
 into `desktop/out/pages/`, which git ignores), `desktop/main/` the main process, `desktop/preload/` the
-sandboxed preload (built by Vite into `desktop/out/preload/index.cjs`), `desktop/link/` the link's key store,
+sandboxed preload (built by Vite into `desktop/out/preload/index.cjs`), `desktop/link/` the link, a utility
+process that the main process forks (`main.ts`): its key store, stores and relay connection (`connection.ts`,
+the driver of the protocol's `AppLink`; it writes out through `log.ts` alone, in words of a closed list),
 `desktop/native/` the Node-API addon over CryptoKit that it loads, `desktop/build/` the scripts that
 build, pack and test it, and `test/desktop/` its tests. `desktop/native/build.sh` builds the addon with
 `swiftc` and `clang++`; the tests that need it build it into a scratch folder on macOS
@@ -227,7 +231,8 @@ build, pack and test it, and `test/desktop/` its tests. `desktop/native/build.sh
 process as TypeScript with no build step: its Node 24.23 strips types by itself (Node's v24 page "Modules:
 TypeScript", on by default and stable since 24.12.0, read 2026-12-07), so a main file is plain erasable
 TypeScript with `.ts` imports. The packed app holds that code compiled by `tsc` (`desktop/main/tsconfig.json`,
-with `rewriteRelativeImportExtensions`) and no `.ts` file. `react`, `react-dom`, `vite` and `electron` are development
+and `desktop/link/tsconfig.json` for the link and the folders of `src/` it imports, with
+`rewriteRelativeImportExtensions`) and no `.ts` file. `react`, `react-dom`, `vite` and `electron` are development
 dependencies: the npm package `pardner` ships none of them. The Swift app above stays until the
 Electron app replaces it.
 
@@ -237,8 +242,9 @@ npm run electron:fetch
 npm run build:desktop
 ```
 
-`npx electron desktop` runs the app unpackaged, with the data folder of `Pardner Dev` (the identifier in
-`desktop/package.json`).
+`npm run build:desktop` builds the pages, the preload and the addon, which needs Apple's command line
+tools. `npx electron desktop` runs the app unpackaged, with the data folder of `Pardner Dev` (the identifier
+in `desktop/package.json`).
 
 `npm ci` does not download the Electron binary, 253 MB. `npm run electron:fetch` runs the package's
 own `install.js`, which downloads it into `node_modules/electron/dist/` and checks it against the
@@ -248,21 +254,22 @@ line when the binary is missing.
 
 Two runs of tests belong to the app:
 
-- `timeout -k 10 600 npm run test:desktop` builds the pages and the preload, then runs `test/desktop/`:
+- `timeout -k 10 600 npm run test:desktop` builds the pages, the preload and the addon, then runs `test/desktop/`:
   the source rules (a page imports nothing of Electron or Node, makes no HTML from a string, keeps
   nothing in the engine's storage; the main process reads no variable), the scheme's path containment
   and headers, the fuse flips, and the real-window suites (`test/desktop/**/*.window.ts`), which
   drive hidden windows of the app's main process, the app's own or the page test driver's (a fake host): the hostile text and attacker suites, the network
   cases read from Chromium's network log, downloads, a pasted HTML case, the settings read off the live
-  app, and the packed app of both sets. `npm test` runs the `.test.ts` files and none of the windows.
+  app, the link's utility process (`test/desktop/link/process.window.ts`), and the packed app of both sets.
+  `npm test` runs the `.test.ts` files and none of the windows.
   Each run has its own data folder, through the test entry's option `userData` or, for the packed app and the run of the product's own entry,
   a scratch home (`CFFIXED_USER_HOME`): the product's entry
   (`desktop/main/index.ts`) starts the app with no option and reads no variable or argument, so a
-  release build cannot be pointed elsewhere. The suite takes about 30 s.
+  release build cannot be pointed elsewhere. The suite takes about 45 s.
 - `timeout -k 10 600 npm run test:electron-node` runs `test/protocol`, `test/platform-node`,
-  `test/chat/relay` and `test/desktop/link` a second time on Electron's own Node (24, with BoringSSL), the binary run as
+  `test/chat/relay`, `test/relay-link` and `test/desktop/link` a second time on Electron's own Node (24, with BoringSSL), the binary run as
   plain Node with `ELECTRON_RUN_AS_NODE=1`, since the app's link process runs there while the
-  repository's suite runs on Node 26 with OpenSSL. It takes about 160 s. The tests that build the
+  repository's suite runs on Node 26 with OpenSSL. It takes about 190 s. The tests that build the
   Swift app are skipped. A test that cannot pass on that Node for a cause in the test says so with
   `skipOnElectronNode(cause)` (`test/support/electron-node.ts`): four are marked, for an RSA-PSS
   certificate, a memory counter that does not see Electron's buffers (two tests) and `v8.queryObjects`,
@@ -272,8 +279,8 @@ Two runs of tests belong to the app:
 `npm run pack:desktop -- release` or `-- dev` packs `Pardner` (`io.github.duqaxxx.pardner.desktop`) or
 `Pardner Dev` (`.desktop.dev`) into `desktop/out/` as Electron's page on application distribution
 describes: a clone of the prebuilt `Electron.app`, the app in `Contents/Resources/app` (the pages and the
-preload built by Vite and the main process compiled by `tsc`, all made by the pack in a folder it removes
-after, so it needs no earlier `npm run build:desktop` and packs no stale build), the names in
+preload built by Vite, the main process and the link compiled by `tsc` and the link's addon, all made by the
+pack in a folder it removes after, so it needs no earlier `npm run build:desktop` and packs no stale build), the names in
 `Info.plist`, the executable renamed, the fuses `runAsNode`, `nodeOptions`, `nodeCliInspect` and
 `grantFileProtocolExtraPrivileges` off and read back, then an ad hoc signature. Each `.app` is about 250
 MB; delete it when it is no longer needed. Both sets keep the data folder
