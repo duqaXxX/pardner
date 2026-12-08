@@ -1,0 +1,92 @@
+/*
+ * A message's row (`MessageRow`, `UnreadableRow` and `MentionedText` of the Swift app): a mark of 36, 12 to the column of the name, the
+ * text and what stands under them, 4 apart. The sizes are the Swift views' own; the text is the page's 14 on 22.
+ */
+.pd-msg {
+  display: flex;
+  gap: 12px;
+}
+
+.pd-msg-mark {
+  flex: none;
+  width: 36px;
+}
+
+.pd-msg-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pd-msg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-gap);
+  user-select: none;
+}
+
+/* A name and a length are another device's text: each is isolated, so that its direction reorders nothing beside it. */
+.pd-msg-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.pd-msg-time {
+  min-width: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.pd-msg-unreadable {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted);
+}
+
+.pd-msg-unreadable svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+/* A run of them has no mark: its words stand on the text's column. */
+.pd-msg-run {
+  padding-left: 48px;
+}
+
+/* The bot's name a prompt opens with, as a gold label. The padding is no character, so a copy holds the name alone. */
+.pd-mention {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--color-mention-bg);
+  color: var(--color-mention-text);
+  font-weight: 600;
+  unicode-bidi: isolate;
+}
+
+/* A bot's prose ends at the answer's width, an item's indent included; a code block and a table take the row. */
+.pd-msg-prose .pd-md-row:not(:has(> .pd-md-body > :is(.pd-md-code, .pd-md-table))),
+.pd-msg-prose > .pd-md-plain {
+  max-width: var(--space-answer-width);
+}
+
+.pd-msg-tinted .pd-md-span-ground {
+  background: var(--color-surface);
+}
+
+.pd-note {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+  user-select: none;
+}

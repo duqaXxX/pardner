@@ -1,0 +1,167 @@
+/*
+ * The conversation's column (`ChannelView.swift`): the list scrolls under the fault line, 16 above and below it, 20 between blocks and 4
+ * between joined ones; each block is its own band across the column. The sizes are the tokens' and, where none holds them, the Swift views'.
+ */
+.pd-fault {
+  flex: none;
+  margin: 0;
+  padding: var(--space-gap) var(--space-margin);
+  color: var(--color-del-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pd-list {
+  flex: 1;
+  min-height: 0;
+}
+
+/* One text at a time is selectable, the one `selection.ts` marks: nothing else of the column ever is. */
+.pd-fault,
+.pd-list {
+  user-select: none;
+}
+
+.pd-list [data-selects] {
+  user-select: text;
+}
+
+.pd-list-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-message-gap);
+  padding: var(--space-list-end) 0;
+}
+
+/* The row over the oldest message while more may be read: 1 high until it holds its spinner. */
+.pd-older {
+  display: flex;
+  justify-content: center;
+  min-height: 1px;
+}
+
+/* A day's word centred between two rules. */
+.pd-day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 var(--space-margin);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  user-select: none;
+}
+
+.pd-day::before,
+.pd-day::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--color-line);
+}
+
+/* The band reaches 8 above and below the message, and its margin takes that room back, so that it moves nothing. */
+.pd-block {
+  min-width: 0;
+  margin: calc(-1 * var(--space-gap)) 0;
+  padding: var(--space-gap) var(--space-margin);
+}
+
+/* A joined message stands 4 under the one above, which is as far as its band reaches. */
+.pd-block[data-joins] {
+  margin-top: calc(-1 * var(--space-message-gap));
+  padding-top: var(--space-group-gap);
+}
+
+.pd-block:hover {
+  background: var(--color-hover);
+}
+
+.pd-block[data-selected] {
+  background: var(--color-select);
+}
+
+/* What stands under a message hangs on its text's column. */
+.pd-block-word,
+.pd-block-thread {
+  margin-left: 48px;
+}
+
+.pd-block-word {
+  margin-top: var(--space-card-gap);
+}
+
+.pd-block-thread {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.pd-block-thread[data-note] {
+  margin-top: var(--space-card-gap);
+}
+
+/* The rows under a typed word, a gap of 8, which is the one a preview's body takes back (`--rows-gap`). */
+.pd-answered {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+  min-width: 0;
+}
+
+.pd-answered-row {
+  min-width: 0;
+}
+
+.pd-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-gap);
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.pd-summary-replies {
+  color: var(--color-brand-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pd-summary:hover .pd-summary-replies {
+  text-decoration: underline;
+}
+
+.pd-summary-title {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.pd-summary-last {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.pd-summary .pd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  line-height: 22px;
+}
+
+.pd-summary-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-agent);
+}

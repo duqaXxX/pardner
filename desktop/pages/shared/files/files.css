@@ -1,0 +1,121 @@
+/* The files of a message and of a call (`files.tsx`). A button here looks as what it holds: the pointing hand of
+   `base.css` is all that tells it apart. */
+.pd-files,
+.pd-image-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.pd-files {
+  gap: 6px;
+}
+
+/* The width of the column, whatever slot holds them: the loading box and a wide image are measured against it. */
+.pd-files,
+.pd-image-row,
+.pd-call-images {
+  align-self: stretch;
+}
+
+.pd-image-row {
+  gap: 4px;
+}
+
+.pd-file-card,
+.pd-image-name,
+.pd-file-open {
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.pd-file-card,
+.pd-image-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.pd-file-name {
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.pd-image-name .pd-file-name {
+  font-family: var(--font-mono);
+}
+
+.pd-file-size {
+  flex: none;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.pd-file-icon,
+.pd-image-chevron {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+}
+
+.pd-file-icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.2;
+}
+
+.pd-image-chevron {
+  width: 10px;
+  height: 10px;
+  stroke-width: 1.8;
+}
+
+.pd-image-box,
+.pd-thumb-box {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-thumbnail);
+  background: var(--color-surface);
+}
+
+.pd-image-box {
+  width: 100%;
+  max-width: var(--space-answer-width);
+  height: 360px;
+}
+
+.pd-thumb-box {
+  width: 160px;
+  max-width: 100%;
+  height: 160px;
+}
+
+.pd-file-open {
+  display: flex;
+}
+
+/* The line is drawn over the picture's edge, so that it adds nothing to its size or its ratio. */
+.pd-file-picture {
+  display: block;
+  max-width: min(100%, var(--space-answer-width));
+  border-radius: var(--radius-thumbnail);
+  outline: 1px solid var(--color-line);
+  outline-offset: -1px;
+}
+
+.pd-call-images {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pd-thumb {
+  min-width: 0;
+}

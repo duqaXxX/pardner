@@ -96,12 +96,14 @@ export default async function (running: Running, params: { preload: string; answ
       y,
       clicks,
       button,
+      shift,
     }: {
       type: "move" | "down" | "up";
       x: number;
       y: number;
       clicks: number;
       button?: "left" | "right" | "none";
+      shift?: boolean;
     }) => {
       contents.focus();
       if (type === "move") {
@@ -120,6 +122,7 @@ export default async function (running: Running, params: { preload: string; answ
           y,
           button: button === "right" ? ("right" as const) : ("left" as const),
           clickCount: clicks,
+          ...(shift && { modifiers: ["shift" as const] }),
         };
         contents.sendInputEvent({ type: type === "down" ? "mouseDown" : "mouseUp", ...event });
       }
@@ -160,6 +163,10 @@ export default async function (running: Running, params: { preload: string; answ
     ) => {
       contents.focus();
       for (const event of events) contents.sendInputEvent(event as never);
+    },
+    selectAll: () => {
+      contents.focus();
+      contents.selectAll();
     },
     type: (text: string) => {
       contents.focus();

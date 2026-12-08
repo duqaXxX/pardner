@@ -16,9 +16,12 @@ export interface DialogProps {
   /** The message, or a form: its first control takes the focus when the dialog opens. */
   children: ReactNode;
   confirmLabel: string;
-  cancelLabel?: string;
+  /** `null`: no Cancel button, for an alert that only says something; Escape still calls `onCancel`. */
+  cancelLabel?: string | null;
   /** The deletion tone: the default action is drawn in the deletion colour, the focus starts on Cancel and Enter on the dialog itself does nothing. */
   destructive?: boolean;
+  /** Enter does not press the action even when it has the focus, for what cannot be undone: a click and Space do. */
+  returnNeverConfirms?: boolean;
   /** `alertdialog` for a question that must be answered (Delete or Cancel), `dialog` for a form. */
   role?: "dialog" | "alertdialog";
   confirmDisabled?: boolean;
@@ -43,6 +46,7 @@ export function Dialog({
   confirmLabel,
   cancelLabel = "Cancel",
   destructive = false,
+  returnNeverConfirms = false,
   role = "dialog",
   confirmDisabled = false,
   onConfirm,
@@ -78,6 +82,9 @@ export function Dialog({
       (event.key === "Enter" || event.key === " ") &&
       event.target instanceof HTMLButtonElement
     )
+      return event.preventDefault();
+    // The platform clicks a focused button for Enter, so an action that refuses Return refuses the key here.
+    if (returnNeverConfirms && event.key === "Enter" && event.target === confirm.current)
       return event.preventDefault();
     // Only a text field and the dialog itself take Enter as the default action: a button takes it
     // itself, a text area keeps it for a new line, and a link, a select or a checkbox has its own use
@@ -121,7 +128,7 @@ export function Dialog({
             {children}
           </div>
           <div className="pd-dialog-actions">
-            <Button onClick={onCancel}>{cancelLabel}</Button>
+            {cancelLabel !== null && <Button onClick={onCancel}>{cancelLabel}</Button>}
             <Button ref={confirm} kind="prominent" disabled={confirmDisabled} onClick={onConfirm}>
               {confirmLabel}
             </Button>

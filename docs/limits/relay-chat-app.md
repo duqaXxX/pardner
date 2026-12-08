@@ -27,6 +27,13 @@ Back to [Limits](../limits.md).
 | A kept window with the main window closed or minimized | Not a terminal feature | A Settings, New issue or form window that was closed and is opened again while the main window is closed or minimized reopens where it was last, on whatever screen that is: it is moved to the main window's screen only when the main window is on screen | none |
 | The display a new window opens on with no main window on screen | Not a terminal feature | A window that opens for the first time while the main window is closed or minimized opens on the display macOS picks, measured as the primary one (2026-12-06, macOS 27.2), not on the display that has the focus | none |
 | A second reply, file or table window | Not a terminal feature | A reply, file or table window opened while another of its kind is open is placed by macOS beside the first one, on the first one's screen, and not on the main window's screen (measured 2026-12-06 on macOS 27.2.1) | none |
+| A document in a message, in the Electron app | Not a terminal feature | The Electron app, which is not shipped, shows a PDF, Word or text file in a message as an icon with its name and size. It draws no small picture of its first page, which the Swift app does | none |
+| Copying selected text, in the Electron app | The terminal copies the characters on screen | The Electron app, which is not shipped, puts plain text alone on the clipboard, where the Swift app puts formatted text too. `Copy as Markdown` keeps the formatting as marks | none |
+| `Copy as Markdown` of a very long answer, in the Electron app | Not a terminal feature | Past 1,048,576 UTF-16 units (an emoji is two) it does nothing: the app's clipboard takes no longer a text. The Swift app copies any length | none |
+| A selection while an answer is being written, in the Electron app | Not a terminal feature | A drag begun in the paragraph that is growing, with more text landing before the pointer moves, selects nothing. A selection in a paragraph whose Markdown the new text changes is dropped | none |
+| Return on a deletion's question, in the Electron app | Not a terminal feature | Return answers Cancel. In the Swift app no button answers Return | none |
+| An animated GIF, in the Electron app | Not a terminal feature | A GIF in a message is animated. The Swift app draws it there as one still frame; its viewer animates one up to 4,096 pixels a side | none |
+| Following the end while text arrives, in the Electron app | The terminal follows when it is scrolled to the bottom | After one large scroll back to the end, the channel now and then does not follow again until the next scroll | none |
 
 ### What a chat capability the relay chat declares false would offer
 

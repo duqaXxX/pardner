@@ -269,7 +269,7 @@ export function Sidebar(props: SidebarProps) {
           >
             <Avatar
               name={personName ?? ""}
-              picture={snapshot.personIcon}
+              pictures={snapshot.personIcon && [snapshot.personIcon]}
               size={28}
               symbol={personName === undefined ? <Person /> : undefined}
             />

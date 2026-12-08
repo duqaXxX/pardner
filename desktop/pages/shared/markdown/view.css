@@ -41,6 +41,12 @@
   margin-top: var(--space-paragraph-gap);
 }
 
+/* A lead that cannot join the first line (`Markdown`'s `lead`). */
+.pd-md-lead {
+  margin-bottom: var(--space-paragraph-gap);
+  overflow-wrap: anywhere;
+}
+
 /* A quote bar and the room between it and its text. */
 .pd-md-bar {
   flex: none;
@@ -187,6 +193,13 @@
 
 .pd-md-code pre.pd-md-pre-footed {
   padding-bottom: 6px;
+}
+
+/* Drawn inside a text and none of it: a selection passes over them. */
+.pd-md-code-head,
+.pd-md-copy-corner,
+.pd-md-fold {
+  user-select: none;
 }
 
 .pd-md-copy-corner {

@@ -74,7 +74,10 @@
   border-bottom: 0;
 }
 
+/* The column does not scroll: the list inside it does, with the composer under the list. */
 .pd-conversation {
+  display: flex;
+  flex-direction: column;
   grid-row: 2;
   grid-column: 3;
   background: var(--color-bg);

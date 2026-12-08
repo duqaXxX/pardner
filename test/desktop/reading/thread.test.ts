@@ -8,15 +8,18 @@ import { test } from "node:test";
 import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
 import { type Message, readMessage, refOf } from "../../../desktop/pages/shared/reading/message.ts";
 import {
+  type AnswerGroup,
   type FoldContext,
   isFooter,
   isRunLine,
   newThread,
+  shownOf,
   type Thread,
   ThreadDraft,
   threadState,
   trusts,
 } from "../../../desktop/pages/shared/reading/thread.ts";
+import { linear } from "../../support/linear-time.ts";
 import { hexOf, messageView, type ViewOptions } from "./fixtures.ts";
 import { answerNameOf } from "./parity/reading-fold.ts";
 
@@ -385,4 +388,16 @@ test("a prompt delivered again, with the name of its answer, changes nothing", (
   const again = new ThreadDraft(once);
   again.take(root, NONE);
   assert.equal(again.thread(), once, "the name is already held for this prompt: the same thread");
+});
+
+// A streamed segment is read again at each of its parts, however long it has grown.
+test("a segment's text is cut at its two edges, without reading it Character by Character", (t) => {
+  const segmented = t.mock.method(Intl.Segmenter.prototype, "segment");
+  const shown = (markdown: string) => shownOf({ markdown } as AnswerGroup);
+  assert.equal(shown("\r\n\nfirst\n\nsecond\n\r\n"), "first\n\nsecond");
+  assert.equal(shown("\n\r\n"), "");
+  assert.equal(shown(""), "");
+  assert.equal(segmented.mock.callCount(), 0);
+  const run = linear((size) => `a${"\n".repeat(size)}b`, shown);
+  assert.equal(run.length, 1_000_002);
 });

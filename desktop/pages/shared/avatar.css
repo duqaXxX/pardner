@@ -1,4 +1,5 @@
-/* `Avatar` in MainWindow.swift: a person's circle, on `brand` unless its holder sets the plate and the ink. A picture stands on no plate. */
+/* `Avatar` in MainWindow.swift: a person's circle, on `brand` unless its holder sets the plate and the ink; a bot's rounded square, its radius
+   0.28 of the side, in the agent's colours. A picture stands on no plate. */
 .pd-avatar {
   display: inline-flex;
   flex: none;
@@ -12,6 +13,12 @@
   color: var(--avatar-ink, var(--color-brand-ink));
   font-weight: 700;
   line-height: 1;
+}
+
+.pd-avatar-bot {
+  border-radius: calc(var(--avatar-size) * 0.28);
+  background: var(--color-agent);
+  color: var(--color-agent-ink);
 }
 
 .pd-avatar-picture {

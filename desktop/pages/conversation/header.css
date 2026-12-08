@@ -1,0 +1,28 @@
+/* The channel's header (`ChannelHeader.swift`): the title row alone, centred in the frame's strip, with the side margin of the list. */
+.pd-channel-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  padding: 0 var(--space-margin);
+}
+
+.pd-channel-header h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-channel-header svg {
+  fill: currentColor;
+}
+
+/* The strip moves the window; its button is a button. */
+.pd-channel-header button {
+  -webkit-app-region: no-drag;
+}

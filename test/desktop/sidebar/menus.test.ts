@@ -9,6 +9,7 @@ import {
   cutLabel,
   fieldLoss,
   fieldReaction,
+  headerMenu,
   keptEdit,
   liveEdit,
   type SectionEdit,
@@ -98,6 +99,18 @@ test("the channel's entries are off until ready, and Rename also for a faulted c
   assert.deepEqual(states({ faulted: [channel(2)] }), [false, true, true, true, true, true]);
   assert.deepEqual(states({ faulted: [channel(1)] }), [true, true, true, true, true, true]);
   assert.deepEqual(states({ current: false }), [true, true, true, false, false, false]);
+});
+
+test("the header's menu: Channel Settings off, Delete until ready, Rename also for a faulted channel", () => {
+  const menu = (rename: boolean, remove: boolean) => [
+    entry("rename", "Rename…", rename),
+    entry("settings", "Channel Settings…", false),
+    SEPARATOR,
+    entry("delete", "Delete Channel…", remove),
+  ];
+  assert.deepEqual(pops(headerMenu({ ready: true, faulted: false })), menu(true, true));
+  assert.deepEqual(pops(headerMenu({ ready: true, faulted: true })), menu(false, true));
+  assert.deepEqual(pops(headerMenu({ ready: false, faulted: false })), menu(false, false));
 });
 
 test("64 sections fit the submenu the router takes, indented one em space a level", () => {

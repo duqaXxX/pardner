@@ -659,16 +659,16 @@ export class ThreadDraft {
 
 // MARK: what a thread says of itself
 
-const LINE_ENDS: ReadonlySet<string> = new Set(["\n", "\r", "\r\n"]);
-const characters = new Intl.Segmenter();
-
 /** The text a segment draws: without the line ends at its edges, which the bot writes to set a block apart in a reply read as one text. */
-export function shownOf(group: AnswerGroup): string {
-  const parts = [...characters.segment(group.markdown)].map((part) => part.segment);
-  const first = parts.findIndex((part) => !LINE_ENDS.has(part));
-  return first < 0
-    ? ""
-    : parts.slice(first, parts.findLastIndex((part) => !LINE_ENDS.has(part)) + 1).join("");
+export function shownOf({ markdown }: AnswerGroup): string {
+  // A line end is always a Character of its own, or CR LF's, so code units tell the edges. By hand: a streamed segment is read at each
+  // part, and a regex that cuts the last of a long run backtracks quadratically.
+  const ends = (at: number) => markdown[at] === "\n" || markdown[at] === "\r";
+  let start = 0;
+  let end = markdown.length;
+  while (start < end && ends(start)) start++;
+  while (end > start && ends(end - 1)) end--;
+  return markdown.slice(start, end);
 }
 
 /** The thread's entries: its items, the messages that do not open grouped when they come one after another. */
