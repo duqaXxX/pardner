@@ -244,7 +244,7 @@ npm run build:desktop
 
 `npm run build:desktop` builds the pages, the preload and the addon, which needs Apple's command line
 tools. `npx electron desktop` runs the app unpackaged, with the data folder of `Pardner Dev` (the identifier
-in `desktop/package.json`).
+in `desktop/package.json`). It has no pairing screen yet, so on a Mac that is not paired its window is empty.
 
 `npm ci` does not download the Electron binary, 253 MB. `npm run electron:fetch` runs the package's
 own `install.js`, which downloads it into `node_modules/electron/dist/` and checks it against the

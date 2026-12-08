@@ -148,6 +148,13 @@ textarea {
   cursor: default;
 }
 
+/* While a row of the sidebar is dragged (`sidebar/drag.ts`) the pointer is the arrow wherever it is, over the rules above: the hand would
+   say that the release clicks. */
+:root[data-row-drag],
+:root[data-row-drag] * {
+  cursor: default !important;
+}
+
 textarea:not(:disabled, [aria-disabled="true"]),
 input:is(
     :not([type]),

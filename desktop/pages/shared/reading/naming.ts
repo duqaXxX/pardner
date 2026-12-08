@@ -51,8 +51,10 @@ export function botPictures(id: Hex, reading: ReadingState, avatar = true): read
 }
 
 /** A channel's name without its `#`, for a row that draws the `#` in a colour of its own: its name when one shows, else its short id. */
-export const bareChannelName = (id: Hex, reading?: ReadingState): string =>
-  reading?.names.channels.get(id) ?? shortId(id);
+export const bareChannelName = (
+  id: Hex,
+  reading?: { readonly names: Pick<ReadingState["names"], "channels"> },
+): string => reading?.names.channels.get(id) ?? shortId(id);
 
 /** A channel in the sidebar and the header; without `reading`, by its short id, where no names are read. */
 export const channelName = (id: Hex, reading?: ReadingState): string =>

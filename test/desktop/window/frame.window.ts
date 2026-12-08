@@ -1,5 +1,5 @@
 /**
- * The main window's frame (B4b): three empty columns with the header across the conversation and the
+ * The main window's frame (B4b), on a page of its own with nothing in its columns and a panel open: three empty columns with the header across the conversation and the
  * panel, and the dividers that resize them, driven by real mouse and key events in a real window.
  * The widths are the Swift window's (`Columns` in `PaneSplit.swift`): sidebar 200 to 360, default 248;
  * conversation 420 at least; panel 320 at least, default 560; a 1 px divider with 2 px of hit slop each
@@ -10,10 +10,11 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { attribute, computed, focused, tabTo } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
+import { testPages } from "./pages.ts";
 
 let page: Page;
 before(async () => {
-  page = await openPage();
+  page = await openPage({ pages: testPages() });
 });
 after(() => page.close());
 
@@ -42,7 +43,7 @@ const widths = async () =>
 
 /** A window of this content size, with the frame loaded and laid out in it. */
 async function open(width = 1280, height = 800, theme = "light") {
-  await page.load("index.html");
+  await page.load("columns.html");
   await page.eval(`document.documentElement.dataset.theme = ${literal(theme)}`);
   await page.resize(width, height);
   await page.until(`innerWidth === ${width} && innerHeight === ${height}`);
@@ -507,4 +508,45 @@ test("a focused divider shows a focus ring, and the page raised no error", async
   await tabTo(page, SIDE_DIVIDER);
   assert.equal(await page.style(SIDE_DIVIDER, "outline-style"), "solid");
   assert.deepEqual(await page.eval("globalThis.__problems ?? []"), []);
+});
+
+test("with no panel the conversation takes its room, and the one divider is the sidebar's", async () => {
+  await page.resize(942, 560);
+  await page.load("columns.html?closed");
+  await page.until(`document.querySelector("hr")?.getAttribute("aria-valuemax") === "360"`);
+  assert.equal(await page.eval(`document.querySelectorAll("hr, #pd-panel").length`), 1);
+  const [side, conversation, header] = await Promise.all([SIDEBAR, CONVERSATION, HEADER].map(box));
+  assert.ok(side && conversation && header);
+  assert.deepEqual([side.width, conversation.width, header.width], [248, 693, 693]);
+  await drag(await centre(SIDE_DIVIDER), 200);
+  await until(SIDEBAR, 360);
+  assert.equal((await box(CONVERSATION)).width, 581);
+});
+
+test("Escape closes an open panel, unless something took the key or a dialog is open", async () => {
+  await open();
+  await page.press("Escape");
+  await page.until("globalThis.closes === 1");
+  // A control that takes the key stops it on its way up.
+  await tabTo(page, SIDE_DIVIDER);
+  await page.eval(
+    `document.querySelector("hr").addEventListener("keydown", (e) => e.preventDefault(), { once: true })`,
+  );
+  await page.press("Escape");
+  await frames();
+  assert.equal(await page.eval("globalThis.closes"), 1, "the key was taken");
+  await page.eval("dialog(true)");
+  await page.press("Escape");
+  await page.until(`document.querySelector("dialog[open]") === null`);
+  assert.equal(await page.eval("globalThis.closes"), 1, "the dialog's Escape was its own");
+  await page.press("Escape");
+  await page.until("globalThis.closes === 2");
+});
+
+test("with no panel, Escape closes nothing", async () => {
+  await page.load("columns.html?closed");
+  await page.until(`document.querySelector("hr") !== null`);
+  await page.press("Escape");
+  await frames();
+  assert.equal(await page.eval("globalThis.closes"), 0);
 });

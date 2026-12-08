@@ -27,8 +27,9 @@ test("the config builds into desktop/out/pages, with a relative base and no inli
   assert.ok(typeof preload === "object" && preload.polyfill === false);
 });
 
-test("the page builds: a relative script, no inline script, the text in the one bundle", () => {
-  const out = tempDirSync("pardner-pages-");
+/** The app's pages built into a folder of the test's own. */
+function appPages(prefix: string): string {
+  const out = tempDirSync(prefix);
   // As `npm run build:pages` builds it: a test run sets NODE_ENV, which would select React's
   // development build, so the child gets none.
   const { NODE_ENV: _, ...env } = process.env;
@@ -47,39 +48,49 @@ test("the page builds: a relative script, no inline script, the text in the one 
     { cwd: ROOT, env, encoding: "utf8", timeout: 60_000 },
   );
   assert.equal(built.status, 0, built.stdout + built.stderr);
-  const html = readFileSync(join(out, "index.html"), "utf8");
+  return out;
+}
+
+/** The HTML of a built page, with its one script's address: no script is written into it, and no address starts at the root. */
+function builtPage(out: string, path: string): { html: string; script: string } {
+  const html = readFileSync(join(out, path), "utf8");
   const scripts = [...html.matchAll(/<script\b([^>]*)>([^<]*)<\/script\b[^>]*>/gi)];
-  assert.equal(scripts.length, 1);
-  assert.match(scripts[0]?.[1] ?? "", /src="\.\/assets\/index-[\w-]+\.js"/);
+  assert.equal(scripts.length, 1, path);
   assert.equal(scripts[0]?.[2], "", "a script written into the page is blocked by the policy");
   assert.ok(!/(?:src|href)="\//.test(html), "an address from the root is not the scheme's");
-  const assets = readdirSync(join(out, "assets"));
-  const ending = (extension: string) => assets.filter((name) => name.endsWith(extension));
-  assert.equal(ending(".js").length, 1);
-  const bundle = readFileSync(join(out, "assets", ending(".js")[0] ?? ""), "utf8");
-  assert.match(bundle, /pd-sidebar/); // the main page's frame: the one bundle holds the page's own code
-  assert.ok(!/jsxDEV/.test(bundle), "the production runtime of JSX");
   assert.match(html, /<html\b[^>]*\sdata-theme="light"/);
-  assert.match(html, /<link\b[^>]*\bhref="\.\/assets\/index-[\w-]+\.css"/);
+  return { html, script: /\bsrc="([^"]+)"/.exec(scripts[0]?.[1] ?? "")?.[1] ?? "" };
+}
+
+test("each page builds: a relative script, no inline script, its own code in the bundle", () => {
+  const out = appPages("pardner-pages-");
+  const assets = join(out, "assets");
+  const bundles = () =>
+    readdirSync(assets)
+      .filter((name) => name.endsWith(".js"))
+      .map((name) => readFileSync(join(assets, name), "utf8"));
+  for (const bundle of bundles())
+    assert.ok(!/jsxDEV/.test(bundle), "the production runtime of JSX");
+
+  const main = builtPage(out, "index.html");
+  assert.match(main.script, /^\.\/assets\/index-[\w-]+\.js$/);
+  assert.match(readFileSync(join(out, main.script), "utf8"), /pd-sidebar/); // the main page's frame
+  assert.match(main.html, /<link\b[^>]*\bhref="\.\/assets\/[\w-]+\.css"/);
+
+  // The form window's page, which `app://form/` serves.
+  const form = builtPage(out, join("form", "index.html"));
+  assert.match(form.script, /^\.\.\/assets\/form-[\w-]+\.js$/);
+  assert.match(readFileSync(join(out, "form", form.script), "utf8"), /pd-name-warning/);
+  assert.match(form.html, /<link\b[^>]*\bhref="\.\.\/assets\/[\w-]+\.css"/);
 });
 
-test("the page's stylesheet points at the four font files, built as files and not inlined", () => {
-  const out = tempDirSync("pardner-pages-fonts-");
-  const { NODE_ENV: _, ...env } = process.env;
-  const built = spawnSync(
-    process.execPath,
-    [join(ROOT, "node_modules", "vite", "bin", "vite.js"), "build", "--config", CONFIG].concat([
-      "--outDir",
-      out,
-      "--bypass-lock",
-    ]),
-    { cwd: ROOT, env, encoding: "utf8", timeout: 60_000 },
-  );
-  assert.equal(built.status, 0, built.stdout + built.stderr);
+test("the pages' stylesheets point at the four font files, built as files and not inlined", () => {
+  const out = appPages("pardner-pages-fonts-");
   const assets = readdirSync(join(out, "assets"));
-  const sheets = assets.filter((name) => name.endsWith(".css"));
-  assert.equal(sheets.length, 1, "one stylesheet: the tokens and the base");
-  const css = readFileSync(join(out, "assets", sheets[0] ?? ""), "utf8");
+  const css = assets
+    .filter((name) => name.endsWith(".css"))
+    .map((name) => readFileSync(join(out, "assets", name), "utf8"))
+    .join("\n");
   assert.ok(!/data:/.test(css), "a font inlined as a data: address is refused by font-src 'self'");
   const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map(
     (match) => match[1] ?? "",

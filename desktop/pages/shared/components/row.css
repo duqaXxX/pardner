@@ -51,6 +51,10 @@
   color: var(--color-side-brand-text);
 }
 
+/*
+ * A name is another person's text: its `<bdi>` isolates it, so that its direction cannot reorder the `#` or the count, and takes the
+ * name's own direction, so that a long one is cut at the end of its text.
+ */
 .pd-row-name {
   flex: 1;
   min-width: 0;

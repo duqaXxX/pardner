@@ -11,12 +11,13 @@ import "./dialog.css";
 
 export interface DialogProps {
   open: boolean;
-  title: string;
+  /** A node, so that a name inside it can be isolated from the sentence's direction. */
+  title: ReactNode;
   /** The message, or a form: its first control takes the focus when the dialog opens. */
   children: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
-  /** The deletion tone: the default action is drawn in the deletion colour and the focus starts on Cancel. */
+  /** The deletion tone: the default action is drawn in the deletion colour, the focus starts on Cancel and Enter on the dialog itself does nothing. */
   destructive?: boolean;
   /** `alertdialog` for a question that must be answered (Delete or Cancel), `dialog` for a form. */
   role?: "dialog" | "alertdialog";
@@ -31,8 +32,9 @@ const CONTROLS = ".pd-dialog-body :is(input, textarea, select, button, a[href], 
 
 /**
  * A modal dialog (NameSheet, the deletion alerts) on the platform's `<dialog>`: the page behind it is
- * inert and the focus stays inside it, Escape cancels, Enter outside a button runs the default action,
- * and the opener gets the focus back when it closes. The owner keeps `open` and answers both callbacks.
+ * inert and the focus stays inside it, Escape cancels, Enter in a text field, or on a dialog that deletes
+ * nothing, runs the default action, and the opener gets the focus back when it closes. The owner keeps
+ * `open` and answers both callbacks.
  */
 export function Dialog({
   open,
@@ -79,10 +81,11 @@ export function Dialog({
       return event.preventDefault();
     // Only a text field and the dialog itself take Enter as the default action: a button takes it
     // itself, a text area keeps it for a new line, and a link, a select or a checkbox has its own use
-    // of it. A composition ends with it.
+    // of it. A composition ends with it. A destructive dialog never takes it on itself, where a click on
+    // its words puts the focus: nothing is deleted by a Return that is on no button.
     const target = event.target;
     const decides =
-      target === event.currentTarget ||
+      (target === event.currentTarget && !destructive) ||
       (target instanceof HTMLInputElement && TEXT_INPUTS.has(target.type));
     if (event.key !== "Enter" || !decides || event.nativeEvent.isComposing) return;
     event.preventDefault();

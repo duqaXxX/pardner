@@ -232,6 +232,20 @@ test("Enter confirms only from a text field or the dialog itself: a link, a sele
   await log("gone");
 });
 
+test("a question that deletes takes no Enter on the dialog itself: a click on its words and Return answer nothing", async () => {
+  await showGallery(page);
+  await openAlert();
+  await page.eval(
+    "document.addEventListener('keydown', (e) => { if (e.key === 'Enter') globalThis.__enters = (globalThis.__enters ?? 0) + 1; })",
+  );
+  await page.click("dialog[role=alertdialog] h2");
+  await page.until("document.activeElement.tagName === 'DIALOG'");
+  await enter(page);
+  await page.until("globalThis.__enters === 1");
+  assert.equal(await logged(page), "");
+  assert.ok(await page.eval("document.querySelector('dialog[role=alertdialog]').open"));
+});
+
 test("a dialog unmounted while it is open is closed: the page is live again and the opener has the focus", async () => {
   await showGallery(page);
   await openGone();

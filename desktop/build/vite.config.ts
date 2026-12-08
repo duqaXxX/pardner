@@ -1,11 +1,26 @@
 import { join } from "node:path";
-import type { UserConfig } from "vite";
+import type { Plugin, UserConfig } from "vite";
+
+const PAGES = join(import.meta.dirname, "..", "pages");
+
+// One page for each window kind that has one: the main window's at the root, the others in the folder
+// `WINDOWS` names (`app://form/` serves `form/index.html`). A part that builds a kind adds its line. Only
+// for the app's own pages: the test builds take this configuration with a root and entries of their own.
+const pageKinds: Plugin = {
+  name: "pardner-page-kinds",
+  config(config) {
+    if (config.root !== PAGES) return;
+    const input = { index: join(PAGES, "index.html"), form: join(PAGES, "form", "index.html") };
+    return { build: { rolldownOptions: { input } } };
+  },
+};
 
 // The pages are built, never served: Vite is run as `vite build` and has no development server here.
 // It transforms TSX itself (Oxc, with the automatic JSX runtime), so `@vitejs/plugin-react`, whose
 // part is Fast Refresh in a development server, is not used.
 export default {
-  root: join(import.meta.dirname, "..", "pages"),
+  root: PAGES,
+  plugins: [pageKinds],
   // The app's scheme serves the files, so every address in the built page is relative.
   base: "./",
   build: {

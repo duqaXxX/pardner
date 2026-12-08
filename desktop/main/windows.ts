@@ -27,9 +27,13 @@ export function createWindows(options: {
     if (!hidden) window.show();
     window.focus();
   };
-  const sizeOf = (kind: WindowKind) => {
+  const sizeOf = (kind: WindowKind, content?: Content) => {
     const size = WINDOWS[kind].size;
-    if (!("share" in size)) return size;
+    if (!("share" in size)) {
+      // A rename is narrower than the table's forms, as Swift's `NameSheet` is than its `ChannelSheet`.
+      const rename = content?.kind === "form" && content.form.is === "rename";
+      return rename ? { ...size, width: 420 } : size;
+    }
     // A share of the main window's, as the Swift composer window was drawn.
     const main = WINDOWS.main.size as { width: number; height: number }; // a fixed size
     const open = one.get("main")?.getContentSize();
@@ -49,7 +53,13 @@ export function createWindows(options: {
       raise(have);
       return have;
     }
-    const { window, loaded } = createWindow({ kind, size: sizeOf(kind), hidden, router, content });
+    const { window, loaded } = createWindow({
+      kind,
+      size: sizeOf(kind, content),
+      hidden,
+      router,
+      content,
+    });
     // Kept before the load, so that a second ask while this loads raises this window, and the page may pull at once.
     const id = window.webContents.id;
     byId.set(id, window);

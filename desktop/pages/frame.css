@@ -2,7 +2,7 @@
  * The main window's grid: sidebar | divider | conversation | divider | panel, the header over the last three
  * columns. The width of a column is its default or the one the person chose. A window too narrow for them takes
  * from the panel first, down to its least, then from the sidebar, and never from the conversation below its
- * least, as `PaneSplit.swift` does.
+ * least, as `PaneSplit.swift` does. With no panel there are three tracks and the conversation takes the rest.
  * The limits are `base.css`'s constants (from `PaneSplit.swift`).
  */
 .pd-frame {
@@ -23,6 +23,19 @@
   height: 100vh;
   min-height: var(--window-least-height);
   background: var(--color-bg);
+}
+
+.pd-frame:not([data-panel]) {
+  grid-template-columns:
+    max(
+      var(--sidebar-least),
+      min(
+        var(--sidebar-width, var(--sidebar-default)),
+        calc(100% - var(--divider) - var(--conversation-least))
+      )
+    )
+    var(--divider)
+    minmax(var(--conversation-least), 1fr);
 }
 
 .pd-column {
@@ -52,6 +65,13 @@
   grid-column: 3 / -1;
   background: var(--color-frame);
   border-bottom: var(--divider) solid var(--color-line);
+  /* The title bar is hidden: the header's empty part moves the window. */
+  -webkit-app-region: drag;
+}
+
+.pd-header[data-empty] {
+  background: var(--color-bg);
+  border-bottom: 0;
 }
 
 .pd-conversation {

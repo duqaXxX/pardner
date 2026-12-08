@@ -31,7 +31,7 @@ test("the app's own window: the built page, a locked-down engine, the contract's
     userData: string;
     header: Record<string, string>;
     info: { name: unknown; version: unknown; computerName: unknown };
-    page: { frame: number; require: string; process: string; Buffer: string; host: string[] };
+    page: { drawn: number; require: string; process: string; Buffer: string; host: string[] };
   };
   assert.equal(live.url, "app://main/");
   // The OS's own sandbox on the page's process, read from the live app and not from the source.
@@ -49,8 +49,8 @@ test("the app's own window: the built page, a locked-down engine, the contract's
   assert.equal(live.hasLock, true);
   assert.equal(live.schemeHandled, true);
   assert.equal(live.userData, outcome.userData);
-  // The page the frame built: React drew it, and the page has no Node.
-  assert.equal(live.page.frame, 3, "the page ran: its frame has the three columns");
+  // The page the build made: React drew it, and the page has no Node.
+  assert.equal(live.page.drawn, 1, "the page ran: a Mac that is not paired shows the gate");
   assert.deepEqual(
     [live.page.require, live.page.process, live.page.Buffer],
     ["undefined", "undefined", "undefined"],

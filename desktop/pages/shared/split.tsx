@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useRef } from "react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from "react";
 import "./split.css";
 
 /** How far an arrow key moves a divider, in px. */
@@ -15,6 +15,8 @@ export interface DividerProps {
   /** Which way the pointer moves when the column grows: right (1) for a column left of the divider, left (-1) for one on its right. */
   grows: 1 | -1;
   onChange(width: number): void;
+  /** A drag ended, whatever way, or a key took its step: the width asked for last is the person's choice. */
+  onEnd(): void;
   /** A double click: the column goes back to its default width. */
   onReset(): void;
 }
@@ -42,10 +44,21 @@ export function Divider({
   shown,
   grows,
   onChange,
+  onEnd,
   onReset,
 }: DividerProps) {
   // The bounds a drag started with: the window may be resized under it, and the drag keeps its own.
-  const drag = useRef<(Bounds & { x: number }) | null>(null);
+  // `moving` is set by the first move sideways: a press that only wobbles up or down asks for no width.
+  const drag = useRef<(Bounds & { x: number; moving?: boolean }) | null>(null);
+  // A divider that goes away with the button down (a column closing) hears no release: what the drag asked for is kept.
+  const finish = useRef(onEnd);
+  finish.current = onEnd;
+  useEffect(
+    () => () => {
+      if (drag.current?.moving) finish.current();
+    },
+    [],
+  );
 
   function pressed(event: PointerEvent<HTMLHRElement>) {
     // The left button alone: a right or middle press is the system's (a menu, a scroll), never a resize.
@@ -53,14 +66,18 @@ export function Divider({
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { x: event.clientX, ...measure() };
   }
+  function ended() {
+    if (drag.current === null) return;
+    drag.current = null;
+    onEnd();
+  }
   function moved(event: PointerEvent<HTMLHRElement>) {
     const start = drag.current;
     if (start === null) return;
     // The release can go unheard (outside the window, a swallowed event): a move with the button up ends the drag.
-    if ((event.buttons & 1) === 0) {
-      drag.current = null;
-      return;
-    }
+    if ((event.buttons & 1) === 0) return ended();
+    if (!start.moving && event.clientX === start.x) return;
+    start.moving = true;
     const wanted = start.value + grows * (event.clientX - start.x);
     onChange(clamp(wanted, start.min, start.max));
   }
@@ -75,6 +92,7 @@ export function Divider({
     const wanted =
       toward !== 0 ? value + toward * grows * KEY_STEP : event.key === "Home" ? min : max;
     onChange(clamp(wanted, min, max));
+    onEnd();
   }
 
   return (
@@ -89,10 +107,10 @@ export function Divider({
       className="pd-divider"
       onPointerDown={pressed}
       onPointerMove={moved}
-      // A release or a cancel takes the capture away, so this ends every drag whatever way it ended.
-      onLostPointerCapture={() => {
-        drag.current = null;
-      }}
+      // A release or a cancel takes the capture away, so this ends every drag whatever way it ended; a release before the
+      // capture was taken says only `pointerup`.
+      onPointerUp={ended}
+      onLostPointerCapture={ended}
       onKeyDown={keyed}
       onDoubleClick={onReset}
     />
