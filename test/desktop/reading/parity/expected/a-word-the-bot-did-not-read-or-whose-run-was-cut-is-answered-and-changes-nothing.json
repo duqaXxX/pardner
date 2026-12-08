@@ -1,0 +1,699 @@
+{
+  "case" : "a-word-the-bot-did-not-read-or-whose-run-was-cut-is-answered-and-changes-nothing",
+  "snapshots" : [
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+          "0202020202020202020202020202020202020202020202020202020202020202"
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 0
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+          "0101010101010101010101010101010101010101010101010101010101010101" : {
+            "bindConfirmed" : [
+
+            ],
+            "bindControls" : {
+
+            },
+            "bound" : {
+
+            },
+            "controls" : {
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : false
+            },
+            "defaults" : {
+
+            },
+            "defaultsAnswered" : [
+
+            ],
+            "defaultsControls" : {
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "0303030303030303030303030303030303030303030303030303030303030303"
+            },
+            "github" : {
+
+            },
+            "holdsOnlyPanelMessages" : false,
+            "messages" : [
+              {
+                "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "position" : 10
+              }
+            ],
+            "opens" : {
+
+            },
+            "panelPrompts" : [
+
+            ],
+            "panels" : {
+
+            },
+            "replies" : {
+
+            },
+            "sessions" : [
+
+            ],
+            "threadOf" : {
+
+            },
+            "threads" : {
+
+            },
+            "timeline" : [
+
+            ],
+            "waiting" : 0
+          }
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+          "0202020202020202020202020202020202020202020202020202020202020202"
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 1
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+          "0101010101010101010101010101010101010101010101010101010101010101" : {
+            "bindConfirmed" : [
+
+            ],
+            "bindControls" : {
+
+            },
+            "bound" : {
+
+            },
+            "controls" : {
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : false,
+              "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : false
+            },
+            "defaults" : {
+
+            },
+            "defaultsAnswered" : [
+
+            ],
+            "defaultsControls" : {
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "0303030303030303030303030303030303030303030303030303030303030303",
+              "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "0303030303030303030303030303030303030303030303030303030303030303"
+            },
+            "github" : {
+
+            },
+            "holdsOnlyPanelMessages" : false,
+            "messages" : [
+              {
+                "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "position" : 10
+              },
+              {
+                "key" : "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+                "position" : 11
+              }
+            ],
+            "opens" : {
+
+            },
+            "panelPrompts" : [
+
+            ],
+            "panels" : {
+
+            },
+            "replies" : {
+
+            },
+            "sessions" : [
+
+            ],
+            "threadOf" : {
+
+            },
+            "threads" : {
+
+            },
+            "timeline" : [
+
+            ],
+            "waiting" : 0
+          }
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+          "0202020202020202020202020202020202020202020202020202020202020202"
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 2
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+          "0101010101010101010101010101010101010101010101010101010101010101" : {
+            "bindConfirmed" : [
+
+            ],
+            "bindControls" : {
+
+            },
+            "bound" : {
+
+            },
+            "controls" : {
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : false,
+              "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : false
+            },
+            "defaults" : {
+
+            },
+            "defaultsAnswered" : [
+              "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+            ],
+            "defaultsControls" : {
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "0303030303030303030303030303030303030303030303030303030303030303",
+              "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "0303030303030303030303030303030303030303030303030303030303030303"
+            },
+            "github" : {
+
+            },
+            "holdsOnlyPanelMessages" : false,
+            "messages" : [
+              {
+                "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "position" : 10
+              },
+              {
+                "key" : "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+                "position" : 11
+              },
+              {
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
+                "position" : 12
+              }
+            ],
+            "opens" : {
+
+            },
+            "panelPrompts" : [
+
+            ],
+            "panels" : {
+
+            },
+            "replies" : {
+
+            },
+            "sessions" : [
+
+            ],
+            "threadOf" : {
+
+            },
+            "threads" : {
+
+            },
+            "timeline" : [
+
+            ],
+            "waiting" : 0
+          }
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+          "0202020202020202020202020202020202020202020202020202020202020202"
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 3
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+          "0101010101010101010101010101010101010101010101010101010101010101" : {
+            "bindConfirmed" : [
+
+            ],
+            "bindControls" : {
+
+            },
+            "bound" : {
+
+            },
+            "controls" : {
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : false,
+              "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : false
+            },
+            "defaults" : {
+
+            },
+            "defaultsAnswered" : [
+              "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+            ],
+            "defaultsControls" : {
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "0303030303030303030303030303030303030303030303030303030303030303",
+              "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "0303030303030303030303030303030303030303030303030303030303030303"
+            },
+            "github" : {
+
+            },
+            "holdsOnlyPanelMessages" : false,
+            "messages" : [
+              {
+                "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "position" : 10
+              },
+              {
+                "key" : "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+                "position" : 11
+              },
+              {
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
+                "position" : 12
+              },
+              {
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
+                "position" : 13
+              }
+            ],
+            "opens" : {
+
+            },
+            "panelPrompts" : [
+
+            ],
+            "panels" : {
+
+            },
+            "replies" : {
+
+            },
+            "sessions" : [
+
+            ],
+            "threadOf" : {
+
+            },
+            "threads" : {
+
+            },
+            "timeline" : [
+
+            ],
+            "waiting" : 0
+          }
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+          "0202020202020202020202020202020202020202020202020202020202020202"
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 4
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+          "0101010101010101010101010101010101010101010101010101010101010101" : {
+            "bindConfirmed" : [
+
+            ],
+            "bindControls" : {
+
+            },
+            "bound" : {
+
+            },
+            "controls" : {
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : false,
+              "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : false
+            },
+            "defaults" : {
+
+            },
+            "defaultsAnswered" : [
+              "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+              "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
+            ],
+            "defaultsControls" : {
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "0303030303030303030303030303030303030303030303030303030303030303",
+              "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "0303030303030303030303030303030303030303030303030303030303030303"
+            },
+            "github" : {
+
+            },
+            "holdsOnlyPanelMessages" : false,
+            "messages" : [
+              {
+                "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "position" : 10
+              },
+              {
+                "key" : "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+                "position" : 11
+              },
+              {
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
+                "position" : 12
+              },
+              {
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
+                "position" : 13
+              },
+              {
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+                "position" : 14
+              }
+            ],
+            "opens" : {
+
+            },
+            "panelPrompts" : [
+
+            ],
+            "panels" : {
+
+            },
+            "replies" : {
+
+            },
+            "sessions" : [
+
+            ],
+            "threadOf" : {
+
+            },
+            "threads" : {
+
+            },
+            "timeline" : [
+
+            ],
+            "waiting" : 0
+          }
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+          "0202020202020202020202020202020202020202020202020202020202020202"
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 5
+    }
+  ]
+}

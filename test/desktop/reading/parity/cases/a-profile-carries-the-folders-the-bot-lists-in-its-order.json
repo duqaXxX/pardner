@@ -1,0 +1,61 @@
+{
+  "name": "a-profile-carries-the-folders-the-bot-lists-in-its-order",
+  "from": [
+    "ConversationTests.testAProfileCarriesTheFoldersTheBotListsInItsOrder"
+  ],
+  "steps": [
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini"
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "folders": [
+            "work/b",
+            "Work/a",
+            " spaced "
+          ]
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "folders": [
+            "a",
+            "b",
+            "a",
+            "c",
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "folders": []
+        }
+      }
+    }
+  ]
+}

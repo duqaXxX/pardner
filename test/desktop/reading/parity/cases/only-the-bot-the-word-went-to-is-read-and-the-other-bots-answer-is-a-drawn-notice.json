@@ -1,0 +1,55 @@
+{
+  "name": "only-the-bot-the-word-went-to-is-read-and-the-other-bots-answer-is-a-drawn-notice",
+  "from": [
+    "SessionSettingsTests.testOnlyTheBotTheWordWentToIsReadAndTheOtherBotsAnswerIsADrawnNotice"
+  ],
+  "steps": [
+    {
+      "own": [
+        "0202020202020202020202020202020202020202020202020202020202020202"
+      ],
+      "ownBots": []
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 10,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+          "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000010000,
+          "kind": 2,
+          "blobs": [],
+          "again": false,
+          "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "files": [],
+          "text": "{\"text\":\"/model opus\",\"control\":true}"
+        }
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 11,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0505050505050505050505050505050505050505050505050505050505050505" },
+          "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000011000,
+          "kind": 1,
+          "blobs": [],
+          "again": false,
+          "re": {
+            "device": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
+          },
+          "files": [],
+          "text": "{\"say\":\"notice\",\"markdown\":\"New threads here start with Opus 5.5 · effort high · plan.\",\"defaults\":{\"model\":\"opus\",\"effort\":\"high\",\"mode\":\"plan\"}}"
+        }
+      ]
+    }
+  ]
+}

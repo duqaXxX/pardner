@@ -1,0 +1,65 @@
+{
+  "case" : "the-own-app-ids-are-readable",
+  "snapshots" : [
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+          "0606060606060606060606060606060606060606060606060606060606060606"
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 0
+    }
+  ]
+}

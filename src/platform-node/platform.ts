@@ -10,8 +10,17 @@ import {
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import { fail, ok, type Result } from "../protocol/result.ts";
 import { gcmOpen, gcmSeal } from "./aead.ts";
-import { deriveKeyPair, generateKeyPair, type KeyPair, keyPairOf, open, seal } from "./hpke.ts";
+import {
+  deriveKeyPair,
+  generateKeyPair,
+  type KeyPair,
+  keyPairOf,
+  open,
+  openWith,
+  seal,
+} from "./hpke.ts";
 import { RenamedOnly, readKeyFile, type StoredKey, writeFileAtomic } from "./key-file.ts";
+import { type KeyStore, KeyStoreFault } from "./key-store.ts";
 
 type Use = "sign" | "receive";
 interface Held extends KeyPair {
@@ -89,16 +98,59 @@ function guarded(platform: NodePlatform): NodePlatform {
   return platform;
 }
 const isPoint = (key: Uint8Array) => key.length === 65 && key[0] === 4;
+/** Whether a 65-byte point lies on the curve: the import of a public key checks it (OpenSSL's affine-coordinates call). */
+function onCurve(point: Uint8Array): boolean {
+  try {
+    createPublicKey({ key: jwk(point), format: "jwk" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The refusals of `hpkeOpen` on a key the store holds, in the order of the key file's and of Swift's `checkEnc`: no key, a malformed `enc`, a point off the curve, then the open, with the key read for it alone. */
+function openInStore(
+  store: KeyStore,
+  name: string,
+  enc: Bytes,
+  info: Bytes,
+  aad: Bytes,
+  sealed: Bytes,
+): Result<Bytes> {
+  if (!store.has(name, "receive")) return fail("no-such-key");
+  if (!isPoint(enc)) return fail("bad-input");
+  if (!onCurve(enc)) return fail("open-failed"); // read from the point alone: a damaged blob is not asked
+  const recipient = store.publicKey(name);
+  if (!recipient.ok) return recipient;
+  try {
+    const agree = (peer: Bytes) => {
+      const shared = store.agree(name, peer);
+      if (!shared.ok) throw new Error(shared.error);
+      return shared.value;
+    };
+    return ok(plain(openWith(recipient.value, agree, enc, info, aad, sealed)));
+  } catch (error) {
+    if (error instanceof KeyStoreFault) throw error; // the machine failed: not a seal that did not open
+    return fail("open-failed"); // no more is said of which check failed
+  }
+}
 
 /**
  * Keys live in memory under their names, as long as the returned platform does. With a key file,
  * the keys made or imported through `makeKeyPair` and `importKey` are also in that file (mode 0600)
  * before the call returns, and the file's keys are held again at the start.
+ * With a `keyStore` (the app's: keys the machine never shows), `makeKeyPair` makes the key there,
+ * and `publicKey`, `sign`, `hpkeOpen` and `deleteKey` go to it for a name that no recovery key or
+ * imported key holds; a key file and a key store are not given together.
  */
 export function createNodePlatform(
   person?: RecoveryPerson,
-  options: { readonly keyFile?: string } = {},
+  options: { readonly keyFile?: string; readonly keyStore?: KeyStore } = {},
 ): NodePlatform {
+  const { keyStore } = options;
+  if (keyStore !== undefined && options.keyFile !== undefined) {
+    throw new TypeError("a key file and a key store are not given together");
+  }
   const keys = new Map<string, Held>();
   // Recovery secrets made and not yet shown, by name: erased when shown, deleted or at the end.
   const secrets = new Map<string, Uint8Array>();
@@ -132,9 +184,11 @@ export function createNodePlatform(
     }
   }
 
+  // A name is held by a key in memory, a secret not yet shown or, with a store, a key of its own.
+  const has = (name: string) => keys.has(name) || secrets.has(name) || keyStore?.has(name) === true;
   const hold = (name: string, use: Use, pair: KeyPair): Result<Bytes> => {
     if (erased) return fail("bad-input");
-    if (keys.has(name) || secrets.has(name)) return fail("key-exists");
+    if (has(name)) return fail("key-exists");
     keys.set(name, { ...pair, use });
     if (keyFile !== undefined) {
       filed.add(name);
@@ -156,11 +210,8 @@ export function createNodePlatform(
     const key = keys.get(name);
     return key?.use === use ? key : undefined;
   };
-  const taken = (name: string) =>
-    keys.has(`${name}.sign`) ||
-    keys.has(`${name}.receive`) ||
-    secrets.has(`${name}.sign`) ||
-    secrets.has(`${name}.receive`);
+  // The names a recovery holds its two keys under, as Swift's `Recovery.taken`: the store's keys count.
+  const taken = (name: string) => has(`${name}.sign`) || has(`${name}.receive`);
   const platform: NodePlatform = {
     sha256: (data) => plain(createHash("sha256").update(data).digest()),
     hkdf(ikm, info, length) {
@@ -204,8 +255,13 @@ export function createNodePlatform(
       }
     },
 
-    makeKeyPair: (name, use) =>
-      use === "sign" || use === "receive" ? hold(name, use, generateKeyPair()) : fail("bad-input"),
+    makeKeyPair(name, use) {
+      if (use !== "sign" && use !== "receive") return fail("bad-input"); // before the name
+      if (keyStore === undefined) return hold(name, use, generateKeyPair());
+      if (erased) return fail("bad-input");
+      if (has(name)) return fail("key-exists");
+      return keyStore.make(name, use);
+    },
     importKey(name, use, privateKey) {
       if (privateKey.length !== 32 || (use !== "sign" && use !== "receive"))
         return fail("bad-input");
@@ -217,9 +273,11 @@ export function createNodePlatform(
     },
     publicKey(name) {
       const key = keys.get(name);
+      if (!key && keyStore && !erased) return keyStore.publicKey(name);
       return key ? ok(plain(key.pk)) : fail("no-such-key");
     },
     sign(name, message) {
+      if (keyStore && !erased && !keys.has(name)) return keyStore.sign(name, message);
       const key = held(name, "sign");
       if (!key) return fail("no-such-key");
       const privateKey = createPrivateKey({ key: jwk(key.pk, key.sk), format: "jwk" });
@@ -228,6 +286,8 @@ export function createNodePlatform(
       );
     },
     hpkeOpen(name, enc, info, aad, sealed) {
+      if (keyStore && !erased && !keys.has(name))
+        return openInStore(keyStore, name, enc, info, aad, sealed);
       const key = held(name, "receive");
       if (!key) return fail("no-such-key");
       if (!isPoint(enc)) return fail("bad-input");
@@ -238,10 +298,15 @@ export function createNodePlatform(
       }
     },
     deleteKey(name) {
-      secrets.get(name)?.fill(0); // a secret made and never shown
+      const wiped = secrets.get(name);
+      wiped?.fill(0); // a secret made and never shown
       secrets.delete(name);
       const key = keys.get(name);
-      if (key === undefined) return ok(undefined);
+      if (key === undefined) {
+        if (wiped !== undefined || keyStore === undefined || erased) return ok(undefined);
+        const removed = keyStore.delete(name);
+        return !removed.ok && removed.error === "no-such-key" ? ok(undefined) : removed;
+      }
       // The file first. A write that failed leaves the key on disk and in memory; one that was
       // renamed has dropped it from the file, so memory drops it too.
       let failed = false;
@@ -271,7 +336,7 @@ export function createNodePlatform(
       if (!person || erased) return fail("bad-input");
       if (same(signInfo, receiveInfo)) return fail("bad-input");
       // The held secret lives under the bare name, which deleteKey shares with the keys.
-      if (taken(name) || keys.has(name) || secrets.has(name)) return fail("key-exists");
+      if (taken(name) || has(name)) return fail("key-exists");
       const secret = platform.random(32);
       try {
         const [signing, receiving] = derive(secret, signInfo, receiveInfo);
@@ -301,20 +366,26 @@ export function createNodePlatform(
     enterRecovery(name, signInfo, receiveInfo) {
       if (erased) return fail("bad-input");
       if (same(signInfo, receiveInfo)) return fail("bad-input");
-      if (keys.has(name) || taken(name) || secrets.has(name)) return fail("key-exists"); // before the person types a secret
+      if (has(name) || taken(name)) return fail("key-exists"); // before the person types a secret
       const secret = person ? person.enter() : new Uint8Array(0);
       try {
         if (secret.length !== 32) return fail("bad-input");
         const [signing, receiving] = derive(secret, signInfo, receiveInfo);
-        if (taken(name)) {
+        let held = false;
+        try {
           // a name taken while the person typed: neither key is held
-          signing.sk.fill(0);
-          receiving.sk.fill(0);
-          return fail("key-exists");
+          if (taken(name)) return fail("key-exists");
+          keys.set(`${name}.sign`, { ...signing, use: "sign" });
+          keys.set(`${name}.receive`, { ...receiving, use: "receive" });
+          held = true;
+          return ok({ signing: plain(signing.pk), receiving: plain(receiving.pk) });
+        } finally {
+          // also when the check throws (a store closed while the person typed)
+          if (!held) {
+            signing.sk.fill(0);
+            receiving.sk.fill(0);
+          }
         }
-        keys.set(`${name}.sign`, { ...signing, use: "sign" });
-        keys.set(`${name}.receive`, { ...receiving, use: "receive" });
-        return ok({ signing: plain(signing.pk), receiving: plain(receiving.pk) });
       } finally {
         secret.fill(0);
       }

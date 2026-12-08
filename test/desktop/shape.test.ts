@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { inspect } from "node:util";
 import {
   bytes,
+  codePoints,
   flag,
   hex,
   int,
@@ -110,4 +111,24 @@ test("a record takes plain objects of short keys and refuses an own __proto__ or
   );
   assert.equal(notes.is({ [`k${"k".repeat(4095)}`]: "x" }), true, "a key at the limit");
   assert.equal(record(text(3), 2, text(2)).is({ abc: "x" }), false, "a key shape of its own");
+});
+
+test("codePoints counts code points as the protocol does, and a lone surrogate is one", () => {
+  const emoji = "\u{1F600}"; // two UTF-16 units, one code point
+  checks(
+    codePoints(3),
+    ["", "abc", emoji.repeat(3), `a${emoji}b`, "\ud800ab", "a\udc00\ud800"],
+    [undefined, null, 0, [], {}, new Uint8Array(1), "abcd", emoji.repeat(4), "\ud800\ud800\ud800a"],
+  );
+  checks(codePoints(3, 1), ["a", emoji], [""]);
+  // The limit of the protocol's names: 64 emoji are 128 units and pass, 65 do not.
+  checks(codePoints(64, 1), [emoji.repeat(64), "x".repeat(64)], [emoji.repeat(65), "x".repeat(65)]);
+  // A string of more than twice the limit in units is refused before it is split.
+  assert.equal(codePoints(64).is("x".repeat(129)), false);
+  assert.equal(codePoints(64).is("x".repeat(1_000_000)), false);
+});
+
+test("a list may have a least length too", () => {
+  checks(list(int(0, 9), 2, 1), [[1], [1, 2]], [[], [1, 2, 3]]);
+  checks(list(int(0, 9), 2), [[]], []);
 });

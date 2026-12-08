@@ -6,6 +6,8 @@
  */
 export const ID = "ab".repeat(32);
 export const OTHER = "cd".repeat(32);
+/** A section's id as the protocol makes it: 16 random bytes (`HEX_ID` of `src/protocol/profile.ts`), 32 hex characters. */
+export const SECTION = "0123456789abcdef".repeat(2);
 export const REF = { device: ID, name: "cd".repeat(16) };
 export const FILE = { bytes: new Uint8Array(3), type: "image/png", name: "a.png" };
 export const ABOUT = { channel: ID, thread: "t" };
@@ -72,12 +74,13 @@ export const GOOD: Record<string, unknown[]> = {
   "channels:delete": [{ channel: ID }],
   "channels:acknowledge": [{ channel: ID, names: [REF.name] }],
   "profile:set": [{ name: "Ana", picture: new Uint8Array(2) }, { picture: "remove" }],
+  // A section is named by its own id of 16 bytes; a channel, and the channel a channel goes before, by 32.
   "sections:arrange": [
-    { act: { is: "new", name: "s", channel: ID, parent: ID } },
-    { act: { is: "rename", section: ID, name: "s" } },
-    { act: { is: "move", section: ID, parent: ID, before: ID } },
-    { act: { is: "remove", section: ID } },
-    { act: { is: "move-channel", channel: ID, section: ID, before: ID } },
+    { act: { is: "new", name: "s", channel: ID, parent: SECTION } },
+    { act: { is: "rename", section: SECTION, name: "s" } },
+    { act: { is: "move", section: SECTION, parent: SECTION, before: SECTION } },
+    { act: { is: "remove", section: SECTION } },
+    { act: { is: "move-channel", channel: ID, section: SECTION, before: ID } },
     { act: { is: "panels", channel: ID } },
   ],
   "files:fetch": [{ channel: ID, blob: ID }],
@@ -134,6 +137,20 @@ export const GOOD: Record<string, unknown[]> = {
         { is: "item", id: "delete", label: "Delete", danger: true },
       ],
     },
+    {
+      items: [
+        {
+          is: "submenu",
+          label: "Move to Section",
+          items: [
+            { is: "item", id: "to-a", label: "A" },
+            { is: "separator" },
+            { is: "item", id: "new", label: "New Section…", danger: false },
+          ],
+        },
+        { is: "item", id: "rename", label: "Rename…" },
+      ],
+    },
   ],
   "clipboard:write": [{ text: "t" }],
   "dialog:open": [{ purpose: "picture" }],
@@ -147,7 +164,7 @@ export const GOOD: Record<string, unknown[]> = {
       notifications: true,
       notifyWaiting: true,
       notifyDone: false,
-      folded: [ID],
+      folded: [SECTION],
       columns: { sidebar: 240, panel: 360 },
     },
     {},

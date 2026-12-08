@@ -1,0 +1,62 @@
+{
+  "name": "the-profile-write-state-is-kept-and-the-pane-stands-on-the-pending-entry-first",
+  "from": [
+    "ConversationTests.testTheProfileWriteStateIsKeptAndThePaneStandsOnThePendingEntryFirst"
+  ],
+  "steps": [
+    {
+      "own": [],
+      "ownBots": []
+    },
+    {
+      "event": "names",
+      "value": {
+        "do": "names",
+        "names": [
+          {
+            "kind": 15,
+            "target": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": "Ada",
+            "icon": { "$hex": "09" }
+          }
+        ]
+      }
+    },
+    {
+      "event": "profile-write",
+      "value": {
+        "do": "profile-write",
+        "current": true,
+        "behind": false,
+        "base": true,
+        "pending": null,
+        "notApplied": false
+      }
+    },
+    {
+      "event": "profile-write",
+      "value": {
+        "do": "profile-write",
+        "current": true,
+        "behind": false,
+        "base": true,
+        "pending": {
+          "name": "Ada L",
+          "icon": null
+        },
+        "notApplied": true
+      }
+    },
+    {
+      "event": "profile-write",
+      "value": {
+        "do": "profile-write",
+        "current": false,
+        "behind": true,
+        "base": false,
+        "pending": null,
+        "notApplied": false
+      }
+    }
+  ]
+}

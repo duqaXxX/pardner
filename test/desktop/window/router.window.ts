@@ -21,7 +21,11 @@ test("a page's calls reach the router with their shape, and its listeners hear t
   assert.match(requests.wrongShape?.error ?? "", /refused: dialog:save \(wrong shape\)/);
   assert.match(requests.otherKind?.error ?? "", /refused: window:fit \(not allowed\)/);
   assert.equal(requests.recoveryKey?.value, null, "no sheet is showing");
-  assert.deepEqual(requests.info?.value && Object.keys(requests.info.value), ["name", "version"]);
+  assert.deepEqual(requests.info?.value && Object.keys(requests.info.value), [
+    "name",
+    "version",
+    "computerName",
+  ]);
   // The listener got the payload alone (one argument, not the event with its sender); the phase
   // reached the main window, the gate (the panel's) and the light (which the main window hears) as said.
   assert.equal(live.stopReturns, "undefined", "an unsubscribe returns nothing of Electron's");

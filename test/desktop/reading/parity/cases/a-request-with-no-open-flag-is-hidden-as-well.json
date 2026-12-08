@@ -1,0 +1,33 @@
+{
+  "name": "a-request-with-no-open-flag-is-hidden-as-well",
+  "from": [
+    "PanelReadingTests.testARequestWithNoOpenFlagIsHiddenAsWell"
+  ],
+  "steps": [
+    {
+      "own": [
+        "0202020202020202020202020202020202020202020202020202020202020202"
+      ],
+      "ownBots": []
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 10,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+          "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000010000,
+          "kind": 2,
+          "blobs": [],
+          "again": false,
+          "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "files": [],
+          "text": "{\"text\":\"/files\",\"open\":false,\"panel\":\"files\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}"
+        }
+      ]
+    }
+  ]
+}

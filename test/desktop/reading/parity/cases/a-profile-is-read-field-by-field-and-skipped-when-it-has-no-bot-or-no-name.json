@@ -1,0 +1,60 @@
+{
+  "name": "a-profile-is-read-field-by-field-and-skipped-when-it-has-no-bot-or-no-name",
+  "from": [
+    "Conversation.swift 861-905: a profile read field by field, skipped with no bot or no name"
+  ],
+  "steps": [
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "icon": { "$hex": "0708" },
+          "account": {
+            "name": "Ada",
+            "plan": "Max"
+          },
+          "folders": [
+            "a",
+            3,
+            "b",
+            null
+          ],
+          "models": []
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": "no",
+        "profile": {
+          "name": "nobody"
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0505050505050505050505050505050505050505050505050505050505050505" },
+        "profile": {
+          "models": []
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "models": []
+        }
+      }
+    }
+  ]
+}

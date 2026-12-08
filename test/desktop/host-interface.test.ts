@@ -32,6 +32,7 @@ import {
   PANEL,
   paths,
   REF,
+  SECTION,
   wrongShapes,
 } from "./good-arguments.ts";
 
@@ -125,6 +126,238 @@ test("a limit is a limit: one past it is refused, and the limit itself is not", 
   // A bot id is 32 bytes: an id of 31 or 33 is no id, and nor is an uppercase one.
   for (const bad of [ID.slice(2), `${ID}00`, ID.toUpperCase()])
     assert.equal(REQUESTS["channels:alone"].arg.is({ channel: bad }), false, bad);
+});
+
+/** A name of `n` emoji: `n` code points and `2 * n` UTF-16 units, as the protocol counts a name. */
+const emoji = (n: number) => "\u{1F600}".repeat(n);
+
+test("a name is counted in code points where the protocol counts them: 64 emoji fit, 65 do not", () => {
+  const set = REQUESTS["channels:set-name"].arg;
+  const arrange = REQUESTS["sections:arrange"].arg;
+  const profile = REQUESTS["profile:set"].arg;
+  for (const [n, fits] of [
+    [1, true],
+    [33, true],
+    [64, true],
+    [65, false],
+  ] as const) {
+    const name = emoji(n);
+    assert.equal(set.is({ what: "device", text: name }), fits, `set-name ${n}`);
+    for (const act of [
+      { is: "new", name },
+      { is: "rename", section: SECTION, name },
+    ])
+      assert.equal(arrange.is({ act }), fits, `arrange ${act.is} ${n}`);
+    assert.equal(profile.is({ name }), fits, `profile ${n}`);
+    // A first set-up's `name` is the person's name (`personNameFits`, 64 code points). A join's is the
+    // device's name in the pairing string, which the protocol limits to 1 to 64 UTF-8 bytes
+    // (`src/protocol/pairing-string.ts`): the shape counts code points and the link checks the bytes.
+    const setUp = { ...(GOOD["pairing:set-up"]?.[0] as object), name };
+    assert.equal(REQUESTS["pairing:set-up"].arg.is(setUp), fits, `set-up ${n}`);
+    const join = { ...(GOOD["pairing:join"]?.[0] as object), name };
+    assert.equal(REQUESTS["pairing:join"].arg.is(join), fits, `join ${n}`);
+    // The check of a typed name and the rename form's current name take the same names.
+    assert.equal(REQUESTS["channels:person-name-fits"].arg.is({ name }), fits, `fits ${n}`);
+    const rename = { is: "rename", what: "device", current: name };
+    assert.equal(REQUESTS["window:open"].arg.is({ content: { kind: "form", form: rename } }), fits);
+  }
+  // The least length is the shapes' own: a name of none is no name, but the profile's may be empty.
+  assert.equal(set.is({ what: "device", text: "" }), false);
+  assert.equal(arrange.is({ act: { is: "new", name: "" } }), false);
+  assert.equal(arrange.is({ act: { is: "rename", section: SECTION, name: "" } }), false);
+  assert.equal(profile.is({ name: "" }), true);
+  // Mixed text counts every code point once: 63 letters and one emoji are 64.
+  assert.equal(set.is({ what: "device", text: `${"a".repeat(63)}${emoji(1)}` }), true);
+  assert.equal(set.is({ what: "device", text: `${"a".repeat(64)}${emoji(1)}` }), false);
+  // A lone surrogate is one code point, as in the protocol; which code points a name may hold is the link's.
+  assert.equal(set.is({ what: "device", text: `${"a".repeat(63)}\ud800` }), true);
+  assert.equal(set.is({ what: "device", text: `${"a".repeat(64)}\ud800` }), false);
+  // A name of more than 128 units is refused, whatever it holds.
+  assert.equal(set.is({ what: "device", text: "x".repeat(129) }), false);
+});
+
+test("a section is named by its own id of 16 bytes, everywhere a section is named, and a channel by 32", () => {
+  const arrange = REQUESTS["sections:arrange"].arg;
+  const prefs = REQUESTS["prefs:set"].arg;
+  const long = ID; // 32 bytes: a channel's id, no section's
+  const acts = (id: string, channel: string) =>
+    [
+      { is: "new", name: "s", channel, parent: id },
+      { is: "rename", section: id, name: "s" },
+      { is: "move", section: id, parent: id, before: id },
+      { is: "remove", section: id },
+      { is: "move-channel", channel, section: id, before: channel },
+      { is: "panels", channel },
+    ] as const;
+  for (const act of acts(SECTION, ID)) assert.equal(arrange.is({ act }), true, inspect(act));
+  assert.equal(prefs.is({ folded: [SECTION] }), true);
+  // Section ids that are the wrong size are refused in each field, and so are channel ids of 16 bytes.
+  for (const bad of [long, SECTION.slice(2), `${SECTION}00`, SECTION.toUpperCase(), ""]) {
+    for (const act of acts(bad, ID).filter((a) => a.is !== "panels"))
+      assert.equal(arrange.is({ act }), false, `${bad.length} ${inspect(act)}`);
+    assert.equal(prefs.is({ folded: [bad] }), false, `folded ${bad.length}`);
+  }
+  for (const act of acts(SECTION, SECTION))
+    assert.equal(
+      arrange.is({ act }),
+      ["rename", "remove", "move"].includes(act.is),
+      `a channel field takes no section id: ${inspect(act)}`,
+    );
+  // Each field alone: a section where a section goes and a channel where one goes.
+  const field = (act: object) => arrange.is({ act });
+  assert.equal(field({ is: "new", name: "s", parent: SECTION }), true);
+  assert.equal(field({ is: "new", name: "s", parent: long }), false);
+  assert.equal(field({ is: "move", section: SECTION, parent: SECTION }), true);
+  assert.equal(field({ is: "move", section: SECTION, before: long }), false);
+  assert.equal(field({ is: "move-channel", channel: ID, section: SECTION }), true);
+  assert.equal(field({ is: "move-channel", channel: SECTION, section: SECTION }), false);
+  assert.equal(field({ is: "move-channel", channel: ID, before: SECTION }), false);
+  assert.equal(prefs.is({ folded: Array(1024).fill(SECTION) }), true);
+  assert.equal(prefs.is({ folded: Array(1025).fill(SECTION) }), false);
+});
+
+test("a channel's name is 1 to 80 units where it is a channel's, and 64 code points where it is a person's or a device's", () => {
+  const create = REQUESTS["channels:create"].arg;
+  const set = REQUESTS["channels:set-name"].arg;
+  const alone = REQUESTS["channels:own-alone-named"].arg;
+  const open = (form: object) =>
+    REQUESTS["window:open"].arg.is({ content: { kind: "form", form } });
+  const a = (n: number) => "a".repeat(n);
+  for (const [n, fits] of [
+    [1, true],
+    [64, true],
+    [70, true],
+    [80, true],
+    [81, false],
+    [0, false],
+  ] as const) {
+    assert.equal(create.is({ name: a(n) }), fits, `create ${n}`);
+    assert.equal(alone.is({ name: a(n) }), fits, `own-alone-named ${n}`);
+    assert.equal(
+      set.is({ what: "channel", target: ID, text: a(n) }),
+      fits,
+      `channel set-name ${n}`,
+    );
+    assert.equal(set.is({ what: "channel", text: a(n) }), fits, `channel set-name, no target ${n}`);
+  }
+  // The rename form is opened with the current name: 80 for a channel, 64 code points for a device, any may be absent.
+  assert.equal(open({ is: "rename", what: "channel", target: ID, current: a(80) }), true);
+  assert.equal(open({ is: "rename", what: "channel", target: ID, current: a(81) }), false);
+  assert.equal(open({ is: "rename", what: "channel", target: ID }), true);
+  assert.equal(open({ is: "rename", what: "device", current: a(64) }), true);
+  assert.equal(open({ is: "rename", what: "device", current: a(65) }), false);
+  assert.equal(open({ is: "rename", what: "device", current: emoji(64) }), true);
+  assert.equal(open({ is: "rename", what: "device" }), true);
+  // A device's name stays at 64 code points in a rename.
+  assert.equal(set.is({ what: "device", text: a(80) }), false);
+  assert.equal(set.is({ what: "device", text: a(64) }), true);
+  // `what` is a word of the two: nothing else names a thing, and each field is checked as its own kind.
+  assert.equal(set.is({ what: "section", text: "x" }), false);
+  assert.equal(set.is({ what: "channel", text: "x", extra: 1 }), false);
+  assert.equal(open({ is: "rename", what: "section", current: "x" }), false);
+});
+
+test("a menu entry may be shown off, an item and a submenu alike", () => {
+  const menu = REQUESTS["menu:pop"].arg;
+  const item = { is: "item", id: "rename", label: "Rename…" };
+  for (const enabled of [true, false, undefined]) {
+    assert.equal(menu.is({ items: [{ ...item, enabled }] }), true, String(enabled));
+    assert.equal(
+      menu.is({
+        items: [{ is: "submenu", label: "Move", enabled, items: [{ ...item, enabled }] }],
+      }),
+      true,
+      `submenu ${enabled}`,
+    );
+  }
+  for (const enabled of [0, 1, "false", null, [], {}])
+    for (const entry of [
+      { ...item, enabled },
+      { is: "submenu", label: "Move", enabled, items: [item] },
+      { is: "submenu", label: "Move", items: [{ ...item, enabled }] },
+    ])
+      assert.equal(menu.is({ items: [entry] }), false, `${inspect(enabled)} ${entry.is}`);
+  // A separator has nothing to be off.
+  assert.equal(menu.is({ items: [{ is: "separator", enabled: false }] }), false);
+  // An item's id is at most 32 units, so a section's id (32) or an index is the bare id of an item.
+  assert.equal(menu.is({ items: [{ ...item, id: SECTION }] }), true);
+  assert.equal(menu.is({ items: [{ ...item, id: ID }] }), false);
+});
+
+test("a menu may hold one level of submenu: each level has its own limit, a submenu is never empty, and a label is checked inside it", () => {
+  const menu = REQUESTS["menu:pop"].arg;
+  const item = (n: number) => ({ is: "item", id: `i${n}`, label: `L${n}` });
+  const sub = (items: unknown[], label = "Move") => ({ is: "submenu", label, items });
+  const many = (n: number) => Array.from({ length: n }, (_, i) => item(i));
+  // The top level: 16 entries as before, a submenu among them counting as one.
+  assert.equal(menu.is({ items: many(16) }), true);
+  assert.equal(menu.is({ items: many(17) }), false);
+  assert.equal(menu.is({ items: [...many(15), sub([item(0)])] }), true);
+  assert.equal(menu.is({ items: [...many(16), sub([item(0)])] }), false);
+  // A submenu holds 64 sections, "Channels", a separator and "New Section…" (Swift's `ChannelSectionActions`): 67.
+  assert.equal(menu.is({ items: [sub(many(67))] }), true);
+  assert.equal(menu.is({ items: [sub(many(68))] }), false);
+  assert.equal(
+    menu.is({ items: [sub([...many(64), item(64), { is: "separator" }, item(65)])] }),
+    true,
+  );
+  assert.equal(menu.is({ items: [sub([])] }), false);
+  // A submenu in a submenu is refused, however it is written.
+  assert.equal(menu.is({ items: [sub([sub([item(0)])])] }), false);
+  assert.equal(menu.is({ items: [sub([item(0), sub([item(1)])])] }), false);
+  // An item carries no `items`, and a submenu no `id` or `danger`: a submenu is its label and its entries.
+  assert.equal(menu.is({ items: [{ ...item(0), items: [item(1)] }] }), false);
+  assert.equal(menu.is({ items: [{ ...sub([item(0)]), id: "x" }] }), false);
+  assert.equal(menu.is({ items: [{ ...sub([item(0)]), danger: true }] }), false);
+  // The label rules hold inside: 1 to 80 code points (a label holds a channel name of up to 80 or a
+  // section name of up to 64 code points), in the submenu's own title and in an entry.
+  assert.equal(menu.is({ items: [sub([{ ...item(0), label: "" }])] }), false);
+  assert.equal(menu.is({ items: [sub([{ ...item(0), label: "x".repeat(81) }])] }), false);
+  assert.equal(menu.is({ items: [sub([{ ...item(0), label: "x".repeat(80) }])] }), true);
+  assert.equal(menu.is({ items: [sub([item(0)], "")] }), false);
+  assert.equal(menu.is({ items: [sub([item(0)], "x".repeat(81))] }), false);
+  assert.equal(menu.is({ items: [sub([item(0)], "x".repeat(80))] }), true);
+  // Code points, not units: a section name of 40 emoji (80 units) is a label, 81 emoji are not,
+  // and the top level's item and submenu labels count the same way.
+  const emoji = (n: number) => "\u{1F600}".repeat(n);
+  assert.equal(menu.is({ items: [sub([{ ...item(0), label: emoji(40) }])] }), true);
+  assert.equal(menu.is({ items: [sub([{ ...item(0), label: emoji(80) }])] }), true);
+  assert.equal(menu.is({ items: [sub([{ ...item(0), label: emoji(81) }])] }), false);
+  assert.equal(menu.is({ items: [sub([item(0)], emoji(80))] }), true);
+  assert.equal(menu.is({ items: [sub([item(0)], emoji(81))] }), false);
+  assert.equal(menu.is({ items: [{ ...item(0), label: emoji(80) }] }), true);
+  assert.equal(menu.is({ items: [{ ...item(0), label: emoji(81) }] }), false);
+  assert.equal(menu.is({ items: [{ ...item(0), label: "x".repeat(80) }] }), true);
+  assert.equal(menu.is({ items: [{ ...item(0), label: "x".repeat(81) }] }), false);
+  assert.equal(menu.is({ items: [sub([{ ...item(0), id: "" }])] }), false);
+  assert.equal(menu.is({ items: [sub([{ ...item(0), id: "x".repeat(33) }])] }), false);
+  assert.equal(menu.is({ items: [sub([{ is: "other" }])] }), false);
+});
+
+test("link:sync is a request to the link with no argument, sent by every kind that hears the live events and by no other", () => {
+  assert.equal(REQUESTS["link:sync"].to, "link");
+  assert.equal(REQUESTS["link:sync"].as, "sync");
+  assert.equal(REQUESTS["link:sync"].arg, null);
+  for (const [name, window] of Object.entries(WINDOWS)) {
+    const hearsLive = (window.hears as readonly string[]).includes("link:reading");
+    assert.equal(
+      (window.may as readonly string[]).includes("link:sync"),
+      hearsLive,
+      `${name} ${hearsLive ? "hears" : "does not hear"} the live events`,
+    );
+  }
+  assert.deepEqual(
+    Object.entries(WINDOWS)
+      .filter(([, window]) => (window.may as readonly string[]).includes("link:sync"))
+      .map(([name]) => name)
+      .sort(),
+    ["composer", "file", "form", "issue", "main", "menu-panel", "settings"],
+  );
+  // A bound window (a file or an issue) sends it with no channel or bot to check.
+  const own = { channel: ID, bot: ID };
+  for (const kind of ["file", "issue"] as const)
+    assert.equal(senderMayCall(kind, own, "link:sync", undefined), true, kind);
+  assert.equal(senderMayCall("file", null, "link:sync", undefined), false);
 });
 
 test("the tables agree: every name a window lists exists, and nothing is left unsendable or unheard", () => {

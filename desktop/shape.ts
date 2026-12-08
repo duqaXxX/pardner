@@ -19,6 +19,19 @@ export const flag = shape((value): value is boolean => typeof value === "boolean
 export const text = (max: number, min = 0) =>
   shape((v): v is string => typeof v === "string" && v.length >= min && v.length <= max);
 
+/**
+ * A string of `min` to `max` code points, as the protocol counts a name (`text` of
+ * `src/protocol/profile.ts`): a code point past U+FFFF is one, two UTF-16 units, and a lone
+ * surrogate is one. It judges the count alone: which code points a name may hold is the link's.
+ */
+export const codePoints = (max: number, min = 0) =>
+  shape((v): v is string => {
+    // A code point is at most two units: a longer string is refused before it is split.
+    if (typeof v !== "string" || v.length > 2 * max) return false;
+    const count = [...v].length;
+    return count >= min && count <= max;
+  });
+
 /** A safe integer in `min..max`. */
 export const int = (min: number, max: number) =>
   shape(
@@ -43,10 +56,14 @@ export const word = <const W extends readonly string[]>(...words: W) =>
 export const maybe = <T>(inner: Shape<T>) =>
   shape((v): v is T | undefined => v === undefined || inner.is(v));
 
-/** At most `max` items, each of the inner shape. */
-export const list = <T>(item: Shape<T>, max: number) =>
+/** `min` (none by default) to `max` items, each of the inner shape. */
+export const list = <T>(item: Shape<T>, max: number, min = 0) =>
   shape(
-    (v): v is T[] => Array.isArray(v) && v.length <= max && Array.from(v).every((x) => item.is(x)),
+    (v): v is T[] =>
+      Array.isArray(v) &&
+      v.length >= min &&
+      v.length <= max &&
+      Array.from(v).every((x) => item.is(x)),
   );
 
 /**

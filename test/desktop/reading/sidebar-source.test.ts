@@ -1,0 +1,87 @@
+/** R's real sidebar source passes the contract the stand-in passes (plan 2.6), over a real store told link events; and what the contract leaves out. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { sidebarSource } from "../../../desktop/pages/shared/reading/sidebar-source.ts";
+import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
+import { fakeLink } from "./fake-link.ts";
+import { filled, hexOf } from "./fixtures.ts";
+import { stillHeld } from "./heap.ts";
+import { sidebarContract } from "./sidebar-contract.ts";
+import { linkHarness } from "./sidebar-link.ts";
+
+sidebarContract("the store's source", linkHarness);
+
+test("the person's name and picture are the ones the names show, and go with them", () => {
+  const link = fakeLink();
+  const source = sidebarSource(startReading(link.host, { messages: true, pages: true }));
+  assert.equal(source.get().personName, undefined);
+  assert.equal(source.get().personIcon, undefined);
+  const icon = filled(7, 8);
+  const person = (name: string | null, picture: Uint8Array | null) =>
+    link.reading({
+      is: "names",
+      value: { names: [{ kind: 15, target: filled(5, 32), name, icon: picture }] },
+    });
+  person("alice", icon);
+  const named = source.get();
+  assert.equal(named.personName, "alice");
+  assert.equal(named.personIcon, icon);
+  assert.equal(source.get(), named, "asked again, the same object");
+  person(null, null);
+  const gone = source.get();
+  assert.notEqual(gone, named);
+  assert.equal(gone.personName, undefined);
+  assert.equal(gone.personIcon, undefined);
+});
+
+test("the channels are by id whatever order the model met them in", () => {
+  const link = fakeLink();
+  const source = sidebarSource(startReading(link.host, { messages: true, pages: true }));
+  for (const [position, channel] of [9, 1, 5].entries())
+    link.reading({
+      is: "delivered",
+      views: [
+        {
+          do: "message",
+          position,
+          channel: filled(channel, 32),
+          sender: filled(2, 32),
+          name: filled(position, 16),
+          time: 1,
+          kind: 1,
+          text: "{}",
+        },
+      ],
+    });
+  assert.deepEqual(
+    source.get().channels.map((entry) => entry.id),
+    [hexOf(1, 32), hexOf(5, 32), hexOf(9, 32)],
+  );
+});
+
+test("a source nobody asks holds nothing of what was read after a reset or a stop()", async () => {
+  for (const end of ["reset", "stop"] as const) {
+    const link = fakeLink();
+    const store = startReading(link.host, { messages: true, pages: true });
+    const source = sidebarSource(store);
+    /** Weak references alone to what the source reads, made in a call of its own so that the test holds none. */
+    const read = () => {
+      link.reading({
+        is: "names",
+        value: { names: [{ kind: 14, target: filled(1, 32), name: "general" }] },
+      });
+      const snapshot = store.snapshot();
+      assert.equal(source.get().names, snapshot.reading.names);
+      return {
+        snapshot: new WeakRef(snapshot),
+        names: new WeakRef(snapshot.reading.names),
+        sidebar: new WeakRef(source.get()),
+      };
+    };
+    const refs = read();
+    if (end === "stop") store.stop();
+    else link.reading({ is: "reset" });
+    assert.deepEqual(await stillHeld(refs), [], end);
+    assert.equal(source.get().names.channels.size, 0, end);
+  }
+});

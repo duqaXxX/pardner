@@ -1,0 +1,69 @@
+{
+  "name": "the-persons-picture-is-kept-with-its-name-and-dropped-when-none-shows",
+  "from": [
+    "ConversationTests.testThePersonsPictureIsKeptWithItsNameAndDroppedWhenNoneShows"
+  ],
+  "steps": [
+    {
+      "event": "names",
+      "value": {
+        "do": "names",
+        "names": [
+          {
+            "kind": 15,
+            "target": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": "Ada",
+            "icon": { "$hex": "010203" }
+          },
+          {
+            "kind": 16,
+            "target": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+            "name": "Mac one"
+          }
+        ]
+      }
+    },
+    {
+      "event": "names",
+      "value": {
+        "do": "names",
+        "names": [
+          {
+            "kind": 15,
+            "target": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": "Ada",
+            "icon": null
+          }
+        ]
+      }
+    },
+    {
+      "event": "names",
+      "value": {
+        "do": "names",
+        "names": [
+          {
+            "kind": 15,
+            "target": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": "Ada",
+            "icon": { "$hex": "04" }
+          }
+        ]
+      }
+    },
+    {
+      "event": "names",
+      "value": {
+        "do": "names",
+        "names": [
+          {
+            "kind": 15,
+            "target": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": null,
+            "icon": null
+          }
+        ]
+      }
+    }
+  ]
+}

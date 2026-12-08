@@ -1,0 +1,54 @@
+{
+  "name": "a-batch-whose-later-message-is-out-of-order-reads-the-channel-again-in-position-order",
+  "from": [
+    "Conversation.swift 929-951: a message at a place already passed in the batch that made the channel"
+  ],
+  "steps": [
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 10,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+          "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000010000,
+          "kind": 1,
+          "blobs": [],
+          "again": false,
+          "files": [],
+          "text": "{\"markdown\":\"a\"}"
+        },
+        {
+          "do": "message",
+          "position": 13,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+          "name": { "$hex": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000013000,
+          "kind": 1,
+          "blobs": [],
+          "again": false,
+          "files": [],
+          "text": "{\"markdown\":\"c\"}"
+        },
+        {
+          "do": "message",
+          "position": 12,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+          "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000012000,
+          "kind": 1,
+          "blobs": [],
+          "again": false,
+          "files": [],
+          "text": "{\"markdown\":\"b\"}"
+        }
+      ]
+    }
+  ]
+}

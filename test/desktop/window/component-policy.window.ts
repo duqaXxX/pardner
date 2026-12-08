@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { hover, openGallery, pointAway, problems, showGallery, tabTo } from "./components.ts";
 import type { Page } from "./page-driver.ts";
+import { literal } from "./page-driver.ts";
 
 /** Everything a person clicks in the gallery, in the order Tab reaches it (it walks the list), and what the gallery shows of it disabled. */
 const CLICKABLE = [
@@ -120,7 +121,7 @@ for (const theme of ["light", "dark"] as const) {
     const cursors = (disabled: boolean) =>
       page.eval<string[]>(
         `(() => { const host = document.createElement("div"); document.body.append(host);
-          const out = ${JSON.stringify(elements(disabled))}.map(([tag, attributes]) => {
+          const out = ${literal(elements(disabled))}.map(([tag, attributes]) => {
             const el = document.createElement(tag);
             for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
             host.append(el);

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { chmod, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Content, Events, Results } from "../host-interface.ts";
+import type { Content, Events, MenuItem, Results } from "../host-interface.ts";
 import { checkedLink, checkedPath, safeName } from "./checks.ts";
 import { readChosenAll } from "./files.ts";
 import type { PrefsStore } from "./prefs.ts";
@@ -24,6 +24,14 @@ export interface Windows {
   showMain(target?: MainTarget): Promise<unknown>;
 }
 
+/** An entry of the menu the system shows that can be chosen: its label, and whether it is on. */
+export interface MenuLeaf {
+  label: string;
+  enabled: boolean;
+}
+/** An entry of the menu the system shows: `null` for a separator, a leaf, or a submenu of leaves and separators. */
+export type MenuEntry = null | MenuLeaf | (MenuLeaf & { items: (MenuLeaf | null)[] });
+
 /** What Electron does for a page, behind one seam: a test replaces it, and no handler names Electron. */
 export interface System {
   openInBrowser(url: string): Promise<void>;
@@ -33,8 +41,11 @@ export interface System {
   pickFiles(id: number, purpose: "picture" | "attachments"): Promise<string[]>;
   /** The path chosen in the save panel, or undefined when it was cancelled. */
   pickSavePath(id: number, name: string): Promise<string | undefined>;
-  /** Pops a menu of these labels (null: a separator); the index chosen, or null. */
-  popMenu(id: number, labels: (string | null)[]): Promise<number | null>;
+  /**
+   * Pops a menu of these entries; the index chosen, or null. An index counts the entries in order,
+   * a separator included and a submenu's own in place of the submenu, which cannot be chosen.
+   */
+  popMenu(id: number, entries: MenuEntry[]): Promise<number | null>;
   loginItem(): LoginItem;
   setLoginItem(on: boolean): LoginItem;
 }
@@ -82,12 +93,26 @@ export function createMainHandlers(deps: {
     },
     popMenu: async (from, { items }) => {
       if (items.length === 0) return null;
+      // A separator has nothing to be off.
+      const on = (item: MenuItem) => item.is === "separator" || item.enabled !== false;
+      const leaf = (item: Exclude<MenuItem, { is: "submenu" }>) =>
+        item.is === "item" ? { label: item.label, enabled: on(item) } : null;
       const chosen = await system.popMenu(
         from.id,
-        items.map((item) => (item.is === "item" ? item.label : null)),
+        items.map((item) =>
+          item.is === "submenu"
+            ? { label: item.label, enabled: on(item), items: item.items.map(leaf) }
+            : leaf(item),
+        ),
       );
-      const item = chosen === null ? undefined : items[chosen];
-      return item?.is === "item" ? item.id : null;
+      // The entries in the order the system counts them, a submenu's own in place of the submenu, each with whether it and what holds it are on.
+      const entries = items.flatMap((item) =>
+        item.is === "submenu"
+          ? item.items.map((inner) => ({ item: inner, on: on(item) && on(inner) }))
+          : [{ item, on: on(item) }],
+      );
+      const entry = chosen === null ? undefined : entries[chosen];
+      return entry?.item.is === "item" && entry.on ? entry.item.id : null;
     },
     writeClipboard: async (_from, { text }) => {
       await system.writeText(text);

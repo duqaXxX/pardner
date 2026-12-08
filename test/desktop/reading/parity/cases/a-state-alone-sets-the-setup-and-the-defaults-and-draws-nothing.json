@@ -1,0 +1,32 @@
+{
+  "name": "a-state-alone-sets-the-setup-and-the-defaults-and-draws-nothing",
+  "from": [
+    "BotStateTests.testAStateAloneSetsTheSetupAndTheDefaultsAndDrawsNothing"
+  ],
+  "steps": [
+    {
+      "own": [],
+      "ownBots": [
+        "0303030303030303030303030303030303030303030303030303030303030303"
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 10,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000010000,
+          "kind": 8,
+          "blobs": [],
+          "again": false,
+          "files": [],
+          "text": "{\"folder\":\"/srv/code/demo\",\"state\":\"usable\",\"defaults\":{\"model\":\"b\",\"effort\":\"b\",\"mode\":\"plan\"},\"working\":[]}"
+        }
+      ]
+    }
+  ]
+}

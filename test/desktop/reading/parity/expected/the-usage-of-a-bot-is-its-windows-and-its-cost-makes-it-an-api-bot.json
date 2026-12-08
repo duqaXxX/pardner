@@ -1,0 +1,145 @@
+{
+  "case" : "the-usage-of-a-bot-is-its-windows-and-its-cost-makes-it-an-api-bot",
+  "snapshots" : [
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+          "0303030303030303030303030303030303030303030303030303030303030303" : {
+            "at" : 5000,
+            "session" : {
+              "percent" : 40
+            },
+            "week" : {
+              "percent" : 10
+            }
+          }
+        },
+        "windows" : [
+          "0303030303030303030303030303030303030303030303030303030303030303"
+        ]
+      },
+      "step" : 0
+    },
+    {
+      "model" : {
+        "apiBots" : [
+          "0505050505050505050505050505050505050505050505050505050505050505"
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false,
+          "notApplied" : false
+        },
+        "usages" : {
+          "0505050505050505050505050505050505050505050505050505050505050505" : {
+            "at" : 6000,
+            "cost" : 1.5
+          },
+          "0303030303030303030303030303030303030303030303030303030303030303" : {
+            "at" : 5000,
+            "session" : {
+              "percent" : 40
+            },
+            "week" : {
+              "percent" : 10
+            }
+          }
+        },
+        "windows" : [
+          "0303030303030303030303030303030303030303030303030303030303030303"
+        ]
+      },
+      "step" : 1
+    }
+  ]
+}

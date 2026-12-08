@@ -1,0 +1,51 @@
+{
+  "name": "each-bot-keeps-its-own-state-in-the-channel",
+  "from": [
+    "BotStateTests.testEachBotKeepsItsOwnStateInTheChannel"
+  ],
+  "steps": [
+    {
+      "own": [],
+      "ownBots": [
+        "0303030303030303030303030303030303030303030303030303030303030303",
+        "0505050505050505050505050505050505050505050505050505050505050505"
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 10,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000010000,
+          "kind": 8,
+          "blobs": [],
+          "again": false,
+          "files": [],
+          "text": "{\"folder\":\"/srv/code/mine\",\"state\":\"usable\",\"defaults\":{\"model\":\"a\",\"effort\":\"a\",\"mode\":\"normal\"},\"working\":[]}"
+        }
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 11,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0505050505050505050505050505050505050505050505050505050505050505" },
+          "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000011000,
+          "kind": 8,
+          "blobs": [],
+          "again": false,
+          "files": [],
+          "text": "{\"folder\":\"/srv/code/theirs\",\"state\":\"missing\",\"defaults\":{\"model\":\"b\",\"effort\":\"b\",\"mode\":\"plan\"},\"working\":[]}"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,704 @@
+/**
+ * The history of a channel and of a thread (`history.ts`): `HistoryModelTests` of the Swift app but its board's cases (`history-board.test.ts`)
+ * and its eight hosted ones (SwiftUI's own rows, which P4 and P6 test as pages), and `HistoryLoadChannelTests`.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  CHANNEL,
+  channelKey,
+  delivered,
+  ELSEWHERE,
+  pageEvent,
+  promptThread,
+  type Rig,
+  ref,
+  rig,
+  row,
+  settle,
+  threadKey,
+} from "./history-rig.ts";
+
+const KEY = channelKey(CHANNEL);
+const asks = (r: Rig, key: { channel: string; thread?: string }) =>
+  r.source.asked.filter((asked) => asked === key.channel + (key.thread ?? "")).length;
+const positions = (r: Rig) =>
+  r.store
+    .snapshot()
+    .reading.channels.get(CHANNEL)
+    ?.messages.map((m) => m.position);
+
+// MARK: 5.2, a channel
+
+test("nothing is asked before the start is loaded, and the shown channel asks at loaded", async () => {
+  const r = rig({ loaded: false });
+  r.history.show(CHANNEL);
+  await settle();
+  assert.deepEqual(r.source.asked, [], "the link refuses a page before `loaded`");
+  r.link.reading({ is: "loaded" });
+  await settle();
+  assert.ok(r.source.asked.length > 0);
+});
+
+test("opening asks pages until the timeline holds 30 rows", async () => {
+  const r = rig();
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.rows(CHANNEL), 30);
+  assert.equal(r.source.asked.length, 3, "a fourth page is not asked once 30 rows are held");
+  assert.equal(r.asking(KEY), false);
+  assert.equal(r.holdsFirst(KEY), false, "older messages are left");
+});
+
+test("opening stops at the channel's first message", async () => {
+  const r = rig();
+  r.source.script = () => [4, true];
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.source.asked.length, 1);
+  assert.equal(r.holdsFirst(KEY), true);
+  r.history.scrolledToTop(KEY);
+  await settle();
+  assert.equal(r.source.asked.length, 1, "nothing is asked once the first message is held");
+});
+
+test("a go ends after five pages and the next scroll asks five more", async () => {
+  const r = rig();
+  r.source.script = () => [1, false];
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.source.asked.length, 5);
+  r.history.scrolledToTop(KEY);
+  await settle();
+  assert.equal(r.source.asked.length, 10);
+});
+
+test("a scroll only asks once while a go runs", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.scrolledToTop(KEY);
+  r.history.scrolledToTop(KEY);
+  await settle();
+  assert.equal(r.source.asked.length, 1, "a page unanswered is waited for, never asked twice");
+});
+
+test("the progress row shows while a page is unanswered and goes with its answer", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.asking(KEY), true);
+  r.source.script = () => [10, true];
+  r.source.release();
+  await settle();
+  assert.equal(r.asking(KEY), false);
+  assert.equal(r.holdsFirst(KEY), true);
+});
+
+test("a page the link refuses ends the go and shows no row for ever", async () => {
+  for (const outcome of ["refused", "ended", "rejects"] as const) {
+    const r = rig();
+    r.source.outcome = outcome;
+    r.history.show(CHANNEL);
+    await settle();
+    assert.equal(r.source.asked.length, 1, `${outcome}: one ask, no loop`);
+    assert.equal(r.asking(KEY), false, `${outcome}: the row goes`);
+  }
+});
+
+test("a page that moves no floor is not asked again", async () => {
+  const r = rig();
+  r.source.moves = false;
+  r.source.script = () => [0, false];
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.source.asked.length, 1);
+});
+
+test("leaving the channel before the go ends stops the go", async () => {
+  const r = rig();
+  r.source.script = () => [1, false];
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.show(ELSEWHERE);
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  assert.equal(asks(r, KEY), 1);
+});
+
+// MARK: 5.1, the cover
+
+test("the cover goes when the first page is answered", async () => {
+  const r = rig({ loaded: false });
+  r.link.reading(delivered(row(CHANNEL, 99)));
+  r.history.show(CHANNEL);
+  assert.equal(r.state().startEnded, false, "nothing is read");
+  r.link.reading({ is: "loaded" });
+  assert.equal(r.state().startEnded, false, "the shown channel has a page to ask");
+  r.source.holdBack = true;
+  await settle();
+  assert.equal(r.source.asked.length, 1);
+  assert.equal(r.state().startEnded, false, "a page asked is not an answer");
+  r.source.release();
+  await settle();
+  assert.equal(r.state().startEnded, true);
+});
+
+test("the cover goes at loaded when there is no channel to show", () => {
+  const r = rig({ loaded: false });
+  r.history.show(undefined);
+  assert.equal(r.state().startEnded, false);
+  r.link.reading({ is: "loaded" });
+  assert.equal(r.state().startEnded, true);
+});
+
+test("the cover goes when no read will end", () => {
+  for (const ending of ["refused", "put-back", "fault"]) {
+    const r = rig({ loaded: false });
+    r.link.reading(delivered({ do: ending }));
+    assert.equal(r.state().startEnded, true, ending);
+  }
+  const r = rig({ loaded: false });
+  r.link.reading({ is: "unreached" });
+  assert.equal(r.state().startEnded, true, "the first connection failed");
+});
+
+test("the cover waits for a channel not yet shown at loaded", () => {
+  const r = rig({ loaded: false });
+  r.link.reading(delivered(row(CHANNEL, 99)));
+  r.link.reading({ is: "loaded" });
+  assert.equal(r.state().startEnded, false);
+});
+
+test("the cover follows the channel shown, with nothing else changed", async () => {
+  const r = rig();
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.state().startEnded, true);
+  let told = 0;
+  r.store.subscribe(() => told++);
+  r.history.showBoard();
+  assert.equal(r.state().startEnded, false, "no channel is shown");
+  assert.ok(told > 0);
+});
+
+test("a first page the link refused still ends the cover", async () => {
+  const r = rig({ loaded: false });
+  r.link.reading(delivered(row(CHANNEL, 99)));
+  r.link.reading({ is: "loaded" });
+  r.source.outcome = "refused";
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.state().startEnded, true);
+});
+
+// MARK: 5.5, a relay restart
+
+test("a restart cuts a page and the first page is asked again at loaded", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  // The link tells the page ended with no floor moved, then the restart: loaded is off until the start set is answered again.
+  r.link.reading(delivered({ do: "incarnation", changed: true }));
+  assert.equal(r.state().loaded, false);
+  r.source.held = [];
+  r.source.holdBack = false;
+  r.link.reading(pageEvent(KEY, false));
+  await settle();
+  assert.equal(r.source.asked.length, 1, "nothing is asked while the link is not loaded");
+  assert.equal(r.state().startEnded, false, "the first page was cut, not answered");
+  r.link.reading({ is: "loaded" });
+  await settle();
+  assert.ok(r.source.asked.length >= 2);
+});
+
+test("a restart after the first page asks nothing and redraws nothing", async () => {
+  const r = rig();
+  r.history.show(CHANNEL);
+  await settle();
+  const asked = r.source.asked.length;
+  const { reading } = r.store.snapshot();
+  r.link.reading(
+    delivered({ do: "incarnation", changed: true, first: false }, { do: "rest", first: false }),
+  );
+  r.link.reading({ is: "loaded" });
+  await settle();
+  assert.equal(r.source.asked.length, asked, "the page answered before is held");
+  assert.equal(r.store.snapshot().reading, reading, "what the window reads was not touched");
+});
+
+// MARK: 5.4, memory
+
+test("leaving a channel drops below its first page, sparing the threads that run or wait", async () => {
+  const r = rig();
+  const running = await promptThread(r, true);
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.source.asked.length, 3);
+  assert.equal(r.source.floorAt(CHANNEL), 70);
+  r.history.show(undefined);
+  await settle();
+  assert.deepEqual(r.source.drops, [{ channel: CHANNEL, upTo: 90, keep: [running] }]);
+});
+
+test("an idle thread is not kept", async () => {
+  const r = rig();
+  await promptThread(r, false);
+  r.source.script = () => [10, true];
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.show(undefined);
+  await settle();
+  assert.deepEqual(r.source.drops[0]?.keep, []);
+});
+
+test("the drop waits for a page in flight, and nothing is dropped when no page was answered", async () => {
+  const refused = rig();
+  refused.source.outcome = "refused";
+  refused.history.show(CHANNEL);
+  await settle();
+  refused.history.show(undefined);
+  await settle();
+  assert.equal(refused.source.drops.length, 0, "no page was answered: nothing below a first page");
+
+  const r = rig();
+  r.source.script = () => [40, false];
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.state().answered.has(CHANNEL), true);
+  r.source.holdBack = true;
+  r.history.scrolledToTop(KEY);
+  await settle();
+  assert.equal(r.source.held.length, 1);
+  r.history.show(undefined);
+  await settle();
+  assert.equal(r.source.drops.length, 0, "a drop is not asked while a page is in flight");
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  assert.equal(r.source.drops.length, 1);
+});
+
+test("opening a channel again asks its pages again", async () => {
+  const r = rig();
+  r.source.script = () => [30, false];
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.show(undefined);
+  await settle();
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.source.asked.length, 2);
+  assert.equal(r.holdsFirst(KEY), false);
+});
+
+test("the drop clears the first-message flag of what lies below the new floor", async () => {
+  const r = rig();
+  r.source.script = () => [10, true];
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.holdsFirst(KEY), true);
+  r.source.floors.set(CHANNEL, 50); // scrolled further up than the first page: leaving drops up to 90
+  r.history.show(undefined);
+  await settle();
+  assert.equal(r.holdsFirst(KEY), false);
+});
+
+test("a dropped event takes the messages out of the model", () => {
+  const r = rig();
+  r.link.reading(delivered(row(CHANNEL, 10), row(CHANNEL, 11)));
+  r.link.reading({
+    is: "dropped",
+    value: {
+      channel: new Uint8Array(32).fill(1),
+      gone: [{ device: new Uint8Array(32).fill(2), name: new Uint8Array(16).fill(10) }],
+    },
+  });
+  assert.deepEqual(positions(r), [11]);
+});
+
+test("a root the drop does not name keeps its row under its held members", () => {
+  const r = rig();
+  r.link.reading(
+    delivered(row(CHANNEL, 10), row(CHANNEL, 150), row(CHANNEL, 200, { thread: ref(10) })),
+  );
+  assert.deepEqual(r.store.snapshot().reading.channels.get(CHANNEL)?.timeline, [10, 150]);
+  r.link.reading({
+    is: "dropped",
+    value: {
+      channel: new Uint8Array(32).fill(1),
+      gone: [{ device: new Uint8Array(32).fill(2), name: new Uint8Array(16).fill(150) }],
+    },
+  });
+  assert.deepEqual(r.store.snapshot().reading.channels.get(CHANNEL)?.timeline, [10]);
+});
+
+// MARK: 5.3, a thread
+
+test("opening a thread asks its first page and scrolling asks the next", async () => {
+  const r = rig();
+  r.source.script = () => [10, true];
+  r.history.show(CHANNEL);
+  await settle();
+  const key = threadKey(50);
+  r.source.script = () => [10, false];
+  r.history.open(key);
+  await settle();
+  assert.equal(asks(r, key), 1);
+  r.history.scrolledToTop(key);
+  await settle();
+  assert.equal(asks(r, key), 2);
+  r.source.script = () => [10, true];
+  r.history.scrolledToTop(key);
+  await settle();
+  assert.equal(asks(r, key), 3);
+  assert.equal(r.holdsFirst(key), true);
+  r.history.scrolledToTop(key);
+  await settle();
+  assert.equal(asks(r, key), 3);
+});
+
+test("closing a thread drops its pages below the channel's floor and spares what runs or waits", async () => {
+  const r = rig();
+  r.source.script = () => [10, true];
+  const running = await promptThread(r, true);
+  const key = threadKey(120);
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.open(key);
+  await settle();
+  assert.equal(r.source.drops.length, 0);
+  assert.equal(r.holdsFirst(key), true);
+  r.history.open(undefined);
+  await settle();
+  assert.deepEqual(r.source.drops, [{ channel: CHANNEL, upTo: 90, keep: [running] }]);
+  assert.equal(r.holdsFirst(KEY), true, "the channel's floor did not move");
+  assert.equal(r.holdsFirst(key), false, "the thread's pages are dropped with it");
+});
+
+test("a thread opened before loaded asks at loaded", async () => {
+  const r = rig({ loaded: false });
+  r.history.show(CHANNEL);
+  r.history.open(threadKey(50));
+  r.link.reading({ is: "loaded" });
+  await settle();
+  assert.ok(asks(r, threadKey(50)) > 0);
+});
+
+test("opening the thread that is open asks nothing and drops nothing", async () => {
+  const r = rig();
+  r.source.script = () => [10, false];
+  r.history.open(threadKey(50));
+  await settle();
+  r.history.open(threadKey(50));
+  await settle();
+  assert.equal(asks(r, threadKey(50)), 1);
+  assert.equal(r.source.drops.length, 0);
+});
+
+// MARK: 5.3, loading a thread for its deletion
+
+test("loadThread loads the thread down to its root before it says yes", async () => {
+  const r = rig();
+  let pages = 0;
+  r.source.script = () => [10, ++pages === 3];
+  assert.equal(await r.history.loadThread(CHANNEL, ref(50)), true);
+  assert.equal(asks(r, threadKey(50)), 3);
+});
+
+test("loadThread says no for a thread that cannot be loaded", async () => {
+  const r = rig();
+  r.source.outcome = "refused";
+  assert.equal(await r.history.loadThread(CHANNEL, ref(50)), false);
+});
+
+// MARK: the model's events
+
+test("a reset starts from nothing", async () => {
+  const r = rig();
+  r.history.show(CHANNEL);
+  await settle();
+  r.link.reading({ is: "reset" });
+  const { loaded, answered, done, asking } = r.state();
+  assert.deepEqual([loaded, answered.size, done.size, asking.size], [false, 0, 0, 0]);
+});
+
+test("a reset ends a page a waiter is still waiting for", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  const loading = r.history.loadThread(CHANNEL, ref(50));
+  await settle();
+  assert.equal(r.source.asked.length, 1);
+  r.link.reading({ is: "reset" });
+  assert.equal(await loading, false);
+});
+
+// MARK: a drop held back, a connection that ends, a first page answered late
+
+test("a drop deferred by a go does not run once the channel is shown again", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  r.source.release();
+  await settle();
+  assert.equal(r.source.asked.length, 2, "the home is set");
+  r.history.show(ELSEWHERE); // a peek at another channel
+  r.history.show(CHANNEL); // and back, while page 2 is on its way
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  assert.deepEqual(
+    r.source.drops.filter((d) => d.channel === CHANNEL),
+    [],
+  );
+});
+
+test("a drop that read its floor is not sent beside the page of the channel shown again", async () => {
+  const r = rig();
+  r.history.show(CHANNEL);
+  await settle();
+  r.source.holdBack = true;
+  r.history.show(ELSEWHERE); // the drop starts: nothing pages the channel, and its floor is read
+  r.history.show(CHANNEL); // and a page of the channel is on its way before the floor is
+  await settle();
+  assert.equal(asks(r, KEY), 4);
+  const ofChannel = () => r.source.drops.filter((d) => d.channel === CHANNEL);
+  assert.deepEqual(ofChannel(), []);
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  assert.deepEqual(ofChannel(), [], "the leave was taken back");
+});
+
+test("a leave held back by a page asked while it read the floor runs when the page ends", async () => {
+  const r = rig();
+  r.history.show(CHANNEL);
+  await settle();
+  r.source.script = () => [10, true];
+  r.source.holdBack = true;
+  r.history.show(undefined);
+  const loading = r.history.loadChannel(CHANNEL, () => false);
+  await settle();
+  assert.deepEqual(r.source.drops, []);
+  r.source.release();
+  assert.equal(await loading, true);
+  await settle();
+  assert.deepEqual(r.source.drops, [{ channel: CHANNEL, upTo: 90, keep: [] }]);
+});
+
+test("a closed thread's drop held back by a go started while it read the floor runs when the go ends", async () => {
+  const r = rig();
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.open(threadKey(50));
+  await settle();
+  r.source.holdBack = true;
+  r.history.open(undefined);
+  r.history.scrolledToTop(KEY);
+  await settle();
+  assert.deepEqual(r.source.drops, []);
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  // The go's three pages moved the floor from 70 to 40: the drop reads it then.
+  assert.deepEqual(r.source.drops, [{ channel: CHANNEL, upTo: 40, keep: [] }]);
+});
+
+test("the thread open in the panel is kept by a deferred drop", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.open(threadKey(50));
+  await settle();
+  r.history.open(threadKey(51)); // another thread is clicked: the first closes
+  await settle();
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  assert.ok(r.source.drops.length > 0, "the deferred drop ran");
+  for (const drop of r.source.drops) assert.deepEqual(drop.keep, [ref(51)]);
+});
+
+test("a closed thread with none open after it keeps nothing for the panel", async () => {
+  const r = rig();
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.open(threadKey(50));
+  await settle();
+  r.history.open(undefined);
+  await settle();
+  assert.equal(r.source.drops.length, 1);
+  assert.deepEqual(r.source.drops[0]?.keep, []);
+});
+
+test("a connection that ends for good releases the pages in flight", async () => {
+  for (const ending of ["refused", "put-back", "fault"]) {
+    const r = rig();
+    r.source.holdBack = true;
+    let loaded: boolean | undefined;
+    void r.history.loadThread(CHANNEL, ref(50)).then((value) => {
+      loaded = value;
+    });
+    await settle();
+    r.link.reading(delivered({ do: ending }));
+    await settle();
+    assert.equal(r.asking(threadKey(50)), false, `${ending}: the progress row goes`);
+    assert.equal(loaded, false, `${ending}: the deletion does not wait for ever`);
+  }
+});
+
+test("a first page answered after leaving is let go", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.show(ELSEWHERE);
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  assert.ok(r.source.drops.some((d) => d.channel === CHANNEL));
+});
+
+// MARK: a scroll to the top during a go
+
+async function scrolledDuringGo(then: (r: Rig) => void): Promise<Rig> {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.scrolledToTop(KEY);
+  then(r);
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  return r;
+}
+
+test("a scroll to the top during a go starts one more go when it ends", async () => {
+  const r = await scrolledDuringGo(() => {});
+  assert.equal(r.source.asked.length, 6, "three pages open the channel, one go asks three more");
+});
+
+test("a scroll to the top during a go is forgotten when the row left", async () => {
+  const r = await scrolledDuringGo((r) => r.history.leftTop(KEY));
+  assert.equal(r.source.asked.length, 3);
+});
+
+test("a scroll to the top during a go is forgotten when the channel was left", async () => {
+  const r = await scrolledDuringGo((r) => r.history.show(undefined));
+  assert.equal(asks(r, KEY), 1);
+});
+
+// MARK: a go that adds no row
+
+/** The channel shown with its top row on screen before the start is answered, its pages adding no row until `pages` were asked. */
+async function atTop(pages: number, before: (r: Rig) => void): Promise<Rig> {
+  const r = rig({ loaded: false });
+  r.source.script = () => [0, r.source.asked.length >= pages];
+  before(r);
+  r.history.show(CHANNEL);
+  r.link.reading({ is: "loaded" });
+  await settle();
+  return r;
+}
+
+test("a go that adds no row is followed by another while the top row is on screen", async () => {
+  const r = await atTop(12, (r) => r.history.scrolledToTop(KEY));
+  assert.equal(r.holdsFirst(KEY), true);
+  assert.equal(r.source.asked.length, 12, "two goes of five pages and one of two");
+});
+
+test("a go that adds no row is the one go when the top row is not on screen", async () => {
+  const r = await atTop(12, () => {});
+  assert.equal(r.source.asked.length, 5);
+});
+
+test("a page that moves no floor with the top row on screen is asked once", async () => {
+  const r = await atTop(12, (r) => {
+    r.source.moves = false;
+    r.history.scrolledToTop(KEY);
+  });
+  assert.equal(r.source.asked.length, 1);
+});
+
+test("a go that reached its goal on new rows is not followed by another on its own", async () => {
+  const r = rig({ loaded: false });
+  r.history.scrolledToTop(KEY);
+  r.history.show(CHANNEL);
+  r.link.reading({ is: "loaded" });
+  await settle();
+  assert.equal(r.source.asked.length, 3);
+});
+
+test("the top row stays on screen when the new instance appears before the old one goes", async () => {
+  const r = await atTop(7, (r) => {
+    r.history.scrolledToTop(KEY);
+    r.history.scrolledToTop(KEY);
+    r.history.leftTop(KEY);
+  });
+  assert.equal(r.holdsFirst(KEY), true);
+  assert.equal(r.source.asked.length, 7);
+});
+
+test("a top row of a thread is not the channel's top row", async () => {
+  const r = await atTop(12, (r) => r.history.scrolledToTop({ channel: CHANNEL, thread: "ab" }));
+  assert.equal(r.source.asked.length, 5);
+});
+
+// MARK: HistoryLoadChannelTests
+
+/** Pages of `CHANNEL`, newest first. */
+function paged(pages: [number, boolean][], options?: { loaded: boolean }): Rig {
+  const r = rig(options);
+  r.source.script = () => pages.shift() ?? [1, true];
+  return r;
+}
+
+test("loadChannel asks pages until the first message is held", async () => {
+  const r = paged([
+    [10, false],
+    [10, false],
+    [5, true],
+  ]);
+  assert.equal(await r.history.loadChannel(CHANNEL, () => false), true);
+  assert.equal(r.source.asked.length, 3);
+  assert.equal(r.holdsFirst(KEY), true);
+});
+
+test("loadChannel asks no further page once the question is settled", async () => {
+  const r = paged([
+    [10, false],
+    [10, false],
+  ]);
+  assert.equal(await r.history.loadChannel(CHANNEL, () => r.rows(CHANNEL) >= 10), true);
+  assert.equal(r.source.asked.length, 1);
+});
+
+test("loadChannel asks nothing for a channel already settled", async () => {
+  const r = paged([]);
+  assert.equal(await r.history.loadChannel(CHANNEL, () => true), true);
+  assert.equal(r.source.asked.length, 0);
+});
+
+test("loadChannel asks nothing more for a channel whose first message is held", async () => {
+  const r = paged([[3, true]]);
+  await r.history.loadChannel(CHANNEL, () => false);
+  assert.equal(await r.history.loadChannel(CHANNEL, () => false), true);
+  assert.equal(r.source.asked.length, 1);
+});
+
+test("loadChannel fails on a page the link refuses, and before the start set is read", async () => {
+  const refused = paged([]);
+  refused.source.outcome = "refused";
+  assert.equal(await refused.history.loadChannel(CHANNEL, () => false), false);
+  const early = paged([], { loaded: false });
+  assert.equal(await early.history.loadChannel(CHANNEL, () => false), false);
+  assert.equal(early.source.sent, 0);
+});

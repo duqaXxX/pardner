@@ -1,0 +1,31 @@
+{
+  "name": "a-profile-is-shown-then-dropped",
+  "from": [
+    "ConversationTests.testAProfileIsShownThenDropped"
+  ],
+  "steps": [
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": {
+          "name": "mini",
+          "account": {
+            "name": "alice@example.com",
+            "plan": "max"
+          },
+          "icon": null
+        }
+      }
+    },
+    {
+      "event": "profile",
+      "value": {
+        "do": "profile",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "profile": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "name": "the-newest-usage-the-link-tells-replaces-the-older-even-when-it-has-no-window",
+  "from": [
+    "BotStateTests.testTheNewestUsageTheLinkTellsReplacesTheOlderEvenWhenItHasNoWindow"
+  ],
+  "steps": [
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "usage": {
+          "at": 5000,
+          "session": {
+            "percent": 40,
+            "resetsAt": null
+          },
+          "week": null
+        }
+      }
+    },
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "usage": {
+          "at": 6000,
+          "session": {
+            "percent": 5,
+            "resetsAt": null
+          },
+          "week": null
+        }
+      }
+    },
+    {
+      "event": "usage",
+      "value": {
+        "do": "usage",
+        "bot": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+        "usage": {
+          "at": 7000,
+          "session": null,
+          "week": null,
+          "cost": 2
+        }
+      }
+    }
+  ]
+}

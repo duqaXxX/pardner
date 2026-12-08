@@ -1,5 +1,14 @@
-import { app, BrowserWindow, clipboard, dialog, Menu, shell, webContents } from "electron";
-import type { LoginItem, System } from "./handlers.ts";
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  Menu,
+  type MenuItemConstructorOptions,
+  shell,
+  webContents,
+} from "electron";
+import type { LoginItem, MenuEntry, MenuLeaf, System } from "./handlers.ts";
 
 /** The window that holds the page `id` (its contents' id), or undefined when it is gone. */
 function windowOf(id: number): BrowserWindow | undefined {
@@ -14,6 +23,29 @@ const loginItem = (): LoginItem => {
   const { status } = app.getLoginItemSettings();
   return status === "enabled" || status === "requires-approval" ? status : "not-registered";
 };
+
+/**
+ * The template of a menu: a separator for `null`, a submenu for an entry with `items`, an entry
+ * that is off shown off, and `choose` told the index of each entry that is clicked, counted as
+ * `System.popMenu` counts (in order, a submenu's own in place of the submenu).
+ */
+export function menuTemplate(
+  entries: MenuEntry[],
+  choose: (index: number) => void,
+): MenuItemConstructorOptions[] {
+  let index = 0;
+  const build = (entry: MenuLeaf | null): MenuItemConstructorOptions => {
+    const at = index++;
+    return entry === null
+      ? { type: "separator" }
+      : { label: entry.label, enabled: entry.enabled, click: () => choose(at) };
+  };
+  return entries.map((entry) =>
+    entry !== null && "items" in entry
+      ? { label: entry.label, enabled: entry.enabled, submenu: entry.items.map(build) }
+      : build(entry),
+  );
+}
 
 const IMAGES = { name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp"] };
 
@@ -42,15 +74,11 @@ export function electronSystem(): System {
       const { filePath } = await dialog.showSaveDialog(window, { defaultPath: name });
       return filePath === "" ? undefined : filePath;
     },
-    popMenu: (id, labels) =>
+    popMenu: (id, entries) =>
       new Promise((resolve) => {
         const window = windowOf(id);
         if (window === undefined) return resolve(null);
-        const menu = Menu.buildFromTemplate(
-          labels.map((label, index) =>
-            label === null ? { type: "separator" } : { label, click: () => resolve(index) },
-          ),
-        );
+        const menu = Menu.buildFromTemplate(menuTemplate(entries, resolve));
         // The callback runs when the menu closes, after a choice too: the first answer stands.
         menu.popup({ window, callback: () => setImmediate(() => resolve(null)) });
       }),

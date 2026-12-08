@@ -1,0 +1,55 @@
+{
+  "name": "the-answer-to-a-control-bind-is-read-and-not-drawn-and-nor-is-the-prompt",
+  "from": [
+    "BindControlTests.testTheAnswerToAControlBindIsReadAndNotDrawnAndNorIsThePrompt"
+  ],
+  "steps": [
+    {
+      "own": [
+        "0202020202020202020202020202020202020202020202020202020202020202"
+      ],
+      "ownBots": []
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 10,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+          "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000010000,
+          "kind": 2,
+          "blobs": [],
+          "again": false,
+          "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "files": [],
+          "text": "{\"text\":\"/bind /srv/code/demo\",\"control\":true}"
+        }
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 11,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000011000,
+          "kind": 1,
+          "blobs": [],
+          "again": false,
+          "re": {
+            "device": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
+          },
+          "files": [],
+          "text": "{\"say\":\"notice\",\"markdown\":\"Bound this channel to `/srv/code/demo`.\",\"bind\":{\"folder\":\"/srv/code/demo\",\"state\":\"usable\",\"applied\":true}}"
+        }
+      ]
+    }
+  ]
+}

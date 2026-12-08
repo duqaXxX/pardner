@@ -23,6 +23,7 @@
     "probe",
     "desktop/*.ts",
     "desktop/build",
+    "desktop/link",
     "desktop/main",
     "desktop/preload"
   ],
