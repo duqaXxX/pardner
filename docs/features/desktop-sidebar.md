@@ -1,0 +1,116 @@
+# The Electron app: the sidebar and the window
+
+Back to [Features](../features.md).
+
+The main window of the Electron app (`desktop/`): its sidebar with the channels and sections, the New channel
+and Rename forms, and what stands over the window (the start cover and the other-key bar). The words, sizes and
+behaviours follow the Swift app's, in [The app: the window](app-window.md).
+
+The Electron app is not shipped. The Swift app is the app in use. The Electron app has no pairing screen yet and
+reads none of the Swift app's keys or pairing, so a Mac that starts it shows an empty window, and what this page
+describes appears only once that Mac is paired by the Electron app's own link. Not built yet: the conversation,
+the thread panel, the sessions board, the usage boxes, the settings window and the deletion alert. Until they
+are, a chosen channel shows an empty column, `Delete Channel…` does nothing, `Channel Settings…` opens a window
+that closes at once, and `Your profile` and `Settings…` open a window with nothing in it.
+
+The functions of this page:
+
+- [The Electron app's sidebar lists the channels, with the threads waiting in each and the person's row](#the-electron-apps-sidebar-lists-the-channels-with-the-threads-waiting-in-each-and-the-persons-row)
+- [The Electron app's sidebar shows the connection light](#the-electron-apps-sidebar-shows-the-connection-light)
+- [The Electron app's sections nest, fold and are renamed, removed and filled from menus and by a drag](#the-electron-apps-sections-nest-fold-and-are-renamed-removed-and-filled-from-menus-and-by-a-drag)
+- [The Electron app makes and renames a channel in a window of its own](#the-electron-app-makes-and-renames-a-channel-in-a-window-of-its-own)
+- [The Electron app covers its window until the first read ends](#the-electron-app-covers-its-window-until-the-first-read-ends)
+- [The Electron app says when the relay answers with another key and offers to pair again](#the-electron-app-says-when-the-relay-answers-with-another-key-and-offers-to-pair-again)
+- [The Electron app's main window has no title bar and keeps its column widths, folds and appearance](#the-electron-apps-main-window-has-no-title-bar-and-keeps-its-column-widths-folds-and-appearance)
+
+## The Electron app's sidebar lists the channels, with the threads waiting in each and the person's row
+
+- Test suite: `test/desktop/sidebar/tree.test.ts`, `test/desktop/sidebar/selection.test.ts`, `test/desktop/window/sidebar.window.ts`, `test/desktop/window/sidebar-keys.window.ts`, `test/desktop/window/sidebar-avatar.window.ts`, `test/desktop/window/sidebar-hostile.window.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/sidebar/scenes/scenes.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A channel no section holds stands under `CHANNELS`. A row shows the channel's name, else the first 8 hex digits
+  of its id, and a count when threads in it wait for the person.
+- The channel on screen is the one chosen, else the one with the lowest id. A deletion of the chosen one moves the
+  choice to the one above; a reconnection does not move it.
+- The list is one tab stop: the arrows, Home and End move among its rows and headers.
+- With no channel the window says `No channels yet`, with what to do next once the device list is read
+  and no channel is being made.
+- The row at the foot shows the person's picture and name, or `Set your name`. A picture is drawn only when it is
+  a PNG or a JPEG, and every name reaches the page as text.
+- A test draws 1,000 channels in 64 sections in under 1 s (61 to 158 ms on an Apple silicon Mac with Electron 45.6.1, 2026-12-08).
+
+## The Electron app's sidebar shows the connection light
+
+- Test suite: `test/desktop/sidebar/light.test.ts`, `test/desktop/window/sidebar.window.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/window/shell-late.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+The dot beside `Pardner` takes its word from `link:light`: `Connected`, `Reconnecting…` (also before the first
+event), `Not connected` or `Other relay key`. When the link's process ends and is started again, a paired
+window keeps its frame, with no cover, and the dot at `Reconnecting…`; the channel list empties and the window
+says `No channels yet` until the new connection has read the channels again.
+
+## The Electron app's sections nest, fold and are renamed, removed and filled from menus and by a drag
+
+- Test suite: `test/desktop/sidebar/acts.test.ts`, `test/desktop/sidebar/menus.test.ts`, `test/desktop/sidebar/drag-rules.test.ts`, `test/desktop/window/sidebar-menus.window.ts`, `test/desktop/window/sidebar-field.window.ts`, `test/desktop/window/sidebar-drag.window.ts`, `test/desktop/sidebar/scenes/scenes.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: a drag of a channel over a list longer than the window, which scrolls at its edges
+
+## The Electron app makes and renames a channel in a window of its own
+
+- Test suite: `test/desktop/form/name-rule.test.ts`, `test/desktop/form/sentences.test.ts`, `test/desktop/form/new-channel.window.ts`, `test/desktop/form/rename.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+`New Channel…` under the `+` opens a window with the name alone, written as the Swift form writes it (lower
+case, `-` for spaces, at most 80 characters), with a warning when another channel has that name. `Rename…` on a
+channel opens the same kind of window with `Save`.
+
+## The Electron app covers its window until the first read ends
+
+- Test suite: `test/desktop/reading/history.test.ts`, `test/desktop/reading/store.test.ts`, `test/desktop/window/shell.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: the cover as drawn and its fade, at the start of a paired Mac
+
+### Details
+
+Once paired, the logo and a spinner cover the whole window until the first page of the channel shown is answered,
+or the start is read and there is no channel, or no read will end. It fades in 0.2 s and does not come back while
+the page lives; a page that is loaded again covers itself again, where the Swift app covers once for each launch.
+
+## The Electron app says when the relay answers with another key and offers to pair again
+
+- Test suite: `test/desktop/sidebar/light.test.ts`, `test/desktop/window/shell.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+While the light is `Other relay key` and no dial has reached the relay, a bar over the window says
+`Your relay answered with another key`. `Pair again…` asks `Pair this Mac again?` with Cancel as the default;
+`Pair Again` erases this Mac's keys, its pairing and the messages it has not sent.
+
+## The Electron app's main window has no title bar and keeps its column widths, folds and appearance
+
+- Test suite: `test/desktop/sidebar/shell-state.test.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/window/shell-late.window.ts`, `test/desktop/window/frame.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: the sidebar's header and the strip over the conversation move the window and a double click on them zooms it; the traffic lights stand clear of the logo; Light and Dark as drawn
+
+### Details
+
+The sidebar's width and the folded sections are kept on this Mac and never sent. The right column is closed
+while there is nothing in it.

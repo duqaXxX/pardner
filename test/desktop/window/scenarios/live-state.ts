@@ -13,7 +13,7 @@ export default async function (running: Running) {
   await contents.executeJavaScript("document.readyState === 'complete'");
   const page = await contents.executeJavaScript(
     `({ require: typeof require, process: typeof process, Buffer: typeof Buffer,
-        host: Object.keys(window.host ?? {}), frame: document.querySelectorAll("#pd-sidebar, #pd-conversation, #pd-panel").length })`,
+        host: Object.keys(window.host ?? {}), drawn: document.querySelectorAll("#root > .pd-gate").length })`,
   );
   return {
     // The OS level of every renderer: `sandboxed` is the field Electron's `ProcessMetric` holds.

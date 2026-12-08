@@ -1,0 +1,89 @@
+/* The main window around the frame (`MainWindow.swift`, `ConnectionNotices.swift`): the gate, the other-key bar over the columns and the start cover over all. */
+
+/* Nothing is drawn before the pairing's screens; the empty window can still be moved. */
+.pd-gate {
+  height: 100vh;
+  -webkit-app-region: drag;
+}
+
+.pd-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: var(--window-least-height);
+}
+
+.pd-window > .pd-frame {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+/* The bar stands in the title bar's strip: its text starts right of the traffic lights (80 px, `Sidebar.trafficLights`). */
+.pd-otherkey {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-gap);
+  min-height: 36px;
+  padding: 0 var(--space-margin) 0 80px;
+  background: var(--color-agent-soft);
+  font-size: 13px;
+  font-weight: 600;
+  -webkit-app-region: drag;
+}
+
+.pd-otherkey p {
+  margin: 0;
+}
+
+.pd-otherkey button {
+  -webkit-app-region: no-drag;
+}
+
+.pd-cover {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--space-gap) * 2);
+  background: var(--color-bg);
+  transition:
+    opacity var(--cover-fade),
+    visibility var(--cover-fade);
+}
+
+.pd-cover:not([data-done]) {
+  -webkit-app-region: drag;
+}
+
+.pd-cover[data-done] {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The small spinner (`ProgressView().controlSize(.small)`). */
+.pd-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--color-line);
+  border-top-color: var(--color-muted);
+  border-radius: 50%;
+  animation: pd-spin 0.8s linear infinite;
+}
+
+@keyframes pd-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* After the rule that sets the animation, which would start it again. */
+.pd-cover[data-done] .pd-spinner {
+  animation-play-state: paused;
+}

@@ -1,0 +1,349 @@
+/*
+ * The sidebar (MainWindow.swift `Sidebar`, `SidebarHeader`, `Section`, `userRow`; SidebarSections.swift `SectionHeader`): the header
+ * stays at the top, the list scrolls, the foot stays at the bottom. The title bar is hidden under the header, whose empty part moves the
+ * window. A list clips what is wider than it: it never scrolls sideways.
+ */
+.pd-side {
+  --focus-ring: var(--color-side-brand);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--color-side);
+  color: var(--color-side-text);
+}
+
+/* 80 px at the left is the traffic lights' room (`Sidebar.trafficLights`). */
+.pd-side-header {
+  container-type: inline-size;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-gap);
+  height: var(--space-header-height);
+  padding: 0 var(--space-gap) 0 80px;
+  border-bottom: 1px solid var(--color-side-line);
+  white-space: nowrap;
+  -webkit-app-region: drag;
+}
+
+.pd-side-header > svg {
+  flex: none;
+}
+
+/*
+ * The title is drawn smaller, down to 0.8 of its size, where the header has no room for it (`titleLeastScale`): 56 px of the header's
+ * width are the logo, the dot and the two gaps, and "Pardner" in this font is under 4 times as wide as its size.
+ */
+.pd-side-title {
+  font-family: var(--font-display);
+  font-size: clamp(13.6px, calc((100cqw - 56px) / 4), 17px);
+  font-weight: 600;
+}
+
+.pd-side-header .pd-tooltip-anchor {
+  flex: none;
+  -webkit-app-region: no-drag;
+}
+
+.pd-side-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.pd-side .pd-side-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 24px 12px 12px;
+  overflow-x: hidden;
+  user-select: none; /* a press that moves is a row's drag, never a selection of its words */
+}
+
+.pd-side-list > * {
+  flex: none;
+}
+
+/*
+ * A block clips what is wider than it, so that the list has nothing to scroll sideways to when the keyboard's focus lands on a deep item
+ * (the list's own `hidden` still lets the engine scroll). Sideways alone: the `+`'s tooltip hangs below a block with no channel.
+ */
+.pd-side-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-x: clip;
+}
+
+.pd-side-spaced {
+  margin-top: 12px;
+}
+
+/* A section's header and the one of "Channels": 11 semibold and muted, as high as its 22 px button and 4 px under it. */
+.pd-side-head {
+  --button-icon-size: var(--channel-action-size);
+  --button-icon-color: var(--color-side-muted);
+  --button-icon-hover: var(--color-side-raised);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 var(--space-gap) 4px;
+  color: var(--color-side-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.pd-side-fold {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-code);
+  background: transparent;
+  text-align: left;
+}
+
+.pd-side-fold svg {
+  flex: none;
+}
+
+/* A section's `…` shows under the pointer and under the keyboard's focus. */
+.pd-side-more {
+  display: inline-flex;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pd-side-head:hover .pd-side-more,
+.pd-side-head:has(:focus-visible) .pd-side-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* The `+` is at the sidebar's right edge: its tooltip ends there. */
+.pd-side-channels .pd-tooltip {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.pd-side-name,
+.pd-side-person {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-side-fold:focus-visible,
+.pd-side-profile:focus-visible,
+.pd-side-empty:focus-visible {
+  outline: 2px solid var(--color-side-brand);
+  outline-offset: -2px;
+}
+
+.pd-side-line,
+.pd-side-creating {
+  margin: 0;
+  padding: 0 var(--space-gap);
+  color: var(--color-side-muted);
+  overflow-wrap: anywhere;
+}
+
+.pd-side-line {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-side-creating {
+  padding-block: 6px;
+}
+
+.pd-side-refusal {
+  padding-block: 4px;
+}
+
+.pd-side-refusal,
+.pd-side-problem,
+.pd-side-field p {
+  color: var(--color-side-del-text);
+}
+
+/* `SectionNameField`: 28 high on the sidebar's surface, a refusal under it. As a plain text field, it draws no ring: its caret shows. */
+.pd-side-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pd-side-field input {
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--space-gap);
+  border: 1px solid var(--color-side-line);
+  border-radius: var(--radius-control);
+  outline: none;
+  background: var(--color-side-surface);
+}
+
+.pd-side-field input[aria-disabled="true"] {
+  color: var(--color-side-muted);
+}
+
+.pd-side-field input::placeholder {
+  color: var(--color-side-muted);
+}
+
+.pd-side-field p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* The Remove alert is on the page's ground, not the sidebar's. */
+.pd-side .pd-dialog {
+  --focus-ring: var(--color-brand);
+  color: var(--color-text);
+}
+
+.pd-side-empty {
+  display: flex;
+  align-items: center;
+  min-height: var(--space-row-height);
+  padding: 0 calc(var(--space-gap) + 2px);
+  border-radius: var(--radius-control);
+  color: var(--color-side-muted);
+}
+
+.pd-side-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 12px var(--space-margin);
+}
+
+.pd-side-user {
+  --button-icon-color: var(--color-side-muted);
+  --button-icon-hover: var(--color-side-raised);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--space-user-row-height);
+  padding: 0 4px;
+}
+
+.pd-side-profile {
+  --avatar-plate: var(--color-side-brand-soft);
+  --avatar-ink: var(--color-side-brand-text);
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-gap);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: left;
+}
+
+.pd-side-person {
+  font-weight: 600;
+}
+
+.pd-side-unnamed {
+  color: var(--color-side-muted);
+  font-weight: 400;
+}
+
+/* The foot is at the window's bottom: its tooltip stands above the button. */
+.pd-side-user .pd-tooltip {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+/*
+ * The drag (`drag.ts`; SidebarDrag.swift `DropZone`): where a drop would land, a 2 px line at the zone's edge or a 1.5 px outline around
+ * it, and the pill with the row's text that follows the pointer.
+ */
+.pd-side-list :is([data-drop="top"], [data-drop="bottom"]) {
+  position: relative;
+}
+
+.pd-side-list :is([data-drop="top"], [data-drop="bottom"])::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-side-text);
+  pointer-events: none;
+}
+
+.pd-side-list [data-drop="top"]::after {
+  top: 0;
+}
+
+.pd-side-list [data-drop="bottom"]::after {
+  bottom: 0;
+}
+
+.pd-side-list [data-drop="inside"] {
+  border-radius: var(--radius-control);
+  outline: 1.5px solid var(--color-side-text);
+  outline-offset: -0.75px;
+}
+
+.pd-side-ghost {
+  position: fixed;
+  z-index: 10;
+  max-width: 240px;
+  padding: 4px 12px;
+  overflow: hidden;
+  border: 1px solid var(--color-side-line);
+  border-radius: 999px;
+  /* The tint over the sidebar's ground: it is translucent in the light theme, and the pill leaves the sidebar. */
+  background:
+    linear-gradient(var(--color-side-raised), var(--color-side-raised)), var(--color-side);
+  color: var(--color-side-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The window with no channel (`Empty`), in the conversation's column. */
+.pd-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-gap);
+  height: 100%;
+  padding: calc(var(--space-gap) * 3);
+  text-align: center;
+}
+
+.pd-empty h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.pd-empty p {
+  max-width: 420px;
+  margin: 0;
+  color: var(--color-muted);
+}

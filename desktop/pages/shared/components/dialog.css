@@ -24,6 +24,7 @@
 .pd-dialog-title {
   margin: 0;
   font: 700 20px/26px var(--font-display);
+  overflow-wrap: anywhere;
 }
 
 /* A long message scrolls inside the dialog (it takes `.scroll` of base.css), so that its buttons stay in the window. */

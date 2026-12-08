@@ -10,11 +10,16 @@ export interface RowProps {
   waiting?: number;
   /** A control that shows on the row while the pointer is over it or the keyboard is in it (the `…` menu). */
   action?: ReactNode;
+  /**
+   * The row's key in a list with one tab stop (the sidebar's): its button carries it as `data-nav` and is no stop of its own; the list
+   * says which one is.
+   */
+  nav?: string;
   onChoose(): void;
 }
 
 /** A channel's row of the sidebar (ChannelRow): `#` and the name, the chosen one raised, the waiting count, and a trailing action on hover and on keyboard focus. */
-export function Row({ id, name, chosen = false, waiting, action, onChoose }: RowProps) {
+export function Row({ id, name, chosen = false, waiting, action, nav, onChoose }: RowProps) {
   const classes = [
     "pd-row",
     chosen && "pd-row-chosen",
@@ -26,12 +31,14 @@ export function Row({ id, name, chosen = false, waiting, action, onChoose }: Row
         type="button"
         className="pd-row-main"
         aria-current={chosen ? "true" : undefined}
+        data-nav={nav}
+        tabIndex={nav === undefined ? undefined : -1}
         onClick={onChoose}
       >
         <span className="pd-row-hash" aria-hidden="true">
           #
         </span>
-        <span className="pd-row-name">{name}</span>
+        <bdi className="pd-row-name">{name}</bdi>
         {waiting !== undefined && waiting > 0 && <Badge count={waiting} />}
       </button>
       {action !== undefined && <div className="pd-row-action">{action}</div>}

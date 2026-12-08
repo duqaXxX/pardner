@@ -24,10 +24,8 @@ const delivered = (views: readonly (MessageView | DeletionView)[]): Reading => (
   views: views as unknown as Json[],
 });
 
-/** A store over a fake link, its sidebar source, and the changes of the contract told as the link would tell them. */
-export function linkHarness(): Harness & { readonly source: SidebarSource } {
-  const link = fakeLink();
-  const store = startReading(link.host, { messages: true, pages: true });
+/** The `link:reading` event that makes each change of the contract, none for a change that changes nothing; the scenes of the shell's tests emit them. */
+export function linkEvents(): (change: Change) => Reading | undefined {
   let position = 0;
   const held = new Set<Hex>();
   /** The open requests of each channel, each the one request of a thread of its own. */
@@ -150,6 +148,14 @@ export function linkHarness(): Harness & { readonly source: SidebarSource } {
     }
   }
 
+  return eventOf;
+}
+
+/** A store over a fake link, its sidebar source, and the changes of the contract told as the link would tell them. */
+export function linkHarness(): Harness & { readonly source: SidebarSource } {
+  const link = fakeLink();
+  const store = startReading(link.host, { messages: true, pages: true });
+  const eventOf = linkEvents();
   return {
     source: sidebarSource(store),
     async apply(change) {

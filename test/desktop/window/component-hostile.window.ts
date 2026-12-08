@@ -18,7 +18,7 @@ before(async () => {
 after(() => page.close());
 
 /** What the components draw, whatever they are given: no text can add a tag to this list. */
-const ALLOWED = ["BUTTON", "DIV", "SECTION", "SPAN", "P", "H2"];
+const ALLOWED = ["BUTTON", "DIV", "SECTION", "SPAN", "P", "H2", "BDI"];
 
 const stranger = (root: string) =>
   page.eval<string[]>(

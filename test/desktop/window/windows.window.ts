@@ -32,6 +32,7 @@ let live: {
   pulled: Record<string, unknown>;
   bad: { error?: string };
   refusedOpens: boolean;
+  renames: number[][][];
   fit: { answer: { value?: unknown }; size: number[] };
   closed: boolean;
   showMain: {
@@ -126,6 +127,15 @@ test("a window takes its content once, and the main process holds none after", (
 test("a path that is not normalised opens no window and says only that the shape is wrong", () => {
   assert.match(live.bad.error ?? "", /refused: window:open \(wrong shape\)$/);
   assert.equal(live.refusedOpens, true);
+});
+
+test("a rename's window is 420 wide, of a channel or of this Mac, before and after it fits its page", () => {
+  const { height } = WINDOWS.form.size as { height: number };
+  const each = [
+    [420, height],
+    [420, 210],
+  ];
+  assert.deepEqual(live.renames, [each, each]);
 });
 
 test("a window fits its page's height and closes itself", () => {

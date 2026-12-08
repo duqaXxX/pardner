@@ -16,7 +16,9 @@ export const WEB_PREFERENCES = {
  * loads (its first message may come while it loads). It is the one place a window is made, so the
  * page's process settings are the same for every kind; the contents' refusals come from
  * `lockContents`, which the app applies to every `WebContents` as it is created. A test run keeps
- * the window hidden and awake. `loaded` ends when the page has loaded.
+ * the window hidden and awake. `loaded` ends when the page has loaded. The main window has no title
+ * bar: its page draws from the top edge, with the traffic lights over it (the Swift window's
+ * `hiddenTitleBar`).
  */
 export function createWindow(options: {
   kind: WindowKind;
@@ -33,6 +35,10 @@ export function createWindow(options: {
     ...("least" in spec ? { minWidth: spec.least.width, minHeight: spec.least.height } : {}),
     // The table's sizes are the page's own, and `window:fit` sets the same measure.
     useContentSize: true,
+    // (9, 9) centres a 14 point button in a 32 point strip, the height of the Swift window's hidden title bar.
+    ...(kind === "main"
+      ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 9, y: 9 } }
+      : {}),
     show: false,
     webPreferences: { ...WEB_PREFERENCES, backgroundThrottling: !hidden },
   });

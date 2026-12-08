@@ -1,0 +1,509 @@
+/**
+ * The main window's shell (P3, unit S5), on the app's own page: the phase gate, the start cover, the sidebar in its column with the chosen
+ * channel, the other-key bar and its alert, the folds, widths and appearance of this Mac, all by the contract's events and real input.
+ * The words are the Swift app's (`MainWindow.swift`, `ConnectionNotices.swift`).
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { channelId } from "../reading/sidebar-changes.ts";
+import { linkEvents } from "../reading/sidebar-link.ts";
+import { section as sectionId } from "../sidebar/given.ts";
+import { computed } from "./components.ts";
+import { literal, openPage, type Page } from "./page-driver.ts";
+import {
+  answered,
+  arrangement,
+  calls,
+  choose,
+  chosen,
+  devices,
+  frames,
+  names,
+  open,
+  PREFS,
+  paired,
+  rows,
+  tell,
+} from "./shell.ts";
+import { waitFor } from "./wait.ts";
+
+let page: Page;
+before(async () => {
+  page = await openPage();
+});
+after(() => page.close());
+
+const [ONE, TWO, THREE] = [channelId(1), channelId(2), channelId(3)];
+const WORK = sectionId(0xa1);
+
+const COVER = ".pd-cover";
+const BAR = ".pd-otherkey";
+
+const count = (selector: string) =>
+  page.eval<number>(`document.querySelectorAll(${literal(selector)}).length`);
+const covered = () =>
+  page.eval<boolean>(`!document.querySelector(${literal(COVER)}).hasAttribute("data-done")`);
+const uncovered = () =>
+  page.until(`document.querySelector(${literal(COVER)}).hasAttribute("data-done")`);
+const label = () => page.eval<string>(`document.querySelector(".pd-side-dot").ariaLabel`);
+
+/** The page, paired and uncovered, holding three channels. */
+async function three(fixtures: Parameters<typeof open>[1] = {}) {
+  await open(page, fixtures);
+  await paired(page);
+  const event = linkEvents();
+  await tell(
+    page,
+    event({ is: "add", channel: THREE }),
+    event({ is: "add", channel: ONE }),
+    event({ is: "add", channel: TWO }),
+    names([
+      [ONE, "one"],
+      [TWO, "two"],
+      [THREE, "three"],
+    ]),
+    event({ is: "startEnded" }),
+  );
+  await page.until(`document.querySelectorAll(".pd-side-list [data-channel]").length === 3`);
+  await uncovered();
+  return event;
+}
+
+test("at mount the page asks for the link's state, what it was opened with and the settings, once each", async () => {
+  await open(page);
+  assert.equal((await calls(page, "sync")).length, 1);
+  assert.equal((await calls(page, "windowContent")).length, 1);
+  assert.equal((await calls(page, "prefs")).length, 1);
+});
+
+test("before this Mac is paired the window draws none of the sidebar, whatever the phase", async () => {
+  await open(page);
+  assert.equal(await count(".pd-gate"), 1, "before the first phase");
+  for (const phase of [
+    { is: "starting" },
+    { is: "unpaired" },
+    { is: "removed" },
+    { is: "keys-missing" },
+    { is: "put-back", advice: "x" },
+    { is: "fault", kind: "failed", advice: "x" },
+  ] as const) {
+    await page.emit("link:phase", phase);
+    await page.until(`document.querySelector(".pd-gate")?.dataset.phase === "${phase.is}"`);
+    assert.equal(await count(".pd-side, .pd-frame, .pd-cover, .pd-otherkey"), 0, phase.is);
+  }
+  // Nothing of a channel is asked while there is no window to show it in.
+  assert.deepEqual(await calls(page, "page"), []);
+});
+
+test("paired: the sidebar fills its column, the empty window the conversation, and no panel is open", async () => {
+  await open(page);
+  await paired(page);
+  assert.equal(await count("#pd-sidebar > .pd-side"), 1);
+  assert.equal(
+    await page.eval(`document.getElementById("pd-sidebar").classList.contains("scroll")`),
+    false,
+    "the sidebar scrolls its own list",
+  );
+  assert.equal(await page.text("#pd-conversation .pd-empty h2"), "No channels yet");
+  assert.equal(await count("#pd-panel"), 0);
+  assert.equal(await count("hr"), 1, "one divider: the sidebar's");
+  assert.equal(await count("#pd-header[data-empty]"), 1, "no channel, no header over it");
+});
+
+test("the empty window's hint follows the device list and the channel being made", async () => {
+  await open(page);
+  await page.emit("link:phase", { is: "paired" });
+  await page.until("document.querySelector('.pd-empty') !== null");
+  assert.equal(await count(".pd-empty p"), 0, "the device list is not read");
+  await page.emit("link:devices", devices({ bot: false }));
+  await page.until(`document.querySelector(".pd-empty p")?.textContent.startsWith("Add your bot")`);
+  await page.emit("link:devices", devices());
+  await page.until(
+    `document.querySelector(".pd-empty p")?.textContent.startsWith("Make one with +")`,
+  );
+  await page.emit("link:channels", {
+    creating: ONE,
+    outboxes: {},
+    faulted: [],
+    undelivered: {},
+  });
+  await page.until(`document.querySelector(".pd-side-creating")?.textContent === "Creating…"`);
+  assert.equal(await count(".pd-empty p"), 0, "a channel is being made");
+  await page.emit("link:channels", {
+    refusal: { channel: ONE, code: 4 },
+    outboxes: {},
+    faulted: [],
+    undelivered: {},
+  });
+  await page.until(`document.querySelector(".pd-side-refusal") !== null`);
+  assert.equal(await page.text(".pd-side-refusal"), "The relay refused the new channel (code 4).");
+});
+
+test("the dot starts amber and follows link:light", async () => {
+  await open(page);
+  await paired(page);
+  assert.equal(await label(), "Reconnecting…");
+  await page.emit("link:light", "connected");
+  await page.until(`document.querySelector(".pd-side-dot").ariaLabel === "Connected"`);
+});
+
+test("the cover is over the whole window, which nothing can reach under it, until no read will end", async () => {
+  await open(page);
+  await paired(page);
+  assert.equal(await covered(), true);
+  assert.equal(await page.eval(`document.querySelector(${literal(COVER)}).ariaLabel`), "Loading");
+  assert.equal(await count(`${COVER} svg`), 1, "the logo");
+  assert.equal(await page.eval(`document.querySelector(".pd-window").inert`), true);
+  assert.deepEqual(
+    await page.eval(`(() => { const r = document.querySelector(${literal(COVER)}).getBoundingClientRect();
+      return [r.left, r.top, r.width === innerWidth, r.height === innerHeight]; })()`),
+    [0, 0, true, true],
+  );
+  assert.equal(await page.style(COVER, "transition-duration"), "0.2s, 0.2s");
+  assert.equal(await page.style(COVER, "transition-timing-function"), "ease-out, ease-out");
+  await tell(page, { is: "unreached" });
+  await uncovered();
+  assert.equal(await page.eval(`document.querySelector(".pd-window").inert`), false);
+  await page.until(`getComputedStyle(document.querySelector(".pd-cover")).visibility === "hidden"`);
+  assert.equal(await page.style(COVER, "pointer-events"), "none");
+  // A spinner nobody sees stops asking for frames.
+  assert.equal(await page.style(`${COVER} .pd-spinner`, "animation-play-state"), "paused");
+});
+
+test("the cover goes once the start set is read and there is no channel to show", async () => {
+  await open(page);
+  await paired(page);
+  await tell(page, { is: "loaded" });
+  await uncovered();
+});
+
+test("with a channel, the cover waits for the first page of the channel shown", async () => {
+  await open(page);
+  await paired(page);
+  const event = linkEvents();
+  await tell(page, event({ is: "add", channel: TWO }), event({ is: "add", channel: ONE }));
+  await tell(page, { is: "loaded" });
+  await waitFor(
+    "the page of the channel shown",
+    async () => (await calls(page, "page")).length > 0,
+  );
+  assert.deepEqual(await calls(page, "page"), [{ channel: ONE }], "the lowest id's");
+  await frames(page);
+  assert.equal(await covered(), true, "a page asked is not an answer");
+  await tell(page, answered(ONE));
+  await uncovered();
+});
+
+test("the cover never comes back: not at a reset, not when the window is paired again", async () => {
+  await three();
+  await tell(page, { is: "reset" });
+  await page.until(`document.querySelector(".pd-empty") !== null`);
+  assert.equal(await covered(), false);
+  await page.emit("link:phase", { is: "unpaired" });
+  await page.until("document.querySelector('.pd-gate') !== null");
+  await page.emit("link:phase", { is: "paired" });
+  await page.until("document.querySelector('.pd-side') !== null");
+  assert.equal(await covered(), false);
+});
+
+test("the chosen channel is the lowest id until one is chosen, and its header strip is drawn", async () => {
+  await three();
+  assert.deepEqual(await rows(page), ["one", "two", "three"]);
+  assert.equal(await chosen(page), ONE);
+  assert.equal(await count(".pd-empty"), 0);
+  assert.equal(await count("#pd-header[data-empty]"), 0);
+  await page.click(`[data-channel="${TWO}"] .pd-row-main`);
+  await page.until(`document.querySelector("[data-channel='${TWO}'] [aria-current]") !== null`);
+});
+
+test("the window opens on the channel it was opened with, and follows each time it is opened again", async () => {
+  await three({ windowContent: { kind: "main", channel: THREE } });
+  assert.equal(await chosen(page), THREE);
+  await page.set({ windowContent: { kind: "main", channel: TWO } });
+  await page.emit("window:content-changed", undefined);
+  await page.until(`document.querySelector("[data-channel='${TWO}'] [aria-current]") !== null`);
+  assert.equal((await calls(page, "windowContent")).length, 2);
+  // Opened again with nothing: the choice stays.
+  await page.set({ windowContent: null });
+  await page.emit("window:content-changed", undefined);
+  await waitFor("pulled again", async () => (await calls(page, "windowContent")).length === 3);
+  await frames(page);
+  assert.equal(await chosen(page), TWO);
+});
+
+test("a deletion of the channel shown moves the choice to the one above it", async () => {
+  const event = await three();
+  await choose(page, THREE);
+  await tell(page, event({ is: "erase", channel: THREE }));
+  await page.until(`document.querySelectorAll(".pd-side-list [data-channel]").length === 2`);
+  assert.equal(await chosen(page), TWO);
+});
+
+test("the channel the arrangement names as the Panels channel leaves the list and the screen", async () => {
+  await three();
+  await choose(page, TWO);
+  await tell(page, arrangement([], { panels: TWO }));
+  await page.until(`document.querySelectorAll(".pd-side-list [data-channel]").length === 2`);
+  assert.equal(await chosen(page), ONE);
+});
+
+test("the shown channel asks its page when it changes", async () => {
+  await three();
+  await tell(page, { is: "loaded" });
+  await waitFor("the first page", async () => (await calls(page, "page")).length === 1);
+  await page.click(`[data-channel="${TWO}"] .pd-row-main`);
+  await waitFor("the next page", async () => (await calls(page, "page")).length === 2);
+  assert.deepEqual(await calls(page, "page"), [{ channel: ONE }, { channel: TWO }]);
+});
+
+test("the bar asks for pairing again only while another key answers and the relay is not reached", async () => {
+  await three();
+  assert.equal(await count(BAR), 0);
+  await page.emit("link:light", "other-key");
+  await page.until(`document.querySelector(${literal(BAR)}) !== null`);
+  await page.emit("link:relay", { reachable: true });
+  await page.until(`document.querySelector(${literal(BAR)}) === null`);
+  await page.emit("link:relay", { reachable: false });
+  await page.until(`document.querySelector(${literal(BAR)}) !== null`);
+  for (const light of ["connected", "reconnecting", "unreached", "ended"] as const) {
+    await page.emit("link:light", light);
+    await page.until(`document.querySelector(${literal(BAR)}) === null`);
+    await page.emit("link:light", "other-key");
+    await page.until(`document.querySelector(${literal(BAR)}) !== null`);
+  }
+});
+
+const ask = async () => {
+  await page.click(`${BAR} button`);
+  await page.until(`document.querySelector("dialog[open]") !== null`);
+};
+const closed = () => page.until(`document.querySelector("dialog[open]") === null`);
+
+test("the bar stands over every column, and Pair again asks with Cancel as the default", async () => {
+  await three();
+  await page.resize(942, 560);
+  await page.emit("link:light", "other-key");
+  await page.until(`document.querySelector(${literal(BAR)}) !== null`);
+  assert.equal(await page.text(`${BAR} p`), "Your relay answered with another key");
+  assert.equal(await page.text(`${BAR} button`), "Pair again…");
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(`${BAR} button`)}).ariaLabel`),
+    "Pair this Mac again",
+  );
+  const [bar, frame, scrolls] = await page.eval<[number[], number[], boolean]>(
+    `(() => { const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.top, r.height, r.width]; };
+      const page = document.documentElement;
+      return [box(".pd-otherkey"), box(".pd-frame"), page.scrollHeight > innerHeight || page.scrollWidth > innerWidth]; })()`,
+  );
+  assert.equal(bar[0], 0);
+  assert.ok((bar[1] as number) >= 36);
+  assert.equal(bar[2], 942, "over every column");
+  assert.equal(frame[0], bar[1], "the columns start under it");
+  assert.equal((frame[1] as number) + (bar[1] as number), 560);
+  assert.equal(scrolls, false, "at the window's least size");
+  assert.equal(await page.style(BAR, "padding-left"), "80px", "the traffic lights' room");
+
+  await ask();
+  assert.equal(await page.text("dialog h2"), "Pair this Mac again?");
+  assert.deepEqual(
+    await page.eval(`[...document.querySelectorAll("dialog p")].map((e) => e.textContent)`),
+    [
+      "Do this only if you made your relay again. If you did not, this network may be answering in its place: change network or check the relay's address in Settings, Relay, and keep this pairing.",
+      "Pairing again erases this Mac's keys, its pairing and the messages it has not sent.",
+    ],
+  );
+  assert.equal(await page.text("dialog button:focus"), "Cancel");
+  // A Return as the system makes it: the character is what activates a button.
+  await page.keys((["keyDown", "char", "keyUp"] as const).map((type) => ({ type, keyCode: "\r" })));
+  await closed();
+  assert.deepEqual(await calls(page, "pairAgain"), [], "Return cancels");
+  await ask();
+  await page.press("Escape");
+  await closed();
+  assert.deepEqual(await calls(page, "pairAgain"), [], "Escape cancels");
+  await ask();
+  await page.click("dialog .pd-button-prominent");
+  await closed();
+  await waitFor("pairing again", async () => (await calls(page, "pairAgain")).length === 1);
+  await page.resize(1280, 800);
+});
+
+test("the alert goes with the bar, and does not come back with it", async () => {
+  await three();
+  await page.emit("link:light", "other-key");
+  await ask();
+  await page.emit("link:relay", { reachable: true });
+  await closed();
+  await page.emit("link:relay", { reachable: false });
+  await page.until(`document.querySelector(${literal(BAR)}) !== null`);
+  await frames(page);
+  assert.equal(await count("dialog[open]"), 0);
+  assert.deepEqual(await calls(page, "pairAgain"), []);
+});
+
+test("the bar and the cover take the tokens' colours in both appearances", async () => {
+  const seen: string[] = [];
+  for (const appearance of ["Light", "Dark"] as const) {
+    await three({ prefs: { ...PREFS, appearance } });
+    await page.emit("link:light", "other-key");
+    await page.until(`document.querySelector(${literal(BAR)}) !== null`);
+    assert.equal(
+      await page.style(BAR, "background-color"),
+      await computed(page, "background-color", "var(--color-agent-soft)"),
+    );
+    assert.equal(
+      await page.style(COVER, "background-color"),
+      await computed(page, "background-color", "var(--color-bg)"),
+    );
+    seen.push(await page.style(BAR, "background-color"));
+  }
+  assert.notEqual(seen[0], seen[1]);
+});
+
+const theme = () => page.eval<string>("document.documentElement.dataset.theme");
+
+test("the window takes this Mac's appearance, and a change of it", async () => {
+  await open(page, { prefs: { ...PREFS, appearance: "Dark" } });
+  await page.until(`document.documentElement.dataset.theme === "dark"`);
+  await page.emit("prefs:changed", PREFS);
+  await page.until(`document.documentElement.dataset.theme === "light"`);
+  assert.equal(await theme(), "light");
+});
+
+const width = () =>
+  page.eval<number>(`document.getElementById("pd-sidebar").getBoundingClientRect().width`);
+const widthIs = (px: number) =>
+  page.until(`document.getElementById("pd-sidebar").getBoundingClientRect().width === ${px}`);
+const divider = () =>
+  page.eval<{ x: number; y: number }>(
+    `(() => { const r = document.querySelector("hr").getBoundingClientRect(); return { x: Math.round(r.left), y: 400 }; })()`,
+  );
+
+test("the sidebar's width is this Mac's, written once when a drag ends, and an echo during it moves nothing", async () => {
+  await three({ prefs: { ...PREFS, columns: { sidebar: 300 } } });
+  await widthIs(300);
+  const at = await divider();
+  await page.mouse("move", at.x, at.y);
+  await page.mouse("down", at.x, at.y);
+  await page.mouse("move", at.x + 20, at.y);
+  await widthIs(320);
+  await page.mouse("move", at.x + 30, at.y);
+  await widthIs(330);
+  await page.emit("prefs:changed", { ...PREFS, appearance: "Dark", columns: { sidebar: 200 } });
+  await page.until(`document.documentElement.dataset.theme === "dark"`);
+  await frames(page);
+  assert.equal(await width(), 330, "the other keys apply, the width does not jump");
+  assert.deepEqual(await calls(page, "setPrefs"), [], "nothing written during the move");
+  await page.mouse("up", at.x + 30, at.y);
+  await waitFor("the write", async () => (await calls(page, "setPrefs")).length === 1);
+  await frames(page);
+  assert.deepEqual(await calls(page, "setPrefs"), [{ columns: { sidebar: 330 } }]);
+});
+
+test("a key step writes the width, and a double click writes the default as a number", async () => {
+  await three();
+  const at = await divider();
+  await page.mouse("move", at.x, at.y);
+  await page.mouse("down", at.x, at.y);
+  await page.mouse("up", at.x, at.y);
+  await page.press("Right");
+  await widthIs(258);
+  await waitFor("the step", async () => (await calls(page, "setPrefs")).length === 1);
+  const now = await divider();
+  await page.mouse("move", now.x, now.y);
+  await page.mouse("down", now.x, now.y);
+  await page.mouse("up", now.x, now.y);
+  await page.mouse("down", now.x, now.y, { clicks: 2 });
+  await page.mouse("up", now.x, now.y, { clicks: 2 });
+  await widthIs(248);
+  await waitFor("the reset", async () => (await calls(page, "setPrefs")).length === 2);
+  assert.deepEqual(await calls(page, "setPrefs"), [
+    { columns: { sidebar: 258 } },
+    { columns: { sidebar: 248 } },
+  ]);
+  await page.emit("prefs:changed", { ...PREFS, columns: { sidebar: 248 } });
+  await frames(page);
+  assert.equal(await width(), 248, "the default stays after the echo");
+});
+
+test("a fold is this Mac's: read from the settings and written whole", async () => {
+  const other = sectionId(0xb2);
+  await three({ prefs: { ...PREFS, folded: [other] } });
+  await tell(
+    page,
+    arrangement([
+      { id: WORK, name: "Work", channels: [TWO], parent: null },
+      { id: other, name: "Home", channels: [THREE], parent: null },
+    ]),
+  );
+  await page.until(`document.querySelectorAll(".pd-side-fold").length === 2`);
+  assert.deepEqual(await rows(page), ["two", "one"], "Home is folded as it was left");
+  await page.click(`[data-section="${WORK}"] .pd-side-fold`);
+  await waitFor("the write", async () => (await calls(page, "setPrefs")).length === 1);
+  assert.deepEqual(await calls(page, "setPrefs"), [{ folded: [WORK, other] }]);
+  assert.deepEqual(await rows(page), ["one"]);
+});
+
+test("with no title bar, the window is moved by the gate, the cover, the bar and the header", async () => {
+  await open(page);
+  const region = (selector: string) => page.style(selector, "app-region");
+  assert.equal(await region(".pd-gate"), "drag");
+  await paired(page);
+  assert.equal(await region(COVER), "drag");
+  assert.equal(await region("#pd-header"), "drag");
+  // With no channel the strip is the conversation's ground, with no line under it.
+  assert.equal(await page.style("#pd-header", "border-bottom-width"), "0px");
+  await tell(page, { is: "unreached" });
+  await uncovered();
+  // A cover that is gone keeps no region over the controls under it.
+  assert.equal(await region(COVER), "none");
+  await page.emit("link:light", "other-key");
+  await page.until(`document.querySelector(".pd-otherkey") !== null`);
+  assert.equal(await region(".pd-otherkey"), "drag");
+  assert.equal(await region(".pd-otherkey button"), "no-drag");
+});
+
+test("a link that starts again leaves the window, amber, until it says another phase", async () => {
+  await open(page);
+  await paired(page);
+  await tell(page, { is: "unreached" });
+  await uncovered();
+  await page.emit("link:light", "connected");
+  // What the main process says when the link's process ends (`link-client.ts`).
+  await page.emit("link:phase", { is: "starting" });
+  await page.emit("link:light", "reconnecting");
+  await page.until(`document.querySelector(".pd-side-dot")?.ariaLabel === "Reconnecting…"`);
+  assert.equal(await count(".pd-gate"), 0);
+  assert.equal(await covered(), false);
+  // It gave up: that phase is the gate's, and a start after it is a start.
+  await page.emit("link:phase", { is: "fault", kind: "failed", advice: "Retry." });
+  await page.until(`document.querySelector(".pd-gate") !== null`);
+  await page.emit("link:phase", { is: "starting" });
+  await page.until(`document.querySelector('.pd-gate[data-phase="starting"]') !== null`);
+  assert.equal(await count(".pd-side"), 0);
+});
+
+test("a press on a divider that moves only up or down writes no width", async () => {
+  await three();
+  const at = await divider();
+  await page.mouse("move", at.x, at.y);
+  await page.mouse("down", at.x, at.y);
+  await page.mouse("move", at.x, at.y + 6);
+  await page.mouse("up", at.x, at.y + 6);
+  await frames(page);
+  assert.deepEqual(await calls(page, "setPrefs"), []);
+});
+
+test("a divider that goes away during a drag leaves the width written", async () => {
+  await three();
+  const at = await divider();
+  await page.mouse("move", at.x, at.y);
+  await page.mouse("down", at.x, at.y);
+  await page.mouse("move", at.x + 20, at.y);
+  await widthIs(268);
+  await page.emit("link:phase", { is: "fault", kind: "failed", advice: "Retry." });
+  await page.until(`document.querySelector("hr") === null`);
+  await waitFor("the write", async () => (await calls(page, "setPrefs")).length === 1);
+  await page.mouse("up", at.x + 20, at.y);
+  assert.deepEqual(await calls(page, "setPrefs"), [{ columns: { sidebar: 268 } }]);
+});
