@@ -4,8 +4,8 @@
  * an agent, a chat or what only one of them has: the core and the seams are written for any agent
  * and any chat. A module's own name is one of the words, and its directory one of the homes, from
  * the directories themselves; the rest it declares itself, as the `words` of its registry entry.
- * `src/protocol/` and `src/relay/`, the relay chat's protocol and its server, may say `relay` alone,
- * and so may the files named in `RELAY_STARTERS`, which start the relay's program.
+ * `src/protocol/`, `src/relay/` and `src/relay-link/`, the relay chat's protocol, its server and the
+ * dial to it, may say `relay` alone, and so may the files named in `RELAY_STARTERS`, which start the relay's program.
  * Comments are exempt: they may say what was measured, and on what.
  *
  * The scans by what they catch: `named` (a module's names, anywhere in `src/` outside the
@@ -61,9 +61,9 @@ export const WORDS = wordsOf(SRC);
 /** Where the words belong: a path under `src/` with forward slashes, or a folder of it. */
 export const HOMES = [...moduleDirectories(SRC), "registry.ts"];
 
-// The relay chat's protocol and the relay itself are that chat's own pieces: its name is at home
-// there, and every other module's words are not.
-const RELAY_PIECES = ["protocol/", "relay/"];
+// The relay chat's protocol, the relay itself and the dial to it are that chat's own pieces: its name
+// is at home there, and every other module's words are not.
+const RELAY_PIECES = ["protocol/", "relay/", "relay-link/"];
 const RELAY = "relay";
 
 // The files that start the relay's program, which runs as a process of its own (relay design 2.1),
@@ -148,6 +148,8 @@ test("the directories of this repository are the modules it has", () => {
 test("the protocol and the relay may say relay and no other module's word", () => {
   assert.deepEqual(strayWords("protocol/x.ts", "const relayKey = 1;"), []);
   assert.deepEqual(strayWords("relay/x.ts", "const relayKey = 1;"), []);
+  assert.deepEqual(strayWords("relay-link/x.ts", "const relayKey = 1;"), []);
+  assert.deepEqual(strayWords("relay-link/x.ts", 'const agent = "claude";'), ["1: claude"]);
   assert.deepEqual(strayWords("protocol/x.ts", 'const agent = "claude";'), ["1: claude"]);
   assert.deepEqual(strayWords("relay/x.ts", 'const agent = "claude";'), ["1: claude"]);
   assert.deepEqual(strayWords("core/x.ts", "const relayKey = 1;"), ["1: relay"]);
@@ -597,7 +599,11 @@ export function toolLeaks(
   labels: ReadonlySet<string>,
 ): string[] {
   const found: string[] = [];
-  for (const path of filesOf(src, ["core", "chat", "protocol", "platform-node", "relay"], true)) {
+  for (const path of filesOf(
+    src,
+    ["core", "chat", "protocol", "platform-node", "relay", "relay-link"],
+    true,
+  )) {
     const file = relative(src, path).split(sep).join("/");
     for (const hit of unlabelled(file, readFileSync(path, "utf8"), names, labels)) {
       found.push(`${file}:${hit}`);
@@ -627,8 +633,10 @@ test("no source of the core, the chat or the entry files holds a tool name an ag
 
 /** The whole-string `literals` of every module, for the core and the entry files. */
 export function moduleLiteralLeaks(src: string, literals: readonly string[]): string[] {
-  return leaks(src, filesOf(src, ["core", "protocol", "platform-node", "relay"], true), (source) =>
-    literalsNamed(source, literals),
+  return leaks(
+    src,
+    filesOf(src, ["core", "protocol", "platform-node", "relay", "relay-link"], true),
+    (source) => literalsNamed(source, literals),
   );
 }
 
@@ -808,7 +816,7 @@ export function sdkLeaks(
 ): string[] {
   return leaks(
     src,
-    filesOf(src, ["core", "chat", "protocol", "platform-node", "relay"], true),
+    filesOf(src, ["core", "chat", "protocol", "platform-node", "relay", "relay-link"], true),
     (s) => sdkNamed(s, forbidden),
     allowed,
   );
@@ -911,7 +919,7 @@ test("the core, the chat and the entry files hold no model alias of the agent", 
   assert.ok(aliases.includes("opus"), "the recording lists the alias the audit used");
   const found = leaks(
     SRC,
-    filesOf(SRC, ["core", "chat", "protocol", "platform-node", "relay"], true),
+    filesOf(SRC, ["core", "chat", "protocol", "platform-node", "relay", "relay-link"], true),
     (s) => literalsNamed(s, aliases),
   );
   assert.deepEqual(found, []);
@@ -960,7 +968,7 @@ export function agentWordLeaks(
 ): string[] {
   return leaks(
     src,
-    filesOf(src, ["core", "chat", "protocol", "platform-node", "relay"], true),
+    filesOf(src, ["core", "chat", "protocol", "platform-node", "relay", "relay-link"], true),
     (s) => literalsNamed(s, literals),
     allowed,
   );

@@ -1,15 +1,32 @@
 import { join } from "node:path";
-import { app, BrowserWindow, ipcMain, protocol, session, systemPreferences } from "electron";
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  powerMonitor,
+  protocol,
+  session,
+  systemPreferences,
+  type UtilityProcess,
+  utilityProcess,
+} from "electron";
 import { WINDOWS } from "../host-interface.ts";
 import manifest from "../package.json" with { type: "json" };
 import { computerNameOnce } from "./computer-name.ts";
 import { createMainHandlers, type System } from "./handlers.ts";
+import { createLinkClient } from "./link-client.ts";
 import { lockContents, lockSession } from "./lockdown.ts";
 import { createPrefs } from "./prefs.ts";
 import { createRouter, type Router, unbuilt } from "./router.ts";
 import { type PolicyName, pagesHandler } from "./scheme.ts";
 import { electronSystem } from "./system.ts";
 import { createWindows } from "./windows.ts";
+
+// The link's entry: the TypeScript file in a development run, the compiled one in the pack, which
+// keeps the layout `tsc` gives it (`desktop/` beside `src/`).
+const LINK_ENTRY = import.meta.filename.endsWith(".ts")
+  ? join(import.meta.dirname, "..", "link", "main.ts")
+  : join(import.meta.dirname, "..", "link", "desktop", "link", "main.js");
 
 /** What a test run changes. The product starts with none, so nothing in a release build can. */
 export interface Options {
@@ -21,12 +38,16 @@ export interface Options {
   policy?: PolicyName;
   /** The window stays hidden and is not throttled in the background. */
   hidden?: boolean;
+  /** The link's output is piped, for the run to read; the product discards it. */
+  linkPiped?: boolean;
 }
 
 export interface Running {
   window: BrowserWindow;
-  /** Delivers the events of the contract (the link's producers are P1's). */
+  /** Delivers the events of the contract: the main process's own, and the link's. */
   router: Router;
+  /** The link's process, the last one forked; for tests. */
+  linkProcess(): UtilityProcess | undefined;
   /** The windows, for the menu bar item's panel (P10) and for tests. */
   windows: ReturnType<typeof createWindows>;
   /** What Electron does for a page; the handlers call its methods when they run, so a test replaces them. */
@@ -35,7 +56,7 @@ export interface Running {
 
 /**
  * Starts the app: every setting that must come before `ready`, then the session, the message
- * handlers and the window. Returns undefined in the second instance, which quits at once. Call it
+ * handlers, the link's process and the window. Returns undefined in the second instance, which quits at once. Call it
  * from the entry's first turn, since the scheme is registered before `ready`.
  */
 export async function start(options: Options = {}): Promise<Running | undefined> {
@@ -66,6 +87,10 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     { scheme: "app", privileges: { standard: true, secure: true } },
   ]);
   app.on("web-contents-created", (_event, contents) => lockContents(contents));
+  // The Mac's name, one value for `app:info` and the link's `init`. The window waits for the link's
+  // client, which needs it, so the lookup starts here, beside `ready`.
+  const ownName = computerNameOnce();
+  void ownName();
   await app.whenReady();
 
   const pages = options.pages ?? join(import.meta.dirname, "..", "out", "pages");
@@ -80,8 +105,9 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   await lockSession(session.defaultSession);
   // The table is filled once the router exists: the handlers deliver through it and the windows register with it.
   const main = unbuilt("main");
-  const ownName = computerNameOnce(); // read on first use, then the one value `app:info` answers
-  const router = createRouter({ main, link: unbuilt("link") });
+  // Filled by the link's client, which delivers through the router.
+  const link = unbuilt("link");
+  const router = createRouter({ main, link });
   router.install(ipcMain);
   const windows = createWindows({ hidden: options.hidden ?? false, router });
   const system = electronSystem();
@@ -102,6 +128,41 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     },
   );
 
+  let linkProcess: UtilityProcess | undefined;
+  const client = createLinkClient({
+    // The link gets no variable of this process: its data folder arrives in `init`. Electron takes an
+    // empty `env` for none given and hands the child the whole of this one (measured 2026-12-08,
+    // Electron 45.6.1), so it holds one variable, which nothing reads.
+    fork: () => {
+      linkProcess = utilityProcess.fork(LINK_ENTRY, [], {
+        serviceName: "pardner-link",
+        env: { PARDNER_LINK: "1" },
+        stdio: options.linkPiped ? "pipe" : "ignore",
+      });
+      return linkProcess;
+    },
+    init: {
+      data: app.getPath("userData"),
+      set: manifest.identifier.endsWith(".dev") ? "dev" : "release",
+      ownName: await ownName(),
+    },
+    router,
+  });
+  Object.assign(link, client.link);
+  powerMonitor.on("resume", () => client.networkUp());
+  // The quit waits for the link to give its stores back: the client kills one that does not in 5 s.
+  let stopped = false;
+  app.on("will-quit", (event) => {
+    if (stopped) return;
+    event.preventDefault();
+    void client.stop().then(() => {
+      stopped = true;
+      // On a turn of its own: with no link process the stop is over at once, still inside the quit
+      // that was just prevented, where Electron ignores a second one.
+      setImmediate(() => app.quit());
+    });
+  });
+
   const window = await windows.showMain();
-  return { window, router, windows, system };
+  return { window, router, windows, system, linkProcess: () => linkProcess };
 }

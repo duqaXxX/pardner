@@ -6,8 +6,9 @@
  * (Electron reads "packaged" from it), the fuses, then an ad hoc signature. No archive: its
  * integrity check has no anchor without a real signature (design 6). The app holds what the pack
  * builds itself, in a folder of its own that is removed after: the pages and the preload by Vite,
- * and the main process as JavaScript compiled by `tsc` (design 3.3), so that no `.ts` file ships
- * and a stale build in `desktop/out/` cannot be packed. The app is left under `desktop/out/` unless
+ * the main process and the link as JavaScript compiled by `tsc` (design 3.3), so that no `.ts` file
+ * ships, and the link's key store addon (`desktop/native/build.sh`), so that a stale build in
+ * `desktop/out/` cannot be packed. The app is left under `desktop/out/` unless
  * a folder is given; a copy of the same name there is replaced.
  */
 import { execFileSync } from "node:child_process";
@@ -21,7 +22,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { electronBinary } from "./electron-binary.ts";
 import { frameworkBinary, RELEASE_FUSES, setFuses } from "./fuses.ts";
 
@@ -37,20 +38,22 @@ export const SETS = {
 export type SetName = keyof typeof SETS;
 
 /**
- * Builds the pages and the preload (Vite) and compiles the main process (`tsc`) into `stage`. The
- * environment has no `NODE_ENV`: a test run sets it, and React would build its development runtime.
+ * Builds the pages and the preload (Vite), compiles the main process and the link (`tsc`) and builds
+ * the addon into `stage`. The environment has no `NODE_ENV`: a test run sets it, and React would
+ * build its development runtime.
  */
 function build(stage: string): void {
   const { NODE_ENV: _, ...env } = process.env;
-  const run = (script: string[], args: string[]) => {
-    const tool = join(ROOT, "node_modules", ...script);
+  const exec = (what: string, file: string, args: string[], environment = env) => {
     try {
-      execFileSync(process.execPath, [tool, ...args], { cwd: ROOT, env, stdio: "pipe" });
+      execFileSync(file, args, { cwd: ROOT, env: environment, stdio: "pipe" });
     } catch (error) {
       const { stdout, stderr } = error as { stdout: Buffer; stderr: Buffer };
-      throw new Error(`${script.join("/")} failed:\n${stdout}${stderr}`.slice(0, 4000));
+      throw new Error(`${what} failed:\n${stdout}${stderr}`.slice(0, 4000));
     }
   };
+  const run = (script: string[], args: string[]) =>
+    exec(script.join("/"), process.execPath, [join(ROOT, "node_modules", ...script), ...args]);
   const vite = ["vite", "bin", "vite.js"];
   // `--bypass-lock`: each build goes to a folder of its own, so it may run beside another build.
   for (const [config, folder] of [
@@ -62,10 +65,22 @@ function build(stage: string): void {
       ...["--outDir", join(stage, folder), "--bypass-lock"],
     ]);
   }
-  run(
-    ["typescript", "bin", "tsc"],
-    [...["-p", join(DESKTOP, "main", "tsconfig.json")], ...["--outDir", join(stage, "main-js")]],
-  );
+  for (const [project, folder] of [
+    ["main", "main-js"],
+    ["link", "link-js"],
+  ] as const) {
+    run(
+      ["typescript", "bin", "tsc"],
+      [...["-p", join(DESKTOP, project, "tsconfig.json")], ...["--outDir", join(stage, folder)]],
+    );
+  }
+  // Where the compiled link looks for it (`DEV_ADDON`). `build.sh` takes the Node-API headers of the
+  // `node` on the path, which is made the one that packs.
+  const addon = join(stage, "link-js", "desktop", "out", "native");
+  exec("desktop/native/build.sh", join(DESKTOP, "native", "build.sh"), [addon], {
+    ...env,
+    PATH: `${dirname(process.execPath)}${delimiter}${env.PATH}`,
+  });
 }
 
 /**
@@ -103,6 +118,8 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
   mkdirSync(join(files, "out"), { recursive: true });
   // The whole compiled folder: `main/` imports the contract (`host-interface.js`, `shape.js`) from beside it.
   cpSync(join(stage, "main-js"), files, { recursive: true });
+  // Apart from it: the link's output holds `desktop/` and `src/` side by side, as its imports ask.
+  cpSync(join(stage, "link-js"), join(files, "link"), { recursive: true });
   cpSync(join(stage, "pages"), join(files, "out", "pages"), { recursive: true });
   cpSync(join(stage, "preload"), join(files, "out", "preload"), { recursive: true });
   const version = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version as string;

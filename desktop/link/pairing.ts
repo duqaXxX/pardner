@@ -1,0 +1,871 @@
+/**
+ * The pairing's controller (P1 design 2.5; the frozen app's `PairingController`): the launch table,
+ * the one connection and its events, the light, the relay's state, the retyped secret, Cancel, Pair
+ * again, Retry, the relay's address, the erase, and the recovery key's sheet and entry (`sheet.ts`).
+ * The two forms are `setup.ts`'s, and the stored recovery's resume is `recovery.ts`'s.
+ *
+ * There is no lock: the process is one thread, so what runs between two awaits is not interrupted,
+ * as on the frozen app's actor. Four things order what does await: the events of a connection are
+ * handled one after another and dropped once it is not the running one; `serially` is the one queue
+ * of the acts that write the store around a wait; `Pair again`, `Retry` and a recovery's start run
+ * one at a time; and a later stop waits for an earlier one.
+ *
+ * A connection is started in this order: the link store, the connection, `hub.reset()`, each
+ * `connecting`, then `start()`. Its `on` calls `hub.heard(event)` and each `heard` in the same turn,
+ * then queues the pairing's own handling and each `handle`.
+ */
+
+import { RenamedOnly } from "../../src/platform-node/key-file.ts";
+import { KeyStoreFault } from "../../src/platform-node/key-store.ts";
+import { createNodePlatform, type NodePlatform } from "../../src/platform-node/platform.ts";
+import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
+import {
+  inspectPairingString,
+  pairingString,
+  RECEIVE,
+  SIGN,
+  type View,
+} from "../../src/protocol/index.ts";
+import type { Bytes } from "../../src/protocol/platform.ts";
+import type { RecoverOptions } from "../../src/protocol/recover.ts";
+import type { DevicesState, Events, Phase, Results } from "../host-interface.ts";
+import {
+  JOIN_MISMATCH,
+  JOIN_UNMADE,
+  KEYS_WITHOUT_STORE,
+  LINK_FAULT,
+  MALFORMED_STORE,
+  NEWER_STORE,
+  NO_ENCLAVE,
+  PUT_BACK,
+  RETRY,
+  STORE_FAILED,
+} from "./advice.ts";
+import {
+  RelayConnection,
+  type RelayEvent,
+  type RelayOptions,
+  type Submitted,
+} from "./connection.ts";
+import { NO_DEVICES } from "./devices-state.ts";
+import type { Hub } from "./hub.ts";
+import { log } from "./log.ts";
+import { PairingFault, type PairingState } from "./pairing-store.ts";
+import { ProtocolFault, reason, sentence } from "./problem.ts";
+import { dropRecoveryKeys, launchRecovery } from "./recovery.ts";
+import { readAddress, readHex, relayAddress } from "./relay-address.ts";
+import { type Forms, join, setUp } from "./setup.ts";
+import { type Answered, createAsks } from "./sheet.ts";
+import type { Stores } from "./stores.ts";
+import type { Handlers } from "./table.ts";
+
+/** The requests this controller answers; the recovery's are `devices.ts`'s. */
+export type PairingChannel =
+  | "pairing:set-up"
+  | "pairing:retype-secret"
+  | "pairing:cancel"
+  | "pairing:pair-again"
+  | "pairing:retry"
+  | "pairing:join"
+  | "pairing:change-relay"
+  | "pairing:sheet-answer"
+  | "pairing:key-answer"
+  | "pairing:recovery-key";
+
+/** What `init` gave, and what the process made for it. */
+export interface LinkEnvironment {
+  readonly data: string;
+  readonly set: "release" | "dev";
+  /** This Mac's name, as the join form shows it. */
+  readonly ownName?: string | undefined;
+  readonly hub: Hub;
+  /** Opens the stores under `data`; throws what a store or the addon throws, and then holds nothing. */
+  openStores(): Stores;
+  /** Makes a connection; the tests give one they speak for. */
+  readonly connect?: (options: RelayOptions) => RelayConnection;
+}
+
+/** What `devices.ts` and `channels.ts` hang on the pairing. */
+export interface LinkHooks {
+  /** A connection is about to start, after the `reset`: what the last one told is not this one's. */
+  connecting?(connection: RelayConnection): void;
+  /** An event of the running connection, in the driver's own turn: for state a stop must not overtake. */
+  heard?(event: RelayEvent): void;
+  /** The same event after the pairing handled it; the next event waits for the answer. */
+  handle?(event: RelayEvent): void | Promise<void>;
+  /** The connection was stopped. */
+  stopped?(): void;
+  /** Everything of the pairing is being erased, inside `eraseAll`, before the keys go. */
+  erasing?(): void | Promise<void>;
+  /** The devices as they read with no connection yet: said at launch, over what main kept. */
+  devices?(): DevicesState;
+  /**
+   * `pairing:cancel` while the phase is `recovering`, except at `type-key`: there, as at a sheet,
+   * the pairing ends what is asked as `cancelled` and the code that asked it decides.
+   */
+  cancelRecovery?(): Promise<Results["pairing:cancel"]>;
+}
+
+/** What the pairing offers the two files beside it. */
+export interface PairingCore {
+  readonly env: LinkEnvironment;
+  /** The open stores; throws while there are none. */
+  stores(): Stores;
+  /** The platform over the stores' keys, one for the process. */
+  platform(): NodePlatform;
+  /**
+   * The pairing held: the last one written, or the one a launch read past `keys-made` with both keys.
+   * None otherwise, whatever the file holds: what is on disk is `stores().pairing.load()`.
+   */
+  state(): PairingState | undefined;
+  /**
+   * Writes it whole, then holds it; throws what the store throws and holds the last one written. A
+   * write whose file is in place and whose folder's flush failed counts as written.
+   */
+  write(state: PairingState): void;
+  /** `write`, or the fault `Pardner could not save the pairing` and `false`. */
+  save(state: PairingState): boolean;
+  phase(): Phase;
+  /** Holds the phase and publishes `link:phase`. */
+  setPhase(phase: Phase): void;
+  /** The app quits: nothing more is started, written or erased. */
+  readonly isShutDown: boolean;
+  /** `pairing:cancel` asked the act in hand to stop; the act that starts one clears it. */
+  cancelRequested: boolean;
+  /** The running connection, none while stopped. */
+  connection(): RelayConnection | undefined;
+  /** Makes the connection of `state` and starts it; call it with none running. */
+  startConnection(state: PairingState, recover?: RecoverOptions): void;
+  /** Resolves once the connection ended and gave its store back. */
+  stopConnection(): Promise<void>;
+  /** Places a device log entry on the running connection; an answer `removed` ends this pairing. */
+  submit(kind: 1 | 2 | 3 | 4, signed: Bytes, sig: Bytes): Promise<Submitted>;
+  /** Stops the connection on a fault of the protocol's code, said as the `failed` fault. */
+  hostFaulted(why: string): Promise<void>;
+  /** The connection, the keys, the link's files, the avatars and, unless kept, the pairing; in that order. */
+  eraseAll(options?: { keepingPairing?: boolean }): Promise<void>;
+  /** The devices' one queue: `work` runs once every turn before it ended. Not reentrant, and `eraseAll` takes a turn. */
+  serially<T>(work: () => Promise<T>): Promise<T>;
+  /**
+   * The queue of the acts that one screen offers together: `act` runs once those before it ended.
+   * Not reentrant. It may take a turn of `serially`, never the reverse, and it waits for no person.
+   */
+  inTurn<T>(act: () => Promise<T>): Promise<T>;
+  /**
+   * Shows the recovery key that `platform().showRecovery` has just handed over: phase `sheet`,
+   * resolved by `pairing:sheet-answer`. Call it from `setting-up` or the recovery's step `starting`;
+   * from any other phase it is not shown and answers `stopped`.
+   *
+   * A pending sheet or entry is ended here: `pairing:cancel` ends it as `cancelled`; the app's quit,
+   * a removal, a connection that ends on a fault, Retry and an erase end it as `stopped`.
+   */
+  sheet(context: string): Promise<Answered>;
+  /**
+   * Waits for `pairing:key-answer` and, on `confirmed`, holds the 32 bytes it parses to for the next
+   * `platform().enterRecovery`. The caller publishes the step `type-key` first; from any other phase
+   * it answers `stopped`. Ended as `sheet` is.
+   */
+  typedKey(): Promise<Answered>;
+  /** Ends a pending sheet or entry as `stopped` and wipes the keys they hold. */
+  dropAsks(): void;
+  /** Adds hooks; call it before `launch`. */
+  use(hooks: LinkHooks): void;
+}
+
+export interface Pairing {
+  readonly core: PairingCore;
+  readonly handlers: Handlers<PairingChannel>;
+  /**
+   * Opens the stores and decides the phase. It resolves once calls can be answered, so it waits for
+   * no person and no relay, and it never rejects: a failure is a phase.
+   */
+  launch(): Promise<void>;
+  /** The Mac woke. */
+  networkUp(): void;
+  /** The app quits: the connection ends, a held secret is wiped and the stores close. */
+  stop(): Promise<void>;
+}
+
+/** The stages whose device the relay's log may hold, so that "removed" means something. */
+const removable = (state: PairingState | undefined) =>
+  state !== undefined && ["paired", "joining", "recovering", "recovered"].includes(state.stage);
+
+/** A host name is case-insensitive and kept lowercased; an IPv6 literal (it holds a colon) is left as typed. */
+const lowered = (host: string) => (host.includes(":") ? host : host.toLowerCase());
+
+/** The pairing controller over `env`; nothing is opened or said until `launch`. */
+export function createPairing(env: LinkEnvironment): Pairing {
+  let stores: Stores | undefined;
+  let platform: NodePlatform | undefined;
+  let state: PairingState | undefined;
+  let phase: Phase = { is: "starting" };
+  const hooks: LinkHooks[] = [];
+  let shutDown = false;
+  let stopping: Promise<void> | undefined;
+  let cancelRequested = false;
+  let launching = false;
+  const asks = createAsks();
+
+  /** The running connection, and the end of the handling of what it told so far. */
+  interface Run {
+    connection: RelayConnection;
+    handled: Promise<void>;
+  }
+  let run: Run | undefined;
+  let ending: Promise<void> = Promise.resolve();
+  let turns: Promise<unknown> = Promise.resolve();
+  let acts: Promise<unknown> = Promise.resolve();
+  /** A refusal 2 asked for the secret and none was retyped yet. */
+  let refused = false;
+  /** A retyped secret is on its way: the refusal of the old one may still arrive, until the next dial. */
+  let secretRetyped = false;
+  /** Whether the last dial to end reached the relay. */
+  let reachable = true;
+  let light: Events["link:light"] = "reconnecting";
+  let present: string[] | null = null;
+
+  const now = () => phase;
+  const setPhase = (next: Phase) => {
+    phase = next;
+    env.hub.publish("link:phase", next);
+  };
+  const failed = (advice: string) => setPhase({ is: "fault", kind: "failed", advice });
+
+  // The light, the presence and the relay are said when they change.
+  const said = new Map<string, string>();
+  function tell<E extends "link:light" | "link:present" | "link:relay">(
+    event: E,
+    payload: Events[E],
+  ): void {
+    const text = JSON.stringify(payload);
+    if (said.get(event) === text) return;
+    said.set(event, text);
+    env.hub.publish(event, payload);
+  }
+  function setLight(next: Events["link:light"]): void {
+    light = next;
+    tell("link:light", light);
+  }
+  function setPresent(next: string[] | null): void {
+    present = next;
+    tell("link:present", present);
+  }
+  const tellRelay = () =>
+    tell("link:relay", {
+      reachable,
+      ...(state && {
+        relay: { address: relayAddress(state.relay), key: toHex(state.relay.key) },
+      }),
+    });
+  function setReachable(next: boolean): void {
+    reachable = next;
+    tellRelay();
+  }
+  /** A dial in flight keeps a red light: only a rest or another answer changes it. */
+  const dialed = () => {
+    if (light !== "unreached" && light !== "other-key") setLight("reconnecting");
+  };
+
+  // MARK: the stores
+
+  const opened = (): Stores => {
+    if (!stores) throw new Error("the stores are not open");
+    return stores;
+  };
+  const platformMade = (): NodePlatform => {
+    platform ??= createNodePlatform(asks.person, { keyStore: opened().keys });
+    return platform;
+  };
+  function publicKey(name: string): Bytes {
+    const key = platformMade().publicKey(name);
+    if (!key.ok) throw new KeyStoreFault(reason(key.error));
+    return key.value;
+  }
+  /** Holds the pairing, or none, and says its relay. */
+  function hold(next: PairingState | undefined): void {
+    state = next;
+    if (!next) reachable = true; // what the last dial found was of the pairing that goes
+    tellRelay();
+  }
+  function write(next: PairingState): void {
+    try {
+      opened().pairing.write(next);
+    } catch (error) {
+      if (!(error instanceof RenamedOnly)) throw error;
+    }
+    hold(next);
+  }
+  function save(next: PairingState): boolean {
+    try {
+      write(next);
+      return true;
+    } catch (error) {
+      failed(sentence("Pardner could not save the pairing", error, RETRY));
+      return false;
+    }
+  }
+  function serially<T>(work: () => Promise<T>): Promise<T> {
+    const turn = turns.then(work);
+    turns = turn.catch(() => {});
+    return turn;
+  }
+  /**
+   * `Pair again`, `Retry` and a recovery's start, which one screen offers together: each reads the
+   * phase once the one before it ended. Apart from `serially`, which each may take for an erase.
+   */
+  function inTurn<T>(act: () => Promise<T>): Promise<T> {
+    const turn = acts.then(act);
+    acts = turn.catch(() => {});
+    return turn;
+  }
+
+  // MARK: the connection
+
+  function startConnection(
+    next: PairingState,
+    options: Pick<RelayOptions, "enrol" | "recover"> = {},
+  ): void {
+    if (shutDown) return;
+    const store = opened().openLink({
+      signing: publicKey(SIGN),
+      receiving: publicKey(RECEIVE),
+      relay: next.relay.key,
+    });
+    const mine = { handled: Promise.resolve() } as Run;
+    try {
+      mine.connection = (env.connect ?? ((o) => new RelayConnection(o)))({
+        platform: platformMade(),
+        person: next.person as Bytes, // every stage that connects holds one (`pairing-store.ts`)
+        endpoint: { host: next.relay.host, port: next.relay.port, pin: next.relay.key },
+        store,
+        on: (event) => on(mine, event),
+        ...options,
+        ...(env.ownName !== undefined && { ownName: env.ownName }),
+        // The name typed at setup or at a join (names design 4.2, 4.3).
+        ...(next.name !== undefined && { typedName: next.name }),
+      });
+      env.hub.reset();
+      for (const hook of hooks) hook.connecting?.(mine.connection);
+    } catch (error) {
+      store.close();
+      throw error;
+    }
+    run = mine;
+    [refused, secretRetyped] = [false, false];
+    setLight("reconnecting");
+    setReachable(true);
+    mine.connection.start();
+  }
+
+  function stopConnection(): Promise<void> {
+    const mine = run;
+    run = undefined;
+    setPresent(null);
+    setLight("ended");
+    for (const hook of hooks) hook.stopped?.();
+    if (mine) ending = Promise.all([ending, mine.connection.stop()]).then(() => {});
+    return ending;
+  }
+
+  /** Stops the connection and says why: the phase is set before the wait, so nothing finds the old one. */
+  async function end(next: Phase): Promise<void> {
+    dropRecoveryKeys(core);
+    const ended = stopConnection();
+    setPhase(next);
+    await ended;
+  }
+  const markRemoved = () => end({ is: "removed" });
+  const hostFaulted = (why: string) => end({ is: "fault", kind: "failed", advice: why });
+
+  function on(mine: Run, event: RelayEvent): void {
+    if (run !== mine) return;
+    env.hub.heard(event);
+    for (const hook of hooks) hook.heard?.(event);
+    mine.handled = mine.handled
+      .then(async () => {
+        if (run !== mine) return;
+        await handle(mine, event);
+        for (const hook of hooks) {
+          if (run !== mine) return;
+          await hook.handle?.(event);
+        }
+      })
+      .catch(() => log("listener-failed"));
+  }
+
+  async function handle(mine: Run, event: RelayEvent): Promise<void> {
+    switch (event.do) {
+      case "dialing":
+        secretRetyped = false;
+        dialed();
+        setPresent(null);
+        break;
+      case "reached":
+        setReachable(true);
+        dialed();
+        break;
+      case "unreached":
+        setReachable(false);
+        setLight(event.otherKey ? "other-key" : "unreached");
+        break;
+      case "enrolled":
+        becomePaired();
+        break;
+      case "enrol-refused":
+        askForSecret();
+        break;
+      case "devices":
+        setReachable(true);
+        becomePaired();
+        await completeJoin(event);
+        break;
+      case "delivered":
+        for (const view of event.views) {
+          if (run !== mine) return;
+          await deliver(view);
+        }
+        break;
+      case "faulted":
+        await hostFaulted(event.sentence);
+        break;
+      case "store-failed":
+        await end({ is: "fault", kind: "failed", advice: STORE_FAILED });
+        break;
+    }
+  }
+
+  /** What of a delivered view the pairing acts on; the pages get it whole from the hub. */
+  async function deliver(view: View): Promise<void> {
+    setReachable(true);
+    switch (view.do) {
+      case "rest":
+        setLight("connected");
+        becomePaired();
+        break;
+      case "present":
+        setPresent(view.bots.map(toHex).sort());
+        break;
+      case "refused":
+        setLight("unreached");
+        if (view.reason === 2 && state?.stage === "enrolling") askForSecret();
+        else if (view.reason === 2 && phase.is === "joining" && !phase.waiting)
+          setPhase({ ...phase, waiting: true });
+        else if (view.reason === 1 && removable(state)) await markRemoved();
+        break;
+      case "put-back":
+        await end({ is: "put-back", advice: PUT_BACK });
+        break;
+      case "fault":
+        await end({ is: "link-faulted", advice: LINK_FAULT });
+        break;
+    }
+  }
+
+  function askForSecret(): void {
+    if (state?.stage !== "enrolling" || secretRetyped || refused) return;
+    refused = true;
+    setPhase({ is: "enrolling", asksSecret: true });
+  }
+
+  /** The first `served` of the first device: entry 0 is placed. */
+  function becomePaired(): void {
+    if (state?.stage !== "enrolling") return;
+    const { genesis: _, ...rest } = state;
+    if (save({ ...rest, stage: "paired" })) setPhase({ is: "paired" });
+  }
+
+  /** The join ends on a log of this person that holds this device (design 3.7). */
+  async function completeJoin(read: Extract<RelayEvent, { do: "devices" }>): Promise<void> {
+    if (state?.stage !== "joining") return;
+    const listed = read.devices.some((d) => d.active && bytesEqual(d.id, read.self));
+    if (!listed || !state.person || !bytesEqual(read.person, state.person))
+      return end({ is: "fault", kind: "join-mismatch", advice: JOIN_MISMATCH });
+    const { proof: _, ...rest } = state;
+    if (save({ ...rest, stage: "paired", device: read.self })) setPhase({ is: "paired" });
+  }
+
+  /** The joining screen of a stored join: the string is made again from the kept proof, signed once. */
+  function joining(next: PairingState): Phase {
+    const platform = platformMade();
+    const device = {
+      kind: "app" as const,
+      signing: publicKey(SIGN),
+      receiving: publicKey(RECEIVE),
+    };
+    const { proof, name = "" } = next;
+    const text = proof && pairingString(platform, device, proof, name);
+    const read = text?.ok ? inspectPairingString(platform, text.value) : undefined;
+    if (!text?.ok || !read?.ok) throw new ProtocolFault("no pairing string");
+    return {
+      is: "joining",
+      pairingString: text.value,
+      shortForm: read.value.short,
+      waiting: false,
+      name,
+    };
+  }
+
+  // MARK: launch
+
+  function open(): boolean {
+    try {
+      stores = env.openStores();
+      return true;
+    } catch (error) {
+      failed(sentence("Pardner could not open its stores", error, RETRY));
+      return false;
+    }
+  }
+
+  /** The launch table (design 2.5). */
+  async function decide(): Promise<void> {
+    if (!stores && !open()) return;
+    if (!opened().available) return failed(NO_ENCLAVE);
+    try {
+      const { keys, pairing } = opened();
+      const loaded = pairing.load();
+      if (!loaded) {
+        return setPhase(
+          keys.has(SIGN) || keys.has(RECEIVE)
+            ? { is: "fault", kind: "keys-without-store", advice: KEYS_WITHOUT_STORE }
+            : { is: "unpaired" },
+        );
+      }
+      const hasKeys = keys.has(SIGN) && keys.has(RECEIVE);
+      // Held only past `keys-made` and with its keys: the hooks and the relay's state read no other.
+      if (loaded.stage !== "keys-made" && hasKeys) hold(loaded);
+      if (loaded.intent === "recover" || loaded.stage.startsWith("recover"))
+        return await launchRecovery(core, loaded, hasKeys);
+      if (loaded.stage === "keys-made") {
+        // The sheet of a setup that stopped here opens nothing.
+        const note = loaded.intent === "enrol" ? ({ note: "stale-sheet" } as const) : {};
+        await eraseAll();
+        return setPhase({ is: "unpaired", ...note });
+      }
+      if (!hasKeys) return setPhase({ is: "keys-missing" });
+      let next: Phase = { is: "paired" };
+      if (loaded.stage === "enrolling") next = { is: "enrolling", asksSecret: false };
+      if (loaded.stage === "joining") {
+        try {
+          next = joining(loaded);
+        } catch {
+          // `joining` stays on disk: Retry resumes it, Pair again starts over.
+          return setPhase({ is: "fault", kind: "join-unmade", advice: JOIN_UNMADE });
+        }
+      }
+      // A restart holds no enrolment secret: the proof decides.
+      startConnection(loaded);
+      if (!shutDown) setPhase(next);
+    } catch (error) {
+      if (error instanceof PairingFault)
+        return setPhase(
+          error.newer
+            ? { is: "fault", kind: "newer-store", advice: NEWER_STORE }
+            : { is: "fault", kind: "malformed-store", advice: MALFORMED_STORE },
+        );
+      failed(sentence("Pardner could not read its pairing", error, RETRY));
+    }
+  }
+
+  async function launch(): Promise<void> {
+    if (phase.is !== "starting" || launching || shutDown) return;
+    launching = true;
+    try {
+      await decide();
+    } finally {
+      launching = false;
+    }
+    // Main keeps the last of each, which a process that ended may have told it.
+    tell("link:light", light);
+    tell("link:present", present);
+    tellRelay();
+    // The devices read the stores, which may not have opened.
+    let devices: DevicesState | undefined;
+    try {
+      devices = stores && hooks.find((hook) => hook.devices)?.devices?.();
+    } catch {
+      log("listener-failed"); // the calls are answered all the same
+    }
+    env.hub.publish("link:devices", devices ?? NO_DEVICES);
+  }
+
+  // MARK: the erase and the actions
+
+  /**
+   * Keys first, the link's files, the pairing last: a stop between leaves a store that the next
+   * launch reads again. It takes its turn on the queue, so an act that copied the store and waits on
+   * the link cannot write it back after. `onlyIf` is read inside that turn; `false` erases nothing.
+   */
+  function eraseAll(
+    options: { keepingPairing?: boolean; onlyIf?: () => boolean } = {},
+  ): Promise<boolean> {
+    return serially(async () => {
+      if (options.onlyIf && !options.onlyIf()) return false;
+      await stopConnection();
+      dropRecoveryKeys(core);
+      // The next pairing may read another person's sequence: nothing read under this one stays
+      // drawn, even when a step below fails.
+      env.hub.reset();
+      for (const hook of hooks) await hook.erasing?.();
+      const { keys, pairing, eraseLink } = opened();
+      for (const name of [SIGN, RECEIVE]) {
+        if (keys.has(name) && !platformMade().deleteKey(name).ok)
+          throw new KeyStoreFault("a key could not be removed");
+      }
+      eraseLink();
+      pairing.eraseAvatars(); // also when the file stays: a new pairing must not show these
+      if (!options.keepingPairing) pairing.erase();
+      hold(undefined);
+      return true;
+    });
+  }
+
+  /** Whether the screen shown offers `Pair again`; none does once the quit began. */
+  function offersPairAgain(): boolean {
+    if (shutDown) return false;
+    if (phase.is === "paired") return light === "other-key" && !reachable;
+    if (phase.is === "fault")
+      return ["malformed-store", "keys-without-store", "join-mismatch", "join-unmade"].includes(
+        phase.kind,
+      );
+    return ["removed", "keys-missing", "put-back", "link-faulted"].includes(phase.is);
+  }
+
+  async function pairAgain(): Promise<boolean> {
+    if (!offersPairAgain()) return false;
+    try {
+      // Read again inside the erase's turn: the relay may have answered, or the quit begun.
+      if (!(await eraseAll({ onlyIf: offersPairAgain }))) return false;
+    } catch (error) {
+      failed(sentence("Pardner could not erase the pairing", error, RETRY));
+      return false;
+    }
+    setPhase({ is: "unpaired" });
+    return true;
+  }
+
+  async function retry(): Promise<boolean> {
+    if (launching) return false; // a launch or another Retry runs
+    launching = true;
+    try {
+      return await inTurn(async () => {
+        const again =
+          phase.is === "fault" && (phase.kind === "failed" || phase.kind === "join-unmade");
+        if (!again || shutDown) return false;
+        if (stores) dropRecoveryKeys(core);
+        await stopConnection();
+        hold(undefined);
+        setPhase({ is: "starting" });
+        await decide();
+        return true;
+      });
+    } finally {
+      launching = false;
+    }
+  }
+
+  /**
+   * The person typed the enrolment secret again after the relay refused it, or after a restart: the
+   * connection sends it on a new dial. `retyped: false` when it could not take it.
+   */
+  async function retypeSecret(text: string): Promise<Results["pairing:retype-secret"]> {
+    const mine = run;
+    const genesis = state?.genesis;
+    if (phase.is !== "enrolling" || !mine || !genesis) return { refused: "notReady" };
+    const secret = readHex(text, 32);
+    if (!secret) return { refused: "enrolmentSecret" };
+    // The call starts its dial before it answers, and what that dial tells is the new secret's: the
+    // mark takes its place among the events first.
+    let settle!: (taken: boolean) => void;
+    const taken = new Promise<boolean>((resolve) => {
+      settle = resolve;
+    });
+    const marked = mine.handled.then(async () => {
+      if (!(await taken) || run !== mine || now().is !== "enrolling") return;
+      // A refusal before this one says nothing of the new secret.
+      [refused, secretRetyped] = [false, true];
+      setPhase({ is: "enrolling", asksSecret: false });
+    });
+    mine.handled = marked;
+    let retyped = false;
+    try {
+      const { signed, sig } = genesis;
+      retyped = await mine.connection.enrol({ secret, signed, sig });
+    } finally {
+      settle(retyped);
+    }
+    await marked;
+    return { retyped };
+  }
+
+  async function eraseForCancel(): Promise<Results["pairing:cancel"]> {
+    try {
+      await eraseAll();
+      setPhase({ is: "unpaired" });
+      return { is: "erased" };
+    } catch (error) {
+      failed(sentence("Pardner could not erase the setup", error, RETRY));
+      return { is: "failed", why: reason(error) };
+    }
+  }
+
+  /**
+   * `pairing:cancel` (design 3.5, the cancel row). At a sheet or a key's entry the act that asked is
+   * told. While enrolling: at once after a refused secret; when the relay answers nothing, on a
+   * second confirmation; otherwise it waits for the relay's answer.
+   */
+  async function cancel(confirmedUnreachable: boolean): Promise<Results["pairing:cancel"]> {
+    const asking =
+      phase.is === "setting-up" ||
+      phase.is === "sheet" ||
+      (phase.is === "recovering" && phase.step.is === "type-key");
+    if (asking) {
+      cancelRequested = true;
+      asks.end("cancelled");
+      return { is: "abandoning" };
+    }
+    if (phase.is === "recovering") {
+      const hook = hooks.find((added) => added.cancelRecovery);
+      return (await hook?.cancelRecovery?.()) ?? { is: "not-cancellable" };
+    }
+    // An add that lands later names a device nobody holds: the person removes it (design 3.7).
+    if (phase.is === "joining") return eraseForCancel();
+    if (phase.is !== "enrolling") return { is: "not-cancellable" };
+    if (refused) return eraseForCancel();
+    if (reachable) return { is: "wait-for-answer" };
+    return confirmedUnreachable ? eraseForCancel() : { is: "confirm-unreachable" };
+  }
+
+  /** `pairing:change-relay` (connection notices design 4.3): the one value of a pairing a person may change, since the key identifies the relay. */
+  async function changeRelay(address: string): Promise<Results["pairing:change-relay"]> {
+    if (phase.is !== "paired") return { refused: "notReady" };
+    const typed = readAddress(address);
+    if (!typed) return { refused: "address" };
+    const host = lowered(typed.host);
+    return serially(async () => {
+      // A removal may have come while this waited.
+      if (phase.is !== "paired" || state?.stage !== "paired") return { refused: "notReady" };
+      if (host === lowered(state.relay.host) && typed.port === state.relay.port) return {};
+      const next = { ...state, relay: { ...state.relay, host, port: typed.port } };
+      if (!save(next)) throw new Error("the pairing could not be written");
+      await stopConnection();
+      // A removal or the quit may have come in the gap, and what it set stays.
+      if (now().is !== "paired" || shutDown) return { refused: "notReady" };
+      try {
+        startConnection(next);
+      } catch (error) {
+        // The address is on disk: Retry starts from it.
+        failed(sentence("Pardner could not connect to the relay", error, RETRY));
+        throw error;
+      }
+      return {};
+    });
+  }
+
+  /** Why nothing is to be asked now, if it is not. */
+  const unasked = (open: boolean): Answered | undefined => {
+    if (shutDown) return "stopped";
+    if (cancelRequested) return "cancelled";
+    return open ? undefined : "stopped";
+  };
+  function dropAsks(): void {
+    asks.end("stopped");
+    asks.wipe();
+  }
+
+  const core: PairingCore = {
+    env,
+    stores: opened,
+    platform: platformMade,
+    state: () => state,
+    write,
+    save,
+    phase: now,
+    setPhase,
+    get isShutDown() {
+      return shutDown;
+    },
+    get cancelRequested() {
+      return cancelRequested;
+    },
+    set cancelRequested(value) {
+      cancelRequested = value;
+    },
+    connection: () => run?.connection,
+    startConnection: (next, recover) => startConnection(next, recover && { recover }),
+    stopConnection,
+    async submit(kind, signed, sig) {
+      const mine = run;
+      if (!mine) return "ended";
+      const answer = await mine.connection.submit(kind, signed, sig);
+      if (answer === 5 && run === mine && removable(state)) await markRemoved();
+      return answer;
+    },
+    hostFaulted,
+    async eraseAll(options) {
+      await eraseAll(options);
+    },
+    serially,
+    inTurn,
+    sheet(context) {
+      const open =
+        phase.is === "setting-up" || (phase.is === "recovering" && phase.step.is === "starting");
+      const over = unasked(open);
+      if (over) {
+        asks.wipe();
+        return Promise.resolve(over);
+      }
+      const answered = asks.sheet();
+      setPhase({ is: "sheet", context });
+      return answered;
+    },
+    typedKey() {
+      const over = unasked(phase.is === "recovering" && phase.step.is === "type-key");
+      return over ? Promise.resolve(over) : asks.entry();
+    },
+    dropAsks,
+    use: (added) => {
+      hooks.push(added);
+    },
+  };
+
+  const forms: Forms = { core, joining, enrol: (next, enrol) => startConnection(next, { enrol }) };
+
+  return {
+    core,
+    handlers: {
+      "pairing:set-up": (form) => setUp(forms, form),
+      "pairing:retype-secret": ({ text }) => retypeSecret(text),
+      "pairing:cancel": ({ confirmedUnreachable }) => cancel(confirmedUnreachable),
+      "pairing:pair-again": () => inTurn(pairAgain),
+      "pairing:retry": retry,
+      "pairing:join": (form) => join(forms, form),
+      "pairing:change-relay": ({ address }) => changeRelay(address),
+      "pairing:sheet-answer": ({ confirmed }) => {
+        asks.answerSheet(confirmed);
+        return undefined;
+      },
+      "pairing:key-answer": ({ key }) => {
+        asks.answerKey(key);
+        return undefined;
+      },
+      "pairing:recovery-key": () => asks.shownKey(),
+    },
+    launch,
+    networkUp: () => run?.connection.networkUp(),
+    stop() {
+      if (stopping) return stopping;
+      shutDown = true;
+      cancelRequested = true;
+      dropAsks();
+      stopping = (async () => {
+        await stopConnection();
+        await turns; // an erase in hand finishes on open stores
+        platform?.erase();
+        stores?.close();
+        stores = undefined;
+      })();
+      return stopping;
+    },
+  };
+}

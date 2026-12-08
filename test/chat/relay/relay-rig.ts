@@ -237,6 +237,8 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
       return assert.fail("no epoch's key opens the message");
     },
     close: () => device({ ...addBody(alice, keyed("app", `${tag}-more`)) }),
+    /** The next entry of alice's device log, signed by her first device: how a test adds a device of its own. */
+    entry: device,
     /** A second bot of alice's, paired in a folder of its own and added to her log; an epoch after it is sealed to it too. */
     async addBot(): Promise<{ dir: string; id: Bytes }> {
       const other = tempDirSync("pardner-chat-");

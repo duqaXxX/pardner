@@ -26,6 +26,9 @@ export default async function (running: Running) {
     recoveryKey: await refusal("host.recoveryKey()"),
     info: await refusal("host.appInfo()"),
   };
+  // The link answers this once its launch is over: what the launch publishes (a fault where there is
+  // no Secure Enclave) is then behind, and no listener below hears it.
+  await contents.executeJavaScript("host.sync()");
   await contents.executeJavaScript(`
     globalThis.heard = [];
     globalThis.stop = host.onPrefs(function (...all) { heard.push({ onPrefs: all }); });

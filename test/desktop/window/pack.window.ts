@@ -117,6 +117,10 @@ for (const set of Object.keys(SETS) as SetName[]) {
       "main/app.js",
       "out/pages/index.html",
       "out/preload/index.cjs",
+      // The link as `tsc` lays it out, `desktop/` beside `src/`, with the key store's addon.
+      "link/desktop/link/main.js",
+      "link/desktop/out/native/keystore.node",
+      "link/src/protocol/index.js",
     ]) {
       assert.ok(existsSync(join(files, file)), file);
     }
@@ -145,6 +149,9 @@ for (const set of Object.keys(SETS) as SetName[]) {
     const run = await startAndEnd(executable, identifier);
     assert.ok(run.started, `${run.folder} has no lock: ${run.exit.stderr.slice(-300)}`);
     assert.equal(run.exit.timedOut, false, "SIGTERM ended it");
+    // The packed link ran and loaded its addon: it made its stores before it answered the stop.
+    for (const store of ["keys", "pairing"])
+      assert.ok(existsSync(join(run.folder, store)), `the packed link made ${store}/`);
     const window = run.pages.filter((page) => page.type === "page");
     assert.deepEqual(
       window.map((page) => [page.url, page.title]),

@@ -24,7 +24,9 @@ version that runs, `version.installedVersion`, and the address of a section of i
 GitHub, `version.setupGuide`, which the texts that send the owner to the guide use, since the
 package does not carry `docs/`). Beside the layers,
 `src/host/` holds what concerns the machine pardner is installed on: none of the layers imports it
-and it imports none of them; the entry files (`src/daemon.ts`, `src/cli.ts`, `src/updates-host.ts`) do. `test/imports.test.ts`
+and it imports none of them; the entry files (`src/daemon.ts`, `src/cli.ts`, `src/updates-host.ts`) do.
+`src/relay-link/` is the one dial to a relay (TLS 1.3 with the relay's key pinned), which the relay
+chat and the Electron app's link both use: it imports `node:crypto`, `node:tls` and `src/protocol/` alone. `test/imports.test.ts`
 reads the imports of every source file and fails on one the table does not allow. The rules are
 written by layer, so that they hold for a module that is not there yet: the core imports no
 module, a module imports no other module, only `src/daemon.ts` imports `src/registry.ts`, only
@@ -51,8 +53,8 @@ The core talks to the two libraries through the seams alone. No type of the Agen
 `src/agent/seam.ts` and no type of a chat library in `src/chat/seam.ts`. The same holds for
 words: `test/vocabulary.test.ts` fails on an identifier or a string outside the module directories
 (`src/agent/<name>/`, `src/chat/<name>/`, read from the disk) and `src/registry.ts` that names an
-agent, a chat or what only one of them has (`src/protocol/` and `src/relay/`, the relay chat's
-protocol and server, may name `relay` and nothing else, and so may `src/cli.ts`, `src/host/relay-child.ts` and `src/host/service/relay.ts`, which
+agent, a chat or what only one of them has (`src/protocol/`, `src/relay/` and `src/relay-link/`, the
+relay chat's protocol, its server and the dial to it, may name `relay` and nothing else, and so may `src/cli.ts`, `src/host/relay-child.ts` and `src/host/service/relay.ts`, which
 start the relay's program and are listed by path): the name of each module directory, and the words of
 `MODULE_WORDS` in that test (library names and what a chat calls a thread, a message or a
 workspace; comments are exempt). A text of the core that names the agent or the chat takes the name from the

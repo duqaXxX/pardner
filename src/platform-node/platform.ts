@@ -45,6 +45,12 @@ export interface NodePlatform extends Platform {
 }
 
 const plain = (data: Uint8Array) => new Uint8Array(data);
+/** The caller's copy of an opened seal, which is key material: the one Node's pool holds is erased. */
+const moved = (opened: Buffer) => {
+  const out = plain(opened);
+  opened.fill(0);
+  return out;
+};
 // The private scalar passes through a copy that is erased: Node's buffer pool would keep it. The
 // base64url text is a JavaScript string, which no code can erase.
 const base64url = (bytes: Uint8Array) => {
@@ -128,7 +134,7 @@ function openInStore(
       if (!shared.ok) throw new Error(shared.error);
       return shared.value;
     };
-    return ok(plain(openWith(recipient.value, agree, enc, info, aad, sealed)));
+    return ok(moved(openWith(recipient.value, agree, enc, info, aad, sealed)));
   } catch (error) {
     if (error instanceof KeyStoreFault) throw error; // the machine failed: not a seal that did not open
     return fail("open-failed"); // no more is said of which check failed
@@ -231,7 +237,7 @@ export function createNodePlatform(
     aesGcmOpen(key, nonce, aad, sealed) {
       if (key.length !== 32 || nonce.length !== 12) return fail("bad-input");
       try {
-        return ok(plain(gcmOpen(key, nonce, aad, sealed)));
+        return ok(moved(gcmOpen(key, nonce, aad, sealed)));
       } catch {
         return fail("open-failed");
       }
@@ -292,7 +298,7 @@ export function createNodePlatform(
       if (!key) return fail("no-such-key");
       if (!isPoint(enc)) return fail("bad-input");
       try {
-        return ok(plain(open(key, enc, info, aad, sealed)));
+        return ok(moved(open(key, enc, info, aad, sealed)));
       } catch {
         return fail("open-failed"); // no more is said of which check failed
       }

@@ -2,23 +2,20 @@
  * The bot's connection to the relay (design 3.5): the driver of `Link` (`src/protocol/link.ts`), which
  * holds the policy: the hello, the exporter binding (crypto.md 10), `prove active`, the reading of 3.4,
  * the back-off, the refusals, the give-back on a connection of its own, and the request `submit` sends.
- * This file holds what only Node can do: TLS 1.3 with the relay's key pinned from the pairing, one timer,
- * the store, the log. Socket events, the timer and `submit` go through one queue, taken one at a time,
+ * This file holds what only Node can do: TLS 1.3 with the relay's key pinned from the pairing (the dial of
+ * `src/relay-link/tls.ts`, which the app's link makes too), one timer, the store, the log. Socket events, the timer and `submit` go through one queue, taken one at a time,
  * so no frame is handled while a store write is in flight. Shares no code with the scripted device's link.
  */
-import { X509Certificate } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { type TLSSocket, connect as tls } from "node:tls";
+import type { TLSSocket } from "node:tls";
 import type { HistorySeal } from "../../protocol/epochs.ts";
 import { deviceId } from "../../protocol/ids.ts";
-import { EXPORTER_LABEL } from "../../protocol/labels.ts";
 import { type Effect, Link, type Persist } from "../../protocol/link.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
+import { dialRelay } from "../../relay-link/tls.ts";
 import { type Pairing, RECEIVE, SIGN } from "./pairing.ts";
 import type { Store } from "./store.ts";
-
-const SPKI = Buffer.from("3059301306072a8648ce3d020106082a8648ce3d030107034200", "hex");
 
 // What each reason of `refused` means (the relay's `Reason` in `src/relay/proofs.ts`) and what the
 // owner does about it; 6 is not here, since the reading turns it into a put-back. 1, 2 and 5 reach
@@ -369,57 +366,19 @@ export class Connection {
   /** TLS up to `conn`; its events go to the queue, `closed` once, and `opened` only when the relay's key is the pinned one. */
   #dial(conn: number, purpose: "active" | "upload" | "recover"): void {
     if (purpose === "upload") this.#o.log("relay: giving back the head held");
-    const { host, port } = this.#o.address();
-    const socket = tls({
-      host,
-      port,
-      minVersion: "TLSv1.3",
-      maxVersion: "TLSv1.3",
-      // The relay's certificate is self-signed and made anew at each
-      // start, so no chain can verify it: the bot compares the relay's
-      // key with the one pinned at pairing (#pinned) before it sends a
-      // byte of its own.
-      rejectUnauthorized: false,
+    const socket = dialRelay({
+      ...this.#o.address(),
+      pin: this.#o.pairing.relay,
+      opened: (binding) => this.#push((now) => this.#link.opened(conn, binding, now)),
+      received: (bytes) => this.#push((now) => this.#link.received(conn, bytes, now)),
+      closed: () => {
+        if (this.#sockets.get(conn) === socket) this.#sockets.delete(conn);
+        this.#push((now) => this.#link.closed(conn, now));
+      },
+      unpinned: () =>
+        this.#o.log("relay: its key is not the one the bot was paired with, nothing sent"),
+      failed: (error) => this.#o.log(`relay: connection error: ${error.message}`),
     });
     this.#sockets.set(conn, socket);
-    socket.setKeepAlive(true, 30_000);
-    socket.on("error", () => socket.destroy());
-    socket.on("close", () => {
-      if (this.#sockets.get(conn) === socket) this.#sockets.delete(conn);
-      this.#push((now) => this.#link.closed(conn, now));
-    });
-    socket.once("secureConnect", () => {
-      try {
-        if (!this.#pinned(socket)) {
-          this.#o.log("relay: its key is not the one the bot was paired with, nothing sent");
-          return void socket.destroy();
-        }
-        const binding = Uint8Array.from(
-          socket.exportKeyingMaterial(32, EXPORTER_LABEL, Buffer.alloc(0)),
-        );
-        this.#push((now) => this.#link.opened(conn, binding, now));
-      } catch (error) {
-        // No binding, no proof: a drop.
-        this.#o.log(`relay: connection error: ${(error as Error).message}`);
-        socket.destroy();
-      }
-    });
-    // A chunk is a string only after `socket.setEncoding()`, never called here.
-    socket.on("data", (chunk) =>
-      this.#push((now) => this.#link.received(conn, chunk as Buffer, now)),
-    );
-  }
-
-  /** Whether the certificate's key is the pinned one: the key's DER against the pairing's, whatever kind of key it is. */
-  #pinned(socket: TLSSocket): boolean {
-    try {
-      const der = new X509Certificate(socket.getPeerCertificate().raw).publicKey.export({
-        type: "spki",
-        format: "der",
-      });
-      return Buffer.concat([SPKI, this.#o.pairing.relay]).equals(der);
-    } catch {
-      return false;
-    }
   }
 }

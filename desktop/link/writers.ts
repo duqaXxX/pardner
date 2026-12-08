@@ -1,0 +1,75 @@
+/**
+ * The app's writers of the protocol (P1 design 2.6): the draft `channels:send` asks for, kinds 1, 2
+ * and 10, as the frozen app's `ComposerModel`, `RequestCardModel` and `FileOpener` write them. The
+ * page never writes a content or a header. A content is JSON with sorted keys inside the encrypted
+ * body, the one place a serializer is allowed (crypto.md 3).
+ */
+import { toHex } from "../../src/protocol/bytes.ts";
+import type { Draft } from "../../src/protocol/outbox.ts";
+import type { Platform } from "../../src/protocol/platform.ts";
+import type { ArgOf } from "../host-interface.ts";
+import { bytesOf, referenceOf } from "./host-values.ts";
+import { isRecord } from "./store-disk.ts";
+
+/**
+ * The most bytes a content takes, the frozen app's limit: the relay's frame is 1,048,576 bytes with
+ * the message's header, its seal and the files' list.
+ */
+export const MAX_CONTENT = 1_000_000;
+
+type Outgoing = ArgOf<"channels:send">["message"];
+
+/** A message ready for `AppLink.send`, or why nothing is sent. */
+export type Written =
+  | { is: "draft"; channel: Uint8Array; draft: Draft }
+  | { is: "refused"; why: "bad-input" | "too-long" };
+
+const json = (value: unknown) =>
+  JSON.stringify(value, (_, v) =>
+    isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
+  );
+
+/** The prompt's content, or `undefined` for an image whose name is in no file or on two. */
+function prompt(platform: Pick<Platform, "sha256">, message: Extract<Outgoing, { is: "prompt" }>) {
+  const images: { at: number; name: string; sha256: string }[] = [];
+  for (const { at, name } of message.images ?? []) {
+    // Two files of one name would give this image the other's digest.
+    const [file, second] = message.files.filter((f) => f.name === name);
+    if (!file || second) return undefined;
+    images.push({ at, name, sha256: toHex(platform.sha256(file.bytes)) });
+  }
+  return {
+    text: message.text,
+    images: images.length > 0 ? images : undefined,
+    control: message.control || undefined,
+    open: message.open || undefined,
+    panel: message.panel,
+    about: message.about,
+  };
+}
+
+function draftOf(platform: Pick<Platform, "sha256">, message: Outgoing): Draft | undefined {
+  const thread = message.thread && referenceOf(message.thread);
+  if (message.is === "reply") {
+    const { answer } = message;
+    const re = referenceOf(message.request);
+    // A question with no answers is a skipped one: the bot reads `null`, never a missing field.
+    const given =
+      answer.type === "question" ? { ...answer, answers: answer.answers ?? null } : answer;
+    return { kind: 10, to: re.device, re, thread, content: json({ answer: given }) };
+  }
+  const { files } = message;
+  if (message.is === "text") {
+    return { kind: 1, thread, content: json({ markdown: message.text }), files };
+  }
+  const content = prompt(platform, message);
+  return content && { kind: 2, to: bytesOf(message.bot), thread, content: json(content), files };
+}
+
+/** `message`, which the router checked against the contract's shape, as the draft the link queues. */
+export function writeDraft(platform: Pick<Platform, "sha256">, message: Outgoing): Written {
+  const draft = draftOf(platform, message);
+  if (!draft) return { is: "refused", why: "bad-input" };
+  if (Buffer.byteLength(draft.content) > MAX_CONTENT) return { is: "refused", why: "too-long" };
+  return { is: "draft", channel: bytesOf(message.channel), draft };
+}

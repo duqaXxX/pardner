@@ -6,7 +6,7 @@
  * imports `daemon.ts`, and nothing imports `main.ts`; a package is imported only by the module
  * (or the host layer) that lists it in `LIBRARIES`. The host layer (`src/host/`: the machine the daemon is installed
  * on) imports none of the layers, and none of them imports it: the entry files above the layers
- * do.
+ * do. The Electron app's link (`desktop/link/`, P1 design 2.1) has a rule of its own (`linkRefusal`).
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -80,6 +80,11 @@ export function refusal(file: string, specifier: string): string | null {
         ? null
         : "platform-node imports node:crypto, node:fs and node:path alone";
     }
+    if (file.startsWith("relay-link/")) {
+      return ["node:crypto", "node:tls"].includes(specifier)
+        ? null
+        : "relay-link imports node:crypto and node:tls alone";
+    }
     if (specifier.startsWith("node:")) return null;
     const owner = own ?? (file.startsWith("host/") ? "host" : null);
     const listed =
@@ -93,6 +98,9 @@ export function refusal(file: string, specifier: string): string | null {
   if (file.startsWith("platform-node/") && !/^(protocol|platform-node)\//.test(target)) {
     return "platform-node imports its own files and the protocol package alone";
   }
+  if (file.startsWith("relay-link/") && !/^(relay-link|protocol)\//.test(target)) {
+    return "relay-link imports its own files and the protocol package alone";
+  }
   if (file.startsWith("relay/") && !/^(relay|protocol|platform-node)\//.test(target)) {
     return "the relay imports its own files, the protocol package and its platform alone";
   }
@@ -102,9 +110,9 @@ export function refusal(file: string, specifier: string): string | null {
   if (
     /^(agent|chat|core|host)\//.test(file) &&
     !file.startsWith("chat/relay/") &&
-    /^(protocol|platform-node)\//.test(target)
+    /^(protocol|platform-node|relay-link)\//.test(target)
   ) {
-    return "the layers and the seams import neither the protocol package nor its platform";
+    return "the layers and the seams import neither the protocol package, its platform nor the dial";
   }
   const there = moduleOf(target);
   if (there !== null && there !== own && file !== "registry.ts") {
@@ -131,6 +139,24 @@ export function refusal(file: string, specifier: string): string | null {
     return "a chat provider imports the core's port, and nothing else of the core";
   }
   return null;
+}
+
+// What the link may import of the repository, beside its own files (P1 design 2.1): the contract with
+// the pages and the main process, and the three folders of `src/` the app shares with the bot.
+const LINK_MAY =
+  /^(desktop\/link\/|desktop\/(host-interface|link-wire|recovery-text)\.ts$|src\/(protocol|platform-node|relay-link)\/)/;
+
+/** `file`, a path under `desktop/link/` from the repository's root, may import `specifier`: null, or why not. */
+export function linkRefusal(file: string, specifier: string): string | null {
+  if (!specifier.startsWith(".")) {
+    return specifier.startsWith("node:") && specifier !== "node:module"
+      ? null
+      : "the link imports node: built-ins and no package, Electron included";
+  }
+  const target = posix.normalize(posix.join(posix.dirname(file), specifier));
+  return LINK_MAY.test(target)
+    ? null
+    : "the link imports its own files, the contract and the shared folders of src alone";
 }
 
 test("the scan reads every form of import", () => {
@@ -320,6 +346,73 @@ test("the layers and the seams import neither the protocol package nor its platf
   assert.ok(refusal("chat/seam.ts", "../protocol/platform.ts"));
   assert.ok(refusal("chat/discord/app.ts", "../../protocol/platform.ts"));
   assert.ok(refusal("host/program.ts", "../protocol/platform.ts"));
+});
+
+test("the shared dial imports node:crypto, node:tls and the protocol, and the relay chat alone imports it", () => {
+  assert.equal(refusal("relay-link/tls.ts", "node:tls"), null);
+  assert.equal(refusal("relay-link/tls.ts", "node:crypto"), null);
+  assert.equal(refusal("relay-link/tls.ts", "../protocol/labels.ts"), null);
+  assert.equal(refusal("chat/relay/connection.ts", "../../relay-link/tls.ts"), null);
+  assert.ok(refusal("relay-link/tls.ts", "node:fs"));
+  assert.ok(refusal("relay-link/tls.ts", "left-pad"));
+  assert.ok(refusal("relay-link/tls.ts", "../chat/relay/pairing.ts"));
+  assert.ok(refusal("relay-link/tls.ts", "../platform-node/platform.ts"));
+  for (const file of ["core/state.ts", "agent/seam.ts", "chat/seam.ts", "host/program.ts"]) {
+    assert.ok(refusal(file, "../relay-link/tls.ts"), file);
+  }
+  assert.ok(refusal("chat/discord/app.ts", "../../relay-link/tls.ts"));
+  assert.ok(refusal("relay/journal.ts", "../relay-link/tls.ts"));
+  assert.ok(refusal("protocol/ids.ts", "../relay-link/tls.ts"));
+});
+
+test("the app's link imports its own files, the contract, the protocol, its platform and the dial alone", () => {
+  const link = (specifier: string) => linkRefusal("desktop/link/connection.ts", specifier);
+  for (const allowed of [
+    "node:tls",
+    "./log.ts",
+    "../host-interface.ts",
+    "../link-wire.ts",
+    "../recovery-text.ts",
+    "../../src/protocol/index.ts",
+    "../../src/platform-node/platform.ts",
+    "../../src/relay-link/tls.ts",
+  ])
+    assert.equal(link(allowed), null, allowed);
+  for (const refused of [
+    "electron",
+    "react",
+    "left-pad",
+    "../main/app.ts",
+    "../preload/index.ts",
+    "../pages/shared/reading/index.ts",
+    "../shape.ts",
+    "../../src/chat/relay/connection.ts",
+    "../../src/relay/journal.ts",
+    "../../src/core/state.ts",
+    "../../test/support/temp.ts",
+  ])
+    assert.ok(link(refused), refused);
+});
+
+test("every file of the app's link keeps its rule, and the key store alone loads what the scan cannot read", () => {
+  const root = join(SRC, "..");
+  const files = sources(join(root, "desktop", "link"));
+  assert.ok(files.length > 5);
+  const broken: string[] = [];
+  const loading: string[] = [];
+  for (const path of files) {
+    const file = relative(root, path).split(sep).join("/");
+    const source = readFileSync(path, "utf8");
+    for (const specifier of imported(source)) {
+      // `node:module` is the key store's, to load the addon.
+      if (specifier === "node:module" && file === "desktop/link/key-store.ts") continue;
+      const why = linkRefusal(file, specifier);
+      if (why !== null) broken.push(`${file} imports ${specifier}: ${why}`);
+    }
+    if (unreadable(source).length > 0) loading.push(file);
+  }
+  assert.deepEqual(broken, []);
+  assert.deepEqual(loading, ["desktop/link/key-store.ts"]);
 });
 
 test("every source file keeps the dependency rule", () => {
