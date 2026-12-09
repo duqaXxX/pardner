@@ -18,8 +18,9 @@ import { has, more, openParts, problems, profile, show, tell } from "./page.ts";
 const HOSTILE = GALLERY_HOSTILE.join(" ");
 
 let page: Page;
+// The Mac that runs the tests may say Reduce Motion, as a CI runner does: each case states which it wants.
 before(async () => {
-  page = await openParts();
+  page = await openParts(["--force-prefers-no-reduced-motion"]);
 });
 after(async () => {
   await page.close();
@@ -75,19 +76,22 @@ test("the row says what the session does while it runs, with the bot and a Stop 
     await page.style(WORDS, "color"),
     await computed(page, "color", "var(--color-muted)"),
   );
-  assert.notEqual(await page.style(WORDS, "animation-name"), "none", "the words pulse");
-  assert.ok(
-    await page.eval(
-      `[...document.styleSheets].flatMap((s) => [...s.cssRules]).some((r) =>
-        r instanceof CSSMediaRule && r.media.mediaText.includes("prefers-reduced-motion") && r.cssText.includes(".pd-activity-words"))`,
-    ),
-    "and stand still under Reduce Motion",
-  );
+  assert.equal(await page.style(WORDS, "animation-name"), "pd-pulse", "the words pulse");
   assert.deepEqual(await intervals(), [], "no clock while the list is closed");
   const from = talk.views.length;
   talk.answer();
   await more(page, talk, from, "document.querySelector('.pd-activity') === null");
   assert.deepEqual(await problems(page), []);
+});
+
+test("the words stand still under Reduce Motion", async () => {
+  const still = await openParts(["--force-prefers-reduced-motion"]);
+  try {
+    await show(still, new Talk());
+    assert.equal(await still.style(WORDS, "animation-name"), "none");
+  } finally {
+    await still.close();
+  }
 });
 
 test("the row counts the tasks that run, and waiting for you wins over the count", async () => {

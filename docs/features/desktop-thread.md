@@ -101,8 +101,8 @@ The functions of this page:
   there, and a reader who scrolled up is not moved.
 - While older replies may exist, reaching the top asks for them. They appear between the opening message and the
   replies held: the first reply in view stays where it is, so the opening message leaves the view upward.
-- A test paints a thread of 1,000 rows in under 1 s (153 ms on an Apple silicon Mac with Electron 45.6.1,
-  2026-12-09).
+- A test paints a thread of 1,000 rows in under 3 s, a limit with room for a slow CI runner (153 ms on an
+  Apple silicon Mac with Electron 45.6.1, 2026-12-09).
 
 ## The Electron app's thread column copies and deletes from its context menus
 

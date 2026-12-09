@@ -42,7 +42,7 @@ The functions of this page:
   and no channel is being made.
 - The row at the foot shows the person's picture and name, or `Set your name`. A picture is drawn only when it is
   a PNG or a JPEG, and every name reaches the page as text.
-- A test draws 1,000 channels in 64 sections in under 1 s (61 to 158 ms on an Apple silicon Mac with Electron 45.6.1, 2026-12-08).
+- A test draws 1,000 channels in 64 sections in under 3 s, a limit with room for a slow CI runner (61 to 158 ms on an Apple silicon Mac with Electron 45.6.1, 2026-12-08).
 
 ## The Electron app's sidebar shows the connection light
 

@@ -10,7 +10,8 @@ import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { devices } from "../window/shell.ts";
 
-export const openParts = (): Promise<Page> => openPage({ pages: testPages() });
+export const openParts = (switches: string[] = []): Promise<Page> =>
+  openPage({ pages: testPages(), switches });
 
 export const has = (selector: string) => `document.querySelector(${literal(selector)}) !== null`;
 

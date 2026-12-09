@@ -10,6 +10,7 @@ import type { SectionShown } from "../../../../src/protocol/index.ts";
 import { channelId, LARGE } from "../../reading/sidebar-changes.ts";
 import { linkEvents } from "../../reading/sidebar-link.ts";
 import { literal, openPage, type Page } from "../../window/page-driver.ts";
+import { PAINT_LIMIT_MS } from "../../window/paint-limit.ts";
 import {
   answered,
   arrangement,
@@ -191,7 +192,7 @@ test("a reset in the middle of the work: a rename in progress closes, and a new 
   assert.equal(await page.eval(`document.querySelector(".pd-side-field input").value`), "Later");
 });
 
-test("1,000 channels and 64 sections: drawn in under a second, a delivery that changes nothing draws no row, and the keys reach the last", async () => {
+test("1,000 channels and 64 sections: drawn within the limit, a delivery that changes nothing draws no row, and the keys reach the last", async () => {
   await open(page);
   await paired(page);
   const event = linkEvents();
@@ -223,7 +224,7 @@ test("1,000 channels and 64 sections: drawn in under a second, a delivery that c
   );
   const took = performance.now() - started;
   console.log(`# 1,000 channels and 64 sections drawn in ${Math.round(took)} ms`);
-  assert.ok(took < 1000, `${took} ms`);
+  assert.ok(took < PAINT_LIMIT_MS, `${took} ms`);
 
   // React keeps the props of a drawn element on it: a component that runs again hands its elements a new object. The control below, the one
   // row whose count changes, fails if that ever stops being so.

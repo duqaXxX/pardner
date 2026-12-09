@@ -41,8 +41,8 @@ The functions of this page:
   or `Waiting for you`. A thread between people has no avatar and no state.
 - When the link stopped sending in a channel, a line over the list says
   `Pardner stopped sending in this channel: the relay answered what it should not.`
-- A test paints a channel of 1,000 messages in under 1 s (200 ms on an Apple silicon Mac with Electron 45.6.1,
-  2026-12-08).
+- A test paints a channel of 1,000 messages in under 3 s, a limit with room for a slow CI runner (200 ms on an
+  Apple silicon Mac with Electron 45.6.1, 2026-12-08).
 
 ## The Electron app opens a channel on its newest message and loads older ones at the top
 

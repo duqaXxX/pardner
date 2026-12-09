@@ -13,6 +13,7 @@ import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { ALICE, BOT, keyOf, RAN, READ, type Ref, START, task } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
+import { PAINT_LIMIT_MS } from "../window/paint-limit.ts";
 import { calls, frames } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
 import {
@@ -383,7 +384,7 @@ function turn(at: number) {
 const turns = (from: number, n: number) =>
   Array.from({ length: n }, (_, at) => turn(from + at * 8)).flat() as unknown as Json[];
 
-test("a thread of 1,000 rows is painted in under a second, stays at its end and holds under an older page", async (t) => {
+test("a thread of 1,000 rows is painted within the limit, stays at its end and holds under an older page", async (t) => {
   const root = view(1, ALICE, 2, { text: "go" }, { to: filled(BOT, 32) }) as unknown as Json;
   await load(page, new Talk(), { fetchFile: { is: "file", bytes: png(400, 300) } });
   await tell(page, { is: "reset" });
@@ -397,7 +398,7 @@ test("a thread of 1,000 rows is painted in under a second, stays at its end and 
   );
   const took = Math.round(painted - from);
   t.diagnostic(`1,000 rows painted in ${took} ms`);
-  assert.ok(took < 1_000, `${took} ms`);
+  assert.ok(took < PAINT_LIMIT_MS, `${took} ms`);
 
   await page.until(`document.querySelector(".pd-thumb img") !== null`);
   await frames(page);

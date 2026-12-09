@@ -123,7 +123,7 @@ export interface Page {
 
 /** Starts the driver's process and its window; `pages` is the built folder the scheme serves. */
 export async function openPage(
-  options: { pages?: string; answerMs?: number; binary?: string } = {},
+  options: { pages?: string; answerMs?: number; binary?: string; switches?: string[] } = {},
 ): Promise<Page> {
   const { child, done } = startScenario({
     name: "page-driver",
@@ -132,6 +132,7 @@ export async function openPage(
     params: { preload: fakePreload(), answerMs: options.answerMs ?? 10_000 },
     interactive: true,
     binary: options.binary,
+    switches: options.switches,
     limitMs: 180_000, // the whole run, which holds every case of a file
   });
   child.stdin?.on("error", () => {}); // the process is gone: `ended` answers the command that wrote

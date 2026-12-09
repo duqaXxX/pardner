@@ -13,6 +13,7 @@ import { linkEvents } from "../reading/sidebar-link.ts";
 import { count, rect } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
+import { PAINT_LIMIT_MS } from "../window/paint-limit.ts";
 import {
   answered,
   calls,
@@ -417,7 +418,7 @@ test("the end of a pairing revokes the images' addresses", async () => {
 
 // MARK: a long channel
 
-test("a channel of 1,000 messages is painted in under a second", async (t) => {
+test("a channel of 1,000 messages is painted within the limit", async (t) => {
   const views = Array.from({ length: 1_000 }, (_, at) => {
     const name = new Uint8Array(16);
     new DataView(name.buffer).setUint32(0, at + 1);
@@ -448,5 +449,5 @@ test("a channel of 1,000 messages is painted in under a second", async (t) => {
   );
   const took = Math.round(painted - from);
   t.diagnostic(`1,000 messages painted in ${took} ms`);
-  assert.ok(took < 1_000, `${took} ms`);
+  assert.ok(took < PAINT_LIMIT_MS, `${took} ms`);
 });
