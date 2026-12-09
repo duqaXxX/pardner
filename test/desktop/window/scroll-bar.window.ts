@@ -62,6 +62,11 @@ async function launch(binary: string): Promise<Page> {
     box.append(text);
     document.body.append(box);
   })()`);
+  // The page's font is loaded when text first needs it, and the text is taller once it has arrived: a box measured before that
+  // "rewraps" by itself. Reading a size lays the text out, which asks for the font.
+  await page.eval(
+    "(async () => { document.getElementById('box').offsetHeight; await document.fonts.ready; })()",
+  );
   return page;
 }
 
