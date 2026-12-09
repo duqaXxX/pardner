@@ -1,10 +1,11 @@
 /**
- * The column's selection and its copy (`MessageText.swift`). One text is selectable at a time, a message's, an answer segment's or a row of a
- * preview's body: the one under the last press, or with Shift the one the selection starts in. The rest of the column is not, so that no
- * drag, Shift-click or Select All leaves it (Chromium has no `user-select: contain`). A copy is the text of what is selected, as plain text.
+ * The selection of a page's lists and its copy (`MessageText.swift`). One text is selectable at a time, a message's, an answer segment's or a
+ * row of a preview's body: the one under the last press, or with Shift the one the selection starts in, when the press is not in another
+ * list. The rest of a list is not, so that no drag, Shift-click or Select All leaves it (Chromium has no `user-select: contain`). A copy is
+ * the text of what is selected, as plain text.
  */
 const UNITS = ".pd-msg-body, .pd-diff, .pd-body-text";
-/** The mark of the one selectable text (`conversation.css`). */
+/** The mark of the one selectable text (`column.css`). */
 const MARK = "data-selects";
 /** What is drawn inside a text and is none of it: a code block's header and button, and its footer. */
 const LEFT_OUT = ".pd-md-code-head, .pd-md-copy-corner, .pd-md-fold";
@@ -85,8 +86,12 @@ function copied(within: Element): string | undefined {
 /** The words selected in `within`, empty when it holds no selection. */
 export const selectedText = (within: Element): string => copied(within) ?? "";
 
+/** The lists held: a page has one selection for all of them. */
+const lists = new Set<Element>();
+
 /** Holds the selection of `list` to one text and writes its copies. Returns what stops it. */
 export function holdSelection(list: Element): () => void {
+  lists.add(list);
   const pressed = (event: PointerEvent) => {
     if (onBar(event)) return;
     const target = event.target as Element;
@@ -94,9 +99,13 @@ export function holdSelection(list: Element): () => void {
     const mine = list.contains(selection.anchorNode);
     const anchor = mine ? unitOf(selection.anchorNode) : null;
     const under = list.contains(target) ? unitOf(target) : null;
-    const unit = (event.shiftKey && anchor) || under;
+    // A press in another list takes this one's selection whatever the keys: with both texts selectable, a Shift-click would run from one
+    // into the other.
+    const away = [...lists].some((other) => other !== list && other.contains(target));
+    const extending = event.shiftKey && !away;
+    const unit = (extending && anchor) || under;
     // A dismissed selection left in a text that is no longer selectable would be invisible, and still copied.
-    if (mine && !event.shiftKey && (unit === null || unit !== anchor)) selection.removeAllRanges();
+    if (mine && !extending && (unit === null || unit !== anchor)) selection.removeAllRanges();
     list.querySelector(`[${MARK}]`)?.removeAttribute(MARK);
     unit?.setAttribute(MARK, "");
   };
@@ -109,6 +118,7 @@ export function holdSelection(list: Element): () => void {
   document.addEventListener("pointerdown", pressed, true);
   document.addEventListener("copy", copy);
   return () => {
+    lists.delete(list);
     document.removeEventListener("pointerdown", pressed, true);
     document.removeEventListener("copy", copy);
   };

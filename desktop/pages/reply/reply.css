@@ -1,0 +1,22 @@
+/* The reply window (`ReplyWindow.swift`): the text, which scrolls, over a rule and Copy at the right. */
+.pd-reply {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--color-bg);
+}
+
+.pd-reply-text {
+  flex: 1;
+  min-height: 0;
+  padding: calc(2 * var(--space-gap));
+}
+
+.pd-reply-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-gap);
+  border-top: var(--divider) solid var(--color-line);
+  /* Select All takes the reply alone. */
+  user-select: none;
+}

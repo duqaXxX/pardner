@@ -1,12 +1,11 @@
 /**
- * What the conversation's column reads of the model (`conversation/model.ts`, `shared/presence.ts`): the offline line
- * (`OfflineLineTests`), the words a summary speaks (`SessionTextTests`, `MessageBlockTests`, `SelectedMessageTests`), the notes of a
- * prompt and what a block reads of its senders.
+ * What the conversation's column reads of the model (`conversation/model.ts`, `shared/presence.ts`): the words a summary speaks
+ * (`SessionTextTests`, `MessageBlockTests`, `SelectedMessageTests`), the notes of a prompt and what a block reads of its senders; and
+ * the offline line of `shared/rows/sender.ts` (`OfflineLineTests`).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  offlineBot,
   promptQueued,
   sameSenders,
   sendersOf,
@@ -21,6 +20,7 @@ import {
   setOwn,
   takeNames,
 } from "../../../desktop/pages/shared/reading/reading.ts";
+import { offlineBot } from "../../../desktop/pages/shared/rows/sender.ts";
 import { filled, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { ALICE_ID, BOT_ID, Talk } from "./data.ts";

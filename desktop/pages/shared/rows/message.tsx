@@ -25,24 +25,31 @@ export interface BlockProps {
   duration?: string | undefined;
   /** It stands under the head above, of the same author: no mark, name or time. */
   joins?: boolean | undefined;
+  /** As a thread's column draws it: a mark of 32, and `Bot` beside a bot's name. */
+  thread?: boolean | undefined;
+  /** The answer under this head is still being written. */
+  writing?: boolean | undefined;
   children: ReactNode;
 }
 
 /** A sender's mark beside a column that starts with its name and time. */
-export function Block({ name, pictures, bot, time, duration, joins, children }: BlockProps) {
+export function Block(props: BlockProps) {
+  const { name, pictures, bot, time, duration, joins, thread, writing, children } = props;
   return (
-    <div className="pd-msg">
+    <div className={thread ? "pd-msg pd-msg-thread" : "pd-msg"}>
       <div className="pd-msg-mark">
-        {!joins && <Avatar name={name} pictures={pictures} bot={bot} size={36} />}
+        {!joins && <Avatar name={name} pictures={pictures} bot={bot} size={thread ? 32 : 36} />}
       </div>
       <div className="pd-msg-column">
         {!joins && (
           <div className="pd-msg-head">
             <bdi className="pd-msg-name">{name}</bdi>
+            {thread && bot && <span className="pd-bot-badge">Bot</span>}
             <span className="pd-msg-time" title={dateTime(time)}>
               {clock(time)}
               {duration !== undefined && ` · ${worked(duration)}`}
             </span>
+            {writing && <span className="pd-msg-time">Writing…</span>}
           </div>
         )}
         {children}

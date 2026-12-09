@@ -82,6 +82,11 @@ test("each page builds: a relative script, no inline script, its own code in the
   assert.match(form.script, /^\.\.\/assets\/form-[\w-]+\.js$/);
   assert.match(readFileSync(join(out, "form", form.script), "utf8"), /pd-name-warning/);
   assert.match(form.html, /<link\b[^>]*\bhref="\.\.\/assets\/[\w-]+\.css"/);
+
+  // The reply window's page, which `app://reply/` serves.
+  const reply = builtPage(out, join("reply", "index.html"));
+  assert.match(reply.script, /^\.\.\/assets\/reply-[\w-]+\.js$/);
+  assert.match(readFileSync(join(out, "reply", reply.script), "utf8"), /pd-reply-foot/);
 });
 
 test("the pages' stylesheets point at the four font files, built as files and not inlined", () => {

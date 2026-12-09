@@ -8,8 +8,9 @@ app's, in
 [The app: messages and threads](app-messages-and-threads.md).
 
 The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
-Mac is paired by the Electron app's own link. Not built yet: the thread panel, the composer and the header's Files and
-GitHub buttons. A file and a reply open nothing.
+Mac is paired by the Electron app's own link. The open thread stands beside it in
+[the thread column](desktop-thread.md). Not built yet: the composer and the header's Files and GitHub buttons. A file
+opens nothing.
 
 The functions of this page:
 
@@ -70,7 +71,7 @@ The functions of this page:
 ### Details
 
 - A message under the pointer stands on a band across the column. A click on a summary opens its thread: the
-  message keeps a stronger band and the app loads the thread's messages. No thread panel shows them yet.
+  message keeps a stronger band and [the thread column](desktop-thread.md) opens beside the conversation.
 - Choosing another channel lets the open thread go. A reconnection that reads the channel again keeps it.
 - Above a summary, `Started` or `Interrupted` stands for a prompt the bot has started, or a run has cut, with no
   reply yet to show for it.
@@ -80,7 +81,7 @@ The functions of this page:
 
 ## The Electron app shows what a typed word answered under it
 
-- Test suite: `test/desktop/rows/thread-rows.test.ts`, `test/desktop/conversation/column.window.ts`
+- Test suite: `test/desktop/rows/thread-rows.test.ts`, `test/desktop/conversation/column.window.ts`, `test/desktop/thread/panel.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -88,7 +89,8 @@ The functions of this page:
 ### Details
 
 A typed word or a refused prompt opens no session. Its answer stands under it: the messages, the tool calls with
-their folds and previews, the images a call returned, the turn's length, and `Interrupted` or `Not run`.
+their folds and previews, the images a call returned, the turn's length, and `Interrupted` or `Not run`. `Show` and
+`Agent replied` open [the reply's window](desktop-thread.md#the-electron-app-shows-a-reply-whole-in-a-window-of-its-own).
 
 ## The Electron app shows a message's images and file cards
 
@@ -117,7 +119,7 @@ is off, and `Delete Channel…`. Both `Rename…` and `Delete Channel…` are of
 
 ## The Electron app selects and copies the text of one message at a time
 
-- Test suite: `test/desktop/conversation/selection.window.ts`, `test/desktop/conversation/menus.test.ts`, `test/desktop/conversation/app.window.ts`
+- Test suite: `test/desktop/conversation/selection.window.ts`, `test/desktop/column/menus.test.ts`, `test/desktop/conversation/app.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -133,7 +135,7 @@ is off, and `Delete Channel…`. Both `Rename…` and `Delete Channel…` are of
 
 ## The Electron app's context menus copy a message and offer its deletion
 
-- Test suite: `test/desktop/conversation/menus.test.ts`, `test/desktop/conversation/context-menu.window.ts`
+- Test suite: `test/desktop/column/menus.test.ts`, `test/desktop/conversation/context-menu.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none

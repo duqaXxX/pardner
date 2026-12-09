@@ -1,6 +1,7 @@
 /*
  * A message's row (`MessageRow`, `UnreadableRow` and `MentionedText` of the Swift app): a mark of 36, 12 to the column of the name, the
- * text and what stands under them, 4 apart. The sizes are the Swift views' own; the text is the page's 14 on 22.
+ * text and what stands under them, 4 apart; in a thread a mark of 32 and 10 to the column. The sizes are the Swift views' own; the text
+ * is the page's 14 on 22.
  */
 .pd-msg {
   display: flex;
@@ -10,6 +11,30 @@
 .pd-msg-mark {
   flex: none;
   width: 36px;
+}
+
+.pd-msg-thread {
+  gap: 10px;
+}
+
+.pd-msg-thread .pd-msg-mark {
+  width: 32px;
+}
+
+/* A thread reads every text at the answer's width, a person's too; a bot's prose keeps it by itself, below. */
+.pd-msg-thread .pd-msg-body:not(.pd-msg-prose, :has(> .pd-msg-prose)) {
+  max-width: var(--space-answer-width);
+}
+
+.pd-bot-badge {
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--color-mention-bg);
+  color: var(--color-agent-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
 }
 
 .pd-msg-column {

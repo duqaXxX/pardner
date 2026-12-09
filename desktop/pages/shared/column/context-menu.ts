@@ -1,12 +1,13 @@
 /**
- * The right click on a row of the column: which row it is, by the names the rows draw themselves with, the native menu popped through the
- * host and what its answer does. The menu answers late, so the row is looked up again by its names then (`menus.ts`). The event is not
- * cancelled: selecting the word under the pointer is Chromium's default action of it, and Electron draws no menu of its own.
+ * The right click on a row of a list: which row it is, by the names it draws itself with (and in the conversation its key, `data-row`),
+ * the native menu popped through the host and what its answer does. The menu answers late, so the row is looked up again by its names
+ * then (`menus.ts`). The event is not cancelled: selecting the word under the pointer is Chromium's default action of it, and Electron
+ * draws no menu of its own.
  */
-import type { HostApi } from "../../host-interface.ts";
-import type { Ask } from "../shared/deletion/ask.ts";
-import type { Hex } from "../shared/reading/ids.ts";
-import type { ReadingState } from "../shared/reading/reading.ts";
+import type { HostApi } from "../../../host-interface.ts";
+import type { Ask } from "../deletion/ask.ts";
+import type { Hex } from "../reading/ids.ts";
+import type { ReadingState } from "../reading/reading.ts";
 import { actsOf, menuOf, type Spot } from "./menus.ts";
 import { selectedText, unitOf } from "./selection.ts";
 
@@ -19,18 +20,28 @@ export interface Menus {
   onDelete(ask: Ask): void;
 }
 
-function spotOf(target: Element): Spot | undefined {
-  const block = target.closest<HTMLElement>(".pd-block")?.dataset.message;
-  if (block === undefined) return undefined;
+/** What `target` is on. `of` is the key of the thread whose list it is in; the conversation's list gives none. */
+function spotOf(target: Element, of: string | undefined): Spot | undefined {
+  // A block of the conversation is keyed by its message, which is its thread's; a thread's row is keyed by what it draws.
+  const thread = of ?? target.closest<HTMLElement>("[data-row]")?.dataset.row;
+  if (thread === undefined) return undefined;
   const line = target.closest<HTMLElement>("[data-line]")?.dataset.line;
-  if (line !== undefined) return { block, is: "line", key: line };
+  if (line !== undefined) return { thread, is: "line", key: line };
   const answer = target.closest<HTMLElement>("[data-answer]")?.dataset.answer;
-  if (answer !== undefined) return { block, is: "answer", key: answer };
+  if (answer !== undefined) return { thread, is: "answer", key: answer };
+  if (of !== undefined) {
+    // A thread's list names each thing that has a menu: its day words, count of replies and run lines have none.
+    for (const is of ["notice", "request", "message"] as const) {
+      const key = target.closest<HTMLElement>(`[data-${is}]`)?.dataset[is];
+      if (key !== undefined) return { thread, is, key };
+    }
+    return undefined;
+  }
   // A row under a typed word with a message of its own; a scheduled run's line and a run of unreadable ones draw none, and the
   // block's message answers there.
   const row = target.closest<HTMLElement>(".pd-answered-row[data-message]");
   const own = row?.querySelector(".pd-msg") ? row.dataset.message : undefined;
-  return { block, is: "message", key: own ?? block };
+  return { thread, is: "message", key: own ?? thread };
 }
 
 /** Pops the native menu of the row under `target`, and acts on its answer on the row as it is held by then. */
@@ -39,8 +50,10 @@ export async function popRowMenu(
   channel: Hex,
   reading: () => ReadingState,
   { host, devices, onDelete }: Menus,
+  /** The key of the thread whose list `target` is in. */
+  thread?: string,
 ): Promise<void> {
-  const spot = spotOf(target);
+  const spot = spotOf(target, thread);
   if (!spot) return;
   const unit = unitOf(target);
   // The default action, the word's selection, comes once the event has been heard.

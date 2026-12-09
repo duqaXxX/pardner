@@ -33,7 +33,7 @@ Back to [Limits](../limits.md).
 | A selection while an answer is being written, in the Electron app | Not a terminal feature | A drag begun in the paragraph that is growing, with more text landing before the pointer moves, selects nothing. A selection in a paragraph whose Markdown the new text changes is dropped | none |
 | Return on a deletion's question, in the Electron app | Not a terminal feature | Return answers Cancel. In the Swift app no button answers Return | none |
 | An animated GIF, in the Electron app | Not a terminal feature | A GIF in a message is animated. The Swift app draws it there as one still frame; its viewer animates one up to 4,096 pixels a side | none |
-| Following the end while text arrives, in the Electron app | The terminal follows when it is scrolled to the bottom | After one large scroll back to the end, the channel now and then does not follow again until the next scroll | none |
+| Following the end while text arrives, in the Electron app | The terminal follows when it is scrolled to the bottom | After one large scroll back to the end, the channel or the thread now and then does not follow again until the next scroll | none |
 
 ### What a chat capability the relay chat declares false would offer
 

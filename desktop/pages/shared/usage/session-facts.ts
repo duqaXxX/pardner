@@ -1,0 +1,111 @@
+/**
+ * The session's data line as the thread's head draws it (`SessionFacts` and `SessionRow` of the Swift app). The bot writes one line
+ * (`⚡ bypass · Sonnet · effort low · main (+0,-0) · ctx 7% · 457.4k tokens · demo`), read here by its parts, in the order it wrote them,
+ * so that the row draws the model, the branch, the context and the tokens each in its own way; a part it does not know is `plain`.
+ */
+import { shown, shownInProse } from "../markdown/marks.ts";
+import { type SessionUsage, usageLine } from "../reading/session-text.ts";
+
+export type Fact =
+  | { readonly is: "plain" | "model" | "tokens"; readonly text: string }
+  | {
+      readonly is: "branch";
+      readonly name: string;
+      readonly added: number;
+      readonly removed: number;
+    }
+  | { readonly is: "context"; readonly percent: number };
+
+export interface SessionFacts {
+  readonly parts: readonly Fact[];
+  /** The whole line marked as the row draws it, each part as its own (the branch as code): the row's tooltip. */
+  readonly text: string;
+  /** Where the right side of the row starts: the context or the tokens, with what the bot wrote after them. */
+  readonly firstRight: number | undefined;
+}
+
+const SEPARATOR = " · ";
+
+/** A whole number as Swift's `Int` reads one (a sign, ASCII digits), none for one the page cannot hold. */
+function integer(text: string): number | undefined {
+  if (!/^[+-]?\d+$/.test(text)) return undefined;
+  const value = Number(text);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+const BLANK = /^[\t\p{Zs}]$/u;
+
+/** `text` without the spaces and tabs at its ends. By index: a pattern anchored at the end costs a long run of spaces once for each. */
+function trimmed(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && BLANK.test(text.charAt(start))) start++;
+  while (end > start && BLANK.test(text.charAt(end - 1))) end--;
+  return text.slice(start, end);
+}
+
+/** `main (+12,-3)`, or `(+12,-3)` with no branch: the name, the counts, and the part as written before the `(+` and from it. */
+function changes(part: string) {
+  const open = part.lastIndexOf("(+");
+  if (!part.endsWith(")") || open < 0) return undefined;
+  const counts = part.slice(open + 2, -1).split(",-");
+  const [added, removed] = counts.map(integer);
+  if (counts.length !== 2 || added === undefined || removed === undefined) return undefined;
+  const lead = part.slice(0, open);
+  return { name: trimmed(lead), added, removed, lead, tail: part.slice(open) };
+}
+
+// The mode mark, the advisor and the effort, which the footer writes around the model.
+const ASIDES = ["⚡ ", "⏸ ", "advisor ", "effort "];
+
+/**
+ * `line` by its parts. Each is marked as it is drawn (#298): the branch, which is monospace, as code, the others as prose. The first part
+ * that is no mode mark, advisor or effort is the model: the footer writes it right after the mark.
+ */
+export function sessionFacts(line: string): SessionFacts {
+  const parts: Fact[] = [];
+  const written: string[] = [];
+  let named = false;
+  for (const part of line.split(SEPARATOR)) {
+    const found = changes(part);
+    if (found) {
+      const { added, removed } = found;
+      parts.push({ is: "branch", name: shown(found.name), added, removed });
+      written.push(shown(found.lead) + found.tail);
+      continue;
+    }
+    const percent =
+      part.startsWith("ctx ") && part.endsWith("%") ? integer(part.slice(4, -1)) : undefined;
+    if (percent !== undefined) {
+      parts.push({ is: "context", percent });
+      written.push(part);
+      continue;
+    }
+    const text = shownInProse(part);
+    if (part.endsWith(" tokens")) parts.push({ is: "tokens", text });
+    else if (!named && !ASIDES.some((aside) => part.startsWith(aside))) {
+      named = true;
+      parts.push({ is: "model", text });
+    } else parts.push({ is: "plain", text });
+    written.push(text);
+  }
+  const right = parts.findIndex((part) => part.is === "context" || part.is === "tokens");
+  return { parts, text: written.join(SEPARATOR), firstRight: right < 0 ? undefined : right };
+}
+
+/**
+ * The line the head reads: the thread's session line, with the session's cost appended when the bot's account has no plan (its profile
+ * read); none when there is neither.
+ */
+export function sessionLine(
+  session: string | undefined,
+  cost: SessionUsage | undefined,
+  profile: { readonly plan?: string | undefined } | undefined,
+): string | undefined {
+  const spent =
+    cost && profile && profile.plan === undefined
+      ? // The cost line has no window, so no reset to count down: no time is read.
+        usageLine({ profileRead: true, cost, apiSeen: true, place: "composer", now: 0 })
+      : undefined;
+  return [session, spent].filter(Boolean).join(SEPARATOR) || undefined;
+}

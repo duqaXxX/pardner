@@ -1,9 +1,15 @@
 /**
  * A channel as a conversation (`ChannelView` of the Swift app), oldest at the top: the fault line, then the list of the channel's own
  * messages with a separator at each day, under a row that asks the older ones. Every message is in the document: nothing is drawn lazily
- * or virtualised. How the list scrolls is `scroller.tsx`'s, what its rows offer on a right click `context-menu.ts`'s.
+ * or virtualised. How the list scrolls is `shared/column/scroller.tsx`'s, what its rows offer on a right
+ * click `shared/column/context-menu.ts`'s.
  */
 import { Fragment, type MouseEvent, useSyncExternalStore } from "react";
+import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
+import { OlderRow } from "../shared/column/older.tsx";
+import type { Reveal } from "../shared/column/reveal.ts";
+import { Scroller } from "../shared/column/scroller.tsx";
+import { useToday } from "../shared/column/today.ts";
 import type { FileStore } from "../shared/files/store.ts";
 import type { Presence } from "../shared/presence.ts";
 import type { Channel } from "../shared/reading/channel.ts";
@@ -14,12 +20,9 @@ import { dayLabels } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { channelJoins, opensThread } from "../shared/rows/grouping.ts";
+import { offlineBot } from "../shared/rows/sender.ts";
 import { type BlockProps, MessageBlock } from "./block.tsx";
-import { type Menus, popRowMenu } from "./context-menu.ts";
-import { offlineBot, promptQueued, sendersOf } from "./model.ts";
-import { OlderRow } from "./older.tsx";
-import type { Reveal } from "./reveal.ts";
-import { Scroller } from "./scroller.tsx";
+import { promptQueued, sendersOf } from "./model.ts";
 import "./conversation.css";
 
 export interface ConversationProps {
@@ -32,26 +35,12 @@ export interface ConversationProps {
   faulted: boolean;
   files: FileStore;
   onOpenThread: BlockProps["onOpenThread"];
+  onOpenReply?: BlockProps["onOpenReply"];
   /** What asks the older history; without it no row asks. */
   pages?: History | undefined;
   /** The requests to bring a thread's message to the top. */
   reveal?: Reveal | undefined;
   menus: Menus;
-}
-
-// A page hears no change of the day or of the time zone: both are read each minute and when the window is seen again.
-const today = () =>
-  `${new Date().toDateString()} ${new Intl.DateTimeFormat().resolvedOptions().timeZone}`;
-
-function watchToday(read: () => void) {
-  const timer = setInterval(read, 60_000);
-  document.addEventListener("visibilitychange", read);
-  window.addEventListener("focus", read);
-  return () => {
-    clearInterval(timer);
-    document.removeEventListener("visibilitychange", read);
-    window.removeEventListener("focus", read);
-  };
 }
 
 function Messages({
@@ -61,6 +50,7 @@ function Messages({
   presence,
   files,
   onOpenThread,
+  onOpenReply,
   pages,
   reveal,
   older,
@@ -72,7 +62,7 @@ function Messages({
   /** Where the channel's older messages stand: `first` once its first one is held. */
   older: "first" | "asking" | "more";
 }) {
-  const day = useSyncExternalStore(watchToday, today);
+  const day = useToday();
   const messages = channel.timeline.flatMap((position) => messageAt(channel, position) ?? []);
   const days = dayLabels(
     messages.map((message) => message.time),
@@ -113,6 +103,7 @@ function Messages({
               today={day}
               files={files}
               onOpenThread={onOpenThread}
+              onOpenReply={onOpenReply}
             />
           </Fragment>
         );

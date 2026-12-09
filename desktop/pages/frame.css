@@ -83,7 +83,10 @@
   background: var(--color-bg);
 }
 
+/* Nor does the panel: what it holds is a column of its own, whose list scrolls. */
 .pd-panel {
+  display: flex;
+  flex-direction: column;
   grid-row: 2;
   grid-column: 5;
   background: var(--color-panel);

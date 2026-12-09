@@ -1,0 +1,57 @@
+/**
+ * What a column draws of who sent a message, and the line under a prompt whose bot is away (`ChannelView.swift`, `LinkModel.offlineLine`):
+ * the conversation's blocks and the thread's rows read the same.
+ */
+import { botLight, type Presence } from "../presence.ts";
+import type { Hex } from "../reading/ids.ts";
+import { type Message, refOf } from "../reading/message.ts";
+import { botName, botPictures, senderName } from "../reading/naming.ts";
+import type { ReadingState } from "../reading/reading.ts";
+import { awaitsBot, type Thread } from "../reading/thread.ts";
+import { isBot } from "./grouping.ts";
+
+/** What a block draws of a message's sender, which is the reading's and not the message's. */
+export interface Sender {
+  readonly name: string;
+  readonly pictures: readonly Uint8Array[];
+  readonly bot: boolean;
+  /** The `@name` a prompt opens with. */
+  readonly mention?: string;
+}
+
+/** The device `id` as a row draws its sender. */
+export const senderOf = (id: Hex, reading: ReadingState): Sender => ({
+  name: senderName(id, reading),
+  pictures: botPictures(id, reading),
+  bot: isBot(id, reading),
+});
+
+/** Whether two readings of a sender draw the same: the pictures are a new list at each call, so its elements are compared. */
+export const sameSender = (a: Sender | undefined, b: Sender | undefined): boolean =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    a.name === b.name &&
+    a.bot === b.bot &&
+    a.mention === b.mention &&
+    a.pictures.length === b.pictures.length &&
+    a.pictures.every((picture, at) => picture === b.pictures[at]));
+
+/** What follows the bot's name in the line under a prompt whose bot is offline. */
+export const OFFLINE_WORDS = "is offline. It gets this message when it is back.";
+
+/**
+ * The name of the bot whose offline line stands under `prompt`: none unless the bot has not taken the prompt, is among the person's active
+ * bots and reads offline. An unknown light draws nothing.
+ */
+export function offlineBot(
+  prompt: Message,
+  thread: Thread | undefined,
+  presence: Presence & { readonly activeBots: ReadonlySet<Hex> },
+  reading: ReadingState,
+): string | undefined {
+  const bot = prompt.to;
+  if (!thread || bot === undefined || !awaitsBot(thread, refOf(prompt))) return undefined;
+  if (!presence.activeBots.has(bot) || botLight(bot, presence) !== "offline") return undefined;
+  return botName(bot, reading);
+}

@@ -1,0 +1,139 @@
+/**
+ * The thread panel's head (`ThreadPanel.swift`: the title, `SessionControls`, the close button and `SessionRow`): the session's title, the
+ * `…` menu of the thread, popped through the host, and the session's data under them. The title and the line are the bot's text: they reach
+ * the page as React children and attribute values.
+ */
+import { useSyncExternalStore } from "react";
+import type { HostApi } from "../../host-interface.ts";
+import { Button } from "../shared/components/button.tsx";
+import type { Ask } from "../shared/deletion/ask.ts";
+import { offerForThread } from "../shared/deletion/offer.ts";
+import type { Hex } from "../shared/reading/ids.ts";
+import { shownSessionTitle } from "../shared/reading/naming.ts";
+import type { ReadingStore } from "../shared/reading/store.ts";
+import { type Fact, sessionFacts, sessionLine } from "../shared/usage/session-facts.ts";
+import "./head.css";
+
+/** What the head's menu needs of the window; the column's menus give the same. */
+export interface HeadMenus {
+  readonly host: Pick<HostApi, "popMenu">;
+  /** The person's devices as they are when asked, whose messages the person deletes. */
+  devices(): ReadonlySet<Hex>;
+  /** Opens the question of a deletion. */
+  onDelete(ask: Ask): void;
+}
+
+/** A part of the session's line, each kind drawn its own way; `right` starts the row's right side. */
+function Part({ part, right }: { part: Fact; right: true | undefined }) {
+  const look = { className: `pd-session-${part.is}`, "data-right": right };
+  switch (part.is) {
+    case "branch":
+      return (
+        <span {...look}>
+          {part.name}
+          {part.name !== "" && " "}
+          <span className="pd-session-added">+{part.added}</span>{" "}
+          <span className="pd-session-removed">−{part.removed}</span>
+        </span>
+      );
+    case "context": {
+      const full = Math.max(0, Math.min(part.percent, 100));
+      return (
+        <span {...look} role="img" aria-label={`${part.percent} percent of context used`}>
+          Context {part.percent}%
+          <span className="pd-session-bar">
+            <span className="pd-session-fill" style={{ width: `${full}%` }} />
+          </span>
+        </span>
+      );
+    }
+    default:
+      return <span {...look}>{part.text}</span>;
+  }
+}
+
+/** The session's data on one line, in the order the bot wrote them; the whole line is its tooltip. */
+function SessionRow({ line }: { line: string }) {
+  const { parts, text, firstRight } = sessionFacts(line);
+  return (
+    <div className="pd-session" title={text}>
+      {parts.map((part, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts are known by their place in the line
+        <Part key={at} part={part} right={at === firstRight || undefined} />
+      ))}
+    </div>
+  );
+}
+
+/** The head of the column of one thread: its title, its actions, close, and the session's data when the bot sent them. */
+export function ThreadHead({
+  store,
+  channel,
+  thread: key,
+  menus,
+  onClose,
+}: {
+  store: ReadingStore;
+  channel: Hex;
+  /** The key of the thread's opening message. */
+  thread: string;
+  menus: HeadMenus;
+  onClose(): void;
+}) {
+  const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
+  const thread = useSyncExternalStore(store.subscribe, held);
+  const profile = useSyncExternalStore(store.subscribe, () => {
+    const bot = held()?.bot;
+    return bot === undefined ? undefined : store.snapshot().reading.profiles.get(bot);
+  });
+  if (!thread) return null;
+  const title = shownSessionTitle(thread);
+  const line = sessionLine(thread.session, thread.costUsage, profile);
+  const offered = offerForThread(thread, menus.devices());
+  const actions = async (label: string) => {
+    const items = [{ is: "item" as const, id: "delete", label }];
+    const choice = await menus.host.popMenu({ items }).catch(() => null);
+    // The thread as it is held when the choice is made, not when the menu opened.
+    const now = choice === "delete" ? held() : undefined;
+    const offer = now && offerForThread(now, menus.devices());
+    if (offer) menus.onDelete(offer.ask);
+  };
+  return (
+    <div className="pd-thread-head">
+      <div className="pd-thread-title-row">
+        {title !== undefined && (
+          <h2 className="pd-thread-title">
+            <bdi>{title}</bdi>
+          </h2>
+        )}
+        <div className="pd-thread-buttons">
+          {offered && (
+            <Button
+              kind="icon"
+              aria-label="Thread actions"
+              aria-haspopup="menu"
+              onClick={() => void actions(offered.title)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <circle cx="3" cy="8" r="1.4" />
+                <circle cx="8" cy="8" r="1.4" />
+                <circle cx="13" cy="8" r="1.4" />
+              </svg>
+            </Button>
+          )}
+          <Button
+            kind="icon"
+            aria-label="Close the thread"
+            title="Close the thread"
+            onClick={onClose}
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
+            </svg>
+          </Button>
+        </div>
+      </div>
+      {line !== undefined && <SessionRow line={line} />}
+    </div>
+  );
+}

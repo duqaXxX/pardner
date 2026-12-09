@@ -1,34 +1,41 @@
 /**
- * The column's list as it scrolls (the scroll anchors of `ChannelView.swift`): it opens on its newest and stays there while the reader is
- * at the end, holds the message in view when older ones arrive above, and goes to a thread's message when asked. Chromium's own anchoring
- * stays on beside it. A class, for `getSnapshotBeforeUpdate`: what is on screen is read before a commit changes it, which no hook does.
- * So is the selection, which a growing text would lose (`selection.ts`).
+ * A column's list as it scrolls (the scroll anchors of `ChannelView.swift`): it opens on its newest and stays there while the reader is
+ * at the end, holds the row in view when older ones arrive above, and goes to a row when asked. A row is an element with its key in
+ * `data-row`, and no row stands inside another. Chromium's own anchoring stays on beside it. A class, for `getSnapshotBeforeUpdate`:
+ * what is on screen is read before a commit changes it, which no hook does. So is the selection, which a growing text would lose
+ * (`selection.ts`).
  * Nothing waits for a frame, which a locked Mac does not draw.
  */
 import { Component, createRef, type MouseEvent, type ReactNode } from "react";
-import type { Hex } from "../shared/reading/ids.ts";
+import type { Hex } from "../reading/ids.ts";
 import { atEnd, follows } from "./follow.ts";
 import type { Reveal } from "./reveal.ts";
 import { holdSelection, keptSelection } from "./selection.ts";
+import "./column.css";
 
 export interface ScrollerProps {
   channel: Hex;
-  /** The keys of the messages drawn, oldest first. */
+  /** The keys of the rows drawn, oldest first, each its element's `data-row`. */
   keys: readonly string[];
   reveal?: Reveal | undefined;
+  /**
+   * How many of the rows in view are read before a commit, the first of them still drawn after it being held: more than one where the
+   * rows above can take a row's key away, as older calls that join a thread's fold do. 1 by default.
+   */
+  holds?: number;
   onContextMenu(event: MouseEvent): void;
   children: ReactNode;
 }
 
 /** What is read of the list before a commit changes it. */
 interface Kept {
-  /** The first message in view, and how far under the list's top its text starts. */
-  readonly anchor?: { readonly key: string; readonly offset: number } | undefined;
+  /** The first rows in view, and how far under the list's top the content of each starts. */
+  readonly anchors?: readonly { readonly key: string; readonly offset: number }[] | undefined;
   /** Puts the selection back. */
   readonly selection?: (() => void) | undefined;
 }
 
-// What ends the hold on a thread's message. Never a `scroll`, which the hold makes itself.
+// What ends the hold on a revealed row. Never a `scroll`, which the hold makes itself.
 const INPUTS = ["wheel", "pointerdown", "keydown"] as const;
 const LISTEN = { capture: true, passive: true } as const;
 
@@ -38,8 +45,11 @@ const end = (list: Element): number => list.scrollHeight - list.clientHeight;
 const under = (element: Element, list: Element): number =>
   element.getBoundingClientRect().top - list.getBoundingClientRect().top;
 
-// The text of a message, and not its row: the oldest row loses its day label and its head when one above joins it.
-const textOf = (block: Element): Element => block.querySelector(".pd-msg-body") ?? block;
+// What a row draws under its day word and its head, which it loses when one above joins it: a message's text, a call, a fold, a row of
+// a preview's body, a run's line, a request.
+const CONTENT =
+  ".pd-msg-body, .pd-call, .pd-call-record, .pd-fold, .pd-body, .pd-msg-unreadable, .pd-note, .pd-request";
+const contentOf = (row: Element): Element => row.querySelector(CONTENT) ?? row;
 
 export class Scroller extends Component<ScrollerProps> {
   private readonly list = createRef<HTMLDivElement>();
@@ -50,7 +60,7 @@ export class Scroller extends Component<ScrollerProps> {
   private lastTop = 0;
   /** The end as the size observer last read it. */
   private lastEnd = 0;
-  /** The key of the thread's message the list holds at its top. */
+  /** The key of the row the list holds at its top. */
   private revealing: string | undefined;
   private sizes: ResizeObserver | undefined;
   private unsubscribe: (() => void) | undefined;
@@ -74,19 +84,18 @@ export class Scroller extends Component<ScrollerProps> {
   }
 
   override getSnapshotBeforeUpdate(before: ScrollerProps): Kept {
-    // A message changed its place: older ones arrived above, or one went. One added at the end moves none, and a reader of a
+    // A row changed its place: older ones arrived above, or one went. One added at the end moves none, and a reader of a
     // typed word's growing answer is then left to the engine's anchoring.
     const moved = before.keys.some((key, at) => this.props.keys[at] !== key);
     return {
-      anchor:
-        moved && !this.following && this.revealing === undefined ? this.firstInView() : undefined,
+      anchors: moved && !this.following && this.revealing === undefined ? this.inView() : undefined,
       selection: keptSelection(this.list.current as HTMLDivElement),
     };
   }
 
   override componentDidUpdate(_: ScrollerProps, __: unknown, kept: Kept) {
     kept.selection?.();
-    if (kept.anchor) this.hold(kept.anchor);
+    if (kept.anchors) this.hold(kept.anchors);
     else this.settle();
   }
 
@@ -97,21 +106,26 @@ export class Scroller extends Component<ScrollerProps> {
     for (const input of INPUTS) removeEventListener(input, this.letGo, LISTEN);
   }
 
-  private blocks(): HTMLElement[] {
-    return [...(this.rows.current as HTMLDivElement).querySelectorAll<HTMLElement>(".pd-block")];
+  private drawn(): HTMLElement[] {
+    return [...(this.rows.current as HTMLDivElement).querySelectorAll<HTMLElement>("[data-row]")];
   }
 
-  private block(key: string): HTMLElement | undefined {
-    return this.blocks().find((block) => block.dataset.message === key);
+  private row(key: string): HTMLElement | undefined {
+    return this.drawn().find((row) => row.dataset.row === key);
   }
 
-  private firstInView(): Kept["anchor"] {
+  private inView(): NonNullable<Kept["anchors"]> {
     const list = this.list.current as HTMLDivElement;
     const { top } = list.getBoundingClientRect();
-    const first = this.blocks().find(
-      (block) => textOf(block).getBoundingClientRect().bottom > top + 0.5,
+    const rows = this.drawn();
+    const first = rows.findIndex(
+      (row) => contentOf(row).getBoundingClientRect().bottom > top + 0.5,
     );
-    return first && { key: first.dataset.message as string, offset: under(textOf(first), list) };
+    if (first < 0) return [];
+    return rows.slice(first, first + (this.props.holds ?? 1)).map((row) => ({
+      key: row.dataset.row as string,
+      offset: under(contentOf(row), list),
+    }));
   }
 
   private pin() {
@@ -121,39 +135,40 @@ export class Scroller extends Component<ScrollerProps> {
     this.lastTop = list.scrollTop;
   }
 
-  /** Puts the list where it is kept: at its end while following, or at the message it holds, when nothing is followed. */
+  /** Puts the list where it is kept: at its end while following, or at the row it holds, when nothing is followed. */
   private settle() {
-    this.toMessage();
+    this.toRow();
     this.pin();
   }
 
-  /** Puts the message of `anchor` back where it was, by what it moved: nothing, where the engine's anchoring already did. */
-  private hold({ key, offset }: NonNullable<Kept["anchor"]>) {
+  /** Puts the first of `anchors` still drawn back where it was, by what it moved: nothing, where the engine's anchoring already did. */
+  private hold(anchors: NonNullable<Kept["anchors"]>) {
     const list = this.list.current as HTMLDivElement;
-    const block = this.block(key);
-    if (!block) return;
-    list.scrollTop += under(textOf(block), list) - offset;
+    const kept = anchors.find(({ key }) => this.row(key));
+    const row = kept && this.row(kept.key);
+    if (!kept || !row) return;
+    list.scrollTop += under(contentOf(row), list) - kept.offset;
     // The scroll event of this move comes before the size observer's: without both, a page taller than what lies under the
     // reader would read as the reader back at the end.
     this.lastTop = list.scrollTop;
     this.lastEnd = end(list);
   }
 
-  /** Starts to hold the message `key` at the top. One the channel does not hold is let be. */
+  /** Starts to hold the row `key` at the top. One the list does not draw is let be. */
   private show(key: string | undefined) {
-    if (key === undefined || !this.block(key)) return;
+    if (key === undefined || !this.row(key)) return;
     this.revealing = key;
     this.following = false;
     for (const input of INPUTS) addEventListener(input, this.letGo, LISTEN);
-    this.toMessage();
+    this.toRow();
   }
 
-  private toMessage() {
+  private toRow() {
     if (this.revealing === undefined) return;
     const list = this.list.current as HTMLDivElement;
-    const block = this.block(this.revealing);
-    if (!block) return;
-    list.scrollTop += under(block, list);
+    const row = this.row(this.revealing);
+    if (!row) return;
+    list.scrollTop += under(row, list);
     this.lastTop = list.scrollTop;
   }
 
@@ -167,7 +182,7 @@ export class Scroller extends Component<ScrollerProps> {
   };
 
   private readonly scrolled = () => {
-    // While a message is held, a scroll is the hold's own and says nothing of the reader.
+    // While a row is held, a scroll is the hold's own and says nothing of the reader.
     if (this.revealing !== undefined) return;
     const list = this.list.current as HTMLDivElement;
     const top = list.scrollTop;

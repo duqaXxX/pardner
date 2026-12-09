@@ -1,0 +1,256 @@
+/**
+ * The thread's head in a real window (`ThreadPanel.swift`: the title, `SessionControls`, the close button and `SessionRow`): what it says,
+ * what its `…` menu asks, how the session's line is drawn and cut, and text nobody trusted. Synthetic content.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { Talk } from "../conversation/data.ts";
+import { all, count, handlers, rect, texts } from "../rows/page.ts";
+import { ALICE, BOT } from "../rows/session.ts";
+import { computed } from "../window/components.ts";
+import type { Page } from "../window/page-driver.ts";
+import { GALLERY_HOSTILE } from "../window/pages/gallery-texts.ts";
+import { devices, frames } from "../window/shell.ts";
+import { has, more, openParts, problems, profile, show, tell } from "./page.ts";
+
+/** Every hostile text of the gallery, as one. */
+const HOSTILE = GALLERY_HOSTILE.join(" ");
+
+let page: Page;
+before(async () => {
+  page = await openParts();
+});
+after(async () => {
+  await page.close();
+});
+
+const ACTIONS = '[aria-label="Thread actions"]';
+const CLOSE = '[aria-label="Close the thread"]';
+
+const footer = (talk: Talk, session: string, spent?: number) =>
+  talk.put(
+    1,
+    BOT,
+    {
+      say: "footer",
+      markdown: "4s",
+      session,
+      ...(spent !== undefined && { usage: { at: 1, session: null, week: null, cost: spent } }),
+    },
+    { inThread: true },
+  );
+
+const asked = () =>
+  page.eval<{ deletions: { subject: string; working: boolean }[]; closed: number }>(
+    "globalThis.__parts",
+  );
+
+// MARK: the title and the actions
+
+test("the title is the session's newest, on one line as it is marked, and none is written without one", async () => {
+  const talk = new Talk();
+  await show(page, talk);
+  assert.equal(await count(page, ".pd-thread-title"), 0, "no title of the session's own");
+  let from = talk.views.length;
+  talk.say("title", "Fix the footer");
+  await more(page, talk, from, has(".pd-thread-title"));
+  assert.deepEqual(await texts(page, ".pd-thread-title"), ["Fix the footer"]);
+  assert.equal(await page.style(".pd-thread-title", "font-size"), "13px");
+  assert.equal(await page.style(".pd-thread-title", "font-weight"), "600");
+  from = talk.views.length;
+  talk.say("title", `Rename \u202E ${"a very long title ".repeat(40)}\nand a second line`);
+  await more(
+    page,
+    talk,
+    from,
+    "document.querySelector('.pd-thread-title').textContent.startsWith('Rename [U+202E] ')",
+  );
+  const title = await rect(page, ".pd-thread-title");
+  assert.equal(title.height, 22, "one line");
+  assert.ok(title.right <= (await rect(page, CLOSE)).left, "the buttons keep their room");
+  assert.equal(await page.style(".pd-thread-title", "text-overflow"), "ellipsis");
+  assert.equal((await rect(page, ".pd-thread-title-row")).height, 44);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("the menu offers Delete Thread… where a device of the person wrote the opening message", async () => {
+  const talk = new Talk();
+  await show(page, talk);
+  assert.equal(await count(page, ACTIONS), 1);
+  await page.click(ACTIONS);
+  await page.until("globalThis.__menus.length === 1");
+  assert.deepEqual(await page.eval("globalThis.__menus[0].items"), [
+    { is: "item", id: "delete", label: "Delete Thread…" },
+  ]);
+  // The question says what the thread does when the choice is made: it runs when the menu opens, and no longer when it answers.
+  const from = talk.views.length;
+  talk.answer();
+  await more(page, talk, from, "document.querySelector('.pd-activity') === null");
+  await page.eval(`globalThis.__menus[0].answer("delete")`);
+  await page.until("globalThis.__parts.deletions.length === 1");
+  const [ask] = (await asked()).deletions;
+  assert.equal(ask?.subject, "thread");
+  assert.equal(ask?.working, false);
+
+  await page.click(ACTIONS);
+  await page.until("globalThis.__menus.length === 2");
+  await page.eval("globalThis.__menus[1].answer(null)");
+  await frames(page);
+  assert.equal((await asked()).deletions.length, 1, "a menu left without a choice asks nothing");
+
+  // The thread is gone when the menu answers: there is nothing to ask about.
+  await page.click(ACTIONS);
+  await page.until("globalThis.__menus.length === 3");
+  await tell(page, { is: "reset" });
+  await page.until("document.querySelector('.pd-thread-head') === null");
+  await page.eval(`globalThis.__menus[2].answer("delete")`);
+  await frames(page);
+  assert.equal((await asked()).deletions.length, 1);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("an opening message of none of the person's devices has no menu", async () => {
+  const list = devices();
+  await show(page, new Talk(), {
+    list: { ...list, rows: list.rows.filter((r) => r.kind === "bot") },
+  });
+  assert.equal(await count(page, ".pd-thread-head"), 1);
+  assert.equal(await count(page, ACTIONS), 0);
+});
+
+test("the close button says what it does and closes", async () => {
+  await show(page, new Talk());
+  assert.equal(await page.eval(`document.querySelector('${CLOSE}').title`), "Close the thread");
+  await page.click(CLOSE);
+  await page.until("globalThis.__parts.closed === 1");
+});
+
+// MARK: the session's data
+
+test("the session's data stand in the bot's order, each in its own way, the context and the tokens at the right", async () => {
+  const talk = new Talk();
+  footer(talk, "⚡ bypass · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens · demo");
+  await show(page, talk, { panel: 700 });
+  assert.deepEqual(await all(page, ".pd-session > *", "el.textContent"), [
+    "⚡ bypass",
+    "Opus 5.5",
+    "main +12 −3",
+    "Context 50%",
+    "457.4k tokens",
+    "demo",
+  ]);
+  const colour = (value: string) => computed(page, "color", `var(--color-${value})`);
+  assert.equal(await page.style(".pd-session", "font-size"), "12px");
+  assert.equal(await page.style(".pd-session", "color"), await colour("muted"));
+  for (const strong of [".pd-session-model", ".pd-session-tokens"]) {
+    assert.equal(await page.style(strong, "font-weight"), "600", strong);
+    assert.equal(await page.style(strong, "color"), await colour("text"), strong);
+  }
+  assert.match(await page.style(".pd-session-branch", "font-family"), /JetBrains Mono/);
+  assert.equal(await page.style(".pd-session-added", "color"), await colour("add-text"));
+  assert.equal(await page.style(".pd-session-removed", "color"), await colour("del-text"));
+  assert.equal(
+    await page.eval("document.querySelector('.pd-session-context').getAttribute('aria-label')"),
+    "50 percent of context used",
+  );
+  assert.equal((await rect(page, ".pd-session-bar")).width, 48);
+  assert.equal((await rect(page, ".pd-session-fill")).width, 24);
+  assert.equal(
+    await page.eval("document.querySelector('.pd-session').title"),
+    "⚡ bypass · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens · demo",
+  );
+  const row = await rect(page, ".pd-session");
+  assert.equal(row.height, 28);
+  const last = await rect(page, ".pd-session > :last-child");
+  const padding = Number.parseFloat(await page.style(".pd-session", "padding-right"));
+  assert.ok(Math.abs(row.right - padding - last.right) < 1, "the right side reaches the end");
+  const [branch, context] = [
+    await rect(page, ".pd-session-branch"),
+    await rect(page, ".pd-session-context"),
+  ];
+  assert.ok(context.left - branch.right > 30, "the context is set apart");
+  assert.deepEqual(await problems(page), []);
+});
+
+test("the context's bar keeps a dot at nothing and stops at full", async () => {
+  const talk = new Talk();
+  await show(page, talk);
+  assert.equal(await count(page, ".pd-session"), 0, "no session line, no row");
+  for (const [percent, width] of [
+    [0, 4],
+    [-5, 4],
+    [100, 48],
+    [250, 48],
+  ] as const) {
+    const from = talk.views.length;
+    footer(talk, `Sonnet · ctx ${percent}%`);
+    await more(
+      page,
+      talk,
+      from,
+      `document.querySelector('.pd-session-context')?.textContent === 'Context ${percent}%'`,
+    );
+    assert.equal((await rect(page, ".pd-session-fill")).width, width, `${percent}%`);
+  }
+});
+
+test("a narrow panel cuts the branch first, on one line", async () => {
+  const talk = new Talk();
+  footer(talk, `Sonnet · feature/${"a-long-branch-name-".repeat(6)} (+1,-2) · ctx 7% · 12k tokens`);
+  await show(page, talk, { panel: 360 });
+  assert.ok(
+    await page.eval(
+      "(() => { const el = document.querySelector('.pd-session-branch'); return el.scrollWidth > el.clientWidth; })()",
+    ),
+    "the branch is cut",
+  );
+  for (const whole of [".pd-session-model", ".pd-session-context", ".pd-session-tokens"])
+    assert.ok(
+      await page.eval(
+        `(() => { const el = document.querySelector('${whole}'); return el.scrollWidth <= el.clientWidth + 1; })()`,
+      ),
+      `${whole} is whole`,
+    );
+  assert.equal((await rect(page, ".pd-session")).height, 28);
+  assert.ok(
+    (await rect(page, ".pd-session-tokens")).right <= (await rect(page, "#pd-panel")).right,
+  );
+});
+
+test("an account with no plan has the session's cost after its line, once the profile is read", async () => {
+  const talk = new Talk();
+  footer(talk, "Sonnet", 1.84);
+  await show(page, talk);
+  const said = () => all<string>(page, ".pd-session > *", "el.textContent");
+  assert.deepEqual(await said(), ["Sonnet"], "a profile not read yet");
+  await tell(page, profile("mini"));
+  await page.until("document.querySelector('.pd-session').title.includes('API')");
+  assert.deepEqual(await said(), ["Sonnet", "API", "$1.84 this session"]);
+  await tell(page, profile("mini", { name: "a@example.com", plan: "Claude Max" }));
+  await page.until("!document.querySelector('.pd-session').title.includes('API')");
+});
+
+test("a title and a session line of markup are text", async () => {
+  const talk = new Talk();
+  talk.say("title", HOSTILE);
+  footer(talk, `${HOSTILE} · ${HOSTILE} (+1,-2) · ${HOSTILE} tokens`);
+  await show(page, talk);
+  assert.equal(await count(page, ".pd-thread-head :is(img, script, iframe, a)"), 0);
+  assert.equal(await handlers(page), 0);
+  assert.deepEqual(await page.eval("globalThis.__hits"), []);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a change in another thread renders nothing in the head or the activity row", async () => {
+  const talk = new Talk();
+  talk.line("Agent: look", { task: true, status: "in_progress" });
+  await show(page, talk);
+  await frames(page);
+  await page.eval("void (globalThis.__renders.length = 0)");
+  const from = talk.views.length;
+  talk.prompted("another thread");
+  talk.said("a word between people", ALICE);
+  await more(page, talk, from, "true");
+  await frames(page);
+  assert.deepEqual(await page.eval("globalThis.__renders"), []);
+});

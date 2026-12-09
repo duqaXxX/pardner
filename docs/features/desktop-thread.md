@@ -1,0 +1,169 @@
+# The Electron app: the thread column
+
+Back to [Features](../features.md).
+
+The column of one thread in the Electron app's main window (`desktop/pages/thread/`), with what it opens: the
+window of a whole reply (`desktop/pages/reply/`), and the usage boxes of the sidebar
+(`desktop/pages/shared/usage/`). The words, sizes and behaviours follow the Swift app's thread panel, in
+[The app: messages and threads](app-messages-and-threads.md).
+
+The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
+Mac is paired by the Electron app's own link. The cards that answer a request and the composer are not built, and
+`Stop` is drawn and does nothing. A file opens nothing.
+
+The functions of this page:
+
+- [The Electron app opens a thread beside the conversation and closes it](#the-electron-app-opens-a-thread-beside-the-conversation-and-closes-it)
+- [The Electron app's thread column shows the session's title and data at its head](#the-electron-apps-thread-column-shows-the-sessions-title-and-data-at-its-head)
+- [The Electron app's thread column lists the opening message and the replies by day](#the-electron-apps-thread-column-lists-the-opening-message-and-the-replies-by-day)
+- [The Electron app's thread column shows notices, scheduled runs and where a request stands](#the-electron-apps-thread-column-shows-notices-scheduled-runs-and-where-a-request-stands)
+- [The Electron app's thread column stays at its end and loads older replies at the top](#the-electron-apps-thread-column-stays-at-its-end-and-loads-older-replies-at-the-top)
+- [The Electron app's thread column copies and deletes from its context menus](#the-electron-apps-thread-column-copies-and-deletes-from-its-context-menus)
+- [The Electron app's thread column says what the session does, with its running tasks](#the-electron-apps-thread-column-says-what-the-session-does-with-its-running-tasks)
+- [The Electron app shows a reply whole in a window of its own](#the-electron-app-shows-a-reply-whole-in-a-window-of-its-own)
+- [The Electron app's sidebar shows the usage of each account](#the-electron-apps-sidebar-shows-the-usage-of-each-account)
+
+## The Electron app opens a thread beside the conversation and closes it
+
+- Test suite: `test/desktop/thread/panel.window.ts`, `test/desktop/conversation/thread-choice.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A click on a thread's summary opens it in the window's right column, at its newest reply and with its task list
+  closed.
+- `Close the thread` and Esc close it, and the band under its message goes. A field, a tooltip, an alert and the
+  task list take their own Esc first.
+- It also closes when another channel is chosen, when the thread is deleted and when it turns out to be a typed
+  word's answer. A reconnection closes it, and what the link reads again brings it back, at its end.
+- The column is at least 320 wide and 560 until the person sizes it; a double click on its divider gives 560 again.
+
+## The Electron app's thread column shows the session's title and data at its head
+
+- Test suite: `test/desktop/thread/head.window.ts`, `test/desktop/thread/session-facts.test.ts`, `test/desktop/thread/panel.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- The head holds the session's title on one line, once the bot has sent one.
+- Its `…` button (`Thread actions`) offers `Delete Thread…` when a device of the person wrote the opening message.
+- Under them stands the bot's session line, in the bot's order: the model, the branch with its lines added and
+  removed, `Context N%` with a bar, the tokens. The whole line is its tooltip.
+- For a bot whose account has no plan, `API · $X.XX this session` follows.
+
+## The Electron app's thread column lists the opening message and the replies by day
+
+- Test suite: `test/desktop/thread/list.window.ts`, `test/desktop/rows/thread-rows.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A day word stands over the opening message and at each change of day. Under the opening message, `1 reply` or
+  `N replies`, once a message or an answer has followed it. Calls are not counted.
+- A bot's reply has one head, with `Bot` beside its name and `worked for 9s` beside the time. An answer still
+  being written says `Writing…`.
+- A message under one of the same author and day has no avatar and no name.
+- Tool calls, folds of finished calls, previews and the images a call returned are drawn as under a typed word in
+  [the conversation](desktop-conversation.md#the-electron-app-shows-what-a-typed-word-answered-under-it).
+- A prompt behind one that still runs says `Queued`, and one its offline bot has not taken says
+  `<bot> is offline. It gets this message when it is back.`
+
+## The Electron app's thread column shows notices, scheduled runs and where a request stands
+
+- Test suite: `test/desktop/thread/list.window.ts`, `test/desktop/rows/thread-rows.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A bot's notice is a small line with an icon: a square when it starts with `Stopped`, else an `i`.
+- A scheduled run opens with `Scheduled task started at HH:mm`.
+- A request shows its title and `Waiting for you`, `Answered`, `Withdrawn` or the words the bot wrote over it. It
+  has no button: nothing answers it here yet.
+
+## The Electron app's thread column stays at its end and loads older replies at the top
+
+- Test suite: `test/desktop/thread/list-scroll.window.ts`, `test/desktop/column/follow.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A thread opens at its newest reply; a short one starts under the top. While the end is in view the list stays
+  there, and a reader who scrolled up is not moved.
+- While older replies may exist, reaching the top asks for them. They appear between the opening message and the
+  replies held: the first reply in view stays where it is, so the opening message leaves the view upward.
+- A test paints a thread of 1,000 rows in under 1 s (153 ms on an Apple silicon Mac with Electron 45.6.1,
+  2026-12-09).
+
+## The Electron app's thread column copies and deletes from its context menus
+
+- Test suite: `test/desktop/thread/list.window.ts`, `test/desktop/column/menus.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A message and an answer offer what they offer in
+  [the conversation](desktop-conversation.md#the-electron-apps-context-menus-copy-a-message-and-offer-its-deletion),
+  with `Delete Thread…` on the opening message. Text is selected one message at a time, as there.
+- A bot's notice offers `Copy` of its whole text and the deletion.
+- A call, a fold, a preview and a request offer `Delete…` of their exchange alone.
+- A scheduled run's line, a count of messages that cannot be read, a day word and the count of replies have no
+  menu.
+
+## The Electron app's thread column says what the session does, with its running tasks
+
+- Test suite: `test/desktop/thread/activity.window.ts`, `test/desktop/thread/panel.window.ts`, `test/desktop/reading/naming.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- While the session runs or waits, a row at the foot shows the bot's picture and name, then `Working…`,
+  `Working · 1 task running`, `Working · N tasks running` or `Waiting for you`, and a `Stop` button that does
+  nothing yet.
+- With tasks, a click on those words lists each open task with its name and `Running · 12s`, counted each second.
+  A click on a task brings its line to the top of the column, which then stops following the end. Esc closes the
+  list alone.
+
+## The Electron app shows a reply whole in a window of its own
+
+- Test suite: `test/desktop/reply/reply.window.ts`, `test/desktop/reply/open.test.ts`, `test/desktop/thread/panel.window.ts`, `test/desktop/window/windows.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A click on `Agent replied`, or `Show` on a message's line, in a thread or under a typed word, opens a window of
+  640 by 520. Its title is the line's, or `Agent replied`; it holds the whole output drawn as a bot's text, and
+  `Copy`, which copies the output as written.
+- One reply has one window: asked again, the one that is open comes forward. Another title or output opens a
+  second one.
+- The window cannot be minimised, and Esc closes it.
+- A title over 512 UTF-16 units (an emoji counts as two) is cut.
+
+## The Electron app's sidebar shows the usage of each account
+
+- Test suite: `test/desktop/thread/usage.window.ts`, `test/desktop/thread/usage-bots.test.ts`, `test/desktop/reading/usage-box.test.ts`, `test/desktop/thread/panel.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- At the foot of the sidebar, over the person's row, stands one box for each account of the person's bots: the
+  account, cut in the middle when long, the plan, and for the 5-hour and the 7-day window its share, when it
+  resets and a bar. The boxes are drawn again each minute.
+- A bot with no plan that wrote a cost has a box of its own that says `API`.

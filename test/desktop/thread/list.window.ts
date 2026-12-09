@@ -1,0 +1,490 @@
+/**
+ * The thread column's list in a real window: what it draws and in which order (the list of `ThreadPanel.swift`), its heads, notices and
+ * requests, the slots it keeps for the cards and the pending sends, its menus and copies (the thread cases of `MessageMenuTests`), text
+ * nobody trusted, and that a streamed part renders one row. How it scrolls is `list-scroll.window.ts`'s. Synthetic content.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { BOT_ID, Talk } from "../conversation/data.ts";
+import { at, copy, drag, inside, type Point, press } from "../conversation/pointing.ts";
+import { fileView } from "../reading/fixtures.ts";
+import { ALICE, BOB, BOT, keyOf, RAN, READ, START } from "../rows/session.ts";
+import { literal, openPage, type Page } from "../window/page-driver.ts";
+import { EVIL_FIELD, hostileTexts } from "../window/pages/hostile-texts.ts";
+import { testPages } from "../window/pages.ts";
+import { calls, devices, frames } from "../window/shell.ts";
+import { waitFor } from "../window/wait.ts";
+import { arrives, lineRow, list, messageRow, png, tell } from "./list-page.ts";
+
+let page: Page;
+before(async () => {
+  page = await openPage({ pages: testPages() });
+});
+after(async () => {
+  await page.close();
+});
+
+/** A session of the bot the page's device list names `alpha`. */
+const session = (): Talk => new Talk();
+
+const texts = (selector: string) =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll(${literal(selector)})].map((el) => el.textContent)`,
+  );
+const count = (selector: string) =>
+  page.eval<number>(`document.querySelectorAll(${literal(selector)}).length`);
+const width = (selector: string) =>
+  page.eval<number>(`document.querySelector(${literal(selector)}).getBoundingClientRect().width`);
+const left = (selector: string) =>
+  page.eval<number>(`document.querySelector(${literal(selector)}).getBoundingClientRect().left`);
+/** What each child of the list says it is, in order. */
+const order = () =>
+  page.eval<string[]>(
+    `[...document.querySelector(".pd-thread-rows").children].map((el) => el.className.split(" ")[0])`,
+  );
+
+const inRoot = (selector: string) => `.pd-thread-root ${selector}`;
+
+// MARK: the order
+
+test("the list draws the day, the opening message, the count of replies and the replies", async () => {
+  const talk = session();
+  const reply = talk.put(1, BOT, { markdown: "Here it is." }, { re: talk.prompt, inThread: true });
+  await list(page, talk);
+  assert.deepEqual(await order(), ["pd-day", "pd-thread-row", "pd-thread-count", "pd-thread-row"]);
+  assert.deepEqual(await texts(".pd-thread-count"), ["1 reply"]);
+  assert.deepEqual(await texts(inRoot(".pd-msg-body")), ["@alpha go"]);
+  assert.equal(await width(inRoot(".pd-avatar")), 32);
+  assert.equal(await count(inRoot(".pd-bot-badge")), 0, "a person");
+  assert.deepEqual(await texts(`${messageRow(reply)} .pd-bot-badge`), ["Bot"]);
+  assert.equal(await width(`${messageRow(reply)} .pd-avatar`), 32);
+  // The opening message is no row the scroll holds.
+  assert.equal(await count(".pd-thread-root[data-row]"), 0);
+
+  const from = talk.views.length;
+  talk.put(1, ALICE, { markdown: "thanks" }, { inThread: true });
+  await arrives(page, talk, from);
+  assert.deepEqual(await texts(".pd-thread-count"), ["2 replies"]);
+});
+
+test("a thread nothing has answered says no count, and a day word stands at each change of day", async () => {
+  const empty = session();
+  await list(page, empty);
+  assert.deepEqual(await order(), ["pd-day", "pd-thread-row"]);
+
+  const talk = session();
+  talk.put(1, BOT, { markdown: "next day" }, { inThread: true, time: START + 86_400_000 });
+  await list(page, talk);
+  assert.deepEqual(await order(), [
+    "pd-day",
+    "pd-thread-row",
+    "pd-thread-count",
+    "pd-day",
+    "pd-thread-row",
+  ]);
+});
+
+test("a thread whose opening message is not held draws its replies alone", async () => {
+  const talk = session();
+  talk.views.length = 0;
+  talk.text("a reply");
+  await list(page, talk);
+  assert.equal(await count(".pd-thread-root"), 0);
+  assert.equal(await count(".pd-thread-count"), 0);
+  assert.equal(await count(".pd-thread-row"), 1);
+});
+
+test("a reading that starts over empties the list, and its replay draws it again", async () => {
+  const talk = session();
+  talk.text("a reply");
+  await list(page, talk);
+  await tell(page, { is: "reset" });
+  await page.until(`document.querySelector(".pd-list") === null`);
+  await arrives(page, talk, 0, ".pd-thread-row");
+});
+
+// MARK: the heads
+
+test("a call's head wears the Bot badge for a bot the app knows nothing of yet", async () => {
+  const talk = session();
+  const call = talk.line("Bash: ls");
+  await list(page, talk);
+  const known = devices();
+  const rows = known.rows.filter((row) => row.id !== BOT_ID);
+  await page.emit("link:devices", { ...known, rows });
+  await frames(page);
+  assert.deepEqual(await texts(`${lineRow(call)} .pd-bot-badge`), ["Bot"]);
+});
+
+test("a bot's reply has one head, with the turn's length, and Writing under a headless answer", async () => {
+  const talk = session();
+  const call = talk.line("Bash: ls");
+  // The whole answer is the message its parts name: the next but one the talk makes.
+  const answer = talk.position + 1;
+  talk.part(answer, "The first ");
+  await list(page, talk);
+  assert.deepEqual(await texts(`${lineRow(call)} .pd-msg-name`), ["alpha"]);
+  assert.deepEqual(await texts(`${lineRow(call)} .pd-bot-badge`), ["Bot"]);
+  const segment = '[data-row^="a"]';
+  assert.equal(await count(`${segment} .pd-msg-head`), 0, "it joins the call's head");
+  assert.deepEqual(await texts(`${segment} .pd-note`), ["Writing…"]);
+
+  const from = talk.views.length;
+  talk.answer("The first answer.");
+  talk.footer("9s");
+  await arrives(page, talk, from);
+  await page.until(`document.querySelector('${segment} .pd-note') === null`);
+  assert.match((await texts(`${lineRow(call)} .pd-msg-time`))[0] as string, / · worked for 9s$/);
+  assert.equal(await count(".pd-msg-head"), 2, "alice's prompt and the bot's reply");
+});
+
+test("an answer still being written says so beside its head's time", async () => {
+  const talk = session();
+  talk.part(200, "Working on it");
+  await list(page, talk);
+  const head = '[data-row^="a"] .pd-msg-head';
+  assert.deepEqual((await texts(`${head} > span`)).at(-1), "Writing…");
+  assert.equal(await count('[data-row^="a"] .pd-note'), 0);
+});
+
+test("a message under the same author and day has no head", async () => {
+  const talk = session();
+  talk.put(1, ALICE, { markdown: "one" }, { inThread: true });
+  const second = talk.put(1, ALICE, { markdown: "two" }, { inThread: true });
+  await list(page, talk);
+  assert.equal(await count(`${messageRow(second)} .pd-msg-head`), 0);
+  assert.equal(await count(`${messageRow(second)} .pd-avatar`), 0);
+});
+
+test("a person's text keeps the answer's width, and so does a bot's prose, whose code takes the row", async () => {
+  const talk = session();
+  const long = "word ".repeat(200);
+  const mine = talk.put(1, ALICE, { markdown: long }, { inThread: true });
+  const theirs = talk.put(
+    1,
+    BOT,
+    { markdown: `${long}\n\n\`\`\`\ncode\n\`\`\`` },
+    { inThread: true },
+  );
+  await list(page, talk, { width: 1000 });
+  assert.equal(await width(`${messageRow(mine)} .pd-msg-body`), 680);
+  assert.ok((await width(`${messageRow(theirs)} .pd-md-code`)) > 800);
+});
+
+// MARK: what the bot and the machine say
+
+test("a bot's notice is a compact line with its icon, and a person's text that says it is one is not", async () => {
+  const talk = session();
+  const where = { re: talk.prompt, inThread: true };
+  const stopped = talk.put(1, BOT, { say: "notice", markdown: "Stopped." }, where);
+  const done = talk.put(1, BOT, { say: "notice", markdown: "Done with `make`." }, where);
+  const forged = talk.put(1, ALICE, { say: "notice", markdown: "I am no notice." }, where);
+  await list(page, talk);
+  const icon = (row: string) =>
+    page.eval(`document.querySelector('${row} .pd-notice svg').dataset.icon`);
+  assert.equal(await icon(`[data-notice="${keyOf(stopped)}"]`), "stop");
+  assert.equal(await icon(`[data-notice="${keyOf(done)}"]`), "info");
+  assert.equal(await count(`[data-notice="${keyOf(done)}"] .pd-msg-body .pd-md-span`), 1);
+  assert.equal(await count(`[data-notice] .pd-avatar`), 0);
+  assert.equal(await page.style(`[data-notice] .pd-msg-body p`, "font-size"), "13px");
+  assert.equal(await count(`${messageRow(forged)} .pd-notice`), 0);
+  // On the text's column, past the mark's 32 and its gap of 10.
+  assert.equal(
+    (await left(`[data-notice="${keyOf(done)}"] .pd-notice`)) - (await left(inRoot(".pd-avatar"))),
+    42,
+  );
+});
+
+test("a scheduled run, and messages this device cannot open, as one and as a count", async () => {
+  const talk = session();
+  talk.run();
+  talk.unreadable(BOB);
+  await list(page, talk);
+  assert.match(
+    (await texts(".pd-thread-row .pd-note"))[0] as string,
+    /^Scheduled task started at /,
+  );
+  assert.deepEqual(await texts(".pd-msg-unreadable"), [
+    "This message cannot be read on this device.",
+  ]);
+  const from = talk.views.length;
+  talk.unreadable(BOB);
+  await arrives(page, talk, from);
+  await page.until(
+    `document.querySelector(".pd-msg-run .pd-msg-unreadable")?.textContent === "2 messages cannot be read on this device."`,
+  );
+  assert.equal(
+    (await left(".pd-msg-run .pd-msg-unreadable")) - (await left(inRoot(".pd-avatar"))),
+    42,
+  );
+});
+
+test("a request says where it stands, in its frame, with no button", async () => {
+  const talk = session();
+  const where = { re: talk.prompt, inThread: true };
+  const ask = (title: string) => talk.put(9, BOT, { title, request: {} }, where);
+  const open = ask("Allow `rm`?");
+  const gone = ask("Withdrawn one");
+  const done = ask("Answered one");
+  const changed = ask("Rewritten one");
+  talk.put(11, BOT, { withdrawn: true }, { re: gone, inThread: true });
+  talk.put(11, BOT, { answered: true }, { re: done, inThread: true });
+  talk.put(11, BOT, { markdown: "Allowed\nby the terminal" }, { re: changed, inThread: true });
+  await list(page, talk);
+  const row = (ref: [number, number]) => `[data-request="${keyOf(ref)}"]`;
+  const said = async (ref: [number, number]) => texts(`${row(ref)} .pd-request > *`);
+  assert.deepEqual(await said(open), ["Allow `rm`?", "Waiting for you"]);
+  assert.deepEqual(await said(gone), ["Withdrawn one", "Withdrawn"]);
+  assert.deepEqual(await said(done), ["Answered one", "Answered"]);
+  assert.deepEqual(await said(changed), ["Rewritten one", "Allowed\nby the terminal"]);
+  assert.equal(await count(".pd-request button"), 0);
+  assert.equal(await count(".pd-request[data-open]"), 1);
+  const frame = (ref: [number, number]) =>
+    page.style(`${row(ref)} .pd-request`, "border-top-color");
+  assert.notEqual(
+    await frame(open),
+    await frame(done),
+    "the waiting one is in the agent's colours",
+  );
+});
+
+test("a card given for the requests stands in their place, and a pending row after the replies", async () => {
+  const talk = session();
+  talk.put(9, BOT, { title: "Allow?", request: {} }, { re: talk.prompt, inThread: true });
+  await list(page, talk, { card: true, pending: "Sending…" });
+  assert.equal(await count(".pd-request"), 0);
+  assert.equal(await count("[data-request] .test-card"), 1);
+  assert.equal((await order()).at(-1), "test-pending");
+  assert.equal(await count(".test-pending[data-row]"), 0);
+});
+
+// MARK: the calls
+
+test("calls fold and open, and images come under their call", async () => {
+  const talk = session();
+  talk.call("Read(a)", {}, READ);
+  const second = talk.call("Bash(ls)", {}, RAN);
+  const shot = talk.line("Read(shot.png)");
+  talk.put(
+    1,
+    BOT,
+    { say: "image", line: shot[1].toString(16).padStart(2, "0").repeat(16) },
+    { inThread: true, files: [fileView(7, "image-1.png")] },
+  );
+  await list(page, talk, {}, { fetchFile: { is: "file", bytes: png(200, 100) } });
+  assert.deepEqual(await texts(".pd-fold-row bdi"), ["Read 1 file, ran 1 shell command"]);
+  assert.equal(await count(".pd-fold .pd-call"), 0);
+  await page.click(".pd-fold-row");
+  await page.until("document.querySelectorAll('.pd-fold .pd-call').length === 2");
+  // An open fold is no row of its own: each of its calls is.
+  assert.equal(await count(".pd-thread-row[data-row]:has(> * .pd-fold)"), 0);
+  assert.equal(await count(`.pd-fold-calls ${lineRow(second)} .pd-call`), 1);
+  assert.equal(await count("[data-row] [data-row]"), 0, "no row inside a row");
+  await page.click(".pd-fold-row");
+  await page.until("document.querySelector('.pd-fold .pd-call') === null");
+  await page.until("document.querySelector('.pd-call-images img') !== null");
+});
+
+test("Show is off until the panel can open a reply, and then hands it the reply", async () => {
+  const talk = session();
+  talk.line("Agent replied", { message: true, output: "The **whole** reply" });
+  await list(page, talk);
+  assert.equal(await page.eval("document.querySelector('.pd-call-open') === null"), true);
+  await list(page, talk, { replies: true });
+  const button = await page.eval<string>(
+    "document.querySelector('.pd-call-open') ? '.pd-call-open' : '.pd-call-show'",
+  );
+  await page.click(button);
+  await page.until("__replies.length === 1");
+  assert.equal(await page.eval("__replies[0].output"), "The **whole** reply");
+});
+
+test("a queued prompt says so, and one whose bot is offline says that", async () => {
+  const talk = session();
+  const second = talk.typed("and then this");
+  await list(page, talk, { present: [] });
+  assert.deepEqual(await texts(`${messageRow(second)} .pd-note`), [
+    "alpha is offline. It gets this message when it is back.",
+  ]);
+  await list(page, talk);
+  assert.deepEqual(await texts(`${messageRow(second)} .pd-note`), ["Queued"]);
+});
+
+// MARK: one row at a time
+
+test("a streamed part renders one row", async () => {
+  const talk = session();
+  talk.text("before");
+  talk.call("Bash(ls)");
+  talk.part(200, "The answer ");
+  await list(page, talk);
+  await page.eval("void (__renders.length = 0)");
+  const from = talk.views.length;
+  talk.part(200, "grows.");
+  await arrives(page, talk, from);
+  await page.until(`document.querySelector('[data-row^="a"]').textContent.includes("grows.")`);
+  const renders = await page.eval<string[]>("__renders");
+  assert.equal(renders.length, 1, renders.join());
+  assert.match(renders[0] as string, /^a/);
+});
+
+test("long strings with no break keep the column of 320 from scrolling sideways", async () => {
+  const talk = session();
+  const long = "x".repeat(2_000);
+  const where = { re: talk.prompt, inThread: true };
+  talk.line(long, { output: long });
+  talk.call(long);
+  talk.put(1, BOT, { markdown: long }, where);
+  talk.put(1, BOT, { say: "notice", markdown: long }, where);
+  talk.put(9, BOT, { title: long, request: {} }, where);
+  const changed = talk.put(9, BOT, { title: "x", request: {} }, where);
+  talk.put(11, BOT, { markdown: long }, { re: changed, inThread: true });
+  talk.footer(long);
+  await list(page, talk, { width: 320 });
+  assert.equal(
+    await page.eval(`((l) => l.scrollWidth - l.clientWidth)(document.querySelector(".pd-list"))`),
+    0,
+  );
+});
+
+// MARK: text nobody trusted
+
+test("hostile texts in every field of the list make no element and run nothing", async () => {
+  const talk = session();
+  const where = { re: talk.prompt, inThread: true };
+  const hostile = hostileTexts("http://127.0.0.1:9").slice(0, -1);
+  for (const text of hostile.slice(0, 12)) talk.put(1, BOT, { markdown: text }, where);
+  talk.put(1, BOT, { say: "notice", markdown: hostile.slice(12).join("\n\n") }, where);
+  talk.put(9, BOT, { title: EVIL_FIELD, request: {} }, where);
+  const changed = talk.put(9, BOT, { title: "x", request: {} }, where);
+  talk.put(11, BOT, { markdown: EVIL_FIELD }, { re: changed, inThread: true });
+  talk.line(EVIL_FIELD, { output: EVIL_FIELD, details: EVIL_FIELD });
+  talk.footer(EVIL_FIELD);
+  await list(page, talk);
+  await frames(page);
+  assert.equal(await count("#root script, #root iframe, #root object, #root form, #root style"), 0);
+  assert.equal(await count("#root img[src]:not([src^='blob:'])"), 0);
+  assert.equal(
+    await page.eval(
+      `[...document.querySelectorAll("*")].filter((el) => el.getAttributeNames().some((n) => n.startsWith("on"))).length`,
+    ),
+    0,
+  );
+  assert.deepEqual(await texts(".pd-request-title"), [EVIL_FIELD, "x"]);
+  assert.equal(await page.style(".pd-request-title", "unicode-bidi"), "isolate");
+  assert.equal(await page.style(".pd-request-state", "unicode-bidi"), "isolate");
+  assert.deepEqual(await page.eval("globalThis.__problems"), []);
+});
+
+// MARK: the menus
+
+/** The labels of the menu popped by a right press at `point`, a separator as a dash; none when nothing pops. */
+async function menu(point: Point): Promise<string[]> {
+  await page.eval("void (__menus.length = 0)");
+  await press(page, point, "right");
+  await frames(page);
+  return page.eval("__menus[0]?.items.map((item) => item.label ?? '-') ?? []");
+}
+
+/** Answers the menu held with the id of the entry labelled `label`. */
+const answer = (label: string) =>
+  page.eval(
+    `void __menus[0].answer(__menus[0].items.find((item) => item.label === ${literal(label)}).id)`,
+  );
+
+const written = async () =>
+  (await calls(page, "writeClipboard")).map((argument) => (argument as { text: string }).text);
+
+/** A session with every row that has a menu, and those that have none. */
+function menued() {
+  const talk = session();
+  const where = { re: talk.prompt, inThread: true };
+  const preview = {
+    title: "Update(a)",
+    summary: "Added 2 lines",
+    body: "+a\n+b",
+    language: "diff",
+  };
+  const call = talk.line("Update(a)", { preview });
+  talk.call("Bash(a)");
+  talk.put(1, BOT, { markdown: "A **text** of the bot." }, where);
+  talk.part(200, "An **answer**");
+  const notice = talk.put(1, BOT, { say: "notice", markdown: "Stopped." }, where);
+  const request = talk.put(9, BOT, { title: "Allow?", request: {} }, where);
+  talk.run();
+  talk.unreadable(BOB);
+  talk.unreadable(BOB);
+  return { talk, call, notice, request };
+}
+
+test("the menus of a thread: the opening message, a reply, an answer, a call, a fold and a body", async () => {
+  const { talk, call } = menued();
+  await list(page, talk);
+  assert.deepEqual(await menu(await inside(page, inRoot(".pd-msg-name"), 3)), [
+    "Copy as Markdown",
+    "-",
+    "Delete Thread…",
+  ]);
+  assert.deepEqual(await menu(await at(page, '[data-row^="m"] .pd-msg-body', "text")), [
+    "Copy",
+    "Copy as Markdown",
+    "-",
+    "Delete…",
+  ]);
+  await press(page, await inside(page, inRoot(".pd-msg-name"), 3));
+  assert.deepEqual(await menu(await inside(page, '[data-row^="a"] .pd-msg-body', 300)), [
+    "Copy as Markdown",
+    "-",
+    "Delete…",
+  ]);
+  // A call's head with the avatar over it, a preview's body and a fold with its calls.
+  for (const selector of [
+    `${lineRow(call)} .pd-avatar`,
+    `${lineRow(call)} .pd-call-head`,
+    ".pd-body",
+    ".pd-fold-row",
+  ])
+    assert.deepEqual(await menu(await inside(page, selector, 3)), ["Delete…"], selector);
+  await page.click(".pd-fold-row");
+  await page.until("document.querySelector('.pd-fold .pd-call') !== null");
+  await frames(page);
+  for (const selector of [".pd-fold-row", ".pd-fold .pd-call-head"])
+    assert.deepEqual(await menu(await inside(page, selector, 3)), ["Delete…"], selector);
+});
+
+test("a notice offers Copy of its whole text and the deletion, a request the exchange's alone", async () => {
+  const { talk, notice, request } = menued();
+  await list(page, talk);
+  const point = await at(page, `[data-notice="${keyOf(notice)}"] .pd-msg-body`, "Stopped");
+  assert.deepEqual(await menu(point), ["Copy", "-", "Delete…"]);
+  await answer("Copy");
+  await waitFor("the notice's text", async () => (await written()).length === 1);
+  assert.deepEqual(await written(), ["Stopped."]);
+  assert.deepEqual(await menu(await inside(page, `[data-request="${keyOf(request)}"]`, 3)), [
+    "Delete…",
+  ]);
+  await answer("Delete…");
+  await page.until("__deletions.length === 1");
+  assert.equal(await page.eval("__deletions[0].subject"), "thread");
+});
+
+test("a run's line, a count of unreadable messages, a day word and the count of replies have no menu", async () => {
+  const { talk } = menued();
+  await list(page, talk);
+  const run = ".pd-thread-row > .pd-thread-indent > .pd-note";
+  assert.match((await texts(run))[0] as string, /^Scheduled task/);
+  for (const selector of [run, ".pd-msg-run", ".pd-day", ".pd-thread-count"]) {
+    await page.eval(`void document.querySelector('${selector}').scrollIntoView()`);
+    await frames(page);
+    assert.deepEqual(await menu(await inside(page, selector, 3)), [], selector);
+  }
+});
+
+test("a selection in a notice is copied as its words", async () => {
+  const talk = session();
+  talk.put(1, BOT, { say: "notice", markdown: "alpha beta gamma" }, { inThread: true });
+  await list(page, talk);
+  const body = "[data-notice] .pd-msg-body";
+  await drag(page, await at(page, body, "beta"), await at(page, body, "gamma", true));
+  assert.equal((await copy(page)).text, "beta gamma");
+});

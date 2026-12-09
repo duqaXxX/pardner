@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { follows, type Positions } from "../../../desktop/pages/conversation/follow.ts";
+import { follows, type Positions } from "../../../desktop/pages/shared/column/follow.ts";
 
 const at = (given: Partial<Positions>): Positions => ({
   top: 500,

@@ -1,6 +1,6 @@
 /*
- * The conversation's column (`ChannelView.swift`): the list scrolls under the fault line, 16 above and below it, 20 between blocks and 4
- * between joined ones; each block is its own band across the column. The sizes are the tokens' and, where none holds them, the Swift views'.
+ * The conversation's column (`ChannelView.swift`): the list (`shared/column/column.css`) scrolls under the fault line; 4 stand
+ * between joined blocks, and each block is its own band across the column. The sizes are the tokens' and, where none holds them, the Swift views'.
  */
 .pd-fault {
   flex: none;
@@ -9,56 +9,7 @@
   color: var(--color-del-text);
   font-size: 13px;
   line-height: 18px;
-}
-
-.pd-list {
-  flex: 1;
-  min-height: 0;
-}
-
-/* One text at a time is selectable, the one `selection.ts` marks: nothing else of the column ever is. */
-.pd-fault,
-.pd-list {
   user-select: none;
-}
-
-.pd-list [data-selects] {
-  user-select: text;
-}
-
-.pd-list-rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-message-gap);
-  padding: var(--space-list-end) 0;
-}
-
-/* The row over the oldest message while more may be read: 1 high until it holds its spinner. */
-.pd-older {
-  display: flex;
-  justify-content: center;
-  min-height: 1px;
-}
-
-/* A day's word centred between two rules. */
-.pd-day {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 var(--space-margin);
-  color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  user-select: none;
-}
-
-.pd-day::before,
-.pd-day::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--color-line);
 }
 
 /* The band reaches 8 above and below the message, and its margin takes that room back, so that it moves nothing. */

@@ -3,18 +3,21 @@
  * while the row shows, which asks the next pages.
  */
 import { useEffect, useRef } from "react";
-import type { History } from "../shared/reading/history.ts";
-import type { Hex } from "../shared/reading/ids.ts";
-import "../shared/components/spinner.css";
+import type { History } from "../reading/history.ts";
+import type { Hex } from "../reading/ids.ts";
+import "../components/spinner.css";
 
 export function OlderRow({
   pages,
   channel,
+  thread,
   rows,
   asking,
 }: {
   pages: History;
   channel: Hex;
+  /** The key of the thread whose replies the list holds; none for the channel's own list. */
+  thread?: string;
   /** The messages the list holds. */
   rows: number;
   asking: boolean;
@@ -25,7 +28,7 @@ export function OlderRow({
   // `leftTop`, the one of the cleanup too: a disconnected observer says nothing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `rows` is when to watch anew
   useEffect(() => {
-    const key = { channel };
+    const key = thread === undefined ? { channel } : { channel, thread };
     let shows = false;
     const seen = new IntersectionObserver((entries) => {
       const now = entries.at(-1)?.isIntersecting ?? false;
@@ -39,7 +42,7 @@ export function OlderRow({
       seen.disconnect();
       if (shows) pages.leftTop(key);
     };
-  }, [pages, channel, rows]);
+  }, [pages, channel, thread, rows]);
   return (
     <div ref={row} className="pd-older">
       {asking && <span className="pd-spinner" role="img" aria-label="Loading older messages" />}

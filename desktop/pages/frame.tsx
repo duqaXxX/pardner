@@ -189,7 +189,7 @@ export function Frame({
             onEnd={onSized}
             onReset={reset(sizePanel, "panel")}
           />
-          <aside id="pd-panel" className="pd-column pd-panel scroll" aria-label="Panel">
+          <aside id="pd-panel" className="pd-column pd-panel" aria-label="Panel">
             {panel}
           </aside>
         </>

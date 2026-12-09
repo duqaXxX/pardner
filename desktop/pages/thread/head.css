@@ -1,0 +1,108 @@
+/* The thread's head (`ThreadPanel.swift`): the title row, the session's data under it, one line below both. Nothing of it is selected: a
+   page's selection is the lists'. */
+.pd-thread-head {
+  flex: none;
+  border-bottom: var(--divider) solid var(--color-line);
+  user-select: none;
+}
+
+.pd-thread-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap);
+  height: var(--space-thread-title-row);
+  padding: 0 12px 0 var(--space-margin);
+}
+
+.pd-thread-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-thread-buttons {
+  display: flex;
+  flex: none;
+  gap: var(--space-gap);
+  margin-left: auto;
+}
+
+.pd-thread-buttons svg {
+  fill: currentColor;
+}
+
+/* One line: the branch is cut first, the context and the tokens stay whole at the right. */
+.pd-session {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: var(--space-thread-data-row);
+  overflow: hidden;
+  padding: 0 var(--space-margin);
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.pd-session > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+}
+
+.pd-session > [data-right] {
+  margin-left: auto;
+}
+
+.pd-session-model,
+.pd-session-tokens {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.pd-session-branch {
+  flex: 0 100000 auto;
+  font-family: var(--font-mono);
+}
+
+.pd-session-added {
+  color: var(--color-add-text);
+}
+
+.pd-session-removed {
+  color: var(--color-del-text);
+}
+
+.pd-session > .pd-session-context,
+.pd-session > .pd-session-tokens {
+  flex: none;
+}
+
+.pd-session-context {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pd-session-bar {
+  width: 48px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-raised);
+}
+
+.pd-session-fill {
+  display: block;
+  min-width: 4px;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-agent);
+}

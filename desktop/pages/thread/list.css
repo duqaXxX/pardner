@@ -1,0 +1,136 @@
+/*
+ * The thread column's list (`ThreadPanel.swift`), over what every list has (`shared/column/column.css`): the older row, the day words, the
+ * opening message and the count of replies 16 apart, each reply as far under the one above as its row model says. What has no head hangs
+ * on the text's column, 42 in: the mark's 32 and its gap. The sizes are the tokens' and, where none holds them, the Swift views'.
+ */
+.pd-thread-rows {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 var(--space-margin);
+}
+
+.pd-thread-rows > * {
+  margin-top: var(--space-list-end);
+}
+
+.pd-thread-row {
+  min-width: 0;
+}
+
+.pd-thread-row[data-gap="call"] {
+  margin-top: var(--space-call-gap);
+}
+
+.pd-thread-row[data-gap="group"] {
+  margin-top: var(--space-group-gap);
+}
+
+.pd-thread-row[data-gap="message"] {
+  margin-top: var(--space-message-gap);
+}
+
+.pd-thread-row[data-gap="card"] {
+  margin-top: var(--space-card-gap);
+}
+
+/* A preview's body stands right under the row above: its own rules place it (`call.css`). */
+.pd-thread-row[data-body] {
+  --rows-gap: 0px;
+
+  margin-top: 0;
+}
+
+.pd-thread-rows > :first-child {
+  margin-top: 0;
+}
+
+.pd-thread-rows .pd-day {
+  padding: 0;
+}
+
+.pd-thread-indent {
+  min-width: 0;
+  padding-left: 42px;
+}
+
+.pd-thread-rows .pd-msg-run {
+  padding-left: 42px;
+}
+
+.pd-thread-count {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  user-select: none;
+}
+
+/* A bot's notice: its icon, then its words, 13 and muted. */
+.pd-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-gap);
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.pd-notice > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.pd-notice > svg rect {
+  fill: currentColor;
+}
+
+.pd-notice > .pd-msg-body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A request with no card: in the agent's colours while it waits, in the container's once it ended. */
+.pd-request {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-container);
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+
+.pd-request[data-open] {
+  border-color: var(--color-agent);
+  background: var(--color-agent-soft);
+}
+
+.pd-request-title,
+.pd-request-state {
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+}
+
+.pd-request-title {
+  font-weight: 600;
+}
+
+.pd-request-state {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.pd-request[data-open] .pd-request-state {
+  color: var(--color-agent-text);
+}

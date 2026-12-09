@@ -6,8 +6,8 @@
   -webkit-app-region: drag;
 }
 
-/* No text of the window's own is selected, so that Select All takes the conversation's pressed text alone (`conversation/selection.ts`);
-   a field keeps its own selection. */
+/* No text of the window's own is selected, so that Select All takes the conversation's pressed text alone
+   (`shared/column/selection.ts`); a field keeps its own selection. */
 .pd-window {
   display: flex;
   flex-direction: column;
