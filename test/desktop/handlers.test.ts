@@ -24,6 +24,8 @@ import {
   type MenuItem,
   REQUESTS,
 } from "../../desktop/host-interface.ts";
+import type { Drafts } from "../../desktop/main/composer-drafts.ts";
+import type { Setups } from "../../desktop/main/composer-setup.ts";
 import {
   createMainHandlers,
   type LoginItem,
@@ -65,6 +67,7 @@ function harness(stageName?: () => string) {
     },
     fit: (id, height) => void calls.push(["fit", id, height]),
     close: (id) => void calls.push(["close", id]),
+    setupWindow: () => undefined,
     showMain: async (target) => void calls.push(["showMain", target]),
   };
   const system: System = {
@@ -94,7 +97,34 @@ function harness(stageName?: () => string) {
   const router = {
     deliver: (event: keyof Events, payload: unknown) => void delivered.push([event, payload]),
   };
-  const handlers = createMainHandlers({ windows, system, prefs, router, stageName });
+  // The store of drafts answers with its method's name, and records the sender and the argument it was given.
+  const drafts = Object.fromEntries(
+    ["draft", "set", "attach", "remove", "send", "dismiss", "settled", "pick"].map((name) => [
+      name,
+      (sender: Sender, argument: unknown) => {
+        calls.push([`drafts.${name}`, sender, argument]);
+        return `answer:${name}`;
+      },
+    ]),
+  ) as unknown as Drafts;
+  // The set-up flow of the composer's held message records what the handlers tell it.
+  const setups: Setups = {
+    ask: async (sender, argument) => {
+      calls.push(["setups.ask", sender, argument]);
+      return { is: "opened" };
+    },
+    opened: (sender, channel, bot) => void calls.push(["setups.opened", sender, channel, bot]),
+    step: (window, step) => void calls.push(["setups.step", window, step]),
+  };
+  const handlers = createMainHandlers({
+    windows,
+    system,
+    prefs,
+    router,
+    drafts,
+    setups,
+    stageName,
+  });
   return { handlers, calls, delivered, answers, folder };
 }
 
@@ -359,7 +389,11 @@ test("the open panel answers the chosen files with their bytes, null when cancel
   writeFileSync(join(folder, "f", "a.png"), "png");
   writeFileSync(join(folder, "f", "b.txt"), "text");
   answers.files = [join(folder, "f", "a.png"), join(folder, "f", "b.txt")];
-  const got = await handlers.openPanel(from, { purpose: "attachments" });
+  const got = (await handlers.openPanel(from, { purpose: "attachments" })) as {
+    name: string;
+    type: string;
+    bytes: Uint8Array;
+  }[];
   assert.deepEqual(
     got?.map((file) => [file.name, file.type, Buffer.from(file.bytes).toString()]),
     [
@@ -536,4 +570,91 @@ test("a save whose stage name is taken fails and leaves the other file where it 
   );
   assert.equal(readFileSync(other, "utf8"), "another program's file");
   assert.equal(existsSync(target), false);
+});
+
+test("each of the composer's requests is the store's: it gets the sender and the argument, and its answer goes back whole", async () => {
+  const { handlers, calls } = harness();
+  const argument = { place: { channel: ID } } as never;
+  const table = [
+    ["draft", "draft"],
+    ["setDraft", "set"],
+    ["attach", "attach"],
+    ["removeFile", "remove"],
+    ["sendDraft", "send"],
+    ["dismiss", "dismiss"],
+    ["settled", "settled"],
+  ] as const;
+  for (const [method, store] of table) {
+    calls.length = 0;
+    assert.equal(await handlers[method](from, argument), `answer:${store}`, method);
+    assert.deepEqual(calls, [[`drafts.${store}`, from, argument]], method);
+  }
+});
+
+test("a set-up's step is told to the flow of the held message with the id of its window, beside the event", () => {
+  const { handlers, calls, delivered } = harness();
+  const other = "cd".repeat(32);
+  const window: Sender = { id: 9, kind: "form", binding: { channel: ID, bot: other } };
+  for (const step of ["started", "failed", "done"] as const) handlers.setupStep(window, { step });
+  assert.deepEqual(
+    calls.map(([name, ...rest]) => [name, ...rest]),
+    ["started", "failed", "done"].map((step) => ["setups.step", 9, step]),
+  );
+  assert.equal(delivered.length, 3);
+});
+
+test("composer:setup is the flow's ask, answered whole, and a first set-up opened by a window is noted with its asker", async () => {
+  const { handlers, calls, answers } = harness();
+  const ask = { place: { channel: ID }, bot: "cd".repeat(32) };
+  assert.deepEqual(await handlers.askSetup(from, ask), { is: "opened" });
+  assert.deepEqual(calls, [["setups.ask", from, ask]]);
+  calls.length = 0;
+  const setup = (mode: "first" | "change"): Content => ({
+    kind: "form",
+    form: { is: "setup", channel: ID, bot: ask.bot, mode },
+  });
+  answers.opened = { is: "opened" };
+  await handlers.openWindow(from, { content: setup("first") });
+  assert.deepEqual(calls.at(-1), ["setups.opened", from, ID, ask.bot]);
+  calls.length = 0;
+  // A change of a set-up, a window that was not opened, and any other form are not a first mention's.
+  await handlers.openWindow(from, { content: setup("change") });
+  answers.opened = { is: "setting-up" };
+  await handlers.openWindow(from, { content: setup("first") });
+  answers.opened = undefined;
+  await handlers.openWindow(from, { content: { kind: "settings" } });
+  assert.deepEqual(
+    calls.filter(([name]) => name === "setups.opened"),
+    [],
+  );
+});
+
+test("the open panel with a place stores what it reads and answers each file, a refusal for each one that fails", async () => {
+  const { handlers, calls, answers, folder } = harness();
+  mkdirSync(join(folder, "f"));
+  writeFileSync(join(folder, "f", "a.txt"), "text");
+  answers.files = [join(folder, "f", "a.txt"), join(folder, "f", "missing.txt")];
+  const place = { channel: ID };
+  const got = await handlers.openPanel(from, { purpose: "attachments", place });
+  assert.deepEqual(got, { picked: "answer:pick" });
+  const pick = calls.find(([name]) => name === "drafts.pick") as [string, Sender, unknown];
+  assert.deepEqual(pick[1], from);
+  const asked = pick[2] as { place: unknown; files: { is: string; name: string }[] };
+  assert.deepEqual(asked.place, place);
+  assert.deepEqual(
+    asked.files.map((one) => [one.is, one.name]),
+    [
+      ["offered", "a.txt"],
+      ["refused", "missing.txt"],
+    ],
+    "the files reach the store looked at, not read: it reads them one at a time",
+  );
+  // Cancelled: nothing was picked, nothing is stored.
+  answers.files = [];
+  calls.length = 0;
+  assert.equal(await handlers.openPanel(from, { purpose: "attachments", place }), null);
+  assert.equal(
+    calls.some(([name]) => name === "drafts.pick"),
+    false,
+  );
 });

@@ -1,0 +1,199 @@
+# The Electron app: the composer
+
+Back to [Features](../features.md).
+
+The card under the conversation and under the thread in the Electron app (`desktop/pages/composer/`): the field you
+type in, the tools under it, the bot list, the files of the message, the messages on their way and `Stop`. The words
+and behaviours follow the Swift app's composer, in [The app: the composer and requests](app-composer-and-requests.md).
+
+The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a Mac is
+paired by the Electron app's own link. The composer of the Files and GitHub panels is not built.
+
+The functions of this page:
+
+- [The Electron app's composer takes your text and sends it with Return](#the-electron-apps-composer-takes-your-text-and-sends-it-with-return)
+- [The Electron app's composer opens a window of its own for a long text](#the-electron-apps-composer-opens-a-window-of-its-own-for-a-long-text)
+- [The Electron app's composer hands a task to a bot you mention](#the-electron-apps-composer-hands-a-task-to-a-bot-you-mention)
+- [The Electron app's composer takes the bot's guess at your next message](#the-electron-apps-composer-takes-the-bots-guess-at-your-next-message)
+- [The Electron app's composer formats your text](#the-electron-apps-composer-formats-your-text)
+- [The Electron app's composer attaches files and pictures](#the-electron-apps-composer-attaches-files-and-pictures)
+- [The Electron app's composer shows what stops a message and where its send stands](#the-electron-apps-composer-shows-what-stops-a-message-and-where-its-send-stands)
+- [The Electron app's composer sets a session's model, effort and mode, and stops it](#the-electron-apps-composer-sets-a-sessions-model-effort-and-mode-and-stops-it)
+
+## The Electron app's composer takes your text and sends it with Return
+
+- Test suite: `test/desktop/composer/part.test.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/card.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: typing with a real input method, Command-V, X and Z through the menu, and the emoji panel, once at the end of the Electron app's work
+
+### Details
+
+- The field is two lines high at rest, grows to eight and then scrolls. A long text with no break wraps, so no
+  horizontal scroll bar appears.
+- The card is drawn dimmed, and the field takes no text, until the draft is read from the main process. It is also
+  dimmed while the device list or the thread is being read and when the thread's bot was removed from your devices; a
+  line above the card says which.
+- The empty field says `Message #channel`, with `, or type @ to hand a task to a bot` while no bot is named and you
+  have one, `Reply to <bot>` in a session's thread, or `Reply in the thread` while the thread's bot is not known.
+- Return sends. Shift-Return makes a new line. A held Return sends once. While an input method holds uncommitted
+  text, Return belongs to the input method and `Send` is off.
+- Tab in a field with no bot list and no guess leaves the field for the next control, where the Swift app's field
+  types a tab.
+- Where else the field differs from the Swift app's: Control-T and Control-Y do nothing (they transpose characters and
+  paste the kill buffer in a macOS text view); the bot's label at the start of the field has no light dot; a file you
+  paste or drop that is named exactly `image` followed by an extension is taken for a picture from the clipboard and
+  renamed `image-N` with the extension of the picture it ends up as, where the Swift app renames only what comes from the clipboard; a picture you add is placed at
+  the caret as it is once the file has been read, not at the moment you add it; a screen reader does not announce the
+  bot list or its current bot.
+- While a refusal of a picture comes during an input method's composition, the picture's chip stays in the text until
+  you delete it; what you composed is kept.
+- The draft is limited by its length as typed: a paste or a drop is refused when the text and the pasted text together
+  pass 4,194,304 characters, and a text whose Markdown comes out longer than that (a text made of `*`) can be refused
+  by the main process after it was typed, so that a very long draft may not be saved. Typed text is not checked at the
+  field.
+- The window of a thread whose channel or first message the app no longer has stays off, with `Reading this thread…`, until you close it; the window of a channel that was removed opens normally with an empty draft.
+- In a thread's composer, Escape that dismisses the paragraph menu also closes the thread panel; the draft is kept.
+- Pasted text is plain text: the formatting of what you copy is dropped. A text with a character that carries more
+  than 30 combining marks is not added, and the card says so.
+- A notice above the field says why the last action did not go; the next edit takes it away, and its `Close` button
+  does too.
+- What you type is kept in the Electron app's main process, in memory only and never on disk, so the draft is still
+  there when you move to another channel and back. It is gone when the app quits.
+
+## The Electron app's composer opens a window of its own for a long text
+
+- Test suite: `test/desktop/composer/window.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/window.window.ts`, `test/desktop/composer/shell.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: the window's position over the main window and its closing at a send, once at the end of the Electron app's work
+
+### Details
+
+- `Write in a window` in the tools' row, and Control-G in the field, open the place's composer in a window of its own,
+  over the centre of the main window. A place has one window: asking again raises it.
+- The window holds the same draft as the small composer, with its files and its tools. Return makes a new line and
+  Command-Return sends (the hint says `⌘Return to send`); there is no window button in it. Its title is `Message` and
+  the channel's name, `Message in thread` or `Message from the panel`.
+- While the window is open the small composer shows `Writing in a window.` and `Show`, which raises the window, also
+  in a main window opened later. When the window closes, the small composer shows what was written in it.
+- Closing the window by hand keeps the draft. A send closes the window.
+- A paste or a drop that would take the draft past 4,194,304 characters is refused whole with `This message is too long to send.`
+
+## The Electron app's composer hands a task to a bot you mention
+
+- Test suite: `test/desktop/composer/bots.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/card-controller.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- In a channel, a text that starts with `@` opens a list of your active bots that match what follows it, the names
+  that start with it first. A bot with a display name also matches by its handle. In a thread `@` is plain text.
+- Up and Down move through the list without wrapping, Return or Tab picks the highlighted bot, Escape closes the list
+  and keeps the text, and a click picks. Right arrow never picks.
+- A pick, or a bot's whole name followed by a space (`@mini fix it`), becomes a label in front of the field and the
+  text after it stays. The message then goes to that bot as a prompt. Backspace at the start of the text takes the
+  label away.
+- `Mention a bot` in the tools' row types the `@` for you, and is off in a thread, with a text, with a bot named, and
+  when you have no bot.
+- A send with a label for a bot that is not set up asks for its set-up first and holds the message until it is done.
+  While it is held the composer says `Your message will be sent when the set-up is done.` (the Swift app says nothing and shows an empty field); the message goes when the
+  set-up is done, and comes back into the field if the set-up fails or its window is closed first.
+
+## The Electron app's composer takes the bot's guess at your next message
+
+- Test suite: `test/desktop/composer/suggestion.test.ts`, `test/desktop/composer/part.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- In the empty field of a session's thread, the bot's guess at your next prompt shows in the placeholder's place, in
+  italic, with a `Tab` key cap, on up to two lines.
+- Tab, or the right arrow, puts the guess in the field as typed text; Return then sends it. A guess that begins with
+  `/` or `!` is sent as a word of the daemon or as a shell command.
+- No guess shows while a message of yours in the thread is still on its way, or when the guess has a character with
+  more than 30 combining marks.
+
+## The Electron app's composer formats your text
+
+- Test suite: `test/desktop/composer/field/tools.test.ts`, `test/desktop/composer/field/ops.test.ts`, `test/desktop/composer/field/links.test.ts`, `test/desktop/composer/field/undo.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/field/input.window.ts`, `test/desktop/window/link-popover.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: Command-Z through the application menu (the menu's Undo does not reach the field yet)
+
+### Details
+
+- `Formatting` in the tools' row shows or hides the formatting row above the field. It holds Bold, Italic,
+  Strikethrough, Paragraph style (`Normal`, `Heading 1` to `Heading 3`), Link, Numbered list, Bulleted list, Quote,
+  Code and Code block. The tools that are on at the caret or the selection are drawn chosen. The whole row is off
+  while the card cannot take text or an input method composes.
+- Command-B and Command-I make bold and italic. Command-Z and Shift-Command-Z undo and redo in the field's own
+  history: a tool, a paste and a removed picture are a step each.
+- `Link` opens a popover with an address field, `Add link` and, with the caret in a link, `Remove link`. The address
+  is a web address with `http` or `https` and a host (`example.com` becomes `https://example.com`); `Add link` is off
+  for anything else. Return adds and Escape closes, and neither reaches the field.
+- What is sent is the Markdown of the field. A draft that does not read back to the same text is given back as the
+  text you typed, so its marks are lost; a draft of over 16,000 characters is read back that way.
+
+## The Electron app's composer attaches files and pictures
+
+- Test suite: `test/desktop/composer/part.test.ts`, `test/desktop/composer/attachments.test.ts`, `test/desktop/composer/rules.test.ts`, `test/desktop/composer/attachments.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: a file copied in Finder and pasted, and one dragged in, once at the end of the Electron app's work
+
+### Details
+
+- `Attach a file` opens the system's panel for several files. A picture goes into the text at the caret as a chip
+  that reads `Image N` (`Image N…` while it is read) and shows its thumbnail once held; any other file is a chip above
+  the field with its name and a `Remove` button. A picture over the limits is written again as a JPEG, and one the page cannot read (a TIFF or a HEIC, for one) is sent as a file.
+- A paste or a drop of files does the same, a drop at the point where it lands. A copied picture with no name is named
+  `image-N.png`, and a pasted PDF `Pasted.pdf`. Two files of one name are renamed when the message is sent.
+- A chip of a picture is one character: Backspace and Delete remove it whole, and the message carries `[Image N]` at
+  its place. Copying a text with a chip writes `[Image N]`.
+- The limits are 10 pictures and 15 MiB of pictures to a message, a picture of 7,500,000 bytes and 8,000 pixels a
+  side, a file of 100 MiB and 256 MiB to a message. A file past a limit is refused with its reason in the notice, and
+  the others stay.
+- The files of a draft are kept in the main process's memory until the message is sent, and are never written to
+  disk. A file read from a paste is not kept by the page once the main process has it.
+
+## The Electron app's composer shows what stops a message and where its send stands
+
+- Test suite: `test/desktop/composer/card.window.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/composer/rows.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/pipe.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- `Send` is on when Return would send something: text with a character that is not a blank, or a file, in a composer
+  that is ready, with no file being read and no input method composing. A text that starts with `/` or `!` with no
+  bot to take it is refused with a notice that says how to send it as text.
+- A message on its way is a row above the card with the text as the thread reads it, its files by name and
+  `Sending…`, with the share sent while a file uploads. A failed send says `Not sent.` with its reason and
+  `Dismiss`; one the relay refused says `Not delivered.`. The text and the label of a failed message come back into an
+  empty field, and never over what you typed meanwhile.
+- A press on `Send` or Return sends once, also when the key is held or the button is pressed twice.
+- A message from a typed word, a reply and a command do not come back to the field when they fail: a failed command
+  is a row with `Dismiss`.
+
+## The Electron app's composer sets a session's model, effort and mode, and stops it
+
+- Test suite: `test/desktop/composer/stop.test.ts`, `test/desktop/composer/card.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- In a session's thread the card has a `Session settings` button that opens a popover with the model, the effort and
+  the mode. A pick sends the matching word to the session's bot as a prompt; the pickers show what the bot reported,
+  never the value just sent.
+- The model and the effort are off until the bot has reported the thread's settings, with its first reply.
+- `Stop` on the thread's activity row and on the sessions board sends `/stop` to the session's bot once for a press,
+  and is off while the thread cannot take commands. A `/stop` that fails leaves a row with `Not sent.` and `Dismiss`
+  in the thread.

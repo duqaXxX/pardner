@@ -12,6 +12,10 @@ import {
   bindingOf,
   EVENT_METHODS,
   EVENT_STATE,
+  MAX_DRAFT,
+  MAX_FILE,
+  MAX_FILES,
+  MAX_THUMBNAIL,
   type Phase,
   REQUESTS,
   senderMayCall,
@@ -22,6 +26,7 @@ import {
   ABOUT,
   at,
   BOUND,
+  COMPOSER_PLACE,
   changed,
   FILE,
   FORM,
@@ -717,4 +722,146 @@ test("a file or issue window may delete what it asked, and acknowledge nothing",
       assert.equal(WINDOWS[kind].may.includes(channel as never), false, `${kind} ${channel}`);
   }
   assert.equal(WINDOWS.issue.may.includes("channels:delete-messages" as never), false);
+});
+
+const COMPOSER = [
+  "composer:draft",
+  "composer:set",
+  "composer:attach",
+  "composer:remove",
+  "composer:send",
+  "composer:dismiss",
+  "composer:settled",
+  "composer:setup",
+] as const;
+
+test("the composer's messages are the main process's, sent by the main and composer windows and by no other, and its event is not a state", () => {
+  for (const channel of COMPOSER) {
+    assert.equal(REQUESTS[channel].to, "main", channel);
+    for (const kind of Object.keys(WINDOWS) as WindowKind[]) {
+      const sender = kind === "main" || kind === "composer";
+      assert.equal(
+        (WINDOWS[kind].may as readonly string[]).includes(channel),
+        sender,
+        `${kind} ${channel}`,
+      );
+      for (const good of GOOD[channel] ?? [])
+        assert.equal(
+          senderMayCall(kind, kind === "file" || kind === "issue" ? OWN : null, channel, good),
+          sender,
+          `${kind} ${channel}`,
+        );
+    }
+  }
+  assert.equal(
+    EVENT_STATE["composer:changed"],
+    false,
+    "a draft's text is never kept for a window opened late",
+  );
+  assert.deepEqual(
+    Object.entries(WINDOWS)
+      .filter(([, window]) => (window.hears as readonly string[]).includes("composer:changed"))
+      .map(([name]) => name)
+      .sort(),
+    ["composer", "main"],
+  );
+  assert.equal(EVENT_METHODS["composer:changed"], "onComposerChanged");
+});
+
+test("a draft's text is bounded at 4 MiB of units, a marker list and a file list at their limits, and a thumbnail at 64 KiB", () => {
+  const set = REQUESTS["composer:set"].arg;
+  const good = { place: COMPOSER_PLACE, generation: 1, markers: [] };
+  assert.equal(MAX_DRAFT, 4 * 1024 * 1024);
+  assert.equal(set.is({ ...good, text: "x".repeat(MAX_DRAFT) }), true);
+  assert.equal(set.is({ ...good, text: "x".repeat(MAX_DRAFT + 1) }), false);
+  assert.equal(set.is({ ...good, text: "", markers: new Array(4096).fill("m") }), true);
+  assert.equal(set.is({ ...good, text: "", markers: new Array(4097).fill("m") }), false);
+  // A generation is a safe whole number, never negative.
+  for (const generation of [-1, 1.5, 2 ** 53, "1"])
+    assert.equal(set.is({ ...good, text: "", generation }), false, String(generation));
+  const attach = REQUESTS["composer:attach"].arg;
+  const file = { place: COMPOSER_PLACE, name: "a", type: "t" };
+  assert.equal(attach.is({ ...file, bytes: new Uint8Array(0) }), true);
+  assert.equal(attach.is({ ...file, bytes: new Uint8Array(MAX_FILE) }), true);
+  assert.equal(attach.is({ ...file, bytes: new Uint8Array(MAX_FILE + 1) }), false);
+  const bytes = new Uint8Array(1);
+  assert.equal(attach.is({ ...file, bytes, thumbnail: new Uint8Array(MAX_THUMBNAIL) }), true);
+  assert.equal(attach.is({ ...file, bytes, thumbnail: new Uint8Array(MAX_THUMBNAIL + 1) }), false);
+  assert.equal(attach.is({ ...file, name: "", bytes }), false);
+  assert.equal(attach.is({ ...file, name: "x".repeat(256), bytes }), false);
+  const send = REQUESTS["composer:send"].arg;
+  const message = { is: "text", channel: ID, text: "" };
+  const seen = 0;
+  assert.equal(
+    send.is({
+      place: COMPOSER_PLACE,
+      generation: seen,
+      message,
+      files: new Array(MAX_FILES).fill("f"),
+    }),
+    true,
+  );
+  assert.equal(
+    send.is({
+      place: COMPOSER_PLACE,
+      generation: seen,
+      message,
+      files: new Array(MAX_FILES + 1).fill("f"),
+    }),
+    false,
+  );
+});
+
+test("a composer's send carries the message without its files and no reply: the store adds the files, and a card answers through its own request", () => {
+  const send = REQUESTS["composer:send"].arg;
+  const good = GOOD["composer:send"]?.[0] as { place: unknown; message: object; files: string[] };
+  assert.equal(send.is(good), true);
+  // The generation the page saw is part of the request: none, a negative or a fractional one is no request.
+  const { generation: _, ...unseen } = good as typeof good & { generation: number };
+  for (const bad of [
+    unseen,
+    { ...good, generation: -1 },
+    { ...good, generation: 1.5 },
+    { ...good, generation: "3" },
+  ])
+    assert.equal(send.is(bad), false, JSON.stringify(bad));
+  assert.equal(send.is({ ...good, message: { ...good.message, files: [] } }), false);
+  const reply = {
+    is: "reply",
+    channel: ID,
+    request: REF,
+    answer: { type: "permission", allow: true },
+  };
+  assert.equal(send.is({ ...good, message: reply }), false);
+  assert.equal(
+    send.is({ ...good, message: { ...good.message, text: "x".repeat(1_048_577) } }),
+    false,
+  );
+  // A place is a channel, a thread's key, and the panel's flag: no other key.
+  assert.equal(send.is({ ...good, place: { ...COMPOSER_PLACE, extra: 1 } }), false);
+  assert.equal(send.is({ ...good, place: { thread: "t" } }), false);
+});
+
+test("a pick with a place is the main and composer windows' alone: any other kind that may open a panel is refused it, whatever its binding", () => {
+  const withPlace = { purpose: "attachments", place: { channel: ID } };
+  const kinds = (Object.keys(WINDOWS) as WindowKind[]).filter((kind) =>
+    (WINDOWS[kind].may as readonly string[]).includes("dialog:open"),
+  );
+  assert.deepEqual(kinds.sort(), ["composer", "form", "main", "settings"]);
+  for (const kind of kinds) {
+    const allowed = kind === "main" || kind === "composer";
+    assert.equal(senderMayCall(kind, null, "dialog:open", withPlace), allowed, kind);
+    assert.equal(senderMayCall(kind, null, "dialog:open", { purpose: "picture" }), true, kind);
+  }
+  const shape = REQUESTS["dialog:open"].arg;
+  assert.equal(shape.is(withPlace), true);
+  assert.equal(shape.is({ purpose: "picture", place: { channel: "nope" } }), false);
+  assert.equal(shape.is({ purpose: "picture", place: undefined }), true);
+});
+
+test("the composer's ask of a set-up carries a place and a bot, and its answer is window:open's", () => {
+  const shape = REQUESTS["composer:setup"].arg;
+  assert.equal(shape.is({ place: COMPOSER_PLACE, bot: ID }), true);
+  for (const bad of [{ place: COMPOSER_PLACE }, { bot: ID }, { place: COMPOSER_PLACE, bot: "x" }])
+    assert.equal(shape.is(bad), false, JSON.stringify(bad));
 });

@@ -1,0 +1,14 @@
+{
+  "measured": "macOS 27.2, Foundation and AppKit, 2026-12-09, a scratch Swift program; each text is 'a', the separator, 'b'",
+  "columns": ["name", "NSString.paragraphRange(0,0).length", "paragraphs of ComposerMarkdown.paragraphs(of:) in the text", "NSTextView storage after readSelection(from:) of a plain string, as scalars"],
+  "rows": [
+    ["LF", 2, 2, "0061 000A 0062"],
+    ["CR", 2, 1, "0061 000D 0062"],
+    ["CRLF", 3, 2, "0061 000D 000A 0062"],
+    ["VT", 3, 1, "0061 000B 0062"],
+    ["FF", 3, 1, "0061 000C 0062"],
+    ["NEL", 3, 1, "0061 0085 0062"],
+    ["LS", 3, 1, "0061 2028 0062"],
+    ["PS", 2, 1, "0061 2029 0062"]
+  ]
+}

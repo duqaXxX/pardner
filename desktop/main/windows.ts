@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { BrowserWindow } from "electron";
-import { type Content, WINDOWS, type WindowKind } from "../host-interface.ts";
+import { placeKey } from "../composer-rules.ts";
+import { type Content, type PlaceRef, WINDOWS, type WindowKind } from "../host-interface.ts";
 import { createContentStore } from "./content-store.ts";
 import type { MainTarget, Windows } from "./handlers.ts";
 import type { Router } from "./router.ts";
@@ -26,20 +27,36 @@ const replyOf = (content?: Content): string | undefined =>
         .digest("hex")
     : undefined;
 
+/** What the main process follows of the windows it makes, told when a window ends too: the composer's stub and a set-up's held message. */
+export interface Watch {
+  /** The window of a composer's place opened or ended: the pages that show the place are told its state again. */
+  composer(place: PlaceRef): void;
+  /** A set-up's window `id` ended, by any means. */
+  setupClosed(id: number): void;
+}
+
 /**
  * The windows of the app (design 3.1), by kind: one window of a kind in `ONE`, one form window
- * whatever its form (as Swift's), one of a reply for its title and output, any number of the others.
+ * whatever its form (as Swift's), one of a reply for its title and output, one of a composer for each
+ * place (centred over the main window), any number of the others.
  * Each is made by `createWindow`, so each has the same page process, lock-down and router
  * registration. `showMain` also answers the main window, which the app's start needs.
  */
-export function createWindows(options: {
-  hidden: boolean;
-  router: Router;
-}): Omit<Windows, "showMain"> & { showMain(target?: MainTarget): Promise<BrowserWindow> } {
-  const { hidden, router } = options;
+export function createWindows(options: { hidden: boolean; router: Router; watch?: Watch }): Omit<
+  Windows,
+  "showMain"
+> & {
+  showMain(target?: MainTarget): Promise<BrowserWindow>;
+  /** Whether a composer's window of the place is open. */
+  composerOpen(place: PlaceRef): boolean;
+  /** Closes the place's window, if it has one. */
+  closeComposer(place: PlaceRef): void;
+} {
+  const { hidden, router, watch } = options;
   const byId = new Map<number, BrowserWindow>();
   const one = new Map<WindowKind, BrowserWindow>();
   const replies = new Map<string, BrowserWindow>();
+  const composers = new Map<string, BrowserWindow>();
   let formWindow: { window: BrowserWindow; form: Form } | undefined;
   const contents = createContentStore();
 
@@ -64,12 +81,39 @@ export function createWindows(options: {
     return { width: Math.round(width * size.share), height: Math.round(height * size.share) };
   };
 
+  /** The window is placed over the centre of the main window, as Swift's composer window is; with none open, the system places it. */
+  const centreOnMain = (window: BrowserWindow) => {
+    const main = one.get("main");
+    if (main === undefined || main.isDestroyed()) return;
+    const over = main.getBounds();
+    const [width = 0, height = 0] = window.getSize();
+    window.setPosition(
+      Math.round(over.x + (over.width - width) / 2),
+      Math.round(over.y + (over.height - height) / 2),
+    );
+  };
+
   async function show(kind: WindowKind, content?: Content): Promise<BrowserWindow> {
     const reply = replyOf(content);
-    const have = reply === undefined ? one.get(kind) : replies.get(reply);
+    const place: PlaceRef | undefined =
+      content?.kind === "composer"
+        ? {
+            channel: content.channel,
+            ...(content.thread !== undefined && { thread: content.thread }),
+            panel: content.panel,
+          }
+        : undefined;
+    const placeId = place === undefined ? undefined : placeKey(place);
+    const have =
+      reply !== undefined
+        ? replies.get(reply)
+        : placeId !== undefined
+          ? composers.get(placeId)
+          : one.get(kind);
     if (have !== undefined) {
-      // Opened again with other content: the page holds the old, so it is told to pull the new. A reply's window has its own.
-      if (content !== undefined && reply === undefined) {
+      // Opened again with other content: the page holds the old, so it is told to pull the new. A reply's window has its own, and a
+      // composer's place is its content: a second open keeps nothing.
+      if (content !== undefined && reply === undefined && placeId === undefined) {
         contents.keep(have.webContents.id, content);
         router.deliverTo(have.webContents.id, "window:content-changed", undefined);
       }
@@ -90,12 +134,23 @@ export function createWindows(options: {
     if (reply !== undefined) replies.set(reply, window);
     if (content?.kind === "form") formWindow = { window, form: content.form };
     if (content !== undefined) contents.keep(id, content);
+    if (place !== undefined && placeId !== undefined) {
+      composers.set(placeId, window);
+      centreOnMain(window);
+      // The stub of the small composer starts with the window, not when its page has loaded.
+      watch?.composer(place);
+    }
     window.once("closed", () => {
       byId.delete(id);
       contents.drop(id);
       if (one.get(kind) === window) one.delete(kind);
       if (reply !== undefined) replies.delete(reply);
       if (formWindow?.window === window) formWindow = undefined;
+      if (place !== undefined && placeId !== undefined && composers.get(placeId) === window) {
+        composers.delete(placeId);
+        watch?.composer(place);
+      }
+      if (content?.kind === "form" && content.form.is === "setup") watch?.setupClosed(id);
     });
     try {
       await loaded;
@@ -146,6 +201,19 @@ export function createWindows(options: {
       if (window !== undefined) window.setContentSize(window.getContentSize()[0] ?? 0, height);
     },
     close: (id) => byId.get(id)?.close(),
+    setupWindow: (channel, bot) => {
+      const { window, form } = formWindow ?? {};
+      return window !== undefined &&
+        !window.isDestroyed() &&
+        form?.is === "setup" &&
+        form.mode === "first" &&
+        form.channel === channel &&
+        form.bot === bot
+        ? window.webContents.id
+        : undefined;
+    },
     showMain: (target) => show("main", target),
+    composerOpen: (place) => composers.has(placeKey(place)),
+    closeComposer: (place) => composers.get(placeKey(place))?.close(),
   };
 }

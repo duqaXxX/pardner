@@ -1,0 +1,8 @@
+/* The composer's own window (`ComposerWindowContent`): the card under the margin, on the messages' ground. */
+.pd-composer-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding-top: var(--space-margin);
+  background: var(--color-bg);
+}

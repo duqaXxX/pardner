@@ -235,19 +235,14 @@ test("a channel's settings form opens a set-up of its channel, and nothing else"
   assert.equal(open(form({ is: "settings", channel: ID })), false, "not itself again");
 });
 
-test("the composer's window opens a set-up, and no other window", () => {
-  assert.equal(WINDOWS.composer.may.includes("window:open" as never), true);
+test("the composer's window opens no window itself: its ask of a set-up is `composer:setup`, which the main process records", () => {
+  assert.equal(WINDOWS.composer.may.includes("window:open" as never), false);
+  assert.equal(WINDOWS.composer.may.includes("composer:setup" as never), true);
   const open = (content: Content) => senderMayCall("composer", null, "window:open", { content });
-  assert.equal(open(setUp()), true);
-  assert.equal(open(setUp(THIRD, ID, "change")), true);
-  let refused = 0;
-  for (const argument of GOOD["window:open"] ?? []) {
-    const { content } = argument as { content: Content };
-    if (content.kind === "form" && content.form.is === "setup") continue;
-    assert.equal(open(content), false, JSON.stringify(content));
-    refused++;
-  }
-  assert.ok(refused >= 10, `${refused} refused`);
+  assert.equal(open(setUp()), false);
+  assert.equal(open(setUp(THIRD, ID, "change")), false);
+  for (const argument of GOOD["window:open"] ?? [])
+    assert.equal(open((argument as { content: Content }).content), false);
   // What else the composer sends is as it was.
   assert.equal(senderMayCall("composer", null, "channels:send", message("/rewind")), true);
 });

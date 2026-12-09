@@ -16,6 +16,8 @@
  * bytes cross as `Uint8Array` and a time is milliseconds since the epoch. What the Swift answered
  * with an enum or threw for a refusal is a union on the word `is`.
  */
+
+import type { Entry } from "./composer-rules.ts";
 import {
   bytes,
   codePoints,
@@ -36,6 +38,13 @@ import {
 const MAX_TEXT = 1_048_576; // the protocol's frame limit, in bytes: more units never fit
 export const MAX_FILE = (100 << 20) - 16; // the relay's largest blob less the seal's tag
 const MAX_PICTURE = 65_536; // a profile's or a bot's picture (`MAX_ICON`)
+/** A message's files at most: the contract's own limit of `channels:send`. */
+export const MAX_FILES = 256;
+/** A composer's draft text, in UTF-16 units: the field takes a paste up to it (P7 plan 5.5; 1 MB a frame cost about 0.9 ms of the main process, probe Q7). */
+export const MAX_DRAFT = 4 * 1024 * 1024;
+/** The thumbnail of a picture chip, which the page makes and sends once: a few kilobytes. */
+export const MAX_THUMBNAIL = 65_536;
+const MAX_MARKERS = 4096;
 const id = hex(32);
 const section = hex(16); // a section's id is 16 random bytes (`HEX_ID` of `src/protocol/profile.ts`), a channel's 32
 // A channel's name is 1 to 80 ASCII characters (`CHANNEL_NAME` of `src/protocol/profile.ts`); which characters is the link's to judge.
@@ -58,33 +67,40 @@ const marked: Shape<string> = {
 };
 const read = object({ floor: time, marks: record(time, MAX_MARKS, marked) });
 
+// A composer's place (P7 plan 5.5, as the frozen app's `Composers.Place`): a channel's, one of its threads' by the thread's key, and the Files panel's own.
+const place = object({ channel: id, thread: maybe(text(200)), panel: maybe(flag) });
+const draftId = text(64, 1); // what the store names a file, an entry or a marker by
+
 export type Ref = Of<typeof ref>;
+export type PlaceRef = Of<typeof place>;
 export type Json = null | boolean | number | string | Uint8Array | Json[] | { [key: string]: Json };
+
+/** The fields of a text and of a prompt, apart from their files: a composer sends them without, and the store adds its own. */
+const textMessage = {
+  is: word("text"),
+  channel: id,
+  thread: maybe(ref),
+  text: text(MAX_TEXT),
+};
+const promptMessage = {
+  is: word("prompt"),
+  channel: id,
+  bot: id,
+  thread: maybe(ref),
+  text: text(MAX_TEXT),
+  images: maybe(list(object({ at: int(0, MAX_TEXT), name: text(255, 1) }), 256)), // puts an inline image after `at` UTF-16 units of the text
+  control: maybe(flag), // a word of the channel, such as `/bind`
+  open: maybe(flag),
+  panel: maybe(text(64)), // a panel's request, through the Panels channel
+  about,
+};
 
 /** A message a page asks the link to write: the link makes the content and the header's `thread`. */
 const outgoing = union(
   // Kind 1, a text (`ComposerModel`, a composer with no bot)
-  object({
-    is: word("text"),
-    channel: id,
-    thread: maybe(ref),
-    text: text(MAX_TEXT),
-    files: list(file, 256),
-  }),
-  // Kind 2, a prompt to a bot; `images` puts an inline image after `at` UTF-16 units of the text
-  object({
-    is: word("prompt"),
-    channel: id,
-    bot: id,
-    thread: maybe(ref),
-    text: text(MAX_TEXT),
-    files: list(file, 256),
-    images: maybe(list(object({ at: int(0, MAX_TEXT), name: text(255, 1) }), 256)),
-    control: maybe(flag), // a word of the channel, such as `/bind`
-    open: maybe(flag),
-    panel: maybe(text(64)), // a panel's request, through the Panels channel
-    about,
-  }),
+  object({ ...textMessage, files: list(file, MAX_FILES) }),
+  // Kind 2, a prompt to a bot
+  object({ ...promptMessage, files: list(file, MAX_FILES) }),
   // Kind 10, the owner's answer to a bot's request, in a card's own words (`RequestCardModel`)
   object({
     is: word("reply"),
@@ -351,7 +367,11 @@ export const REQUESTS = {
   // What the system does for a page: panels, pasteboard, menus, the browser
   "menu:pop": toMain("popMenu", object({ items: list(menuItem, 16) })),
   "clipboard:write": toMain("writeClipboard", object({ text: text(MAX_TEXT) })),
-  "dialog:open": toMain("openPanel", object({ purpose: word("picture", "attachments") })),
+  // With a `place`, for the main and composer windows alone, the files go to that place's draft (P7 plan 5.5)
+  "dialog:open": toMain(
+    "openPanel",
+    object({ purpose: word("picture", "attachments"), place: maybe(place) }),
+  ),
   "dialog:save": toMain("savePanel", object({ name: text(255, 1), bytes: bytes(MAX_FILE) })),
   "emoji:show": toMain("showEmoji", null),
   "link:open": toMain("openLink", object({ url: text(2048, 1) })),
@@ -375,6 +395,49 @@ export const REQUESTS = {
   "login-item:get": toMain("loginItem", null),
   "login-item:set": toMain("setLoginItem", object({ on: flag })),
   "notifications:access": toMain("notificationAccess", null),
+
+  // The composer's drafts, kept by the main process (P7 plan 5.5): the page's text and label, the files it read, and the sends in flight
+  "composer:draft": toMain("draft", object({ place })),
+  // `generation` is the one the page was told last: a set that carries an older one is dropped and answered with the current
+  "composer:set": toMain(
+    "setDraft",
+    object({
+      place,
+      generation: int(0, Number.MAX_SAFE_INTEGER),
+      text: text(MAX_DRAFT),
+      label: maybe(id),
+      markers: list(maybe(draftId), MAX_MARKERS), // the marker's id at each U+FFFC of the text
+    }),
+  ),
+  "composer:attach": toMain(
+    "attach",
+    object({
+      place,
+      name: text(255, 1),
+      type: text(255, 1),
+      bytes: bytes(MAX_FILE),
+      thumbnail: maybe(bytes(MAX_THUMBNAIL)),
+      marker: maybe(draftId),
+    }),
+  ),
+  "composer:remove": toMain("removeFile", object({ place, file: draftId })),
+  // The page's message without its files: the store adds the files named by `files`, in that order. The page's `send` (U2) passes the
+  // generation of the draft it showed; a `stale` answer means nothing went out, and the page takes that generation and asks again
+  // only if the owner presses send again (U5 shows the draft as it is).
+  "composer:send": toMain(
+    "sendDraft",
+    object({
+      place,
+      generation: int(0, Number.MAX_SAFE_INTEGER), // the one the page saw: a repeat of a send carries an older one and is refused
+      message: union(object(textMessage), object(promptMessage)),
+      files: list(draftId, MAX_FILES),
+    }),
+  ),
+  "composer:dismiss": toMain("dismiss", object({ place, entry: draftId })),
+  "composer:settled": toMain("settled", object({ place, entries: list(draftId, 4096) })),
+  // The first mention of a bot not set up (plan 5.6): the main process opens the set-up and holds the message while it works. This is the
+  // composer's only way to a set-up window, so that no ask goes unrecorded.
+  "composer:setup": toMain("askSetup", object({ place, bot: id })),
 } as const;
 
 export type Channel = keyof typeof REQUESTS;
@@ -487,7 +550,11 @@ export interface Results {
   "window:show-main": undefined;
   "menu:pop": string | null; // the chosen item's id
   "clipboard:write": undefined;
-  "dialog:open": { name: string; type: string; bytes: Uint8Array }[] | null;
+  // `picked`, for a pick with a place: each file's chip, picture or refusal; the other answer carries the files themselves
+  "dialog:open":
+    | { name: string; type: string; bytes: Uint8Array }[]
+    | { picked: PickedFile[] }
+    | null;
   "dialog:save": boolean;
   "emoji:show": undefined;
   "link:open": undefined;
@@ -496,6 +563,51 @@ export interface Results {
   "login-item:get": "enabled" | "requires-approval" | "not-registered";
   "login-item:set": "enabled" | "requires-approval" | "not-registered";
   "notifications:access": "allowed" | "refused" | "undecided";
+  "composer:draft": DraftState;
+  "composer:set": { kept: boolean; generation: number };
+  "composer:attach": { is: "attached"; file: DraftFile } | { is: "refused"; line: string };
+  "composer:remove": boolean;
+  "composer:send":
+    | { is: "sent"; entry: string; generation: number }
+    | { is: "refused"; line: string }
+    // The draft is not the one the page saw (a repeat of a send, a change the page missed): nothing was sent, and `generation` is the current one
+    | { is: "stale"; generation: number };
+  "composer:dismiss": undefined;
+  "composer:settled": undefined;
+  "composer:setup": Results["window:open"];
+}
+/**
+ * One file of a pick with a place, as a page hears it: stored in the draft as a chip, a picture whose bytes come once for the page to make
+ * its thumbnail and its marker from (it attaches it itself, the store keeps none), or refused with the words of the notice.
+ */
+export type PickedFile =
+  | { is: "attached"; file: DraftFile }
+  | { is: "picture"; name: string; type: string; bytes: Uint8Array }
+  | { is: "refused"; name: string; line: string };
+/** A file of a draft as a page sees it: everything but its bytes, which stay in the main process. */
+export interface DraftFile {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  /** The marker in the text that stands for a picture. */
+  marker?: string;
+  /** What the page made of a picture, a few kilobytes. */
+  thumbnail?: Uint8Array;
+}
+/** A place's draft, its sends in flight and whether a window shows it (P7 plan 5.5). */
+export interface DraftState {
+  text: string;
+  label?: string;
+  markers: (string | undefined)[];
+  files: DraftFile[];
+  /** The order of writes: the page sets its text with the one it was told last. */
+  generation: number;
+  entries: Entry[];
+  /** Whether the place's window is open: the small composer then shows its stub (plan 5.5). */
+  window: boolean;
+  /** A first mention of a bot is held while the set-up works (plan 5.6): the draft is then without it. */
+  held?: true;
 }
 export interface Candidate {
   channel: string;
@@ -642,6 +754,8 @@ export interface Events {
   // A set-up's run, for the composer that holds the message: its page's steps, and `closed` from the main process
   "setup:changed": { channel: string; bot: string; step: ArgOf<"setup:step">["step"] | "closed" };
   "prefs:changed": Prefs;
+  // A place's draft changed other than by a page's typing: only the windows that asked for that place hear it, and the main process keeps nothing of it
+  "composer:changed": { place: PlaceRef; state: DraftState };
 }
 /** The method of `window.host` that listens to each event; it returns the call that stops listening. */
 export const EVENT_METHODS = {
@@ -656,6 +770,7 @@ export const EVENT_METHODS = {
   "window:content-changed": "onContentChanged",
   "setup:changed": "onSetupChanged",
   "prefs:changed": "onPrefs",
+  "composer:changed": "onComposerChanged",
 } as const satisfies Record<keyof Events, string>;
 
 /**
@@ -679,6 +794,8 @@ export const EVENT_STATE = {
   "window:content-changed": false,
   "setup:changed": false,
   "prefs:changed": true,
+  // A draft's text, which the router's `last` map must never keep
+  "composer:changed": false,
 } as const satisfies Record<keyof Events, boolean>;
 
 /** What `window.host` is: one method for each request and one for each event, and nothing else. */
@@ -699,6 +816,8 @@ const names = <T extends string>(...lines: string[]) =>
   lines.flatMap((line) => line.split(" ")) as T[];
 const SYSTEM = "window:content window:close menu:pop clipboard:write link:open prefs:get";
 const MESSAGES = "channels:send channels:delete-messages channels:acknowledge";
+const DRAFTS =
+  "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled composer:setup";
 const LIVE =
   "link:light link:present link:relay link:devices link:channels link:reading prefs:changed";
 // A window that hears LIVE can ask for the state it missed (`link:sync`): the main process keeps none of the text events.
@@ -738,9 +857,11 @@ export const WINDOWS = {
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff channels:create channels:alone",
       "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
       "search:candidates search:open search:stop window:open window:show-main dialog:open dialog:save",
-      `emoji:show prefs:set ${SYSTEM} ${MESSAGES} ${SYNC}`,
+      `emoji:show prefs:set ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
-    hears: names<keyof Events>(`link:phase window:content-changed setup:changed ${LIVE}`),
+    hears: names<keyof Events>(
+      `link:phase window:content-changed setup:changed composer:changed ${LIVE}`,
+    ),
   },
   settings: {
     ...kind("app://settings", "settings", { width: 760, height: 560 }, false),
@@ -785,9 +906,9 @@ export const WINDOWS = {
   },
   composer: {
     ...kind("app://composer", "composer", { share: 0.6 }, false),
-    // `window:open` of a set-up alone (`senderMayCall`)
-    may: names<Channel>(`dialog:open emoji:show window:open ${SYNC} ${SYSTEM} ${MESSAGES}`),
-    hears: names<keyof Events>(`setup:changed ${LIVE}`),
+    // It opens no window itself: a set-up goes through `composer:setup`, which the main process records
+    may: names<Channel>(`dialog:open emoji:show ${DRAFTS} ${SYNC} ${SYSTEM} ${MESSAGES}`),
+    hears: names<keyof Events>(`setup:changed composer:changed ${LIVE}`),
   },
   "menu-panel": {
     ...kind("app://menu-panel", "menu-panel", { width: 410, height: 480 }, true),
@@ -926,8 +1047,8 @@ function mayPrompt(form: Form, argument: unknown): boolean {
  *
  * The form kind's rules hang on the binding, since its other forms have none. A set-up (it draws a
  * bot's folder list and can send `/bypass on`) sends only what `SETUP` lists, and its words; no
- * other form tells a set-up's step. The composer's window opens a set-up and no other window; of the
- * forms, only a channel's settings open one, a set-up of their channel.
+ * other form tells a set-up's step. The composer's window opens no window (its set-up goes through
+ * `composer:setup`); of the forms, only a channel's settings open one, a set-up of their channel.
  */
 export function senderMayCall(
   kind: WindowKind,
@@ -940,7 +1061,9 @@ export function senderMayCall(
   if (setup)
     return SETUP.includes(request) && (request !== "channels:send" || maySetUp(setup, argument));
   if (request === "setup:step") return false;
-  if (request === "window:open" && kind === "composer") return setupAsked(argument) !== undefined;
+  // A pick with a place fills a composer's draft: the windows that hold one alone may ask it.
+  if (request === "dialog:open" && kind !== "main" && kind !== "composer")
+    return (argument as { place?: unknown } | undefined)?.place === undefined;
   if (request === "window:open" && kind === "form")
     return binding !== null && setupAsked(argument) === binding.channel;
   const form = BOUND[kind];

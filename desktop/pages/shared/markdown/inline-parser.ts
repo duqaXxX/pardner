@@ -732,7 +732,7 @@ export function inlineWords(text: string, definitions: ReadonlyMap<string, strin
 /**
  * `text`, one block's raw inline source, as the view draws it: emphasis, strong and strikethrough kept, a code span
  * as `ground` (`muted` in a list item or a table cell, which is `data`), a soft break as a line break, an image as its
- * text and ` (address)` (without it when `addresses` is false), a link by `isKept`; the addresses of the links it keeps are added to `links` and a link is an
+ * text and ` (address)` (without it when `addresses` is false), a link by `keep` (`isKept`, the message's rule, unless a reader gives its own); the addresses of the links it keeps are added to `links` and a link is an
  * index into it. A paragraph loses its last Character when that is a line end (`Reader.trimmed`).
  */
 export function inlines(
@@ -742,6 +742,7 @@ export function inlines(
   data: boolean,
   paragraph = false,
   addresses = true,
+  keep: (address: string) => boolean = isKept,
 ): Inline[] {
   const out: Inline[] = [];
   const add = (piece: Inline) => {
@@ -782,7 +783,7 @@ export function inlines(
       if (run.strong) piece.strong = true;
       if (run.strike) piece.strike = true;
     }
-    if (run.link !== null && isKept(run.link)) {
+    if (run.link !== null && keep(run.link)) {
       let index = links.indexOf(run.link);
       if (index < 0) index = links.push(run.link) - 1;
       piece.link = index;

@@ -97,7 +97,7 @@ const CONTENT = {
 } as const;
 
 /** What a kind with no binding of its own sends only with a certain one, or a certain argument (`requests/setup-window.test.ts`). */
-const HELD = new Set(["form setup:step", "form window:open", "composer window:open"]);
+const HELD = new Set(["form setup:step", "form window:open"]);
 /** The kinds that may send `channel` with no binding to hold them. */
 const free = (channel: Channel) =>
   KINDS.filter(

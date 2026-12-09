@@ -13,7 +13,7 @@ import {
 import { join } from "node:path";
 import { test } from "node:test";
 import { MAX_FILE } from "../../desktop/host-interface.ts";
-import { readChosen, readChosenAll, writeAtomic } from "../../desktop/main/files.ts";
+import { offerChosen, readChosen, readChosenAll, writeAtomic } from "../../desktop/main/files.ts";
 import { Refusal } from "../../desktop/main/router.ts";
 import { tempDirSync } from "../support/temp.ts";
 
@@ -49,7 +49,10 @@ test("a chosen file comes with its name, its type by extension and its bytes", a
     ["a.jpeg", "image/jpeg"],
     ["notes.md", "text/markdown"],
     ["no extension", "application/octet-stream"],
-    ["archive.tar.gz", "application/octet-stream"],
+    ["archive.tar.gz", "application/gzip"],
+    ["scan.BMP", "image/bmp"],
+    ["IMG_0001.heic", "image/heic"],
+    ["data.csv", "text/csv"],
     [".hidden", "application/octet-stream"],
   ] as const) {
     writeFileSync(join(folder, name), "abc");
@@ -130,4 +133,94 @@ test("a file over the relay's limit is refused before it is read", async () => {
   await assert.rejects(readChosen(file), /refused: dialog:open \(file too large\)/);
   truncateSync(file, 10);
   assert.equal((await readChosen(file)).bytes.byteLength, 10);
+});
+
+/** What a pick does with the offers: each one read when it comes, as `pick` of the store does. */
+async function readEach(paths: string[], read?: (path: string) => Promise<Uint8Array>) {
+  const answer = [];
+  for (const one of await offerChosen(paths, read))
+    answer.push(one.is === "offered" ? await one.read() : one);
+  return answer;
+}
+
+test("each chosen file is offered or refused by name, and read only when asked: a refusal stops no other file, and its words name the file and no folder", async () => {
+  const folder = tempDirSync("pardner-files-");
+  mkdirSync(join(folder, "dir"));
+  writeFileSync(join(folder, "a.txt"), "aa");
+  writeFileSync(join(folder, "big.bin"), "");
+  truncateSync(join(folder, "big.bin"), MAX_FILE + 1);
+  writeFileSync(join(folder, "b.png"), "png");
+  const paths = ["a.txt", "dir", "missing.txt", "big.bin", "b.png"].map((name) =>
+    join(folder, name),
+  );
+  const reads: string[] = [];
+  const counted = async (path: string) => {
+    reads.push(path);
+    return readFileSync(path);
+  };
+  const offers = await offerChosen(paths, counted);
+  assert.deepEqual(reads, [], "looking at the files reads none of them");
+  assert.deepEqual(
+    offers.map((one) => (one.is === "offered" ? [one.is, one.name, one.type, one.size] : one)),
+    [
+      ["offered", "a.txt", "text/plain", 2],
+      { is: "refused", name: "dir", line: "Pardner could not read \u201Cdir\u201D." },
+      {
+        is: "refused",
+        name: "missing.txt",
+        line: "Pardner could not read \u201Cmissing.txt\u201D.",
+      },
+      {
+        is: "refused",
+        name: "big.bin",
+        line: "\u201Cbig.bin\u201D is over 100 MiB, the most one file can be.",
+      },
+      ["offered", "b.png", "image/png", 3],
+    ],
+  );
+  const all = await readEach(paths, counted);
+  assert.deepEqual(reads, [paths[0], paths[4]], "the refused files were never read");
+  assert.deepEqual(
+    all.map((one) =>
+      one.is === "read" ? [one.is, one.name, one.type, one.bytes.byteLength] : one.is,
+    ),
+    [
+      ["read", "a.txt", "text/plain", 2],
+      "refused",
+      "refused",
+      "refused",
+      ["read", "b.png", "image/png", 3],
+    ],
+  );
+  assert.equal(
+    JSON.stringify([offers.map((one) => one.is === "refused" && one), all]).includes(folder),
+    false,
+    "no path in the answer",
+  );
+  assert.deepEqual(await offerChosen([]), []);
+});
+
+test("an offered file is read when asked, one after another by the pick, and a file that grew is refused by what was read", async () => {
+  const folder = tempDirSync("pardner-files-");
+  const paths = ["a.txt", "b.txt"].map((name) => join(folder, name));
+  for (const path of paths) writeFileSync(path, "x");
+  let inFlight = 0;
+  let most = 0;
+  const slow = async (path: string) => {
+    most = Math.max(most, ++inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    inFlight--;
+    return path === paths[1] ? new Uint8Array(MAX_FILE + 1) : new Uint8Array([1]);
+  };
+  const all = await readEach(paths, slow);
+  assert.deepEqual(
+    all.map((one) => one.is),
+    ["read", "refused"],
+  );
+  assert.equal(most, 1);
+  const [, grown] = all;
+  assert.equal(
+    grown?.is === "refused" && grown.line,
+    "\u201Cb.txt\u201D is over 100 MiB, the most one file can be.",
+  );
 });

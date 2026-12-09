@@ -173,6 +173,11 @@ export default async function (running: Running, params: { preload: string; answ
       contents.focus();
       contents.selectAll();
     },
+    // A command of the DevTools protocol, which the page cannot make: the input method (`Input.imeSetComposition`) and the key an editing command names.
+    cdp: ({ method, params: args }: { method: string; params?: object }) => {
+      if (!contents.debugger.isAttached()) contents.debugger.attach("1.3");
+      return contents.debugger.sendCommand(method, args);
+    },
     type: (text: string) => {
       contents.focus();
       for (const keyCode of text)
@@ -189,6 +194,7 @@ export default async function (running: Running, params: { preload: string; answ
       args: never;
     };
     if (op === "close") {
+      if (contents.debugger.isAttached()) contents.debugger.detach();
       reply({ id });
       break;
     }

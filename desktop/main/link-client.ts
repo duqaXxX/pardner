@@ -93,11 +93,17 @@ interface Pending {
   reject(error: Error): void;
 }
 
-/** Forks the link and gives it `init`; call it once the app is ready. */
+/**
+ * Forks the link and gives it `init`; call it once the app is ready. A phase is published with `restart` when it is a `starting` that is the
+ * link's process coming back, which ends no pairing: the client's own after a process ended (or that `pairing:retry` forks), and the first
+ * `starting` a process it forked again tells before any other phase (a replay of the same restart).
+ */
 export function createLinkClient(deps: {
   fork(): LinkProcess;
   init: Omit<Extract<ToLink, { is: "init" }>, "is">;
-  router: Pick<Router, "deliver" | "deliverTo" | "publishPhase">;
+  router: Pick<Router, "deliver" | "deliverTo"> & {
+    publishPhase(phase: Phase, restart?: boolean): void;
+  };
 }): LinkClient {
   const { router } = deps;
   const pending = new Map<number, Pending>();
@@ -109,6 +115,8 @@ export function createLinkClient(deps: {
   let stopping: Promise<void> | undefined;
   let patience: NodeJS.Timeout | undefined;
   let stopped: (() => void) | undefined;
+  // A process ended or was forked by a retry, and it has not yet told a phase other than `starting`.
+  let returning = false;
 
   function answerDown(): void {
     for (const { channel, resolve } of pending.values()) resolve(DOWN[channel]);
@@ -157,8 +165,11 @@ export function createLinkClient(deps: {
     // The payload's type is the event's, which the wire does not hold.
     if (event === "link:phase") {
       // The router reads `is` to pick the gate: a payload without it would throw here.
-      if (typeof (payload as Partial<Phase> | null)?.is === "string")
-        router.publishPhase(payload as Phase);
+      if (typeof (payload as Partial<Phase> | null)?.is === "string") {
+        const phase = payload as Phase;
+        router.publishPhase(phase, returning && phase.is === "starting");
+        if (phase.is !== "starting") returning = false;
+      }
     } else if (to === undefined) router.deliver(event, payload as never);
     else router.deliverTo(to, event, payload as never);
   }
@@ -170,7 +181,8 @@ export function createLinkClient(deps: {
     }
     child = undefined;
     answerDown();
-    router.publishPhase({ is: "starting" });
+    returning = true;
+    router.publishPhase({ is: "starting" }, true);
     router.deliver("link:light", "reconnecting");
     const now = performance.now();
     exits = [...exits.filter((at) => now - at <= WINDOW), now];
@@ -187,7 +199,8 @@ export function createLinkClient(deps: {
   function retry(): boolean {
     clearTimeout(restart);
     exits = [];
-    router.publishPhase({ is: "starting" });
+    returning = true;
+    router.publishPhase({ is: "starting" }, true);
     fork();
     return true;
   }

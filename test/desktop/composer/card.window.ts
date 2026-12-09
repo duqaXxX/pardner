@@ -1,0 +1,822 @@
+/**
+ * The composer's card in a real window (`ComposerView`, `SessionSettingsView`, `PendingRows`, `ClickableTests` of the Swift app), for what a
+ * unit test cannot see: that the card is drawn around a field's host that React leaves alone, the Send and Stop states, the tools' hand and
+ * arrow and their reasons, the notice, the popover of the session's settings, a pending row and its dismiss, and where the row gives up its
+ * hint. The logic is `card-controller.test.ts`'s. Synthetic content.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { ChannelsState, DraftState, OutboxItem } from "../../../desktop/host-interface.ts";
+import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
+import type { Fixtures } from "../fake-host.ts";
+import { BOT, keyOf } from "../rows/session.ts";
+import { enter } from "../window/components.ts";
+import { literal, openPage, type Page } from "../window/page-driver.ts";
+import { GALLERY_HOSTILE } from "../window/pages/gallery-texts.ts";
+import { testPages } from "../window/pages.ts";
+import { calls, devices, frames } from "../window/shell.ts";
+
+let page: Page;
+before(async () => {
+  page = await openPage({ pages: testPages() });
+  await page.resize(1000, 800);
+});
+after(() => page.close());
+
+const DRAFT: DraftState = {
+  text: "",
+  markers: [],
+  files: [],
+  generation: 1,
+  entries: [],
+  window: false,
+};
+const QUEUED = "ab".repeat(16);
+const ANSWERS: Fixtures = {
+  draft: DRAFT,
+  setDraft: { kept: true, generation: 1 },
+  sendDraft: { is: "sent", entry: "e1", generation: 2 },
+  send: { is: "queued", name: QUEUED },
+  askSetup: { is: "opened" },
+  settled: undefined,
+  dismiss: undefined,
+  acknowledgeUndelivered: undefined,
+  showEmoji: undefined,
+  removeFile: true,
+};
+
+interface Look {
+  thread?: boolean;
+  /** The real field, mounted by the registry. */
+  real?: boolean;
+  expand?: boolean;
+  width?: number;
+  /** The device list is not told: the composer is not ready. */
+  unread?: boolean;
+  bot?: boolean;
+  /** The session's bot is a row of the list, no longer active. */
+  removed?: boolean;
+  answers?: Fixtures;
+  talk?: Talk;
+}
+
+const CARD = ".pd-composer-card";
+const SEND = '[aria-label="Send"]';
+const tool = (label: string) => `.pd-composer-tools [aria-label="${label}"]`;
+const exists = (selector: string) =>
+  page.eval<boolean>(`document.querySelector(${literal(selector)}) !== null`);
+const disabled = (selector: string) =>
+  page.eval<boolean>(`document.querySelector(${literal(selector)}).disabled`);
+const texts = (selector: string) =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll(${literal(selector)})].map((e) => e.textContent)`,
+  );
+const problems = () => page.eval<string[]>("globalThis.__problems");
+
+/** Loads the card's page, tells it the reading and the devices, and mounts a place. */
+async function show({
+  thread = false,
+  unread,
+  bot = true,
+  removed,
+  answers,
+  talk = new Talk(),
+  ...look
+}: Look = {}) {
+  await page.load("composer-card.html", { ...ANSWERS, ...answers });
+  await page.until("document.documentElement.dataset.ready === 'true'");
+  await page.emit("link:reading", delivered(talk));
+  if (!unread) {
+    const list = devices({ bot });
+    await page.emit("link:devices", {
+      ...list,
+      rows: list.rows.map((row) =>
+        removed && row.kind === "bot" ? { ...row, active: false } : row,
+      ),
+    });
+  }
+  await page.eval(
+    `showCard(${literal({ channel: talk.channel.id, ...(thread && { thread: keyOf(talk.prompt) }), ...look })})`,
+  );
+  await page.until(`document.querySelector(${literal(CARD)}) !== null`);
+  // The draft is loaded once the controller has answered.
+  await page.until("globalThis.__controller().loaded === true");
+  await page.eval("document.fonts.ready.then(() => true)");
+  await frames(page);
+  return talk;
+}
+
+/** Waits until the page has made `count` calls of `method` (the host answers on a later turn), and returns their arguments. */
+// biome-ignore lint/suspicious/noExplicitAny: each test reads the arguments by name, whatever the method
+async function called(method: string, count = 1): Promise<any[]> {
+  const stop = Date.now() + 3000;
+  for (;;) {
+    const made = await calls(page, method);
+    if (made.length >= count) return made;
+    if (Date.now() > stop) assert.fail(`${method} was called ${made.length} times of ${count}`);
+    await new Promise((done) => setTimeout(done, 20));
+  }
+}
+
+const edit = (text: string, label?: string) =>
+  page.eval(`__edit(${literal(text)}${label ? `, ${literal(label)}` : ""})`);
+
+// MARK: the card and its field's place
+
+test("the card is drawn around a field's host that React leaves alone, and the slot's field is taken away with the card", async () => {
+  await show();
+  assert.equal(await page.style(CARD, "border-top-left-radius"), "12px");
+  assert.equal(await page.style(CARD, "border-top-width"), "1px");
+  assert.deepEqual(await page.eval(`globalThis.__field.mounted`), 1);
+  // A notice and a change of the text draw the card again: the field's own child stays, and the slot is not mounted a second time.
+  await edit("/status");
+  await page.click(SEND);
+  await page.until(`document.querySelector(".pd-composer-notice") !== null`);
+  assert.deepEqual(
+    await page.eval(
+      `[...document.querySelector(".pd-composer-field").children].map((e) => e.className)`,
+    ),
+    ["test-field"],
+  );
+  assert.equal(await page.eval(`globalThis.__field.mounted`), 1);
+  assert.equal(await page.eval(`globalThis.__field.disposed`), 0);
+  await page.eval("showCard(undefined)");
+  await page.until("globalThis.__field.disposed === 1");
+  assert.equal(await exists(".test-field"), false);
+  assert.deepEqual(await problems(), []);
+});
+
+test("the tools are 28 by 28, the send button 38 by 30, and each says what it is", async () => {
+  await show({ thread: true, expand: true });
+  const size = (selector: string) =>
+    page.eval<number[]>(
+      `((r) => [Math.round(r.width), Math.round(r.height)])(document.querySelector(${literal(selector)}).getBoundingClientRect())`,
+    );
+  for (const label of ["Attach a file", "Formatting", "Emoji", "Mention a bot", "Session settings"])
+    assert.deepEqual(await size(tool(label)), [28, 28], label);
+  assert.deepEqual(await size(SEND), [38, 30]);
+  assert.deepEqual(
+    await page.eval(
+      `[...document.querySelectorAll(".pd-composer-tools [aria-label]")].map((e) => e.getAttribute("aria-label"))`,
+    ),
+    [
+      "Attach a file",
+      "Formatting",
+      "Emoji",
+      "Mention a bot",
+      "Record a video",
+      "Record an audio message",
+      "Commands",
+      "Session settings",
+      "Write in a window (⌃G)",
+      "Send",
+    ],
+  );
+  assert.equal(await page.text(".pd-composer-hint"), "Return to send");
+});
+
+test("an enabled tool shows the pointing hand and a disabled one the arrow, a tool not there yet says why", async () => {
+  await show();
+  assert.equal(await page.style(tool("Attach a file"), "cursor"), "pointer");
+  assert.equal(await page.style(tool("Emoji"), "cursor"), "pointer");
+  assert.equal(await page.style(tool("Formatting"), "cursor"), "pointer");
+  assert.equal(await page.style(tool("Record a video"), "cursor"), "default");
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(tool("Record a video"))}).title`),
+    "Video messages are not available yet",
+  );
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(tool("Record an audio message"))}).title`),
+    "Audio messages are not available yet",
+  );
+  assert.equal(
+    await page.eval(`document.querySelector('.pd-commands').title`),
+    "The list of commands is not available yet",
+  );
+  assert.equal(await page.style(SEND, "cursor"), "default", "Send is off with nothing to send");
+  await edit("hello");
+  await page.until(`document.querySelector(${literal(SEND)}).disabled === false`);
+  assert.equal(await page.style(SEND, "cursor"), "pointer");
+});
+
+test("a thread's @ is plain text: the mention tool says so", async () => {
+  await show({ thread: true });
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(tool("Mention a bot"))}).title`),
+    "In a thread, @ is plain text",
+  );
+  await show();
+  assert.equal(await disabled(tool("Mention a bot")), false, "a channel's, with a bot to choose");
+  await page.click(tool("Mention a bot"));
+  assert.deepEqual(await page.eval(`globalThis.__tools`), ["mention"]);
+});
+
+test("a tool of the field's part and the expand button call what they were given; the emoji panel is the host's", async () => {
+  await show({ expand: true });
+  await page.click(tool("Attach a file"));
+  await page.click(tool("Formatting"));
+  await page.click(tool("Write in a window (⌃G)"));
+  assert.deepEqual(await page.eval(`globalThis.__tools`), ["attach", "expand"]);
+  await page.click(tool("Emoji"));
+  await called("showEmoji");
+});
+
+// MARK: send
+
+test("Send is off with nothing to send and on with text; a press sends once and the button is off again", async () => {
+  await show();
+  assert.equal(await disabled(SEND), true);
+  await edit("   ");
+  await frames(page);
+  assert.equal(await disabled(SEND), true, "blanks are nothing");
+  await edit("hello");
+  await page.until(`!document.querySelector(${literal(SEND)}).disabled`);
+  await page.click(SEND);
+  const sent = (await called("sendDraft")) as { message: { text: string; is: string } }[];
+  await page.until(`globalThis.__controller().text === ""`);
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0]?.message.is, sent[0]?.message.text], ["text", "hello"]);
+  assert.equal(await disabled(SEND), true, "the draft is empty");
+});
+
+test("a refused send says why in the notice, over the field, which its button closes; typing takes it away", async () => {
+  await show();
+  await edit("/status");
+  await page.click(SEND);
+  await page.until(`document.querySelector(".pd-composer-notice") !== null`);
+  const words =
+    "Mention a bot to send it a command. To send people text that starts with / or !, begin it with a space.";
+  assert.deepEqual(await texts(".pd-composer-notice p"), [words]);
+  assert.equal(
+    await page.eval(
+      `document.querySelector('[role="status"]').contains(document.querySelector(".pd-composer-notice"))`,
+    ),
+    true,
+    "announced by the card's status region",
+  );
+  assert.equal(
+    await page.eval(
+      `document.querySelector(".pd-composer-notice").getBoundingClientRect().bottom <= document.querySelector(".pd-composer-field").getBoundingClientRect().top + 1`,
+    ),
+    true,
+    "above the field",
+  );
+  await page.click('[aria-label="Close notice"]');
+  assert.equal(await exists(".pd-composer-notice"), false);
+  await page.click(SEND);
+  await page.until(`document.querySelector(".pd-composer-notice") !== null`);
+  await edit("/status!");
+  await page.until(`document.querySelector(".pd-composer-notice") === null`);
+  assert.equal((await calls(page, "sendDraft")).length, 0);
+});
+
+test("a composer that is not ready says why, is dimmed, and offers nothing but its notice", async () => {
+  await show({ unread: true, expand: true });
+  assert.equal(await page.text(".pd-composer-line"), "Reading your devices…");
+  assert.equal(await page.style(".pd-composer-body", "opacity"), "0.5");
+  assert.equal(await disabled(tool("Attach a file")), true);
+  assert.equal(await disabled(tool("Emoji")), true);
+  assert.equal(await disabled(tool("Write in a window (⌃G)")), true);
+  await edit("hello");
+  await frames(page);
+  assert.equal(await disabled(SEND), true);
+  await page.emit("link:devices", devices());
+  await page.until(`document.querySelector(".pd-composer-line") === null`);
+  assert.equal(await page.style(".pd-composer-body", "opacity"), "1");
+});
+
+test("a thread whose bot was removed says so, sends nothing and cannot be stopped", async () => {
+  await show({ thread: true, removed: true });
+  assert.equal(await page.text(".pd-composer-line"), "This bot was removed from your devices.");
+  await edit("hello");
+  await frames(page);
+  assert.equal(await disabled(SEND), true);
+  assert.equal(await disabled(".pd-activity-stop"), true);
+  assert.equal(await disabled(tool("Session settings")), true);
+  // A composer that cannot command is off for no reason to give: the mode buttons are disabled, with no title.
+  assert.deepEqual(
+    await page.eval(
+      `[...document.querySelectorAll(".pd-settings-modes button")].map((b) => [b.disabled, b.title, b.getAttribute("aria-disabled")])`,
+    ),
+    [
+      [true, "", null],
+      [true, "", null],
+      [true, "", null],
+    ],
+  );
+});
+
+// MARK: the session's settings and Stop
+
+test("the sparkles button opens the thread's settings; before the bot reported only the mode works, and a pick sends one control prompt", async () => {
+  await show({ thread: true });
+  assert.equal(await exists(tool("Session settings")), true);
+  await page.click(tool("Session settings"));
+  await page.until(`document.querySelector(".pd-settings").matches(":popover-open")`);
+  assert.deepEqual(await texts(".pd-settings-heading"), ["This thread uses"]);
+  assert.deepEqual(await texts(".pd-settings-pickers > label, .pd-settings-pickers > span"), [
+    "Model",
+    "Effort",
+    "Mode",
+  ]);
+  assert.deepEqual(await texts(".pd-settings-modes button"), ["Normal", "Plan", "Bypass"]);
+  assert.equal(await texts(".pd-settings-foot").then((t) => t[0]), "Applies to this thread only");
+  assert.equal(await disabled(".pd-settings select"), true);
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-settings select").title`),
+    "Available once the bot has reported this thread's settings, with its first reply",
+  );
+  await page.click(".pd-settings-modes button:nth-child(2)");
+  const sent = (await called("send")) as {
+    message: { text: string; control: boolean; bot: string };
+  }[];
+  assert.equal(sent.length, 1);
+  assert.deepEqual(
+    [sent[0]?.message.text, sent[0]?.message.control, sent[0]?.message.bot],
+    ["/plan on", true, BOT_ID],
+  );
+  assert.equal(
+    await page.eval(`document.querySelector('.pd-settings-modes [aria-pressed="true"]')`),
+    null,
+    "the picker shows what the bot reported, nothing it was sent",
+  );
+});
+
+test("what the bot reported is what the pickers show", async () => {
+  const talk = new Talk();
+  const key = keyOf(talk.prompt);
+  talk.put(
+    1,
+    BOT,
+    {
+      thread: ALICE_ID + key.slice(ALICE_ID.length),
+      say: "footer",
+      markdown: "5s",
+      settings: { model: "default", effort: "default", mode: "plan", bypass: false },
+    },
+    { re: talk.prompt, thread: talk.prompt },
+  );
+  await show({ thread: true, talk });
+  await page.click(tool("Session settings"));
+  await page.until(`document.querySelector(".pd-settings").matches(":popover-open")`);
+  assert.equal(await disabled(".pd-settings select"), false);
+  assert.equal(
+    await page.eval(
+      `document.querySelector('.pd-settings-modes [aria-pressed="true"]').textContent`,
+    ),
+    "Plan",
+  );
+});
+
+test("Stop of the thread sends one /stop for a press, and is off where the composer cannot command", async () => {
+  await show({ thread: true });
+  assert.equal(await disabled(".pd-activity-stop"), false);
+  assert.equal(await page.style(".pd-activity-stop", "cursor"), "pointer");
+  await page.click(".pd-activity-stop");
+  const sent = (await called("send")) as { message: { text: string; control: boolean } }[];
+  assert.deepEqual(
+    sent.map((call) => [call.message.text, call.message.control]),
+    [["/stop", true]],
+  );
+  await show({ thread: true, bot: false });
+  assert.equal(await disabled(".pd-activity-stop"), true);
+  assert.equal(await page.style(".pd-activity-stop", "cursor"), "default");
+});
+
+test("a Stop the link did not queue leaves a failed row with its words, which Dismiss closes with no call to the store", async () => {
+  await show({ thread: true, answers: { send: { is: "refused", why: "not-member" } } as Fixtures });
+  await page.click(".pd-activity-stop");
+  await page.until(`document.querySelector(".pd-pending") !== null`);
+  assert.deepEqual(await texts(".pd-pending-line"), [
+    "Not sent.",
+    "This Mac is not a member of this channel.",
+  ]);
+  assert.deepEqual(await texts(".pd-pending .pd-msg-name"), ["You"]);
+  await page.click('.pd-pending [aria-label="Dismiss"]');
+  await page.until(`document.querySelector(".pd-pending") === null`);
+  assert.equal((await calls(page, "dismiss")).length, 0);
+});
+
+// MARK: the rows on their way
+
+const waiting = (name: string, text: string, more: Partial<OutboxItem> = {}): OutboxItem => ({
+  name,
+  kind: 1,
+  content: JSON.stringify({ markdown: text }),
+  state: "waiting",
+  files: [],
+  ...more,
+});
+const outbox = (items: OutboxItem[], undelivered: OutboxItem[] = []): ChannelsState => ({
+  outboxes: { [CHANNEL_ID]: items },
+  undelivered: { [CHANNEL_ID]: undelivered },
+  faulted: [],
+});
+
+test("a message in the outbox is a row of the channel, You and Sending…, with its files and its share sent", async () => {
+  await show();
+  const item = waiting("a1".repeat(16), "from the outbox", {
+    files: [{ name: "plan.pdf", type: "application/pdf" }],
+    sent: 25,
+    size: 100,
+  });
+  await page.emit("link:channels", outbox([item]));
+  await page.until(`document.querySelector(".pd-pending") !== null`);
+  assert.deepEqual(await texts(".pd-pending .pd-msg-name"), ["You"]);
+  assert.deepEqual(await texts(".pd-pending-line"), ["Sending… 25%"]);
+  assert.deepEqual(await texts(".pd-pending-file"), ["plan.pdf"]);
+  assert.equal(await page.eval(`document.querySelector(".pd-pending progress").value`), 25);
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-pending progress").getAttribute("aria-hidden")`),
+    "true",
+    "the words say the share; the bar adds nothing for a reader",
+  );
+  assert.equal(
+    await exists('.pd-pending [aria-label="Dismiss"]'),
+    false,
+    "a row in flight cannot be closed",
+  );
+  assert.match(await page.text(".pd-pending .pd-msg-body"), /from the outbox/);
+});
+
+test("a refused item is Not delivered. and Dismiss acknowledges it; the row goes at once", async () => {
+  await show();
+  const refused = waiting("a2".repeat(16), "nobody took it", { state: "refused" });
+  await page.emit("link:channels", outbox([], [refused]));
+  await page.until(`document.querySelector(".pd-pending") !== null`);
+  assert.deepEqual(await texts(".pd-pending-line"), ["Not delivered."]);
+  await page.click('.pd-pending [aria-label="Dismiss"]');
+  await page.until(`document.querySelector(".pd-pending") === null`);
+  assert.deepEqual(await called("acknowledgeUndelivered"), [
+    { channel: CHANNEL_ID, names: [refused.name] },
+  ]);
+});
+
+test("a send's own entry is a row, Sending… until the link answers, and Not sent. with its line when the call did not queue it", async () => {
+  const entry = { id: "e1", text: "on its way", phase: "calling" as const };
+  await show({ answers: { draft: { ...DRAFT, entries: [entry] } } });
+  assert.deepEqual(await texts(".pd-pending-line"), ["Sending…"]);
+  await page.emit("composer:changed", {
+    place: { channel: CHANNEL_ID },
+    state: {
+      ...DRAFT,
+      entries: [
+        { ...entry, phase: "failed", line: "Pardner is not connected. Try again in a moment." },
+      ],
+    },
+  });
+  await page.until(`document.querySelectorAll(".pd-pending-line").length === 2`);
+  assert.deepEqual(await texts(".pd-pending-line"), [
+    "Not sent.",
+    "Pardner is not connected. Try again in a moment.",
+  ]);
+  await page.click('.pd-pending [aria-label="Dismiss"]');
+  assert.deepEqual(await called("dismiss"), [{ place: { channel: CHANNEL_ID }, entry: "e1" }]);
+});
+
+test("the rows an entry no longer needs are settled, once", async () => {
+  const entry = { id: "e1", text: "read back", phase: "queued" as const, name: "a3".repeat(16) };
+  await show({ answers: { draft: { ...DRAFT, entries: [entry] } } });
+  // The item was listed, then read back: no row is left for it.
+  await page.emit("link:channels", outbox([waiting(entry.name, "read back")]));
+  await page.until(`document.querySelector(".pd-pending") !== null`);
+  await page.emit("link:channels", outbox([]));
+  await page.until(`document.querySelector(".pd-pending") === null`);
+  assert.deepEqual(await called("settled"), [{ place: { channel: CHANNEL_ID }, entries: ["e1"] }]);
+});
+
+test("a hostile text and a hostile line stay text: no element, no script, no picture", async () => {
+  const hostile = GALLERY_HOSTILE.join(" ");
+  await show({ thread: true, answers: { send: { is: "refused", why: "bad-input" } } as Fixtures });
+  await page.emit("link:channels", outbox([waiting("a4".repeat(16), hostile)]));
+  await page.click(".pd-activity-stop");
+  await page.until(`document.querySelectorAll(".pd-pending").length >= 1`);
+  await frames(page);
+  assert.equal(
+    await page.eval(
+      `document.querySelectorAll(".pd-pending img, .pd-pending script, .pd-pending iframe").length`,
+    ),
+    0,
+  );
+  assert.deepEqual(await page.eval(`globalThis.__hits`), []);
+  assert.deepEqual(await problems(), []);
+});
+
+// MARK: the row of tools gives up its hint, then its word, and never a button
+
+test("the hint goes first, then the Commands button's word; the row never overflows and the buttons stay", async () => {
+  const fits = () =>
+    page.eval<boolean>(
+      `((row) => row.scrollWidth <= row.clientWidth)(document.querySelector(".pd-composer-tools"))`,
+    );
+  for (const [width, hint, word] of [
+    [760, "block", "inline"],
+    [560, "none", "inline"],
+    [460, "none", "none"],
+    [420, "none", "none"],
+    [320, "none", "none"],
+  ] as const) {
+    await show({ thread: true, width, expand: true });
+    assert.equal(await page.style(".pd-composer-hint", "display"), hint, `hint at ${width}`);
+    assert.notEqual(
+      (await page.style(".pd-commands-word", "display")) === "none",
+      word === "inline",
+      `word at ${width}`,
+    );
+    assert.equal(await fits(), true, `no overflow at ${width}`);
+    assert.equal(await exists(SEND), true);
+  }
+});
+
+// MARK: fix round 1
+
+test("the mode picker commits a pick by click, Enter or Space, never by an arrow key", async () => {
+  await show({ thread: true });
+  await page.click(tool("Session settings"));
+  await page.until(`document.querySelector(".pd-settings").matches(":popover-open")`);
+  const modes = ".pd-settings-modes input, .pd-settings-modes button";
+  const focus = (at: number) =>
+    page.eval(`document.querySelectorAll(${literal(modes)})[${at}].focus()`);
+  await focus(0);
+  await page.press("Right");
+  await page.press("Right");
+  await frames(page);
+  await frames(page);
+  assert.equal(
+    (await calls(page, "send")).length,
+    0,
+    "two arrow moves along the three modes ask the bot for nothing",
+  );
+  await focus(1);
+  await enter(page);
+  await called("send", 1);
+  await focus(2);
+  await page.press(" ");
+  const sent = (await called("send", 2)) as { message: { text: string; control: boolean } }[];
+  assert.deepEqual(
+    sent.map((call) => call.message.text),
+    ["/plan on", "/bypass on"],
+  );
+});
+
+test("the field's tools are called with no argument, and the formatting tool, the card's own, keeps its name while its title and state change", async () => {
+  await show({ expand: true });
+  const formatting = tool("Formatting");
+  const read = (attribute: string) =>
+    page.eval(`document.querySelector(${literal(formatting)}).getAttribute(${literal(attribute)})`);
+  assert.deepEqual([await read("title"), await read("aria-pressed")], ["Show formatting", "false"]);
+  for (const label of ["Attach a file", "Formatting", "Mention a bot", "Write in a window (⌃G)"])
+    await page.click(tool(label));
+  assert.deepEqual(await page.eval(`globalThis.__tools`), ["attach", "mention", "expand"]);
+  assert.deepEqual(await page.eval(`globalThis.__toolArgs`), [0, 0, 0]);
+  assert.deepEqual(
+    [await read("aria-label"), await read("title"), await read("aria-pressed")],
+    ["Formatting", "Hide formatting", "true"],
+  );
+});
+
+test("the notice has a status region that is there before it; Close by the keyboard gives the focus back to the field", async () => {
+  await show();
+  const region = `document.querySelector('[role="status"]')`;
+  assert.equal(await page.eval(`document.querySelectorAll('[role="status"]').length`), 1);
+  assert.equal(await page.eval(`${region}.childElementCount`), 0);
+  await page.eval(`(globalThis.__region = ${region}, true)`);
+  await edit("/status");
+  await page.click(SEND);
+  await page.until(`document.querySelector(".pd-composer-notice") !== null`);
+  assert.equal(
+    await page.eval(`globalThis.__region === ${region} && __region.querySelector("p") !== null`),
+    true,
+    "the words are put into the region the screen reader already holds",
+  );
+  await page.eval(`document.querySelector('[aria-label="Close notice"]').focus()`);
+  await enter(page);
+  await page.until(`document.querySelector(".pd-composer-notice") === null`);
+  assert.equal(await page.eval(`globalThis.__region === ${region}`), true, "the region stays");
+  assert.equal(
+    await page.eval(`document.activeElement?.closest(".pd-composer-field") !== null`),
+    true,
+    "the focus is in the field, not lost with the closed button",
+  );
+});
+
+test("Close by the mouse leaves the caret in the field; with nothing in the field to focus, Close by the keyboard leaves the focus where it is", async () => {
+  await show();
+  await edit("/status");
+  await page.click(SEND);
+  await page.until(`document.querySelector(".pd-composer-notice") !== null`);
+  await page.eval(`document.querySelector(".test-field").focus()`);
+  await page.click('[aria-label="Close notice"]');
+  await page.until(`document.querySelector(".pd-composer-notice") === null`);
+  assert.equal(
+    await page.eval(`document.activeElement === document.querySelector(".test-field")`),
+    true,
+    "a press on Close takes no focus from the field",
+  );
+  await page.click(SEND);
+  await page.until(`document.querySelector(".pd-composer-notice") !== null`);
+  await page.eval(`document.querySelector(".test-field").remove()`);
+  await page.eval(`document.querySelector('[aria-label="Close notice"]').focus()`);
+  await enter(page);
+  await page.until(`document.querySelector(".pd-composer-notice") === null`);
+  assert.equal(
+    await page.eval(`document.activeElement?.closest(".pd-composer-field") ?? null`),
+    null,
+    "no field element to focus: the focus is not moved into the host",
+  );
+  assert.deepEqual(await problems(), []);
+});
+
+test("a pending row's file name is drawn as the code's names are: a direction control is written as a number", async () => {
+  await show();
+  const item = waiting("a5".repeat(16), "with a file", {
+    files: [{ name: "evil\u202Egnp.exe", type: "application/octet-stream" }],
+  });
+  await page.emit("link:channels", outbox([item]));
+  await page.until(`document.querySelector(".pd-pending-file") !== null`);
+  const [name] = await texts(".pd-pending-file");
+  assert.equal(name?.includes("\u202E"), false);
+  assert.match(name ?? "", /202E/);
+});
+
+test("at the thread panel's least width the tool row wraps onto a second line with Send at its right, and nothing leaves the card", async () => {
+  const geometry = () =>
+    page.eval<{
+      outside: string[];
+      attach: { top: number };
+      send: { top: number; right: number };
+      row: { right: number };
+    }>(`(() => {
+      const box = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, right: r.right, left: r.left }; };
+      const card = box(".pd-composer-card");
+      const outside = [...document.querySelectorAll(".pd-composer-tools button, .pd-commands")]
+        .filter((e) => !e.closest(".pd-settings"))
+        .filter((e) => e.getBoundingClientRect().right > card.right - 1 || e.getBoundingClientRect().left < card.left)
+        .map((e) => e.getAttribute("aria-label"));
+      return { outside, attach: box('.pd-composer-tools [aria-label="Attach a file"]'), send: box(${literal(SEND)}), row: box(".pd-composer-tools") };
+    })()`);
+  await show({ thread: true, width: 320, expand: true });
+  const narrow = await geometry();
+  assert.deepEqual(narrow.outside, [], "no button is outside the card");
+  assert.ok(narrow.send.top > narrow.attach.top + 20, "Send is on a second line");
+  assert.ok(narrow.row.right - narrow.send.right <= 12, "and at the row's right");
+  await show({ thread: true, width: 760, expand: true });
+  const wide = await geometry();
+  assert.ok(Math.abs(wide.send.top - wide.attach.top) < 4, "one line where the row has the room");
+});
+
+test("a long draft grows the field's host to its maximum and scrolls inside it, and the list keeps its room", async () => {
+  await show({ thread: true });
+  await page.eval(
+    `(() => { const tall = document.createElement("div"); tall.style.height = "900px"; document.querySelector(".test-field").append(tall); })()`,
+  );
+  await frames(page);
+  const host = await page.eval<{ height: number; scrolls: boolean; list: number }>(
+    `((host) => ({ height: host.getBoundingClientRect().height, scrolls: host.scrollHeight > host.clientHeight, list: document.querySelector("main > div").getBoundingClientRect().height }))(document.querySelector(".pd-composer-field"))`,
+  );
+  // Eight lines of the field's 17 px, with its padding: Swift's `line * 8`.
+  assert.ok(host.height <= 160, `the host is ${host.height} px`);
+  assert.equal(host.scrolls, true);
+  assert.ok(host.list >= 150, `the list keeps ${host.list} px`);
+});
+
+// MARK: the real field in the card (U7b)
+
+/** The card of a channel with the real field mounted by the registry. */
+const showReal = (look: Look = {}) => show({ real: true, ...look });
+const FIELD = ".pd-composer-field .pd-field";
+
+test("typing in the real field and pressing Return sends the message once, to the bot of the label", async () => {
+  await showReal();
+  await page.click(FIELD);
+  await page.type("@mini ");
+  await page.until(
+    `document.querySelector(".pd-label") && !document.querySelector(".pd-label").hidden`,
+  );
+  await page.type("fix it");
+  await page.press("Enter");
+  const [sent] = (await called("sendDraft")) as { message: { is: string; text: string } }[];
+  assert.deepEqual([sent?.message.is, sent?.message.text], ["prompt", "fix it"]);
+  await page.press("Enter");
+  assert.equal((await calls(page, "sendDraft")).length, 1, "an empty field sends nothing more");
+  assert.deepEqual(await problems(), []);
+});
+
+test("a leading @ opens the bot list: Down and Return pick, Escape closes it, and a click picks", async () => {
+  await showReal();
+  await page.click(FIELD);
+  await page.type("@");
+  await page.until(`document.querySelector(".pd-bot-list") !== null`);
+  await page.press("Escape");
+  await page.until(`document.querySelector(".pd-bot-list") === null`);
+  await page.press("Backspace");
+  await page.type("@");
+  await page.until(`document.querySelector(".pd-bot-list") !== null`);
+  assert.equal(await page.style(".pd-bot", "cursor"), "pointer");
+  await page.click(".pd-bot");
+  await page.until(`!document.querySelector(".pd-label").hidden`);
+  assert.equal(await exists(".pd-bot-list"), false);
+});
+
+test("a long text with no break wraps in the field's host: no horizontal scroll bar", async () => {
+  await showReal();
+  await page.click(FIELD);
+  await page.type("x".repeat(400));
+  assert.equal(
+    await page.eval<boolean>(
+      `((host) => host.scrollWidth <= host.clientWidth)(document.querySelector(".pd-composer-field"))`,
+    ),
+    true,
+  );
+});
+
+test("the formatting row shows its tools, lights the one at the caret, and the link popover is the card's own", async () => {
+  await showReal();
+  await page.click(tool("Formatting"));
+  await page.until(`document.querySelector(".pd-formatting") !== null`);
+  assert.equal(await page.style('.pd-formatting [aria-label="Quote"]', "cursor"), "pointer");
+  await page.click(FIELD);
+  await page.press("b", ["meta"]);
+  await page.until(
+    `document.querySelector('.pd-formatting [aria-label="Bold (⌘B)"]').getAttribute("aria-pressed") === "true"`,
+  );
+  await page.click('.pd-formatting [aria-label="Link"]');
+  await page.until(`document.querySelector(".pd-link-pop :focus") !== null`);
+  assert.equal(
+    await page.eval<boolean>(
+      `document.activeElement === document.querySelector(".pd-link-pop .pd-link-address")`,
+    ),
+    true,
+    "the address field has the keyboard as the popover opens (the popover is shown before the child's focus runs)",
+  );
+  assert.equal(
+    await page.eval<boolean>(
+      `!document.querySelector(".pd-composer-field").contains(document.querySelector(".pd-link-pop"))`,
+    ),
+    true,
+    "a sibling of the field, outside its key listener",
+  );
+  await page.press("Escape");
+  await page.until(`document.querySelector(".pd-link-pop") === null`);
+});
+
+test("at a panel's least width every tool of the formatting row is in the card, and the link popover lies inside the window", async () => {
+  await show({ real: true, thread: true, width: 320, expand: true });
+  await page.click(tool("Formatting"));
+  await page.until(`document.querySelector(".pd-formatting") !== null`);
+  const outside = await page.eval<string[]>(`(() => {
+    const card = document.querySelector(".pd-composer-card").getBoundingClientRect();
+    return [...document.querySelectorAll(".pd-formatting button")]
+      .filter((e) => e.getBoundingClientRect().right > card.right + 0.5 || e.getBoundingClientRect().left < card.left - 0.5)
+      .map((e) => e.getAttribute("aria-label"));
+  })()`);
+  assert.deepEqual(outside, [], "the row wraps: no tool is out of sight");
+  await page.click('.pd-formatting [aria-label="Link"]');
+  await page.until(`document.querySelector(".pd-link-pop") !== null`);
+  const box = await page.eval<{ left: number; right: number; width: number }>(
+    `((r) => ({ left: r.left, right: r.right, width: innerWidth }))(document.querySelector(".pd-link-pop").getBoundingClientRect())`,
+  );
+  assert.ok(
+    box.left >= 0 && box.right <= box.width,
+    `the popover is at ${box.left} to ${box.right} of ${box.width}`,
+  );
+  await page.press("Escape");
+});
+
+test("the bot list stops at its maximum height and scrolls, and no name runs past it", async () => {
+  await showReal({ width: 320 });
+  await page.click(FIELD);
+  await page.type("@");
+  await page.until(`document.querySelector(".pd-bot-list") !== null`);
+  assert.deepEqual(
+    await page.eval<string[]>(
+      `((s) => [s.maxHeight, s.overflowY])(getComputedStyle(document.querySelector(".pd-bot-list")))`,
+    ),
+    ["156px", "auto"],
+  );
+  assert.equal(
+    await page.eval<boolean>(
+      `((list) => list.scrollWidth <= list.clientWidth)(document.querySelector(".pd-bot-list"))`,
+    ),
+    true,
+    "no name runs past the list",
+  );
+});
+
+test("a typed Return while an input method composes is the input method's: Send is off and nothing is sent", async () => {
+  await showReal();
+  await page.click(FIELD);
+  await page.cdp("Input.imeSetComposition", { text: "あ", selectionStart: 1, selectionEnd: 1 });
+  await page.until(`document.querySelector(${literal(SEND)}).disabled === true`);
+  await page.press("Enter");
+  assert.equal((await calls(page, "sendDraft")).length, 0);
+});
+
+test("the tools are off while the composer is not ready, and the field takes no text", async () => {
+  await showReal({ unread: true });
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(FIELD)}).isContentEditable`),
+    false,
+  );
+  assert.equal(await disabled(tool("Attach a file")), true);
+});

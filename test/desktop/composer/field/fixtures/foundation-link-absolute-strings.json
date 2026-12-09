@@ -1,0 +1,13 @@
+{
+  "measured": "macOS 27.2, Foundation, 2026-12-09: URL(string: raw)?.absoluteString; the 59 addresses the other fixture gives are all unchanged by it",
+  "rows": [
+    ["http://a.com/a b", "http://a.com/a%20b"],
+    ["http://a.com/a%20b", "http://a.com/a%20b"],
+    ["http://a.com/a b?c d#e f", "http://a.com/a%20b?c%20d#e%20f"],
+    ["HTTP://a.com/x y", "HTTP://a.com/x%20y"],
+    ["http://é.com/é", "http://xn--9ca.com/%C3%A9"],
+    ["http://a.com/%zz", "http://a.com/%25zz"],
+    ["http://a.com/a)b", "http://a.com/a)b"],
+    ["http://a.com/a\tb", "http://a.com/a%09b"]
+  ]
+}

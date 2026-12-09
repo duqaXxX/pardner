@@ -1,0 +1,84 @@
+/*
+ * What the field draws beside its lines (`field.ts`): the bot's label over the first line, the picture chips, and the empty field's
+ * words. Classes and element rules only, since the page's content policy allows no `style` attribute. The label floats, so that the
+ * first line of the text starts after it and the next lines run under it, as Swift's chip over the field does.
+ */
+
+/* Two lines at rest, as Swift's field: the host's own height grows from it. */
+.pd-field {
+  min-height: 40px;
+}
+
+.pd-label {
+  float: left;
+  margin-right: var(--space-gap);
+  padding: 0 6px;
+  border-radius: var(--radius-control);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-text);
+  font-weight: 600;
+  line-height: 20px;
+  /* The click goes through to the field, as Swift's chip lets it. */
+  pointer-events: none;
+  user-select: none;
+}
+
+.pd-label[hidden] {
+  display: none;
+}
+
+/* A picture on the first line makes it 32 pixels high (decision 9): the label follows the words down. */
+.pd-label.tall {
+  margin-top: 6px;
+}
+
+.pd-chip {
+  padding: 0 6px;
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 20px;
+  user-select: none;
+}
+
+.pd-chip:has(img) {
+  padding: 0;
+}
+
+.pd-chip img {
+  display: block;
+  height: 32px;
+  max-width: 160px;
+  border-radius: var(--radius-control);
+  object-fit: cover;
+}
+
+/* The words of an empty field are drawn, never typed: a zero-height float, after the label's, takes no room from the first line. */
+.pd-field.blank::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--color-muted);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/*
+ * The bot's guess is italic, with the key that takes it: it does not read as the placeholder. It wraps within the field and shows two
+ * lines at most, as Swift's does. It is a block with a context of its own (`overflow`), not a float: beside the label's float a block
+ * takes the width left, where a float, as wide as the field allows, would drop below the label. Its height and its negative bottom
+ * margin are both two lines, so that the box takes no room whatever its text: the first line of the field stays where it is.
+ */
+.pd-field.blank[data-suggestion]::before {
+  content: attr(data-suggestion) "\00a0\00a0⇥ Tab";
+  display: block;
+  float: none;
+  font-style: italic;
+  white-space: normal;
+  max-width: 100%;
+  height: 40px;
+  margin-bottom: -40px;
+  line-height: 20px;
+  overflow: hidden;
+}

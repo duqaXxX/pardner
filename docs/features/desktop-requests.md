@@ -143,7 +143,7 @@ The functions of this page:
 - `Allow` and `Deny` (`Run` and `Don’t run`) are on the row of every permission and shell command. They share the
   thread card's answer: one press, on the row, in the popover or in the panel, sends one answer and disables the
   others. A question, a held message and the other requests have no button on their row.
-- `Stop` is drawn, disabled, on a row that waits or runs; the Electron app cannot stop a session yet.
+- `Stop` is on a row that waits or runs and sends `/stop` to the session's bot; it is off while the thread cannot take commands (see [the composer](desktop-composer.md)).
 - With the panel open the pill gives way before the command does, which keeps about eight characters, and `Stop`
   is its square alone.
 - A press on one of the row's buttons, or on a button of the card in its popover, that is dragged away answers

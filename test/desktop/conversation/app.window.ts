@@ -151,8 +151,15 @@ test("the list scrolls inside the centre column, which does not", async () => {
   const talk = new Talk();
   for (let n = 0; n < 40; n++) talk.said(`message ${n}`, n % 2 ? ALICE : 7);
   await app(talk);
-  const [main, list] = [await rect(page, "#pd-conversation"), await rect(page, ".pd-list")];
-  assert.deepEqual([list.top, list.height, list.width], [main.top, main.height, main.width]);
+  const [main, list, composer] = [
+    await rect(page, "#pd-conversation"),
+    await rect(page, ".pd-list"),
+    await rect(page, ".pd-composer"),
+  ];
+  // The list takes the column down to the composer's card, which stands at its foot.
+  assert.deepEqual([list.top, list.width], [main.top, main.width]);
+  assert.ok(Math.abs(list.bottom - composer.top) <= 1, `${list.bottom} over ${composer.top}`);
+  assert.ok(Math.abs(composer.bottom - main.bottom) <= 1, `${composer.bottom} at ${main.bottom}`);
   assert.equal(await page.style("#pd-conversation", "overflow-y"), "visible");
   assert.equal(
     await page.eval(

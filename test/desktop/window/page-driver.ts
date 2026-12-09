@@ -97,6 +97,8 @@ export interface Page {
   type(text: string): Promise<void>;
   /** The Edit menu's Select All (`webContents.selectAll`): a Command-A sent as a key event selects nothing. */
   selectAll(): Promise<void>;
+  /** A command of the DevTools protocol on the page (the input method's `Input.imeSetComposition` and `Input.insertText`); detached at `close`. */
+  cdp(method: string, params?: object): Promise<void>;
   /** A key's own events; `modifiers` are held for them (`meta` is Cmd). */
   press(key: string, modifiers?: Array<"shift" | "control" | "alt" | "meta">): Promise<void>;
   /** Raw key events in order, as the system makes them; `isAutoRepeat` in `modifiers` is the repeat of a held key. */
@@ -207,6 +209,7 @@ export async function openPage(
     },
     type: (text) => send("type", text),
     selectAll: () => send("selectAll"),
+    cdp: (method, params) => send("cdp", { method, params }),
     press: (key, modifiers = []) => send("press", { key, modifiers }),
     keys: (events) => send("keys", events),
     mouse: (type, x, y, { clicks = 1, button, shift, control } = {}) =>
