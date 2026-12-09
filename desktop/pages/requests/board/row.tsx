@@ -1,0 +1,323 @@
+/**
+ * A session's row of the board (`SessionRowView` of the Swift app): the state's icon, the title with the dot of an unread reply, the line
+ * of sections, `#channel`, bot and detail, the pill, the buttons and the time. The whole row opens the thread; the detail of an approval
+ * opens the request's card, and `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line
+ * (`white-space: nowrap` in `row.css`: a line break in a tool's name cannot take what follows it off the line).
+ *
+ * A press on any of the row's buttons focuses nothing, and the list takes the keyboard (`onKeys`): a press dragged away from `Allow`
+ * would otherwise leave it focused for a Return to press, as the Swift app's buttons, which take no focus, never do.
+ */
+import { type CSSProperties, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
+import { cardState } from "../cards/state.ts";
+import type { Answers } from "../cards/store.ts";
+import { RequestCard, useCardWorld } from "../cards/view.tsx";
+import { useClock } from "./clock.ts";
+import "./row.css";
+import { type Chip, isEndedGroup, isPill, type Row, timeWords } from "./rows.ts";
+
+/** What the page names of a row: the channel's `#name`, the bot's name and the sections the channel sits in. */
+export interface RowLook {
+  readonly channel: string;
+  readonly bot: string;
+  readonly path: readonly string[];
+}
+
+/** What a row draws and what a press on its parts does. */
+export interface RowProps {
+  row: Row;
+  /** The thread panel is open beside the board: the room is short. */
+  compact: boolean;
+  /** The band: the row the arrows moved to, else the panel's thread. */
+  selected: boolean;
+  look: RowLook;
+  answers: Answers;
+  onOpen(): void;
+  onChannel(): void;
+  /** The list takes the keyboard. */
+  onKeys(): void;
+}
+
+/** The pill's colours, by the group of colours of the Swift app's `colors(of:)`. */
+const TONE: Record<Chip, "agent" | "brand" | "plain" | "bad" | "quiet"> = {
+  "Needs approval": "agent",
+  "Asked you": "agent",
+  "Needs setup": "agent",
+  "Asks to send": "agent",
+  "Asks to take over": "agent",
+  "Waiting for you": "agent",
+  Running: "brand",
+  Queued: "brand",
+  Ended: "plain",
+  Interrupted: "bad",
+  "Not run": "quiet",
+};
+
+function Icon({ chip }: { chip: Chip }) {
+  switch (chip) {
+    case "Running":
+    case "Queued":
+      return <span className="pd-board-spin" data-still={chip === "Queued" || undefined} />;
+    case "Ended":
+      return (
+        <svg viewBox="0 0 16 16" className="pd-board-icon" data-tone="ok" aria-hidden="true">
+          <path d="M3 8.5l3.2 3 6.8-7" />
+        </svg>
+      );
+    case "Interrupted":
+      return (
+        <svg viewBox="0 0 16 16" className="pd-board-icon" data-tone="bad" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      );
+    case "Not run":
+      return (
+        <svg viewBox="0 0 16 16" className="pd-board-icon" data-tone="quiet" aria-hidden="true">
+          <path d="M4 8h8" />
+        </svg>
+      );
+    default:
+      return (
+        <svg viewBox="0 0 16 16" className="pd-board-icon" data-tone="agent" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" />
+          <path d="M8 4.8V8l2 1.5" />
+        </svg>
+      );
+  }
+}
+
+/** The row's time: a turn counts seconds, the rest changes by the minute. */
+function Time({ row }: { row: Row }) {
+  const now = useClock(row.time.is === "turn" ? 1000 : 60_000);
+  return <span className="pd-board-time">{timeWords(row.time, now)}</span>;
+}
+
+/** Allow and Deny (Run and Don’t run) as the card has them, on the card's own state: one press anywhere sends once. */
+function RowAnswers({
+  answers,
+  request,
+}: {
+  answers: Answers;
+  request: NonNullable<Row["request"]>;
+}) {
+  const world = useCardWorld(answers, request);
+  const state = cardState(world);
+  const controls = state.is === "ended" ? undefined : state.controls;
+  if (!controls) return null;
+  const sending = state.is === "sending";
+  return (
+    <>
+      <button
+        type="button"
+        className="pd-board-act"
+        data-primary
+        title={controls.primary.title}
+        disabled={sending || !controls.primary.answer}
+        onClick={() => answers.press(request, controls.primary.answer)}
+      >
+        {controls.primary.title}
+      </button>
+      {controls.secondary && (
+        <button
+          type="button"
+          className="pd-board-act"
+          title={controls.secondary.title}
+          disabled={sending || !controls.secondary.answer}
+          onClick={() => answers.press(request, controls.secondary?.answer)}
+        >
+          {controls.secondary.title}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** The request's own card in a popover under the detail. It takes no keyboard of its own, as the card does in the thread. */
+function Whole({
+  answers,
+  request,
+  onClose,
+}: {
+  answers: Answers;
+  request: NonNullable<Row["request"]>;
+  onClose(): void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  // The listener below is made once and reads the latest `onClose`.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useLayoutEffect(() => {
+    const element = box.current as HTMLDivElement;
+    element.showPopover();
+    // Its own Escape closes it, as a Swift popover does; the card has the keyboard only when it is clicked or reached by Tab.
+    element.focus({ preventScroll: true });
+    // On the document in the bubble phase: after the card's own (a card with a button for Escape takes it first), before the frame's on
+    // the window, which would close the thread's panel too. Not on the popover: after a selection the focus is on the body.
+    const keyed = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || !element.matches(":popover-open"))
+        return;
+      event.preventDefault();
+      close.current();
+    };
+    document.addEventListener("keydown", keyed);
+    return () => {
+      document.removeEventListener("keydown", keyed);
+      if (element.matches(":popover-open")) element.hidePopover();
+    };
+  }, []);
+  return (
+    <div
+      ref={box}
+      popover="auto"
+      className="pd-board-whole scroll"
+      tabIndex={-1}
+      onToggle={(event) => event.newState === "closed" && onClose()}
+    >
+      <RequestCard answers={answers} request={request} />
+    </div>
+  );
+}
+
+let anchors = 0;
+
+/** The row of one session: its state, title, line of words, answer buttons and time; the whole row opens the thread. */
+export function SessionRow({
+  row,
+  compact,
+  selected,
+  look,
+  answers,
+  onOpen,
+  onChannel,
+  onKeys,
+}: RowProps) {
+  const { detail, request, owner } = row;
+  const approval = owner?.is === "permission" || owner?.is === "shell";
+  const [anchor] = useState(() => `--pd-row-${++anchors}`);
+  const [whole, setWhole] = useState<string>();
+  // The popover is for the request it was opened for, so that no answer in it reaches the next one.
+  if (whole !== undefined && whole !== request?.key) setWhole(undefined);
+  const ended = isEndedGroup(row.group);
+  const press = (event: PointerEvent) => {
+    const target = event.target as Element;
+    if (target.closest("[popover]") || !target.closest("button")) return;
+    event.preventDefault();
+    onKeys();
+  };
+  const spoken = detail && [detail.lead, detail.text].filter(Boolean).join(" ");
+  const words = detail && (
+    <>
+      <span className="pd-board-sep" aria-hidden="true">
+        {" · "}
+      </span>
+      {detail.lead !== undefined && <bdi className="pd-board-lead">{`${detail.lead} `}</bdi>}
+      <span className="pd-board-subject" data-mono={detail.monospaced || undefined}>
+        <bdi>{detail.text}</bdi>
+      </span>
+    </>
+  );
+  return (
+    <div className="pd-board-item" data-compact={compact || undefined}>
+      <div
+        className="pd-board-row"
+        data-place={row.place}
+        data-group={row.group}
+        data-selected={selected || undefined}
+        aria-current={selected ? "true" : undefined}
+        style={{ "--pd-anchor": anchor } as CSSProperties}
+        onPointerDownCapture={press}
+      >
+        {/* The whole row is a button, behind what only draws; the title is the one a screen reader finds. */}
+        <button
+          type="button"
+          className="pd-board-hit"
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={onOpen}
+        />
+        <div className="pd-board-line">
+          <Icon chip={row.chip} />
+          <div className="pd-board-text">
+            <button
+              type="button"
+              className="pd-board-title"
+              data-read={(ended && !row.unread) || undefined}
+              onClick={onOpen}
+            >
+              {row.unread && <span className="pd-board-dot" role="img" aria-label="Unread reply" />}
+              <bdi>{row.title}</bdi>
+            </button>
+            <div className="pd-board-meta">
+              {look.path.length > 0 && (
+                <span className="pd-board-path">
+                  <bdi>{look.path.map((name) => `${name} › `).join("")}</bdi>
+                </span>
+              )}
+              <button
+                type="button"
+                className="pd-board-channel"
+                title={`Go to ${look.channel}`}
+                aria-description="Open the channel at this session"
+                onClick={onChannel}
+              >
+                <bdi>{look.channel}</bdi>
+              </button>
+              <span className="pd-board-bot">
+                <span aria-hidden="true">{" · "}</span>
+                <bdi>{look.bot}</bdi>
+              </span>
+              {words &&
+                (approval && request ? (
+                  <button
+                    type="button"
+                    className="pd-board-detail"
+                    title="Show the whole request"
+                    aria-label={spoken}
+                    aria-description="Show the whole request"
+                    aria-haspopup="dialog"
+                    onClick={() => setWhole(request.key)}
+                  >
+                    {words}
+                  </button>
+                ) : (
+                  <span className="pd-board-detail">{words}</span>
+                ))}
+            </div>
+          </div>
+          {isPill(row.chip) && (
+            <span className="pd-board-pill" data-tone={TONE[row.chip]}>
+              {row.chip}
+            </span>
+          )}
+          <div className="pd-board-buttons">
+            {approval && request && (
+              <RowAnswers key={request.key} answers={answers} request={request} />
+            )}
+            {!ended && (
+              <button
+                type="button"
+                className="pd-board-act pd-board-stop"
+                title="Stop"
+                aria-label="Stop the session"
+                disabled
+              >
+                <span className="pd-board-square" aria-hidden="true" />
+                <span className="pd-board-stop-word">Stop</span>
+              </button>
+            )}
+          </div>
+          <Time row={row} />
+        </div>
+        {whole !== undefined && request && (
+          <Whole
+            answers={answers}
+            request={request}
+            onClose={() => {
+              setWhole(undefined);
+              onKeys();
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

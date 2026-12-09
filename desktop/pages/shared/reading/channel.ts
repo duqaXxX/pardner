@@ -72,6 +72,8 @@ export interface Channel {
   readonly defaultsControls: ReadonlyMap<string, Hex>;
   /** The names of those words that the bot they went to has answered. */
   readonly defaultsAnswered: ReadonlySet<Hex>;
+  /** What the bot first answered to each of those words and to each top-level `/bind`, by the word's name: the set-up window waits on it. */
+  readonly answers: ReadonlyMap<Hex, Message>;
   /** The clicks on a call's path of the owner's own devices, by their prompt's key. */
   readonly opens: ReadonlyMap<string, OpenRequest>;
   /** The panels' requests of the owner's own devices, by their prompt's key, with what their bot said. */
@@ -104,6 +106,7 @@ export const newChannel = (id: Hex): Channel => ({
   bindConfirmed: noSet(),
   defaultsControls: noMap(),
   defaultsAnswered: noSet(),
+  answers: noMap(),
   opens: noMap(),
   panels: noMap(),
   panelPrompts: noSet(),
@@ -274,6 +277,17 @@ export class ChannelDraft {
       }
       return;
     }
+    // The first line of the bot to a word of the channel, its start apart: a text over 64 KiB comes in several, the fields on the first.
+    // The bot answers such a word in the channel: a line of its own inside a thread answers none.
+    if (
+      ref &&
+      re !== undefined &&
+      m.thread === undefined &&
+      body.is !== "start" &&
+      !d.now.answers.has(ref.name) &&
+      (d.now.bindControls.get(re) === m.sender || d.now.defaultsControls.get(re) === m.sender)
+    )
+      d.put("answers", ref.name, m);
     // The bot's confirmation of such a word is read and not drawn; its refusal is drawn as any notice of the bot. Any line of the bot to the
     // word answers it but its start, which names every prompt it acts on.
     if (

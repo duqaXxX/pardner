@@ -1,0 +1,214 @@
+/*
+ * A request's card (`RequestCardView`): its frame is the request's of `thread/list.css` (`.pd-request`, the agent's colours while it is open).
+ */
+.pd-card {
+  gap: var(--space-gap);
+}
+
+/* Shown for a click too, not for the keyboard alone: it says that Return and Escape answer this card. */
+.pd-card:focus {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.pd-card-set {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pd-card-heading,
+.pd-card-text,
+.pd-card-muted,
+.pd-card-words,
+.pd-card-line,
+.pd-card-note,
+.pd-card-asked,
+.pd-card-label {
+  display: block;
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+}
+
+.pd-card-heading {
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.pd-card-text,
+.pd-card-muted,
+.pd-card-words,
+.pd-card-line,
+.pd-card-note {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-card-muted,
+.pd-card-words,
+.pd-card-line {
+  color: var(--color-muted);
+}
+
+.pd-card-words {
+  font-weight: 500;
+}
+
+.pd-card-line[data-waiting] {
+  color: var(--color-agent-text);
+}
+
+.pd-card-note {
+  color: var(--color-del-text);
+}
+
+.pd-card-mono {
+  padding: var(--space-gap);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font: 400 12px/18px var(--font-mono);
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+}
+
+/* The two lines of a folded command, in a box of their own so that no third line shows in the padding. */
+.pd-card-lines[data-folded] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.pd-card-more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-agent-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pd-card-actions {
+  display: flex;
+  gap: var(--space-gap);
+}
+
+.pd-card-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap);
+  font-size: 13px;
+}
+
+.pd-card-question {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pd-card-asked {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pd-card-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: start;
+}
+
+.pd-card-option svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  fill: none;
+  stroke: var(--color-muted);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pd-card-option[aria-checked="true"] svg {
+  stroke: var(--color-agent-text);
+}
+
+.pd-card-option .pd-card-dot {
+  fill: var(--color-agent-text);
+  stroke: none;
+}
+
+.pd-card-other {
+  min-width: 0;
+  padding: 5px var(--space-gap);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-size: 13px;
+}
+
+.pd-card-set:disabled :is(.pd-card-more, .pd-card-option, .pd-card-pick, .pd-card-other) {
+  opacity: 0.4;
+}
+
+.pd-card-more:focus-visible,
+.pd-card-option:focus-visible,
+.pd-card-other:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.pd-card-verdict {
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap);
+  min-width: 0;
+}
+
+.pd-card-tool {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-card-verdict > .pd-card-subject {
+  flex: 1 1 0;
+  color: var(--color-muted);
+  font: 400 12px/18px var(--font-mono);
+}
+
+.pd-card-verdict > .pd-pill {
+  flex: none;
+}
+
+.pd-card-verdict .pd-pill svg {
+  width: 10px;
+  height: 10px;
+  margin-inline-end: 4px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* An allowed permission is the ok colours, where the shared pill's good is the brand's. */
+.pd-card-verdict .pd-pill-good {
+  background: var(--color-ok-soft);
+  color: var(--color-ok-text);
+}

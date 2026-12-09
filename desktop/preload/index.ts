@@ -55,6 +55,7 @@ const host: HostApi = {
   searchCandidates: (argument) => ipcRenderer.invoke("search:candidates", argument),
   searchOpen: (argument) => ipcRenderer.invoke("search:open", argument),
   searchStop: (argument) => ipcRenderer.invoke("search:stop", argument),
+  setupStep: (argument) => ipcRenderer.invoke("setup:step", argument),
   openWindow: (argument) => ipcRenderer.invoke("window:open", argument),
   windowContent: () => ipcRenderer.invoke("window:content"),
   fitWindow: (argument) => ipcRenderer.invoke("window:fit", argument),
@@ -115,6 +116,11 @@ const host: HostApi = {
     const heard = hearing(listener);
     ipcRenderer.on("window:content-changed", heard);
     return () => void ipcRenderer.off("window:content-changed", heard);
+  },
+  onSetupChanged: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("setup:changed", heard);
+    return () => void ipcRenderer.off("setup:changed", heard);
   },
   onPrefs: (listener) => {
     const heard = hearing(listener);

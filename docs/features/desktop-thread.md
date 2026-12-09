@@ -8,15 +8,16 @@ window of a whole reply (`desktop/pages/reply/`), and the usage boxes of the sid
 [The app: messages and threads](app-messages-and-threads.md).
 
 The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
-Mac is paired by the Electron app's own link. The cards that answer a request and the composer are not built, and
-`Stop` is drawn and does nothing. A file opens nothing.
+Mac is paired by the Electron app's own link. The cards that answer a request are described in
+[requests](desktop-requests.md). The composer is not built, and `Stop` is drawn and does nothing. A file opens
+nothing.
 
 The functions of this page:
 
 - [The Electron app opens a thread beside the conversation and closes it](#the-electron-app-opens-a-thread-beside-the-conversation-and-closes-it)
 - [The Electron app's thread column shows the session's title and data at its head](#the-electron-apps-thread-column-shows-the-sessions-title-and-data-at-its-head)
 - [The Electron app's thread column lists the opening message and the replies by day](#the-electron-apps-thread-column-lists-the-opening-message-and-the-replies-by-day)
-- [The Electron app's thread column shows notices, scheduled runs and where a request stands](#the-electron-apps-thread-column-shows-notices-scheduled-runs-and-where-a-request-stands)
+- [The Electron app's thread column shows notices, scheduled runs and requests](#the-electron-apps-thread-column-shows-notices-scheduled-runs-and-requests)
 - [The Electron app's thread column stays at its end and loads older replies at the top](#the-electron-apps-thread-column-stays-at-its-end-and-loads-older-replies-at-the-top)
 - [The Electron app's thread column copies and deletes from its context menus](#the-electron-apps-thread-column-copies-and-deletes-from-its-context-menus)
 - [The Electron app's thread column says what the session does, with its running tasks](#the-electron-apps-thread-column-says-what-the-session-does-with-its-running-tasks)
@@ -74,7 +75,7 @@ The functions of this page:
 - A prompt behind one that still runs says `Queued`, and one its offline bot has not taken says
   `<bot> is offline. It gets this message when it is back.`
 
-## The Electron app's thread column shows notices, scheduled runs and where a request stands
+## The Electron app's thread column shows notices, scheduled runs and requests
 
 - Test suite: `test/desktop/thread/list.window.ts`, `test/desktop/rows/thread-rows.test.ts`
 - Probe: n/a: the app does not use the SDK
@@ -85,8 +86,7 @@ The functions of this page:
 
 - A bot's notice is a small line with an icon: a square when it starts with `Stopped`, else an `i`.
 - A scheduled run opens with `Scheduled task started at HH:mm`.
-- A request shows its title and `Waiting for you`, `Answered`, `Withdrawn` or the words the bot wrote over it. It
-  has no button: nothing answers it here yet.
+- A request is a [card that answers it](desktop-requests.md#the-electron-app-answers-a-bots-request-with-a-card-of-its-type).
 
 ## The Electron app's thread column stays at its end and loads older replies at the top
 

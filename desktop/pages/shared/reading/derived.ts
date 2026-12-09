@@ -12,7 +12,7 @@ import type { Thread } from "./thread.ts";
 import * as raw from "./thread.ts";
 
 /** `fn` remembered by its argument: the same object gives the same result, and one not seen before is computed once. */
-function memo<A extends object, R>(fn: (a: A) => R): (a: A) => R {
+export function memo<A extends object, R>(fn: (a: A) => R): (a: A) => R {
   const held = new WeakMap<A, { value: R }>();
   return (a) => {
     const kept = held.get(a) ?? { value: fn(a) };

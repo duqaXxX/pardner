@@ -32,6 +32,18 @@
   margin-left: auto;
 }
 
+.pd-thread-go {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+  color: var(--color-brand-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .pd-thread-buttons svg {
   fill: currentColor;
 }

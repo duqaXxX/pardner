@@ -96,11 +96,15 @@ const CONTENT = {
   issue: { kind: "issue", channel: ID, bot: ID },
 } as const;
 
+/** What a kind with no binding of its own sends only with a certain one, or a certain argument (`requests/setup-window.test.ts`). */
+const HELD = new Set(["form setup:step", "form window:open", "composer window:open"]);
 /** The kinds that may send `channel` with no binding to hold them. */
 const free = (channel: Channel) =>
   KINDS.filter(
     (kind) =>
-      (WINDOWS[kind].may as readonly string[]).includes(channel) && !BOUND.includes(kind as never),
+      (WINDOWS[kind].may as readonly string[]).includes(channel) &&
+      !BOUND.includes(kind as never) &&
+      !HELD.has(`${kind} ${channel}`),
   );
 /** One good argument per request, `undefined` for a request with none. */
 const goods = (channel: Channel): unknown[] =>
@@ -110,7 +114,8 @@ const refused = (promise: Promise<unknown>, pattern: RegExp) => assert.rejects(p
 
 test("every request of the contract reaches its handler with a good argument, once, and the answer comes back", async () => {
   let tried = 0;
-  for (const channel of CHANNELS) {
+  // `setup:step` is sent by a set-up's window alone, which is a bound one.
+  for (const channel of CHANNELS.filter((name) => name !== "setup:step")) {
     const kinds = free(channel);
     assert.ok(kinds.length > 0, `${channel} is sent by some kind with no binding`);
     for (const kind of kinds) {
@@ -153,7 +158,8 @@ test("every wrong shape of every request is refused before a handler hears of it
   >;
   let tried = 0;
   for (const channel of CHANNELS) {
-    const kind = free(channel)[0] as WindowKind;
+    // The shape is checked before the sender's rules: `setup:step` has no free sender.
+    const kind = free(channel)[0] ?? "form";
     for (const good of GOOD[channel] ?? []) {
       for (const { where, bad } of wrongShapes(good)) {
         await assert.rejects(

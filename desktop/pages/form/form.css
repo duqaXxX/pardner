@@ -69,5 +69,18 @@
 
 .pd-form-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: calc(var(--space-gap) * 2);
+}
+
+.pd-form-actions > .pd-button {
+  flex: none;
+}
+
+.pd-form-note {
+  flex: 1;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted);
 }

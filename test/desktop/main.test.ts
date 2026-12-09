@@ -271,7 +271,10 @@ test("the preload has one method for each message of the contract, each with its
   // Nothing of Electron reaches the page: one object under one name, and no unsubscribe returns the ipc.
   assert.equal([...source.matchAll(/exposeInMainWorld\(/g)].length, 1);
   assert.match(source, /exposeInMainWorld\("host", host\)/);
-  assert.equal([...source.matchAll(/return \(\) => void ipcRenderer\.off\(/g)].length, 10);
+  assert.equal(
+    [...source.matchAll(/return \(\) => void ipcRenderer\.off\(/g)].length,
+    Object.keys(EVENT_METHODS).length,
+  );
 });
 
 test("the preload check catches each way the preload can depart from the contract", () => {

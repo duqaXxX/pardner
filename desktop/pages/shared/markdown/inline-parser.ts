@@ -716,6 +716,20 @@ const sameInline = (a: Inline, b: Inline): boolean =>
   a.link === b.link;
 
 /**
+ * The words `text`, one block's raw inline source, reads: no style, the address of a link or an image dropped, a break as a line break, and
+ * nothing marked, for a caller that cuts them before it marks them.
+ */
+export function inlineWords(text: string, definitions: ReadonlyMap<string, string>): string {
+  return runsOf(read(text, definitions))
+    .map((run) => {
+      if (run.kind === "soft") return "\n";
+      // Foundation gives an image with no alt text the object replacement character as its text.
+      return run.image !== null && run.text === "\ufffc" ? "" : run.text;
+    })
+    .join("");
+}
+
+/**
  * `text`, one block's raw inline source, as the view draws it: emphasis, strong and strikethrough kept, a code span
  * as `ground` (`muted` in a list item or a table cell, which is `data`), a soft break as a line break, an image as its
  * text and ` (address)` (without it when `addresses` is false), a link by `isKept`; the addresses of the links it keeps are added to `links` and a link is an

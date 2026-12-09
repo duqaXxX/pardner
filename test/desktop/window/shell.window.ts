@@ -73,7 +73,8 @@ test("at mount the page asks for the link's state, what it was opened with and t
   await open(page);
   assert.equal((await calls(page, "sync")).length, 1);
   assert.equal((await calls(page, "windowContent")).length, 1);
-  assert.equal((await calls(page, "prefs")).length, 1);
+  // The shell's own read and the read marks' (the main window's alone, P6).
+  assert.equal((await calls(page, "prefs")).length, 2);
 });
 
 test("before this Mac is paired the window draws none of the sidebar, whatever the phase", async () => {

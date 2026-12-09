@@ -95,20 +95,6 @@ export default async function (running: Running) {
   const bad = await ask(main, `host.openWindow(${JSON.stringify({ content: badPath })})`);
   const refusedOpens = BrowserWindow.getAllWindows().length === before;
 
-  // A rename's window is narrower than the other forms', and keeps its width as it fits its page.
-  const renames: number[][][] = [];
-  for (const what of ["channel", "device"] as const) {
-    const had = ids();
-    const content = { kind: "form", form: { is: "rename", what } };
-    await ask(main, `host.openWindow(${JSON.stringify({ content })})`);
-    const [window] = others(had);
-    if (window === undefined) continue;
-    const opened = window.getContentSize();
-    await ask(window, "host.fitWindow({ height: 210 })");
-    renames.push([opened, window.getContentSize()]);
-    window.destroy();
-  }
-
   // `window:fit` and `window:close` act on the window that sent them.
   const form = windows.form;
   let fit: unknown;
@@ -122,6 +108,21 @@ export default async function (running: Running) {
     form.webContents.executeJavaScript("host.closeWindow()").catch(() => {});
     await waitFor("the form window to close", () => form.isDestroyed());
     closed = form.isDestroyed();
+  }
+
+  // A rename's window is narrower than the other forms', and keeps its width as it fits its page. The
+  // app has one form window, so the one opened above is closed first.
+  const renames: number[][][] = [];
+  for (const what of ["channel", "device"] as const) {
+    const had = ids();
+    const content = { kind: "form", form: { is: "rename", what } };
+    await ask(main, `host.openWindow(${JSON.stringify({ content })})`);
+    const [window] = others(had);
+    if (window === undefined) continue;
+    const opened = window.getContentSize();
+    await ask(window, "host.fitWindow({ height: 210 })");
+    renames.push([opened, window.getContentSize()]);
+    window.destroy();
   }
 
   // A window of a kind that has one, opened again with other content, is told and pulls the new content.

@@ -1,0 +1,188 @@
+/* The bot set-up window (BotSetupView.swift), over the form window's sheet. */
+.pd-setup h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  line-height: 28px;
+}
+
+.pd-setup-subtitle {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-muted);
+}
+
+.pd-setup-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pd-setup-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pd-setup-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pd-setup-place {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+/* A long bot name is cut too: the line never widens the window. */
+.pd-setup-place > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* One line with the start cut off: the overflow of a right-to-left box is at its left, and the isolate keeps the path's own order. */
+.pd-setup-path {
+  min-width: 0;
+  overflow: hidden;
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-family: var(--font-mono);
+}
+
+.pd-setup-field {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.pd-setup-field:focus {
+  border-color: var(--color-brand);
+}
+
+.pd-setup-list {
+  height: 190px;
+  padding: 4px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.pd-setup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 12.5px;
+  /* A name with a line break stays one row. */
+  overflow: hidden;
+}
+
+.pd-setup-row:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.pd-setup-row[aria-pressed="true"] {
+  background: var(--color-brand);
+  color: var(--color-brand-ink);
+}
+
+.pd-setup-none {
+  padding: 10px;
+  font-size: 12.5px;
+  color: var(--color-muted);
+}
+
+.pd-setup-selected {
+  display: flex;
+  gap: 4px;
+  white-space: pre;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.pd-setup-selected .pd-setup-path {
+  color: var(--color-text);
+}
+
+.pd-setup-pickers {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 240px);
+  align-items: center;
+  gap: 14px 8px;
+}
+
+.pd-setup-pickers > label,
+.pd-setup-pickers > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.pd-setup-pickers select:disabled,
+.pd-setup-modes input:disabled + span {
+  opacity: 0.4;
+}
+
+.pd-setup-modes {
+  display: flex;
+  justify-self: start;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+}
+
+.pd-setup-modes label {
+  position: relative;
+}
+
+/* The radio fills its segment, unseen: a click and the keys are its own. */
+.pd-setup-modes input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+
+.pd-setup-modes span {
+  display: block;
+  padding: 3px 12px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+.pd-setup-modes input:checked + span {
+  background: var(--color-brand);
+  color: var(--color-brand-ink);
+}
+
+.pd-setup-modes input:focus-visible + span {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.pd-setup-help {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted);
+}
+
+/* The bot's own words: their lines as written, and a selection can copy them. */
+.pd-setup .pd-form-problem {
+  white-space: pre-wrap;
+  user-select: text;
+}

@@ -66,7 +66,7 @@ export function Cut({
 }
 
 /** The mark before a head: a failed call's triangle, a stopped one's square, else the call's own (the one mark of every tool). */
-const Mark = ({ mark }: { mark: LineMark }) =>
+export const Mark = ({ mark }: { mark: LineMark }) =>
   mark === "call" ? (
     <svg className="pd-call-mark" viewBox="0 0 16 16" aria-hidden="true">
       <path d="M10 2.5a3.5 3.5 0 0 0-3.2 4.9L2.5 11.7a1.3 1.3 0 0 0 1.8 1.8l4.3-4.3A3.5 3.5 0 0 0 13.4 5l-2 2-2.4-.4L8.6 4.2l2-1.6z" />

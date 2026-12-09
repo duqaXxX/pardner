@@ -74,7 +74,8 @@ test("a key left out is refused when the field is required and takes the same an
         const here =
           path.length === 0 ? good : at(good, path.slice(0, -1))[path[path.length - 1] as never];
         if (typeof here !== "object" || here === null || Array.isArray(here)) continue;
-        if (here instanceof Uint8Array || path.some((key) => key === "answers" || key === "notes"))
+        const records = ["answers", "notes", "marks"];
+        if (here instanceof Uint8Array || path.some((key) => records.includes(key as string)))
           continue; // records: any key
         for (const key of Object.keys(here)) {
           const left = changed(good, path, (parent, k) => {
@@ -495,7 +496,9 @@ test("a window opened with a channel and a bot is bound to them", () => {
   assert.deepEqual(subject({ channel: OTHER }), { ...OWN, about: { channel: OTHER } });
   for (const arg of GOOD["window:open"] ?? []) {
     const { content } = arg as { content: Parameters<typeof bindingOf>[0] };
-    if (!BOUND.includes(content.kind as never))
+    // A set-up's and a channel's settings form are bound too (`requests/setup-window.test.ts`).
+    const bound = content.kind === "form" && ["setup", "settings"].includes(content.form.is);
+    if (!BOUND.includes(content.kind as never) && !bound)
       assert.equal(bindingOf(content), null, content.kind);
   }
 });

@@ -72,6 +72,7 @@ export function ThreadHead({
   thread: key,
   menus,
   onClose,
+  goTo,
 }: {
   store: ReadingStore;
   channel: Hex;
@@ -79,6 +80,8 @@ export function ThreadHead({
   thread: string;
   menus: HeadMenus;
   onClose(): void;
+  /** The sessions board's panel names the thread's channel, which may not be the one shown: the button leaves the board for it. */
+  goTo?: { name: string; onGo(): void };
 }) {
   const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
   const thread = useSyncExternalStore(store.subscribe, held);
@@ -107,6 +110,11 @@ export function ThreadHead({
           </h2>
         )}
         <div className="pd-thread-buttons">
+          {goTo && (
+            <button type="button" className="pd-thread-go" onClick={goTo.onGo}>
+              Go to <bdi>{goTo.name}</bdi>
+            </button>
+          )}
           {offered && (
             <Button
               kind="icon"

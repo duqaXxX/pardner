@@ -1,0 +1,154 @@
+import { BrowserWindow } from "electron";
+import type { Content } from "../../../../desktop/host-interface.ts";
+import type { Running } from "../../../../desktop/main/app.ts";
+import { CONTENT, ID } from "../contents.ts";
+import { waitFor } from "../wait.ts";
+
+const BOT = "cd".repeat(32);
+const THIRD = "ef".repeat(32);
+
+/** A page's call, answered as `{ value }` or `{ error }`. */
+const ask = (window: BrowserWindow, call: string) =>
+  window.webContents.executeJavaScript(
+    `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
+  );
+const opening = (content: Content) => `host.openWindow(${JSON.stringify({ content })})`;
+const setUp = (channel = ID, bot = BOT, mode: "first" | "change" = "first"): Content => ({
+  kind: "form",
+  form: { is: "setup", channel, bot, mode },
+});
+const SETTINGS: Content = { kind: "form", form: { is: "settings", channel: ID } };
+const forms = () =>
+  BrowserWindow.getAllWindows().filter((w) => w.webContents.getURL() === "app://form/");
+const listen = (window: BrowserWindow) =>
+  window.webContents.executeJavaScript(
+    "globalThis.setups = []; host.onSetupChanged((changed) => setups.push(changed)); 0",
+  );
+/** What `window` heard of the set-ups, once it has heard `count`. */
+const heard = async (window: BrowserWindow, count: number) => {
+  const read = () => window.webContents.executeJavaScript("setups") as Promise<unknown[]>;
+  await waitFor(`${count} set-up events`, async () => (await read()).length >= count);
+  return read();
+};
+
+/**
+ * The one form window of the app and what `window:open` answers (`desktop/main/windows.ts`), asked by
+ * the pages themselves, and what the composing windows hear of a set-up.
+ */
+export default async function (running: Running) {
+  const main = running.window;
+  await listen(main);
+  await ask(main, opening(CONTENT.composer as Content));
+  const composer = BrowserWindow.getAllWindows().find((w) => w !== main) as BrowserWindow;
+  await listen(composer);
+
+  // The same first set-up asked twice at once, so that the second comes while the first loads. By one
+  // window, whose asks arrive in the order made: two windows' may not.
+  const both = await Promise.all([
+    ask(composer, opening(setUp())),
+    ask(composer, opening(setUp())),
+  ]);
+  const [first] = forms();
+  if (first === undefined) return { both };
+  const opened = forms().length;
+  await ask(first, "host.fitWindow({ height: 310 })");
+  const sized = first.getContentSize();
+  let raised = 0;
+  first.focus = () => void raised++;
+  const again = [
+    await ask(composer, opening(setUp())),
+    await ask(composer, opening(setUp(ID, BOT, "change"))),
+    await ask(composer, opening(setUp(ID, THIRD))),
+    await ask(main, opening(setUp(THIRD, BOT))),
+    await ask(main, opening({ kind: "form", form: { is: "create" } })),
+    await ask(main, opening({ kind: "form", form: { is: "rename", what: "device" } })),
+    await ask(main, opening(SETTINGS)),
+  ];
+  const dropped = { count: forms().length, raised };
+  // The dropped requests gave the window nothing new to draw.
+  const content = [
+    await ask(first, "host.windowContent()"),
+    await ask(first, "host.windowContent()"),
+  ];
+
+  await ask(first, 'host.setupStep({ step: "started" })');
+  await ask(first, 'host.setupStep({ step: "done" })');
+  const steps = [await heard(main, 2), await heard(composer, 2)];
+  first.destroy();
+  const closed = [(await heard(main, 3))[2], (await heard(composer, 3))[2]];
+
+  // A change of a bot's set-up is no first set-up: the same ask finds a window that is only busy.
+  // Closed by its own page, it is told as closed too.
+  await ask(main, opening(setUp(ID, BOT, "change")));
+  const changing = await ask(composer, opening(setUp()));
+  const [change] = forms();
+  change?.webContents.executeJavaScript("host.closeWindow()").catch(() => {});
+  const closedByPage = (await heard(main, 4))[3];
+
+  // Another form open: a set-up waits for it, but for the settings of its own channel.
+  const created = await ask(main, opening({ kind: "form", form: { is: "create" } }));
+  const busy = await ask(composer, opening(setUp()));
+  forms()[0]?.destroy();
+  await ask(main, opening(SETTINGS));
+  const [settings] = forms();
+  if (settings === undefined) return { both };
+  const otherSetUp = await ask(composer, opening(setUp(THIRD)));
+  const otherChannel = await ask(settings, opening(setUp(THIRD, BOT, "change")));
+  const otherForm = await ask(settings, opening({ kind: "form", form: { is: "create" } }));
+  const kept = forms().length === 1 && !settings.isDestroyed();
+  // The window that asks ends before it can read the answer: the script is not waited for.
+  settings.webContents.executeJavaScript(opening(setUp(ID, BOT, "change"))).catch(() => {});
+  await waitFor("the set-up to take the settings' place", () => {
+    const [form] = forms();
+    return settings.isDestroyed() && forms().length === 1 && form !== settings;
+  });
+  const [replacement] = forms() as [BrowserWindow];
+  await waitFor("the set-up to load", () => !replacement.webContents.isLoading());
+  const replaced = await ask(replacement, "host.windowContent()");
+  const tracked = [await ask(main, opening(setUp())), forms().length];
+  const silent = (await heard(main, 4)).length;
+
+  // As Swift's, whoever asks: a composer's first mention takes the settings' place too.
+  replacement.destroy();
+  await ask(main, opening(SETTINGS));
+  const [second] = forms() as [BrowserWindow];
+  const answer = await ask(composer, opening(setUp()));
+
+  // With the settings' form the only window, its replacement does not end the app.
+  await waitFor("the settings to close", () => second.isDestroyed());
+  forms()[0]?.destroy();
+  await ask(main, opening(SETTINGS));
+  const [alone] = forms() as [BrowserWindow];
+  composer.destroy();
+  main.destroy();
+  alone.webContents.executeJavaScript(opening(setUp())).catch(() => {});
+  await waitFor("the set-up alone", () => alone.isDestroyed() && forms().length === 1);
+  const left = BrowserWindow.getAllWindows().length;
+
+  // A set-up still open as the app quits, with the main window beside it, ends it cleanly.
+  await running.windows.showMain();
+
+  return {
+    both,
+    opened,
+    sized,
+    again,
+    dropped,
+    content,
+    steps,
+    closed,
+    changing,
+    closedByPage,
+    created,
+    busy,
+    otherSetUp,
+    otherChannel,
+    otherForm,
+    kept,
+    replaced,
+    tracked,
+    silent,
+    answer,
+    left,
+  };
+}

@@ -53,6 +53,8 @@ export async function popRowMenu(
   /** The key of the thread whose list `target` is in. */
   thread?: string,
 ): Promise<void> {
+  // A request card's field, picker or switch: the row's menu, with its deletion, is no menu of theirs.
+  if (target.matches("input, select, textarea")) return;
   const spot = spotOf(target, thread);
   if (!spot) return;
   const unit = unitOf(target);
