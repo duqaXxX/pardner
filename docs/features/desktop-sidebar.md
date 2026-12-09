@@ -10,9 +10,10 @@ The Electron app is not shipped. The Swift app is the app in use. The Electron a
 reads none of the Swift app's keys or pairing, so a Mac that starts it shows an empty window, and what this page
 describes appears only once that Mac is paired by the Electron app's own link. A chosen channel shows its
 [conversation](desktop-conversation.md), and `Delete Channel…` asks before it deletes. A thread opens in
-[the thread column](desktop-thread.md), which also describes the usage boxes at the sidebar's foot. Not built yet:
-the sessions board and the settings window. Until they are, the sidebar's `Channel Settings…` opens a window that
-closes at once, and `Your profile` and `Settings…` open a window with nothing in it.
+[the thread column](desktop-thread.md), which also describes the usage boxes at the sidebar's foot. The `Sessions`
+entry above the channels opens [the sessions board](desktop-requests.md#the-electron-app-lists-every-session-on-its-sessions-board).
+Not built yet: the settings window. Until it is, the sidebar's `Channel Settings…` opens a window that closes at
+once, and `Your profile` and `Settings…` open a window with nothing in it.
 
 The functions of this page:
 
@@ -67,7 +68,7 @@ says `No channels yet` until the new connection has read the channels again.
 
 ## The Electron app makes and renames a channel in a window of its own
 
-- Test suite: `test/desktop/form/name-rule.test.ts`, `test/desktop/form/sentences.test.ts`, `test/desktop/form/new-channel.window.ts`, `test/desktop/form/rename.window.ts`
+- Test suite: `test/desktop/form/name-rule.test.ts`, `test/desktop/form/sentences.test.ts`, `test/desktop/form/new-channel.window.ts`, `test/desktop/form/rename.window.ts`, `test/desktop/requests/form-window.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -76,7 +77,9 @@ says `No channels yet` until the new connection has read the channels again.
 
 `New Channel…` under the `+` opens a window with the name alone, written as the Swift form writes it (lower
 case, `-` for spaces, at most 80 characters), with a warning when another channel has that name. `Rename…` on a
-channel opens the same kind of window with `Save`.
+channel opens the same kind of window with `Save`. The app has one such window at a time, as the Swift app:
+a form asked while one is open brings it forward and is dropped, except the set-up of a channel whose settings are open,
+which replaces them (`docs/features/desktop-requests.md`).
 
 ## The Electron app covers its window until the first read ends
 

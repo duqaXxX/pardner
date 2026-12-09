@@ -14,7 +14,7 @@ import { shownInProse } from "../shared/markdown/marks.ts";
 import { Markdown } from "../shared/markdown/view.tsx";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import type { FileInfo, Message } from "../shared/reading/message.ts";
-import { shownText } from "../shared/reading/naming.ts";
+import { requestWords, shownText } from "../shared/reading/naming.ts";
 import type { LineState, RequestStatus, WorkLine } from "../shared/reading/thread.ts";
 import { FoldRow, LineBody, LineRow, RunLine } from "../shared/rows/call.tsx";
 import type { Reply } from "../shared/rows/line.ts";
@@ -65,12 +65,6 @@ export interface ReplyRowProps {
   onOpenReply: ((reply: Reply) => void) | undefined;
   card: ((request: Message) => ReactNode) | undefined;
 }
-
-const requestWords = (status: RequestStatus): string => {
-  if (status.is === "open") return "Waiting for you";
-  if (status.is === "withdrawn") return "Withdrawn";
-  return status.is === "rewritten" ? status.markdown : "Answered";
-};
 
 /** A request with where it stands, while no card answers it. */
 function Request({ title, status }: { title: string; status: RequestStatus }) {

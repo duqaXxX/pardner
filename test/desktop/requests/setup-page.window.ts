@@ -1,0 +1,463 @@
+/**
+ * The set-up window of a bot in a real window (P6, unit U5; `BotSetupView.swift`): what a window opened late draws once the link says the
+ * channel again, the filter field and the list of folders under real mouse and keys, Return as the button, hostile folder names, and a
+ * window that closes halfway. The host is the product's router for a form window bound to the set-up, so a word it refuses fails here.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { Content, Events, Json, Prefs } from "../../../desktop/host-interface.ts";
+import { ReplayLog } from "../../../desktop/link/replay-log.ts";
+import type { Fixtures } from "../fake-host.ts";
+import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
+import { problems } from "../window/components.ts";
+import { literal, openPage, type Page } from "../window/page-driver.ts";
+import { testPages } from "../window/pages.ts";
+import { waitFor } from "../window/wait.ts";
+import {
+  ALICE,
+  bound,
+  CHANNEL_ID,
+  devices,
+  KNOWN,
+  LIST,
+  MINI,
+  MINI_ID,
+  MODELS,
+  refusal,
+  took,
+  under,
+} from "./setup-rig.ts";
+
+const PREFS: Prefs = {
+  appearance: "Light",
+  githubPanel: false,
+  menuBarItem: true,
+  notifications: true,
+  notifyWaiting: true,
+  notifyDone: true,
+  folded: [],
+  columns: {},
+};
+const API = under("work/api");
+const queued = (name: number) => ({ send: { is: "queued", name: hexOf(name, 16) } }) as Fixtures;
+
+let page: Page;
+before(async () => {
+  page = await openPage({ pages: testPages() });
+  await page.resize(600, 700);
+});
+after(() => page.close());
+
+interface Channel {
+  models?: boolean;
+  /** The bot's name in its profile. */
+  name?: string;
+  root?: string;
+  folders?: string[];
+  /** The folder of a `/bind` the bot answered before the window opened. */
+  folder?: string;
+  mode?: "first" | "change";
+}
+
+/** What `link:sync` says of the channel, by the link's own replay log. */
+function replay(channel: Channel): Events["link:reading"][] {
+  const log = new ReplayLog();
+  const profile = {
+    name: channel.name ?? "mini",
+    ...((channel.models ?? true) && { models: MODELS }),
+    root: channel.root ?? "/srv/code",
+    folders: channel.folders ?? LIST,
+  };
+  const value = { do: "profile", bot: filled(MINI, 32), profile };
+  log.take({ is: "profile", value: value as unknown as Json });
+  const answered: ViewOptions[] = [
+    {
+      kind: 2,
+      sender: ALICE,
+      to: MINI,
+      name: 1,
+      position: 1,
+      text: { text: "/model opus", control: true },
+    },
+    {
+      kind: 1,
+      sender: MINI,
+      name: 2,
+      position: 2,
+      re: [ALICE, 1],
+      text: { say: "notice", markdown: "x", defaults: KNOWN },
+    },
+    {
+      kind: 2,
+      sender: ALICE,
+      to: MINI,
+      name: 3,
+      position: 3,
+      text: { text: `/bind ${channel.folder}`, control: true },
+    },
+    { kind: 1, sender: MINI, name: 4, position: 4, re: [ALICE, 3], text: bound(channel.folder) },
+  ];
+  if (channel.folder !== undefined)
+    log.take({ is: "delivered", views: answered.map(messageView) as unknown as Json[] });
+  return log.replay();
+}
+
+let position = 100;
+/** The word queued as `name` read back, then the bot's answer to it. */
+async function answer(name: number, text: string, body: object): Promise<void> {
+  position += 2;
+  const views = [
+    messageView({
+      kind: 2,
+      sender: ALICE,
+      to: MINI,
+      name,
+      position,
+      text: { text, control: true },
+    }),
+    messageView({
+      kind: 1,
+      sender: MINI,
+      name: name + 0x40,
+      position: position + 1,
+      re: [ALICE, name],
+      text: body,
+    }),
+  ];
+  await page.emit("link:reading", { is: "delivered", views: views as unknown as Json[] });
+}
+
+/** The set-up window of mini, with what the link says of `channel` once it asked. */
+async function open(channel: Channel = {}): Promise<void> {
+  const mode = channel.mode ?? "first";
+  const content: Content = {
+    kind: "form",
+    form: { is: "setup", channel: CHANNEL_ID, bot: MINI_ID, mode },
+  };
+  await page.load(
+    "form.html",
+    {
+      windowContent: content,
+      closeWindow: undefined,
+      fitWindow: undefined,
+      sync: undefined,
+      setupStep: undefined,
+      prefs: PREFS,
+      ...queued(0x10),
+    },
+    { kind: "form", content },
+  );
+  await page.until("document.activeElement?.matches('.pd-setup-field')");
+  await page.emit("link:devices", devices());
+  await page.emit("link:channels", { outboxes: {}, undelivered: {}, faulted: [] });
+  for (const event of replay(channel)) await page.emit("link:reading", event);
+  await page.until("document.querySelector('.pd-setup-place bdi')");
+}
+
+const asked = async (method: string) =>
+  (await page.calls()).filter((call) => call.method === method).map((call) => call.argument);
+const sent = async () =>
+  (await asked("send")).map((a) => (a as { message: { text: string } }).message.text);
+const sends = (times: number) =>
+  waitFor(`${times} words`, async () => (await asked("send")).length >= times);
+const field = () => page.eval<string>("document.querySelector('.pd-setup-field').value");
+const labels = () =>
+  page.eval<string[]>(
+    "[...document.querySelectorAll('.pd-setup-row bdi')].map((e) => e.textContent)",
+  );
+const row = (n: number) => `.pd-setup-list button:nth-of-type(${n})`;
+const text = (selector: string) => page.text(selector);
+const says = (selector: string, words: string | null) =>
+  page.until(
+    `(document.querySelector(${literal(selector)})?.textContent ?? null) === ${literal(words)}`,
+  );
+const button = "button[type=submit]";
+const off = () => page.eval<boolean>(`document.querySelector('${button}').disabled`);
+const value = (n: number) =>
+  page.eval<string>(`document.querySelectorAll('select')[${n}].selectedOptions[0].textContent`);
+const focused = () => page.eval<string>("document.activeElement?.className ?? ''");
+
+test("a window opened late asks the link again, and draws the folder, the list and the values", async () => {
+  await open({ folder: API });
+  assert.deepEqual(await asked("sync"), [undefined]);
+  assert.equal(await page.eval("document.title"), "Bot Setup");
+  assert.equal(await text("h1 > span:last-child"), "Set up mini in #01010101");
+  assert.equal(
+    await text(".pd-setup-subtitle"),
+    "First time mini is mentioned here. Choose the folder it works in and how its new threads start. You can change this later in Channel Settings.",
+  );
+  assert.equal(await text(".pd-setup-place"), "on mini's Mac, under /srv/code");
+  assert.equal(await field(), API);
+  assert.equal(
+    await page.eval(
+      "(() => { const f = document.activeElement; return f.value.slice(f.selectionStart, f.selectionEnd); })()",
+    ),
+    API,
+    "selected, so that typing replaces it",
+  );
+  assert.deepEqual(await labels(), LIST.map(under));
+  assert.equal(
+    await page.eval("document.querySelector('[aria-pressed=true] bdi').textContent"),
+    API,
+  );
+  assert.equal(await text(".pd-setup-selected"), `Selected: ${API}`);
+  assert.equal(await value(0), "Opus 5.5");
+  assert.equal(await value(1), "high");
+  assert.equal(
+    await page.eval("document.querySelector('input[type=radio]:checked').value"),
+    "normal",
+  );
+  assert.equal(
+    await text(".pd-setup-help"),
+    "Normal: the bot asks before actions that need your approval.",
+  );
+  assert.equal(await text(".pd-form-note"), "Your message to mini is sent once it is set up.");
+  assert.equal(await text(button), "Set up and send");
+  assert.equal(await off(), false);
+  await waitFor("the window to follow the page", async () => (await asked("fitWindow")).length > 0);
+  assert.deepEqual(await sent(), []);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("real keys filter the list, a click picks a folder, and Return sends it and then each value", async () => {
+  await open();
+  assert.equal(await off(), true, "no folder");
+  await page.type("work/a");
+  await page.until("document.querySelectorAll('.pd-setup-row').length === 2");
+  await page.type("\r");
+  assert.deepEqual(await sent(), [], "text that only filters is no folder");
+  await page.click(row(1));
+  assert.equal(await field(), API);
+  assert.equal(await focused(), "pd-field-input pd-setup-field", "the focus stays in the field");
+  assert.equal((await labels()).length, 2, "the rows stay as they were");
+  await page.type("\r");
+  await sends(1);
+  assert.deepEqual(await asked("send"), [
+    {
+      message: {
+        is: "prompt",
+        channel: CHANNEL_ID,
+        bot: MINI_ID,
+        text: `/bind ${API}`,
+        files: [],
+        control: true,
+      },
+    },
+  ]);
+  await says(".pd-form-note", "Waiting for mini\u2026");
+  assert.equal(await off(), true);
+  assert.equal(await page.eval("document.querySelector('.pd-setup-field').disabled"), true);
+  assert.deepEqual(await asked("setupStep"), [{ step: "started" }]);
+
+  await page.set(queued(0x11));
+  await answer(0x10, `/bind ${API}`, bound());
+  await sends(2);
+  await page.set(queued(0x12));
+  await answer(0x11, "/model default", took());
+  await sends(3);
+  await page.set(queued(0x13));
+  await answer(0x12, "/effort default", took());
+  await sends(4);
+  assert.deepEqual(await asked("closeWindow"), []);
+  await answer(0x13, "/bypass off", took());
+  await waitFor("the window to close", async () => (await asked("closeWindow")).length === 1);
+  assert.deepEqual(await sent(), [
+    `/bind ${API}`,
+    "/model default",
+    "/effort default",
+    "/bypass off",
+  ]);
+  assert.deepEqual(await asked("setupStep"), [{ step: "started" }, { step: "done" }]);
+  const order = (await page.calls())
+    .map((call) => call.method)
+    .filter((method) => ["setupStep", "send", "closeWindow"].includes(method));
+  assert.deepEqual(
+    order,
+    ["setupStep", "send", "send", "send", "send", "setupStep", "closeWindow"],
+    "the composer takes the message before the first word, and hears `done` before the window goes",
+  );
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a refusal is shown with its lines, and Return presses the button wherever the focus went", async () => {
+  await open({ folder: API });
+  await page.type("\r");
+  await sends(1);
+  await page.set(queued(0x11));
+  await answer(0x10, `/bind ${API}`, refusal("Not that \u202efolder.\nTry another."));
+  await says(".pd-form-problem", "Not that [U+202E]folder.\nTry another.");
+  assert.equal(await page.style(".pd-form-problem", "white-space"), "pre-wrap");
+  assert.equal(await page.style(".pd-form-problem", "user-select"), "text");
+  assert.deepEqual(await asked("setupStep"), [{ step: "started" }, { step: "failed" }]);
+  await page.eval("document.activeElement.blur()");
+  await page.type("\r");
+  await sends(2);
+  await page.set(queued(0x12));
+  await answer(0x11, `/bind ${API}`, refusal("No."));
+  await says(".pd-form-problem", "No.");
+});
+
+test("a click on a mode keeps Return on the button, and a held Return sends once", async () => {
+  await open({ folder: API, mode: "change" });
+  assert.equal(await text("h1 > span:last-child"), "mini in #01010101");
+  assert.equal(await text(button), "Save");
+  assert.equal(await text(".pd-form-note"), "Threads already open keep what they use.");
+  assert.equal(await off(), true, "nothing changed");
+  await page.click(".pd-setup-modes label:nth-of-type(2)");
+  await says(".pd-setup-help", "Plan: new threads start by writing a plan and wait for your go.");
+  await page.keys([
+    { type: "keyDown", keyCode: "Return" },
+    { type: "char", keyCode: "\r" },
+    { type: "keyDown", keyCode: "Return", modifiers: ["isAutoRepeat"] },
+    { type: "char", keyCode: "\r", modifiers: ["isAutoRepeat"] },
+    { type: "keyUp", keyCode: "Return" },
+  ]);
+  await sends(1);
+  assert.deepEqual(await sent(), ["/plan on"]);
+  assert.deepEqual(await asked("setupStep"), [], "a change holds no message");
+});
+
+test("the menus change the values, and a model with no level says so", async () => {
+  await open({ folder: API });
+  const choose = (n: number, chosen: string) =>
+    page.eval(
+      `(() => { const menu = document.querySelectorAll("select")[${n}];
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(menu, ${literal(chosen)});
+        menu.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+    );
+  await choose(0, "haiku");
+  await page.until("document.querySelectorAll('select')[1].disabled");
+  assert.equal(await value(1), "Not for this model");
+  await choose(0, "opus");
+  await page.until("!document.querySelectorAll('select')[1].disabled");
+  await choose(1, "low");
+  await page.eval("document.querySelectorAll('select')[1].focus()");
+  await page.type("\r");
+  await sends(1);
+  assert.deepEqual(await sent(), [`/bind ${API}`], "Return on a menu presses the button");
+  await page.set(queued(0x11));
+  await answer(0x10, `/bind ${API}`, bound());
+  await sends(2);
+  assert.equal((await sent())[1], "/effort low");
+});
+
+test("a bot that told no model has its pickers off, with the reason", async () => {
+  await open({ models: false });
+  assert.deepEqual(
+    await page.eval(
+      "[...document.querySelectorAll('select, input[type=radio]')].map((e) => e.disabled)",
+    ),
+    [true, true, true, true, true],
+  );
+  assert.equal(await text(".pd-setup-help"), "mini has not reported its models yet.");
+});
+
+test("hostile folder names show their marks, make no element, and are sent unchanged", async () => {
+  const hostile = [
+    "<img src=x onerror=alert(1)>",
+    "rtl\u202egnp.exe",
+    "zero\u200bwidth",
+    "two  spaces ",
+  ];
+  await open({ folders: hostile });
+  assert.deepEqual(await labels(), [
+    under("<img src=x onerror=alert(1)>"),
+    under("rtl[U+202E]gnp.exe"),
+    under("zero[U+200B]width"),
+    under("two  spaces "),
+  ]);
+  assert.equal(await page.eval("document.querySelectorAll('img').length"), 0);
+  assert.equal(await page.style(".pd-setup-path", "white-space"), "pre", "its spaces are drawn");
+  const forms = hostile.map((name, n) => `/bind ${under(name)}${n === 3 ? "/" : ""}`);
+  for (const [n, word] of forms.entries()) {
+    await page.click(row(n + 1));
+    await page.type("\r");
+    await sends(n + 1);
+    assert.equal((await sent())[n], word);
+    await page.set(queued(0x11 + n));
+    await answer(0x10 + n, word, refusal("No."));
+    await says(".pd-form-problem", "No.");
+  }
+  assert.equal(await text(".pd-setup-selected"), `Selected: ${under("two  spaces ")}/`);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a folder the router takes no word of says so, and the window stays", async () => {
+  await open({ folders: ["two\nlines"] });
+  await page.click(row(1));
+  await page.type("\r");
+  await says(
+    ".pd-form-problem",
+    "Pardner could not send the message: an unexpected error. Try again.",
+  );
+  assert.deepEqual(await asked("setupStep"), [{ step: "started" }, { step: "failed" }]);
+});
+
+test("a long path keeps its end in view and the window's width", async () => {
+  const name = `${"deep/".repeat(40)}the-end`;
+  await open({
+    name: "W".repeat(64),
+    root: `/srv/${"long-root/".repeat(20)}code`,
+    folders: [name],
+  });
+  await page.click(row(1));
+  for (const where of [".pd-setup-row", ".pd-setup-selected", ".pd-setup-place"]) {
+    const cut = await page.eval<{ head: boolean; end: boolean }>(
+      `(() => { const box = document.querySelector("${where} .pd-setup-path").getBoundingClientRect();
+        const all = document.querySelector("${where} bdi").getBoundingClientRect();
+        return { head: all.left < box.left - 1, end: Math.abs(all.right - box.right) < 2 }; })()`,
+    );
+    assert.deepEqual(cut, { head: true, end: true }, where);
+  }
+  assert.equal(
+    await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"),
+    true,
+  );
+});
+
+test("Escape while a word waits closes the window, and nothing more is sent", async () => {
+  await open({ folder: API });
+  await page.click(".pd-setup-modes label:nth-of-type(2)");
+  await page.type("\r");
+  await sends(1);
+  await page.press("Escape");
+  await waitFor("the window to close", async () => (await asked("closeWindow")).length === 1);
+  await page.set(queued(0x11));
+  await answer(0x10, `/bind ${API}`, bound());
+  await says(".pd-setup-selected", `Selected: ${API}`);
+  assert.deepEqual(await sent(), [`/bind ${API}`]);
+  assert.deepEqual(await asked("setupStep"), [{ step: "started" }]);
+});
+
+test("a window going by its own button sends nothing more either", async () => {
+  await open({ folder: API });
+  await page.click(".pd-setup-modes label:nth-of-type(2)");
+  await page.type("\r");
+  await sends(1);
+  await page.eval("window.dispatchEvent(new PageTransitionEvent('pagehide'))");
+  await page.set(queued(0x11));
+  await answer(0x10, `/bind ${API}`, bound());
+  await says(".pd-setup-selected", `Selected: ${API}`);
+  assert.deepEqual(await sent(), [`/bind ${API}`]);
+});
+
+test("an offline bot is said at once while a word waits", async () => {
+  await open({ folder: API });
+  await page.emit("link:light", "connected");
+  await page.emit("link:present", []);
+  await page.type("\r");
+  await says(
+    ".pd-form-note",
+    "mini is offline. Close this window to keep your message in the composer.",
+  );
+  await page.emit("link:present", [MINI_ID]);
+  await says(".pd-form-note", "Waiting for mini\u2026");
+});
+
+test("a faulted channel keeps the button off", async () => {
+  await open({ folder: API });
+  await page.emit("link:channels", { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID] });
+  await page.until(`document.querySelector('${button}').disabled`);
+  await page.type("\r");
+  assert.deepEqual(await sent(), []);
+});

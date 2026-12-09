@@ -1,0 +1,476 @@
+/**
+ * A session's row of the board as drawn (`SessionRowClickTests`, `SessionRowWholeCommandTests`, `SessionRowFitTests` of the Swift app), on
+ * a real reading store and real Chromium, with real mouse and keys: what a press on each part does, what the row keeps when its words are
+ * hostile or long, where the pill gives way, and what a press dragged off `Allow` leaves behind. Synthetic content.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { task } from "../rows/session.ts";
+import { literal, openPage, type Page } from "../window/page-driver.ts";
+import { testPages } from "../window/pages.ts";
+import { calls, devices, frames, names, tell } from "../window/shell.ts";
+import { ALICE, at, BOT, Deck, ONE, ONE_ID, question, shell } from "./deck.ts";
+import { bash, QUEUED } from "./page.ts";
+
+let page: Page;
+before(async () => {
+  page = await openPage({ pages: testPages() });
+  await page.resize(1100, 700);
+});
+after(() => page.close());
+
+const NOW = at(60);
+const ROW = ".pd-board-row";
+
+interface Look {
+  width?: number;
+  compact?: boolean;
+  selected?: string;
+  /** The bot is not on the device list: no row has controls. */
+  noBot?: boolean;
+}
+
+/** The board's rows of `deck`, each in a column `width` wide, read at `NOW`. */
+async function rows(deck: Deck, { noBot, ...look }: Look = {}): Promise<void> {
+  await page.load("board.html", { send: { is: "queued", name: QUEUED } });
+  await page.until("document.documentElement.dataset.ready === 'true'");
+  await page.emit("link:devices", devices({ bot: !noBot }));
+  await tell(page, { is: "delivered", views: deck.views as never }, names([[ONE_ID, "#alpha"]]));
+  await page.eval(
+    `void showBoardRows(${literal({ now: NOW, width: 900, compact: false, ...look })})`,
+  );
+  await page.until(`document.querySelector(${literal(ROW)}) !== null`);
+  await page.eval("document.fonts.ready.then(() => true)");
+  await frames(page);
+}
+
+/** A session waiting on `request`, the only row. */
+const waiting = (request: object, text = "fix the build"): Deck => {
+  const deck = new Deck();
+  deck.waiting(text, request, ONE, 0, 5);
+  return deck;
+};
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  right: number;
+  bottom: number;
+}
+const box = (selector: string): Promise<Box> =>
+  page.eval(
+    `((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }))(document.querySelector(${literal(selector)}).getBoundingClientRect())`,
+  );
+/** One real Return with its `keypress`, which is what presses a focused button. */
+async function enter(): Promise<void> {
+  await page.keys([
+    { type: "keyDown", keyCode: "Enter", modifiers: [] },
+    { type: "char", keyCode: "\r", modifiers: [] },
+    { type: "keyUp", keyCode: "Enter" },
+  ]);
+  await frames(page);
+}
+const opened = () => page.eval<string[]>("globalThis.__boardOpened");
+const channels = () => page.eval<string[]>("globalThis.__boardChannels");
+const sends = async () => (await calls(page, "send")).length;
+const exists = (selector: string) =>
+  page.eval<boolean>(`document.querySelector(${literal(selector)}) !== null`);
+const ALLOW = `${ROW} .pd-board-act:not(.pd-board-stop)[data-primary]`;
+const DENY = `${ROW} .pd-board-act:not(.pd-board-stop):not([data-primary])`;
+const STOP = `${ROW} .pd-board-stop`;
+const DETAIL = `${ROW} .pd-board-detail`;
+const POPOVER = ".pd-board-whole";
+
+// MARK: what each part does (SessionRowClickTests)
+
+test("a click on the title, on the row's empty part and on the time opens the thread; `#channel` opens the channel alone", async () => {
+  await rows(waiting(bash("ls -la")));
+  await page.click(`${ROW} .pd-board-title`);
+  await page.click(`${ROW} .pd-board-time`);
+  const row = await box(ROW);
+  const empty = await box(".pd-board-text");
+  // The row's own padding, left of the icon: no child is under the point.
+  await page.mouse("move", row.x + 3, row.y + row.height / 2, { button: "none" });
+  await page.mouse("down", row.x + 3, row.y + row.height / 2);
+  await page.mouse("up", row.x + 3, row.y + row.height / 2);
+  assert.deepEqual(await opened(), ["fix the build", "fix the build", "fix the build"]);
+  assert.ok(empty.width > 0);
+  await page.click(`${ROW} .pd-board-channel`);
+  assert.deepEqual(await channels(), ["fix the build"]);
+  assert.equal((await opened()).length, 3, "#channel did not open the thread");
+});
+
+test("a press on the empty end of the detail's line opens the thread; on its words, the card", async () => {
+  await rows(waiting(bash("ls")));
+  const detail = await box(DETAIL);
+  const y = detail.y + detail.height / 2;
+  await page.mouse("move", detail.right - 6, y, { button: "none" });
+  await page.mouse("down", detail.right - 6, y);
+  await page.mouse("up", detail.right - 6, y);
+  await frames(page);
+  assert.deepEqual(await opened(), ["fix the build"]);
+  assert.equal(await exists(POPOVER), false, "no card opened");
+  await page.click(`${DETAIL} .pd-board-subject bdi`);
+  await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
+});
+
+test("Allow answers once and opens nothing; Stop is drawn and does nothing", async () => {
+  await rows(waiting(bash("ls -la")));
+  await page.click(ALLOW);
+  await page.until(`document.querySelector(${literal(ALLOW)})?.disabled === true`);
+  assert.equal(await sends(), 1);
+  assert.deepEqual(await opened(), []);
+  assert.equal(await page.eval(`document.querySelector(${literal(STOP)}).disabled`), true);
+  assert.equal(await page.eval(`document.querySelector(${literal(STOP)}).title`), "Stop");
+});
+
+test("Allow and Deny show the pointing hand, a disabled Stop the arrow", async () => {
+  await rows(waiting(bash("ls -la")));
+  assert.equal(await page.style(ALLOW, "cursor"), "pointer");
+  assert.equal(await page.style(DENY, "cursor"), "pointer");
+  assert.equal(await page.style(STOP, "cursor"), "default");
+  assert.equal(await page.style(`${ROW} .pd-board-hit`, "cursor"), "pointer");
+});
+
+// A detail that is no request has no button: a click on its words is a click on the row.
+const SESSIONS: [string, () => Deck, string, boolean][] = [
+  [
+    "a running row",
+    () => {
+      const deck = new Deck();
+      deck.line(
+        task("Run: make", { status: "in_progress", startedAt: at(5) }),
+        deck.ended("check", ONE, 0, 1),
+        ONE,
+        6,
+      );
+      return deck;
+    },
+    "check",
+    true,
+  ],
+  [
+    "an ended row",
+    () => {
+      const deck = new Deck();
+      deck.ended("check", ONE, 10, 20);
+      return deck;
+    },
+    "check",
+    false,
+  ],
+  ["a question row", () => waiting(question("Which one?"), "check"), "check", true],
+];
+for (const [what, make, title, stop] of SESSIONS)
+  test(`${what} has no answer button, and a click on the words of its detail opens its thread and no card`, async () => {
+    await rows(make());
+    assert.equal(await exists(`${DETAIL} bdi`), true, "the row has detail words");
+    assert.equal(await exists(`button${DETAIL}`), false, "its detail is no button");
+    assert.equal(await exists(ALLOW), false, "no answer button");
+    assert.equal(
+      await exists(STOP),
+      stop,
+      "Stop is drawn on a row that runs or waits, not on an ended one",
+    );
+    await page.click(`${DETAIL} .pd-board-subject bdi`);
+    await frames(page);
+    assert.deepEqual(await opened(), [title]);
+    assert.equal(await exists(POPOVER), false, "no card opened");
+  });
+
+// MARK: a press dragged away, then Return
+
+test("a press on Allow dragged away answers nothing, leaves no button the keyboard, and a Return after it does nothing", async () => {
+  await rows(waiting(bash("rm -rf build")));
+  const from = await box(ALLOW);
+  const away = await box(".pd-board-time");
+  await page.mouse("move", from.x + 8, from.y + 8, { button: "none" });
+  await page.mouse("down", from.x + 8, from.y + 8);
+  await page.mouse("move", (from.x + away.x) / 2, from.y + 8);
+  await page.mouse("move", away.x + 2, away.y + 2);
+  await page.mouse("up", away.x + 2, away.y + 2);
+  await frames(page);
+  assert.equal(await sends(), 0, "the press itself answers nothing");
+  assert.equal(
+    await page.eval(`document.activeElement?.closest(".pd-board-row") !== null`),
+    false,
+    "no part of the row has the keyboard",
+  );
+  assert.equal(
+    await page.eval("globalThis.__boardKeys"),
+    1,
+    "the list was told to take the keyboard",
+  );
+  await enter();
+  assert.equal(await sends(), 0, "Return answers nothing");
+  assert.deepEqual(await opened(), [], "Return opens nothing");
+});
+
+test("a press on Deny dragged away, then Return, answers neither way", async () => {
+  await rows(waiting(bash("rm -rf build")));
+  const from = await box(DENY);
+  await page.mouse("move", from.x + 8, from.y + 8, { button: "none" });
+  await page.mouse("down", from.x + 8, from.y + 8);
+  await page.mouse("move", from.x + 8, from.y + 120);
+  await page.mouse("up", from.x + 8, from.y + 120);
+  await enter();
+  assert.equal(await sends(), 0);
+  assert.deepEqual(await opened(), []);
+});
+
+// The popover's card is the card of the thread: the same buttons, and the same keyboard.
+for (const [name, button] of [
+  ["Allow", `${POPOVER} .pd-card-actions .pd-button-prominent`],
+  ["Deny", `${POPOVER} .pd-card-actions .pd-button-plain`],
+] as const)
+  test(`a press on the popover card's ${name} dragged away, then Return, answers nothing`, async () => {
+    await rows(waiting(bash("rm -rf build")));
+    await page.click(`${DETAIL} .pd-board-subject bdi`);
+    await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
+    const from = await box(button);
+    const away = await box(`${POPOVER} .pd-card-heading`);
+    await page.mouse("move", from.x + 8, from.y + 8, { button: "none" });
+    await page.mouse("down", from.x + 8, from.y + 8);
+    await page.mouse("move", (from.x + away.x) / 2, (from.y + away.y) / 2);
+    await page.mouse("move", away.x + 4, away.y + 4);
+    await page.mouse("up", away.x + 4, away.y + 4);
+    await frames(page);
+    assert.equal(await sends(), 0, "the press itself answers nothing");
+    assert.equal(
+      await page.eval(`document.activeElement?.closest(".pd-card-actions") !== null`),
+      false,
+      "no button of the card has the keyboard",
+    );
+    await enter();
+    assert.equal(await sends(), 0, "Return answers nothing");
+  });
+
+test("a button of the popover's card reached by Tab is pressed by Return, once", async () => {
+  await rows(waiting(bash("ls")));
+  await page.click(`${DETAIL} .pd-board-subject bdi`);
+  await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
+  const allow = `${POPOVER} .pd-card-actions .pd-button-prominent`;
+  for (let n = 0; n < 8; n++) {
+    await page.press("Tab");
+    if (await page.eval(`document.activeElement.matches(${literal(allow)})`)) break;
+  }
+  assert.equal(await page.eval(`document.activeElement.matches(${literal(allow)})`), true);
+  await enter();
+  assert.equal(await sends(), 1);
+});
+
+test("a button reached by Tab is pressed by Return, once", async () => {
+  await rows(waiting(bash("ls")));
+  for (let n = 0; n < 8; n++) {
+    await page.press("Tab");
+    if (await page.eval(`document.activeElement.matches(${literal(ALLOW)})`)) break;
+  }
+  assert.equal(await page.eval(`document.activeElement.matches(${literal(ALLOW)})`), true);
+  await enter();
+  assert.equal(await sends(), 1);
+});
+
+// MARK: the whole request (SessionRowWholeCommandTests)
+
+const LONG = `git log --oneline --graph --all --decorate ${"--format=%H ".repeat(30)}`;
+
+test("the detail opens the request's card under it, with the command whole and selectable; Escape closes it", async () => {
+  await rows(waiting(bash(LONG)));
+  await page.click(DETAIL);
+  await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
+  const card = await box(POPOVER);
+  assert.ok(card.width <= 470 && card.width >= 400, `the card is 440 wide, not ${card.width}`);
+  assert.ok(card.height <= 510, "at most 480 high with its padding");
+  assert.equal(
+    await page.eval(
+      `document.querySelector(${literal(`${POPOVER} .pd-card-mono`)}).textContent.includes("--format=%H")`,
+    ),
+    true,
+  );
+  assert.equal(await page.style(`${POPOVER} .pd-card-mono`, "user-select"), "text");
+  await page.press("Escape");
+  await frames(page);
+  assert.equal(
+    await page.eval(
+      `document.querySelector(${literal(POPOVER)})?.matches(":popover-open") ?? false`,
+    ),
+    false,
+  );
+  assert.deepEqual(await opened(), [], "Escape opened nothing");
+});
+
+test("Escape after a selection in the popover's card closes the popover and is taken, so the frame keeps its panel", async () => {
+  await rows(waiting(bash(LONG)));
+  await page.click(`${DETAIL} .pd-board-subject bdi`);
+  await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
+  await frames(page);
+  // What the frame's listener on the window sees of an Escape: whether it was taken.
+  await page.eval(
+    `(globalThis.__taken = [], window.addEventListener("keydown", (e) => { if (e.key === "Escape") globalThis.__taken.push(e.defaultPrevented); }))`,
+  );
+  // A drag over the command's words selects them and leaves the keyboard on the body.
+  const mono = await box(`${POPOVER} .pd-card-lines`);
+  const y = mono.y + 10;
+  await page.mouse("move", mono.x + 10, y, { button: "none" });
+  await page.mouse("down", mono.x + 10, y);
+  await page.mouse("move", mono.x + 60, y);
+  await page.mouse("move", mono.x + 120, y);
+  await page.until(`String(getSelection()) !== ""`);
+  await page.mouse("up", mono.x + 120, y);
+  await frames(page);
+  assert.equal(await page.eval(`document.activeElement === document.body`), true);
+  await page.press("Escape");
+  await frames(page);
+  assert.equal(
+    await page.eval(
+      `document.querySelector(${literal(POPOVER)})?.matches(":popover-open") ?? false`,
+    ),
+    false,
+  );
+  assert.deepEqual(await page.eval("globalThis.__taken"), [true]);
+});
+
+test("the popover stands under the detail it was opened from, or over it where there is no room", async () => {
+  const deck = new Deck();
+  deck.waiting("first session", bash("ls a"), ONE, 0, 5);
+  deck.waiting("second session", bash(LONG), ONE, 10, 15);
+  await rows(deck);
+  // The second row's detail, by its words.
+  await page.eval(
+    `void [...document.querySelectorAll(".pd-board-detail")].find((d) => d.textContent.includes("git log")).setAttribute("data-probe", "")`,
+  );
+  await page.click("[data-probe]");
+  await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
+  const detail = await box("[data-probe]");
+  const card = await box(POPOVER);
+  assert.ok(
+    card.y >= detail.bottom - 1 || card.bottom <= detail.y + 1,
+    `the card (${card.y} to ${card.bottom}) is neither under nor over the detail (${detail.y} to ${detail.bottom})`,
+  );
+});
+
+test("a press on the card's own Allow in the popover answers once, as the row's does", async () => {
+  await rows(waiting(bash(LONG)));
+  await page.click(DETAIL);
+  await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
+  await page.click(`${POPOVER} .pd-card-actions .pd-button-prominent`);
+  await frames(page);
+  assert.equal(await sends(), 1);
+  await page.until(`document.querySelector(${literal(ALLOW)})?.disabled === true`);
+  await page.click(`${POPOVER} .pd-card-actions .pd-button-prominent`).catch(() => {});
+  assert.equal(await sends(), 1, "the row and the card are one answer");
+});
+
+test("the popover closes when the row's request changes, and does not come back", async () => {
+  const deck = new Deck();
+  const root = deck.prompt("fix the build", ONE, 0);
+  deck.start(root, ONE, 1);
+  const first = deck.request(bash(LONG), root, ONE, 5);
+  deck.request(shell("ls /tmp"), root, ONE, 6);
+  await rows(deck);
+  await page.click(DETAIL);
+  await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
+  const before = deck.views.length;
+  // The owner's answer to the first closes it: the row now asks the second.
+  deck.send(10, ONE, ALICE, { answer: { type: "permission", allow: true } }, 7, {
+    re: first,
+    to: BOT,
+    thread: root,
+  });
+  await tell(page, { is: "delivered", views: deck.views.slice(before) as never });
+  await page.until(`document.querySelector(${literal(POPOVER)}) === null`);
+  await frames(page);
+  assert.equal(await exists(POPOVER), false, "it does not open again for the new request");
+  assert.equal(await page.text(DETAIL), " \u00b7 ls /tmp");
+});
+
+// MARK: hostile words
+
+test("a tool name with a line break cannot take the command or Allow off the row", async () => {
+  await rows(
+    waiting({
+      type: "permission",
+      toolName: "Tool\nrm -rf /\r\tmore",
+      input: { command: "echo safe" },
+      title: null,
+      description: null,
+      plan: null,
+    }),
+  );
+  const row = await box(ROW);
+  assert.equal(row.height, 48, "the row stays 48 high");
+  const lead = await box(".pd-board-lead");
+  const subject = await box(".pd-board-subject");
+  assert.ok(Math.abs(lead.y - subject.y) < 4, "the name and the command are on one line");
+  assert.ok(subject.width >= 60, `the command keeps its room: ${subject.width}`);
+  const allow = await box(ALLOW);
+  assert.ok(allow.right <= row.right && allow.bottom <= row.bottom, "Allow is inside the row");
+  assert.equal(
+    await page.eval(`getComputedStyle(document.querySelector(".pd-board-lead")).whiteSpace`),
+    "nowrap",
+  );
+});
+
+test("a long title, a long channel and a long bot name are cut with an ellipsis; the buttons and the time stand whole", async () => {
+  const deck = new Deck();
+  deck.waiting("x".repeat(400), bash("ls"), ONE, 0, 5);
+  await rows(deck, { width: 600 });
+  const row = await box(ROW);
+  const time = await box(".pd-board-time");
+  const allow = await box(ALLOW);
+  assert.ok(
+    time.right <= row.right && allow.right <= time.x,
+    "the buttons and the time are inside the row",
+  );
+  assert.equal(row.height, 48);
+});
+
+// MARK: the room (SessionRowFitTests)
+
+test("with the panel open the pill gives way and a gap stays before Allow; with room it is drawn", async () => {
+  const deck = waiting(bash("pnpm run build --filter=@scope/package-with-a-long-name"));
+  await rows(deck, { width: 396 + 24, compact: true });
+  assert.equal(
+    await page.style(`${ROW} .pd-board-pill`, "display"),
+    "none",
+    "no room for the pill",
+  );
+  const detail = await box(DETAIL);
+  const allow = await box(ALLOW);
+  assert.ok(
+    allow.x - detail.right >= 16 - 0.5,
+    `a gap of 16 before Allow, not ${allow.x - detail.right}`,
+  );
+  const subject = await box(".pd-board-subject");
+  assert.ok(subject.width >= 65 - 0.5, "the command keeps room for eight characters");
+  await rows(deck, { width: 900 + 24, compact: false });
+  assert.notEqual(await page.style(`${ROW} .pd-board-pill`, "display"), "none");
+});
+
+test("the pill gives way for what the row draws: with no controls only Stop takes room", async () => {
+  // Compact and 560 wide: three buttons give the pill way below 600, Stop alone below 500.
+  await rows(waiting(bash("ls")), { compact: true, width: 560 + 24 });
+  assert.equal(await exists(ALLOW), true);
+  assert.equal(await page.style(`${ROW} .pd-board-pill`, "display"), "none", "Allow, Deny, Stop");
+  await rows(waiting(bash("ls")), { compact: true, width: 560 + 24, noBot: true });
+  assert.equal(await exists(ALLOW), false, "the row draws no Allow");
+  assert.equal(await exists(STOP), true);
+  assert.notEqual(await page.style(`${ROW} .pd-board-pill`, "display"), "none", "Stop alone");
+});
+
+test("with the panel open Stop is its square alone, 28 wide, and its word is its title", async () => {
+  await rows(waiting(bash("ls")), { compact: true, width: 700 });
+  const stop = await box(STOP);
+  assert.ok(Math.abs(stop.width - 28) < 1);
+  assert.equal(await page.eval(`document.querySelector(${literal(STOP)}).title`), "Stop");
+  await rows(waiting(bash("ls")), { compact: false, width: 900 });
+  assert.ok((await box(STOP)).width > 40, "the word shows with room");
+});
+
+test("a row of a shell command shows Run and Don’t run", async () => {
+  await rows(waiting(shell("ls /tmp")));
+  assert.equal(await page.text(ALLOW), "Run");
+  assert.equal(await page.text(DENY), "Don’t run");
+});

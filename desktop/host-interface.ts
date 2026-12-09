@@ -49,6 +49,14 @@ const person = text(256, 1);
 const inChannel = object({ channel: id });
 const inPlace = object({ channel: id, root: maybe(ref) });
 const picture = maybe(union(word("remove"), bytes(MAX_PICTURE))); // absent keeps it
+// The sessions board's read marks (`ReadMarks.swift`): by `<channel>/<thread>`, a thread's key being its opening message's sender and
+// name, the time of the last reply seen. A bot's clock may be far ahead, so any safe time is one.
+export const MAX_MARKS = 4096;
+const time = int(0, Number.MAX_SAFE_INTEGER);
+const marked: Shape<string> = {
+  is: (v): v is string => typeof v === "string" && /^[0-9a-f]{64}\/[0-9a-f]{96}$/.test(v),
+};
+const read = object({ floor: time, marks: record(time, MAX_MARKS, marked) });
 
 export type Ref = Of<typeof ref>;
 export type Json = null | boolean | number | string | Uint8Array | Json[] | { [key: string]: Json };
@@ -332,6 +340,8 @@ export const REQUESTS = {
   "search:stop": toLink("searchStop", object({ run: int(0, 2 ** 31) })),
 
   // Windows (`Shell/PardnerApp`, `Screens/Windows`)
+  // Where a set-up's run stands; the main process takes the channel and bot from the window's binding
+  "setup:step": toMain("setupStep", object({ step: word("started", "done", "failed") })),
   "window:open": toMain("openWindow", object({ content })),
   "window:content": toMain("windowContent", null), // what this window was opened with
   "window:fit": toMain("fitWindow", object({ height: int(100, 4000) })), // a `fits` window follows its page
@@ -359,6 +369,7 @@ export const REQUESTS = {
       notifyDone: maybe(flag),
       folded: maybe(list(section, 1024)),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
+      read: maybe(read), // replaced whole
     }),
   ),
   "login-item:get": toMain("loginItem", null),
@@ -404,6 +415,8 @@ export interface Prefs {
   notifyDone: boolean;
   folded: string[];
   columns: { sidebar?: number; panel?: number };
+  /** Absent until the main window first writes it: thread keys and times, no text. */
+  read?: Of<typeof read>;
 }
 
 /** The answer to each request. */
@@ -465,7 +478,9 @@ export interface Results {
   "search:candidates": { is: "candidates"; list: Candidate[] } | Why | Ended;
   "search:open": { is: "asked" } | Why | Ended;
   "search:stop": undefined;
-  "window:open": undefined;
+  "setup:step": undefined;
+  // Said of a set-up alone: `setting-up`, a first set-up of that channel and bot is open; `busy`, another form is
+  "window:open": { is: "opened" | "setting-up" | "busy" } | undefined;
   "window:content": Content | null;
   "window:fit": undefined;
   "window:close": undefined;
@@ -624,6 +639,8 @@ export interface Events {
   "link:channels": ChannelsState;
   "link:reading": Reading;
   "window:content-changed": undefined; // a window of a kind that has one was opened again: pull `window:content`
+  // A set-up's run, for the composer that holds the message: its page's steps, and `closed` from the main process
+  "setup:changed": { channel: string; bot: string; step: ArgOf<"setup:step">["step"] | "closed" };
   "prefs:changed": Prefs;
 }
 /** The method of `window.host` that listens to each event; it returns the call that stops listening. */
@@ -637,6 +654,7 @@ export const EVENT_METHODS = {
   "link:channels": "onChannels",
   "link:reading": "onReading",
   "window:content-changed": "onContentChanged",
+  "setup:changed": "onSetupChanged",
   "prefs:changed": "onPrefs",
 } as const satisfies Record<keyof Events, string>;
 
@@ -644,7 +662,8 @@ export const EVENT_METHODS = {
  * Whether an event carries the current state, which a window opened after it has not heard: the
  * main process keeps the last payload of each and tells it to a window once its page has loaded.
  * `link:reading` and `link:channels` are not (they carry message text, design 3.1), nor is
- * `window:content-changed` (an announcement to one window, which holds what it announces).
+ * `window:content-changed` (an announcement to one window, which holds what it announces) or
+ * `setup:changed` (a step that happened once: a window loaded later holds no message for it).
  */
 export const EVENT_STATE = {
   "link:phase": true,
@@ -658,6 +677,7 @@ export const EVENT_STATE = {
   "link:channels": false,
   "link:reading": false,
   "window:content-changed": false,
+  "setup:changed": false,
   "prefs:changed": true,
 } as const satisfies Record<keyof Events, boolean>;
 
@@ -720,7 +740,7 @@ export const WINDOWS = {
       "search:candidates search:open search:stop window:open window:show-main dialog:open dialog:save",
       `emoji:show prefs:set ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
-    hears: names<keyof Events>(`link:phase window:content-changed ${LIVE}`),
+    hears: names<keyof Events>(`link:phase window:content-changed setup:changed ${LIVE}`),
   },
   settings: {
     ...kind("app://settings", "settings", { width: 760, height: 560 }, false),
@@ -733,9 +753,10 @@ export const WINDOWS = {
   },
   form: {
     ...kind("app://form", "form", { width: 480, height: 400 }, true),
+    // `setup:step` is a set-up's alone, and `window:open` a channel's settings form's (`senderMayCall`)
     may: names<Channel>(
       "channels:create channels:alone channels:own-alone-named channels:set-name channels:delete bots:set-note",
-      `dialog:open window:fit ${SYNC} ${SYSTEM} ${MESSAGES}`,
+      `dialog:open window:fit setup:step window:open ${SYNC} ${SYSTEM} ${MESSAGES}`,
     ),
     hears: names<keyof Events>(LIVE),
   },
@@ -764,8 +785,9 @@ export const WINDOWS = {
   },
   composer: {
     ...kind("app://composer", "composer", { share: 0.6 }, false),
-    may: names<Channel>(`dialog:open emoji:show ${SYNC} ${SYSTEM} ${MESSAGES}`),
-    hears: names<keyof Events>(LIVE),
+    // `window:open` of a set-up alone (`senderMayCall`)
+    may: names<Channel>(`dialog:open emoji:show window:open ${SYNC} ${SYSTEM} ${MESSAGES}`),
+    hears: names<keyof Events>(`setup:changed ${LIVE}`),
   },
   "menu-panel": {
     ...kind("app://menu-panel", "menu-panel", { width: 410, height: 480 }, true),
@@ -781,7 +803,8 @@ export type WindowKind = keyof typeof WINDOWS;
 /** The channel and the bot a window was opened with, and the subject its content names (`about`), if any. */
 export interface Binding {
   channel: string;
-  bot: string;
+  /** Absent for one window: a channel's settings form, bound to its channel alone. */
+  bot?: string;
   about?: { channel: string; thread?: string };
 }
 /** The prompt a bound kind may send: its text, the panels that go with that text (`undefined` for none) and whether it may carry a `thread`. */
@@ -808,15 +831,61 @@ const BOUND: Partial<Record<WindowKind, Form>> = {
 
 /**
  * The binding of a window opened with `content`: the main process keeps it with the window. `null`
- * for a kind that has none. A panel's window sends to the Panels channel (`channel`) and names the
- * channel it shows in `about`, which only a `file` content carries.
+ * for a window that has none. A panel's window sends to the Panels channel (`channel`) and names the
+ * channel it shows in `about`, which only a `file` content carries. Of the forms, a set-up is bound
+ * to its channel and bot and a channel's settings to its channel.
  */
 export const bindingOf = (content: Content): Binding | null => {
+  if (content.kind === "form") {
+    const { form } = content;
+    if (form.is === "setup") return { channel: form.channel, bot: form.bot };
+    return form.is === "settings" ? { channel: form.channel } : null;
+  }
   if (content.kind !== "file" && content.kind !== "issue") return null;
   const { channel, bot } = content;
   return "about" in content && content.about
     ? { channel, bot, about: content.about }
     : { channel, bot };
+};
+
+/** The channel and bot of a set-up's window; undefined for any other window. */
+export const setupOf = (kind: WindowKind, binding: Binding | null) =>
+  kind === "form" && binding?.bot !== undefined
+    ? { channel: binding.channel, bot: binding.bot }
+    : undefined;
+
+/** What a set-up's window sends of the form kind's list; its `channels:send` is one of the words below. */
+const SETUP = names<Channel>(`setup:step channels:send window:fit ${SYNC} ${SYSTEM}`);
+/**
+ * The words of a set-up (`BotSetupModel.run`), each the whole of a one line prompt: the folder, and what
+ * new threads start with, with the lengths the contract gives a model and an effort.
+ */
+const SETUP_WORD = new RegExp(
+  `^/(?:bind [^\\s\\p{Cc}]${LINE}{0,4095}|model [^\\s\\p{Cc}]${LINE}{0,127}|effort [^\\s\\p{Cc}]${LINE}{0,63}|(?:plan|bypass) (?:on|off))$`,
+  "u",
+);
+
+/** Whether `argument` is a set-up's word to its bot in its channel: a control prompt with nothing else in it. */
+function maySetUp(bound: { channel: string; bot: string }, argument: unknown): boolean {
+  const m = (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
+  if (m.is !== "prompt" || typeof m.text !== "string" || !SETUP_WORD.test(m.text)) return false;
+  return (
+    m.channel === bound.channel &&
+    m.bot === bound.bot &&
+    m.control === true &&
+    !m.open &&
+    m.thread === undefined &&
+    m.panel === undefined &&
+    m.about === undefined &&
+    (m.files as unknown[]).length === 0 &&
+    ((m.images as unknown[] | undefined) ?? []).length === 0
+  );
+}
+
+/** The channel of the set-up a `window:open` asks for; undefined when it asks for another window. */
+const setupAsked = (argument: unknown): string | undefined => {
+  const content = (argument as { content?: Content } | undefined)?.content;
+  return content?.kind === "form" && content.form.is === "setup" ? content.form.channel : undefined;
 };
 
 /** Every `channel`, `bot` and `about` an argument names, at any depth (an `about` is kept whole). */
@@ -854,6 +923,11 @@ function mayPrompt(form: Form, argument: unknown): boolean {
  * form, which a broken page could use) writes only the prompt of its `BOUND` form and names no
  * channel or bot but its own, and no subject but the one it was opened with. A bound kind with no
  * binding may send nothing.
+ *
+ * The form kind's rules hang on the binding, since its other forms have none. A set-up (it draws a
+ * bot's folder list and can send `/bypass on`) sends only what `SETUP` lists, and its words; no
+ * other form tells a set-up's step. The composer's window opens a set-up and no other window; of the
+ * forms, only a channel's settings open one, a set-up of their channel.
  */
 export function senderMayCall(
   kind: WindowKind,
@@ -862,6 +936,13 @@ export function senderMayCall(
   argument: unknown,
 ): boolean {
   if (!(WINDOWS[kind].may as readonly Channel[]).includes(request)) return false;
+  const setup = setupOf(kind, binding);
+  if (setup)
+    return SETUP.includes(request) && (request !== "channels:send" || maySetUp(setup, argument));
+  if (request === "setup:step") return false;
+  if (request === "window:open" && kind === "composer") return setupAsked(argument) !== undefined;
+  if (request === "window:open" && kind === "form")
+    return binding !== null && setupAsked(argument) === binding.channel;
   const form = BOUND[kind];
   if (!form) return true;
   if (!binding) return false;

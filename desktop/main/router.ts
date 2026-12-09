@@ -11,6 +11,7 @@ import {
   REQUESTS,
   type Results,
   senderMayCall,
+  setupOf,
   WINDOWS,
   type WindowKind,
 } from "../host-interface.ts";
@@ -19,7 +20,7 @@ import {
 export interface Sender {
   id: number;
   kind: WindowKind;
-  /** The channel and bot of a `file` or `issue` window; null for any other kind. */
+  /** What the window was opened with and is held to (`bindingOf`); null for a window held to nothing. */
   binding: Binding | null;
 }
 
@@ -94,9 +95,10 @@ export interface Router {
   /**
    * Registers a window before its page loads, so that its first message is heard, and so that the
    * last state it hears of (`EVENT_STATE`) reaches it when the page has loaded; a window added after
-   * its load is told nothing. The binding of a `file` or `issue` window is computed from its content
-   * here and kept with it, the content itself is not (the page takes it with `window:content`,
-   * once); a bound window added with no content has no binding and may send nothing.
+   * its load is told nothing. The binding of a window is computed from its content here and kept
+   * with it, the content itself is not (the page takes it with `window:content`, once); a `file` or
+   * `issue` window added with no content has no binding and may send nothing. A set-up's window
+   * that ends is told to the windows that hear `setup:changed`, as `closed`.
    */
   add(target: Target, kind: WindowKind, content?: Content): void;
   /** Checks and answers one message; throws a `Refusal` for each that fails a check. */
@@ -164,7 +166,11 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
       const own = content === undefined ? null : frozen(content);
       const binding = own === null ? null : Object.freeze(bindingOf(own));
       windows.set(target.id, { id: target.id, kind, binding, target });
-      target.once("destroyed", () => windows.delete(target.id));
+      target.once("destroyed", () => {
+        windows.delete(target.id);
+        const setup = setupOf(kind, binding);
+        if (setup) send("setup:changed", { ...setup, step: "closed" });
+      });
       target.on("did-finish-load", () => {
         for (const [event, payload] of last) if (hears(kind, event)) target.send(event, payload);
       });

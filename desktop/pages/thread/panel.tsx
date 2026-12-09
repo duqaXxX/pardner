@@ -15,12 +15,15 @@ import { ThreadList, type ThreadListProps } from "./list.tsx";
 export function ThreadPanel({
   menus,
   onClose,
+  goTo,
   composer,
   ...list
-}: Omit<ThreadListProps, "reveal" | "card"> & {
+}: Omit<ThreadListProps, "reveal"> & {
   menus: Menus;
   /** The head's close button. */
   onClose(): void;
+  /** The head's `Go to #channel`, drawn only on the sessions board. */
+  goTo?: { name: string; onGo(): void };
   /** Under the activity row (the composer's, P7). */
   composer?: ReactNode;
 }) {
@@ -35,6 +38,7 @@ export function ThreadPanel({
         thread={thread}
         menus={menus}
         onClose={onClose}
+        {...(goTo && { goTo })}
       />
       <ThreadList {...list} menus={menus} reveal={reveal} />
       <ThreadActivity

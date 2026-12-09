@@ -105,14 +105,19 @@ export interface Page {
    * One real mouse event at a point of the page, in CSS pixels: a drag is a `down`, some `move`s and an `up`;
    * `clicks` is 2 on the second press and release of a double click. A `click` is all three at an element's centre.
    * `button` is the right one for a press and its release; for a move it says which button the event reports as
-   * down (`none` is a move after a release the page never heard), the held one by default. `shift` holds Shift
-   * for a press and its release.
+   * down (`none` is a move after a release the page never heard), the held one by default. `shift` holds Shift,
+   * and `control` Control, for a press and its release.
    */
   mouse(
     type: "move" | "down" | "up",
     x: number,
     y: number,
-    options?: { clicks?: number; button?: "left" | "right" | "none"; shift?: boolean },
+    options?: {
+      clicks?: number;
+      button?: "left" | "right" | "none";
+      shift?: boolean;
+      control?: boolean;
+    },
   ): Promise<void>;
   /** A real wheel event of the system, `deltaY` pixels (negative scrolls down), with the pointer moved to the point first. */
   wheel(x: number, y: number, deltaY: number): Promise<void>;
@@ -204,8 +209,8 @@ export async function openPage(
     selectAll: () => send("selectAll"),
     press: (key, modifiers = []) => send("press", { key, modifiers }),
     keys: (events) => send("keys", events),
-    mouse: (type, x, y, { clicks = 1, button, shift } = {}) =>
-      send("mouse", { type, x, y, clicks, button, shift }),
+    mouse: (type, x, y, { clicks = 1, button, shift, control } = {}) =>
+      send("mouse", { type, x, y, clicks, button, shift, control }),
     wheel: (x, y, deltaY) => send("wheel", { x, y, deltaY }),
     resize: (width, height) => send("resize", { width, height }),
     async close() {

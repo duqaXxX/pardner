@@ -1,0 +1,199 @@
+/*
+ * The sessions board (`SessionsBoardView.swift`, the sidebar's `SessionsEntry`): the header, the groups of rows 8 apart in a list at most
+ * 960 wide, the entry above the sidebar's sections. The rows are `row.css`'s.
+ */
+.pd-board-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 0 24px;
+  white-space: nowrap;
+}
+
+.pd-board-header h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.pd-board-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.pd-board {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-bg);
+}
+
+.pd-board-list {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 12px;
+  outline: none;
+}
+
+.pd-board-content {
+  max-width: 960px;
+}
+
+.pd-board-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-gap);
+  min-height: 18px;
+  margin: 0;
+  padding: 22px 12px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.pd-board-heading[data-first] {
+  padding-top: 0;
+}
+
+.pd-board-count {
+  color: var(--color-muted);
+}
+
+.pd-board-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pd-board-more {
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap);
+  padding: 10px 0 0 40px;
+}
+
+.pd-board-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-brand-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The end row asks for older pages while it is in view: 1 high until it holds its spinner. */
+.pd-board-end {
+  display: flex;
+  justify-content: center;
+  min-height: 1px;
+  padding-top: 8px;
+}
+
+.pd-board-end[data-hidden] {
+  height: 1px;
+  padding: 0;
+  opacity: 0;
+}
+
+.pd-board-blank {
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+}
+
+.pd-board-none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.pd-board-none svg {
+  fill: none;
+  stroke: var(--color-muted);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+
+.pd-board-none h2 {
+  margin: 6px 0 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.pd-board-none p {
+  max-width: 420px;
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.pd-board-go {
+  height: 34px;
+  margin-top: 8px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-brand);
+  color: var(--color-brand-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The entry above the sidebar's sections, as high as a channel's row. */
+.pd-board-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap);
+  width: 100%;
+  height: var(--space-row-height);
+  padding: 0 calc(var(--space-gap) + 2px);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-side-text);
+  font-size: 14px;
+  text-align: left;
+}
+
+.pd-board-entry:hover {
+  background: color-mix(in srgb, var(--color-side-raised) 50%, transparent);
+}
+
+.pd-board-entry[aria-current] {
+  background: var(--color-side-raised);
+  font-weight: 600;
+}
+
+.pd-board-entry:focus-visible {
+  outline: 2px solid var(--color-side-brand);
+  outline-offset: -2px;
+}
+
+.pd-board-entry svg {
+  flex: none;
+  width: 15px;
+  fill: none;
+  stroke: var(--color-side-muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.pd-board-entry[aria-current] svg {
+  stroke: var(--color-side-brand-text);
+}
+
+.pd-board-entry-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

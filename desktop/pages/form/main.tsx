@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { showAppearance } from "../shared/theme.ts";
 import "../shared/tokens.css";
 import "../shared/base.css";
+import { BotSetup } from "../requests/setup/form.tsx";
 import { host } from "./host.ts";
 import { NewChannel } from "./new-channel.tsx";
 import { Rename } from "./rename.tsx";
@@ -16,6 +17,7 @@ import type { Form } from "./types.ts";
 const FORMS: { [Is in Form["is"]]?: (form: Extract<Form, { is: Is }>) => ReactNode } = {
   create: () => <NewChannel />,
   rename: (form) => <Rename form={form} />,
+  setup: (form) => <BotSetup form={form} />,
 };
 
 // The app's appearance. The answer and the events come in the order the main process sends them.

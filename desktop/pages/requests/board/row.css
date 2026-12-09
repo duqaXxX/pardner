@@ -1,0 +1,425 @@
+/*
+ * A session's row of the board (`SessionRowView.swift`): 48 high, the icon, the title block, the pill, the buttons and the time. Every text
+ * of a row is one line, whatever it holds: a line break in a tool's name collapses to a space and takes nothing after it off the row.
+ */
+/* A row: the room of its pill is judged by the width of the row, which the thread panel narrows. */
+.pd-board-item {
+  container: pd-row / inline-size;
+}
+
+.pd-board-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 4px 12px;
+  border-radius: 10px;
+}
+
+/* The whole row is a button behind what only draws: what draws lets the click through to it. */
+.pd-board-hit {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+}
+
+.pd-board-hit:hover {
+  background: var(--color-hover);
+}
+
+.pd-board-row[data-selected] .pd-board-hit {
+  background: var(--color-select);
+}
+
+.pd-board-hit:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}
+
+.pd-board-line {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.pd-board-item[data-compact] .pd-board-line {
+  gap: 8px;
+}
+
+.pd-board-line button {
+  pointer-events: auto;
+}
+
+.pd-board-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pd-board-icon[data-tone="agent"] {
+  color: var(--color-agent-text);
+}
+
+.pd-board-icon[data-tone="ok"] {
+  color: var(--color-ok-text);
+  stroke-width: 2;
+}
+
+.pd-board-icon[data-tone="bad"] {
+  color: var(--color-del-text);
+  stroke-width: 2;
+}
+
+.pd-board-icon[data-tone="quiet"] {
+  color: var(--color-muted);
+  stroke-width: 2;
+}
+
+/* An arc that turns while the session runs and stands still while it only waits to start, or under Reduce Motion. */
+.pd-board-spin {
+  flex: none;
+  box-sizing: content-box;
+  width: 11px;
+  height: 11px;
+  margin: 2px;
+  border: 1.8px solid var(--color-brand-text);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: pd-board-turn 1s linear infinite;
+}
+
+.pd-board-spin[data-still] {
+  animation: none;
+}
+
+@keyframes pd-board-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-board-spin {
+    animation: none;
+  }
+}
+
+/* The title block gives way first, down to the room a command keeps: the pill, the buttons and the time stand whole. */
+.pd-board-text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 65px;
+  padding-right: 4px;
+  /* What does not fit is cut, never laid over the pill and the buttons. */
+  overflow: hidden;
+}
+
+.pd-board-item[data-compact] .pd-board-text {
+  padding-right: 8px;
+}
+
+.pd-board-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: left;
+}
+
+.pd-board-title[data-read] {
+  font-weight: 400;
+}
+
+.pd-board-title bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-board-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-brand);
+}
+
+.pd-board-meta {
+  display: flex;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 17px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+/* In a narrow row the detail gives way first, then the sections, the bot and the channel: the larger the factor, the sooner. */
+.pd-board-path {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-board-channel {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--color-brand-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 17px;
+  text-overflow: ellipsis;
+}
+
+.pd-board-bot {
+  display: flex;
+  flex: 0 10 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pd-board-bot bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-board-line .pd-board-detail {
+  display: flex;
+  flex: 1 10000 auto;
+  /* The room of the sections before it, the dot, the name's cap and the command's 65 points: the intrinsic width of the detail's parts. */
+  min-width: min-content;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  line-height: 17px;
+  text-align: left;
+  /* The detail grows to the end of the line, and only its words are the button: a press on the empty part opens the thread. */
+  pointer-events: none;
+  /* What the card of the request stands under (`position-anchor` of `.pd-board-whole`). */
+  anchor-name: var(--pd-anchor);
+}
+
+/* Only the approval's detail is a button: the words of any other detail are no target, and a press on them opens the thread. */
+.pd-board-line button.pd-board-detail bdi {
+  pointer-events: auto;
+}
+
+.pd-board-row[data-group="waiting"] .pd-board-detail {
+  color: var(--color-text);
+}
+
+.pd-board-item[data-compact] .pd-board-sep {
+  flex: none;
+  white-space: pre;
+}
+
+/* A tool's name is cut at 60 points, 45 in a narrow row, with an ellipsis; the command after it keeps room for about eight characters. */
+.pd-board-lead {
+  flex: none;
+  max-width: 60px;
+  padding-right: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-board-item[data-compact] .pd-board-lead {
+  max-width: 45px;
+}
+
+.pd-board-subject {
+  flex: 1 1 0;
+  min-width: 65px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* Its text has no width of its own: the line gives it what is left, and its least stays 65. */
+  contain: inline-size;
+}
+
+.pd-board-subject[data-mono] {
+  font-family: var(--font-mono);
+}
+
+.pd-board-pill {
+  flex: none;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.pd-board-pill[data-tone="agent"] {
+  background: var(--color-agent-soft);
+  color: var(--color-agent-text);
+}
+
+.pd-board-pill[data-tone="brand"] {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-text);
+}
+
+.pd-board-pill[data-tone="plain"] {
+  background: var(--color-raised);
+  color: var(--color-text);
+}
+
+.pd-board-pill[data-tone="bad"] {
+  background: var(--color-del-bg);
+  color: var(--color-del-text);
+}
+
+.pd-board-pill[data-tone="quiet"] {
+  background: var(--color-raised);
+  color: var(--color-muted);
+}
+
+/* With the panel open the pill gives way, before anything else does, where the row has not the room for it: what the buttons take is what the row draws, three (Allow, Deny, Stop), Stop alone or none. */
+@container pd-row (max-width: 600px) {
+  .pd-board-item[data-compact]:has(.pd-board-buttons > :nth-child(3)) .pd-board-pill {
+    display: none;
+  }
+}
+
+@container pd-row (max-width: 500px) {
+  .pd-board-item[data-compact]:has(.pd-board-buttons > :only-child) .pd-board-pill {
+    display: none;
+  }
+}
+
+@container pd-row (max-width: 460px) {
+  .pd-board-item[data-compact]:has(.pd-board-buttons:empty) .pd-board-pill {
+    display: none;
+  }
+}
+
+.pd-board-buttons {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.pd-board-item[data-compact] .pd-board-buttons {
+  gap: 4px;
+}
+
+.pd-board-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--color-composer-line);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pd-board-item[data-compact] .pd-board-act {
+  padding: 0 8px;
+}
+
+.pd-board-act[data-primary] {
+  border-color: var(--color-brand);
+  background: var(--color-brand);
+  color: var(--color-brand-ink);
+}
+
+.pd-board-act:disabled {
+  opacity: 0.5;
+}
+
+.pd-board-act:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.pd-board-stop {
+  background: transparent;
+}
+
+.pd-board-square {
+  width: 10px;
+  height: 10px;
+  border-radius: 1.5px;
+  background: currentColor;
+}
+
+/* With the panel open Stop is its square alone, 28 by 28, and the word is its tooltip. */
+.pd-board-item[data-compact] .pd-board-stop {
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+}
+
+.pd-board-item[data-compact] .pd-board-stop-word {
+  display: none;
+}
+
+.pd-board-time {
+  flex: none;
+  min-width: 72px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* The card of a request the detail opens, under the detail or over it where there is no room: the card's own, 440 wide, 480 high at most. */
+.pd-board-whole {
+  position-anchor: var(--pd-anchor);
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  inset: auto;
+  width: 464px;
+  max-width: calc(100vw - 16px);
+  max-height: 504px;
+  margin: 6px 0;
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px var(--color-composer-shadow);
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+  outline: none;
+  pointer-events: auto;
+  white-space: normal;
+}
+
+/* A popover is no list: its window does not select, so the command and the input here do. */
+.pd-board-whole .pd-card-mono {
+  user-select: text;
+}

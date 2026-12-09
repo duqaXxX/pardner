@@ -48,13 +48,17 @@ function harness(stageName?: () => string) {
   const delivered: [string, unknown][] = [];
   const answers = {
     take: null as Content | null,
+    opened: undefined as Awaited<ReturnType<Windows["open"]>>,
     menu: null as number | null,
     files: [] as string[],
     savePath: undefined as string | undefined,
     login: "not-registered" as LoginItem,
   };
   const windows: Windows = {
-    open: async (content) => void calls.push(["open", content]),
+    open: async (content) => {
+      calls.push(["open", content]);
+      return answers.opened;
+    },
     take: (id) => {
       calls.push(["take", id]);
       return answers.take;
@@ -140,6 +144,37 @@ test("a window opens with its content, and a file's path is checked before anyth
       refusal("window:open", "wrong shape"),
     );
   assert.equal(calls.length, 3, "none of the refused opened a window");
+});
+
+test("an ask to open answers what the windows did", async () => {
+  const { handlers, answers } = harness();
+  const content: Content = {
+    kind: "form",
+    form: { is: "setup", channel: ID, bot: ID, mode: "first" },
+  };
+  for (const opened of [
+    { is: "opened" },
+    { is: "setting-up" },
+    { is: "busy" },
+    undefined,
+  ] as const) {
+    answers.opened = opened;
+    assert.deepEqual(await handlers.openWindow(from, { content }), opened);
+  }
+});
+
+test("a set-up's step is told to the windows with the channel and bot of the window's binding", () => {
+  const { handlers, delivered } = harness();
+  const other = "cd".repeat(32);
+  const window: Sender = { id: 9, kind: "form", binding: { channel: ID, bot: other } };
+  for (const step of ["started", "failed", "done"] as const) handlers.setupStep(window, { step });
+  assert.deepEqual(
+    delivered,
+    ["started", "failed", "done"].map((step) => [
+      "setup:changed",
+      { channel: ID, bot: other, step },
+    ]),
+  );
 });
 
 test("a window pulls its content, fits to its page's height, closes and shows the main window", async () => {

@@ -1,10 +1,10 @@
 /**
- * The selection of a page's lists and its copy (`MessageText.swift`). One text is selectable at a time, a message's, an answer segment's or a
- * row of a preview's body: the one under the last press, or with Shift the one the selection starts in, when the press is not in another
- * list. The rest of a list is not, so that no drag, Shift-click or Select All leaves it (Chromium has no `user-select: contain`). A copy is
- * the text of what is selected, as plain text.
+ * The selection of a page's lists and its copy (`MessageText.swift`). One text is selectable at a time, a message's, an answer segment's, a
+ * row of a preview's body or the command or input of a request's card: the one under the last press, or with Shift the one the selection
+ * starts in, when the press is not in another list. The rest of a list is not, so that no drag, Shift-click or Select All leaves it
+ * (Chromium has no `user-select: contain`). A copy is the text of what is selected, as plain text.
  */
-const UNITS = ".pd-msg-body, .pd-diff, .pd-body-text";
+const UNITS = ".pd-msg-body, .pd-diff, .pd-body-text, .pd-card-mono";
 /** The mark of the one selectable text (`column.css`). */
 const MARK = "data-selects";
 /** What is drawn inside a text and is none of it: a code block's header and button, and its footer. */

@@ -16,7 +16,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 export interface PrefsStore {
   get(): Promise<Prefs>;
-  /** Merges the change into the settings (the columns one width at a time), writes the file and answers the result. */
+  /** Merges the change into the settings (the columns one width at a time, the read marks whole), writes the file and answers the result. */
   set(change: ArgOf<"prefs:set">): Promise<Prefs>;
 }
 

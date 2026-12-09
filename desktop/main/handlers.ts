@@ -1,7 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { chmod, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Content, Events, MenuItem, Results } from "../host-interface.ts";
+import {
+  type Content,
+  type Events,
+  type MenuItem,
+  type Results,
+  setupOf,
+} from "../host-interface.ts";
 import { checkedLink, checkedPath, safeName } from "./checks.ts";
 import { readChosenAll } from "./files.ts";
 import type { PrefsStore } from "./prefs.ts";
@@ -14,8 +20,11 @@ export type LoginItem = Results["login-item:get"];
 
 /** The windows the main process keeps: the handlers say which, the manager (`windows.ts`) makes them. */
 export interface Windows {
-  /** Opens the window of the content's kind, or raises the one that exists for a kind that has only one. */
-  open(content: Content): Promise<void>;
+  /**
+   * Opens the window of the content's kind, or raises the one that exists for a kind that has only
+   * one. The answer is `window:open`'s.
+   */
+  open(content: Content): Promise<Results["window:open"]>;
   /** The content the window `id` was opened with, once. */
   take(id: number): Content | null;
   fit(id: number, height: number): void;
@@ -75,7 +84,12 @@ export function createMainHandlers(deps: {
         !checkedPath(content.source.path)
       )
         throw new Refusal("window:open", "wrong shape");
-      await windows.open(content);
+      return windows.open(content);
+    },
+    setupStep: (from, { step }) => {
+      // The router lets only a set-up's window send this, so its binding names both.
+      const setup = setupOf(from.kind, from.binding);
+      if (setup) deliver("setup:changed", { ...setup, step });
     },
     windowContent: (from) => windows.take(from.id),
     fitWindow: (from, { height }) => {

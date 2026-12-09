@@ -97,6 +97,7 @@ export default async function (running: Running, params: { preload: string; answ
       clicks,
       button,
       shift,
+      control,
     }: {
       type: "move" | "down" | "up";
       x: number;
@@ -104,6 +105,7 @@ export default async function (running: Running, params: { preload: string; answ
       clicks: number;
       button?: "left" | "right" | "none";
       shift?: boolean;
+      control?: boolean;
     }) => {
       contents.focus();
       if (type === "move") {
@@ -122,7 +124,10 @@ export default async function (running: Running, params: { preload: string; answ
           y,
           button: button === "right" ? ("right" as const) : ("left" as const),
           clickCount: clicks,
-          ...(shift && { modifiers: ["shift" as const] }),
+          modifiers: [
+            ...(shift ? ["shift" as const] : []),
+            ...(control ? ["control" as const] : []),
+          ],
         };
         contents.sendInputEvent({ type: type === "down" ? "mouseDown" : "mouseUp", ...event });
       }

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Prefs } from "../../desktop/host-interface.ts";
+import { type Prefs, REQUESTS } from "../../desktop/host-interface.ts";
 import { createPrefs, DEFAULT_PREFS } from "../../desktop/main/prefs.ts";
 import { tempDirSync } from "../support/temp.ts";
 
@@ -135,4 +135,82 @@ test("a write that fails is refused, leaves the settings as they were and does n
     prefs.set({ appearance: "Dark" }),
     "and the next one is tried, not swallowed",
   );
+});
+
+/** `count` read marks, each of a thread of its own. */
+const marks = (count: number) =>
+  Object.fromEntries(
+    Array.from({ length: count }, (_, i) => [
+      `${"ab".repeat(32)}/${i.toString(16).padStart(96, "0")}`,
+      1_795_000_000_000 + i,
+    ]),
+  );
+
+test("a map of read marks at its cap is written and read back, and the other settings stay as they were", async () => {
+  const folder = fresh();
+  const file = join(folder, "prefs.json");
+  const prefs = createPrefs(file);
+  const others = {
+    appearance: "Dark" as const,
+    folded: ["cd".repeat(16)],
+    columns: { sidebar: 240, panel: 360 },
+  };
+  await prefs.set(others);
+  const read = { floor: 1_795_000_000_000, marks: marks(4096) };
+  assert.equal(REQUESTS["prefs:set"].arg.is({ read }), true);
+  await prefs.set({ read });
+  const back = await createPrefs(file).get();
+  assert.deepEqual(back, { ...DEFAULT_PREFS, ...others, read });
+  assert.deepEqual(stored(folder), back);
+});
+
+test("a map one mark past the cap is refused, as is a mark that is not a thread's time", () => {
+  const takes = (read: unknown) => REQUESTS["prefs:set"].arg.is({ read });
+  assert.equal(takes({ floor: 0, marks: {} }), true);
+  assert.equal(takes({ floor: Number.MAX_SAFE_INTEGER, marks: marks(1) }), true);
+  assert.equal(takes({ floor: 0, marks: marks(4097) }), false);
+  const [key] = Object.keys(marks(1)) as [string];
+  // A clock far ahead is still a time: the page's pruning is what keeps it from emptying the map.
+  assert.equal(takes({ floor: 0, marks: { [key]: Number.MAX_SAFE_INTEGER } }), true);
+  for (const [what, marked] of Object.entries({
+    "a time below zero": { [key]: -1 },
+    "a time that is no whole number": { [key]: 1.5 },
+    "a time past a safe integer": { [key]: 2 ** 53 },
+    "a text": { [key]: "mkmark" },
+    "no slash": { [key.replace("/", "")]: 1 },
+    "a short channel": { [key.slice(2)]: 1 },
+    "a short thread": { [key.slice(0, -1)]: 1 },
+    "a long thread": { [`${key}0`]: 1 },
+    capitals: { [key.toUpperCase()]: 1 },
+    words: { "general/mkmark": 1 },
+  }))
+    assert.equal(takes({ floor: 0, marks: marked }), false, what);
+  assert.equal(takes({ floor: -1, marks: {} }), false);
+  assert.equal(takes({ marks: {} }), false, "no floor");
+  assert.equal(takes({ floor: 0 }), false, "no marks");
+  assert.equal(takes({ floor: 0, marks: {}, text: "mkmark" }), false, "another field");
+});
+
+test("the read marks are replaced whole, stay through another change and are absent until the page writes them", async () => {
+  const folder = fresh();
+  const prefs = createPrefs(join(folder, "prefs.json"));
+  assert.equal("read" in (await prefs.get()), false);
+  // The floor alone, as at the first use: it is on disk with no mark.
+  await prefs.set({ read: { floor: 7, marks: {} } });
+  assert.deepEqual(stored(folder).read, { floor: 7, marks: {} });
+  await prefs.set({ read: { floor: 8, marks: marks(2) } });
+  const [, second] = Object.keys(marks(2)) as [string, string];
+  const pruned = { floor: 9, marks: { [second]: 10 } };
+  assert.deepEqual((await prefs.set({ read: pruned })).read, pruned, "a dropped mark is gone");
+  assert.deepEqual((await prefs.set({ appearance: "Dark" })).read, pruned);
+  assert.deepEqual((await prefs.set({ read: undefined })).read, pruned);
+});
+
+test("a file whose read marks are past the cap or of another shape gives the defaults", async () => {
+  const folder = fresh();
+  mkdirSync(folder, { recursive: true });
+  for (const read of [{ floor: 0, marks: marks(4097) }, { floor: "x", marks: {} }, null]) {
+    writeFileSync(join(folder, "prefs.json"), JSON.stringify({ appearance: "Dark", read }));
+    assert.deepEqual(await createPrefs(join(folder, "prefs.json")).get(), DEFAULT_PREFS);
+  }
 });

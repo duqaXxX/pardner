@@ -10,6 +10,8 @@ export const OTHER = "cd".repeat(32);
 export const SECTION = "0123456789abcdef".repeat(2);
 export const REF = { device: ID, name: "cd".repeat(16) };
 export const FILE = { bytes: new Uint8Array(3), type: "image/png", name: "a.png" };
+/** A read mark's key: a channel and, after the slash, a thread's key (its opening message's sender and name). */
+export const MARKED = `${ID}/${REF.device}${REF.name}`;
 export const ABOUT = { channel: ID, thread: "t" };
 export const PERSON = { address: "relay.example:7443", relayKey: "04ab", person: "p" };
 
@@ -156,6 +158,7 @@ export const GOOD: Record<string, unknown[]> = {
   "dialog:open": [{ purpose: "picture" }],
   "dialog:save": [{ name: "a.txt", bytes: new Uint8Array(1) }],
   "link:open": [{ url: "https://example.com/" }],
+  "setup:step": [{ step: "started" }, { step: "done" }, { step: "failed" }],
   "prefs:set": [
     {
       appearance: "Dark",
@@ -166,6 +169,7 @@ export const GOOD: Record<string, unknown[]> = {
       notifyDone: false,
       folded: [SECTION],
       columns: { sidebar: 240, panel: 360 },
+      read: { floor: 1_795_000_000_000, marks: { [MARKED]: 1_795_000_000_001 } },
     },
     {},
   ],

@@ -11,6 +11,7 @@ import type {
   Phase,
   Prefs,
 } from "../../host-interface.ts";
+import { startReadMarks } from "../requests/board/read-marks.ts";
 import { createReveal } from "../shared/column/reveal.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
@@ -75,7 +76,10 @@ export function threadChoice() {
   };
 }
 
-/** The key of the thread the window has open: the chosen one while its channel is shown and holds it, unless it settled as a typed word. */
+/**
+ * The key of the thread the window has open: the chosen one while its channel is `shown` (on the sessions board, the thread's own) and
+ * holds it, unless it settled as a typed word.
+ */
 export function openThread(
   reading: ReadingState,
   chosen: ThreadChoice | undefined,
@@ -179,8 +183,10 @@ export function startShell(host: HostApi, appearance: (prefs: Prefs) => void) {
     source: sidebarSource(reading),
     /** What the channel on screen tells the older history, whose first page the start cover waits for. */
     pages: reading.pages,
-    /** Sends the conversation to a thread's message (the sessions board's `#channel`, P6). */
+    /** Sends the conversation to a thread's message (the sessions board's `#channel`). */
     reveal: createReveal(),
+    /** What the owner has read of each session on this Mac: the main window's alone writes it. */
+    marks: startReadMarks(host),
   };
   void host.sync().catch(() => {});
   return shell;

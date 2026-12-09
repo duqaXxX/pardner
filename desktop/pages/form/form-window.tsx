@@ -64,15 +64,21 @@ function useFit(page: RefObject<HTMLElement | null>): void {
 export function FormWindow(props: {
   /** The window's own title, and the one the page draws. */
   windowTitle: string;
-  title: string;
+  title: ReactNode;
   button: string;
   buttonLabel: string;
   disabled: boolean;
-  problem?: string;
+  problem?: string | undefined;
+  /** A line beside the button. */
+  note?: string;
+  className?: string;
   onSubmit(): void;
+  /** Called when Escape closes the window, before it does. */
+  onClose?(): void;
   children: ReactNode;
 }) {
   const { windowTitle, title, button, buttonLabel, disabled, problem, onSubmit, children } = props;
+  const { note, className, onClose } = props;
   const page = useRef<HTMLFormElement>(null);
   useFit(page);
   useEffect(() => {
@@ -81,15 +87,17 @@ export function FormWindow(props: {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // An Escape that ends a composition is the composition's.
-      if (event.key === "Escape" && !event.isComposing) close();
+      if (event.key !== "Escape" || event.isComposing) return;
+      onClose?.();
+      close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [onClose]);
   return (
     <form
       ref={page}
-      className="pd-form"
+      className={className === undefined ? "pd-form" : `pd-form ${className}`}
       onSubmit={(event) => {
         event.preventDefault();
         if (!disabled) onSubmit();
@@ -99,6 +107,7 @@ export function FormWindow(props: {
       {children}
       {problem !== undefined && <p className="pd-form-problem">{problem}</p>}
       <div className="pd-form-actions">
+        {note !== undefined && <p className="pd-form-note">{note}</p>}
         <Button type="submit" kind="prominent" aria-label={buttonLabel} disabled={disabled}>
           {button}
         </Button>

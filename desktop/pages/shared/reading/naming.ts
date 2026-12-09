@@ -9,7 +9,13 @@ import { type Hex, refKey } from "./ids.ts";
 import type { LineFields, Message } from "./message.ts";
 import type { BusyThread } from "./owner-request.ts";
 import { personIcon, personName, type ReadingState } from "./reading.ts";
-import { isFooter, isRunLine, type SessionState, type Thread } from "./thread.ts";
+import {
+  isFooter,
+  isRunLine,
+  type RequestStatus,
+  type SessionState,
+  type Thread,
+} from "./thread.ts";
 
 // MARK: senders, bots, channels
 
@@ -156,6 +162,13 @@ export const repliesWords = (count: number): string =>
 /** The words on the rule under the opening message: none while nothing but lines answered. */
 export const dividerWords = (count: number): string | undefined =>
   count > 0 ? repliesWords(count) : undefined;
+
+/** What a request says of itself once it is not the owner's to answer, or while no card can answer it. */
+export const requestWords = (status: RequestStatus): string => {
+  if (status.is === "open") return "Waiting for you";
+  if (status.is === "withdrawn") return "Withdrawn";
+  return status.is === "rewritten" ? status.markdown : "Answered";
+};
 
 /** What a held message waits on: the session at work in the same folder, by its title when this page holds its thread. */
 export function busy(other: BusyThread | undefined, reading: ReadingState): string {

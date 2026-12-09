@@ -102,7 +102,7 @@ function compareKeys(a: string, b: string): number {
  * Indented JSON with the keys in Foundation's order, as the terminal's reader writes it: ` : ` after a key, and an empty list or object as two
  * line ends. Numbers are written as JavaScript writes them (`0.1`), where Foundation writes 17 digits (`0.10000000000000001`): the bot's own text.
  */
-function indented(value: unknown, depth = 0): string {
+export function indented(value: unknown, depth = 0): string {
   const inner = "  ".repeat(depth + 1);
   const close = "  ".repeat(depth);
   const wrap = (open: string, end: string, lines: string[]) =>

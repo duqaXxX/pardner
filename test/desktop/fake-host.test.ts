@@ -141,10 +141,19 @@ test("the fake host refuses and answers exactly as the router does, for every ki
 
 test("every request of the contract is answered, with a good argument, by some kind of window", async () => {
   const answered = new Set<string>();
-  for (const kind of KINDS) {
+  // A set-up's step is sent by a form window bound as one, beside the window of each kind.
+  const setUp: Content = {
+    kind: "form",
+    form: { is: "setup", channel: ID, bot: ID, mode: "first" },
+  };
+  const windows = [
+    ...KINDS.map((kind) => ({ kind, content: CONTENT[kind] })),
+    { kind: "form" as const, content: setUp },
+  ];
+  for (const window of windows) {
     const fake = fakeHost(
       Object.fromEntries(Object.values(REQUESTS).map((request) => [request.as, null])) as never,
-      { kind, content: CONTENT[kind] },
+      window,
     );
     for (const [channel, request] of Object.entries(REQUESTS)) {
       const method = (fake.host as never as Record<string, (a?: unknown) => Promise<unknown>>)[

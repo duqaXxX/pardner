@@ -1,0 +1,23 @@
+/** Why a message of a card or of the set-up form was not queued (`ComposerModel.line` of the Swift app). */
+import type { Sent } from "../../../host-interface.ts";
+import { shownInProse } from "../../shared/markdown/marks.ts";
+
+/** The words of a call that threw: the host's own error is not for a person's eyes. */
+export const SEND_FAILED = "Pardner could not send the message: an unexpected error. Try again.";
+
+const NOT_SAVED = "Pardner could not save the message. Try again.";
+const REFUSED: Record<string, string> = {
+  fault: "Pardner stopped sending in this channel.",
+  "not-member": "This Mac is not a member of this channel.",
+  "not-ready": NOT_SAVED,
+  "bad-input": "This message cannot be sent.",
+};
+
+/** The line for a `channels:send` that queued nothing. */
+export function notSentWords(sent: Exclude<Sent, { is: "queued" }>): string {
+  if (sent.is === "not-saved") return NOT_SAVED;
+  if (sent.is === "ended") return "Pardner is not connected. Try again in a moment.";
+  return Object.hasOwn(REFUSED, sent.why)
+    ? (REFUSED[sent.why] as string)
+    : `The message could not be sent (${shownInProse(sent.why)}).`;
+}

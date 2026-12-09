@@ -65,7 +65,7 @@ const NAMED = names(
 /** The list as one line each, in the order drawn. */
 const outline = () =>
   page.eval<string[]>(`[...document.querySelectorAll(
-    ".pd-side-list :is(.pd-side-line, .pd-side-fold, .pd-side-title-channels, .pd-side-empty, .pd-row-name, .pd-badge)")]
+    ".pd-side-list :is(.pd-side-line, .pd-side-fold, .pd-side-title-channels, .pd-side-empty, .pd-row-name, .pd-badge):not([data-nav='board:'] *)")]
     .map((e) => e.textContent)`);
 
 /** A first device: the channels with a thread waiting in one, their names, the sections, and the page of the channel shown. */
@@ -252,7 +252,10 @@ test("1,000 channels and 64 sections: drawn within the limit, a delivery that ch
   await page.until(
     `document.activeElement.closest("[data-channel]")?.dataset.channel === ${literal(last)}`,
   );
+  // The sessions board's entry is the first item of the keys, above the sections.
   await page.press("Home");
+  await page.until(`document.activeElement.matches('[data-nav="board:"]')`);
+  await page.press("Down");
   await page.until(
     `document.activeElement.closest("[data-section]")?.dataset.section === ${literal(sectionId(1))}`,
   );
