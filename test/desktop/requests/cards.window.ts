@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { delivered, type Talk } from "../conversation/data.ts";
 import { ALICE, BOT, type Ref } from "../rows/session.ts";
-import { openPage, type Page } from "../window/page-driver.ts";
+import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { calls, devices, frames, tell } from "../window/shell.ts";
 import {
   app,
@@ -191,8 +191,7 @@ test("a question: radios and boxes, Other, and Answer once every question has an
     await page.eval(`[...document.querySelectorAll(".pd-card-option")].map((o) => o.role)`),
     ["radio", "checkbox", "checkbox"],
   );
-  const answer = () =>
-    page.eval<boolean>(`document.querySelector(${JSON.stringify(PRIMARY)}).disabled`);
+  const answer = () => page.eval<boolean>(`document.querySelector(${literal(PRIMARY)}).disabled`);
   assert.equal(await answer(), true);
   await page.click(question(1, ".pd-card-option"));
   await page.click(question(1, ".pd-card-other"));
@@ -201,13 +200,13 @@ test("a question: radios and boxes, Other, and Answer once every question has an
   assert.equal(await answer(), true, "the second question has no answer");
   const boxes = question(2, ".pd-card-option");
   await page.eval(
-    `void document.querySelectorAll(${JSON.stringify(boxes)}).forEach((b, n) => b.dataset.n = n)`,
+    `void document.querySelectorAll(${literal(boxes)}).forEach((b, n) => b.dataset.n = n)`,
   );
   await page.click(`${boxes}[data-n="1"]`);
   await page.click(`${boxes}[data-n="0"]`);
   await page.click(question(2, ".pd-card-other"));
   await page.type("and more");
-  await page.until(`!document.querySelector(${JSON.stringify(PRIMARY)}).disabled`);
+  await page.until(`!document.querySelector(${literal(PRIMARY)}).disabled`);
   assert.deepEqual(await checked(), ["true", "true", "true"]);
   await page.click(PRIMARY);
   await page.until(has(LINE));
@@ -271,7 +270,7 @@ test("an unpairing forgets what was chosen on the cards", async () => {
 
 const choose = (selector: string, value: string) =>
   page.eval(
-    `void ((s) => { s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change", { bubbles: true })); })(document.querySelector(${JSON.stringify(selector)}))`,
+    `void ((s) => { s.value = ${literal(value)}; s.dispatchEvent(new Event("change", { bubbles: true })); })(document.querySelector(${literal(selector)}))`,
   );
 
 test("a setup's controls: the model's efforts, the bypass switch, and Start sends what they hold", async () => {

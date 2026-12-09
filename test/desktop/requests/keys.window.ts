@@ -76,7 +76,7 @@ const checked = () =>
 async function tabTo(selector: string) {
   for (let n = 0; n < 12; n++) {
     await key(page, "Tab");
-    if (await page.eval(`document.activeElement.matches(${JSON.stringify(selector)})`)) return;
+    if (await page.eval(`document.activeElement.matches(${literal(selector)})`)) return;
   }
   assert.fail(`Tab never reached ${selector}`);
 }
@@ -144,7 +144,7 @@ test("Return does nothing while Answer is not enabled, and Escape skips", async 
 test("a double click sends once", async () => {
   await card(bash("ls"));
   const at = await page.eval<{ x: number; y: number }>(
-    `((r) => ({ x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }))(document.querySelector(${JSON.stringify(PRIMARY)}).getBoundingClientRect())`,
+    `((r) => ({ x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }))(document.querySelector(${literal(PRIMARY)}).getBoundingClientRect())`,
   );
   for (const clicks of [1, 2]) {
     await page.mouse("down", at.x, at.y, { clicks });
@@ -303,7 +303,7 @@ for (const [what, request, answer] of [
     const reply = talk.put(10, ALICE, { answer }, { re: ref, inThread: true });
     talk.put(5, 3, { thread: "", markdown: "" }, { re: reply, inThread: true });
     await tell(page, delivered(talk, from));
-    await page.until(`!document.querySelector(${JSON.stringify(CARD)}).hasAttribute("data-open")`);
+    await page.until(`!document.querySelector(${literal(CARD)}).hasAttribute("data-open")`);
     await page.until(`document.activeElement === document.body`);
     assert.equal(await page.eval(`document.querySelector(".pd-card").tabIndex`), -1);
   });
