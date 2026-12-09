@@ -2,7 +2,8 @@
  * The windows the main process opens (design 3.1, 3.5, 4.1; `desktop/main/windows.ts`): one for each
  * kind of the table, on its own origin and folder, each with the page process's settings and the
  * lock-down the main window has, each registered with the router so that its page may send the
- * kind's own messages and no other, one for a kind that has one, and a page's content taken once.
+ * kind's own messages and no other, one for a kind that has one, one for a reply, and a page's content
+ * taken once.
  */
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
@@ -165,6 +166,27 @@ test("a main window opened again after it closed has its target as its first con
     { value: { kind: "main", channel: "ab".repeat(32), thread: "t3" } },
     { value: null },
   ]);
+});
+
+test("a reply has one window, and its window cannot be minimised", async () => {
+  const outcome = await runScenario({
+    name: "windows-reply",
+    options: { pages: pagesOfEveryKind() },
+  });
+  assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
+  assert.deepEqual(outcome.result, {
+    twice: 1,
+    raised: 1,
+    taken: { kind: "reply", title: "Agent replied", output: "the output" },
+    again: 0,
+    kept: null,
+    output: 1,
+    title: 1,
+    split: 1,
+    halves: 2,
+    minimisable: { reply: false, main: true },
+    reopened: 1,
+  });
 });
 
 test("a window of another kind runs the script of a real multi-entry build, which the main origin cannot serve it", async () => {

@@ -11,4 +11,6 @@ export interface Given {
   faulted?: boolean;
   /** The column asks the older history, which is told the channel as the app's window tells it. */
   paged?: boolean;
+  /** A second list beside the column, as the thread panel stands: its head, then the channel's messages as rows of the thread `thread`. */
+  panel?: { thread: string };
 }

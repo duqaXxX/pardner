@@ -1,15 +1,20 @@
 /**
  * What a row's menu holds, with no window (`MessageMenuTests` of the Swift app, and the offers of `DeletionModel.menuEntry`): the copies and
- * the deletion of a message, of an answer under a typed word and of a call, each read from the reading as it stands when asked. Synthetic
- * content.
+ * the deletion of a message, of an answer, of a call, of a bot's notice and of a request, each read from the reading as it stands when
+ * asked. Synthetic content.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Acts, actsOf, menuOf, type Spot } from "../../../desktop/pages/conversation/menus.ts";
+import {
+  type Acts,
+  actsOf,
+  menuOf,
+  type Spot,
+} from "../../../desktop/pages/shared/column/menus.ts";
 import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";
+import { ALICE_ID, BOT_ID, CHANNEL_ID, Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOB, BOT, keyOf, type Ref } from "../rows/session.ts";
-import { ALICE_ID, BOT_ID, CHANNEL_ID, Talk } from "./data.ts";
 
 const MINE: ReadonlySet<string> = new Set([ALICE_ID, BOT_ID]);
 
@@ -19,7 +24,11 @@ function talked(): Talk {
   return talk;
 }
 
-const message = (ref: Ref, block = keyOf(ref)): Spot => ({ block, is: "message", key: keyOf(ref) });
+const message = (ref: Ref, thread = keyOf(ref)): Spot => ({
+  thread,
+  is: "message",
+  key: keyOf(ref),
+});
 const acts = (talk: Talk, spot: Spot, devices = MINE) =>
   actsOf(talk.state, CHANNEL_ID, spot, devices) as Acts;
 
@@ -103,13 +112,13 @@ function worked() {
   const word = talk.word("!ls");
   const line = talk.under(word, "Bash(ls)");
   talk.put(4, BOT, { markdown: "The **answer**" }, { re: [BOT, 200], thread: word });
-  const block = keyOf(word);
+  const thread = keyOf(word);
   const answer: Spot = {
-    block,
+    thread,
     is: "answer",
     key: refKey({ device: BOT_ID, name: hexOf(200, 16) }),
   };
-  return { talk, word, answer, line: { block, is: "line", key: keyOf(line) } as Spot };
+  return { talk, word, answer, line: { thread, is: "line", key: keyOf(line) } as Spot };
 }
 
 test("an answer's segment copies the whole answer, and deletes its exchange", () => {
@@ -130,11 +139,48 @@ test("a call, a fold or a body offers the exchange's deletion alone, and nothing
 test("what is gone when the menu answers offers nothing", () => {
   const { talk, answer, line, word } = worked();
   const gone: Spot[] = [
-    { block: keyOf(word), is: "message", key: "none" },
+    { thread: keyOf(word), is: "message", key: "none" },
     { ...answer, key: "none" },
     { ...line, key: "none" },
-    { ...line, block: "none" },
+    { ...line, thread: "none" },
   ];
   for (const spot of gone) assert.equal(actsOf(talk.state, CHANNEL_ID, spot, MINE), undefined);
   assert.equal(actsOf(talk.state, hexOf(9, 32), line, MINE), undefined, "another channel");
+});
+
+/** A session of the person's with a notice of the bot and a request of it, in the thread. */
+function asked() {
+  const talk = talked();
+  const thread = keyOf(talk.prompt);
+  const where = { re: talk.prompt, thread: talk.prompt };
+  const notice = talk.put(1, BOT, { say: "notice", markdown: "Stopped. See `a`." }, where);
+  const request = talk.put(9, BOT, { title: "Allow?", request: {} }, where);
+  const spot = (is: "notice" | "request", ref: Ref): Spot => ({ thread, is, key: keyOf(ref) });
+  return { talk, thread, notice: spot("notice", notice), request: spot("request", request) };
+}
+
+test("a bot's notice offers Copy of its whole text, with a selection too, and the deletion", () => {
+  const { talk, notice } = asked();
+  const of = acts(talk, notice);
+  assert.deepEqual(labels(of, true), ["Copy", "-", "Delete…"]);
+  assert.deepEqual(ids(of, true), ["message", "delete"]);
+  assert.equal(of.copy?.text, "Stopped. See `a`.");
+  assert.deepEqual(labels(acts(talk, notice, new Set())), ["Copy"], "no device list yet");
+});
+
+test("a request offers the exchange's deletion alone, and nothing for another's", () => {
+  const { talk, request } = asked();
+  assert.deepEqual(labels(acts(talk, request), true), ["Delete…"]);
+  assert.deepEqual(acts(talk, request).offer?.ask.subject, "thread", "the opening prompt's");
+  assert.deepEqual(labels(acts(talk, request, new Set([BOT_ID]))), []);
+});
+
+test("a notice or a request that is gone, or a thread that is, offers nothing", () => {
+  const { talk, notice, request } = asked();
+  for (const spot of [
+    { ...notice, key: "none" },
+    { ...request, key: "none" },
+    { ...request, thread: "none" },
+  ])
+    assert.equal(actsOf(talk.state, CHANNEL_ID, spot, MINE), undefined);
 });

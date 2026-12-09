@@ -1,23 +1,27 @@
 /**
- * The main window (P3, unit S5): nothing until this Mac is paired, then the start cover over the frame with the sidebar, the other-key
- * bar and the shown channel's conversation under its header, or the empty window, and the deletion's alerts. The parts that come later each
- * take one import and one slot here: the thread panel (P5), the sessions board (P6), the composer (P7), the pairing's screens in the gate (P9).
+ * The main window (P3, unit S5): nothing until this Mac is paired, then the start cover over the frame with the sidebar and its usage
+ * boxes, the other-key bar, the shown channel's conversation under its header, or the empty window, the open thread's panel beside it, and
+ * the deletion's alerts. The parts that come later each take one import and one slot here: the sessions board (P6), the composer (P7), the
+ * pairing's screens in the gate (P9).
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Conversation } from "../conversation/conversation.tsx";
 import { ChannelHeader } from "../conversation/header.tsx";
 import { Frame } from "../frame.tsx";
+import { opensReply } from "../reply/open.ts";
 import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { createDeletions } from "../shared/deletion/deletions.ts";
 import { channelAsk, personDevices } from "../shared/deletion/offer.ts";
 import { createFileStore } from "../shared/files/files.tsx";
 import type { History } from "../shared/reading/history.ts";
 import type { Hex } from "../shared/reading/ids.ts";
+import { UsageBoxes } from "../shared/usage/boxes.tsx";
 import { EmptyWindow } from "../sidebar/empty.tsx";
 import { asksPairAgain } from "../sidebar/model/light.ts";
 import { shownChannel } from "../sidebar/model/selection.ts";
 import { creatingLine } from "../sidebar/model/tree.ts";
 import { Sidebar } from "../sidebar/sidebar.tsx";
+import { ThreadPanel } from "../thread/panel.tsx";
 import { useChoice } from "./choice.ts";
 import { StartCover } from "./cover.tsx";
 import { OtherKeyBar } from "./other-key.tsx";
@@ -79,6 +83,7 @@ export function App({ shell }: { shell: Shell }) {
     },
     [reading, deletions],
   );
+  const openReply = useMemo(() => opensReply(host), [host]);
   const menus = {
     host,
     devices: () => {
@@ -98,6 +103,7 @@ export function App({ shell }: { shell: Shell }) {
   const rows = link.devices?.rows ?? [];
   const ready = rows.length > 0;
   const faulted = shown !== undefined && (link.channels?.faulted.includes(shown) ?? false);
+  const presence = { light: link.light, present: link.present, activeBots };
   return (
     <>
       <div className="pd-window" inert={!uncovered}>
@@ -132,8 +138,27 @@ export function App({ shell }: { shell: Shell }) {
               {...(shown !== undefined && { chosen: shown })}
               onChoose={choose}
               onDelete={deleteChannel}
+              foot={<UsageBoxes store={reading} devices={link.devices} />}
             />
           }
+          panel={
+            shown === undefined || open === undefined ? undefined : (
+              // A panel of its own for each thread: it opens at its end, with its task list closed.
+              <ThreadPanel
+                key={`${shown}${open}`}
+                reading={reading}
+                channel={shown}
+                thread={open}
+                presence={presence}
+                files={files}
+                pages={pages}
+                menus={menus}
+                onOpenReply={openReply}
+                onClose={thread.close}
+              />
+            )
+          }
+          onClosePanel={thread.close}
         >
           {shown === undefined ? (
             <EmptyWindow
@@ -146,10 +171,11 @@ export function App({ shell }: { shell: Shell }) {
               reading={reading}
               channel={shown}
               open={open}
-              presence={{ light: link.light, present: link.present, activeBots }}
+              presence={presence}
               faulted={faulted}
               files={files}
               onOpenThread={thread.choose}
+              onOpenReply={openReply}
               pages={pages}
               reveal={shell.reveal}
               menus={menus}

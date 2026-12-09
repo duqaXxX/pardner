@@ -10,10 +10,11 @@ import { useOpened } from "../shared/markdown/fold.ts";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import { isRunLine, lineState, type Thread, type WorkLine } from "../shared/reading/thread.ts";
 import { FoldRow, LineBody, LineRow, RunLine } from "../shared/rows/call.tsx";
-import { callKeys } from "../shared/rows/line.ts";
+import { callKeys, type Reply } from "../shared/rows/line.ts";
 import { AnswerSegment, MessageRow, Note, UnreadableRow } from "../shared/rows/message.tsx";
+import type { Sender } from "../shared/rows/sender.ts";
 import { answered, isFoldOpen, type ThreadRow, toggleFold } from "../shared/rows/thread-rows.ts";
-import type { Sender, Senders } from "./model.ts";
+import type { Senders } from "./model.ts";
 
 /** What names a row's content: a message by its key, an answer and a call by their references. */
 function named(content: ThreadRow["content"]) {
@@ -39,6 +40,7 @@ export function Answered({
   senders,
   folder,
   files,
+  onOpenReply,
 }: {
   channel: Hex;
   thread: Thread;
@@ -48,6 +50,8 @@ export function Answered({
   /** The folder the channel is bound to, which a call's path is written from. */
   folder: string | undefined;
   files: FileStore;
+  /** Shows a reply whole. */
+  onOpenReply?: ((reply: Reply) => void) | undefined;
 }) {
   const blocks = useOpened(callKeys(thread.items));
   const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
@@ -59,6 +63,7 @@ export function Answered({
         line={line}
         state={lineState(thread, line)}
         folder={folder}
+        onOpenReply={onOpenReply}
         thumbnails={
           images && (
             <CallImages store={files} channel={channel} files={images} path={line.fields.path} />

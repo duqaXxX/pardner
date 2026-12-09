@@ -12,7 +12,8 @@ import {
   statePill,
 } from "../shared/reading/naming.ts";
 import { type Thread, threadState } from "../shared/reading/thread.ts";
-import { type Sender, spokenSummary } from "./model.ts";
+import type { Sender } from "../shared/rows/sender.ts";
+import { spokenSummary } from "./model.ts";
 
 export function Summary({
   thread,

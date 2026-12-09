@@ -9,9 +9,11 @@ import type { FileStore } from "../shared/files/store.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { type Message, refOf } from "../shared/reading/message.ts";
 import { isWord, showsSummary, type Thread, unsettledNote } from "../shared/reading/thread.ts";
+import type { Reply } from "../shared/rows/line.ts";
 import { MessageRow, Note } from "../shared/rows/message.tsx";
+import { OFFLINE_WORDS, type Sender } from "../shared/rows/sender.ts";
 import { Answered } from "./answered.tsx";
-import { OFFLINE_WORDS, type Sender, type Senders, sameSenders } from "./model.ts";
+import { type Senders, sameSenders } from "./model.ts";
 import { Summary } from "./summary.tsx";
 
 /** Told of each block that renders, by its message's key. Only React's profiling build calls it, which the app is not built with. */
@@ -34,6 +36,8 @@ export interface BlockProps {
   today: string;
   files: FileStore;
   onOpenThread(thread: { channel: Hex; root: string }): void;
+  /** Shows whole a reply that stands under a typed word. One function for the list's life, or every block renders again. */
+  onOpenReply?: ((reply: Reply) => void) | undefined;
 }
 
 const sameBlock = (a: BlockProps, b: BlockProps): boolean =>
@@ -51,6 +55,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
     <Profiler id={message.key} onRender={useContext(BlockRenders)}>
       <div
         className="pd-block"
+        data-row={message.key}
         data-message={message.key}
         data-joins={joins || undefined}
         data-selected={selected || undefined}
@@ -83,6 +88,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
               senders={senders}
               folder={props.folder}
               files={files}
+              onOpenReply={props.onOpenReply}
             />
           </div>
         )}

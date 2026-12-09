@@ -3,20 +3,23 @@
  * tests it. A row is named by keys alone and read from the reading as it stands: a native menu answers late, and the same names give what is
  * held then, or nothing.
  */
-import type { MenuItem } from "../../host-interface.ts";
-import { type Offer, offerFor, offerForAnswer, offerForReply } from "../shared/deletion/offer.ts";
-import { type Hex, refKey } from "../shared/reading/ids.ts";
-import type { Message } from "../shared/reading/message.ts";
-import { shownText } from "../shared/reading/naming.ts";
-import type { ReadingState } from "../shared/reading/reading.ts";
-import { textOf } from "../shared/reading/thread.ts";
-import { isBot } from "../shared/rows/grouping.ts";
+import type { MenuItem } from "../../../host-interface.ts";
+import { type Offer, offerFor, offerForAnswer, offerForReply } from "../deletion/offer.ts";
+import { type Hex, refKey } from "../reading/ids.ts";
+import type { Message } from "../reading/message.ts";
+import { shownText } from "../reading/naming.ts";
+import type { ReadingState } from "../reading/reading.ts";
+import { textOf } from "../reading/thread.ts";
+import { isBot } from "../rows/grouping.ts";
 
-/** What a right click is on: a message, or under the typed word `block` an answer's segment or a call. */
+/**
+ * What a right click is on: a message, an answer's segment or a call, in a thread's list or under a typed word, and in a thread's list
+ * a bot's notice or a request too.
+ */
 export interface Spot {
-  /** The key of the message whose block it is in, which is also its thread's. */
-  readonly block: string;
-  readonly is: "message" | "answer" | "line";
+  /** The key of the thread it is in: the list's own, or in the conversation the message's whose block it is in. */
+  readonly thread: string;
+  readonly is: "message" | "answer" | "line" | "notice" | "request";
   readonly key: string;
 }
 
@@ -41,17 +44,23 @@ export function actsOf(
 ): Acts | undefined {
   const held = reading.channels.get(channel);
   if (!held) return undefined;
-  if (spot.is === "message") {
+  if (spot.is === "message" || spot.is === "notice") {
     const message = held.messages.find((one) => one.key === spot.key);
     if (!message) return undefined;
-    const label = copyLabel(message, isBot(message.sender, reading));
+    // A notice's one entry copies it whole, as the Swift app's system event does.
+    const label =
+      spot.is === "notice" ? "Copy" : copyLabel(message, isBot(message.sender, reading));
     return {
       copy: { label, text: shownText(message) },
       offer: offerFor(held, message, devices),
     };
   }
-  const thread = held.threads.get(spot.block);
+  const thread = held.threads.get(spot.thread);
   if (!thread) return undefined;
+  if (spot.is === "request") {
+    const request = held.messages.find((one) => one.key === spot.key);
+    return request && { offer: offerForReply(thread, request.re, devices) };
+  }
   if (spot.is === "answer") {
     // The newest segment: it is the one that says whether the answer is still being written.
     const answer = thread.items.findLast(

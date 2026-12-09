@@ -1,0 +1,57 @@
+/* The usage boxes (`UsageBoxes.swift`, `Bar`): the colours are the sidebar's, whose ground their holder has. 8 between the blocks of a
+   box and 4 inside one (#203). */
+.pd-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-side-line);
+  border-radius: 10px;
+  background: var(--color-side-surface);
+  color: var(--color-side-text);
+  font-size: 12px;
+  line-height: 16px;
+  user-select: none;
+}
+
+.pd-usage-account,
+.pd-usage-window {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pd-usage-title {
+  font-weight: 600;
+}
+
+.pd-usage-plan {
+  overflow: hidden;
+  color: var(--color-side-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-usage-line {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-gap);
+}
+
+.pd-usage-resets {
+  color: var(--color-side-muted);
+}
+
+.pd-usage-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-side-raised);
+}
+
+.pd-usage-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--color-side-brand);
+}

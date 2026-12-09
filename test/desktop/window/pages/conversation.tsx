@@ -5,19 +5,26 @@
 // the column told the history of its top row, and `__reveal` sends the column to a thread's message.
 // For the menus: each one popped waits in `__menus` until the test answers it, as a native one answers late; `__deletions` keeps the
 // deletions asked.
+// With `panel`, a second list stands beside the column on the same page (the thread panel's place), made of the column's shared parts: its
+// rows are not blocks, `__revealReply` sends it to one, and what its older row tells carries the thread's key.
 import "./problems.ts";
+import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/profiling";
 import "../../../../desktop/pages/shared/tokens.css";
 import "../../../../desktop/pages/shared/base.css";
 import type { HostApi, MenuItem, Reading } from "../../../../desktop/host-interface.ts";
 import { BlockRenders } from "../../../../desktop/pages/conversation/block.tsx";
 import { Conversation } from "../../../../desktop/pages/conversation/conversation.tsx";
-import { createReveal } from "../../../../desktop/pages/conversation/reveal.ts";
+import { popRowMenu } from "../../../../desktop/pages/shared/column/context-menu.ts";
+import { OlderRow } from "../../../../desktop/pages/shared/column/older.tsx";
+import { createReveal } from "../../../../desktop/pages/shared/column/reveal.ts";
+import { Scroller } from "../../../../desktop/pages/shared/column/scroller.tsx";
 import type { Ask } from "../../../../desktop/pages/shared/deletion/ask.ts";
 import { personDevices } from "../../../../desktop/pages/shared/deletion/offer.ts";
 import { createFileStore } from "../../../../desktop/pages/shared/files/files.tsx";
 import type { History } from "../../../../desktop/pages/shared/reading/history.ts";
 import type { Hex } from "../../../../desktop/pages/shared/reading/ids.ts";
+import { shownText } from "../../../../desktop/pages/shared/reading/naming.ts";
 import { startReading } from "../../../../desktop/pages/shared/reading/store.ts";
 import type { Given } from "../../conversation/given.ts";
 
@@ -31,8 +38,9 @@ declare global {
     release(every: number): Promise<void>;
     left(): number;
   };
-  var __tops: [told: "shown" | "left", channel: Hex][];
+  var __tops: [told: "shown" | "left", channel: Hex, thread?: string][];
   var __reveal: (thread: { channel: Hex; root: string }) => void;
+  var __revealReply: (thread: { channel: Hex; root: string }) => void;
   var __menus: { items: MenuItem[]; answer(choice: string | null): void }[];
   var __deletions: Ask[];
   interface Window {
@@ -71,19 +79,23 @@ globalThis.__stream = {
 const store = startReading(host, { messages: true, pages: true });
 const history = store.pages as History;
 globalThis.__tops = [];
+const told = (what: "shown" | "left", { channel, thread }: Parameters<History["leftTop"]>[0]) =>
+  void globalThis.__tops.push(thread === undefined ? [what, channel] : [what, channel, thread]);
 const pages: History = {
   ...history,
   scrolledToTop: (key) => {
-    globalThis.__tops.push(["shown", key.channel]);
+    told("shown", key);
     history.scrolledToTop(key);
   },
   leftTop: (key) => {
-    globalThis.__tops.push(["left", key.channel]);
+    told("left", key);
     history.leftTop(key);
   },
 };
 const reveal = createReveal();
 globalThis.__reveal = reveal.to;
+const replyReveal = createReveal();
+globalThis.__revealReply = replyReveal.to;
 const files = createFileStore(window.host);
 globalThis.__renders = [];
 globalThis.__chosen = [];
@@ -105,6 +117,42 @@ const menus = {
   onDelete: (ask: Ask) => void globalThis.__deletions.push(ask),
 };
 
+function Panel({ channel, thread, paged }: { channel: Hex; thread: string; paged: boolean }) {
+  const held = useSyncExternalStore(store.subscribe, () =>
+    store.snapshot().reading.channels.get(channel),
+  );
+  const messages = held?.messages ?? [];
+  return (
+    <section style={{ display: "flex", flexDirection: "column", width: 400, height: "100%" }}>
+      <header className="pd-panel-head">Panel head</header>
+      <Scroller
+        channel={channel}
+        keys={messages.map((message) => message.key)}
+        reveal={replyReveal}
+        onContextMenu={(event) =>
+          void popRowMenu(event.target as Element, channel, () => store.snapshot().reading, menus)
+        }
+      >
+        {paged && (
+          <OlderRow
+            pages={pages}
+            channel={channel}
+            thread={thread}
+            rows={messages.length}
+            asking={false}
+          />
+        )}
+        {messages.map((message) => (
+          <div key={message.key} className="pd-reply" data-row={message.key}>
+            <div className="pd-reply-head">Reply</div>
+            <div className="pd-msg-body">panel {shownText(message)}</div>
+          </div>
+        ))}
+      </Scroller>
+    </section>
+  );
+}
+
 const root = createRoot(document.getElementById("root") as HTMLElement);
 globalThis.showColumn = ({
   channel,
@@ -114,23 +162,28 @@ globalThis.showColumn = ({
   bots = [],
   faulted = false,
   paged = false,
+  panel,
 }) => {
   if (paged) pages.show(channel);
   root.render(
     <BlockRenders.Provider value={measure}>
-      <main style={{ display: "flex", flexDirection: "column", width: 800, height: "100vh" }}>
-        <Conversation
-          reading={store}
-          channel={channel}
-          open={open}
-          presence={{ light, present, activeBots: new Set(bots) }}
-          faulted={faulted}
-          files={files}
-          onOpenThread={choose}
-          pages={paged ? pages : undefined}
-          reveal={reveal}
-          menus={menus}
-        />
+      {/* No text of the window's own is selected, as `shell.css` has it. */}
+      <main style={{ display: "flex", width: 800, height: "100vh", userSelect: "none" }}>
+        <section style={{ display: "flex", flexDirection: "column", width: panel ? 400 : 800 }}>
+          <Conversation
+            reading={store}
+            channel={channel}
+            open={open}
+            presence={{ light, present, activeBots: new Set(bots) }}
+            faulted={faulted}
+            files={files}
+            onOpenThread={choose}
+            pages={paged ? pages : undefined}
+            reveal={reveal}
+            menus={menus}
+          />
+        </section>
+        {panel && <Panel channel={channel} thread={panel.thread} paged={paged} />}
       </main>
     </BlockRenders.Provider>,
   );

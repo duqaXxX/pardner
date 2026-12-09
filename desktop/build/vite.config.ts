@@ -10,7 +10,11 @@ const pageKinds: Plugin = {
   name: "pardner-page-kinds",
   config(config) {
     if (config.root !== PAGES) return;
-    const input = { index: join(PAGES, "index.html"), form: join(PAGES, "form", "index.html") };
+    const input = {
+      index: join(PAGES, "index.html"),
+      form: join(PAGES, "form", "index.html"),
+      reply: join(PAGES, "reply", "index.html"),
+    };
     return { build: { rolldownOptions: { input } } };
   },
 };

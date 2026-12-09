@@ -33,7 +33,7 @@ import "./call.css";
 
 // MARK: the head
 
-/** How much of a cut text's end stays in view, in Characters. */
+/** How much of a cut text's end stays in view, in Characters, unless a caller keeps less. */
 const KEPT = 24;
 /** The end of a text that is read for them: a title is another device's text, of any length. */
 const READ = 2_000;
@@ -43,10 +43,18 @@ const RIGHT_TO_LEFT =
   /[\u200F\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFE\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
 
 /** `text` on one line, cut in its middle when it does not fit, so that a path keeps the name it is told by. */
-function Cut({ text, className }: { text: string; className: string }) {
+export function Cut({
+  text,
+  className,
+  keep = KEPT,
+}: {
+  text: string;
+  className: string;
+  keep?: number;
+}) {
   const line = text.replace(/[\r\n]/g, " ");
   const last = RIGHT_TO_LEFT.test(line) ? [] : characters(line.slice(-READ));
-  const kept = last.length > KEPT ? Math.min(KEPT, Math.floor(last.length / 2)) : 0;
+  const kept = last.length > keep ? Math.min(keep, Math.floor(last.length / 2)) : 0;
   const end = kept ? last.slice(-kept).join("") : "";
   return (
     // The halves stand left to right whatever they hold: `bdi` alone would take their order from the text.
@@ -78,8 +86,8 @@ const Mark = ({ mark }: { mark: LineMark }) =>
     </svg>
   );
 
-/** The time now, read again each second while `ticking`: a running call's clock. */
-function useNow(ticking: boolean): number {
+/** The time now, read again each second while `ticking`: a running call's clock, and the task list's. */
+export function useNow(ticking: boolean): number {
   const [, tick] = useReducer((beat: number) => beat + 1, 0);
   useEffect(() => {
     if (!ticking) return;

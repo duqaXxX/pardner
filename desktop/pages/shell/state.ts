@@ -11,7 +11,7 @@ import type {
   Phase,
   Prefs,
 } from "../../host-interface.ts";
-import { createReveal } from "../conversation/reveal.ts";
+import { createReveal } from "../shared/column/reveal.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import { sidebarSource } from "../shared/reading/sidebar-source.ts";
@@ -54,13 +54,18 @@ function held<T extends object>(initial: T) {
   };
 }
 
-/** The chosen thread: a summary's click or the window's opening sets it, and only the person's choice of another channel lets it go. */
+/**
+ * The chosen thread: a summary's click or the window's opening sets it; the person lets it go by closing the panel or by choosing another
+ * channel.
+ */
 export function threadChoice() {
   const state = held<{ thread: ThreadChoice | undefined }>({ thread: undefined });
   return {
     get: () => state.get().thread,
     subscribe: state.subscribe,
     choose: (thread: ThreadChoice) => state.put({ thread }),
+    /** The panel's close button and its Escape. */
+    close: () => state.put({ thread: undefined }),
     /** The person's choice of channel is now `channel`. Never the channel on screen, which a reset empties. */
     follow(channel: Hex | undefined) {
       const { thread } = state.get();

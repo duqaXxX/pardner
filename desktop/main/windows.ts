@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BrowserWindow } from "electron";
 import { type Content, WINDOWS, type WindowKind } from "../host-interface.ts";
 import { createContentStore } from "./content-store.ts";
@@ -9,9 +10,22 @@ import { createWindow } from "./window.ts";
 const ONE: ReadonlySet<WindowKind> = new Set(["main", "settings", "menu-panel"]);
 
 /**
- * The windows of the app (design 3.1), by kind: one window of a kind in `ONE`, any number of the
- * others. Each is made by `createWindow`, so each has the same page process, lock-down and router
- * registration. `showMain` also answers the main window, which the app's start needs.
+ * What tells one reply's window from another: its title and output, as Swift's `ReplyContent` is
+ * `Hashable`. A digest, since the main process keeps no reply's text (design 3.1). In JSON, which
+ * says where the title ends and keeps apart the halves of a character that UTF-8 would read alike.
+ */
+const replyOf = (content?: Content): string | undefined =>
+  content?.kind === "reply"
+    ? createHash("sha256")
+        .update(JSON.stringify([content.title, content.output]))
+        .digest("hex")
+    : undefined;
+
+/**
+ * The windows of the app (design 3.1), by kind: one window of a kind in `ONE`, one of a reply for
+ * its title and output, any number of the others. Each is made by `createWindow`, so each has the
+ * same page process, lock-down and router registration. `showMain` also answers the main window,
+ * which the app's start needs.
  */
 export function createWindows(options: {
   hidden: boolean;
@@ -20,6 +34,7 @@ export function createWindows(options: {
   const { hidden, router } = options;
   const byId = new Map<number, BrowserWindow>();
   const one = new Map<WindowKind, BrowserWindow>();
+  const replies = new Map<string, BrowserWindow>();
   const contents = createContentStore();
 
   const raise = (window: BrowserWindow) => {
@@ -43,10 +58,11 @@ export function createWindows(options: {
   };
 
   async function show(kind: WindowKind, content?: Content): Promise<BrowserWindow> {
-    const have = one.get(kind);
+    const reply = replyOf(content);
+    const have = reply === undefined ? one.get(kind) : replies.get(reply);
     if (have !== undefined) {
-      // Opened again with other content: the page holds the old, so it is told to pull the new.
-      if (content !== undefined) {
+      // Opened again with other content: the page holds the old, so it is told to pull the new. A reply's window has its own.
+      if (content !== undefined && reply === undefined) {
         contents.keep(have.webContents.id, content);
         router.deliverTo(have.webContents.id, "window:content-changed", undefined);
       }
@@ -64,11 +80,13 @@ export function createWindows(options: {
     const id = window.webContents.id;
     byId.set(id, window);
     if (ONE.has(kind)) one.set(kind, window);
+    if (reply !== undefined) replies.set(reply, window);
     if (content !== undefined) contents.keep(id, content);
     window.once("closed", () => {
       byId.delete(id);
       contents.drop(id);
       if (one.get(kind) === window) one.delete(kind);
+      if (reply !== undefined) replies.delete(reply);
     });
     try {
       await loaded;

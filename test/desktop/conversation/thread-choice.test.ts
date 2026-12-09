@@ -52,6 +52,21 @@ test("the choice is let go only when the person's channel becomes another", () =
   assert.equal(thread.get(), undefined, "it does not come back");
 });
 
+test("the person closes the choice, which a new one takes again", () => {
+  const thread = threadChoice();
+  let heard = 0;
+  thread.subscribe(() => heard++);
+  const held = { channel: CHANNEL_ID, root: "r" };
+  thread.choose(held);
+  thread.close();
+  assert.equal(thread.get(), undefined);
+  assert.equal(heard, 2);
+  thread.close();
+  assert.equal(thread.get(), undefined);
+  thread.choose(held);
+  assert.deepEqual(thread.get(), held);
+});
+
 test("the shell chooses the thread the window is opened with, and hears who is present", async () => {
   const root = "ab".repeat(48);
   const fake = fakeHost({

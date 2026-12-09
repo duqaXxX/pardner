@@ -1,0 +1,135 @@
+/* The activity row and its task list (`ActivityRow`, `TaskList` and `SessionStopButton` of the Swift app). */
+.pd-activity {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-gap);
+  min-width: 0;
+  padding: 4px 16px;
+  font-size: 13px;
+  line-height: 16px;
+  user-select: none;
+}
+
+.pd-activity-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-activity-open {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  anchor-name: --pd-tasks;
+}
+
+/* A third of its opacity and back, 2.4 s a round (`Pulse`). */
+.pd-activity-words {
+  flex: none;
+  color: var(--color-muted);
+  white-space: nowrap;
+  animation: pd-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes pd-pulse {
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-activity-words {
+    animation: none;
+  }
+}
+
+.pd-activity-stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 1px 0;
+  padding: 0 12px;
+  border: 1px solid var(--color-composer-line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pd-activity-stop:disabled {
+  opacity: 0.5;
+}
+
+.pd-activity-stop-mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 1.5px;
+  background: currentColor;
+}
+
+/* Over the words that open it, or under them and to their left where there is no room. Its `display` is the popover's own: set here, it
+   would show a closed list. */
+.pd-tasks {
+  position-anchor: --pd-tasks;
+  position-area: block-start span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  inset: auto;
+  width: 320px;
+  max-height: 320px;
+  margin: 6px 0;
+  padding: 4px 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px var(--color-composer-shadow);
+  color: var(--color-text);
+  user-select: none;
+}
+
+.pd-task {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.pd-task:hover {
+  background: var(--color-hover);
+}
+
+/* Inside the row: the list's scroll would clip a ring around it. */
+.pd-task:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--color-brand));
+  outline-offset: -2px;
+}
+
+.pd-task-name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.pd-task-time {
+  color: var(--color-agent-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 16px;
+}

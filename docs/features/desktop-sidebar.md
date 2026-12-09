@@ -9,10 +9,10 @@ behaviours follow the Swift app's, in [The app: the window](app-window.md).
 The Electron app is not shipped. The Swift app is the app in use. The Electron app has no pairing screen yet and
 reads none of the Swift app's keys or pairing, so a Mac that starts it shows an empty window, and what this page
 describes appears only once that Mac is paired by the Electron app's own link. A chosen channel shows its
-[conversation](desktop-conversation.md), and `Delete Channel…` asks before it deletes. Not built yet: the thread
-panel, the sessions board, the usage boxes and the settings window. Until they are, the sidebar's
-`Channel Settings…` opens a window that closes at once, and `Your profile` and `Settings…` open a window with
-nothing in it.
+[conversation](desktop-conversation.md), and `Delete Channel…` asks before it deletes. A thread opens in
+[the thread column](desktop-thread.md), which also describes the usage boxes at the sidebar's foot. Not built yet:
+the sessions board and the settings window. Until they are, the sidebar's `Channel Settings…` opens a window that
+closes at once, and `Your profile` and `Settings…` open a window with nothing in it.
 
 The functions of this page:
 
@@ -42,7 +42,7 @@ The functions of this page:
   and no channel is being made.
 - The row at the foot shows the person's picture and name, or `Set your name`. A picture is drawn only when it is
   a PNG or a JPEG, and every name reaches the page as text.
-- A test draws 1,000 channels in 64 sections in under 1 s (61 to 158 ms on an Apple silicon Mac with Electron 45.6.1, 2026-12-08).
+- A test draws 1,000 channels in 64 sections in under 3 s, a limit with room for a slow CI runner (61 to 158 ms on an Apple silicon Mac with Electron 45.6.1, 2026-12-08).
 
 ## The Electron app's sidebar shows the connection light
 
