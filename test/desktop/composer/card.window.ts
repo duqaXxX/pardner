@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { ChannelsState, DraftState, OutboxItem } from "../../../desktop/host-interface.ts";
+import { ROW } from "../../../desktop/pages/composer/field/tools.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { BOT, keyOf } from "../rows/session.ts";
@@ -121,6 +122,15 @@ async function called(method: string, count = 1): Promise<any[]> {
 const edit = (text: string, label?: string) =>
   page.eval(`__edit(${literal(text)}${label ? `, ${literal(label)}` : ""})`);
 
+/**
+ * Plays an edit and waits until the card has read it: the text is read in the frame, and a press of Send before that finds the button off
+ * (an owner takes longer than a frame between the last key and the click).
+ */
+async function typed(text: string) {
+  await edit(text);
+  await page.until(`!document.querySelector(${literal(SEND)}).disabled`);
+}
+
 // MARK: the card and its field's place
 
 test("the card is drawn around a field's host that React leaves alone, and the slot's field is taken away with the card", async () => {
@@ -129,7 +139,7 @@ test("the card is drawn around a field's host that React leaves alone, and the s
   assert.equal(await page.style(CARD, "border-top-width"), "1px");
   assert.deepEqual(await page.eval(`globalThis.__field.mounted`), 1);
   // A notice and a change of the text draw the card again: the field's own child stays, and the slot is not mounted a second time.
-  await edit("/status");
+  await typed("/status");
   await page.click(SEND);
   await page.until(`document.querySelector(".pd-composer-notice") !== null`);
   assert.deepEqual(
@@ -241,7 +251,7 @@ test("Send is off with nothing to send and on with text; a press sends once and 
 
 test("a refused send says why in the notice, over the field, which its button closes; typing takes it away", async () => {
   await show();
-  await edit("/status");
+  await typed("/status");
   await page.click(SEND);
   await page.until(`document.querySelector(".pd-composer-notice") !== null`);
   const words =
@@ -581,7 +591,7 @@ test("the notice has a status region that is there before it; Close by the keybo
   assert.equal(await page.eval(`document.querySelectorAll('[role="status"]').length`), 1);
   assert.equal(await page.eval(`${region}.childElementCount`), 0);
   await page.eval(`(globalThis.__region = ${region}, true)`);
-  await edit("/status");
+  await typed("/status");
   await page.click(SEND);
   await page.until(`document.querySelector(".pd-composer-notice") !== null`);
   assert.equal(
@@ -602,7 +612,7 @@ test("the notice has a status region that is there before it; Close by the keybo
 
 test("Close by the mouse leaves the caret in the field; with nothing in the field to focus, Close by the keyboard leaves the focus where it is", async () => {
   await show();
-  await edit("/status");
+  await typed("/status");
   await page.click(SEND);
   await page.until(`document.querySelector(".pd-composer-notice") !== null`);
   await page.eval(`document.querySelector(".test-field").focus()`);
@@ -685,11 +695,13 @@ test("a long draft grows the field's host to its maximum and scrolls inside it, 
 /** The card of a channel with the real field mounted by the registry. */
 const showReal = (look: Look = {}) => show({ real: true, ...look });
 const FIELD = ".pd-composer-field .pd-field";
+// The fixture's bot has no profile and no label: the card names it as the short form of its id (`naming.ts`'s `botName`), which is what a typed mention says.
+const BOT_NAME = "03030303";
 
 test("typing in the real field and pressing Return sends the message once, to the bot of the label", async () => {
   await showReal();
   await page.click(FIELD);
-  await page.type("@mini ");
+  await page.type(`@${BOT_NAME} `);
   await page.until(
     `document.querySelector(".pd-label") && !document.querySelector(".pd-label").hidden`,
   );
@@ -710,6 +722,8 @@ test("a leading @ opens the bot list: Down and Return pick, Escape closes it, an
   await page.press("Escape");
   await page.until(`document.querySelector(".pd-bot-list") === null`);
   await page.press("Backspace");
+  // The card reads the field once a frame: a new `@` is told from the one the list was closed for only when the empty field was read between.
+  await frames(page);
   await page.type("@");
   await page.until(`document.querySelector(".pd-bot-list") !== null`);
   assert.equal(await page.style(".pd-bot", "cursor"), "pointer");
@@ -764,13 +778,19 @@ test("at a panel's least width every tool of the formatting row is in the card, 
   await show({ real: true, thread: true, width: 320, expand: true });
   await page.click(tool("Formatting"));
   await page.until(`document.querySelector(".pd-formatting") !== null`);
+  // The tools are the row's buttons with a name; the paragraph menu's items are buttons of a closed popover (no box, so no place in the card).
   const outside = await page.eval<string[]>(`(() => {
     const card = document.querySelector(".pd-composer-card").getBoundingClientRect();
-    return [...document.querySelectorAll(".pd-formatting button")]
+    return [...document.querySelectorAll(".pd-formatting button[aria-label]")]
       .filter((e) => e.getBoundingClientRect().right > card.right + 0.5 || e.getBoundingClientRect().left < card.left - 0.5)
       .map((e) => e.getAttribute("aria-label"));
   })()`);
   assert.deepEqual(outside, [], "the row wraps: no tool is out of sight");
+  assert.equal(
+    await page.eval(`document.querySelectorAll(".pd-formatting button[aria-label]").length`),
+    ROW.length,
+    "every tool of the row was measured",
+  );
   await page.click('.pd-formatting [aria-label="Link"]');
   await page.until(`document.querySelector(".pd-link-pop") !== null`);
   const box = await page.eval<{ left: number; right: number; width: number }>(

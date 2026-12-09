@@ -106,9 +106,16 @@ test("Return makes a line and Command-Return sends, once", async () => {
   await opened();
   await page.click(FIELD);
   await page.type("hello");
-  await page.press("Enter");
+  // `press` sends the key's down and up only; the new line is made by the character event Return carries in the browser (a `beforeinput` of
+  // `insertParagraph`), so the whole of the key is sent, and the field's own DOM tells that the line is there.
+  await page.keys([
+    { type: "keyDown", keyCode: "Enter" },
+    { type: "char", keyCode: "\r" },
+    { type: "keyUp", keyCode: "Enter" },
+  ]);
   await page.type("again");
   await frames(page);
+  assert.equal(await texts(`${FIELD} > div`).then((lines) => lines.join("|")), "hello|again");
   assert.deepEqual(await calls(page, "sendDraft"), [], "Return sends nothing in the window");
   await page.press("Enter", ["meta"]);
   const stop = Date.now() + 3000;

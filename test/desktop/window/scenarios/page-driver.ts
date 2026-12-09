@@ -10,6 +10,16 @@ import { decode, encode } from "../wire.ts";
  * a window of the product's own settings and scheme whose preload is the fake host's, steered by
  * commands read from stdin, one at a time, each answered on stdout. A line is a message of `wire.ts`.
  */
+/** Whether `source` parses as one expression (the driver wraps those to carry a thrown message back). */
+function isExpression(source: string): boolean {
+  try {
+    new Function(`return (${source}\n)`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export default async function (running: Running, params: { preload: string; answerMs: number }) {
   // What the fake host in the next page is made with: the answers, and the window it stands for.
   let setup: unknown = { fixtures: {}, window: {} };
@@ -77,6 +87,8 @@ export default async function (running: Running, params: { preload: string; answ
     }),
     // Electron says only that a script threw: the message is caught here and thrown again outside.
     eval: async (expression: string) => {
+      // A list of statements (`mount(); true`) is no expression: it runs as a script, and the script's last value is the answer.
+      if (!isExpression(expression)) return await contents.executeJavaScript(expression);
       const run = (await contents.executeJavaScript(
         `(async () => { try { return { value: await (${expression}) }; }
           catch (error) { return { error: String(error?.message ?? error) }; } })()`,

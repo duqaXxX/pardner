@@ -97,12 +97,12 @@ test("the channel's card stands at the foot of the conversation, the thread's at
     { place: { channel: CHANNEL_ID } },
     { place: { channel: CHANNEL_ID, thread: keyOf(talk.prompt) } },
   ]);
-  // No field is mounted before the field's part: the host stays empty.
+  // Each card's host holds its own field: the bot's label and the editing root.
   assert.deepEqual(
     await page.eval(
       `[...document.querySelectorAll(".pd-composer-field")].map((e) => e.children.length)`,
     ),
-    [0, 0],
+    [2, 2],
   );
 });
 

@@ -90,8 +90,13 @@ test("Return is a new line of the model, Shift-Return too, and a bullet's empty 
   await ret(["shift"]);
   assert.equal((await lines()).length, 3);
   await mount();
-  await page.type("- x");
+  // A bullet comes from a restored draft or the tool, never from "- " typed (Swift's field does not read what is typed as Markdown).
+  await page.eval("cf.field().setDraft({ text: '- x', markers: [] }); cf.field().focus(); true");
   await ret();
+  assert.deepEqual(
+    (await lines()).map((l) => l.tag),
+    ["li", "li"],
+  );
   await ret();
   assert.deepEqual(
     (await lines()).map((l) => l.tag),
@@ -237,16 +242,57 @@ test("a picture copied in Finder comes with its name as text: it is attached, an
   assert.equal(await text(), "");
 });
 
+/**
+ * A drag from outside as Chromium builds it (`Input.dispatchDragEvent`): a script-made `DataTransfer` has `effectAllowed` "none" and
+ * cannot be set, so the source's allowed effects come as the drag's operation mask (copy 1, move 16, every one 0xffff, none 0).
+ */
+interface Drag {
+  type: string;
+  prevented: boolean;
+  effectAllowed: string;
+  dropEffect: string;
+}
+const dragOver = async (mask: number, at?: { x: number; y: number }) => {
+  const point =
+    at ??
+    (await page.eval<{ x: number; y: number }>(
+      "(() => { const r = document.querySelector('.pd-field').getBoundingClientRect(); return { x: Math.round(r.left + 20), y: Math.round(r.top + 8) }; })()",
+    ));
+  const data = { items: [{ mimeType: "text/plain", data: "X" }], dragOperationsMask: mask };
+  await page.eval("cf.forget(); true");
+  for (const type of ["dragEnter", "dragOver"])
+    await page.cdp("Input.dispatchDragEvent", { type, ...point, data });
+  const heard = await page.eval<Drag[]>("cf.drags()");
+  await page.cdp("Input.dispatchDragEvent", { type: "dragCancel", ...point, data });
+  return heard.filter((d) => d.type === "dragover").at(-1);
+};
+
 test("a drag over the field is taken only where it can land: not when the composer is not ready, nor over a composition, nor with an effect the source forbids", async () => {
   await mount();
-  assert.equal((await send("dragover", { effectAllowed: "all" })).prevented, true);
-  assert.equal((await send("dragover", { effectAllowed: "move" })).prevented, true);
-  assert.equal((await send("dragover", { effectAllowed: "none" })).prevented, false);
+  assert.deepEqual(await dragOver(0xffff), {
+    type: "dragover",
+    prevented: true,
+    effectAllowed: "all",
+    dropEffect: "copy",
+  });
+  assert.deepEqual(await dragOver(1), {
+    type: "dragover",
+    prevented: true,
+    effectAllowed: "copy",
+    dropEffect: "copy",
+  });
+  assert.deepEqual(await dragOver(16), {
+    type: "dragover",
+    prevented: true,
+    effectAllowed: "move",
+    dropEffect: "move",
+  });
+  assert.equal((await dragOver(0))?.prevented, false);
   await page.eval("cf.setEditable(false); true");
-  assert.equal((await send("dragover", { effectAllowed: "all" })).prevented, false);
-  await page.eval("cf.setEditable(true); true");
+  assert.equal((await dragOver(0xffff))?.prevented, false);
+  await page.eval("cf.setEditable(true); cf.field().focus(); true");
   await ime("に");
-  assert.equal((await send("dragover", { effectAllowed: "all" })).prevented, false);
+  assert.equal((await dragOver(0xffff))?.prevented, false);
   await commit("日");
 });
 
@@ -264,7 +310,11 @@ test("a drag that began in the field is ignored when it drops, and a drag from o
   );
   assert.match(own, /application\/x-pardner-field-/);
   assert.equal(await text(), "ab");
-  await send("drop", { types: { "text/plain": "X" } });
+  // The drop from outside is a real one, at the end of the text, where the engine would put the caret.
+  const point = await page.eval<{ x: number; y: number }>("cf.endPoint()");
+  const data = { items: [{ mimeType: "text/plain", data: "X" }], dragOperationsMask: 1 };
+  for (const type of ["dragEnter", "dragOver", "drop"])
+    await page.cdp("Input.dispatchDragEvent", { type, ...point, data });
   assert.equal(await text(), "abX");
 });
 
@@ -305,9 +355,11 @@ test("a chip with no marker is numbered as Swift numbers it, and copy and cut wr
     await page.eval("[...document.querySelectorAll('.pd-chip')].map((c) => c.textContent)"),
     ["Image 1", "Image 1", "Image 2"],
   );
-  await page.eval("cf.placeSelection(0, 2, 0, 3); true");
-  await page.until("cf.selected() !== null");
+  // The second chip is the draft's first marker: it shows Image 1 and copies [Image 1]; the third is the second marker.
+  await page.eval("cf.placeSelection(0, 1, 0, 2); true");
   assert.equal((await send("copy")).copied, "[Image 1]");
+  await page.eval("cf.placeSelection(0, 2, 0, 3); true");
+  assert.equal((await send("copy")).copied, "[Image 2]");
   await page.eval("cf.placeSelection(0, 0, 0, 1); true");
   assert.equal((await send("copy")).copied, "");
   assert.equal((await send("cut")).copied, "");
@@ -511,7 +563,7 @@ test("a draft is given as the card holds it: restored reads Markdown, typed does
   await page.eval("cf.field().setDraft({ text: 'a\\uFFFCb\\uFFFC', markers: ['p1'] }); true");
   assert.deepEqual((await page.eval<{ markers: unknown[] }>("cf.field().draft()")).markers, [
     "p1",
-    null,
+    undefined,
   ]);
   assert.equal((await page.eval<{ canUndo: boolean }>("cf.field().state()")).canUndo, false);
 });

@@ -1,7 +1,7 @@
 /**
  * The field's events on the real page (plan 12.6, U5c; probe C's `c-input`): each is read, the rules of `editor.ts` decide, and the
  * model changes. `beforeinput` is cancelled and turned into an operation, except while an input method composes, when the page
- * rewrites nothing and takes the engine's text at `compositionend`. A paste or a drop of files goes to the card through the port and
+ * rewrites nothing and takes the engine's text at `compositionend` (a `compositionend` on a field that is no longer editable is an abort: nothing is committed). A paste or a drop of files goes to the card through the port and
  * never into the field's DOM; text goes in through the model. No clipboard is read but the event's own `DataTransfer`.
  */
 import {
@@ -117,7 +117,12 @@ export function bindInput(
     sync();
     editor.compositionStart();
   });
-  on<CompositionEvent>(root, "compositionend", (e) => editor.compositionEnd(e.data ?? ""));
+  on<CompositionEvent>(root, "compositionend", (e) => {
+    // Chromium commits a composition at once when the field stops being editable (the composer is not ready), and sends this event
+    // with the text it committed: a composer that takes no edit takes that text no more than a paste (measured, Electron's Chromium).
+    if (root.isContentEditable) editor.compositionEnd(e.data ?? "");
+    else editor.abortComposition();
+  });
 
   on<ClipboardEvent>(root, "paste", (e) => {
     e.preventDefault();

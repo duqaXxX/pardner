@@ -76,6 +76,10 @@ interface Api {
       inputType?: string;
     },
   ) => { prevented: boolean; copied: string };
+  /** The drag events the document heard since the last mount, as the field's handlers left them (a listener on the document runs after the field's). */
+  drags: () => { type: string; prevented: boolean; effectAllowed: string; dropEffect: string }[];
+  /** A point inside the field that is the end of its text (a drop there lands after it). */
+  endPoint: () => { x: number; y: number };
   chipCentre: (index: number) => { x: number; y: number; left: number; width: number } | null;
   firstLineHeight: () => number;
   fill: (lines: number) => void;
@@ -125,7 +129,21 @@ EventTarget.prototype.addEventListener = function (...args: Parameters<typeof ad
   return add.apply(this, args);
 };
 
+let dragLog: ReturnType<Api["drags"]> = [];
+for (const type of ["dragover", "drop"])
+  document.addEventListener(type, (e) => {
+    const data = (e as DragEvent).dataTransfer;
+    dragLog.push({
+      type,
+      prevented: e.defaultPrevented,
+      effectAllowed: data?.effectAllowed ?? "",
+      dropEffect: data?.dropEffect ?? "",
+    });
+  });
+cf.drags = () => dragLog;
+
 cf.mount = (config = {}) => {
+  dragLog = [];
   current?.destroy();
   hostEl?.remove();
   editableNow = true;
@@ -184,6 +202,8 @@ cf.setEditable = (editable) => {
 cf.field = () => current as Field;
 cf.seen = () => ({ ...log });
 cf.forget = () => {
+  // The drag events too: a drag read after this must be one that came after it.
+  dragLog = [];
   log.keys = [];
   log.changes = [];
   log.files = [];
@@ -205,12 +225,19 @@ cf.selected = () => {
   const s = getSelection();
   return s && s.rangeCount > 0 ? { a: pos(0, s.anchorOffset), f: pos(0, s.focusOffset) } : null;
 };
-/** A selection in the first line's text node, which the page's own text puts at the offsets. */
+/**
+ * A selection between two model offsets: inside the line's text node when it has one, else (a line of chips alone, whose
+ * children are the chips) at the child of that index.
+ */
 cf.placeSelection = (b, o, fb = b, fo = o) => {
-  const line = root().children[b] as HTMLElement;
-  const text = (el: Element) => el.firstChild as Node;
-  const to = root().children[fb] as HTMLElement;
-  getSelection()?.setBaseAndExtent(text(line), o, text(to), fo);
+  const point = (line: number, offset: number): [Node, number] => {
+    const el = root().children[line] as HTMLElement;
+    const first = el.firstChild as Node;
+    return first.nodeType === Node.TEXT_NODE ? [first, offset] : [el, offset];
+  };
+  const [anchor, anchorAt] = point(b, o);
+  const [focus, focusAt] = point(fb, fo);
+  getSelection()?.setBaseAndExtent(anchor, anchorAt, focus, focusAt);
 };
 
 /** An event the platform builds for the field: a clipboard or drag event over a `DataTransfer` of the event's own, never the system's. */
@@ -244,6 +271,16 @@ cf.sendEvent = (type, init) => {
   return { prevented: event.defaultPrevented, copied: data.getData("text/plain") };
 };
 
+cf.endPoint = () => {
+  const walker = document.createTreeWalker(root(), NodeFilter.SHOW_TEXT);
+  let last: Node | null = null;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) last = n;
+  const range = document.createRange();
+  if (last) range.selectNodeContents(last);
+  const rect = range.getBoundingClientRect();
+  // Just before the end of the last character: the point's nearest caret position is the text's end.
+  return { x: Math.round(rect.right - 1), y: Math.round(rect.top + rect.height / 2) };
+};
 cf.chipCentre = (index) => {
   const chip = root().querySelectorAll("[data-atom]")[index]?.getBoundingClientRect();
   return chip

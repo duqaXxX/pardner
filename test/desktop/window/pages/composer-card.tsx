@@ -87,6 +87,8 @@ const tool =
     globalThis.__toolArgs.push(args.length);
   };
 globalThis.__commands = [];
+// One object for every read: `useSyncExternalStore` takes a `get` that returns a new one each time for a change and renders without end.
+const STILL = { active: [], composing: false, reading: false };
 const part: FieldPart = {
   mount(element) {
     const host = element as HTMLElement;
@@ -104,7 +106,7 @@ const part: FieldPart = {
     };
   },
   subscribe: () => () => {},
-  get: () => ({ active: [], composing: false, reading: false }),
+  get: () => STILL,
   tool: () => true,
   focus() {},
   attach: tool("attach"),

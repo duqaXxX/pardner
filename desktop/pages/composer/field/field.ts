@@ -173,9 +173,8 @@ export function createField(host: HTMLElement, port: FieldPort): Field {
     const shown = port.label();
     const editable = port.editable?.() !== false;
     root.contentEditable = editable ? "true" : "false";
-    // A field that stops taking edits gets no `compositionend` of its own to close the one it held: the model ends it, as it was (an
-    // empty text in place of a selection would take the selection out).
-    if (!editable && editor.composing) editor.abortComposition();
+    // A field that stops taking edits has its composition committed by the engine, whose `compositionend` the input events turn into
+    // an abort: the model stays as it was (an empty text in place of a selection would take the selection out).
     label.hidden = shown === undefined;
     if (shown && label.textContent !== shown.name) label.textContent = shown.name;
     paint(editor.state.doc);
