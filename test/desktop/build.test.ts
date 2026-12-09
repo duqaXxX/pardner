@@ -87,6 +87,11 @@ test("each page builds: a relative script, no inline script, its own code in the
   const reply = builtPage(out, join("reply", "index.html"));
   assert.match(reply.script, /^\.\.\/assets\/reply-[\w-]+\.js$/);
   assert.match(readFileSync(join(out, "reply", reply.script), "utf8"), /pd-reply-foot/);
+
+  // The composer window's page, which `app://composer/` serves.
+  const composer = builtPage(out, join("composer", "index.html"));
+  assert.match(composer.script, /^\.\.\/assets\/composer-[\w-]+\.js$/);
+  assert.match(readFileSync(join(out, "composer", composer.script), "utf8"), /pd-composer-window/);
 });
 
 test("the pages' stylesheets point at the four font files, built as files and not inlined", () => {

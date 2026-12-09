@@ -11,7 +11,7 @@ import { BOT } from "../rows/session.ts";
 import { computed } from "../window/components.ts";
 import type { Page } from "../window/page-driver.ts";
 import { GALLERY_HOSTILE } from "../window/pages/gallery-texts.ts";
-import { frames } from "../window/shell.ts";
+import { calls, frames } from "../window/shell.ts";
 import { has, more, openParts, problems, profile, show, tell } from "./page.ts";
 
 /** Every hostile text of the gallery, as one. */
@@ -58,7 +58,7 @@ async function openList() {
 
 // MARK: the row
 
-test("the row says what the session does while it runs, with the bot and a Stop that waits for the composer", async () => {
+test("the row says what the session does while it runs, with the bot and a live Stop", async () => {
   const talk = new Talk();
   await show(page, talk);
   assert.deepEqual(await texts(page, WORDS), ["Working…"]);
@@ -69,9 +69,16 @@ test("the row says what the session does while it runs, with the bot and a Stop 
   assert.equal((await rect(page, ".pd-activity .pd-avatar")).width, 20);
   const stop = '[aria-label="Stop the session"]';
   assert.deepEqual(await texts(page, stop), ["Stop"]);
-  assert.equal(await page.eval(`document.querySelector('${stop}').disabled`), true);
-  assert.equal(await page.style(stop, "cursor"), "default");
+  assert.equal(await page.eval(`document.querySelector('${stop}').disabled`), false);
+  assert.equal(await page.style(stop, "cursor"), "pointer");
   assert.equal((await rect(page, stop)).height, 28);
+  // One press, one word of the daemon to the session's bot, in its thread (`SessionStopButton` of the Swift app).
+  await page.click(stop);
+  const sent = (await calls(page, "send")) as { message: { text: string; control: boolean } }[];
+  assert.deepEqual(
+    sent.map((call) => [call.message.text, call.message.control]),
+    [["/stop", true]],
+  );
   assert.equal(
     await page.style(WORDS, "color"),
     await computed(page, "color", "var(--color-muted)"),

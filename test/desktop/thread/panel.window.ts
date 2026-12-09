@@ -63,22 +63,24 @@ function long(lines = 60): Talk {
 
 // MARK: what opens it, and its column
 
-test("a summary's click opens the panel: head, list and foot in one column, the list at its end", async () => {
+test("a summary's click opens the panel: head, list, foot and composer in one column, the list at its end", async () => {
   const talk = long();
   await app(talk);
   assert.equal(await count(page, PANEL), 0);
   await openThread(talk.prompt);
   await page.until(has(`${PANEL} .pd-activity`));
-  const [panel, head, replies, foot] = [
+  const [panel, head, replies, foot, composer] = [
     await rect(page, PANEL),
     await rect(page, `${PANEL} .pd-thread-head`),
     await rect(page, LIST),
     await rect(page, `${PANEL} .pd-activity`),
+    await rect(page, `${PANEL} .pd-composer`),
   ];
   assert.equal(head.top, panel.top);
   assert.ok(Math.abs(replies.top - head.bottom) <= 1, `${replies.top} under ${head.bottom}`);
   assert.ok(replies.bottom <= foot.top + 1);
-  assert.ok(Math.abs(foot.bottom - panel.bottom) <= 12, `${foot.bottom} at ${panel.bottom}`);
+  assert.ok(Math.abs(foot.bottom - composer.top) <= 12, `${foot.bottom} over ${composer.top}`);
+  assert.ok(Math.abs(composer.bottom - panel.bottom) <= 1, `${composer.bottom} at ${panel.bottom}`);
   assert.equal(await page.style(PANEL, "overflow-y"), "visible", "the panel does not scroll");
   assert.equal(
     await page.eval(`((l) => l.scrollHeight > l.clientHeight)(document.querySelector("${LIST}"))`),

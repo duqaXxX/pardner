@@ -8,6 +8,8 @@
  * would otherwise leave it focused for a Return to press, as the Swift app's buttons, which take no focus, never do.
  */
 import { type CSSProperties, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
+import type { Stopper } from "../../composer/view/composers.ts";
+import { StopButton } from "../../composer/view/stop-button.tsx";
 import { cardState } from "../cards/state.ts";
 import type { Answers } from "../cards/store.ts";
 import { RequestCard, useCardWorld } from "../cards/view.tsx";
@@ -31,6 +33,8 @@ export interface RowProps {
   selected: boolean;
   look: RowLook;
   answers: Answers;
+  /** What Stop sends through (the composer's part); without it Stop is drawn off. */
+  stop?: Stopper | undefined;
   onOpen(): void;
   onChannel(): void;
   /** The list takes the keyboard. */
@@ -186,6 +190,7 @@ export function SessionRow({
   selected,
   look,
   answers,
+  stop,
   onOpen,
   onChannel,
   onKeys,
@@ -293,16 +298,15 @@ export function SessionRow({
               <RowAnswers key={request.key} answers={answers} request={request} />
             )}
             {!ended && (
-              <button
-                type="button"
+              <StopButton
+                stop={stop}
+                channel={row.channel}
+                thread={row.thread}
                 className="pd-board-act pd-board-stop"
-                title="Stop"
-                aria-label="Stop the session"
-                disabled
               >
                 <span className="pd-board-square" aria-hidden="true" />
                 <span className="pd-board-stop-word">Stop</span>
-              </button>
+              </StopButton>
             )}
           </div>
           <Time row={row} />

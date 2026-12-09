@@ -9,7 +9,9 @@ import {
   setupOf,
 } from "../host-interface.ts";
 import { checkedLink, checkedPath, safeName } from "./checks.ts";
-import { readChosenAll } from "./files.ts";
+import type { Drafts } from "./composer-drafts.ts";
+import type { Setups } from "./composer-setup.ts";
+import { offerChosen, readChosenAll } from "./files.ts";
 import type { PrefsStore } from "./prefs.ts";
 import { type MainHandlers, Refusal, type Router } from "./router.ts";
 
@@ -29,6 +31,8 @@ export interface Windows {
   take(id: number): Content | null;
   fit(id: number, height: number): void;
   close(id: number): void;
+  /** The id of the open window that is the first set-up of `bot` in `channel`; none when there is none (a change, another bot, a closed window). */
+  setupWindow(channel: string, bot: string): number | undefined;
   /** Raises the main window, opening it when it is closed (resolves when it has loaded), and gives it the thread to show. */
   showMain(target?: MainTarget): Promise<unknown>;
 }
@@ -69,27 +73,42 @@ export function createMainHandlers(deps: {
   system: System;
   prefs: PrefsStore;
   router: Pick<Router, "deliver">;
+  /** The composer's drafts: its requests are the store's own. */
+  drafts: Drafts;
+  /** The first mention of a bot not set up: the flow that holds the composer's message while its set-up works. */
+  setups: Setups;
   /** The name of a save's stage; tests pin it to make two saves meet. */
   stageName?: () => string;
 }): Omit<MainHandlers, "appInfo"> {
-  const { windows, system, prefs, router } = deps;
+  const { windows, system, prefs, router, drafts, setups } = deps;
   const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
   const deliver = <E extends Parameters<Router["deliver"]>[0]>(event: E, payload: Events[E]) =>
     router.deliver(event, payload);
   return {
-    openWindow: async (_from, { content }) => {
+    openWindow: async (from, { content }) => {
       if (
         content.kind === "file" &&
         content.source.is === "path" &&
         !checkedPath(content.source.path)
       )
         throw new Refusal("window:open", "wrong shape");
-      return windows.open(content);
+      const answer = await windows.open(content);
+      // A first set-up another window opened (a channel's settings) holds the channel's own composer's message; a change holds none.
+      if (
+        content.kind === "form" &&
+        content.form.is === "setup" &&
+        content.form.mode === "first" &&
+        answer?.is === "opened"
+      )
+        setups.opened(from, content.form.channel, content.form.bot);
+      return answer;
     },
     setupStep: (from, { step }) => {
       // The router lets only a set-up's window send this, so its binding names both.
       const setup = setupOf(from.kind, from.binding);
-      if (setup) deliver("setup:changed", { ...setup, step });
+      if (!setup) return;
+      deliver("setup:changed", { ...setup, step });
+      setups.step(from.id, step);
     },
     windowContent: (from) => windows.take(from.id),
     fitWindow: (from, { height }) => {
@@ -131,9 +150,13 @@ export function createMainHandlers(deps: {
     writeClipboard: async (_from, { text }) => {
       await system.writeText(text);
     },
-    openPanel: async (from, { purpose }) => {
+    openPanel: async (from, { purpose, place }) => {
       const paths = await system.pickFiles(from.id, purpose);
-      return paths.length === 0 ? null : readChosenAll(paths);
+      if (paths.length === 0) return null;
+      // With a place the files go to that draft, each read or refused by its own name; the router let only the composing windows ask.
+      // The pick reads them one at a time, after judging each by its size.
+      if (place === undefined) return readChosenAll(paths);
+      return { picked: await drafts.pick(from, { place, files: await offerChosen(paths) }) };
     },
     savePanel: async (from, { name, bytes }) => {
       const path = await system.pickSavePath(from.id, safeName(name));
@@ -184,5 +207,13 @@ export function createMainHandlers(deps: {
     // and the contract has no "unknown": the platform's answer is not known here, so this is the
     // word for "not asked". The Notifications pane is P10's, and it needs a word or a request added.
     notificationAccess: () => "undecided",
+    draft: (from, argument) => drafts.draft(from, argument),
+    setDraft: (from, argument) => drafts.set(from, argument),
+    attach: (from, argument) => drafts.attach(from, argument),
+    removeFile: (from, argument) => drafts.remove(from, argument),
+    sendDraft: (from, argument) => drafts.send(from, argument),
+    dismiss: (from, argument) => drafts.dismiss(from, argument),
+    settled: (from, argument) => drafts.settled(from, argument),
+    askSetup: (from, argument) => setups.ask(from, argument),
   };
 }

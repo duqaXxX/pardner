@@ -1,0 +1,579 @@
+/*
+ * The composer's card and the rows on their way (`ComposerView.swift`, `SessionSettingsView.swift`). The card stands alone on the messages' ground,
+ * 20 from its sides and its foot, the same in the conversation and in the thread panel. Sizes are the Swift views' own: a tool is 28 by 28, the
+ * send button 38 by 30, the card's corners the container's radius.
+ */
+.pd-composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 var(--space-margin) var(--space-margin);
+}
+
+.pd-composer-line {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-composer-card {
+  min-width: 0;
+  border: 1px solid var(--color-composer-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 1px 1px var(--color-composer-shadow);
+}
+
+/* A composer that is not ready is dimmed; the notice above it is not. */
+.pd-composer-body {
+  opacity: 0.5;
+}
+
+.pd-composer-body[data-ready] {
+  opacity: 1;
+}
+
+.pd-composer-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-gap);
+  padding: var(--space-gap) 14px;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.pd-composer-notice p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pd-composer-notice-mark {
+  display: flex;
+  height: 20px;
+  align-items: center;
+  color: var(--color-del-text);
+}
+
+.pd-composer-notice button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+}
+
+/* The host of the field: the field's own code writes inside it, React never does. It scrolls (`.scroll`) past its maximum. */
+.pd-composer-field {
+  min-height: 58px;
+  /* Swift's field grows from two lines to eight and then scrolls: eight 17 px lines and the padding. */
+  max-height: 160px;
+  padding: 12px 14px;
+  /* The host scrolls on both axes (`.scroll`): a long string with no break wraps, and no horizontal bar appears. */
+  overflow-wrap: anywhere;
+}
+
+.pd-composer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 6px var(--space-gap);
+  border-top: 1px solid var(--color-line);
+  container-type: inline-size;
+}
+
+/* The row's right end: pushed to the right, on the first line or, where the row wraps (the thread panel's least width), on the second. */
+.pd-composer-end {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding-left: var(--space-gap);
+}
+
+.pd-tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.pd-tool[data-anchor] {
+  anchor-name: --pd-settings;
+}
+
+.pd-tool[data-chosen] {
+  background: var(--color-raised);
+}
+
+.pd-tool:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--color-hover);
+}
+
+.pd-tool:disabled,
+.pd-tool[aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+.pd-tool:focus-visible,
+.pd-send:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--color-brand));
+  outline-offset: 1px;
+}
+
+/* A tool that is not there yet: drawn as the others are, the reason its title. */
+.pd-commands {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.45;
+}
+
+.pd-commands > span:first-child {
+  color: var(--color-muted);
+}
+
+.pd-composer-hint {
+  flex: none;
+  padding: 0 6px;
+  color: var(--color-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Where the row has not the room: the hint goes first, then the Commands button's word; the buttons stay (the widths are the row's
+   own, measured in `composer-card.window.ts`). */
+@container (max-width: 540px) {
+  .pd-composer-hint {
+    display: none;
+  }
+}
+
+@container (max-width: 430px) {
+  .pd-commands-word {
+    display: none;
+  }
+
+  .pd-commands {
+    padding: 0 9px;
+  }
+}
+
+.pd-send {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-brand);
+  color: var(--color-brand-ink);
+}
+
+/* A grey chip while Return would not send. */
+.pd-send:disabled {
+  background: var(--color-raised);
+  color: var(--color-muted);
+}
+
+/* The settings popover opens over its button, towards the row's start. Its `display` is the popover's own. */
+.pd-settings {
+  position-anchor: --pd-settings;
+  position-area: block-start span-inline-start;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  inset: auto;
+  width: 300px;
+  margin: 6px 0;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px var(--color-composer-shadow);
+  color: var(--color-text);
+}
+
+.pd-settings-heading {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.pd-settings-pickers {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px 8px;
+}
+
+.pd-settings-pickers > label,
+.pd-settings-pickers > span {
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pd-settings-pickers select:disabled,
+.pd-settings-modes button:disabled {
+  opacity: 0.4;
+}
+
+.pd-settings-modes {
+  display: flex;
+  justify-self: stretch;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+}
+
+.pd-settings-modes button {
+  flex: 1;
+  padding: 3px 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  text-align: center;
+}
+
+.pd-settings-modes button[aria-pressed="true"] {
+  background: var(--color-brand);
+  color: var(--color-brand-ink);
+}
+
+.pd-settings-modes button:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.pd-settings-note,
+.pd-settings-foot {
+  margin: 10px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-settings hr {
+  margin: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+}
+
+/* The rows on their way, in the list's pending slot: in the conversation each is a band as a message's is, in the thread the list pads it. */
+.pd-pending {
+  min-width: 0;
+}
+
+.pd-pending:not([data-thread]) {
+  padding: var(--space-gap) var(--space-margin);
+}
+
+.pd-pending .pd-msg {
+  align-items: flex-start;
+}
+
+.pd-pending-line {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-pending-line[data-bad] {
+  color: var(--color-del-text);
+}
+
+.pd-pending-file {
+  color: var(--color-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.pd-pending-progress {
+  width: 160px;
+  height: 4px;
+  accent-color: var(--color-muted);
+}
+
+.pd-pending-dismiss {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+}
+
+/* The bot list, over the card while a leading `@` waits for a pick (`BotList`). */
+.pd-bot-list {
+  display: flex;
+  flex-direction: column;
+  /* About four and a half rows (34 px each), then the list scrolls (`.scroll`): the half row tells that there are more. */
+  max-height: 156px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+}
+
+.pd-bot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-gap);
+  padding: 6px var(--space-gap);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+}
+
+.pd-bot[data-current] {
+  background: var(--color-raised);
+}
+
+/* A long name breaks inside the list instead of running past it. */
+.pd-bot-name,
+.pd-bot-handle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pd-bot-handle {
+  color: var(--color-muted);
+}
+
+/* The formatting row, above the files and the field, with a rule under it; where the row has not the room it wraps, as the tool row below. */
+.pd-formatting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px var(--space-gap);
+  border-bottom: 1px solid var(--color-line);
+  /* Two cards are on one page (the channel's and the thread's): without a scope of its own the paragraph menu and the link popover would
+     anchor to the last button of that name in the page, the other composer's. */
+  anchor-scope: --pd-paragraph, --pd-link;
+}
+
+.pd-glyph-bold {
+  font-weight: 800;
+}
+
+.pd-glyph-italic {
+  font-family: serif;
+  font-style: italic;
+}
+
+.pd-glyph-strike {
+  text-decoration: line-through;
+}
+
+.pd-paragraph-anchor,
+.pd-link-anchor {
+  display: inline-flex;
+}
+
+.pd-paragraph-anchor {
+  anchor-name: --pd-paragraph;
+}
+
+.pd-link-anchor {
+  anchor-name: --pd-link;
+}
+
+/* The paragraph menu and the link popover open under their buttons; the popover's own `display` is left alone. */
+.pd-paragraph-menu,
+.pd-link-pop {
+  inset: auto;
+  margin: 4px 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px var(--color-composer-shadow);
+  color: var(--color-text);
+}
+
+.pd-paragraph-menu {
+  position-anchor: --pd-paragraph;
+  position-area: block-end span-inline-end;
+  padding: 4px;
+}
+
+.pd-link-pop {
+  position-anchor: --pd-link;
+  position-area: block-end span-inline-end;
+  /* From the fifth tool the popover would pass the window's right edge: it opens towards the left there. */
+  position-try-fallbacks: flip-inline;
+}
+
+.pd-paragraph-menu button {
+  display: block;
+  width: 100%;
+  padding: 4px var(--space-gap) 4px 22px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  text-align: start;
+}
+
+.pd-paragraph-menu button:hover {
+  background: var(--color-hover);
+}
+
+/* The style the caret's paragraph has shows a check in the room the others leave empty. */
+.pd-paragraph-menu button[aria-pressed="true"]::before {
+  content: "✓";
+  position: absolute;
+  margin-inline-start: -16px;
+}
+
+/* The files above the field: an icon, the name and a button that removes the file (`AttachmentChips`). */
+.pd-composer-files {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px 0;
+}
+
+.pd-file-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-size: 13px;
+}
+
+.pd-file-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+  color: var(--color-muted);
+}
+
+.pd-file-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-file-chip button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+}
+
+/* The small composer's place while its window is open (`WindowStub`): a dashed card with one line and its link. */
+.pd-composer-stub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 var(--space-margin) var(--space-margin);
+  padding: 12px 14px;
+  border: 1px dashed var(--color-composer-line);
+  border-radius: var(--radius-container);
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.pd-composer-stub svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.pd-composer-stub button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-brand);
+  font: inherit;
+}
+
+.pd-composer-stub button:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--color-brand));
+  outline-offset: 1px;
+}
+
+/* The composer's own window: the card takes all of it and its field grows with it, as `ComposerView` with `inWindow`. */
+.pd-composer[data-window] {
+  flex: 1;
+  min-height: 0;
+}
+
+.pd-composer[data-window] .pd-composer-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pd-composer[data-window] .pd-composer-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pd-composer[data-window] .pd-composer-field {
+  flex: 1;
+  max-height: none;
+}

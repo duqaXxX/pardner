@@ -10,6 +10,8 @@ import { createRoot } from "react-dom/profiling";
 import "../../../../desktop/pages/shared/tokens.css";
 import "../../../../desktop/pages/shared/base.css";
 import type { DevicesState, HostApi, MenuItem } from "../../../../desktop/host-interface.ts";
+import { inFrame } from "../../../../desktop/pages/composer/view/animation-frame.ts";
+import { createComposers } from "../../../../desktop/pages/composer/view/composers.ts";
 import { Frame } from "../../../../desktop/pages/frame.tsx";
 import type { Ask } from "../../../../desktop/pages/shared/deletion/ask.ts";
 import { personDevices } from "../../../../desktop/pages/shared/deletion/offer.ts";
@@ -70,6 +72,21 @@ globalThis.__renders = [];
 
 const store = startReading(window.host, { messages: true, pages: false });
 let devices: DevicesState | undefined;
+// What Stop is judged from: the reading and the device list.
+const heard = new Set<() => void>();
+const composers = createComposers({
+  host: window.host,
+  frame: inFrame,
+  world: () => ({ reading: store.snapshot().reading, devices }),
+  changes: (listener) => {
+    const off = store.subscribe(listener);
+    heard.add(listener);
+    return () => {
+      off();
+      heard.delete(listener);
+    };
+  },
+});
 const menus = {
   host: {
     popMenu: ({ items }: { items: MenuItem[] }) =>
@@ -126,6 +143,7 @@ function render(): void {
                 store={store}
                 channel={shown.channel}
                 thread={shown.thread}
+                stop={composers.stop}
                 onTask={(line) => void globalThis.__parts.tasks.push(line.ref.name)}
               />
             </Profiler>
@@ -138,6 +156,7 @@ function render(): void {
 
 window.host.onDevices((list) => {
   devices = list;
+  for (const listener of [...heard]) listener();
   render();
 });
 globalThis.showParts = (shown) => {

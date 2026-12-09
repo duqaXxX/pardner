@@ -1,0 +1,455 @@
+/**
+ * The field's decisions that need no DOM (U5c): which key the card is asked about, what Return does when the card does not take it,
+ * which part of a clipboard wins, where a drop lands, the composition's rule driven by a fake event source, and the model's change for
+ * each `beforeinput` type with its undo step. The page's events and the real engine are the window tests'.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  beforeInputVerdict,
+  dropEdge,
+  Editor,
+  type FieldKey,
+  firstLineTall,
+  type Hooks,
+  isBlank,
+  type KeyInfo,
+  keyAsked,
+  markersOf,
+  pasted,
+  selectedText,
+  shortcutOf,
+  withNeighbours,
+} from "../../../../desktop/pages/composer/field/editor.ts";
+import {
+  block,
+  collapsed,
+  doc,
+  emptyDoc,
+  type FieldState,
+  pos,
+  run,
+  sel,
+} from "../../../../desktop/pages/composer/field/model.ts";
+import { restored } from "../../../../desktop/pages/composer/field/parse.ts";
+import { md, state } from "./rig.ts";
+
+const key = (name: string, more: Partial<KeyInfo> = {}): KeyInfo => ({
+  key: name,
+  shiftKey: false,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  repeat: false,
+  ...more,
+});
+const at = (d: ReturnType<typeof doc>, a: number, o: number, f = a, p = o): FieldState => ({
+  doc: d,
+  sel: sel(pos(a, o), pos(f, p)),
+  pending: null,
+});
+const plain = (...lines: string[]) => doc(lines.map((l) => block("p", l ? [run(l)] : [])));
+
+test("the card is asked about Return, with Shift and with Command, and about nothing with Control or Option", () => {
+  const st = state(plain("a"));
+  assert.equal(keyAsked(key("Enter"), st)?.key, "Enter");
+  assert.equal(keyAsked(key("Enter", { shiftKey: true }), st)?.shift, true);
+  assert.equal(keyAsked(key("Enter", { metaKey: true }), st)?.meta, true);
+  assert.equal(keyAsked(key("Enter", { repeat: true }), st)?.repeat, true);
+  assert.equal(keyAsked(key("Enter", { ctrlKey: true }), st), undefined);
+  assert.equal(keyAsked(key("Enter", { altKey: true }), st), undefined);
+});
+
+test("Tab, Escape and the up and down arrows go to the card, a Tab with a modifier does not", () => {
+  const st = state(plain("a"));
+  for (const k of ["Tab", "Escape", "ArrowUp", "ArrowDown"]) {
+    assert.equal(keyAsked(key(k), st)?.key, k);
+    assert.equal(keyAsked(key(k, { shiftKey: true }), st)?.shift, true);
+    assert.equal(keyAsked(key(k, { metaKey: true }), st), undefined);
+    assert.equal(keyAsked(key(k, { altKey: true }), st), undefined);
+  }
+  assert.equal(keyAsked(key("ArrowLeft"), st), undefined);
+  assert.equal(keyAsked(key("a"), st), undefined);
+});
+
+test("the right arrow is the card's only in an empty field, and without Shift", () => {
+  assert.equal(keyAsked(key("ArrowRight"), state(emptyDoc()))?.empty, true);
+  assert.equal(keyAsked(key("ArrowRight"), state(plain("a"))), undefined);
+  assert.equal(keyAsked(key("ArrowRight", { shiftKey: true }), state(emptyDoc())), undefined);
+  assert.equal(keyAsked(key("ArrowRight", { altKey: true }), state(emptyDoc())), undefined);
+  // An empty first line of a longer text is not an empty field.
+  assert.equal(keyAsked(key("ArrowRight"), state(plain("", "x"))), undefined);
+});
+
+test("Backspace is the card's only with the caret at the very start of the text", () => {
+  const d = plain("ab", "cd");
+  assert.equal(keyAsked(key("Backspace"), at(d, 0, 0))?.key, "Backspace");
+  assert.equal(keyAsked(key("Backspace"), at(d, 0, 1)), undefined);
+  assert.equal(keyAsked(key("Backspace"), at(d, 1, 0)), undefined);
+  // A selection from the start is a delete of the field's own.
+  assert.equal(keyAsked(key("Backspace"), at(d, 0, 0, 0, 1)), undefined);
+  assert.equal(keyAsked(key("Backspace", { altKey: true }), at(d, 0, 0)), undefined);
+  assert.equal(keyAsked(key("Backspace", { metaKey: true }), at(d, 0, 0)), undefined);
+});
+
+test("Backspace at an item's start, and Tab in a list, are the field's own and not asked as list keys", () => {
+  const list = doc([block("bullet", [run("a")]), block("bullet", [run("b")])]);
+  assert.equal(keyAsked(key("Backspace"), at(list, 1, 0)), undefined);
+  // Tab reaches the card (the bot list and the suggestion are its own); with nothing to take it the field adds no tab.
+  assert.equal(keyAsked(key("Tab"), at(list, 1, 0))?.key, "Tab");
+});
+
+test("Control-G is the window's key, and only with Control alone", () => {
+  const st = state(plain("a"));
+  assert.equal(keyAsked(key("g", { ctrlKey: true }), st)?.key, "g");
+  assert.equal(keyAsked(key("G", { ctrlKey: true }), st)?.key, "g");
+  assert.equal(keyAsked(key("g", { ctrlKey: true, metaKey: true }), st), undefined);
+  assert.equal(keyAsked(key("g"), st), undefined);
+});
+
+test("the shortcuts are Command's, and Command-U does nothing", () => {
+  const cmd = (k: string, more: Partial<KeyInfo> = {}) =>
+    shortcutOf(key(k, { metaKey: true, ...more }));
+  assert.equal(cmd("b"), "strong");
+  assert.equal(cmd("B"), "strong");
+  assert.equal(cmd("i"), "em");
+  assert.equal(cmd("z"), "undo");
+  assert.equal(cmd("Z", { shiftKey: true }), "redo");
+  assert.equal(cmd("u"), "swallow");
+  assert.equal(cmd("k"), undefined);
+  assert.equal(cmd("b", { altKey: true }), undefined);
+  assert.equal(cmd("b", { ctrlKey: true }), undefined);
+  assert.equal(shortcutOf(key("b")), undefined);
+});
+
+test("a beforeinput is applied outside a composition and left alone in one, except a new line", () => {
+  const e = (inputType: string, more = {}) => ({
+    inputType,
+    isComposing: false,
+    cancelable: true,
+    ...more,
+  });
+  assert.equal(beforeInputVerdict(false, e("insertText")), "apply");
+  assert.equal(beforeInputVerdict(false, e("deleteContentBackward")), "apply");
+  assert.equal(beforeInputVerdict(false, e("insertFromPaste")), "cancel");
+  assert.equal(beforeInputVerdict(false, e("insertFromDrop")), "cancel");
+  assert.equal(
+    beforeInputVerdict(true, e("insertCompositionText", { isComposing: true, cancelable: false })),
+    "leave",
+  );
+  assert.equal(beforeInputVerdict(true, e("insertText")), "leave");
+  assert.equal(beforeInputVerdict(true, e("insertParagraph")), "cancel");
+  assert.equal(beforeInputVerdict(true, e("insertLineBreak")), "cancel");
+  assert.equal(beforeInputVerdict(false, e("insertParagraph", { isComposing: true })), "cancel");
+  // A new line the engine does not let be cancelled is left, not applied.
+  assert.equal(beforeInputVerdict(true, e("insertParagraph", { cancelable: false })), "leave");
+});
+
+test("a file that is no picture, or a picture with no text, is a file; a picture with text beside it is the text", () => {
+  const png = { type: "image/png" };
+  const pdf = { type: "application/pdf" };
+  assert.deepEqual(pasted([pdf], "report.pdf"), { is: "files" });
+  assert.deepEqual(pasted([png], ""), { is: "files" });
+  assert.deepEqual(pasted([png], "a cell"), { is: "text", text: "a cell" });
+  assert.deepEqual(pasted([png, pdf], "x"), { is: "files" });
+  assert.deepEqual(pasted([], "hello"), { is: "text", text: "hello" });
+  assert.deepEqual(pasted([], ""), { is: "none" });
+});
+
+test("a pasted text loses its U+FFFC, and one that is only chips and blanks is nothing", () => {
+  assert.deepEqual(pasted([], "a￼b"), { is: "text", text: "ab" });
+  assert.deepEqual(pasted([], "￼ ￼\n"), { is: "none" });
+  assert.deepEqual(pasted([], "￼"), { is: "none" });
+  // A blank text is a text: only the chips made it empty.
+  assert.deepEqual(pasted([], "  "), { is: "text", text: "  " });
+});
+
+test("a paste is judged with the Characters it would join, and not across a line end", () => {
+  const d = plain("ab", "cd");
+  assert.equal(withNeighbours(d, sel(pos(0, 1)), "X"), "aXb");
+  assert.equal(withNeighbours(d, sel(pos(0, 1), pos(1, 1)), "X"), "aXd");
+  assert.equal(withNeighbours(d, sel(pos(0, 0)), "X"), "Xa");
+  assert.equal(withNeighbours(d, sel(pos(0, 2)), "X"), "bX");
+  assert.equal(withNeighbours(plain(""), sel(pos(0, 0)), "X"), "X");
+  // The Character before is a whole one: a letter with its combining mark.
+  assert.equal(withNeighbours(plain("éx"), sel(pos(0, 2)), "Y"), "éYx");
+});
+
+test("a copy writes the lines of the selection and each chip as its number in the whole text", () => {
+  const d = doc([
+    block("p", [run("one "), run("￼", {}, "p1"), run(" two")]),
+    block("bullet", [run("three "), run("￼", {}, "p2")]),
+    block("p", [run("end")]),
+  ]);
+  assert.equal(
+    selectedText(d, sel(pos(0, 0), pos(2, 3))),
+    "one [Image 1] two\nthree [Image 2]\nend",
+  );
+  // The number is the chip's place in the whole text, not in the selection.
+  assert.equal(selectedText(d, sel(pos(1, 0), pos(1, 7))), "three [Image 2]");
+  assert.equal(selectedText(d, sel(pos(1, 7), pos(1, 0))), "three [Image 2]");
+  assert.equal(selectedText(d, sel(pos(0, 1), pos(0, 3))), "ne");
+  assert.equal(selectedText(d, sel(pos(0, 2))), "");
+});
+
+test("a drop on a chip lands at its near edge, and a drop elsewhere is the engine's point", () => {
+  const chip = { left: 100, width: 32 };
+  assert.deepEqual(dropEdge(110, chip, pos(2, 5)), pos(2, 5));
+  assert.deepEqual(dropEdge(120, chip, pos(2, 5)), pos(2, 6));
+  assert.deepEqual(dropEdge(131, chip, pos(2, 5)), pos(2, 6));
+});
+
+test("the chips are read in order, one the reader made with no marker as none", () => {
+  const d = restored("a￼b￼", ["m1"]);
+  assert.deepEqual(markersOf(d), ["m1", undefined]);
+  assert.deepEqual(markersOf(emptyDoc()), []);
+});
+
+test("the first line is tall with a chip in it and an empty field is blank", () => {
+  assert.equal(firstLineTall(doc([block("p", [run("￼", {}, "p")])])), true);
+  assert.equal(
+    firstLineTall(doc([block("p", [run("a")]), block("p", [run("￼", {}, "p")])])),
+    false,
+  );
+  assert.equal(isBlank(emptyDoc()), true);
+  assert.equal(isBlank(plain("")), true);
+  assert.equal(isBlank(plain("", "")), false);
+  assert.equal(isBlank(doc([block("bullet", [])])), false);
+});
+
+/** An editor with a fake event source: what it was told to draw, and how often the card heard it. */
+function rig() {
+  const log = {
+    draws: 0,
+    changes: 0,
+    invalid: [] as [number, number][],
+    composing: [] as boolean[],
+  };
+  const hooks: Hooks = {
+    draw: () => void log.draws++,
+    changed: () => void log.changes++,
+    invalidate: (a, b) => void log.invalid.push([a, b]),
+    composing: (on) => void log.composing.push(on),
+  };
+  return { editor: new Editor(hooks), log };
+}
+const type = (editor: Editor, text: string) => editor.input("insertText", text);
+
+test("typing is one undo step until the caret moves, and undo gives the text before it", () => {
+  const { editor, log } = rig();
+  for (const c of "abc") type(editor, c);
+  assert.equal(md(editor.state), "abc");
+  assert.equal(log.changes, 3);
+  editor.sync(sel(pos(0, 1)));
+  type(editor, "X");
+  assert.equal(md(editor.state), "aXbc");
+  assert.equal(editor.undo(), true);
+  assert.equal(md(editor.state), "abc");
+  assert.equal(editor.undo(), true);
+  assert.equal(md(editor.state), "");
+  assert.equal(editor.undo(), false);
+  assert.equal(editor.redo(), true);
+  assert.equal(md(editor.state), "abc");
+});
+
+test("Return is a step of its own, and a bullet's empty item ends the list", () => {
+  const { editor } = rig();
+  editor.load(restored("- a"));
+  editor.input("insertParagraph", null);
+  assert.equal(editor.state.doc.blocks.length, 2);
+  assert.equal(editor.state.doc.blocks[1]?.type, "bullet");
+  editor.input("insertParagraph", null);
+  assert.equal(editor.state.doc.blocks[1]?.type, "p");
+  editor.undo();
+  assert.equal(editor.state.doc.blocks[1]?.type, "bullet");
+});
+
+test("a delete by a word takes the engine's range when it gave one, else the model's word", () => {
+  const { editor } = rig();
+  editor.load(plain("one two three"));
+  editor.input("deleteWordBackward", null);
+  assert.equal(md(editor.state), "one two ");
+  editor.input("deleteWordBackward", null, [pos(0, 0), pos(0, 8)]);
+  assert.equal(md(editor.state), "");
+  editor.load(plain("abc"));
+  editor.input("deleteContentBackward", null, [pos(0, 0), pos(0, 3)]);
+  assert.equal(md(editor.state), "ab");
+});
+
+test("a spelling correction replaces the engine's range as a step of its own", () => {
+  const { editor } = rig();
+  editor.load(plain("helo world"));
+  editor.input("insertReplacementText", "hello", [pos(0, 0), pos(0, 4)]);
+  assert.equal(md(editor.state), "hello world");
+  editor.undo();
+  assert.equal(md(editor.state), "helo world");
+});
+
+test("a paste after typing is its own step, and a cut gives the text and removes it", () => {
+  const { editor } = rig();
+  type(editor, "ab");
+  editor.paste("CD");
+  assert.equal(md(editor.state), "abCD");
+  editor.undo();
+  assert.equal(md(editor.state), "ab");
+  editor.sync(sel(pos(0, 0), pos(0, 1)));
+  assert.equal(editor.cut(), "a");
+  assert.equal(md(editor.state), "b");
+  editor.undo();
+  assert.equal(md(editor.state), "ab");
+  editor.sync(sel(pos(0, 1)));
+  assert.equal(editor.cut(), null);
+});
+
+test("a drop point moves the caret first and ends the typing step", () => {
+  const { editor } = rig();
+  type(editor, "abc");
+  editor.moveTo(pos(0, 1));
+  editor.paste("X");
+  assert.equal(md(editor.state), "aXbc");
+  editor.undo();
+  assert.equal(md(editor.state), "abc");
+});
+
+test("a chip goes in at the caret and out by its id, each one step an undo brings back", () => {
+  const { editor } = rig();
+  type(editor, "ab");
+  editor.sync(sel(pos(0, 1)));
+  editor.atom("pic-1");
+  assert.deepEqual(markersOf(editor.state.doc), ["pic-1"]);
+  assert.equal(editor.removeAtom("pic-1"), true);
+  assert.deepEqual(markersOf(editor.state.doc), []);
+  assert.equal(editor.removeAtom("pic-1"), false);
+  editor.undo();
+  assert.deepEqual(markersOf(editor.state.doc), ["pic-1"]);
+});
+
+test("a tool is a step of its own; a refused link address changes nothing", () => {
+  const { editor } = rig();
+  type(editor, "hello");
+  editor.sync(sel(pos(0, 0), pos(0, 5)));
+  assert.equal(editor.tool("link", "javascript:alert(1)"), false);
+  assert.equal(md(editor.state), "hello");
+  assert.equal(editor.tool("link", "example.com"), true);
+  assert.equal(md(editor.state), "[hello](https://example.com)");
+  assert.equal(editor.tool("strong"), true);
+  editor.undo();
+  assert.equal(md(editor.state), "[hello](https://example.com)");
+  editor.tool("h1");
+  assert.equal(editor.state.doc.blocks[0]?.type, "h1");
+});
+
+test("the formatting types of beforeinput are the tools", () => {
+  const { editor } = rig();
+  type(editor, "ab");
+  editor.sync(sel(pos(0, 0), pos(0, 2)));
+  editor.input("formatBold", null);
+  assert.equal(md(editor.state), "**ab**");
+  editor.input("historyUndo", null);
+  assert.equal(md(editor.state), "ab");
+  editor.input("historyRedo", null);
+  assert.equal(md(editor.state), "**ab**");
+  // A type the field does not know changes nothing.
+  const before = editor.state;
+  editor.input("formatUnderline", null);
+  editor.input("insertFromYank", "z");
+  assert.equal(editor.state, before);
+});
+
+test("during a composition nothing is rewritten, and its end takes the engine's text in one step", () => {
+  const { editor, log } = rig();
+  type(editor, "ab");
+  editor.sync(sel(pos(0, 1)));
+  const drawn = log.draws;
+  editor.compositionStart();
+  assert.equal(editor.composing, true);
+  assert.deepEqual(log.composing, [true]);
+  // The engine's own updates, the card's calls and a selection read leave the model and the screen alone.
+  editor.input("insertText", "X");
+  editor.paste("Y");
+  // A chip the card gives waits for the end too (`input-fixes.test.ts`).
+  assert.equal(editor.tool("strong"), false);
+  assert.equal(editor.removeAtom("pic"), false);
+  assert.equal(editor.cut(), null);
+  assert.equal(editor.undo(), false);
+  assert.equal(editor.sync(sel(pos(0, 2))), false);
+  editor.moveTo(pos(0, 0));
+  assert.equal(log.draws, drawn);
+  assert.equal(md(editor.state), "ab");
+  editor.compositionEnd("日本");
+  assert.equal(md(editor.state), "a日本b");
+  assert.deepEqual(log.composing, [true, false]);
+  assert.deepEqual(log.invalid, [[0, 0]]);
+  // The caret the composition began at was kept, so that the text went where it began.
+  assert.deepEqual(editor.state.sel, sel(pos(0, 3)));
+  editor.undo();
+  assert.equal(md(editor.state), "ab");
+});
+
+test("a composition over a selection replaces it, and one cancelled with no text over a caret changes nothing", () => {
+  const { editor, log } = rig();
+  type(editor, "abc");
+  editor.sync(sel(pos(0, 0), pos(0, 2)));
+  editor.compositionStart();
+  editor.compositionEnd("日");
+  assert.equal(md(editor.state), "日c");
+  editor.sync(sel(pos(0, 1)));
+  const changes = log.changes;
+  editor.compositionStart();
+  editor.compositionEnd("");
+  assert.equal(md(editor.state), "日c");
+  assert.equal(log.changes, changes);
+});
+
+test("an end with no start does nothing, and two compositions are two steps", () => {
+  const { editor, log } = rig();
+  editor.compositionEnd("x");
+  assert.equal(md(editor.state), "");
+  assert.deepEqual(log.composing, []);
+  for (const t of ["か", "下"]) {
+    editor.compositionStart();
+    editor.compositionEnd(t);
+  }
+  assert.equal(md(editor.state), "か下");
+  editor.undo();
+  assert.equal(md(editor.state), "か");
+});
+
+test("a draft given during a composition waits for its end and then wins over the engine's text", () => {
+  const { editor } = rig();
+  editor.compositionStart();
+  editor.load(plain("from the card"));
+  assert.equal(md(editor.state), "");
+  editor.compositionEnd("日本");
+  assert.equal(md(editor.state), "from the card");
+  assert.equal(editor.history.undos.length, 0);
+});
+
+test("a draft given sets the caret at its end and drops the history", () => {
+  const { editor } = rig();
+  type(editor, "old");
+  editor.load(plain("first", "second"));
+  assert.deepEqual(editor.state.sel, sel(pos(1, 6)));
+  assert.equal(collapsed(editor.state.sel), true);
+  assert.equal(editor.undo(), false);
+});
+
+test("the draft is its Markdown, as the writer gives it, and the marker of each chip", () => {
+  const { editor } = rig();
+  type(editor, "see ");
+  editor.atom("pic-9");
+  type(editor, " **x**");
+  assert.deepEqual(editor.draft(), { text: "see \uFFFC **x**", markers: ["pic-9"] });
+});
+
+test("the key shapes of the card's port are what the rules build", () => {
+  const asked: FieldKey | undefined = keyAsked(key("Enter", { shiftKey: true }), state(emptyDoc()));
+  assert.deepEqual(asked, {
+    key: "Enter",
+    shift: true,
+    meta: false,
+    ctrl: false,
+    repeat: false,
+    empty: true,
+  });
+});

@@ -13,6 +13,8 @@ export const FILE = { bytes: new Uint8Array(3), type: "image/png", name: "a.png"
 /** A read mark's key: a channel and, after the slash, a thread's key (its opening message's sender and name). */
 export const MARKED = `${ID}/${REF.device}${REF.name}`;
 export const ABOUT = { channel: ID, thread: "t" };
+/** A composer's place: a channel, a thread of it by its key, and the Files panel's own. */
+export const COMPOSER_PLACE = { channel: ID, thread: "t", panel: false };
 export const PERSON = { address: "relay.example:7443", relayKey: "04ab", person: "p" };
 
 /** A good argument, or several where the shape is a union, for each request that takes one. */
@@ -174,6 +176,57 @@ export const GOOD: Record<string, unknown[]> = {
     {},
   ],
   "login-item:set": [{ on: true }],
+  "composer:draft": [{ place: { channel: ID } }, { place: COMPOSER_PLACE }],
+  "composer:set": [
+    {
+      place: COMPOSER_PLACE,
+      generation: 3,
+      text: "a \uFFFC b \uFFFC",
+      label: ID,
+      markers: ["m1", undefined],
+    },
+    { place: { channel: ID }, generation: 0, text: "", markers: [] },
+  ],
+  "composer:attach": [
+    {
+      place: COMPOSER_PLACE,
+      name: "a.png",
+      type: "image/png",
+      bytes: new Uint8Array(3),
+      thumbnail: new Uint8Array(2),
+      marker: "m1",
+    },
+    { place: { channel: ID }, name: "a.txt", type: "text/plain", bytes: new Uint8Array(0) },
+  ],
+  "composer:remove": [{ place: COMPOSER_PLACE, file: "f1" }],
+  "composer:send": [
+    {
+      place: COMPOSER_PLACE,
+      generation: 3,
+      message: { is: "text", channel: ID, thread: REF, text: "hi" },
+      files: ["f1"],
+    },
+    {
+      place: COMPOSER_PLACE,
+      generation: 3,
+      message: {
+        is: "prompt",
+        channel: ID,
+        bot: ID,
+        thread: REF,
+        text: "do [Image 1]",
+        images: [{ at: 12, name: "a.png" }],
+        control: false,
+        open: false,
+        panel: "files",
+        about: ABOUT,
+      },
+      files: [],
+    },
+  ],
+  "composer:dismiss": [{ place: COMPOSER_PLACE, entry: "e1" }],
+  "composer:settled": [{ place: COMPOSER_PLACE, entries: ["e1", "e2"] }],
+  "composer:setup": [{ place: COMPOSER_PLACE, bot: ID }],
 };
 
 /** What a shape never takes at any node: no kind of value of the shapes in use. */

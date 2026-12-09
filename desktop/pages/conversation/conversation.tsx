@@ -4,7 +4,7 @@
  * or virtualised. How the list scrolls is `shared/column/scroller.tsx`'s, what its rows offer on a right
  * click `shared/column/context-menu.ts`'s.
  */
-import { Fragment, type MouseEvent, useSyncExternalStore } from "react";
+import { Fragment, type MouseEvent, type ReactNode, useSyncExternalStore } from "react";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
 import { OlderRow } from "../shared/column/older.tsx";
 import type { Reveal } from "../shared/column/reveal.ts";
@@ -41,6 +41,8 @@ export interface ConversationProps {
   /** The requests to bring a thread's message to the top. */
   reveal?: Reveal | undefined;
   menus: Menus;
+  /** What is being sent to the channel, under its messages. */
+  pending?: ReactNode;
 }
 
 function Messages({
@@ -53,6 +55,7 @@ function Messages({
   onOpenReply,
   pages,
   reveal,
+  pending,
   older,
   onContextMenu,
 }: Omit<ConversationProps, "reading" | "channel" | "faulted" | "menus"> & {
@@ -108,6 +111,7 @@ function Messages({
           </Fragment>
         );
       })}
+      {pending}
     </Scroller>
   );
 }

@@ -1,9 +1,11 @@
 /**
  * The session's activity above the composer while it runs or waits (`ActivityRow` and `TaskList` of the Swift app): the bot, what it does,
- * the list of the tasks that run behind those words, and Stop, which the composer's part sends (P7). The names are the bot's text: they
+ * the list of the tasks that run behind those words, and Stop, which the composer's part sends (`StopButton`). The names are the bot's text: they
  * reach the page as React children.
  */
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import type { Stopper } from "../composer/view/composers.ts";
+import { StopButton } from "../composer/view/stop-button.tsx";
 import { Avatar } from "../shared/avatar.tsx";
 import { openLines } from "../shared/reading/derived.ts";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
@@ -79,12 +81,15 @@ export function ThreadActivity({
   store,
   channel,
   thread: key,
+  stop,
   onTask,
 }: {
   store: ReadingStore;
   channel: Hex;
   /** The key of the thread's opening message. */
   thread: string;
+  /** What Stop sends through (the composer's part); without it Stop is drawn off. */
+  stop?: Stopper | undefined;
   /** A task of the list is chosen: its line is to be brought into view. */
   onTask(line: WorkLine): void;
 }) {
@@ -116,16 +121,10 @@ export function ThreadActivity({
       ) : (
         <Tasks words={words} tasks={tasks} onTask={onTask} />
       )}
-      <button
-        type="button"
-        className="pd-activity-stop"
-        aria-label="Stop the session"
-        title="Stop"
-        disabled
-      >
+      <StopButton stop={stop} channel={channel} thread={key} className="pd-activity-stop">
         <span className="pd-activity-stop-mark" aria-hidden="true" />
         Stop
-      </button>
+      </StopButton>
     </div>
   );
 }

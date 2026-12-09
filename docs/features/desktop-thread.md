@@ -9,7 +9,7 @@ window of a whole reply (`desktop/pages/reply/`), and the usage boxes of the sid
 
 The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
 Mac is paired by the Electron app's own link. The cards that answer a request are described in
-[requests](desktop-requests.md). The composer is not built, and `Stop` is drawn and does nothing. A file opens
+[requests](desktop-requests.md). The composer under the thread is described in [the composer](desktop-composer.md). A file opens
 nothing.
 
 The functions of this page:
@@ -131,8 +131,8 @@ The functions of this page:
 ### Details
 
 - While the session runs or waits, a row at the foot shows the bot's picture and name, then `Working…`,
-  `Working · 1 task running`, `Working · N tasks running` or `Waiting for you`, and a `Stop` button that does
-  nothing yet.
+  `Working · 1 task running`, `Working · N tasks running` or `Waiting for you`, and a `Stop` button that sends
+  `/stop` to the session's bot (see [the composer](desktop-composer.md)).
 - With tasks, a click on those words lists each open task with its name and `Running · 12s`, counted each second.
   A click on a task brings its line to the top of the column, which then stops following the end. Esc closes the
   list alone.

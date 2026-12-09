@@ -4,6 +4,7 @@
  * opens at its end with its task list closed.
  */
 import { type ReactNode, useState } from "react";
+import type { Stopper } from "../composer/view/composers.ts";
 import type { Menus } from "../shared/column/context-menu.ts";
 import { createReveal } from "../shared/column/reveal.ts";
 import { rowId } from "../shared/rows/thread-rows.ts";
@@ -17,6 +18,7 @@ export function ThreadPanel({
   onClose,
   goTo,
   composer,
+  stop,
   ...list
 }: Omit<ThreadListProps, "reveal"> & {
   menus: Menus;
@@ -26,6 +28,8 @@ export function ThreadPanel({
   goTo?: { name: string; onGo(): void };
   /** Under the activity row (the composer's, P7). */
   composer?: ReactNode;
+  /** The activity row's Stop. */
+  stop?: Stopper;
 }) {
   const { reading, channel, thread } = list;
   // The list's own: the window's `reveal` is the conversation's, and the two lists are of one channel.
@@ -45,6 +49,7 @@ export function ThreadPanel({
         store={reading}
         channel={channel}
         thread={thread}
+        stop={stop}
         onTask={(line) => reveal.to({ channel, root: rowId(line) })}
       />
       {composer}

@@ -116,22 +116,37 @@ test("a press on the empty end of the detail's line opens the thread; on its wor
   await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
 });
 
-test("Allow answers once and opens nothing; Stop is drawn and does nothing", async () => {
+test("Allow answers once and opens nothing; Stop sends one /stop and opens nothing", async () => {
   await rows(waiting(bash("ls -la")));
   await page.click(ALLOW);
   await page.until(`document.querySelector(${literal(ALLOW)})?.disabled === true`);
   assert.equal(await sends(), 1);
   assert.deepEqual(await opened(), []);
-  assert.equal(await page.eval(`document.querySelector(${literal(STOP)}).disabled`), true);
+  assert.equal(await page.eval(`document.querySelector(${literal(STOP)}).disabled`), false);
   assert.equal(await page.eval(`document.querySelector(${literal(STOP)}).title`), "Stop");
+  await page.click(STOP);
+  const words = ((await calls(page, "send")) as { message: { text?: string; control?: boolean } }[])
+    .map((call) => call.message)
+    .filter((message) => message.control);
+  assert.deepEqual(
+    words.map((message) => message.text),
+    ["/stop"],
+  );
+  assert.deepEqual(await opened(), [], "Stop opens no thread");
 });
 
-test("Allow and Deny show the pointing hand, a disabled Stop the arrow", async () => {
+test("Allow, Deny and a live Stop show the pointing hand, a Stop that cannot go the arrow", async () => {
   await rows(waiting(bash("ls -la")));
   assert.equal(await page.style(ALLOW, "cursor"), "pointer");
   assert.equal(await page.style(DENY, "cursor"), "pointer");
-  assert.equal(await page.style(STOP, "cursor"), "default");
+  assert.equal(await page.style(STOP, "cursor"), "pointer");
   assert.equal(await page.style(`${ROW} .pd-board-hit`, "cursor"), "pointer");
+});
+
+test("Stop is off for a session whose bot is no longer one of the person's", async () => {
+  await rows(waiting(bash("ls -la")), { noBot: true });
+  assert.equal(await page.eval(`document.querySelector(${literal(STOP)}).disabled`), true);
+  assert.equal(await page.style(STOP, "cursor"), "default");
 });
 
 // A detail that is no request has no button: a click on its words is a click on the row.

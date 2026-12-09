@@ -1,0 +1,93 @@
+/*
+ * The field's lines (`render.ts`): the structure of what the renderer draws, as classes and element rules, since the page's
+ * content policy allows no `style` attribute. The colours are the design tokens'. The card's own look (size, frame, the chips'
+ * thumbnails) is the card's.
+ */
+
+.pd-field {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+
+.pd-field div,
+.pd-field h1,
+.pd-field h2,
+.pd-field h3,
+.pd-field ul,
+.pd-field ol,
+.pd-field blockquote,
+.pd-field pre {
+  margin: 0;
+}
+
+/* Headings as the message view's (`shared/markdown/view.css`): semibold, level 1 Inter 16 on 24 and the others 14 on 22. */
+.pd-field h1,
+.pd-field h2,
+.pd-field h3 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.pd-field h1 {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.pd-field ul,
+.pd-field ol {
+  padding-left: var(--space-list-indent);
+}
+
+/* The empty last item keeps its indent and draws no marker, as Swift's field does. */
+.pd-field li.unmarked {
+  list-style: none;
+}
+
+.pd-field blockquote {
+  border-left: var(--space-quote-bar) solid var(--color-line);
+  padding-left: var(--space-quote-pad);
+}
+
+/* Code as the message view's: JetBrains Mono 12.5, a span on the inline ground and a block on the code ground. */
+.pd-field pre {
+  background: var(--color-code-bg);
+  border-radius: var(--radius-code);
+  font: 400 12.5px/20px var(--font-mono);
+}
+
+.pd-field code {
+  background: var(--color-code-inline);
+  border-radius: var(--radius-code);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+/* Strong is one step heavier than its base: semibold on a regular one, bold on a semibold one (the heading). */
+.pd-field strong {
+  font-weight: 600;
+}
+
+.pd-field :is(h1, h2, h3) strong {
+  font-weight: 700;
+}
+
+.pd-field em {
+  font-style: italic;
+}
+
+.pd-field del {
+  text-decoration: line-through;
+}
+
+.pd-field a {
+  color: var(--color-brand-text);
+  text-decoration: underline;
+}
+
+.pd-field [data-atom] {
+  display: inline-block;
+  vertical-align: middle;
+}

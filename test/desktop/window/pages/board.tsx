@@ -7,6 +7,8 @@ import { createRoot } from "react-dom/client";
 import type { DevicesState } from "../../../../desktop/host-interface.ts";
 import "../../../../desktop/pages/shared/tokens.css";
 import "../../../../desktop/pages/shared/base.css";
+import { inFrame } from "../../../../desktop/pages/composer/view/animation-frame.ts";
+import { createComposers } from "../../../../desktop/pages/composer/view/composers.ts";
 import { buildBoard, visible } from "../../../../desktop/pages/requests/board/board.ts";
 import { SessionRow } from "../../../../desktop/pages/requests/board/row.tsx";
 import { createAnswers } from "../../../../desktop/pages/requests/cards/store.ts";
@@ -44,6 +46,20 @@ const answers = createAnswers({
     },
   },
 });
+// What a row's Stop is judged from: the reading and the device list.
+const composers = createComposers({
+  host: window.host,
+  frame: inFrame,
+  world: () => ({ reading: store.snapshot().reading, devices }),
+  changes: (listener) => {
+    const off = store.subscribe(listener);
+    heard.add(listener);
+    return () => {
+      off();
+      heard.delete(listener);
+    };
+  },
+});
 globalThis.__boardOpened = [];
 globalThis.__boardChannels = [];
 globalThis.__boardKeys = 0;
@@ -70,6 +86,7 @@ function Rows({ now, width, compact, selected }: Parameters<typeof globalThis.sh
             path: [],
           }}
           answers={answers}
+          stop={composers.stop}
           onOpen={() => void globalThis.__boardOpened.push(row.title)}
           onChannel={() => void globalThis.__boardChannels.push(row.title)}
           onKeys={() => void globalThis.__boardKeys++}

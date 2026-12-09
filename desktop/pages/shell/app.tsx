@@ -3,9 +3,15 @@
  * boxes, the other-key bar, the shown channel's conversation under its header, or the empty window, the open thread's panel beside it, and
  * the deletion's alerts. The panel's requests are answered by their cards, on the window's answer store. The sessions board takes the
  * conversation's place while it is on (a flag of the window, never saved): the panel then draws the chosen thread of any channel. The parts
- * that come later each take one import and one slot here: the composer (P7), the pairing's screens in the gate (P9).
+ * that come later each take one import and one slot here: the pairing's screens in the gate (P9). The composer's parts (P7) stand in the
+ * conversation's and the panel's slots, each drawn from the controller of its place, and Stop is the composer's too.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { inFrame } from "../composer/view/animation-frame.ts";
+import { createComposers } from "../composer/view/composers.ts";
+import { opensComposer } from "../composer/view/expand.ts";
+import { PlaceComposer, PlacePending } from "../composer/view/place.tsx";
+import { webField } from "../composer/view/web-field.ts";
 import { Conversation } from "../conversation/conversation.tsx";
 import { ChannelHeader } from "../conversation/header.tsx";
 import { Frame } from "../frame.tsx";
@@ -117,6 +123,30 @@ export function App({ shell }: { shell: Shell }) {
     [answers],
   );
 
+  // One controller for each place the window has shown, and the stores they read their world from.
+  const stores = useMemo(() => ({ reading, link: shell.link }), [reading, shell.link]);
+  const [composers] = useState(() =>
+    createComposers({
+      host,
+      frame: inFrame,
+      field: webField,
+      // Control-G, the window button and the stub's `Show`: the place's window of its own.
+      expand: opensComposer(host),
+      world: () => {
+        const { devices, channels } = shell.link.get();
+        return { reading: reading.snapshot().reading, devices, channels };
+      },
+      changes: (listener) => {
+        const offReading = reading.subscribe(listener);
+        const offLink = shell.link.subscribe(listener);
+        return () => {
+          offReading();
+          offLink();
+        };
+      },
+    }),
+  );
+
   // The fetched images of one pairing: they go with it, once its views are gone. So do the cards' entries.
   const [files] = useState(() => createFileStore(host));
   useEffect(() => {
@@ -124,7 +154,8 @@ export function App({ shell }: { shell: Shell }) {
     if (paired) return;
     files.drop();
     answers.drop();
-  }, [files, answers, paired]);
+    composers.drop();
+  }, [files, answers, composers, paired]);
 
   const activeBots = useMemo(
     () =>
@@ -220,6 +251,21 @@ export function App({ shell }: { shell: Shell }) {
                 menus={menus}
                 onOpenReply={openReply}
                 card={card}
+                stop={composers.stop}
+                pending={
+                  <PlacePending
+                    composers={composers}
+                    stores={stores}
+                    place={{ channel: at, thread: open }}
+                  />
+                }
+                composer={
+                  <PlaceComposer
+                    composers={composers}
+                    stores={stores}
+                    place={{ channel: at, thread: open }}
+                  />
+                }
                 onClose={thread.close}
                 {...(onBoard && {
                   goTo: {
@@ -233,12 +279,19 @@ export function App({ shell }: { shell: Shell }) {
               />
             )
           }
+          composer={
+            shown !== undefined &&
+            !onBoard && (
+              <PlaceComposer composers={composers} stores={stores} place={{ channel: shown }} />
+            )
+          }
           onClosePanel={thread.close}
         >
           {onBoard ? (
             <SessionsBoard
               store={reading}
               answers={answers}
+              stop={composers.stop}
               marks={shell.marks}
               chosen={open === undefined || at === undefined ? undefined : placeKey(at, open)}
               first={first}
@@ -273,6 +326,9 @@ export function App({ shell }: { shell: Shell }) {
               pages={pages}
               reveal={shell.reveal}
               menus={menus}
+              pending={
+                <PlacePending composers={composers} stores={stores} place={{ channel: shown }} />
+              }
             />
           )}
         </Frame>

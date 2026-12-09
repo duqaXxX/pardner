@@ -9,7 +9,7 @@ app's, in
 
 The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
 Mac is paired by the Electron app's own link. The open thread stands beside it in
-[the thread column](desktop-thread.md). Not built yet: the composer and the header's Files and GitHub buttons. A file
+[the thread column](desktop-thread.md). Not built yet: the header's Files and GitHub buttons. The composer is described in [the composer](desktop-composer.md). A file
 opens nothing.
 
 The functions of this page:

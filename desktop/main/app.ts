@@ -12,6 +12,8 @@ import {
 } from "electron";
 import { WINDOWS } from "../host-interface.ts";
 import manifest from "../package.json" with { type: "json" };
+import { createDrafts, followingPhases, forgettingRemovals } from "./composer-drafts.ts";
+import { createSetups } from "./composer-setup.ts";
 import { computerNameOnce } from "./computer-name.ts";
 import { createMainHandlers, type System } from "./handlers.ts";
 import { createLinkClient } from "./link-client.ts";
@@ -109,8 +111,24 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   const link = unbuilt("link");
   const router = createRouter({ main, link });
   router.install(ipcMain);
-  const windows = createWindows({ hidden: options.hidden ?? false, router });
+  // The windows tell the drafts when a composer's window starts or ends, and the held message when a set-up's does: both are made below.
+  const windows = createWindows({
+    hidden: options.hidden ?? false,
+    router,
+    watch: {
+      composer: (place) => drafts.refresh(place),
+      setupClosed: (id) => setups.step(id, "closed"),
+    },
+  });
   const system = electronSystem();
+  // The composer's drafts live here, in memory (P7 plan 5.5). Their send goes to the link as the page's own `channels:send` would.
+  const drafts = createDrafts({
+    router,
+    send: async (from, message) => link.send(from, { message }),
+    windowOpen: (place) => windows.composerOpen(place),
+    closeWindow: (place) => windows.closeComposer(place),
+  });
+  const setups = createSetups({ windows, drafts });
   Object.assign(
     main,
     createMainHandlers({
@@ -118,6 +136,8 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       system,
       prefs: createPrefs(join(app.getPath("userData"), "prefs.json")),
       router,
+      drafts,
+      setups,
     }),
     {
       appInfo: async () => ({
@@ -146,9 +166,15 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       set: manifest.identifier.endsWith(".dev") ? "dev" : "release",
       ownName: await ownName(),
     },
-    router,
+    // The drafts follow the phase, as the frozen app's composers follow the pairing's; a link process coming back is no pairing ending.
+    router: {
+      deliver: router.deliver,
+      deliverTo: router.deliverTo,
+      publishPhase: followingPhases(router, drafts),
+    },
   });
-  Object.assign(link, client.link);
+  // A channel or a thread the link queued the removal of takes its drafts with it.
+  Object.assign(link, client.link, forgettingRemovals(client.link, drafts));
   powerMonitor.on("resume", () => client.networkUp());
   // The quit waits for the link to give its stores back: the client kills one that does not in 5 s.
   let stopped = false;

@@ -1,0 +1,714 @@
+/**
+ * The composer's drafts (P7 plan 5.5 and 5.9): one for each place, kept by the main process in memory so that a closed window loses
+ * none, as the frozen app's `Composers` keeps one model for each place. An exception to design 3.1, by the owner's decision of 2026-12-09:
+ * the text, the label and the files of messages not yet sent stay here until they go, and nothing is written to disk or printed
+ * (invariant 3). The keys stay in the link.
+ *
+ * A place has the draft, the sends in flight or failed (its entries) and the windows that asked for it. The draft has a generation:
+ * the page sets its text with the one it was told last, and a set that carries an older one is dropped, so that a late set of a
+ * frame or of `pagehide` never refills a draft that a send emptied. Bytes never go back to a page: it gets names, sizes and
+ * thumbnails. A file's bytes are held by one record (the draft's, then its entry's while the call is open): the release of a
+ * trigger is that record leaving the store, so `stats` counts what is held and a test sees the trigger free it. The triggers are a
+ * chip's removal, the send (the draft moves into the entry with the files the message names and the rest go), the call's answer, a
+ * drop. Typing never frees a picture: a marker the text lost comes back with an undo (`ComposerModel` keeps the file too).
+ */
+import {
+  type Entry,
+  FILES_TOO_BIG,
+  isSendable,
+  LIMITS,
+  type Outgoing,
+  type Piece,
+  placeKey,
+  putBack,
+  refusal,
+  restoreAfterFailure,
+  SEAL,
+  UNTYPED,
+  uniqueNames,
+} from "../composer-rules.ts";
+import {
+  type ArgOf,
+  type DraftFile,
+  type DraftState,
+  MAX_FILES,
+  type Phase,
+  type PickedFile,
+  type PlaceRef,
+  type Results,
+  type Sent,
+} from "../host-interface.ts";
+import { isPictureType } from "../pages/composer/attachments/kinds.ts";
+import { failureLine, SENT_THREW } from "../pages/composer/model/failure.ts";
+import { assemble } from "../pages/composer/model/outgoing.ts";
+import { notSentWords } from "../pages/requests/cards/not-sent.ts";
+import type { Offered } from "./files.ts";
+import { Refusal, type Router, type Sender } from "./router.ts";
+
+const PLACE_GONE = "This composer is gone. Open it again to add the file.";
+const DRAFT_MOVED = "The message changed while this file was read. Add it again.";
+const refused = (name: string, line: string) => ({ is: "refused" as const, name, line });
+
+const TOO_MANY_FILES = `A message can hold ${MAX_FILES} files at most.`;
+
+/** A file of a draft or of a call in flight, with its bytes. */
+interface Held extends Piece {
+  readonly id: string;
+  readonly bytes: Uint8Array;
+  readonly thumbnail?: Uint8Array;
+  readonly marker?: string;
+  /**
+   * For counting only: a picture attached that no `set` has yet answered, as Swift's `pendingMarkers`. The page may be about to show
+   * its marker, so it counts toward the limits of the images whether or not the markers name it. The first accepted `set` clears it.
+   */
+  pending?: boolean;
+}
+
+/** A file a pick has read and not yet stored, with the pictures it answered before it: as many, and their sealed bytes. */
+interface Waiting {
+  readonly name: string;
+  readonly type: string;
+  readonly bytes: Uint8Array;
+  readonly pictures: number;
+  readonly answered: number;
+}
+
+/** The draft of a place. */
+interface Slot {
+  text: string;
+  label?: string;
+  markers: (string | undefined)[];
+  files: Held[];
+  generation: number;
+}
+
+/** A send: its row's words, and the files while its call is open. */
+interface Kept {
+  entry: Omit<Entry, "files">;
+  files: Held[];
+}
+
+/** A first mention taken out of the draft while its bot's set-up works (plan 5.6): the draft's own fields, kept until it is sent or given back. */
+interface Withheld {
+  text: string;
+  markers: (string | undefined)[];
+  label: string;
+  files: Held[];
+}
+
+interface Where {
+  readonly ref: PlaceRef;
+  draft: Slot;
+  held?: Withheld;
+  /**
+   * Counts the moves of the draft's files other than the page's own `attach` and `remove`: a send, a hold, a held message given back, a
+   * drop. A pick stores its files only when none happened during its reads, since a hold and its ending can both land in one read.
+   */
+  moves: number;
+  readonly entries: Kept[];
+  /** The windows that asked for this place: they hear its changes. */
+  readonly windows: Set<number>;
+}
+
+/** The requests of the contract that are the store's, each with the sender and the argument the router checked. */
+export interface Drafts {
+  draft(from: Sender, arg: ArgOf<"composer:draft">): Results["composer:draft"];
+  set(from: Sender, arg: ArgOf<"composer:set">): Results["composer:set"];
+  attach(from: Sender, arg: ArgOf<"composer:attach">): Results["composer:attach"];
+  remove(from: Sender, arg: ArgOf<"composer:remove">): Results["composer:remove"];
+  send(from: Sender, arg: ArgOf<"composer:send">): Results["composer:send"];
+  dismiss(from: Sender, arg: ArgOf<"composer:dismiss">): Results["composer:dismiss"];
+  settled(from: Sender, arg: ArgOf<"composer:settled">): Results["composer:settled"];
+  /** The link's phase changed: the drafts are dropped where the frozen app drops its composers. */
+  phase(phase: Phase, restart?: boolean): void;
+  /** The place's window opened or closed: the pages that show the place are told its state again. A place no page asked for is no one's. */
+  refresh(place: PlaceRef): void;
+  /**
+   * `ComposerModel.hold(for:)`: takes the draft out of the place for the bot's first set-up, only if its label is that bot and it can be sent
+   * (text beyond blanks, or a file the message carries, and a body within the frame). Nothing is held twice: a message already held stays,
+   * and a thread's composer holds none (Swift sets up only where `thread == nil`).
+   */
+  hold(place: PlaceRef, bot: string): void;
+  /** `ComposerModel.putBack`: the held message returns to the draft, as it was into an empty one, else in front of it; none held, no change. */
+  putBack(place: PlaceRef): void;
+  /** `ComposerModel.sendHeld`: the held message goes to its bot as the prompt it was, by the path of a send, with its own files and not the new draft's. */
+  sendHeld(from: Sender, place: PlaceRef): void;
+  /**
+   * A pick of the file panel with a place: the files are read one at a time, each judged by its size from `stat` before its read, so a
+   * file past a limit is refused unread and the totals stop further reads. The files read join the draft together after the last read,
+   * and none does when the draft was sent, held or given a held message back meanwhile. A file goes into the draft as a chip, or is refused by its name
+   * against the limits of a message (counting the pictures this pick already took). A picture (any `image/*` type: the page decides what
+   * it can decode and makes a file of the rest) is not stored and is judged only by what a
+   * new encoding cannot change (its own size against a file's, the counts): its bytes go back once, for the page to make its marker and
+   * thumbnail, write it again if it must, and attach it, which applies the pictures' byte limits to the copy it holds.
+   */
+  pick(from: Sender, arg: { place: PlaceRef; files: Offered[] }): Promise<PickedFile[]>;
+  /** Drops one place, with its entries and its bytes. */
+  forget(place: PlaceRef): void;
+  /** Drops every place of a channel. */
+  forgetChannel(channel: string): void;
+  /** Drops the places that answer in a thread, the panel's own included. */
+  forgetThread(channel: string, thread: string): void;
+  /** What the store holds, counted from its own records: the bytes of files and thumbnails, the files, the entries and the places. */
+  stats(): { bytes: number; files: number; entries: number; places: number };
+}
+
+/**
+ * Whether the drafts go at `phase`: every phase but `paired` and a failed fault, as the frozen app's pairing resets its composers
+ * (`PairingModel.swift:323-329`). `restart`: a `starting` that is the link's process coming back, which ends no pairing; the link
+ * client marks it (`main/link-client.ts`).
+ */
+export function dropsDrafts(phase: Phase, restart = false): boolean {
+  if (phase.is === "paired" || (phase.is === "fault" && phase.kind === "failed")) return false;
+  return !(phase.is === "starting" && restart);
+}
+
+/** What the link client hands the router, with the drafts following the phase: the client's own `starting` after its process ends is told as a restart. */
+export function followingPhases(
+  router: Pick<Router, "publishPhase">,
+  drafts: Pick<Drafts, "phase">,
+): (phase: Phase, restart?: boolean) => void {
+  return (phase, restart) => {
+    router.publishPhase(phase);
+    drafts.phase(phase, restart);
+  };
+}
+
+const keyOf = placeKey;
+const normal = ({ channel, thread, panel }: PlaceRef): PlaceRef => ({
+  channel,
+  ...(thread !== undefined && { thread }),
+  ...(panel && { panel: true }),
+});
+const held = (files: readonly Held[]) =>
+  files.reduce((sum, file) => sum + file.bytes.byteLength + (file.thumbnail?.byteLength ?? 0), 0);
+
+/** The link's `channels:send` as the store makes it: the main process's own call, whose answer is a `Sent` or a throw. */
+export interface DraftsDeps {
+  send(from: Sender, message: Outgoing): Promise<Sent>;
+  router: Pick<Router, "deliverTo">;
+  /** Whether a window of the place is open: the stub of the small composer. None, when the windows are not there (a test). */
+  windowOpen?(place: PlaceRef): boolean;
+  /** Closes the place's window, if it has one: at the call of a send, as the frozen app's `sentCount` does. */
+  closeWindow?(place: PlaceRef): void;
+}
+
+/** The store of drafts. */
+export function createDrafts(deps: DraftsDeps): Drafts {
+  const places = new Map<string, Where>();
+  // One counter for every generation, so that a place made again after a drop never repeats one a page still holds.
+  let clock = 0;
+  let serial = 0;
+
+  // The empty draft each dropped place told its windows, by key: the place the next call makes again takes it, so the generation the
+  // windows were told is the one the page's first `set` must carry. Holds no bytes.
+  const dropped = new Map<string, Slot>();
+
+  /** The place of a request that makes one: `draft`, `set` and `attach`. */
+  const at = (from: Sender, place: PlaceRef): Where => {
+    const key = keyOf(place);
+    let where = places.get(key);
+    if (where === undefined) {
+      where = {
+        ref: normal(place),
+        draft: dropped.get(key) ?? fresh(),
+        moves: 0,
+        entries: [],
+        windows: new Set(),
+      };
+      dropped.delete(key);
+      places.set(key, where);
+    }
+    where.windows.add(from.id);
+    return where;
+  };
+  /** The place of any other request: one that was never made is no one's, and a stale or invented key makes none. */
+  const known = (from: Sender, place: PlaceRef): Where | undefined => {
+    const where = places.get(keyOf(place));
+    where?.windows.add(from.id);
+    return where;
+  };
+  /**
+   * Whether a file counts toward the limits of the images, as Swift's `counted`: a chip, a picture a marker of the text names and a
+   * picture still pending. Any other picture is held for an undo and counts nowhere.
+   */
+  const counts = (draft: Slot, file: Held) =>
+    file.marker === undefined || file.pending === true || draft.markers.includes(file.marker);
+  const fresh = (): Slot => ({ text: "", markers: [], files: [], generation: ++clock });
+
+  const fileOf = ({ id, name, type, size, marker, thumbnail }: Held): DraftFile => ({
+    id,
+    name,
+    type,
+    size,
+    ...(marker !== undefined && { marker }),
+    ...(thumbnail !== undefined && { thumbnail }),
+  });
+  const stateOf = ({ draft, entries, held, ref }: Where): DraftState => ({
+    text: draft.text,
+    ...(draft.label !== undefined && { label: draft.label }),
+    markers: [...draft.markers],
+    files: draft.files.map(fileOf),
+    generation: draft.generation,
+    entries: entries.map(({ entry, files }) => ({
+      ...entry,
+      ...(files.length > 0 && { files: files.map(({ name, type }) => ({ name, type })) }),
+    })),
+    window: deps.windowOpen?.(ref) ?? false,
+    ...(held !== undefined && { held: true as const }),
+  });
+  const tell = (where: Where) => {
+    for (const id of where.windows)
+      deps.router.deliverTo(id, "composer:changed", { place: where.ref, state: stateOf(where) });
+  };
+  const live = (where: Where, kept: Kept) =>
+    places.get(keyOf(where.ref)) === where && where.entries.includes(kept);
+
+  /** The place's draft is gone with its entries; the windows that showed it are told an empty one. */
+  const drop = (key: string, where: Where) => {
+    places.delete(key);
+    where.draft = fresh();
+    where.moves++;
+    dropped.set(key, where.draft);
+    where.entries.length = 0;
+    // A message held for a set-up goes with its place; the windows are told a draft that holds nothing.
+    delete where.held;
+    tell(where);
+  };
+
+  /**
+   * A call that queued nothing gives its text and label back as `ComposerModel.failed`: only into an empty draft with no label. The
+   * markers go, and with them the pictures no marker names (`dropUnreferencedImages`): the draft's chips and the pictures still pending
+   * stay, also one attached into the emptied field whose marker no `set` has shown yet.
+   */
+  function restore(where: Where, kept: Kept) {
+    const { draft, ref } = where;
+    const before = { ...draft };
+    const after = restoreAfterFailure(before, kept.entry, {
+      thread: ref.thread !== undefined,
+      panel: ref.panel === true,
+    });
+    if (after === before) return;
+    draft.text = after.text;
+    draft.markers = [...after.markers];
+    draft.files = draft.files.filter((file) => counts(draft, file));
+    if (after.label === undefined) delete draft.label;
+    else draft.label = after.label;
+    draft.generation = ++clock;
+  }
+
+  function answered(where: Where, kept: Kept, sent: Sent | undefined) {
+    if (!live(where, kept)) return;
+    kept.files = [];
+    const line = sent === undefined ? SENT_THREW : failureLine(sent);
+    if (line === undefined && sent?.is === "queued") {
+      kept.entry = { ...kept.entry, phase: "queued", name: sent.name };
+    } else {
+      kept.entry = { ...kept.entry, phase: "failed", line: line ?? SENT_THREW };
+      restore(where, kept);
+    }
+    tell(where);
+  }
+
+  /**
+   * Why a file may not join the draft, if it may not: the limits of the images see what counts, the sealed total sees every held file, whose
+   * bytes are really held; a picture that does not count is shown to the rules as a file of no picture type. `more` are the files a pick has
+   * taken but not stored.
+   */
+  const limit = (draft: Slot, piece: Piece, more: readonly Piece[] = []): string | undefined => {
+    const seen = [
+      ...draft.files.map((file) =>
+        counts(draft, file) ? file : { ...file, type: "application/octet-stream" },
+      ),
+      ...more,
+    ];
+    return seen.length >= MAX_FILES ? TOO_MANY_FILES : refusal(piece, seen);
+  };
+
+  /** The place's call is made: its row stands for it until the link answers. The caller has already moved the files and the text into `files` and `message`. */
+  function launch(
+    where: Where,
+    from: Sender,
+    message: Extract<Outgoing, { is: "text" | "prompt" }>,
+    files: Held[],
+  ) {
+    const kept: Kept = {
+      entry: {
+        id: `e${++serial}`,
+        text: message.text,
+        ...(message.is === "prompt" && { label: message.bot }),
+        phase: "calling",
+      },
+      files,
+    };
+    where.entries.push(kept);
+    tell(where);
+    (async () => deps.send(from, message))().then(
+      (sent) => answered(where, kept, sent),
+      () => answered(where, kept, undefined),
+    );
+    return kept;
+  }
+
+  /** The held message joins the draft again (`putBack`): the held label wins, a generation says the draft changed. */
+  function giveBack(where: Where, held: Withheld) {
+    const { draft } = where;
+    const joined = putBack(held, draft);
+    draft.text = joined.text;
+    draft.markers = [...joined.markers];
+    draft.files = [...joined.files];
+    if (joined.label === undefined) delete draft.label;
+    else draft.label = joined.label;
+    draft.generation = ++clock;
+    delete where.held;
+    where.moves++;
+    tell(where);
+  }
+
+  /** A file the page read or a pick stored: the limits first, then the record. */
+  function add(
+    where: Where,
+    file: {
+      name: string;
+      type: string;
+      bytes: Uint8Array;
+      thumbnail?: Uint8Array;
+      marker?: string;
+    },
+    more: readonly Piece[] = [],
+  ): Results["composer:attach"] {
+    const { bytes, thumbnail, marker } = file;
+    // The size is what arrived, never what a page says.
+    const piece: Held = {
+      id: `f${++serial}`,
+      name: file.name,
+      type: file.type,
+      bytes,
+      ...(thumbnail !== undefined && { thumbnail }),
+      ...(marker !== undefined && { marker }),
+      size: bytes.byteLength,
+      ...(marker !== undefined && { pending: true }),
+    };
+    const line = limit(where.draft, piece, more);
+    if (line !== undefined) return { is: "refused", line };
+    where.draft.files.push(piece);
+    return { is: "attached", file: fileOf(piece) };
+  }
+
+  const carried = (draft: Slot, ids: readonly string[]) => {
+    const files = ids.map((id) => draft.files.find((file) => file.id === id));
+    return files.every((file): file is Held => file !== undefined) &&
+      new Set(ids).size === ids.length
+      ? files
+      : undefined;
+  };
+
+  return {
+    draft: (from, { place }) => stateOf(at(from, place)),
+
+    set(from, { place, generation, text, label, markers }) {
+      const where = at(from, place);
+      const { draft } = where;
+      if (generation !== draft.generation) return { kept: false, generation: draft.generation };
+      draft.text = text;
+      if (label === undefined) delete draft.label;
+      else draft.label = label;
+      draft.markers = [...markers];
+      // The page has now seen every picture attached before this set, whether the set names its marker or not.
+      for (const file of draft.files) delete file.pending;
+      return { kept: true, generation };
+    },
+
+    attach: (from, { place, ...file }) => add(at(from, place), file),
+
+    remove(from, { place, file }) {
+      const draft = known(from, place)?.draft;
+      if (draft === undefined) return false;
+      const found = draft.files.find((one) => one.id === file);
+      if (found === undefined) return false;
+      draft.files = draft.files.filter((one) => one !== found);
+      return true;
+    },
+
+    send(from, { place, generation, message, files: ids }) {
+      // A word of the daemon needs no draft, and a message of another channel or thread is no one's: all are the page's mistake.
+      const thread =
+        message.thread === undefined ? undefined : `${message.thread.device}${message.thread.name}`;
+      if (
+        message.channel !== place.channel ||
+        thread !== place.thread ||
+        (message.is === "prompt" && message.control)
+      )
+        throw new Refusal("composer:send", "wrong shape");
+      const refused = (): Results["composer:send"] => ({
+        is: "refused",
+        line: notSentWords({ is: "refused", why: "bad-input" }),
+      });
+      // A place no call made holds nothing to send.
+      const where = known(from, place);
+      if (where === undefined) return refused();
+      const { draft } = where;
+      // A repeat of a send, or a send of a page that missed a change, reaches the link once: the page asked for the draft it saw.
+      if (generation !== draft.generation) return { is: "stale", generation: draft.generation };
+      const files = carried(draft, ids);
+      if (files === undefined) return refused();
+      const names = uniqueNames(files.map((file) => file.name));
+      const assembled = {
+        ...message,
+        files: files.map((file, i) => ({
+          bytes: file.bytes,
+          type: file.type,
+          name: names[i] as string,
+        })),
+      };
+      const images = message.is === "prompt" ? (message.images ?? []) : [];
+      if (!isSendable(assembled) || !images.every((image) => names.includes(image.name)))
+        return refused();
+
+      // At the call, as `ComposerModel.queue`: the draft goes into the entry and is empty, so that the next text is a send of its own.
+      where.draft = fresh();
+      where.moves++;
+      const kept = launch(
+        where,
+        from,
+        assembled,
+        files.map((file, i) => ({ ...file, name: names[i] as string })),
+      );
+      // The window ends with the call, as the frozen app's `sentCount` ends it; the pages are told its state when it has closed.
+      deps.closeWindow?.(where.ref);
+      return { is: "sent", entry: kept.entry.id, generation: where.draft.generation };
+    },
+
+    dismiss(from, { place, entry }) {
+      const where = known(from, place);
+      const found = where?.entries.find((kept) => kept.entry.id === entry);
+      if (where === undefined || found === undefined || found.entry.phase === "calling") return;
+      where.entries.splice(where.entries.indexOf(found), 1);
+      tell(where);
+    },
+
+    settled(from, { place, entries }) {
+      const where = known(from, place);
+      if (where === undefined) return;
+      const before = where.entries.length;
+      const rest = where.entries.filter(
+        (kept) => kept.entry.phase === "calling" || !entries.includes(kept.entry.id),
+      );
+      if (rest.length === before) return;
+      where.entries.splice(0, before, ...rest);
+      tell(where);
+    },
+
+    phase(phase, restart = false) {
+      if (!dropsDrafts(phase, restart)) return;
+      for (const [key, where] of [...places]) drop(key, where);
+    },
+
+    refresh(place) {
+      const where = places.get(keyOf(place));
+      if (where !== undefined) tell(where);
+    },
+
+    hold(place, bot) {
+      const where = places.get(keyOf(place));
+      if (where === undefined || where.held !== undefined || where.ref.thread !== undefined) return;
+      const { draft } = where;
+      if (draft.label !== bot) return;
+      const made = assemble(draft.text, draft.markers, draft.files, true);
+      // As `canSend`: a file the message carries, or text beyond blanks (the markers of pictures are no text).
+      const blank = /^\p{White_Space}*$/u.test(draft.text.replaceAll("\uFFFC", ""));
+      if (made.is !== "made" || (made.files.length === 0 && blank)) return;
+      where.held = {
+        text: draft.text,
+        markers: [...draft.markers],
+        label: bot,
+        files: draft.files,
+      };
+      where.draft = fresh();
+      where.moves++;
+      tell(where);
+    },
+
+    putBack(place) {
+      const where = places.get(keyOf(place));
+      if (where?.held !== undefined) giveBack(where, where.held);
+    },
+
+    sendHeld(from, place) {
+      const where = places.get(keyOf(place));
+      const { held } = where ?? {};
+      if (where === undefined || held === undefined) return;
+      const made = assemble(held.text, held.markers, held.files, true);
+      // The held message was checked when it was taken out: a refusal here is a state that moved since, and the message is not lost.
+      const files =
+        made.is === "made"
+          ? made.files.map((one) => ({
+              ...(held.files.find((file) => file.id === one.id) as Held),
+              name: one.name,
+              type: one.type,
+            }))
+          : [];
+      const message = {
+        is: "prompt" as const,
+        channel: where.ref.channel,
+        bot: held.label,
+        text: made.is === "made" ? made.text : "",
+        ...(made.is === "made" &&
+          made.images.length > 0 && { images: made.images.map((image) => ({ ...image })) }),
+        files: files.map(({ bytes, type, name }) => ({ bytes, type, name })),
+      };
+      if (made.is !== "made" || !isSendable(message)) return giveBack(where, held);
+      delete where.held;
+      launch(where, from, message, files);
+    },
+
+    async pick(from, { place, files }) {
+      // The panel was open while the place could be removed: a pick makes no place, it fills one that is there.
+      const where = known(from, place);
+      if (where === undefined)
+        return files.map((one) => (one.is === "refused" ? one : refused(one.name, PLACE_GONE)));
+      // The draft the pick began in and its moves: a send, a set-up's hold or its ending moves its files, and the files read after that
+      // have no draft to join. The files read wait in `answer` and join the draft together after the last read, so that no picked file
+      // is in a draft, or in a message held from it, while a read is awaited.
+      const slot = where.draft;
+      const moves = where.moves;
+      const taken: Piece[] = [];
+      const answer: (PickedFile | Waiting)[] = [];
+      const waiting = () => answer.filter((one): one is Waiting => !("is" in one));
+      const sealed = (files: readonly { bytes: Uint8Array }[]) =>
+        files.reduce((sum, file) => sum + file.bytes.byteLength + SEAL, 0);
+      // The pictures answered stay whole in main and cross the IPC together, so they share the message's sealed total with the files the
+      // draft holds and those the pick read, each counted as its bytes and the seal's tag, though `attach` judges the copy the page writes again.
+      let answered = 0;
+      const crosses = (size: number, pictures = answered, more = waiting()) =>
+        pictures + sealed(where.draft.files) + sealed(more) + size + SEAL > LIMITS.message;
+      const pieces = () => [
+        ...taken,
+        ...waiting().map(({ name, type, bytes }) => ({ name, type, size: bytes.byteLength })),
+      ];
+      // A picture's bytes are judged by `attach` on the copy the page writes again, so here it counts as a picture of no size and only
+      // its own size is held to a file's limit. A file is judged whole: as it is held.
+      const judge = (name: string, type: string, size: number) =>
+        isPictureType(type)
+          ? (refusal({ name, type: UNTYPED, size }, []) ??
+            limit(where.draft, { name, type, size: 0 }, pieces()))
+          : limit(where.draft, { name, type, size }, pieces());
+      // A file and a picture alike count the pictures already answered, before the read (its offered size) and after it (its bytes).
+      const over = (name: string, type: string, size: number) =>
+        judge(name, type, size) ?? (crosses(size) ? FILES_TOO_BIG : undefined);
+      for (const [index, one] of files.entries()) {
+        if (one.is === "refused") {
+          answer.push(one);
+          continue;
+        }
+        const { name, type } = one;
+        const unread = over(name, type, one.size);
+        if (unread !== undefined) {
+          answer.push({ is: "refused", name, line: unread });
+          continue;
+        }
+        const read = await one.read();
+        // A place dropped while a file was read has no draft to take it, and its files went with it; a send, a set-up's hold or its
+        // ending moved the draft the pick began in. No file of the pick is in it: the owner hears each one the pick read as not added.
+        const gone = places.get(keyOf(place)) !== where;
+        if (gone || where.draft !== slot || where.moves !== moves) {
+          const line = gone ? PLACE_GONE : DRAFT_MOVED;
+          return [
+            ...answer.map((one) => ("is" in one ? one : refused(one.name, line))),
+            ...files
+              .slice(index)
+              .map((rest) => (rest.is === "refused" ? rest : refused(rest.name, line))),
+          ];
+        }
+        if (read.is === "refused") {
+          answer.push(read);
+          continue;
+        }
+        const { bytes } = read;
+        const line = isPictureType(type)
+          ? over(name, type, bytes.byteLength)
+          : crosses(bytes.byteLength)
+            ? FILES_TOO_BIG
+            : judge(name, type, bytes.byteLength);
+        if (line !== undefined) {
+          answer.push(refused(name, line));
+          continue;
+        }
+        if (isPictureType(type)) {
+          taken.push({ name, type, size: 0 });
+          answered += bytes.byteLength + SEAL;
+          answer.push({ is: "picture", name, type, bytes });
+          continue;
+        }
+        answer.push({ name, type, bytes, pictures: taken.length, answered });
+      }
+      // One step with no await since the last read: each file joins the draft in order, judged again on the draft as it is now (the page
+      // may have attached a file during a read) with the pictures answered before it, as the loop judged it.
+      return answer.map((one) => {
+        if ("is" in one) return one;
+        if (crosses(one.bytes.byteLength, one.answered, []))
+          return refused(one.name, FILES_TOO_BIG);
+        const stored = add(where, one, taken.slice(0, one.pictures));
+        return stored.is === "attached"
+          ? { is: "attached", file: stored.file }
+          : refused(one.name, stored.line);
+      });
+    },
+
+    forget: (place) => {
+      const where = places.get(keyOf(place));
+      if (where !== undefined) drop(keyOf(place), where);
+    },
+    forgetChannel(channel) {
+      for (const [key, where] of [...places]) if (where.ref.channel === channel) drop(key, where);
+    },
+    forgetThread(channel, thread) {
+      for (const [key, where] of [...places])
+        if (where.ref.channel === channel && where.ref.thread === thread) drop(key, where);
+    },
+
+    stats() {
+      const all = [...places.values()];
+      const files = all.flatMap((where) => [
+        ...where.draft.files,
+        ...(where.held?.files ?? []),
+        ...where.entries.flatMap((kept) => kept.files),
+      ]);
+      return {
+        bytes: held(files),
+        files: files.filter((file) => file.bytes.byteLength > 0).length,
+        entries: all.reduce((sum, where) => sum + where.entries.length, 0),
+        places: places.size,
+      };
+    },
+  };
+}
+
+/**
+ * The link's removals, told to the store once the link has queued them: a channel deleted drops its places, and a message that
+ * opened a thread deleted drops the places that answer in it. The frozen app keeps a removed channel's composer until the pairing
+ * ends; here its files would stay in memory with nothing to show them.
+ */
+export function forgettingRemovals(
+  link: {
+    deleteChannel(from: Sender, arg: ArgOf<"channels:delete">): Sent | Promise<Sent>;
+    deleteMessages(from: Sender, arg: ArgOf<"channels:delete-messages">): Sent | Promise<Sent>;
+  },
+  drafts: Pick<Drafts, "forgetChannel" | "forgetThread">,
+) {
+  return {
+    async deleteChannel(from: Sender, arg: ArgOf<"channels:delete">): Promise<Sent> {
+      const sent = await link.deleteChannel(from, arg);
+      if (sent.is === "queued") drafts.forgetChannel(arg.channel);
+      return sent;
+    },
+    async deleteMessages(from: Sender, arg: ArgOf<"channels:delete-messages">): Promise<Sent> {
+      const sent = await link.deleteMessages(from, arg);
+      // A thread's key is its opening message's sender and name (`refKey`).
+      if (sent.is === "queued")
+        for (const { device, name } of arg.targets)
+          drafts.forgetThread(arg.channel, `${device}${name}`);
+      return sent;
+    },
+  };
+}

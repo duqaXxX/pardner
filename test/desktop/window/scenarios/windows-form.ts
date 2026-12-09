@@ -17,6 +17,9 @@ const setUp = (channel = ID, bot = BOT, mode: "first" | "change" = "first"): Con
   kind: "form",
   form: { is: "setup", channel, bot, mode },
 });
+// The composer opens no window itself: its first mention asks the main process, which opens the set-up and records the ask.
+const asking = (channel = ID, bot = BOT) =>
+  `host.askSetup(${JSON.stringify({ place: { channel }, bot })})`;
 const SETTINGS: Content = { kind: "form", form: { is: "settings", channel: ID } };
 const forms = () =>
   BrowserWindow.getAllWindows().filter((w) => w.webContents.getURL() === "app://form/");
@@ -44,10 +47,7 @@ export default async function (running: Running) {
 
   // The same first set-up asked twice at once, so that the second comes while the first loads. By one
   // window, whose asks arrive in the order made: two windows' may not.
-  const both = await Promise.all([
-    ask(composer, opening(setUp())),
-    ask(composer, opening(setUp())),
-  ]);
+  const both = await Promise.all([ask(composer, asking()), ask(composer, asking())]);
   const [first] = forms();
   if (first === undefined) return { both };
   const opened = forms().length;
@@ -56,9 +56,9 @@ export default async function (running: Running) {
   let raised = 0;
   first.focus = () => void raised++;
   const again = [
-    await ask(composer, opening(setUp())),
-    await ask(composer, opening(setUp(ID, BOT, "change"))),
-    await ask(composer, opening(setUp(ID, THIRD))),
+    await ask(composer, asking()),
+    await ask(main, opening(setUp(ID, BOT, "change"))),
+    await ask(composer, asking(ID, THIRD)),
     await ask(main, opening(setUp(THIRD, BOT))),
     await ask(main, opening({ kind: "form", form: { is: "create" } })),
     await ask(main, opening({ kind: "form", form: { is: "rename", what: "device" } })),
@@ -80,19 +80,19 @@ export default async function (running: Running) {
   // A change of a bot's set-up is no first set-up: the same ask finds a window that is only busy.
   // Closed by its own page, it is told as closed too.
   await ask(main, opening(setUp(ID, BOT, "change")));
-  const changing = await ask(composer, opening(setUp()));
+  const changing = await ask(composer, asking());
   const [change] = forms();
   change?.webContents.executeJavaScript("host.closeWindow()").catch(() => {});
   const closedByPage = (await heard(main, 4))[3];
 
   // Another form open: a set-up waits for it, but for the settings of its own channel.
   const created = await ask(main, opening({ kind: "form", form: { is: "create" } }));
-  const busy = await ask(composer, opening(setUp()));
+  const busy = await ask(composer, asking());
   forms()[0]?.destroy();
   await ask(main, opening(SETTINGS));
   const [settings] = forms();
   if (settings === undefined) return { both };
-  const otherSetUp = await ask(composer, opening(setUp(THIRD)));
+  const otherSetUp = await ask(composer, asking(THIRD));
   const otherChannel = await ask(settings, opening(setUp(THIRD, BOT, "change")));
   const otherForm = await ask(settings, opening({ kind: "form", form: { is: "create" } }));
   const kept = forms().length === 1 && !settings.isDestroyed();
@@ -112,7 +112,7 @@ export default async function (running: Running) {
   replacement.destroy();
   await ask(main, opening(SETTINGS));
   const [second] = forms() as [BrowserWindow];
-  const answer = await ask(composer, opening(setUp()));
+  const answer = await ask(composer, asking());
 
   // With the settings' form the only window, its replacement does not end the app.
   await waitFor("the settings to close", () => second.isDestroyed());

@@ -12,6 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { Stopper } from "../../composer/view/composers.ts";
 import type { History } from "../../shared/reading/history.ts";
 import { ENDED_FIRST } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
@@ -96,6 +97,8 @@ function EndRow({
 export interface BoardProps {
   store: ReadingStore;
   answers: Answers;
+  /** What a row's Stop sends through (the composer's part). */
+  stop?: Stopper | undefined;
   marks: ReadMarks;
   /** The `placeKey` of the thread the panel draws: its row is the band, shows no dot, and the rows are compact while it is open. */
   chosen: string | undefined;
@@ -111,6 +114,7 @@ export interface BoardProps {
 export function SessionsBoard({
   store,
   answers,
+  stop,
   marks,
   chosen,
   first,
@@ -259,6 +263,7 @@ export function SessionsBoard({
               selected={selected === row.place}
               look={look(row)}
               answers={answers}
+              stop={stop}
               onOpen={() => {
                 takeKeys();
                 setPicked(undefined);
