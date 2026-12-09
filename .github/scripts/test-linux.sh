@@ -38,7 +38,8 @@ source_tar() {
 }
 
 # The suite's own limit per file is 300 seconds; the whole run gets 20 minutes.
-source_tar | docker run --rm -i --user node "$image" bash -c '
+# `--init`: a first process that reaps what a test kills, as a real machine's does.
+source_tar | docker run --rm -i --init --user node "$image" bash -c '
   set -e
   work="$HOME/work"
   mkdir "$work"

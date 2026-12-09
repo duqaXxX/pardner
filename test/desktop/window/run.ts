@@ -1,9 +1,11 @@
 /**
- * Runs Electron for a test: one process group, a time limit that kills the whole group, and a
- * folder of the run's own for the data folder, the result and the network log.
+ * Runs Electron for a test: one process group, a time limit that kills the whole group, a guard
+ * that kills it when the test process is gone, and a folder of the run's own for the data folder,
+ * the result and the network log.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import type { Socket } from "node:net";
 import { join } from "node:path";
 import { electronBinary } from "../../../desktop/build/electron-binary.ts";
 import type { Options } from "../../../desktop/main/app.ts";
@@ -13,7 +15,7 @@ const HERE = import.meta.dirname;
 
 /** How long one run may take before its whole process group is killed. */
 export const LIMIT_MS = 60_000;
-/** How long past that limit a run waits before it ends itself: the test that started it may have been killed. */
+/** How long past that limit a run waits before it ends itself, when its caller has not ended it. */
 export const SELF_END_GRACE_MS = 5_000;
 
 export interface Exit {
@@ -23,6 +25,9 @@ export interface Exit {
   stderr: string;
   timedOut: boolean;
 }
+
+/** The guard of each run, for `finish` to dismiss. */
+const guards = new WeakMap<ChildProcess, ChildProcess>();
 
 /** Waits for the child, and ends its group (the helper processes) when it ends or overruns. */
 export function finish(child: ChildProcess, limitMs = LIMIT_MS): Promise<Exit> {
@@ -51,23 +56,57 @@ export function finish(child: ChildProcess, limitMs = LIMIT_MS): Promise<Exit> {
     child.on("close", (code, signal) => {
       clearTimeout(timer);
       kill();
+      // The group was just killed: nothing is left for the guard.
+      guards.get(child)?.kill("SIGKILL");
       resolve({ code, signal, stdout, stderr, timedOut });
     });
   });
 }
 
-/** Starts an executable as the leader of a process group of its own; `stdin` is open for a driver that is sent commands. */
+/**
+ * Kills `child`'s group once this process is gone, however it ended: a `timeout` around the tests
+ * does not reach that group, and a main process that hangs runs none of its own timers. The guard
+ * is a shell in a group of its own, so that the same `timeout` does not reach it either; its `read`
+ * returns when the pipe from this process closes.
+ */
+function guard(child: ChildProcess, group: number): void {
+  const watcher = spawn(
+    "/bin/sh",
+    ["-c", 'read -r _; kill -s KILL -- "-$1"', "sh", String(group)],
+    { detached: true, stdio: ["pipe", "ignore", "ignore"] },
+  );
+  // Neither the shell nor its pipe holds this process up.
+  watcher.unref();
+  (watcher.stdin as Socket).unref();
+  guards.set(child, watcher);
+  // With nothing left in the group, the guard goes before the group's number can be another's. A member
+  // that holds none of the pipes outlives `close`, and the guard stays for it.
+  child.once("close", () => {
+    try {
+      process.kill(-group, 0);
+    } catch {
+      watcher.kill("SIGKILL");
+    }
+  });
+}
+
+/**
+ * Starts an executable as the leader of a process group of its own, which does not outlive this
+ * process; `stdin` is open for a driver that is sent commands.
+ */
 export function launch(
   file: string,
   args: string[],
   env: NodeJS.ProcessEnv = {},
   stdin: "ignore" | "pipe" = "ignore",
 ): ChildProcess {
-  return spawn(file, args, {
+  const child = spawn(file, args, {
     detached: true,
     stdio: [stdin, "pipe", "pipe"],
     env: { ...process.env, ...env },
   });
+  if (child.pid !== undefined) guard(child, child.pid);
+  return child;
 }
 
 export interface Scenario {

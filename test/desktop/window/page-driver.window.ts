@@ -166,7 +166,7 @@ test("a text of characters of several bytes arrives whole, however the output is
   }
 });
 
-test("a run ends itself with code 124 when its own limit passes and no test is there to kill it", async () => {
+test("a run ends itself with code 124 when its own limit passes and its caller has not ended it", async () => {
   const folder = tempDirSync("pardner-self-end-");
   const run = {
     options: { userData: join(folder, "data"), hidden: true },

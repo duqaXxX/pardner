@@ -17,7 +17,10 @@ const run: {
   scenario: string;
   params: unknown;
   result: string;
-  /** The run ends itself after this long (code 124): the test's own limit kills it first unless the test is gone. */
+  /**
+   * The run ends itself after this long (code 124) when its caller has not ended it. The timer needs
+   * this process's loop: a run whose test is gone, hung or not, is ended by the guard of `run.ts`.
+   */
   limitMs?: number;
   holdReady?: boolean;
 } = JSON.parse(process.env.PARDNER_TEST_RUN ?? "{}");
