@@ -169,12 +169,17 @@ export default async function (running: Running) {
     placed = { area, first, short, tall, over, back: await at(200) };
   }
 
-  // A rename's window is narrower than the other forms', and keeps its width as it fits its page. The
-  // app has one form window, so the one opened above is closed first.
+  // A rename's window and `Edit bot` are narrower than the other forms' and a channel's settings wider, and each keeps its width as it
+  // fits its page. The app has one form window, so the one opened above is closed first.
   const renames: number[][][] = [];
-  for (const what of ["channel", "device"] as const) {
+  for (const form of [
+    { is: "rename", what: "channel" },
+    { is: "rename", what: "device" },
+    { is: "edit-bot", bot: "02".repeat(32) },
+    { is: "settings", channel: "0a".repeat(32) },
+  ] as const) {
     const had = ids();
-    const content = { kind: "form", form: { is: "rename", what } };
+    const content = { kind: "form", form };
     await ask(main, `host.openWindow(${JSON.stringify({ content })})`);
     const [window] = others(had);
     if (window === undefined) continue;

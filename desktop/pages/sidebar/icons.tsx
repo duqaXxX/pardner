@@ -1,6 +1,6 @@
 /** The sidebar's glyphs, drawn for the page in the colour of the text around them. */
 
-const Glyph = ({ side, children }: { side: number; children: React.ReactNode }) => (
+export const Glyph = ({ side, children }: { side: number; children: React.ReactNode }) => (
   <svg
     width={side}
     height={side}

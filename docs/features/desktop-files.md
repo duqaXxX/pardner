@@ -6,8 +6,8 @@ The Files panel in the right column of the Electron app's main window (`desktop/
 viewer it opens (`desktop/pages/panels/viewer/`). The words and behaviours follow the Swift app's, in
 [The app: panels](app-panels.md).
 
-The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a Mac is
-paired by the Electron app's own link.
+The Electron app is not shipped. What this page describes appears only once a Mac is
+[paired](desktop-pairing.md) by the Electron app's own link.
 
 The functions of this page:
 

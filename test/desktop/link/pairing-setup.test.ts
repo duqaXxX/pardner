@@ -39,6 +39,11 @@ const answerSheet = (r: Rig, confirmed: boolean) =>
 const cancel = (r: Rig, confirmedUnreachable = false) =>
   r.table["pairing:cancel"]({ confirmedUnreachable }, 1);
 const retype = (r: Rig, text: string) => r.table["pairing:retype-secret"]({ text }, 1);
+const SETUP_FAILED = /^Setup could not finish: .+\. Check the relay's values and try again\.$/;
+const JOIN_FAILED = /^Joining could not finish: .+\. Check the three values and try again\.$/;
+/** The line of a form whose act failed, answered in place of a refused call. */
+const failedAs = async (answer: unknown, words: RegExp) =>
+  assert.match(((await answer) as { failed?: string }).failed ?? "", words);
 const nothingKept = (r: Rig) => {
   assert.equal(r.has(SIGN) || r.has(RECEIVE), false);
   assert.equal(r.pairingFile(), false);
@@ -98,6 +103,7 @@ test("the sheet's context names the person, the relay and its key", async () => 
   const { r, asked } = await atSheet();
   const at = r.phase();
   assert.ok(at.is === "sheet");
+  assert.equal("recovering" in at, false, "a setup's sheet");
   await answerSheet(r, true);
   await asked;
   const person = toHex(r.load()?.person as Uint8Array);
@@ -237,7 +243,7 @@ test("a key that cannot be made ends the attempt with nothing kept, and the call
       },
     },
   });
-  await assert.rejects(async () => setUp(r));
+  await failedAs(setUp(r), SETUP_FAILED);
   assert.deepEqual(r.phase(), { is: "unpaired" });
   nothingKept(r);
 });
@@ -266,9 +272,11 @@ test("a pairing written whose folder's flush failed counts as written", async ()
 test("a connection that cannot be made at a setup leaves enrolling on disk for Retry", async () => {
   const { r, asked } = await atSheet();
   r.failing.connect = new Error("refused");
-  const failed = assert.rejects(async () => asked, /refused/);
   await answerSheet(r, true);
-  await failed;
+  assert.deepEqual(await asked, {
+    failed:
+      "Setup could not finish: an unexpected error (Error). Check the relay's values and try again.",
+  });
   assert.deepEqual(r.phase(), {
     is: "fault",
     kind: "failed",
@@ -320,6 +328,17 @@ test("what the retype's own dial answers is taken as the new secret's", async ()
   r.link().atEnrol = [dialing, refused(2)];
   assert.deepEqual(await retype(r, SECRET), { retyped: true });
   await r.wait((p) => p.is === "enrolling" && p.asksSecret);
+});
+
+test("a secret that could not be checked answers why, and asks still", async () => {
+  const r = await enrolling();
+  r.link().emit(refused(2));
+  await r.wait((p) => p.is === "enrolling" && p.asksSecret);
+  r.link().enrol = () => Promise.reject(new Error("gone"));
+  assert.deepEqual(await retype(r, SECRET), {
+    failed: "The secret could not be checked: an unexpected error (Error). Try again.",
+  });
+  assert.deepEqual(r.phase(), { is: "enrolling", asksSecret: true });
 });
 
 test("a connection that cannot take the secret answers so and asks still", async () => {
@@ -389,7 +408,10 @@ test("a cancel whose erase fails answers why, with the fault shown", async () =>
   const keys = join(r.data, "keys");
   chmodSync(keys, 0o500);
   try {
-    assert.deepEqual(await cancel(r), { is: "failed", why: "a key could not be removed" });
+    assert.deepEqual(await cancel(r), {
+      is: "failed",
+      why: "The setup could not be erased: a key could not be removed. Try again, or quit Pardner and open it again.",
+    });
   } finally {
     chmodSync(keys, 0o700);
   }
@@ -477,7 +499,10 @@ test("Cancel while joining erases everything", async () => {
 test("a connection that cannot be made at a join leaves joining on disk for Retry", async () => {
   const r = await launched();
   r.failing.connect = new Error("refused");
-  await assert.rejects(async () => joinWith(r), /refused/);
+  assert.deepEqual(await joinWith(r), {
+    failed:
+      "Joining could not finish: an unexpected error (Error). Check the three values and try again.",
+  });
   assert.deepEqual(r.phase(), {
     is: "fault",
     kind: "failed",
@@ -498,7 +523,7 @@ test("a link folder that cannot be excluded from backup stops the setup with not
       },
     },
   });
-  await assert.rejects(async () => joinWith(r));
+  await failedAs(joinWith(r), JOIN_FAILED);
   assert.equal(r.phase().is, "fault");
   assert.equal(r.links.length, 0);
 });

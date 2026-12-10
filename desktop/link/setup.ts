@@ -83,7 +83,7 @@ async function abandon(core: PairingCore): Promise<void> {
   }
 }
 
-/** `pairing:set-up`: resolves once the sheet was answered; a decline or a cancel ends in `unpaired`. */
+/** `pairing:set-up`: resolves once the sheet was answered; a decline or a cancel ends in `unpaired`, a failure answers why. */
 export async function setUp(
   { core, enrol }: Forms,
   form: ArgOf<"pairing:set-up">,
@@ -133,7 +133,8 @@ export async function setUp(
     return {};
   } catch (error) {
     if (core.state()?.stage !== "enrolling") await abandon(core);
-    throw error;
+    const next = "Check the relay's values and try again.";
+    return { failed: sentence("Setup could not finish", error, next) };
   }
 }
 
@@ -176,6 +177,7 @@ export async function join(
     return {};
   } catch (error) {
     if (core.state()?.stage !== "joining") await abandon(core);
-    throw error;
+    const next = "Check the three values and try again.";
+    return { failed: sentence("Joining could not finish", error, next) };
   }
 }

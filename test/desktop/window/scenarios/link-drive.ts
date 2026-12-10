@@ -5,7 +5,14 @@
  */
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { app, session, type UtilityProcess, utilityProcess } from "electron";
+import {
+  app,
+  BrowserWindow,
+  session,
+  type UtilityProcess,
+  utilityProcess,
+  type WebContents,
+} from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { waitFor } from "../wait.ts";
 import { decode, encode } from "../wire.ts";
@@ -33,15 +40,26 @@ export default async function (running: Running, params: { record: string; print
   // this page listens.
   contents.emit("did-finish-load");
 
+  // Electron says only that a script threw: the message is caught here and thrown again outside.
+  const evaluate = async (page: WebContents, expression: string) => {
+    const run = (await page.executeJavaScript(
+      `(async () => { try { return { value: await (${expression}) }; }
+        catch (error) { return { error: String(error?.message ?? error) }; } })()`,
+    )) as { value?: unknown; error?: string };
+    if (run.error !== undefined) throw new Error(run.error);
+    return run.value;
+  };
+
   const commands: Record<string, (args: never) => unknown> = {
-    // Electron says only that a script threw: the message is caught here and thrown again outside.
-    eval: async (expression: string) => {
-      const run = (await contents.executeJavaScript(
-        `(async () => { try { return { value: await (${expression}) }; }
-          catch (error) { return { error: String(error?.message ?? error) }; } })()`,
-      )) as { value?: unknown; error?: string };
-      if (run.error !== undefined) throw new Error(run.error);
-      return run.value;
+    eval: (expression: string) => evaluate(contents, expression),
+    // The Settings window the page asked for, once its page has loaded.
+    settings: async (expression: string) => {
+      const page = () =>
+        BrowserWindow.getAllWindows().find(
+          (window) => window.webContents.getURL() === "app://settings/",
+        )?.webContents;
+      await waitFor("the Settings window", () => page()?.isLoading() === false, 30_000);
+      return evaluate(page() as WebContents, expression);
     },
     crash: async () => {
       const link = running.linkProcess();

@@ -2,7 +2,7 @@
  * A file's own window (`FileWindowContent`, `FileOpener.openInWindow` and the viewer's header of the Swift app; P8 plan 4, "What a file window is
  * given"): the content that tells one window from another, the bytes and header strings the card held, and the header read back from the two.
  */
-import type { Content, Held, HostApi } from "../../../host-interface.ts";
+import { type Content, type Held, type HostApi, MAX_BOT_AVATAR } from "../../../host-interface.ts";
 import { viewerName } from "../../../viewer-name.ts";
 import { imageType } from "../../shared/files/rules.ts";
 import { refKey } from "../../shared/reading/ids.ts";
@@ -29,8 +29,8 @@ const nameWithin = (name: string, most: number): string =>
   name.length <= most ? name : viewerName(name);
 
 /** The two a sender's mark is drawn from (`Avatar`). */
-const isPicture = (bytes: Uint8Array): boolean => {
-  const type = bytes.length <= PICTURE ? imageType(bytes) : undefined;
+const isPicture = (bytes: Uint8Array, isBot: boolean): boolean => {
+  const type = bytes.length <= (isBot ? MAX_BOT_AVATAR : PICTURE) ? imageType(bytes) : undefined;
   return type === "image/png" || type === "image/jpeg";
 };
 
@@ -65,7 +65,7 @@ export function fileWindowOf(
   { header, file }: ViewerView,
 ): { content: FileContent; held: Held } | undefined {
   if (!file) return undefined;
-  const avatar = header.pictures.find(isPicture);
+  const avatar = header.pictures.find((bytes) => isPicture(bytes, header.isBot));
   const held: Held = {
     bytes: file.bytes,
     name: nameWithin(file.name, NAME),

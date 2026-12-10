@@ -1,0 +1,21 @@
+/* The Profile pane's own two looks (`ProfilePane`): the name's field, and the line of a save that failed. */
+.pd-profile-name {
+  min-width: 0;
+  padding: 7px calc(var(--space-gap) * 1.25);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  outline: none;
+  background: var(--color-surface);
+  line-height: 18px;
+}
+
+.pd-profile-name:disabled {
+  opacity: 0.4;
+}
+
+/* Two classes: it is read before `settings.css`, whose line of a problem it enlarges. */
+.pd-settings-problem.pd-profile-problem {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+}

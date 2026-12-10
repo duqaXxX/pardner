@@ -691,6 +691,8 @@ export function createPairing(env: LinkEnvironment): Pairing {
     try {
       const { signed, sig } = genesis;
       retyped = await mine.connection.enrol({ secret, signed, sig });
+    } catch (error) {
+      return { failed: sentence("The secret could not be checked", error, "Try again.") };
     } finally {
       settle(retyped);
     }
@@ -705,7 +707,8 @@ export function createPairing(env: LinkEnvironment): Pairing {
       return { is: "erased" };
     } catch (error) {
       failed(sentence("Pardner could not erase the setup", error, RETRY));
-      return { is: "failed", why: reason(error) };
+      const next = "Try again, or quit Pardner and open it again.";
+      return { is: "failed", why: sentence("The setup could not be erased", error, next) };
     }
   }
 
@@ -816,7 +819,8 @@ export function createPairing(env: LinkEnvironment): Pairing {
         return Promise.resolve(over);
       }
       const answered = asks.sheet();
-      setPhase({ is: "sheet", context });
+      const recovering = phase.is === "recovering" && ({ recovering: true } as const);
+      setPhase({ is: "sheet", context, ...recovering });
       return answered;
     },
     typedKey() {

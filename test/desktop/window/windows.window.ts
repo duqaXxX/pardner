@@ -169,13 +169,13 @@ test("a file with nothing to show opens no window and says only that the shape i
   assert.equal(live.refusedOpens, true);
 });
 
-test("a rename's window is 420 wide, of a channel or of this Mac, before and after it fits its page", () => {
+test("a rename's window and Edit bot's are 420 wide and Channel Settings' 540, before and after they fit their page", () => {
   const { height } = WINDOWS.form.size as { height: number };
-  const each = [
-    [420, height],
-    [420, 210],
+  const each = (width: number) => [
+    [width, height],
+    [width, 210],
   ];
-  assert.deepEqual(live.renames, [each, each]);
+  assert.deepEqual(live.renames, [each(420), each(420), each(420), each(540)]);
 });
 
 test("a window fits its page's height and closes itself", () => {
@@ -284,21 +284,30 @@ test("a file's window opened again shows the new copy in the same window", async
   assert.deepEqual(outcome.result, { windows: 1, raises: 1, body: "second", held: null });
 });
 
-test("the end of the pairing closes the file, table and reply windows with what they hold, and a starting link closes none", async () => {
+test("the end of the pairing closes the windows that hold a copy of their own, Settings and the form too, and a starting link closes none", async () => {
   const outcome = await runScenario({
     name: "windows-unpair",
     options: { pages: pagesOfEveryKind(), temp: tempDirSync("pardner-temp-") },
   });
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
-  const all = ["composer", "file", "main", "reply", "settings", "table"];
-  const stayed = ["composer", "main", "settings"];
+  const all = ["composer", "file", "form", "main", "reply", "settings", "table"];
+  const stayed = ["composer", "main"];
   assert.deepEqual(outcome.result, {
     kept: { windows: all, preview: true, unpreviewed: 0 },
-    // The panel is closed while its window is still there.
-    removed: { windows: stayed, held: null, preview: false, unpreviewed: [true] },
-    late: { file: 0, table: 0, reply: 0 },
-    again: { file: 1, table: 1, reply: 1 },
-    // The table and the reply opened again go with the file that was loading.
+    // A failed fault ends Settings alone, and none opens until the pairing is read again.
+    faulted: { windows: all.filter((kind) => kind !== "settings"), steps: [] },
+    asked: [0, 0, 1],
+    // The panel is closed while its window is still there, and the set-up's end is told.
+    removed: {
+      windows: stayed,
+      held: null,
+      preview: false,
+      unpreviewed: [true],
+      steps: ["closed"],
+    },
+    late: { file: 0, table: 0, reply: 0, settings: 0, form: 0 },
+    again: { file: 1, table: 1, reply: 1, settings: 1, form: 1 },
+    // What was opened again goes with the file that was loading.
     loading: { settled: true, windows: stayed },
   });
 });

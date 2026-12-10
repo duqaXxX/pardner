@@ -5,8 +5,8 @@ const CHANNEL_NAME_RULE = "Use only lowercase letters, digits, - and _, up to 80
 export const DEVICE_NAME_RULE = "Use up to 64 characters, with no hidden characters.";
 /** The request itself failed: the host's own error is not for a person's eyes. */
 export const FAILED = "Pardner could not do this. Try again.";
-const NOT_READY = "Pardner is still reading your devices. Try again in a moment.";
-const NOT_CONNECTED = "Pardner is not connected. Try again in a moment.";
+export const NOT_READY = "Pardner is still reading your devices. Try again in a moment.";
+export const NOT_CONNECTED = "Pardner is not connected. Try again in a moment.";
 
 /** The sentence for an answer to creating a channel, or nothing when it was created. */
 export function createProblem(answer: Results["channels:create"]): string | undefined {

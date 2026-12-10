@@ -302,16 +302,11 @@ test("a hostile refusal is drawn as text", async () => {
 });
 
 test("a window with no form to show closes", async () => {
-  for (const windowContent of [
-    null,
-    { kind: "form", form: { is: "settings", channel: CHANNEL } },
-  ] as const) {
-    await page.load(
-      "form.html",
-      { windowContent, closeWindow: undefined, prefs: PREFS },
-      { kind: "form" },
-    );
-    await called(page, "closeWindow");
-    assert.equal(await page.eval("document.querySelector('form')"), null);
-  }
+  await page.load(
+    "form.html",
+    { windowContent: null, closeWindow: undefined, prefs: PREFS },
+    { kind: "form" },
+  );
+  await called(page, "closeWindow");
+  assert.equal(await page.eval("document.querySelector('form')"), null);
 });

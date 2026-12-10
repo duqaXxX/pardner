@@ -25,6 +25,7 @@ test("a page's calls reach the router with their shape, and its listeners hear t
     "name",
     "version",
     "computerName",
+    "userName",
   ]);
   // The listener got the payload alone (one argument, not the event with its sender); the phase
   // reached the main window, the gate (the panel's) and the light (which the main window hears) as said.

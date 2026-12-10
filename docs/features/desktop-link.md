@@ -7,11 +7,11 @@ the relay. It is a process of its own, which the app's main process starts and w
 tells the pages the pairing's phase, the connection light and what it reads, over the messages of
 `desktop/host-interface.ts`.
 
-Of this page the Electron app's window shows the light and `Pair again…` for another relay key, both only on a
-paired Mac ([the sidebar and the window](desktop-sidebar.md)): it has no pairing screen yet, so the faults'
-sentences are not drawn. The Swift app is the app in use; its pairing screens and its
-light are in [The app: settings and the system](app-settings-and-system.md) and
-[The app: the window](app-window.md). The Electron app reads none of the Swift app's keys or pairing.
+Of this page the Electron app's window shows the light and `Pair again…` for another relay key on a paired Mac
+([the sidebar and the window](desktop-sidebar.md)), and the phases with the faults' sentences before it is paired
+([pairing](desktop-pairing.md)). The Swift app is the app in use; its pairing screens and its light are in
+[The app: settings and the system](app-settings-and-system.md) and [The app: the window](app-window.md). The
+Electron app reads none of the Swift app's keys or pairing.
 
 The functions of this page:
 

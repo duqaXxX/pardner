@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { BRAND } from "../../../desktop/bot-name-rule.ts";
 import { WORDS } from "../../../src/agent/claude/backend.ts";
 import { configuredProfile } from "../../../src/chat/relay/module.ts";
 
@@ -19,6 +20,11 @@ test("the app's brand list is the module's", () => {
   const found = /static let brand = (\[[^\]]*\])/.exec(source);
   assert.ok(found, "BotNameRule.swift declares `static let brand = [...]`");
   assert.deepEqual(JSON.parse(found[1] as string), [...(WORDS.brand ?? [])]);
+});
+
+// The Electron app's list is a constant of its rule, beside the Swift one until the Swift app leaves.
+test("the Electron app's brand list is the module's", () => {
+  assert.deepEqual(BRAND, [...(WORDS.brand ?? [])]);
 });
 
 // The cases `BotNameRuleTests` runs on the Swift side, over the real list.

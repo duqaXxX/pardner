@@ -1,6 +1,6 @@
 /**
- * What every form of this window is: a title, its fields, the last answer's sentence and the one button,
- * which Return presses. The window takes the page's height, and Escape closes it (`WindowRoot`).
+ * What every form of this window is: a title, its fields, the last answer's sentence and, in a form that has
+ * one, the button, which Return presses. The window takes the page's height, and Escape closes it (`WindowRoot`).
  */
 import {
   type ReactNode,
@@ -60,19 +60,20 @@ function useFit(page: RefObject<HTMLElement | null>): void {
   }, [page]);
 }
 
-/** A form's whole window: its title, `children` as the fields, `problem` and the button that calls `onSubmit`. */
+/** A form's whole window: its title, `children` as the fields, `problem` and the button, if any, that calls `onSubmit`. */
 export function FormWindow(props: {
   /** The window's own title, and the one the page draws. */
   windowTitle: string;
   title: ReactNode;
-  button: string;
-  buttonLabel: string;
-  disabled: boolean;
+  /** Absent in a form that saves each change itself. */
+  button?: string;
+  buttonLabel?: string;
+  disabled?: boolean;
   problem?: string | undefined;
   /** A line beside the button. */
   note?: string;
   className?: string;
-  onSubmit(): void;
+  onSubmit?(): void;
   /** Called when Escape closes the window, before it does. */
   onClose?(): void;
   children: ReactNode;
@@ -100,18 +101,20 @@ export function FormWindow(props: {
       className={className === undefined ? "pd-form" : `pd-form ${className}`}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled) onSubmit();
+        if (!disabled) onSubmit?.();
       }}
     >
       <h1>{title}</h1>
       {children}
       {problem !== undefined && <p className="pd-form-problem">{problem}</p>}
-      <div className="pd-form-actions">
-        {note !== undefined && <p className="pd-form-note">{note}</p>}
-        <Button type="submit" kind="prominent" aria-label={buttonLabel} disabled={disabled}>
-          {button}
-        </Button>
-      </div>
+      {button !== undefined && (
+        <div className="pd-form-actions">
+          {note !== undefined && <p className="pd-form-note">{note}</p>}
+          <Button type="submit" kind="prominent" aria-label={buttonLabel} disabled={disabled}>
+            {button}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

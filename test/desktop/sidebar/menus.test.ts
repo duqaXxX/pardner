@@ -101,10 +101,10 @@ test("the channel's entries are off until ready, and Rename also for a faulted c
   assert.deepEqual(states({ current: false }), [true, true, true, false, false, false]);
 });
 
-test("the header's menu: Channel Settings off, Delete until ready, Rename also for a faulted channel", () => {
+test("the header's menu: Channel Settings always, Delete until ready, Rename also for a faulted channel", () => {
   const menu = (rename: boolean, remove: boolean) => [
     entry("rename", "Rename…", rename),
-    entry("settings", "Channel Settings…", false),
+    { is: "item", id: "settings", label: "Channel Settings…" },
     SEPARATOR,
     entry("delete", "Delete Channel…", remove),
   ];

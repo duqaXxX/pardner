@@ -54,6 +54,8 @@ export function ChannelHeader({
   const actions = async () => {
     const choice = await host.popMenu({ items: headerMenu({ ready, faulted }) });
     if (choice === "delete") onDelete(channel);
+    if (choice === "settings")
+      void host.openWindow({ content: { kind: "form", form: { is: "settings", channel } } });
     if (choice !== "rename") return;
     // The name as it is when the choice is made, not when the menu opened.
     const current = source.get().names.channels.get(channel);

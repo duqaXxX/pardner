@@ -72,7 +72,7 @@ export function channelMenu({
   ];
 }
 
-/** The entries of the channel header's `…`. `Channel Settings…` is off until its screen is built (P9). */
+/** The entries of the channel header's `…`. */
 export const headerMenu = ({
   ready,
   faulted,
@@ -81,7 +81,7 @@ export const headerMenu = ({
   faulted: boolean;
 }): MenuItem[] => [
   item("rename", "Rename…", ready && !faulted),
-  item("settings", "Channel Settings…", false),
+  item("settings", "Channel Settings…"),
   SEPARATOR,
   item("delete", "Delete Channel…", ready),
 ];

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { BrowserWindow } from "electron";
 import type { Held, Phase } from "../../../../desktop/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { CONTENT, opening } from "../contents.ts";
+import { CONTENT, ID, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
 const HELD: Held = {
@@ -54,26 +54,43 @@ export default async function (running: Running) {
   if (file === undefined) return { error: "no file window" };
   const fileId = file.webContents.id;
   for (const kind of ["table", "reply", "composer", "settings"] as const) await ask(kind);
+  // The one form window is a bot's first set-up, whose end the composing windows are told.
+  const SETUP = { kind: "form", form: { is: "setup", channel: ID, bot: ID, mode: "first" } };
+  const askSetupForm = () => open(`host.openWindow(${JSON.stringify({ content: SETUP })})`);
+  await page("window.steps = []; host.onSetupChanged(({ step }) => window.steps.push(step)); true");
+  await askSetupForm();
   await file.webContents.executeJavaScript(
     'host.previewFile({ name: "b.pdf", bytes: new Uint8Array([104]) }).then(() => true)',
   );
   const [preview = ""] = previewed;
 
-  // The link starting again and a fault that Retry answers end no pairing.
-  says({ is: "starting" });
-  says({ is: "paired" });
-  says({ is: "fault", kind: "failed", advice: "Retry." });
+  // The link starting again ends no pairing.
   says({ is: "starting" });
   says({ is: "paired" });
   const kept = { windows: kinds(), preview: existsSync(preview), unpreviewed: unpreviewed.length };
 
+  // A fault that Retry answers ends none either, but Settings goes, as the frozen app resets its window there.
+  says({ is: "fault", kind: "failed", advice: "Retry." });
+  await waitFor("Settings to close", () => !kinds().includes("settings"));
+  const faulted = { windows: kinds(), steps: await page("window.steps") };
+  const asked = [(await ask("settings")).length];
+  says({ is: "starting" });
+  asked.push((await ask("settings")).length);
+  says({ is: "paired" });
+  asked.push((await ask("settings")).length);
+
   says({ is: "removed" });
   await waitFor("the file window to end", () => file.isDestroyed());
+  // The form's page ends on a turn after its window.
+  await waitFor("the set-up's end to be told", async () =>
+    ((await page("window.steps")) as string[]).includes("closed"),
+  );
   const removed = {
     windows: kinds(),
     held: running.windows.takeHeld(fileId),
     preview: existsSync(preview),
     unpreviewed: [...unpreviewed],
+    steps: await page("window.steps"),
   };
 
   // An ask that a page sent before it heard of the end.
@@ -81,6 +98,8 @@ export default async function (running: Running) {
     file: (await ask("file")).length,
     table: (await ask("table")).length,
     reply: (await ask("reply")).length,
+    settings: (await ask("settings")).length,
+    form: (await askSetupForm()).length,
   };
 
   says({ is: "paired" });
@@ -88,6 +107,8 @@ export default async function (running: Running) {
     file: (await ask("file")).length,
     table: (await ask("table")).length,
     reply: (await ask("reply")).length,
+    settings: (await ask("settings")).length,
+    form: (await askSetupForm()).length,
   };
 
   // The pairing ends while a file's window still loads.
@@ -103,5 +124,5 @@ export default async function (running: Running) {
     ),
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 30_000)),
   ]);
-  return { kept, removed, late, again, loading: { settled, windows: kinds() } };
+  return { kept, faulted, asked, removed, late, again, loading: { settled, windows: kinds() } };
 }

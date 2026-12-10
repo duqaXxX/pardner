@@ -3,17 +3,16 @@
 Back to [Features](../features.md).
 
 The main window of the Electron app (`desktop/`): its sidebar with the channels and sections, the New channel
-and Rename forms, and what stands over the window (the start cover and the other-key bar). The words, sizes and
+and Rename forms, the Channel Settings window, and what stands over the window (the start cover and the other-key bar). The words, sizes and
 behaviours follow the Swift app's, in [The app: the window](app-window.md).
 
-The Electron app is not shipped. The Swift app is the app in use. The Electron app has no pairing screen yet and
-reads none of the Swift app's keys or pairing, so a Mac that starts it shows an empty window, and what this page
+The Electron app is not shipped. The Swift app is the app in use. The Electron app reads none of the Swift app's
+keys or pairing, so a Mac that starts it shows [the pairing screens](desktop-pairing.md), and what this page
 describes appears only once that Mac is paired by the Electron app's own link. A chosen channel shows its
 [conversation](desktop-conversation.md), and `Delete Channel…` asks before it deletes. A thread opens in
 [the thread column](desktop-thread.md), which also describes the usage boxes at the sidebar's foot. The `Sessions`
 entry above the channels opens [the sessions board](desktop-requests.md#the-electron-app-lists-every-session-on-its-sessions-board).
-Not built yet: the settings window. Until it is, the sidebar's `Channel Settings…` opens a window that closes at
-once, and `Your profile` and `Settings…` open a window with nothing in it.
+`Your profile` and `Settings…` open [the settings window](desktop-settings.md).
 
 The functions of this page:
 
@@ -21,6 +20,7 @@ The functions of this page:
 - [The Electron app's sidebar shows the connection light](#the-electron-apps-sidebar-shows-the-connection-light)
 - [The Electron app's sections nest, fold and are renamed, removed and filled from menus and by a drag](#the-electron-apps-sections-nest-fold-and-are-renamed-removed-and-filled-from-menus-and-by-a-drag)
 - [The Electron app makes and renames a channel in a window of its own](#the-electron-app-makes-and-renames-a-channel-in-a-window-of-its-own)
+- [The Electron app's Channel Settings window lists the bots set up in a channel](#the-electron-apps-channel-settings-window-lists-the-bots-set-up-in-a-channel)
 - [The Electron app covers its window until the first read ends](#the-electron-app-covers-its-window-until-the-first-read-ends)
 - [The Electron app says when the relay answers with another key and offers to pair again](#the-electron-app-says-when-the-relay-answers-with-another-key-and-offers-to-pair-again)
 - [The Electron app's main window has no title bar and keeps its column widths, folds and appearance](#the-electron-apps-main-window-has-no-title-bar-and-keeps-its-column-widths-folds-and-appearance)
@@ -78,8 +78,29 @@ says `No channels yet` until the new connection has read the channels again.
 `New Channel…` under the `+` opens a window with the name alone, written as the Swift form writes it (lower
 case, `-` for spaces, at most 80 characters), with a warning when another channel has that name. `Rename…` on a
 channel opens the same kind of window with `Save`. The app has one such window at a time, as the Swift app:
-a form asked while one is open brings it forward and is dropped, except the set-up of a channel whose settings are open,
-which replaces them (`docs/features/desktop-requests.md`).
+a form asked while one is open brings it forward and is dropped, except the set-up of a channel whose
+[Channel Settings](#the-electron-apps-channel-settings-window-lists-the-bots-set-up-in-a-channel) are open, which takes
+their place (`docs/features/desktop-requests.md`).
+
+## The Electron app's Channel Settings window lists the bots set up in a channel
+
+- Test suite: `test/desktop/settings/channel-panel.window.ts`, `test/desktop/settings/channel-model.test.ts`, `test/desktop/requests/setup-window.test.ts`, `test/desktop/window/windows.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none; it has not been tried against a real bot
+
+### Details
+
+`Channel Settings…`, in the menu of a channel's row or of the channel's header, opens a window 540 points wide. It is
+the app's one form window, so while another form is open that one comes forward instead.
+
+- A card for each bot that has a folder in the channel, in the order of their names: `Folder` (the full path, a hidden
+  character shown as its number) and `Starts` (the model, the effort and the mode new threads start with, or
+  `not known yet`).
+- A red line under them says why the bot cannot use the folder, or `No folder` once the bot removed it.
+- `Change…` opens the bot's set-up window in this window's place. It is off for a bot removed from your devices, whose
+  card stays, in a channel the link stopped sending in, and until the device list is read.
+- With no card the window says `No bot is set up here. Mention one in the channel to set it up.`
 
 ## The Electron app covers its window until the first read ends
 

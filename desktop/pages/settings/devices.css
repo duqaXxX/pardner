@@ -1,0 +1,213 @@
+/* The Devices and Bots panes (`DevicesView.swift`, `BotsPane`). Every class is theirs. */
+.pd-devices-device p,
+.pd-devices-bot p,
+.pd-devices-alert p,
+.pd-devices-note p,
+.pd-devices-candidate p,
+.pd-devices-choice p,
+.pd-devices-muted {
+  margin: 0;
+}
+
+.pd-devices-muted {
+  color: var(--color-muted);
+}
+
+/* Around a whole pane, to take its clicks: the frame lays the pane out. */
+.pd-devices-pages {
+  display: contents;
+}
+
+/* An account, a plan or a handle with no space in it wraps. */
+.pd-devices-info > p,
+.pd-devices-candidate p {
+  overflow-wrap: anywhere;
+}
+
+.pd-devices-list,
+.pd-devices-candidate,
+.pd-devices-choice {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+}
+
+.pd-devices-row,
+.pd-devices-choice,
+.pd-devices-candidate {
+  padding: calc(var(--space-gap) * 1.5);
+}
+
+.pd-devices-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-gap);
+}
+
+.pd-devices-row + .pd-devices-row {
+  border-top: 1px solid var(--color-line);
+}
+
+.pd-devices-row > .pd-button,
+.pd-devices-acts > .pd-button {
+  flex: none;
+}
+
+.pd-devices-device,
+.pd-devices-bot,
+.pd-devices-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--space-gap) * 1.5);
+}
+
+.pd-devices-device,
+.pd-devices-choice > div,
+.pd-devices-bot > .pd-devices-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.pd-devices-info,
+.pd-devices-facts,
+.pd-devices-candidate {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pd-devices-info {
+  min-width: 0;
+}
+
+.pd-devices-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-gap);
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* The quotes stand outside the name's cut. */
+.pd-devices-name {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: bottom;
+}
+
+.pd-devices-facts,
+.pd-devices-info > .pd-devices-muted {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-devices-short {
+  color: var(--color-muted);
+  font: 400 12px/16px var(--font-mono);
+  user-select: text;
+}
+
+.pd-devices-candidate > .pd-devices-short {
+  color: var(--color-text);
+  font: 500 18px/24px var(--font-mono);
+}
+
+.pd-devices-kind {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.pd-devices-laptop,
+.pd-devices-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.pd-devices-laptop {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-text);
+}
+
+.pd-devices-mark {
+  position: relative;
+}
+
+/* The bot's light on the corner of its mark, ringed in the pane's ground. */
+.pd-devices-light {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--color-bg);
+  border-radius: 50%;
+  background: var(--color-muted);
+}
+
+.pd-devices-light[data-light="online"] {
+  background: var(--color-side-light-on);
+}
+
+.pd-devices-light[data-light="offline"] {
+  background: var(--color-side-light-off);
+}
+
+.pd-devices-description {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.pd-devices-acts {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-gap);
+}
+
+.pd-devices-alert {
+  color: var(--color-del-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pd-devices-note {
+  padding: calc(var(--space-gap) * 1.5);
+  border-radius: var(--radius-control);
+  background: var(--color-agent-soft);
+  color: var(--color-agent-text);
+}
+
+.pd-devices-note .pd-devices-name,
+.pd-devices-alert .pd-devices-name {
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pd-devices-choice > input {
+  flex: none;
+  margin: 2px 0 0;
+}
+
+.pd-devices-sole {
+  padding-top: 4px;
+  color: var(--color-agent-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pd-devices-command {
+  border-radius: 4px;
+  background: var(--color-raised);
+  font: 400 12px/16px var(--font-mono);
+}

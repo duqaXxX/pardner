@@ -1,0 +1,252 @@
+/* The Settings window (`SettingsView.swift`, `RelayPane.swift`, `NotificationsPane.swift`): the list of panes
+   on the side's ground, and the pane beside it. The window has no title bar: the list's head and the pane's
+   header move it, and the traffic lights stand over the list. */
+.pd-settings {
+  display: flex;
+  height: 100vh;
+  user-select: none;
+}
+
+/* Named one by one: the question of `Pair again…` stands inside a pane and keeps its paragraphs' gap. */
+.pd-settings-side h1,
+.pd-pane > header h2,
+.pd-settings-field h3,
+.pd-settings-field > p,
+.pd-settings-detail,
+.pd-settings-note {
+  margin: 0;
+}
+
+.pd-settings-side {
+  --focus-ring: var(--color-side-brand);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 210px;
+  padding: 40px var(--space-gap) var(--space-gap);
+  border-right: 1px solid var(--color-line);
+  background: var(--color-side);
+  color: var(--color-side-text);
+  -webkit-app-region: drag;
+}
+
+.pd-settings-side h1 {
+  padding: 0 calc(var(--space-gap) * 1.5) var(--space-gap);
+  font: 700 17px/22px var(--font-display);
+}
+
+.pd-settings-side button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-gap);
+  height: 32px;
+  padding: 0 calc(var(--space-gap) * 1.5);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: left;
+  -webkit-app-region: no-drag;
+}
+
+.pd-settings-side button[aria-current] {
+  background: var(--color-side-brand-soft);
+  color: var(--color-side-brand-text);
+  font-weight: 600;
+}
+
+.pd-settings-side button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.pd-settings-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
+.pd-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pd-pane > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-gap);
+  padding: calc(var(--space-gap) * 2.5) calc(var(--space-gap) * 2.5) calc(var(--space-gap) * 1.5);
+  -webkit-app-region: drag;
+}
+
+.pd-pane > header h2 {
+  font: 700 20px/26px var(--font-display);
+}
+
+.pd-pane > header p {
+  margin: 2px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pd-pane > header button {
+  -webkit-app-region: no-drag;
+}
+
+.pd-pane-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--space-gap) * 2.5);
+  min-height: 0;
+  padding: var(--space-gap) calc(var(--space-gap) * 2.5) calc(var(--space-gap) * 2.5);
+}
+
+.pd-settings-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-gap);
+}
+
+.pd-settings-detail,
+.pd-settings-hint,
+.pd-settings-problem {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-settings-detail,
+.pd-settings-hint,
+.pd-settings-note {
+  color: var(--color-muted);
+}
+
+.pd-settings-detail {
+  padding-top: 2px;
+}
+
+.pd-settings-problem {
+  color: var(--color-del-text);
+}
+
+.pd-settings-note {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* A segmented control of equal segments. The radio button lies over its segment, which makes it the target. */
+.pd-choice {
+  display: flex;
+  flex: none;
+  width: 110px;
+  padding: 2px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+}
+
+.pd-choice label {
+  position: relative;
+  flex: 1;
+  border-radius: calc(var(--radius-control) - 2px);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.pd-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+.pd-choice label:has(input:checked) {
+  background: var(--color-brand);
+  color: var(--color-brand-ink);
+}
+
+.pd-choice label:has(input:focus-visible) {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.pd-choice:has(input:disabled) {
+  opacity: 0.4;
+}
+
+.pd-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pd-settings-field h3 {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.pd-settings-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap);
+  padding: calc(var(--space-gap) * 1.25);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+}
+
+.pd-settings-card > .pd-button {
+  flex: none;
+  align-self: flex-start;
+}
+
+/* An address or a key: another device's or the relay's, drawn mono, whole and selectable. */
+.pd-settings-value {
+  flex: 1;
+  min-width: 0;
+  font: 400 12px/16px var(--font-mono);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.pd-settings-state {
+  flex: 1;
+}
+
+.pd-settings-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.pd-settings-input {
+  min-width: 0;
+  padding: 7px calc(var(--space-gap) * 1.25);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  outline: none;
+  background: var(--color-surface);
+  font: 400 12px/18px var(--font-mono);
+}
+
+.pd-settings-input[aria-invalid] {
+  border-color: var(--color-del-text);
+}
+
+.pd-settings-actions {
+  display: flex;
+  gap: var(--space-gap);
+}

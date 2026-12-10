@@ -37,6 +37,7 @@ export const GOOD: Record<string, unknown[]> = {
     { bot: ID, name: "Bot", description: "d", avatar: new Uint8Array(2) },
     { bot: ID, avatar: "remove" },
   ],
+  "picture:convert": [{ bytes: new Uint8Array(2) }],
   "channels:create": [{ name: "general", quiet: true }],
   "channels:alone": [{ channel: ID }],
   "channels:own-alone-named": [{ name: "general" }],

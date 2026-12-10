@@ -83,6 +83,11 @@ test("each page builds: a relative script, no inline script, its own code in the
   assert.match(readFileSync(join(out, "form", form.script), "utf8"), /pd-name-warning/);
   assert.match(form.html, /<link\b[^>]*\bhref="\.\.\/assets\/[\w-]+\.css"/);
 
+  // The Settings window's page, which `app://settings/` serves.
+  const settings = builtPage(out, join("settings", "index.html"));
+  assert.match(settings.script, /^\.\.\/assets\/settings-[\w-]+\.js$/);
+  assert.match(readFileSync(join(out, "settings", settings.script), "utf8"), /pd-settings-side/);
+
   // The reply window's page, which `app://reply/` serves.
   const reply = builtPage(out, join("reply", "index.html"));
   assert.match(reply.script, /^\.\.\/assets\/reply-[\w-]+\.js$/);

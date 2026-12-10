@@ -7,9 +7,32 @@ import { type Emitted, type Fixtures, fakeHost, type PageWindow } from "../fake-
 const setup = ipcRenderer.sendSync("driver:fixtures") as { fixtures: Fixtures; window: PageWindow };
 const fake = fakeHost(setup.fixtures, setup.window);
 
+// A held method answers only at its release, so that a case can look at the page while its answer is pending. A print also keeps
+// what the document held when it was asked: only here are the call and the document seen at one moment.
+const held = new Map<string, (() => void)[]>();
+const methods = fake.host as unknown as Record<string, (...args: unknown[]) => unknown>;
+const shown = globalThis as unknown as { document: { documentElement: { outerHTML: string } } };
+for (const [name, method] of Object.entries(methods))
+  methods[name] = (...args) => {
+    const answer = method(...args);
+    if (name === "printWindow")
+      Object.assign(fake.calls.at(-1) as object, {
+        document: shown.document.documentElement.outerHTML,
+      });
+    const waiting = held.get(name);
+    return waiting
+      ? new Promise<void>((resolve) => waiting.push(resolve)).then(() => answer)
+      : answer;
+  };
+
 // An operation is answered once the page has it, so that the driver knows what the page has seen.
 ipcRenderer.on("driver:op", (_event, id: number, op: string, data: unknown) => {
   if (op === "set") fake.set(data as Fixtures);
+  if (op === "hold") held.set(data as string, []);
+  if (op === "release") {
+    for (const release of held.get(data as string) ?? []) release();
+    held.delete(data as string);
+  }
   if (op === "emit") {
     const { event, payload } = data as { event: Emitted; payload: never };
     fake.emit(event, payload);

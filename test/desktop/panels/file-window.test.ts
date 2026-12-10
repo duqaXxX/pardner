@@ -152,10 +152,21 @@ test("the sender's first picture that an avatar draws goes with it, and no other
   assert.equal(with_(GIF, PNG, JPEG).avatar, PNG);
   assert.equal(with_(JPEG).avatar, JPEG);
   assert.equal("avatar" in with_(), false);
-  assert.equal("avatar" in with_(new Uint8Array(65_537)), false);
-  const large = new Uint8Array(65_537);
-  large.set(PNG);
-  assert.equal("avatar" in with_(large), false, "past the contract's bound");
+  assert.equal("avatar" in with_(new Uint8Array(65_537)), false, "no picture");
+  const sized = (n: number) => {
+    const picture = new Uint8Array(n);
+    picture.set(PNG);
+    return picture;
+  };
+  // A bot's avatar has the larger limit, a person's picture the profile's.
+  const goes = (isBot: boolean, n: number) =>
+    "avatar" in
+    given(SENT, { ...shown, header: { ...shown.header, isBot, pictures: [sized(n)] } }).held;
+  assert.deepEqual(
+    [goes(true, 65_537), goes(true, 300_000), goes(true, 300_001)],
+    [true, true, false],
+  );
+  assert.deepEqual([goes(false, 65_536), goes(false, 65_537)], [true, false]);
   const { content, held } = given(SENT, { ...shown, header: { ...shown.header, pictures: [PNG] } });
   assert.deepEqual(windowHeader(content.source, held, REGION).pictures, [PNG]);
 });
