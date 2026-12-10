@@ -11,8 +11,10 @@ import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.
 import { ProfileWriter } from "../../../src/chat/relay/profile.ts";
 import { identityOf, Store } from "../../../src/chat/relay/store.ts";
 import type { ChatInbound, Gone, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
+import { bytesEqual } from "../../../src/protocol/bytes.ts";
 import { checkDeviceEntry, idKey, type LoggedEntry } from "../../../src/protocol/device-log.ts";
 import type { LoggedEpoch } from "../../../src/protocol/epochs.ts";
+import { decodeEpochEntry, openEpochSeal } from "../../../src/protocol/epochs.ts";
 import { sealBlob } from "../../../src/protocol/files.ts";
 import { deviceId, signedId } from "../../../src/protocol/ids.ts";
 import {
@@ -33,6 +35,7 @@ import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { Profile } from "../../../src/protocol/profile.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
 import type { Sequence } from "../../../src/relay/sequence.ts";
+import { Code } from "../../../src/relay/sequence.ts";
 import { platform } from "../../relay/support.ts";
 import {
   addBody,
@@ -125,10 +128,36 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
         devices: new Map([[idKey(alice.id), log]]),
       } as unknown as Sequence;
       const e = epochEntry(seq, channel, { person: alice, device: alice.first }, [alice]);
-      await put(3, e);
-      epochs.push({ entry: e.entry, id: signedId(platform, e.signed) });
-      keys.push(e.key);
-      everyKey.push(e.key);
+      const answer = await as((link) => link.submit(3, e));
+      let placed = { entry: e.entry, id: signedId(platform, e.signed) };
+      let key = e.key;
+      // `position`: another device of alice's, the app of a test, saw the channel with no epoch and was
+      // first (security design 5.7). Its epoch is the channel's: fetch it and open alice.first's seal.
+      if ((answer as { code: number }).code === Code.position) {
+        const pass = await as((link) => link.read(0));
+        const { items } = pass as { items: { kind: number; signed: Bytes }[] };
+        const theirs = items
+          .filter((item) => item.kind === 3)
+          .map((item) => ({
+            read: decodeEpochEntry(item.signed),
+            id: signedId(platform, item.signed),
+          }))
+          .find(
+            ({ read }) =>
+              read.ok &&
+              bytesEqual(read.value.channel, channel) &&
+              read.value.seq === epochs.length,
+          );
+        assert.ok(theirs?.read.ok, "position, with no epoch of another device at that place");
+        placed = { entry: theirs.read.value, id: theirs.id };
+        const sealed = alice.first.sign.replace(/\.s$/, ".r");
+        const opened = openEpochSeal(platform, sealed, placed, alice.first.id);
+        assert.ok(opened.ok);
+        key = opened.value;
+      } else assert.deepEqual(answer, { type: "result", request: 1, code: 0 });
+      epochs.push(placed);
+      keys.push(key);
+      everyKey.push(key);
     };
     await epoch();
 

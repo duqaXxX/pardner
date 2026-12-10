@@ -35,7 +35,7 @@ async function settled<T extends { is: string; why?: unknown }>(call: () => Prom
 }
 
 test("the link's driver enrols a first device, sends and reads a file, and stays served after a restart", {
-  timeout: 180_000,
+  timeout: 300_000,
 }, async (t) => {
   const relay = new RelayProcess();
   const printed = t.mock.method(console, "error", () => {});

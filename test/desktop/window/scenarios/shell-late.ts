@@ -11,7 +11,7 @@ export default async function ({ router, window, windows }: Running) {
   const titleBar = (of: BrowserWindow) => (of.getSize()[1] ?? 0) - (of.getContentSize()[1] ?? 0);
   const seen = (expression: string) =>
     window.webContents.executeJavaScript(
-      `new Promise((resolve) => { const end = Date.now() + 10000;
+      `new Promise((resolve) => { const end = Date.now() + 60_000;
         const poll = () => { const value = ${expression};
           value || Date.now() > end ? resolve(value || null) : setTimeout(poll, 5); };
         poll(); })`,

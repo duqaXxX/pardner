@@ -10,6 +10,5 @@ export default async function () {
   return new Promise((resolve) => {
     app.once("second-instance", () => resolve({ secondInstance: true }));
     writeFileSync(join(app.getPath("userData"), "hold-ready"), "");
-    setTimeout(() => resolve({ secondInstance: false }), 25_000);
   });
 }

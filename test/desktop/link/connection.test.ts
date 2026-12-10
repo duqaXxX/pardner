@@ -717,7 +717,7 @@ test("a timer that fires early still ticks and re-arms", async () => {
   assert.equal(clock.armed, undefined, "the timer goes with the connection");
 });
 
-test("a probe at rest goes on a timer that fired early", { timeout: 60_000 }, async () => {
+test("a probe at rest goes on a timer that fired early", { timeout: 300_000 }, async () => {
   const relay = new RelayProcess();
   closing.push(() => relay.close());
   const target = await relay.open();

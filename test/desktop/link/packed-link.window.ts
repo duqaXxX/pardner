@@ -63,7 +63,7 @@ async function debugged(t: TestContext, address: string): Promise<Evaluate> {
 function linkOf(app: number, keys: string): number | undefined {
   const { stdout } = spawnSync("/usr/sbin/lsof", ["-t", "--", keys], {
     encoding: "utf8",
-    timeout: 20_000,
+    timeout: 600_000,
   });
   return stdout
     .split("\n")
@@ -77,7 +77,7 @@ function linkOf(app: number, keys: string): number | undefined {
 
 test("a packed app pairs through a real relay, and a killed link comes back paired", {
   skip,
-  timeout: 280_000,
+  timeout: 600_000,
 }, async (t) => {
   const real = join(homedir(), "Library", "Application Support", identifier);
   const existedBefore = existsSync(real);
@@ -93,7 +93,7 @@ test("a packed app pairs through a real relay, and a killed link comes back pair
   mkdirSync(join(home, "Library"));
   const data = join(home, "Library", "Application Support", identifier);
   const child = launch(executable, ["--remote-debugging-port=0"], { CFFIXED_USER_HOME: home });
-  const done = finish(child, 120_000);
+  const done = finish(child, 600_000);
   const app = child.pid as number;
   t.after(() => {
     try {

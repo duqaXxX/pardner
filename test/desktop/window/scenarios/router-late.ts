@@ -27,7 +27,7 @@ export default async function ({ router, window }: Running) {
   router.add(late.webContents, "main");
   await late.loadURL("app://main/sample.html");
   const heard = await late.webContents.executeJavaScript(
-    `new Promise((resolve) => { const end = Date.now() + 3000;
+    `new Promise((resolve) => { const end = Date.now() + 60_000;
       const poll = () => document.body.dataset.appearance || Date.now() > end
         ? resolve(document.body.dataset.appearance ?? null) : setTimeout(poll, 5);
       poll(); })`,
@@ -41,7 +41,7 @@ export default async function ({ router, window }: Running) {
   late.webContents.reload();
   await reloaded;
   const again = await late.webContents.executeJavaScript(
-    `new Promise((resolve) => { const end = Date.now() + 3000;
+    `new Promise((resolve) => { const end = Date.now() + 60_000;
       const poll = () => document.body.dataset.appearance || Date.now() > end
         ? resolve(document.body.dataset.appearance ?? null) : setTimeout(poll, 5);
       poll(); })`,

@@ -142,7 +142,7 @@ test("a press on the other list's scroll bar leaves the selection", async () => 
   const before = await top();
   await page.mouse("move", x, y, { button: "none" });
   await page.mouse("down", x, y);
-  await page.mouse("move", x, y - 40);
+  await page.mouse("move", x, y - 40, { scrollBar: true });
   await page.mouse("up", x, y - 40);
   await waitFor("the bar's drag", async () => (await top()) < before - 20);
   assert.equal(await selected(page), kept);

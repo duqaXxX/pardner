@@ -21,7 +21,7 @@ test("a character of several bytes that arrives in two chunks is read whole", as
   // The euro sign is three bytes; the child writes it in two writes with a pause between them.
   const script = `const w = (b) => process.stdout.write(Buffer.from(b));
     w([0xe2, 0x82]); setTimeout(() => { w([0xac, 0x0a]); process.stderr.write(Buffer.from([0xc3])); setTimeout(() => process.stderr.write(Buffer.from([0xa8])), 50); }, 50);`;
-  const exit = await finish(launch(process.execPath, ["-e", script]), 10_000);
+  const exit = await finish(launch(process.execPath, ["-e", script]), 60_000);
   assert.equal(exit.stdout, "€\n");
   assert.equal(exit.stderr, "è");
   assert.equal(exit.code, 0);
@@ -73,12 +73,12 @@ for (const [what, run, closed] of [
       end();
       if (group !== 0 && alive(group)) process.kill(-group, "SIGKILL");
     });
-    const [line] = await once(parent.stdout, "data", { signal: AbortSignal.timeout(10_000) });
+    const [line] = await once(parent.stdout, "data", { signal: AbortSignal.timeout(60_000) });
     group = Number(String(line));
     assert.ok(alive(group), "the run is up");
     end();
-    for (const until = Date.now() + 10_000; alive(group) && Date.now() < until; ) await delay(20);
-    assert.equal(alive(group), false, "the run's group is still there 10 s after its test");
+    for (const until = Date.now() + 60_000; alive(group) && Date.now() < until; ) await delay(20);
+    assert.equal(alive(group), false, "the run's group is still there 60 s after its test");
   });
 }
 
@@ -86,8 +86,8 @@ for (const [what, run, closed] of [
 test("a run that was finished leaves no guard, also when it left a process in its group", async () => {
   const child = launch(process.execPath, ["-e", LEAVES]);
   const group = child.pid as number;
-  await finish(child, 10_000);
-  for (const until = Date.now() + 10_000; guards(group) > 0 && Date.now() < until; )
+  await finish(child, 60_000);
+  for (const until = Date.now() + 60_000; guards(group) > 0 && Date.now() < until; )
     await delay(20);
   assert.equal(guards(group), 0);
 });

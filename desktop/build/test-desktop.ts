@@ -3,7 +3,7 @@
  * window (every `*.window.ts` file under `test/desktop/`, which `npm test` does not run). The app's pages,
  * preload and key store addon are built first, and a missing Electron binary ends the run with one line.
  *
- * Run it under a time limit: `timeout -k 10 600 npm run test:desktop`.
+ * Run it under a time limit: `timeout -k 10 1200 npm run test:desktop`.
  */
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -19,7 +19,7 @@ const result = spawnSync(
   process.execPath,
   [
     "--test",
-    "--test-timeout=300000",
+    "--test-timeout=900000",
     ...process.argv.slice(2),
     "test/desktop/**/*.test.ts",
     "test/desktop/**/*.window.ts",

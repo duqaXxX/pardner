@@ -667,7 +667,7 @@ test("a process killed between the append of link-ids and the rename of link.jso
     store.write({ kept: { from: 2, ids: [b(3, 32)], putBack: false } });
   `;
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, place], {
-    timeout: 20_000,
+    timeout: 300_000,
     encoding: "utf8",
   });
   assert.equal(child.signal, "SIGKILL", child.stderr);

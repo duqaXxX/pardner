@@ -36,7 +36,7 @@ async function signed(c: RelayConnection, request: DeviceRequest) {
 }
 
 test("the link's drivers of two devices: the second is added, served, removed and then refused", {
-  timeout: 180_000,
+  timeout: 300_000,
 }, async () => {
   const relay = new RelayProcess();
   try {

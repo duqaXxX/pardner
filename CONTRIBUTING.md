@@ -254,7 +254,7 @@ line when the binary is missing.
 
 Two runs of tests belong to the app:
 
-- `timeout -k 10 600 npm run test:desktop` builds the pages, the preload and the addon, then runs `test/desktop/`:
+- `timeout -k 10 1200 npm run test:desktop` builds the pages, the preload and the addon, then runs `test/desktop/`:
   the source rules (a page imports nothing of Electron or Node, makes no HTML from a string, keeps
   nothing in the engine's storage; the main process reads no variable), the scheme's path containment
   and headers, the fuse flips, and the real-window suites (`test/desktop/**/*.window.ts`), which
@@ -265,7 +265,7 @@ Two runs of tests belong to the app:
   Each run has its own data folder, through the test entry's option `userData` or, for the packed app and the run of the product's own entry,
   a scratch home (`CFFIXED_USER_HOME`): the product's entry
   (`desktop/main/index.ts`) starts the app with no option and reads no variable or argument, so a
-  release build cannot be pointed elsewhere. The suite takes about 45 s.
+  release build cannot be pointed elsewhere. The suite takes about 70 s on an idle Mac, over 10 minutes on a slow hosted runner.
 - `timeout -k 10 600 npm run test:electron-node` runs `test/protocol`, `test/platform-node`,
   `test/chat/relay`, `test/relay-link` and `test/desktop/link` a second time on Electron's own Node (24, with BoringSSL), the binary run as
   plain Node with `ELECTRON_RUN_AS_NODE=1`, since the app's link process runs there while the

@@ -133,7 +133,7 @@ test("the name is Host.current().localizedName of the frozen Swift app", {
   const swift = execFileSync(
     "swift",
     ["-e", 'import Foundation; print(Host.current().localizedName ?? "")'],
-    { encoding: "utf8", timeout: 60_000 },
+    { encoding: "utf8", timeout: 300_000 },
   ).trim();
   const ours = await computerName();
   // Swift's `fitName` cuts what the form proposes to 64 bytes; the lookup itself cuts nothing.

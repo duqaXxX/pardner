@@ -46,7 +46,7 @@ function link(ownName: string) {
 }
 
 test("a second device joins, is added by the first and is removed by it", {
-  timeout: 240_000,
+  timeout: 300_000,
 }, async (t) => {
   const relay = new RelayProcess();
   t.mock.method(console, "error", () => {});

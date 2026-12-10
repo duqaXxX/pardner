@@ -21,7 +21,7 @@
  *   await page.close();                        // ends the process; throws if it did not end cleanly
  *
  * Open it in `before` and close it in `after`: a test that fails and never closes leaves the window's
- * process running until the run's limit (180 s), which holds the test process.
+ * process running until the run's limit (600 s), which holds the test process.
  */
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -47,7 +47,7 @@ function fakePreload(): string {
       ...["build", "--config", join(import.meta.dirname, "vite.fake-preload.config.ts")],
       ...["--outDir", out, "--bypass-lock"],
     ],
-    { cwd: ROOT, env, encoding: "utf8", timeout: 60_000 },
+    { cwd: ROOT, env, encoding: "utf8", timeout: 600_000 },
   );
   if (result.status !== 0)
     throw new Error(`the fake preload did not build: ${result.stdout}${result.stderr}`);
@@ -109,6 +109,9 @@ export interface Page {
    * `button` is the right one for a press and its release; for a move it says which button the event reports as
    * down (`none` is a move after a release the page never heard), the held one by default. `shift` holds Shift,
    * and `control` Control, for a press and its release.
+   *
+   * A command resolves once the page has had its event. `scrollBar` is a move that drags a native scroll bar's
+   * thumb: the page has no event of it, so the command does not wait.
    */
   mouse(
     type: "move" | "down" | "up",
@@ -119,6 +122,7 @@ export interface Page {
       button?: "left" | "right" | "none";
       shift?: boolean;
       control?: boolean;
+      scrollBar?: boolean;
     },
   ): Promise<void>;
   /** A real wheel event of the system, `deltaY` pixels (negative scrolls down), with the pointer moved to the point first. */
@@ -136,11 +140,11 @@ export async function openPage(
     name: "page-driver",
     options: { pages: options.pages },
     // `answerMs`: how long a command waits for the page to answer it.
-    params: { preload: fakePreload(), answerMs: options.answerMs ?? 10_000 },
+    params: { preload: fakePreload(), answerMs: options.answerMs ?? 60_000 },
     interactive: true,
     binary: options.binary,
     switches: options.switches,
-    limitMs: 180_000, // the whole run, which holds every case of a file
+    limitMs: 600_000, // the whole run, which holds every case of a file
   });
   child.stdin?.on("error", () => {}); // the process is gone: `ended` answers the command that wrote
   child.stdout?.setEncoding("utf8"); // a character of several bytes may arrive in two chunks
@@ -185,7 +189,7 @@ export async function openPage(
     calls: () => send("calls"),
     settings: () => send("settings"),
     eval: evaluate,
-    async until(expression, ms = 3000) {
+    async until(expression, ms = 30_000) {
       const holds = await evaluate<boolean>(
         `new Promise((resolve) => { const end = Date.now() + ${ms};
           const poll = () => { let ok = false; try { ok = Boolean(${expression}); } catch {}
@@ -212,8 +216,8 @@ export async function openPage(
     cdp: (method, params) => send("cdp", { method, params }),
     press: (key, modifiers = []) => send("press", { key, modifiers }),
     keys: (events) => send("keys", events),
-    mouse: (type, x, y, { clicks = 1, button, shift, control } = {}) =>
-      send("mouse", { type, x, y, clicks, button, shift, control }),
+    mouse: (type, x, y, { clicks = 1, button, shift, control, scrollBar } = {}) =>
+      send("mouse", { type, x, y, clicks, button, shift, control, scrollBar }),
     wheel: (x, y, deltaY) => send("wheel", { x, y, deltaY }),
     resize: (width, height) => send("resize", { width, height }),
     async close() {

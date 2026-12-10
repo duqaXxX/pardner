@@ -84,7 +84,7 @@ const hexRef = (ref: { device: Uint8Array; name: Uint8Array } | undefined) =>
   ref && { device: toHex(ref.device), name: toHex(ref.name) };
 
 test("writers row 1: a text of the link's has the page's thread in its header, and none at the top", {
-  timeout: 180_000,
+  timeout: 300_000,
 }, async (t) => {
   const { channel, root, sent } = await paired(t);
   const top = await sent({ is: "text", channel, text: "hello", files: [] });
@@ -107,7 +107,7 @@ test("writers row 1: a text of the link's has the page's thread in its header, a
 });
 
 test("writers row 2: a prompt of the link's is to the bot, in the page's thread, with its image's digest", {
-  timeout: 180_000,
+  timeout: 300_000,
 }, async (t) => {
   const { r, channel, root, sent } = await paired(t);
   const bytes = new Uint8Array([7, 8, 9]);
@@ -129,7 +129,7 @@ test("writers row 2: a prompt of the link's is to the bot, in the page's thread,
 });
 
 test("writers row 10: a reply of the link's names the request, goes to its sender and stays in its thread", {
-  timeout: 180_000,
+  timeout: 300_000,
 }, async (t) => {
   const { r, channel, root, sent } = await paired(t);
   const request = { device: toHex(r.botId), name: "ab".repeat(16) };

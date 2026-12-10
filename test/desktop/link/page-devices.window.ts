@@ -60,7 +60,7 @@ async function add(app: PageSide, pairingString: string) {
 
 test("a second device joins, is added and removed; a channel, a file, a refused write", {
   skip,
-  timeout: 180_000,
+  timeout: 600_000,
 }, async (t) => {
   const relay = new RelayProcess();
   t.after(() => relay.close());

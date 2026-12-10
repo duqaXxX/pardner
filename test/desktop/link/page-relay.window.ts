@@ -20,7 +20,7 @@ const skip = enclaveAddon() === undefined && NO_ENCLAVE;
 
 test("a page's app joins a relay's person, follows, sends, reads on after a restart and a removal", {
   skip,
-  timeout: 180_000,
+  timeout: 600_000,
 }, async (t) => {
   const r = await rig({ space: true });
   t.after(async () => {

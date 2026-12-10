@@ -95,15 +95,15 @@ test("a webview tag in a window that allows it attaches nothing", async () => {
 });
 
 test("a second instance of the same data folder quits, and the first is told", async () => {
-  const first = startScenario({ name: "hold", limitMs: 40_000 });
+  const first = startScenario({ name: "hold", limitMs: 180_000 });
   const ready = join(first.userData, "hold-ready");
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 120_000;
   while (!existsSync(ready) && Date.now() < deadline)
     await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(existsSync(ready), "the first instance is up and listening");
   // The engine's lock is a link in the data folder.
   assert.ok(isLink(join(first.userData, "SingletonLock")), "and holds the lock");
-  const second = await runScenario({ name: "nothing", userData: first.userData, limitMs: 20_000 });
+  const second = await runScenario({ name: "nothing", userData: first.userData, limitMs: 180_000 });
   assert.equal(second.exit.timedOut, false);
   assert.match(JSON.stringify(second.result), /another instance holds it/);
   const held = await first.done;
@@ -113,13 +113,13 @@ test("a second instance of the same data folder quits, and the first is told", a
 test("a second launch before the window exists is heard and ends the second instance", async () => {
   // The first instance waits after `ready` until the second has started: its window is still to be
   // made when the event comes, which a listener attached after the window would have missed.
-  const first = startScenario({ name: "early-second", holdReady: true, limitMs: 40_000 });
+  const first = startScenario({ name: "early-second", holdReady: true, limitMs: 180_000 });
   const ready = join(first.userData, "hold-ready");
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 120_000;
   while (!existsSync(ready) && Date.now() < deadline)
     await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(existsSync(ready), "the first instance is past ready and waiting");
-  const second = await runScenario({ name: "nothing", userData: first.userData, limitMs: 20_000 });
+  const second = await runScenario({ name: "nothing", userData: first.userData, limitMs: 180_000 });
   assert.match(JSON.stringify(second.result), /another instance holds it/);
   const outcome = await first.done;
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
@@ -158,8 +158,8 @@ test("the product's entry, unpackaged, names its data folder by the identifier",
   const folder = join(home, "Library", "Application Support", identifier);
   mkdirSync(join(home, "Library"), { recursive: true });
   const child = launch(electronBinary(), [DESKTOP], { CFFIXED_USER_HOME: home });
-  const done = finish(child, 15_000);
-  const deadline = Date.now() + 12_000;
+  const done = finish(child, 120_000);
+  const deadline = Date.now() + 90_000;
   while (!isLink(join(folder, "SingletonLock")) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }

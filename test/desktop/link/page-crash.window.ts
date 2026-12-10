@@ -25,7 +25,7 @@ const OUTBOX = join("link", "outbox.json");
 
 test("after a crash of a paired session's link, what was written is in the outbox alone", {
   skip,
-  timeout: 180_000,
+  timeout: 600_000,
 }, async (t) => {
   const relay = new RelayProcess();
   t.after(() => relay.close());

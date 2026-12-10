@@ -14,7 +14,7 @@ import { tempDirSync } from "../../support/temp.ts";
 const HERE = import.meta.dirname;
 
 /** How long one run may take before its whole process group is killed. */
-export const LIMIT_MS = 60_000;
+export const LIMIT_MS = 180_000;
 /** How long past that limit a run waits before it ends itself, when its caller has not ended it. */
 export const SELF_END_GRACE_MS = 5_000;
 

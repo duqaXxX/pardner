@@ -10,6 +10,9 @@ import { decode, encode } from "../wire.ts";
  * a window of the product's own settings and scheme whose preload is the fake host's, steered by
  * commands read from stdin, one at a time, each answered on stdout. A line is a message of `wire.ts`.
  */
+/** The longest an input command waits for its event. */
+const INPUT_MS = 30_000;
+
 /** Whether `source` parses as one expression (the driver wraps those to carry a thrown message back). */
 function isExpression(source: string): boolean {
   try {
@@ -58,6 +61,36 @@ export default async function (running: Running, params: { preload: string; answ
       contents.send("driver:op", id, op, data);
     });
 
+  // The events the page has had, by type, and who waits for one.
+  const had = new Map<string, number>();
+  const waiting = new Set<() => void>();
+  ipcMain.on("driver:input", (_event, type: string) => {
+    had.set(type, (had.get(type) ?? 0) + 1);
+    for (const check of waiting) check();
+  });
+  /**
+   * Runs `send` and resolves once the page has had that many more events of each type. An input that
+   * makes no event (a stopped one, a page of no preload) is not waited for beyond `INPUT_MS`.
+   */
+  const delivered = (events: Record<string, number>, send: () => void) =>
+    new Promise<void>((resolve) => {
+      const targets = Object.entries(events).map(
+        ([type, n]) => [type, (had.get(type) ?? 0) + n] as const,
+      );
+      const done = () => {
+        clearTimeout(timer);
+        waiting.delete(check);
+        resolve();
+      };
+      const check = () => {
+        if (targets.every(([type, target]) => (had.get(type) ?? 0) >= target)) done();
+      };
+      const timer = setTimeout(done, INPUT_MS);
+      waiting.add(check);
+      send();
+      check();
+    });
+
   const commands: Record<string, (args: never) => unknown> = {
     load: async ({
       page,
@@ -76,6 +109,10 @@ export default async function (running: Running, params: { preload: string; answ
       setup = { fixtures, window: as };
       loaded = false;
       await window.loadURL(url);
+      // The app's fonts are in before a case starts: one that arrives later changes widths between two reads.
+      await contents.executeJavaScript(
+        "Promise.allSettled([...document.fonts].map((face) => face.load())).then(() => 1)",
+      );
       loaded = true;
     },
     set: (fixtures: unknown) => tell("set", fixtures),
@@ -98,9 +135,11 @@ export default async function (running: Running, params: { preload: string; answ
     },
     click: ({ x, y }: { x: number; y: number }) => {
       contents.focus();
-      contents.sendInputEvent({ type: "mouseMove", x, y });
-      contents.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
-      contents.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
+      return delivered({ pointerup: 1 }, () => {
+        contents.sendInputEvent({ type: "mouseMove", x, y });
+        contents.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
+        contents.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
+      });
     },
     mouse: ({
       type,
@@ -110,6 +149,7 @@ export default async function (running: Running, params: { preload: string; answ
       button,
       shift,
       control,
+      scrollBar,
     }: {
       type: "move" | "down" | "up";
       x: number;
@@ -118,17 +158,20 @@ export default async function (running: Running, params: { preload: string; answ
       button?: "left" | "right" | "none";
       shift?: boolean;
       control?: boolean;
+      scrollBar?: boolean;
     }) => {
       contents.focus();
       if (type === "move") {
         // `none` is a move after a release the page never heard: no button is down in the event.
         const down = button === "none" ? null : (button ?? held);
-        contents.sendInputEvent({
-          type: "mouseMove",
-          x,
-          y,
-          modifiers: down === null || down === undefined ? undefined : [`${down}buttondown`],
-        });
+        return delivered({ pointermove: scrollBar ? 0 : 1 }, () =>
+          contents.sendInputEvent({
+            type: "mouseMove",
+            x,
+            y,
+            modifiers: down === null || down === undefined ? undefined : [`${down}buttondown`],
+          }),
+        );
       } else {
         held = type === "down" ? (button === "right" ? "right" : "left") : null;
         const event = {
@@ -141,21 +184,25 @@ export default async function (running: Running, params: { preload: string; answ
             ...(control ? ["control" as const] : []),
           ],
         };
-        contents.sendInputEvent({ type: type === "down" ? "mouseDown" : "mouseUp", ...event });
+        return delivered({ [type === "down" ? "pointerdown" : "pointerup"]: 1 }, () =>
+          contents.sendInputEvent({ type: type === "down" ? "mouseDown" : "mouseUp", ...event }),
+        );
       }
     },
     wheel: ({ x, y, deltaY }: { x: number; y: number; deltaY: number }) => {
       contents.focus();
-      contents.sendInputEvent({ type: "mouseMove", x, y });
-      contents.sendInputEvent({
-        type: "mouseWheel",
-        x,
-        y,
-        deltaX: 0,
-        deltaY,
-        wheelTicksY: Math.sign(deltaY),
-        canScroll: true,
-        hasPreciseScrollingDeltas: true,
+      return delivered({ wheel: 1 }, () => {
+        contents.sendInputEvent({ type: "mouseMove", x, y });
+        contents.sendInputEvent({
+          type: "mouseWheel",
+          x,
+          y,
+          deltaX: 0,
+          deltaY,
+          wheelTicksY: Math.sign(deltaY),
+          canScroll: true,
+          hasPreciseScrollingDeltas: true,
+        });
       });
     },
     resize: ({ width, height }: { width: number; height: number }) => {
@@ -172,14 +219,20 @@ export default async function (running: Running, params: { preload: string; answ
       modifiers: ("shift" | "control" | "alt" | "meta")[];
     }) => {
       contents.focus();
-      for (const type of ["keyDown", "keyUp"] as const)
-        contents.sendInputEvent({ type, keyCode: key, modifiers });
+      return delivered({ keyup: 1 }, () => {
+        for (const type of ["keyDown", "keyUp"] as const)
+          contents.sendInputEvent({ type, keyCode: key, modifiers });
+      });
     },
     keys: (
       events: { type: "keyDown" | "char" | "keyUp"; keyCode: string; modifiers?: string[] }[],
     ) => {
       contents.focus();
-      for (const event of events) contents.sendInputEvent(event as never);
+      // A held key repeats its press and releases once, and a list may end with a key still down.
+      const count = (type: string) => events.filter((event) => event.type === type).length;
+      return delivered({ keydown: count("keyDown"), keyup: count("keyUp") }, () => {
+        for (const event of events) contents.sendInputEvent(event as never);
+      });
     },
     selectAll: () => {
       contents.focus();
@@ -192,9 +245,11 @@ export default async function (running: Running, params: { preload: string; answ
     },
     type: (text: string) => {
       contents.focus();
-      for (const keyCode of text)
-        for (const type of ["keyDown", "char", "keyUp"] as const)
-          contents.sendInputEvent({ type, keyCode });
+      return delivered({ keyup: [...text].length }, () => {
+        for (const keyCode of text)
+          for (const type of ["keyDown", "char", "keyUp"] as const)
+            contents.sendInputEvent({ type, keyCode });
+      });
     },
   };
 

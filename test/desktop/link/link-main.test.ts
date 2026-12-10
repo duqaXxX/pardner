@@ -68,13 +68,13 @@ function served(t: TestContext, addon: () => Addon = () => fakeAddon()) {
 
 const stop = async (port: FakePort) => {
   port.say({ is: "stop" });
-  await until(() => port.has("stopped"), 5);
+  await until(() => port.has("stopped"));
 };
 
 test("init opens the stores, says what a dead link may have left, and answers ready", async (t) => {
   const { port, data, init } = served(t);
   port.say(init);
-  await until(() => port.has("ready"), 5);
+  await until(() => port.has("ready"));
   assert.deepEqual(
     port.posted.map((m) => (m.is === "event" ? m.event : m.is)),
     [
@@ -100,7 +100,7 @@ test("calls posted with init wait for the stores, and each is answered once", as
   const { port, init, call } = served(t);
   port.say(init);
   for (const [index, channel] of CHANNELS.entries()) call(index + 1, channel);
-  await until(() => port.answers().length === CHANNELS.length, 5);
+  await until(() => port.answers().length === CHANNELS.length);
   const ids = port.answers().map((a) => (a as { id: number }).id);
   assert.deepEqual(
     ids.toSorted((a, b) => a - b),
@@ -115,7 +115,7 @@ test("every link request has a handler, and answers on an unpaired Mac", async (
   const { port, init, call, printed } = served(t);
   port.say(init);
   for (const [index, channel] of CHANNELS.entries()) call(index + 1, channel);
-  await until(() => port.answers().length === CHANNELS.length, 5);
+  await until(() => port.answers().length === CHANNELS.length);
   // The 41 of the design's 3.1 and `link:sync` (3.3).
   assert.equal(CHANNELS.length, 42);
   const answered = Object.fromEntries(
@@ -171,10 +171,10 @@ test("every link request has a handler, and answers on an unpaired Mac", async (
 test("a sync is replayed to the window that asked", async (t) => {
   const { port, init, call } = served(t);
   port.say(init);
-  await until(() => port.has("ready"), 5);
+  await until(() => port.has("ready"));
   const before = port.posted.length;
   call(1, "link:sync", 9);
-  await until(() => port.answers().length === 1, 5);
+  await until(() => port.answers().length === 1);
   assert.deepEqual(
     port.posted.slice(before).map((m) => [m.is, m.is === "event" ? m.to : undefined]),
     [
@@ -205,7 +205,7 @@ test("nothing is done before init, a second init is ignored, and a message of no
   port.say({ ...init, data: join(data, "other") });
   port.say({ is: "network-up" });
   port.say({ is: "call", id: 2, channel: "history:floor", window: 1, argument: { channel: 1 } });
-  await until(() => port.has("ready"), 5);
+  await until(() => port.has("ready"));
   await stop(port);
   assert.equal(port.posted.filter((m) => m.is === "ready").length, 1);
   assert.deepEqual(port.answers(), []);
@@ -216,7 +216,7 @@ test("a store another process holds is a fault said at once, and a retry opens i
   const { port, data, init, call } = served(t);
   const other = openStores(data, fakeAddon());
   port.say(init);
-  await until(() => port.has("ready"), 5);
+  await until(() => port.has("ready"));
   assert.deepEqual(port.phases(), [
     {
       is: "fault",
@@ -227,7 +227,7 @@ test("a store another process holds is a fault said at once, and a retry opens i
   ]);
   other.close();
   call(1, "pairing:retry");
-  await until(() => port.answers().length === 1, 5);
+  await until(() => port.answers().length === 1);
   assert.equal((port.answers()[0] as { value: boolean }).value, true);
   assert.deepEqual(port.phases().slice(-2), [{ is: "starting" }, { is: "unpaired" }]);
   assert.throws(() => openStores(data, fakeAddon()), /another copy of Pardner/);
@@ -250,7 +250,7 @@ test("an addon that does not load is a fault with no path, and the link still an
     });
   });
   port.say(init);
-  await until(() => port.has("ready"), 5);
+  await until(() => port.has("ready"));
   assert.deepEqual(port.phases(), [
     {
       is: "fault",
@@ -265,7 +265,7 @@ test("an addon that does not load is a fault with no path, and the link still an
 test("a Mac with no Secure Enclave is told so and pairs nothing", async (t) => {
   const { port, init } = served(t, () => ({ ...fakeAddon(), available: () => false }));
   port.say(init);
-  await until(() => port.has("ready"), 5);
+  await until(() => port.has("ready"));
   assert.deepEqual(port.phases(), [
     {
       is: "fault",

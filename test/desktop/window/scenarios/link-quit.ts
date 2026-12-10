@@ -19,5 +19,5 @@ export default async function (running: Running, params: { seen: string }) {
     writeFileSync(params.seen, JSON.stringify({ down: running.linkProcess() === link }));
   });
   process.kill(process.pid, "SIGTERM");
-  await new Promise((resolve) => setTimeout(resolve, 60_000));
+  await new Promise(() => {});
 }

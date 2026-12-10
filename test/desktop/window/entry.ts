@@ -24,7 +24,14 @@ const run: {
   limitMs?: number;
   holdReady?: boolean;
 } = JSON.parse(process.env.PARDNER_TEST_RUN ?? "{}");
-if (run.limitMs !== undefined) setTimeout(() => app.exit(124), run.limitMs).unref();
+// The limit may pass while the app is still starting: the window's load then fails, and that failure
+// must not replace the limit's code.
+let overdue = false;
+if (run.limitMs !== undefined)
+  setTimeout(() => {
+    overdue = true;
+    app.exit(124);
+  }, run.limitMs).unref();
 
 /**
  * What the app had when `ready` was over, in a run with `holdReady`: the app then waits until a
@@ -68,5 +75,5 @@ start(run.options)
   })
   .catch((error) => {
     writeFileSync(run.result, JSON.stringify({ error: String(error) }));
-    app.exit(1);
+    app.exit(overdue ? 124 : 1);
   });

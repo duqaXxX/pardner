@@ -31,9 +31,9 @@ export const matches = (page: Page, selector: string, pseudo: string): Promise<b
 
 /**
  * Waits until the first element of `selector` matches a pseudo-class, or stops matching it (`expected` false), and
- * fails with what it waited for after 10 s. A pointer or key event the driver sends reaches the page on a later turn
- * of its loop, and the engine updates `:hover` and `:focus-visible` after it: a read right after the action sees the
- * old state on a slow runner (`:hover` was false on the hosted macOS runner, 2026-12-07).
+ * fails with what it waited for. The driver resolves a command once the page has had its event, and the engine updates
+ * `:hover` and `:focus-visible` after it: a read right after the action may see the old state on a slow runner
+ * (`:hover` was false on the hosted macOS runner, 2026-12-07).
  */
 export const becomes = (
   page: Page,
@@ -61,7 +61,7 @@ export async function focusOn(page: Page, expected: string, message?: string): P
 
 /**
  * Waits until a computed style of the first element of `selector` is `expected`, and fails with the value it held
- * instead after 10 s: the style that follows a pointer or key action is read once the engine has applied the action.
+ * instead when the wait gives up: the style that follows a pointer or key action is read once the engine has applied the action.
  */
 export async function styleIs(
   page: Page,
