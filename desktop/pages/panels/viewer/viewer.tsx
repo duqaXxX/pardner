@@ -100,6 +100,12 @@ export function FileViewer({
   const zoomBy = (factor: number) => setZoom((now) => clampZoom((now ?? fitted.current) * factor));
   const bytes = file?.bytes;
   const name = file?.name;
+  // Another copy of the file, which its window takes when opened again, is drawn as a new one: fitted, and from its top.
+  const [copy, setCopy] = useState({ bytes, count: 0 });
+  if (copy.bytes !== bytes) {
+    setCopy({ bytes, count: copy.count + 1 });
+    setZoom(undefined);
+  }
   const content = useMemo(
     () =>
       bytes === undefined || name === undefined
@@ -162,6 +168,7 @@ export function FileViewer({
         )}
         {file && content?.is === "image" && (
           <Picture
+            key={copy.count}
             bytes={file.bytes}
             type={content.type}
             name={file.name}
@@ -172,11 +179,11 @@ export function FileViewer({
           />
         )}
         {content?.is === "markdown" && (
-          <div className="pd-viewer-markdown scroll">
+          <div key={copy.count} className="pd-viewer-markdown scroll">
             <Markdown text={content.text} />
           </div>
         )}
-        {content?.is === "text" && <Text text={content.text} />}
+        {content?.is === "text" && <Text key={copy.count} text={content.text} />}
         {file && content?.is === "other" && (
           <div className="pd-viewer-other">
             <strong>{shown(file.name)}</strong>

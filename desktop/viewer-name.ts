@@ -1,5 +1,5 @@
 /**
- * The name a viewed file is previewed and saved under, and the web types Quick Look is never given.
+ * The name a viewed file is previewed and saved under, and the names Quick Look is given.
  * Shared by the page and the main process: the page judges the name the main process writes.
  */
 const encoder = new TextEncoder();
@@ -34,23 +34,17 @@ export function viewerName(name: string): string {
   return none(cut) ? "file" : cut;
 }
 
-/**
- * What macOS 27.2 maps to HTML, XHTML, SVG and web archives (measured 2026-12-09; neither Node nor
- * a page has the system's types): Quick Look would draw them outside every layer of design 4.1.
- */
-const WEB = new Set("html htm shtml shtm xhtml xhtm xht svg svgz webarchive".split(" "));
+/** The extensions of the files Quick Look is given; a file of any other has its name card alone. */
+const QUICK_LOOK = new Set(
+  "pdf doc docx xls xlsx ppt pptx pages numbers key zip png jpg jpeg gif webp bmp tif tiff heic heif mp3 m4a aac wav aif aiff mp4 m4v mov".split(
+    " ",
+  ),
+);
 
-/** Whether `name` (a `viewerName`) is of a web type, read without case as the volume reads it. */
-export function isWebName(name: string): boolean {
+/** Whether Quick Look is given `name` (a `viewerName`): its extension, in either case, is listed. A leading dot starts none. */
+export function isQuickLookName(name: string): boolean {
   const dot = name.lastIndexOf(".");
-  // Upper case first, so that a letter such as the long s is the one it stands for.
-  return (
-    dot >= 0 &&
-    WEB.has(
-      name
-        .slice(dot + 1)
-        .toUpperCase()
-        .toLowerCase(),
-    )
-  );
+  // ASCII letters alone are lowered into the list: no letter of another alphabet becomes one of it.
+  const extension = name.slice(dot + 1);
+  return dot > 0 && /^[a-z0-9]+$/i.test(extension) && QUICK_LOOK.has(extension.toLowerCase());
 }

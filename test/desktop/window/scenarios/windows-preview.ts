@@ -30,7 +30,7 @@ export default async function (running: Running, { root }: { root: string }) {
   const last = () => asked.findLast((one) => one.path !== undefined) as Required<Asked>;
   const mode = (path: string) => statSync(path).mode & 0o777;
 
-  const answered = await call(main, preview("a b/ü.txt"));
+  const answered = await call(main, preview("a b/ü.pdf"));
   const first = last();
   const written = {
     name: first.name,
@@ -49,7 +49,7 @@ export default async function (running: Running, { root }: { root: string }) {
     const [file] = BrowserWindow.getAllWindows().filter((window) => !had.has(window.id));
     if (file === undefined) return { error: "no file window" };
     const id = file.webContents.id;
-    await call(file, preview("b.txt"));
+    await call(file, preview("b.pdf"));
     const held = last();
     asked.length = 0;
     file[end]();
@@ -59,10 +59,10 @@ export default async function (running: Running, { root }: { root: string }) {
     ended.push(asked.some((one) => one.id === id));
   }
 
-  const web = await call(main, preview("a.html"));
+  const unlisted = await call(main, preview("a.webloc"));
 
   // Left for the quit to sweep: no window owns it.
   mkdirSync(join(root, "left"));
   writeFileSync(join(root, "left", "a"), "a");
-  return { swept, answered, written, closed, removed, ended, web };
+  return { swept, answered, written, closed, removed, ended, unlisted };
 }

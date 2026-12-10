@@ -2,7 +2,7 @@
  * How the viewer draws a file (`FileContent` and `FileKind` of the Swift app): the bytes decide, whatever the file was named or its sender said,
  * and the name only tells Markdown from other text. The words of a type come from the extension, since a page has no system type names.
  */
-import { isWebName, viewerName } from "../../../viewer-name.ts";
+import { isQuickLookName, viewerName } from "../../../viewer-name.ts";
 import { imageType } from "../../shared/files/rules.ts";
 
 export type Content =
@@ -28,7 +28,7 @@ export function contentOf(bytes: Uint8Array, name: string, image = true): Conten
     }
   }
   // The name the file would be written under is the one judged.
-  return { is: "other", quickLook: !isWebName(viewerName(name)) };
+  return { is: "other", quickLook: isQuickLookName(viewerName(name)) };
 }
 
 /** The size of a piece of a long text, in UTF-16 units. */

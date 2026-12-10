@@ -241,7 +241,8 @@ const plainContent = union(
 /**
  * What a window is opened with, by value: the page of that kind asks for it with `window:content`,
  * when it loads and each time `window:content-changed` tells it that a window of a kind that has
- * one was opened again. The main window's is the thread to show (`channel`, `thread`).
+ * one was opened again. The main window's is the thread to show (`channel`, `thread`). A file's
+ * window, told the same, pulls `window:held` alone: its content is the one it has.
  */
 const content = union(plainContent, fileContent);
 export type Content = Of<typeof content>;
@@ -420,7 +421,7 @@ export const REQUESTS = {
     union(object({ content: plainContent }), object({ content: fileContent, held })),
   ),
   "window:content": toMain("windowContent", null), // what this window was opened with
-  // What a file's window was opened with beside its content, taken once: the main process then drops the bytes
+  // What a file's window was opened with beside its content, taken once for each open: the main process then drops the bytes
   "window:held": toMain("windowHeld", null),
   "window:fit": toMain("fitWindow", object({ height: int(100, 4000) })), // a `fits` window follows its page
   "window:close": toMain("closeWindow", null),
@@ -435,7 +436,7 @@ export const REQUESTS = {
     object({ purpose: word("picture", "attachments"), place: maybe(place) }),
   ),
   "dialog:save": toMain("savePanel", object({ name: text(255, 1), bytes: bytes(MAX_FILE) })),
-  // Quick Look of bytes the page holds, from the window that asks; a web type is refused (`viewer-name.ts`)
+  // Quick Look of bytes the page holds, from the window that asks; a name of an unlisted type is refused (`viewer-name.ts`)
   "file:preview": toMain("previewFile", object({ name: text(4096), bytes: bytes(MAX_FILE) })),
   "file:preview-close": toMain("closePreview", null), // the page's card moved or closed
   "emoji:show": toMain("showEmoji", null),
@@ -627,7 +628,7 @@ export interface Results {
   // Said of a set-up alone: `setting-up`, a first set-up of that channel and bot is open; `busy`, another form is
   "window:open": { is: "opened" | "setting-up" | "busy" } | undefined;
   "window:content": Content | null;
-  "window:held": Held | null; // null once taken, and for a reloaded window
+  "window:held": Held | null; // null once taken, until the window is opened again, and for a reloaded window
   "window:fit": undefined;
   "window:close": undefined;
   "window:show-main": undefined;
@@ -840,7 +841,7 @@ export interface Events {
   "link:devices": DevicesState;
   "link:channels": ChannelsState;
   "link:reading": Reading;
-  "window:content-changed": undefined; // a window of a kind that has one was opened again: pull `window:content`
+  "window:content-changed": undefined; // opened again: a window of a kind that has one pulls `window:content`, a file's `window:held`
   // A set-up's run, for the composer that holds the message: its page's steps, and `closed` from the main process
   "setup:changed": { channel: string; bot: string; step: ArgOf<"setup:step">["step"] | "closed" };
   "prefs:changed": Prefs;
@@ -986,9 +987,9 @@ export const WINDOWS = {
   },
   file: {
     ...kind("app://file", "file", { width: 760, height: 600 }, false),
-    // It draws the bytes it was opened with: it saves and previews them, and asks the link nothing
+    // It draws the bytes it was opened with, then each new copy: it saves and previews them, and asks the link nothing
     may: names<Channel>(`dialog:save file:preview file:preview-close window:held ${SYSTEM}`),
-    hears: names<keyof Events>("prefs:changed"),
+    hears: names<keyof Events>("window:content-changed prefs:changed"),
   },
   table: {
     ...kind("app://table", "table", { width: 640, height: 480 }, true),

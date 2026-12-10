@@ -174,6 +174,82 @@ test("a type of no known extension is the one the bot sends a path's file as", a
   assert.equal(await read(".pd-viewer-other p"), "application/octet-stream · 1 byte");
 });
 
+/** The window is opened again: the main process holds `held` for it and tells its page. */
+async function again(held: Held | null) {
+  await page.set({ windowHeld: held });
+  await page.emit("window:content-changed", undefined);
+}
+const says = (text: string) =>
+  page.until(`document.querySelector("${BODY}").textContent === ${literal(text)}`);
+
+test("a window opened again takes the new copy: its bytes, header and title, from its top", async () => {
+  const long = (word: string) => Array.from({ length: 200 }, (_, n) => `${word} ${n}`).join("\n");
+  const scroll = `document.querySelector(".pd-viewer-text").scrollTop`;
+  await opened(SENT, { ...HELD, bytes: bytes(long("old")) });
+  await page.until(has(".pd-viewer-text"));
+  await page.eval(`${scroll} = 400`);
+  assert.equal(await page.eval(scroll), 400);
+  const read_ = "8 bytes · Read at 10:20";
+  await again({ ...HELD, bytes: bytes(long("new")), name: "report 2.txt", read: read_ });
+  await says(long("new"));
+  assert.equal(await page.eval(scroll), 0);
+  assert.equal(await page.eval("document.title"), "report 2.txt");
+  assert.equal(await read(".pd-viewer-read"), read_);
+  await page.click(SAVE);
+  await waitFor("the save", async () => (await calls(page, "savePanel")).length === 1);
+  assert.deepEqual(await calls(page, "savePanel"), [
+    { name: "report 2.txt", bytes: bytes(long("new")) },
+  ]);
+  assert.equal(await closes(), 0);
+  assert.equal(await count(page, VIEWER), 1);
+});
+
+test("a new copy of an image is drawn fitted, whatever the zoom was", async () => {
+  const width = () =>
+    page.eval<number>(
+      `document.querySelector(".pd-viewer-picture img")?.getBoundingClientRect().width ?? 0`,
+    );
+  await opened(SENT, { ...HELD, bytes: png(100, 80), name: "shot.png" });
+  await waitFor("the fit", async () => (await width()) === 100);
+  await page.click('[aria-label="Zoom in"]');
+  await waitFor("the zoom", async () => (await width()) === 125);
+  await again({ ...HELD, bytes: png(60, 40), name: "shot.png" });
+  await waitFor("the new image at its own size", async () => (await width()) === 60);
+  // The slider and the buttons start from the new copy's fit.
+  await page.click('[aria-label="Zoom in"]');
+  await waitFor("its zoom", async () => (await width()) === 75);
+});
+
+test("a Quick Look open on the old copy is closed, and the next press previews the new one", async () => {
+  const [old, now] = [Uint8Array.from([0x25, 0, 1]), Uint8Array.from([0x25, 0, 2])];
+  const button = ".pd-viewer-other button";
+  await opened(SENT, { ...HELD, bytes: old, name: "two.pdf" });
+  await page.click(button);
+  await waitFor("the preview", async () => (await calls(page, "previewFile")).length === 1);
+  await again({ ...HELD, bytes: now, name: "two.pdf" });
+  await waitFor("closed", async () => (await calls(page, "closePreview")).length === 1);
+  await page.until(has(button));
+  await page.click(button);
+  await waitFor("the new preview", async () => (await calls(page, "previewFile")).length === 2);
+  assert.deepEqual((await calls(page, "previewFile"))[1], { name: "two.pdf", bytes: now });
+  assert.equal((await calls(page, "closePreview")).length, 1);
+});
+
+test("a Save that failed is still told once the new copy is in, and an event with nothing to take changes nothing", async () => {
+  const { savePanel: _, ...refusing } = ANSWERS;
+  await opened(SENT, HELD, refusing);
+  await page.click(SAVE);
+  await page.until(has(DIALOG));
+  await again({ ...HELD, bytes: bytes("newer") });
+  await says("newer");
+  assert.equal(await count(page, DIALOG), 1);
+  await again(null);
+  await waitFor("the third pull", async () => (await calls(page, "windowHeld")).length === 3);
+  await frames(page);
+  await says("newer");
+  assert.equal(await closes(), 0);
+});
+
 test("a window with nothing to show closes: no bytes, as after a reload, or no content", async () => {
   for (const [content, held] of [
     [SENT, null],

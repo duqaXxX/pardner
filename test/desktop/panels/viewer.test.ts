@@ -61,30 +61,31 @@ test("UTF-8 with no NUL is Markdown by its name up to 16,000 bytes, else text, H
   assert.deepEqual(contentOf(raw(0xef, 0xbb, 0xbf, 0x61), "a.txt"), { is: "text", text: "a" });
 });
 
-test("other bytes are the name card, with Quick Look unless the name is of a web type", () => {
+test("other bytes are the name card, with Quick Look only for a listed extension", () => {
   const nul = raw(1, 0, 2);
   const broken = raw(0x61, 0xc3, 0x28);
-  for (const name of ["a.pdf", "a.docx", "a.zip", "a.heic", "noext", "a.html.pdf"]) {
-    assert.deepEqual(contentOf(nul, name), { is: "other", quickLook: true }, name);
-    assert.deepEqual(contentOf(broken, name), { is: "other", quickLook: true }, name);
-  }
-  // A UTF-16 page and a binary web archive are no UTF-8 text: no engine of macOS gets them.
+  // A UTF-16 text is no UTF-8: it is judged by its name alone, as any other bytes.
   const utf16 = raw(0xff, 0xfe, 0x3c, 0, 0x70, 0);
-  for (const name of [
-    "page.html",
-    "PAGE.HTM",
-    "a.shtml",
-    "a.shtm",
-    "a.xhtml",
-    "a.xhtm",
-    "a.xht",
-    "a.SVG",
-    "a.svgz",
-    "a.webarchive",
-    // The name the file would be written under is judged.
-    "dir/page.html/.",
-  ])
-    assert.deepEqual(contentOf(utf16, name), { is: "other", quickLook: false }, name);
+  for (const data of [nul, broken, utf16]) {
+    for (const name of ["a.pdf", "A.DOCX", "a.zip", "a.Heic", "a.html.pdf", "dir/a.pdf/."])
+      assert.deepEqual(contentOf(data, name), { is: "other", quickLook: true }, name);
+    for (const name of [
+      "a.webloc",
+      "a.inetloc",
+      "a.fileloc",
+      "page.html",
+      "a.SVG",
+      "a.webarchive",
+      "a.eml",
+      "noext",
+      ".pdf",
+      "a.pdf.webloc",
+      // The name the file would be written under is the one judged.
+      "a.pdf/page.html",
+      "dir/page.html/.",
+    ])
+      assert.deepEqual(contentOf(data, name), { is: "other", quickLook: false }, name);
+  }
 });
 
 test("a long text is drawn in pieces cut at line ends, which join back into it", () => {

@@ -24,7 +24,7 @@ type Form = Extract<Content, { kind: "form" }>["form"];
 const ONE: ReadonlySet<WindowKind> = new Set(["main", "settings", "menu-panel"]);
 
 /** The kinds that end with the pairing: they show a copy of their own of what was read under it, which no event takes back. */
-const OF_PAIRING: ReadonlySet<WindowKind> = new Set(["file", "table"]);
+const OF_PAIRING: ReadonlySet<WindowKind> = new Set(["file", "table", "reply"]);
 
 /**
  * What tells one window from another for the kinds that have one for each value they show, as
@@ -152,12 +152,15 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
             ? composers.get(placeId)
             : one.get(kind);
     if (have !== undefined) {
-      // Opened again with other content: the page holds the old, so it is told to pull the new. A window of a value, of an issue or of a
-      // composer's place has what it was opened with: a second open keeps nothing, and a file's bytes are dropped.
-      if (content !== undefined && ONE.has(kind)) {
-        contents.keep(have.webContents.id, content);
-        router.deliverTo(have.webContents.id, "window:content-changed", undefined);
-      }
+      // Opened again with something new: the page holds the old, so it is told to pull the new. A file's window takes the new copy, its bytes
+      // and header; its content is what made it the same window, so none is kept. Another window of a value, of an issue or of a composer's
+      // place has what it was opened with.
+      const again = have.webContents.id;
+      const single = content !== undefined && ONE.has(kind);
+      if (single) contents.keep(again, content);
+      if (held !== undefined) helds.keep(again, held);
+      if (single || held !== undefined)
+        router.deliverTo(again, "window:content-changed", undefined);
       raise(have);
       return have;
     }

@@ -26,7 +26,7 @@ export type LoginItem = Results["login-item:get"];
 export interface Windows {
   /**
    * Opens the window of the content's kind, or raises the one that exists for it (a kind that has
-   * only one, a value already shown). A file's content comes with what the new window pulls once.
+   * only one, a value already shown). A file's content comes with what its window pulls once for each open: a new window, or the raised one.
    * The answer is `window:open`'s.
    */
   open(content: Content, held?: Held): Promise<Results["window:open"]>;

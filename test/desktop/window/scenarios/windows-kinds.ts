@@ -114,7 +114,7 @@ export default async function (running: Running) {
     back: (await made(opening(issue))).length,
   };
 
-  // A file's window takes the bytes it was opened with, once; the second ask above gave it none.
+  // A file's window takes the bytes it was opened with, once; the second ask above replaced them.
   const pullHeld = `host.windowHeld().then((held) => held && { ...held, bytes: Array.from(held.bytes), avatar: held.avatar && Array.from(held.avatar) })`;
   const held = windows.file && [
     await ask(windows.file, pullHeld),

@@ -1,6 +1,6 @@
 /**
- * A file's own window (`FileWindow.swift`): the viewer over the bytes and the header the card held, taken once, with zoom, Save and Quick Look,
- * titled by the file's name. It asks the bot nothing. Escape closes it; with nothing to show, as after a reload, it closes.
+ * A file's own window (`FileWindow.swift`): the viewer over the bytes and the header the card held, taken once for each open, with zoom, Save and
+ * Quick Look, titled by the file's name. It asks the bot nothing. Escape closes it; with nothing to show, as after a reload, it closes.
  */
 import { createRoot } from "react-dom/client";
 import type { HostApi } from "../../host-interface.ts";
@@ -28,13 +28,18 @@ document.addEventListener("keydown", (event) => {
 
 const root = document.getElementById("root");
 if (root === null) throw new Error("the page has no #root element");
-void Promise.all([host.windowContent(), host.windowHeld()]).then(([content, held]) => {
-  if (content?.kind !== "file" || !held) return close();
+const page = createRoot(root);
+const asked = host.windowContent();
+
+/** Draws the file as the main process holds it for this window; false with nothing held to draw. */
+async function draw(): Promise<boolean> {
+  const [content, held] = await Promise.all([asked, host.windowHeld()]);
+  if (content?.kind !== "file" || !held) return false;
   const { bytes, name } = held;
   // A path's file has no type of its own here: the bot sends every one as this (`inbound.ts`).
   const type = content.source.is === "sent" ? content.source.type : "application/octet-stream";
   document.title = shown(name);
-  createRoot(root).render(
+  page.render(
     <div className="pd-file-window">
       <FileViewer
         view={{ header: windowHeader(content.source, held), file: { bytes, name, type } }}
@@ -42,4 +47,9 @@ void Promise.all([host.windowContent(), host.windowHeld()]).then(([content, held
       />
     </div>,
   );
-});
+  return true;
+}
+
+// Opened again, the window takes the new copy. Heard before the first pull, so that none is missed.
+host.onContentChanged(() => void draw());
+void draw().then((drawn) => drawn || close());

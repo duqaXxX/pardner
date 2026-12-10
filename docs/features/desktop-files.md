@@ -59,7 +59,7 @@ The functions of this page:
 
 ## The Electron app shows a file in a viewer over the window
 
-- Test suite: `test/desktop/panels/viewer.window.ts`, `test/desktop/panels/viewer.test.ts`, `test/desktop/panels/files.window.ts`, `test/desktop/previews.test.ts`
+- Test suite: `test/desktop/panels/viewer.window.ts`, `test/desktop/panels/viewer.test.ts`, `test/desktop/panels/file-window.window.ts`, `test/desktop/panels/files.window.ts`, `test/desktop/previews.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -71,10 +71,14 @@ The functions of this page:
 - Its close button and Esc close it; `Save…` and Command-S save the file, with no exec bit.
 - PNG, JPEG, GIF and WebP are drawn as images, with zoom; a `.md` file of up to 16,000 bytes as Markdown; any other
   text as monospace, HTML and SVG included.
-- Any other file shows its name, type and size. `Quick Look` opens macOS's panel on a temporary copy; a web file
-  (HTML, SVG, a web archive) that is not text has no such button.
+- Any other file shows its name, type and size. For the extensions `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`,
+  `pptx`, `pages`, `numbers`, `key`, `zip`, `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp`, `tif`, `tiff`, `heic`,
+  `heif`, `mp3`, `m4a`, `aac`, `wav`, `aif`, `aiff`, `mp4`, `m4v` and `mov`, in either case, `Quick Look` opens
+  macOS's panel on a temporary copy; a file of any other name, with no extension included, has no such button.
 - `Open in a window` opens the file in a window of its own, which closes when the Mac's pairing ends, with its
-  Quick Look copy removed.
+  Quick Look copy removed. Chosen again for a file whose window is open, it raises that window and draws the new copy
+  there from its start, with an image fitted and an open Quick Look closed; a click that fetches the file again changes
+  the viewer alone.
 
 ## The Electron app opens a file from a message or a call's line
 

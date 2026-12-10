@@ -1,7 +1,7 @@
 /**
  * The files of Quick Look (`desktop/main/previews.ts`) on a scratch folder and a fake of the
  * system's panel: one file for a window, removed by the next, by the page's close and by the
- * window's end, also while it is written, and no web type ever written.
+ * window's end, also while it is written, and no file of an unlisted type ever written.
  */
 import assert from "node:assert/strict";
 import {
@@ -64,7 +64,7 @@ test("a root that others could read is closed to them again", async () => {
   const h = harness();
   mkdirSync(h.root, { recursive: true });
   chmodSync(h.root, 0o755);
-  await h.previews.show(1, "a", bytes);
+  await h.previews.show(1, "a.pdf", bytes);
   assert.equal(mode(h.root), 0o700);
 });
 
@@ -161,14 +161,34 @@ test("a newer preview during the write is the one shown, and the older removes i
   assert.equal(h.folders(), 1);
 });
 
-test("a web type is refused in either case, on the name the file would have, and writes nothing", async () => {
+test("a listed type is shown under its name, in either case", async () => {
+  const h = harness();
+  for (const name of ["a.pdf", "B.DOCX", "c.Zip", "d.HEIC", "e.mov"]) {
+    await h.previews.show(1, name, bytes);
+    assert.equal(basename(h.shown()), name);
+  }
+});
+
+test("any other name is refused here too, on the name the file would have, and writes nothing", async () => {
   const h = harness();
   await h.previews.show(7, "kept.pdf", bytes);
   h.asked.length = 0;
-  const web = "html htm shtml shtm xhtml xhtm xht svg svgz webarchive".split(" ");
-  const names = web.flatMap((ext) => [`a.${ext}`, `A.${ext.toUpperCase()}`]);
+  const others = "webloc inetloc fileloc html svg webarchive eml txt".split(" ");
+  const names = others.flatMap((ext) => [`a.${ext}`, `A.${ext.toUpperCase()}`]);
   // The last path part is what is written, and what is judged.
-  for (const name of [...names, "a.pdf/page.html", "page.html/.", `${"x".repeat(300)}.html`])
+  for (const name of [
+    ...names,
+    "",
+    "a",
+    "pdf",
+    ".pdf",
+    "a.pdf.",
+    "a.pdf.webloc",
+    "a.pdf/page.html",
+    "page.html/.",
+    `${"x".repeat(300)}.html`,
+    `a.${"x".repeat(300)}`,
+  ])
     await assert.rejects(
       h.previews.show(7, name, bytes),
       (error) =>
@@ -188,7 +208,7 @@ test("a file that cannot be written is refused with no path in the words", async
     closePreview: () => {},
   });
   await assert.rejects(
-    previews.show(1, "a", bytes),
+    previews.show(1, "a.pdf", bytes),
     (error) => error instanceof Refusal && error.message === "refused: file:preview (not shown)",
   );
 });

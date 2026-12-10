@@ -55,7 +55,7 @@ export default async function (running: Running) {
   const fileId = file.webContents.id;
   for (const kind of ["table", "reply", "composer", "settings"] as const) await ask(kind);
   await file.webContents.executeJavaScript(
-    'host.previewFile({ name: "b.txt", bytes: new Uint8Array([104]) }).then(() => true)',
+    'host.previewFile({ name: "b.pdf", bytes: new Uint8Array([104]) }).then(() => true)',
   );
   const [preview = ""] = previewed;
 
@@ -80,12 +80,15 @@ export default async function (running: Running) {
   const late = {
     file: (await ask("file")).length,
     table: (await ask("table")).length,
-    // The same reply raises the window that stayed.
     reply: (await ask("reply")).length,
   };
 
   says({ is: "paired" });
-  const again = { file: (await ask("file")).length, table: (await ask("table")).length };
+  const again = {
+    file: (await ask("file")).length,
+    table: (await ask("table")).length,
+    reply: (await ask("reply")).length,
+  };
 
   // The pairing ends while a file's window still loads.
   for (const window of all())

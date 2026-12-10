@@ -151,7 +151,7 @@ The functions of this page:
   `Copy`, which copies the output as written.
 - One reply has one window: asked again, the one that is open comes forward. Another title or output opens a
   second one.
-- The window cannot be minimised, and Esc closes it.
+- The window cannot be minimised, and Esc closes it. It also closes when the Mac's pairing ends.
 - A title over 512 UTF-16 units (an emoji counts as two) is cut.
 
 ## The Electron app's sidebar shows the usage of each account

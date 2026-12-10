@@ -1,10 +1,10 @@
 /**
  * The name a viewed file is previewed and saved under (`desktop/viewer-name.ts`, the Swift app's
- * `ViewerFile.fileName`), and the web types Quick Look is never given.
+ * `ViewerFile.fileName`), and the names Quick Look is given.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isWebName, viewerName } from "../../desktop/viewer-name.ts";
+import { isQuickLookName, viewerName } from "../../desktop/viewer-name.ts";
 
 const size = (text: string) => Buffer.byteLength(text);
 
@@ -46,19 +46,48 @@ test("a name is cut to 255 UTF-8 bytes, keeping its extension and each character
     assert.ok(size(viewerName(name)) <= 255, String(size(viewerName(name))));
 });
 
-test("the ten web extensions are web names, in either case, and no other name is", () => {
-  const web = "html htm shtml shtm xhtml xhtm xht svg svgz webarchive".split(" ");
-  assert.equal(web.length, 10);
-  for (const ext of web) {
-    for (const name of [`a.${ext}`, `a.${ext.toUpperCase()}`, `A b.c.${ext}`, `.${ext}`])
-      assert.equal(isWebName(name), true, name);
-    // The word alone is no extension, and an extension of another type after it is the type.
-    assert.equal(isWebName(ext), false, ext);
-    assert.equal(isWebName(`a.${ext}.pdf`), false, ext);
-    assert.equal(isWebName(`a.${ext}x`), false, ext);
+const LISTED =
+  "pdf doc docx xls xlsx ppt pptx pages numbers key zip png jpg jpeg gif webp bmp tif tiff heic heif mp3 m4a aac wav aif aiff mp4 m4v mov".split(
+    " ",
+  );
+
+test("Quick Look is given a name with a listed extension, in either case", () => {
+  assert.equal(LISTED.length, 30);
+  for (const ext of LISTED)
+    for (const name of [`a.${ext}`, `a.${ext.toUpperCase()}`, `Ü b.c.${ext}`, `a.webloc.${ext}`])
+      assert.equal(isQuickLookName(name), true, name);
+  assert.equal(isQuickLookName("a.PdF"), true);
+});
+
+test("Quick Look is given no other name: no extension, another type or an odd name", () => {
+  // The word alone is no extension, nor is a name that is only a dot and the word.
+  for (const ext of LISTED) {
+    assert.equal(isQuickLookName(ext), false, ext);
+    assert.equal(isQuickLookName(`.${ext}`), false, ext);
+    assert.equal(isQuickLookName(`a.${ext}_`), false, ext);
   }
-  // A letter a case-insensitive volume reads as another is read so here too.
-  assert.equal(isWebName("a.ſvg"), true);
-  for (const name of ["a.pdf", "a.docx", "file", "a.", "html.", "a.mhtml", "a.xml"])
-    assert.equal(isWebName(name), false, name);
+  const others =
+    "webloc inetloc fileloc html htm shtml shtm xhtml xhtm xht svg svgz webarchive mhtml eml xml txt md rtf odt csv json gz tar app command terminal dmg pkg".split(
+      " ",
+    );
+  for (const ext of others)
+    for (const name of [`a.${ext}`, `a.${ext.toUpperCase()}`, `a.pdf.${ext}`])
+      assert.equal(isQuickLookName(name), false, name);
+  for (const name of [
+    "",
+    "file",
+    ".",
+    "a.",
+    "a.pdf.",
+    "a.pdf ",
+    "a. pdf",
+    "a.p df",
+    "a.pdf\n",
+    "a_pdf",
+    // A letter of another alphabet that folds to a Latin one is not that letter.
+    "a.number\u017f",
+    "a.\u212aey",
+    "a.\uff50\uff44\uff46",
+  ])
+    assert.equal(isQuickLookName(name), false, JSON.stringify(name));
 });

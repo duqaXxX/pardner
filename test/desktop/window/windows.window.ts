@@ -264,30 +264,41 @@ test("a preview is a private file under the app's own folder, removed by its clo
   assert.deepEqual(outcome.result, {
     swept: true,
     answered: "ok",
-    written: { name: "ü.txt", root: true, bytes: [104, 105], modes: [0o700, 0o700, 0o600] },
+    written: { name: "ü.pdf", root: true, bytes: [104, 105], modes: [0o700, 0o700, 0o600] },
     closed: "ok",
     removed: true,
     ended: [true, true],
-    web: "Error invoking remote method 'file:preview': Refusal: refused: file:preview (not allowed)",
+    unlisted:
+      "Error invoking remote method 'file:preview': Refusal: refused: file:preview (not allowed)",
   });
   assert.equal(existsSync(root), false, "the quit swept what no window owned");
 });
 
-test("the end of the pairing closes the file and table windows with what they hold, and a starting link closes none", async () => {
+test("a file's window opened again shows the new copy in the same window", async () => {
+  const outcome = await runScenario({
+    name: "windows-recopy",
+    options: { temp: tempDirSync("pardner-temp-") },
+  });
+  assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
+  // Raised, not made again; its page took the new bytes, so the main process holds none.
+  assert.deepEqual(outcome.result, { windows: 1, raises: 1, body: "second", held: null });
+});
+
+test("the end of the pairing closes the file, table and reply windows with what they hold, and a starting link closes none", async () => {
   const outcome = await runScenario({
     name: "windows-unpair",
     options: { pages: pagesOfEveryKind(), temp: tempDirSync("pardner-temp-") },
   });
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
   const all = ["composer", "file", "main", "reply", "settings", "table"];
-  const stayed = ["composer", "main", "reply", "settings"];
+  const stayed = ["composer", "main", "settings"];
   assert.deepEqual(outcome.result, {
     kept: { windows: all, preview: true, unpreviewed: 0 },
     // The panel is closed while its window is still there.
     removed: { windows: stayed, held: null, preview: false, unpreviewed: [true] },
     late: { file: 0, table: 0, reply: 0 },
-    again: { file: 1, table: 1 },
-    // The table opened again goes with the file that was loading.
+    again: { file: 1, table: 1, reply: 1 },
+    // The table and the reply opened again go with the file that was loading.
     loading: { settled: true, windows: stayed },
   });
 });

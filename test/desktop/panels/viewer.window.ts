@@ -743,12 +743,13 @@ test("a PDF is a name card with Quick Look, whose preview closes as the card mov
   );
 });
 
-test("a web type that is no text has its name and Save alone", async () => {
+test("a type Quick Look is not given has its name and Save alone", async () => {
   const { talk } = talkWithFiles();
   await open(talk, file(new Uint8Array([0xff, 0xfe, 0x3c, 0, 0x70, 0])));
   for (const [name, blob] of [
     ["page.html", 0x51],
-    ["site.webarchive", 0x52],
+    ["site.webloc", 0x52],
+    ["no-extension", 0x53],
   ] as const) {
     await view(alone(name, blob));
     await page.until(

@@ -411,13 +411,14 @@ test("the events that carry state are marked, the reading, the channels and the 
   assert.equal(EVENT_STATE["window:content-changed"], false, "an announcement is not a state");
 });
 
-test("a window is told its content changed only when its kind has a single window, and the thread to show rides in the main window's content", () => {
-  const single = ["main", "settings", "menu-panel"];
+test("a window is told its content changed only when its kind takes what it is opened again with, and the thread to show rides in the main window's content", () => {
+  // The kinds with a single window, and a file's, which takes the new copy.
+  const told = ["main", "settings", "menu-panel", "file"];
   const event = "window:content-changed";
   for (const kind of Object.keys(WINDOWS) as WindowKind[])
     assert.equal(
       (WINDOWS[kind].hears as readonly string[]).includes(event),
-      single.includes(kind),
+      told.includes(kind),
       kind,
     );
   assert.equal(EVENT_METHODS[event], "onContentChanged");
@@ -713,7 +714,7 @@ test("a file window is handed its bytes: it takes them, saves them and asks the 
     "window:content",
     "window:held",
   ]);
-  assert.deepEqual([...WINDOWS.file.hears], ["prefs:changed"]);
+  assert.deepEqual([...WINDOWS.file.hears], ["window:content-changed", "prefs:changed"]);
   for (const channel of WINDOWS.file.may) assert.equal(REQUESTS[channel].to, "main", channel);
 });
 

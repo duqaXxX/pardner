@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isWebName, viewerName } from "../viewer-name.ts";
+import { isQuickLookName, viewerName } from "../viewer-name.ts";
 import type { System } from "./handlers.ts";
 import { Refusal } from "./router.ts";
 
@@ -54,7 +54,7 @@ export function createPreviews(
   return {
     async show(id, given, bytes) {
       const name = viewerName(given);
-      if (isWebName(name)) throw new Refusal("file:preview", "not allowed");
+      if (!isQuickLookName(name)) throw new Refusal("file:preview", "not allowed");
       close(id);
       // The window's slot is taken before the first await: a close or a newer preview that comes during the write takes it away.
       const slot: Slot = {};
