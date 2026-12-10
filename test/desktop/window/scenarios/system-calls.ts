@@ -1,7 +1,8 @@
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, dialog } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { electronSystem } from "../../../../desktop/main/system.ts";
 import { waitFor } from "../wait.ts";
 
 /**
@@ -77,10 +78,20 @@ export default async function (running: Running, params: { folder: string; picke
   });
   const open = (answers.open as { value: { name: string; type: string; bytes: Uint8Array }[] })
     .value;
+  // The real `pickFiles`, with the dialog alone replaced: what the panel is asked for each purpose.
+  const panels: unknown[] = [];
+  dialog.showOpenDialog = (async (...args: unknown[]) => {
+    panels.push(args[1]); // the window is first: the panel is a sheet on it
+    return { canceled: true, filePaths: [] };
+  }) as typeof dialog.showOpenDialog;
+  for (const purpose of ["picture", "attachments"] as const)
+    await electronSystem().pickFiles(page.id, purpose);
+
   const userData = app.getPath("userData");
   return {
     answers: { ...answers, open: open.map((f) => ({ ...f, bytes: Array.from(f.bytes) })) },
     calls,
+    panels,
     saved: Array.from(readFileSync(join(params.folder, "saved", "out.bin"))),
     savedFolder: readdirSync(join(params.folder, "saved")),
     heard: await page.executeJavaScript("heard"),

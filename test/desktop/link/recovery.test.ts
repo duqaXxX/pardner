@@ -108,6 +108,11 @@ async function asked(o: RigOptions = {}, recoveries = [START.id]) {
 }
 const answerDevices = async (r: Rig, someoneElse = false) =>
   await r.table["pairing:answer-devices"]({ someoneElse }, 1);
+const UNSTARTED = /^The recovery could not start: .+\. Check the three values and try again\.$/;
+const STOPPED = /^The recovery could not go on: .+\. Start the recovery again\.$/;
+/** The line of a form whose act failed, answered in place of a refused call. */
+const failedAs = async (answer: unknown, words: RegExp) =>
+  assert.match(((await answer) as { failed?: string }).failed ?? "", words);
 const answerNewKey = (r: Rig, make: boolean) =>
   Promise.resolve(r.table["pairing:answer-new-key"]({ make }, 1));
 /** Up to the reset being sent, with the old key kept. */
@@ -233,7 +238,7 @@ test("a dead end whose erase fails stays one, and the recovery is not started", 
   const folder = join(r.data, "pairing");
   chmodSync(folder, 0o500);
   t.after(() => chmodSync(folder, 0o700));
-  await assert.rejects(async () => await r.table["pairing:recover"](form(), 1));
+  await failedAs(r.table["pairing:recover"](form(), 1), UNSTARTED);
   assert.deepEqual(r.phase(), { is: "removed" });
 });
 
@@ -245,7 +250,7 @@ test("a key that cannot be made ends the attempt with nothing kept, and the call
       },
     },
   });
-  await assert.rejects(async () => await r.table["pairing:recover"](form(), 1));
+  await failedAs(r.table["pairing:recover"](form(), 1), UNSTARTED);
   assert.deepEqual(r.phase(), { is: "unpaired" });
   assert.equal(r.pairingFile(), false);
 });
@@ -432,8 +437,11 @@ test("a Cancel whose erase fails answers why", async (t) => {
   chmodSync(folder, 0o500);
   t.after(() => chmodSync(folder, 0o700));
   const answered = await cancel(r);
-  assert.equal(answered.is, "failed");
-  assert.equal(r.phase().is, "fault");
+  const at = r.phase();
+  assert.ok(at.is === "fault" && answered.is === "failed");
+  // The whole sentence, the one the fault shows.
+  assert.equal(answered.why, at.advice);
+  assert.match(answered.why, /^Pardner could not erase the recovery: .+\. Retry, /);
 });
 
 // MARK: the two questions (2.3 steps 4 to 6, 2.4)
@@ -487,6 +495,7 @@ test("a new key's id is stored before it is shown, and its public keys go into t
   assert.equal(made.length, 1);
   const at = r.phase();
   assert.ok(at.is === "sheet" && at.context.includes(`Person: ${toHex(PERSON)}`));
+  assert.equal(at.recovering, true, "the sheet says it is a recovery's");
   await sheet(r, true);
   assert.deepEqual(await answered, {});
   assert.equal(stepOf(r).is, "sending");
@@ -556,7 +565,7 @@ test("a new key that cannot be stored ends the attempt, and the call fails", asy
   const folder = join(r.data, "pairing");
   chmodSync(folder, 0o500);
   t.after(() => chmodSync(folder, 0o700));
-  await assert.rejects(answerNewKey(r, true));
+  await failedAs(answerNewKey(r, true), STOPPED);
   assert.equal(r.phase().is, "fault");
 });
 
@@ -564,7 +573,7 @@ test("a connection that cannot be made for the reset keeps it stored and offers 
   const r = await asked();
   await answerDevices(r);
   r.failing.connect = new Error("no socket");
-  await assert.rejects(answerNewKey(r, false));
+  await failedAs(answerNewKey(r, false), STOPPED);
   const at = r.phase();
   assert.ok(at.is === "fault" && at.kind === "failed", JSON.stringify(at));
   assert.match(

@@ -112,8 +112,8 @@ export async function refuse(core: PairingCore, why: RecoveryRefusal): Promise<v
 }
 
 /**
- * Ends a recovery that stored no reset: the keys put away and everything erased. Answers why when
- * the erase failed, with the fault shown.
+ * Ends a recovery that stored no reset: the keys put away and everything erased. When the erase
+ * failed, shows the fault and answers its sentence.
  */
 export async function abandonRecovery(core: PairingCore): Promise<string | undefined> {
   dropRecoveryKeys(core);
@@ -129,7 +129,7 @@ export async function abandonRecovery(core: PairingCore): Promise<string | undef
   } catch (error) {
     const advice = sentence("Pardner could not erase the recovery", error, RETRY);
     core.setPhase({ is: "fault", kind: "failed", advice });
-    return reason(error);
+    return advice;
   }
 }
 
@@ -306,8 +306,12 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
   }
 
   async function start(form: ArgOf<"pairing:recover">): Promise<Results["pairing:recover"]> {
-    const claimed = await core.inTurn(() => claim(form));
-    if ("refused" in claimed) return claimed;
+    const unstarted = (error: unknown) => {
+      const next = "Check the three values and try again.";
+      return { failed: sentence("The recovery could not start", error, next) };
+    };
+    const claimed = await core.inTurn(() => claim(form)).catch(unstarted);
+    if ("refused" in claimed || "failed" in claimed) return claimed;
     if (core.isShutDown) return {};
     const { before, relay, person, earlier, keys } = claimed;
     memory.attempt = { active: [], previous: [] };
@@ -328,7 +332,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
       await enterKey(core);
     } catch (error) {
       await abandonRecovery(core);
-      throw error;
+      return unstarted(error);
     }
     return {};
   }
@@ -344,6 +348,10 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
       return { refused: "notReady" };
     core.cancelRequested = false;
     at(core, { is: "starting" }); // no cancel lands while the key is made and written
+    const stopped = (error: unknown) => {
+      const next = "Start the recovery again.";
+      return { failed: sentence("The recovery could not go on", error, next) };
+    };
     let next: PairingState;
     try {
       const platform = core.platform();
@@ -387,7 +395,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
       core.write(next); // before the first connection that carries the reset
     } catch (error) {
       await abandonRecovery(core);
-      throw error;
+      return stopped(error);
     }
     try {
       core.startConnection(next, {
@@ -399,7 +407,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
       const retry = "Retry: the recovery goes on where it stopped.";
       const advice = sentence("Pardner could not connect to the relay", error, retry);
       core.setPhase({ is: "fault", kind: "failed", advice });
-      throw error;
+      return stopped(error);
     }
     at(core, { is: "sending" });
     return {};

@@ -16,6 +16,7 @@ let result: Outcome;
 let live: {
   answers: Record<string, Answer> & { open: { name: string; type: string; bytes: number[] }[] };
   calls: unknown[][];
+  panels: { properties: string[]; filters?: { extensions: string[] }[] }[];
   saved: number[];
   savedFolder: string[];
   heard: { appearance: string; columns: Record<string, number> }[];
@@ -103,6 +104,17 @@ test("the open panel brings the chosen file's name, type and bytes, and the save
   assert.deepEqual(live.calls.find(([name]) => name === "pickSavePath")?.slice(2), [".._out.bin"]);
   assert.deepEqual(live.saved, [7, 8, 9]);
   assert.deepEqual(live.savedFolder, ["out.bin"], "no temporary file is left");
+});
+
+test("the picture panel offers every picture the app takes, HEIC and TIFF among them, and one file", () => {
+  const [picture, attachments] = live.panels;
+  assert.deepEqual(picture?.properties, ["openFile"]);
+  assert.deepEqual(
+    picture?.filters?.flatMap((filter) => filter.extensions),
+    ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic", "heif", "tif", "tiff"],
+  );
+  assert.deepEqual(attachments?.properties, ["openFile", "multiSelections"]);
+  assert.equal(attachments?.filters, undefined);
 });
 
 test("the settings are read, changed, kept in the data folder's one file and announced", () => {

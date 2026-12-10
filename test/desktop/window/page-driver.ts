@@ -11,6 +11,7 @@
  *   await page.load("index.html", { appInfo: { name: "Fake", version: "1", computerName: "Mac" } });  // fixtures: `Fixtures`
  *   await page.load("index.html", fixtures, { kind: "file", content });  // a page of another kind, with its content
  *   await page.set({ prefs: {...} });          // change answers; `emit("prefs:changed", p)` pushes an event
+ *   await page.hold("printWindow");            // the method's calls wait for `release("printWindow")`
  *   await page.click("#send");                 // real mouse events at the element's centre
  *   await page.type("hello");                  // real key events; `press("Enter")` for a key's own handlers
  *   await page.selectAll();                    // Edit > Select All: a Command-A sent as a key event selects nothing
@@ -81,6 +82,9 @@ export interface Page {
    */
   load(page: string, fixtures?: Fixtures, as?: PageWindow): Promise<void>;
   set(fixtures: Fixtures): Promise<void>;
+  /** The calls of `method` wait for their answer until `release`. */
+  hold(method: string): Promise<void>;
+  release(method: string): Promise<void>;
   /** Pushes an event, which the page hears only if its kind does; `link:phase` brings the gate with it, and `link:gate` is no event of its own. */
   emit<E extends Emitted>(event: E, payload: Events[E]): Promise<void>;
   calls(): Promise<Call[]>;
@@ -97,8 +101,8 @@ export interface Page {
   type(text: string): Promise<void>;
   /** The Edit menu's Select All (`webContents.selectAll`): a Command-A sent as a key event selects nothing. */
   selectAll(): Promise<void>;
-  /** A command of the DevTools protocol on the page (the input method's `Input.imeSetComposition` and `Input.insertText`); detached at `close`. */
-  cdp(method: string, params?: object): Promise<void>;
+  /** A command of the DevTools protocol on the page (the input method's `Input.imeSetComposition` and `Input.insertText`, the accessibility tree), with its answer; detached at `close`. */
+  cdp<T = unknown>(method: string, params?: object): Promise<T>;
   /** A key's own events; `modifiers` are held for them (`meta` is Cmd). */
   press(key: string, modifiers?: Array<"shift" | "control" | "alt" | "meta">): Promise<void>;
   /** Raw key events in order, as the system makes them; `isAutoRepeat` in `modifiers` is the repeat of a held key. */
@@ -185,6 +189,8 @@ export async function openPage(
   return {
     load: (page, fixtures = {}, as = {}) => send("load", { page, fixtures, window: as }),
     set: (fixtures) => send("set", fixtures),
+    hold: (method) => send("hold", method),
+    release: (method) => send("release", method),
     emit: (event, payload) => send("emit", { event, payload }),
     calls: () => send("calls"),
     settings: () => send("settings"),

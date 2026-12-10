@@ -7,8 +7,8 @@ window of a whole reply (`desktop/pages/reply/`), and the usage boxes of the sid
 (`desktop/pages/shared/usage/`). The words, sizes and behaviours follow the Swift app's thread panel, in
 [The app: messages and threads](app-messages-and-threads.md).
 
-The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
-Mac is paired by the Electron app's own link. The cards that answer a request are described in
+The Electron app is not shipped. What this page describes appears only once a Mac is
+[paired](desktop-pairing.md) by the Electron app's own link. The cards that answer a request are described in
 [requests](desktop-requests.md). The composer under the thread is described in [the composer](desktop-composer.md). A file opens in
 the viewer, described in [files](desktop-files.md).
 

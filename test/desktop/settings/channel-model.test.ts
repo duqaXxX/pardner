@@ -1,0 +1,256 @@
+/**
+ * What the `Channel Settings…` window lists (`ChannelPanelTests` of the Swift app): a card per bot with a folder, read by the product's
+ * reading from the bots' answers to `/bind` and their states, and when a card's `Change…` is on. Synthetic content.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { botCards, EMPTY_LINE, FOOTER } from "../../../desktop/pages/settings/channel-model.ts";
+import {
+  emptyReading,
+  setOwn,
+  takeProfile,
+  takeViews,
+} from "../../../desktop/pages/shared/reading/reading.ts";
+import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
+import {
+  ALICE,
+  bound,
+  CHANNEL_ID,
+  devices,
+  GONE,
+  GONE_ID,
+  KNOWN,
+  MINI,
+  MINI_ID,
+  MODELS,
+  PICO,
+  PICO_ID,
+  under,
+} from "../requests/setup-rig.ts";
+
+/** One thing said in the channel: `from` answers a word of alice's with `answer`. */
+type Step = (give: (view: ViewOptions) => void, ref: number) => void;
+
+const word =
+  (from: number, text: string, answer: object, control = true): Step =>
+  (give, ref) => {
+    const said = control ? { text, control: true } : { text };
+    give({ kind: 2, sender: ALICE, to: from, name: ref, text: said });
+    give({ kind: 1, sender: from, name: ref + 100, re: [ALICE, ref], text: answer });
+  };
+const bind = (bot: number, folder: string, state = "usable") =>
+  word(bot, `/bind ${folder}`, bound(folder, state));
+const started = (bot: number, model: string, effort: string, mode: string) =>
+  word(bot, `/model ${model}`, {
+    say: "notice",
+    markdown: "x",
+    defaults: { model, effort, mode },
+  });
+const stated =
+  (bot: number, folder: string, unbound?: boolean): Step =>
+  (give, ref) =>
+    give({
+      kind: 8,
+      sender: bot,
+      name: ref + 100,
+      text: { folder, state: "usable", defaults: KNOWN, working: [], unbound },
+    });
+
+/** The reading of a channel in which the steps were said, in order; mini and pico have profiles of their own. */
+function reading(...steps: Step[]) {
+  let read = setOwn(
+    emptyReading(),
+    new Set([hexOf(ALICE, 32)]),
+    new Set([MINI_ID, PICO_ID, GONE_ID]),
+  );
+  for (const [bot, name] of [
+    [MINI, "mini"],
+    [PICO, "pico"],
+  ] as const)
+    read = takeProfile(read, {
+      do: "profile",
+      bot: filled(bot, 32),
+      profile: { name, models: MODELS },
+    });
+  let position = 0;
+  steps.forEach((step, at) => {
+    step((view) => {
+      read = takeViews(read, [messageView({ position: ++position, ...view })]);
+    }, at + 1);
+  });
+  return read;
+}
+
+const world = (...steps: Step[]) => ({
+  reading: reading(...steps),
+  devices: devices(),
+  faulted: [] as string[],
+});
+const cards = (...steps: Step[]) => botCards(world(...steps), CHANNEL_ID);
+const first = (...steps: Step[]) => {
+  const [card] = cards(...steps);
+  assert.ok(card, "a card");
+  return card;
+};
+const A = under("work/api");
+
+test("each bot set up here is a card with its folder and what its new threads start with", () => {
+  assert.deepEqual(cards(bind(MINI, A), started(MINI, "opus", "high", "normal")), [
+    {
+      bot: MINI_ID,
+      name: "mini",
+      shownName: "mini",
+      folder: A,
+      starts: "Opus 5.5 · Effort high · Normal",
+      state: undefined,
+      canChange: true,
+    },
+  ]);
+});
+
+test("Starts reads not known yet until the bot has said, Default for default, and a gone model its value", () => {
+  assert.equal(first(bind(MINI, A)).starts, "not known yet");
+  assert.equal(
+    first(bind(MINI, A), started(MINI, "default", "default", "plan")).starts,
+    "Default · Effort default · Plan",
+  );
+  assert.equal(
+    first(bind(MINI, A), started(MINI, "retired-model", "max", "bypass")).starts,
+    "retired-model · Effort max · Bypass",
+  );
+});
+
+test("the name, the folder, the model and the effort are marked, the folder as monospace text", () => {
+  const stacked = "\u0301".repeat(32);
+  const written = `${"\u0301".repeat(30)}[U+0301][+1 more]`;
+  const card = first(
+    bind(MINI, `/srv/e${stacked}/a\u200bb\u202ec`),
+    started(MINI, `retired${stacked}`, `high${stacked}`, "normal"),
+  );
+  assert.equal(card.folder, `/srv/e${written}/a[U+200B]b[U+202E]c`);
+  assert.equal(card.starts, `retired${written} · Effort high${written} · Normal`);
+
+  const named = world(bind(MINI, A));
+  named.reading = takeProfile(named.reading, {
+    do: "profile",
+    bot: filled(MINI, 32),
+    profile: { name: "mi\u202eni", models: [] },
+  });
+  const [other] = botCards(named, CHANNEL_ID);
+  assert.deepEqual([other?.name, other?.shownName], ["mi\u202eni", "mi[U+202E]ni"]);
+});
+
+test("each state other than usable has its line and usable has none", () => {
+  for (const [state, line] of [
+    ["usable", undefined],
+    [
+      "untrusted",
+      "Not trusted in Claude Code: open the folder in Claude Code once and accept the trust prompt",
+    ],
+    ["missing", "The folder is missing"],
+    ["unreadable", "The folder cannot be read"],
+  ] as const)
+    assert.equal(first(bind(MINI, A, state)).state, line, state);
+});
+
+test("two bots are two cards by name, whatever its case, and each has its own folder", () => {
+  const list = cards(
+    bind(PICO, "/srv/code/web"),
+    bind(MINI, A),
+    started(PICO, "opus", "low", "plan"),
+  );
+  assert.deepEqual(
+    list.map((card) => [card.name, card.folder, card.starts]),
+    [
+      ["mini", A, "not known yet"],
+      ["pico", "/srv/code/web", "Opus 5.5 · Effort low · Plan"],
+    ],
+  );
+
+  const capital = world(bind(PICO, "/srv/code/web"), bind(MINI, A));
+  capital.reading = takeProfile(capital.reading, {
+    do: "profile",
+    bot: filled(PICO, 32),
+    profile: { name: "Zed", models: [] },
+  });
+  assert.deepEqual(
+    botCards(capital, CHANNEL_ID).map((card) => card.name),
+    ["mini", "Zed"],
+  );
+
+  // Two of one name stand in the order of their ids.
+  capital.reading = takeProfile(capital.reading, {
+    do: "profile",
+    bot: filled(PICO, 32),
+    profile: { name: "mini", models: [] },
+  });
+  assert.deepEqual(
+    botCards(capital, CHANNEL_ID).map((card) => card.bot),
+    [MINI_ID, PICO_ID],
+  );
+});
+
+test("a newer answer replaces the older, and a refusal keeps the folder that stays", () => {
+  assert.deepEqual(
+    cards(bind(MINI, "/srv/code/a"), bind(MINI, "/srv/code/b", "missing")).map((c) => c.folder),
+    ["/srv/code/b"],
+  );
+  const refused = word(
+    MINI,
+    "/bind /elsewhere",
+    bound("/srv/code/a", "usable", false, "Not allowed."),
+  );
+  assert.deepEqual(
+    cards(bind(MINI, "/srv/code/a"), refused).map((c) => c.folder),
+    ["/srv/code/a"],
+  );
+  assert.equal(cards(refused).length, 1, "a refusal that carries a stored folder is a card");
+});
+
+test("a bot whose folder was removed keeps its card with No folder, until it is bound again", () => {
+  const removed = first(bind(MINI, A), stated(MINI, A, true));
+  assert.deepEqual(
+    [removed.folder, removed.starts, removed.state],
+    [A, "Opus 5.5 · Effort high · Normal", "No folder"],
+  );
+  assert.equal(first(bind(MINI, A), stated(MINI, A, true), stated(MINI, A)).state, undefined);
+  assert.equal(first(stated(MINI, A, true), bind(MINI, A)).state, undefined, "a later answer");
+});
+
+test("a bot that never answered a bind is no card, nor is one an older bot answered", () => {
+  const hello = word(MINI, "hello", { say: "notice", markdown: "Hi." }, false);
+  assert.deepEqual(cards(hello), []);
+  assert.deepEqual(
+    cards(hello, bind(PICO, "/srv/code/web")).map((c) => c.name),
+    ["pico"],
+  );
+  assert.deepEqual(cards(word(MINI, `/bind ${A}`, { say: "notice", markdown: "Bound." })), []);
+});
+
+test("a channel the page does not hold has no card", () => {
+  assert.deepEqual(botCards(world(bind(MINI, A)), hexOf(9, 32)), []);
+});
+
+test("Change is on for an active bot of a channel that takes a set-up", () => {
+  const two = world(bind(MINI, A), bind(GONE, A), bind(PICO, A));
+  const on = (change: Partial<typeof two>) =>
+    Object.fromEntries(
+      botCards({ ...two, ...change } as typeof two, CHANNEL_ID).map((c) => [c.bot, c.canChange]),
+    );
+  assert.deepEqual(on({}), { [GONE_ID]: false, [MINI_ID]: true, [PICO_ID]: true });
+  const none = { [GONE_ID]: false, [MINI_ID]: false, [PICO_ID]: false };
+  assert.deepEqual(on({ faulted: [CHANNEL_ID] }), none, "a faulted channel");
+  assert.deepEqual(
+    botCards({ ...two, devices: undefined }, CHANNEL_ID).map((c) => c.canChange),
+    [false, false, false],
+  );
+  assert.deepEqual(on({ devices: { ...devices(), rows: [] } }), none, "no device log read");
+});
+
+test("the empty state and the footer are Swift's words", () => {
+  assert.equal(EMPTY_LINE, "No bot is set up here. Mention one in the channel to set it up.");
+  assert.equal(
+    FOOTER,
+    "Mention another bot in the channel to add it. Changes apply to new threads; threads already open keep what they use.",
+  );
+});

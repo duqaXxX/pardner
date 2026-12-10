@@ -41,6 +41,8 @@ export interface PageWindow {
 export interface Call {
   method: string;
   argument: unknown;
+  /** The page's document as it was when the call was made, kept by a page test's preload for a print. */
+  document?: string;
 }
 
 /** The events a test emits: the gate is the phase's, so `link:phase` publishes both (as the real host does). */

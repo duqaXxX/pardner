@@ -8,6 +8,7 @@ import { hostname } from "node:os";
  */
 export const MAX_COMPUTER_NAME = 64;
 const SCUTIL = "/usr/sbin/scutil"; // by its path: no search of PATH decides which program runs
+const ID_COMMAND = "/usr/bin/id";
 const LIMIT_MS = 2000;
 
 /** Runs `file` with these arguments and no shell, and ends it when it outlives `timeout` ms; its output as text. */
@@ -52,15 +53,30 @@ export async function computerName(
 }
 
 /**
- * `computerName`, read when first asked and kept for the process: the lookup can wait on the
- * network (a second asker shares the first's), and every `app:info` answers one value.
+ * The user's full name, which the first device's form proposes (`NSFullUserName` of the frozen app):
+ * `id -F`, cut as the computer's name is, and empty when there is none to propose.
  */
-export function computerNameOnce(
-  deps: Parameters<typeof computerName>[0] = {},
-): () => Promise<string> {
-  let name: Promise<string> | undefined;
+export async function userName(deps: { run?: typeof runWithin } = {}): Promise<string> {
+  const run = deps.run ?? runWithin;
+  return run(ID_COMMAND, ["-F"], LIMIT_MS).then(
+    (out) => cut(out.trim()),
+    () => "",
+  );
+}
+
+/** `read`, run when first asked and kept for the process: a second asker shares the first's. */
+function once(read: () => Promise<string>): () => Promise<string> {
+  let value: Promise<string> | undefined;
   return () => {
-    name ??= computerName(deps);
-    return name;
+    value ??= read();
+    return value;
   };
 }
+
+/** `computerName`, once: the lookup can wait on the network, and every `app:info` answers one value. */
+export const computerNameOnce = (deps: Parameters<typeof computerName>[0] = {}) =>
+  once(() => computerName(deps));
+
+/** `userName`, once. */
+export const userNameOnce = (deps: Parameters<typeof userName>[0] = {}) =>
+  once(() => userName(deps));

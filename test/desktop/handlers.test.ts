@@ -90,6 +90,11 @@ function harness(stageName?: () => string) {
     },
     previewFile: () => assert.fail("the previews call the system, the handlers do not"),
     closePreview: () => assert.fail("the previews call the system, the handlers do not"),
+    print: (id) => {
+      calls.push(["print", id]);
+      return job;
+    },
+    secureInput: () => assert.fail("the windows call the system, the handlers do not"),
     popMenu: async (id, labels) => {
       calls.push(["popMenu", id, labels]);
       return answers.menu;
@@ -99,6 +104,17 @@ function harness(stageName?: () => string) {
       calls.push(["setLoginItem", on]);
       answers.login = on ? "enabled" : "not-registered";
       return answers.login;
+    },
+  };
+  // The print job's end, which a test says.
+  let endPrint = () => {};
+  const job = new Promise<void>((resolve) => {
+    endPrint = resolve;
+  });
+  const pictures = {
+    convert: async (bytes: Uint8Array) => {
+      calls.push(["pictures.convert", bytes]);
+      return { is: "refused" as const, why: "too-small" as const };
     },
   };
   const prefs = createPrefs(join(folder, "data", "prefs.json"));
@@ -144,6 +160,7 @@ function harness(stageName?: () => string) {
   const handlers = createMainHandlers({
     windows,
     system,
+    pictures,
     previews,
     prefs,
     router,
@@ -151,7 +168,7 @@ function harness(stageName?: () => string) {
     setups,
     stageName,
   });
-  return { handlers, calls, delivered, answers, folder };
+  return { handlers, calls, delivered, answers, folder, endPrint };
 }
 
 const refusal = (channel: string, cause: string) => (error: unknown) => {
@@ -203,6 +220,30 @@ test("a preview and its close go to the previews with the window that asked", as
     ["previews.show", from.id, "a.pdf", bytes],
     ["previews.close", from.id],
   ]);
+});
+
+test("a print is answered when the job has ended, not before, for the window that asked", async () => {
+  const { handlers, calls, endPrint } = harness();
+  let answered = false;
+  const asked = Promise.resolve(handlers.printWindow(from, NONE)).then(() => {
+    answered = true;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answered, false, "the page keeps the key out of the document until the answer");
+  endPrint();
+  await asked;
+  assert.deepEqual(calls, [["print", from.id]]);
+});
+
+test("a picture to convert goes to the converter, and its answer back", async () => {
+  const { handlers, calls } = harness();
+  const bytes = new Uint8Array([1, 2]);
+  const answer = await handlers.convertPicture(
+    { id: 9, kind: "settings", binding: null },
+    { bytes },
+  );
+  assert.deepEqual(answer, { is: "refused", why: "too-small" });
+  assert.deepEqual(calls, [["pictures.convert", bytes]]);
 });
 
 test("a window pulls what was held for it", () => {

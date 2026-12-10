@@ -13,6 +13,7 @@ import { checkedLink, safeName } from "./checks.ts";
 import type { Drafts } from "./composer-drafts.ts";
 import type { Setups } from "./composer-setup.ts";
 import { offerChosen, readChosenAll } from "./files.ts";
+import type { createPictures } from "./pictures.ts";
 import type { PrefsStore } from "./prefs.ts";
 import type { Previews } from "./previews.ts";
 import { type MainHandlers, Refusal, type Router } from "./router.ts";
@@ -63,6 +64,10 @@ export interface System {
   previewFile(id: number, path: string, name: string): void;
   /** Closes the Quick Look panel the window `id` opened. */
   closePreview(id: number): void;
+  /** Prints the document of the window `id`; ends when the job has ended or was cancelled. */
+  print(id: number): Promise<void>;
+  /** Turns the Mac's secure keyboard entry on or off for this app. */
+  secureInput(on: boolean): void;
   /**
    * Pops a menu of these entries; the index chosen, or null. An index counts the entries in order,
    * a separator included and a submenu's own in place of the submenu, which cannot be chosen.
@@ -84,6 +89,8 @@ export function createMainHandlers(deps: {
   router: Pick<Router, "deliver">;
   /** The files of Quick Look. */
   previews: Pick<Previews, "show" | "close">;
+  /** The pictures a page cannot decode. */
+  pictures: Pick<ReturnType<typeof createPictures>, "convert">;
   /** The composer's drafts: its requests are the store's own. */
   drafts: Drafts;
   /** The first mention of a bot not set up: the flow that holds the composer's message while its set-up works. */
@@ -91,7 +98,7 @@ export function createMainHandlers(deps: {
   /** The name of a save's stage; tests pin it to make two saves meet. */
   stageName?: () => string;
 }): Omit<MainHandlers, "appInfo"> {
-  const { windows, system, previews, prefs, router, drafts, setups } = deps;
+  const { windows, system, previews, pictures, prefs, router, drafts, setups } = deps;
   const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
   const deliver = <E extends Parameters<Router["deliver"]>[0]>(event: E, payload: Events[E]) =>
     router.deliver(event, payload);
@@ -132,6 +139,10 @@ export function createMainHandlers(deps: {
           : { kind: "main", channel, ...(thread === undefined ? {} : { thread }) },
       );
     },
+    printWindow: async (from) => {
+      await system.print(from.id);
+    },
+    convertPicture: (_from, { bytes }) => pictures.convert(bytes),
     popMenu: async (from, { items }) => {
       if (items.length === 0) return null;
       // A separator has nothing to be off.

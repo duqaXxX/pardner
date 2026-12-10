@@ -26,6 +26,8 @@ export interface LinkState {
   readonly light: Light;
   /** A dial reached the relay with the pinned key. */
   readonly reachable: boolean;
+  /** The relay the link last named, kept when it names none: a cancelled setup's form is filled from it. */
+  readonly relay?: { readonly address: string; readonly key: string };
   readonly devices?: DevicesState;
   readonly channels?: ChannelsState;
   /** The bots the relay says are connected; none before the link has said, null when it does not know. */
@@ -107,7 +109,7 @@ function startLink(host: HostApi, choose: (thread: ThreadChoice) => void) {
   });
   host.onPhase((phase) => state.put({ phase }));
   host.onLight((light) => state.put({ light }));
-  host.onRelay(({ reachable }) => state.put({ reachable }));
+  host.onRelay(({ reachable, relay }) => state.put({ reachable, ...(relay && { relay }) }));
   host.onDevices((devices) => state.put({ devices }));
   host.onChannels((channels) => state.put({ channels }));
   host.onPresent((present) => state.put({ present }));

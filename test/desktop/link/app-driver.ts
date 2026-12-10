@@ -78,6 +78,8 @@ export function openApp(t: TestContext, userData?: string) {
   return {
     ...pageSide(<T>(expression: string) => send<T>("eval", expression)),
     userData: run.userData,
+    /** Runs `expression` in the Settings window, which the main window's page asked for. */
+    inSettings: <T>(expression: string) => send<T>("settings", expression),
     /** Kills the link's process; resolves once the app forked the next one. */
     crash: () => send<undefined>("crash"),
     /** What Chromium's resolver answers for `localhost` in this app. */

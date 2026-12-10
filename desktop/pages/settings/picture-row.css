@@ -1,0 +1,61 @@
+/* The picture's row, in the Settings window and in `Edit bot` (`ProfilePane.picture`, `BotEditSheet.picture`).
+   Every class here is its own: the sheet reaches both windows' bundles. */
+.pd-picture {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pd-picture-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.pd-picture-line {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-gap) * 1.5);
+}
+
+.pd-picture-line > .pd-button {
+  flex: none;
+}
+
+.pd-picture-mark {
+  display: flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+
+/* A bot's mark is a rounded square: the focus ring follows it. */
+.pd-picture-mark:has(.pd-avatar-bot) {
+  border-radius: 28%;
+}
+
+.pd-picture-mark:disabled {
+  opacity: 0.4;
+}
+
+.pd-picture-mark:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.pd-picture-hint,
+.pd-picture-problem {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-picture-hint {
+  color: var(--color-muted);
+}
+
+.pd-picture-problem {
+  color: var(--color-del-text);
+}

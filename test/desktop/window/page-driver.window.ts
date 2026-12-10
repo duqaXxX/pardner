@@ -16,7 +16,9 @@ import { finish, launch } from "./run.ts";
 
 test("a page sees the fake host's methods and nothing of Electron or Node", async () => {
   const page = await openPage({ pages: testPages() });
-  await page.load("sample.html", { appInfo: { name: "x", version: "1", computerName: "Mac" } });
+  await page.load("sample.html", {
+    appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+  });
   const seen = await page.eval<Record<string, string>>(
     `({ names: Object.keys(host).sort().join(), require: typeof require, process: typeof process,
         Buffer: typeof Buffer, ipcRenderer: typeof ipcRenderer, fake: typeof __fake })`,
@@ -36,7 +38,9 @@ test("the window is hidden and not throttled in the background, and it is the on
     // The window runs its page as a visible one, and its timers keep their pace: a hidden page
     // that was throttled would run a timer once a second, so it turns at most once in 300 ms. A loaded CI runner
     // gave 8 turns of a 5 ms timer (2026-12-07), so the bound is 4: a quiet machine gives about 60.
-    await page.load("sample.html", { appInfo: { name: "x", version: "1", computerName: "Mac" } });
+    await page.load("sample.html", {
+      appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+    });
     const turns = await page.eval<number>(
       `new Promise((resolve) => { let n = 0; const end = Date.now() + 300;
         const tick = () => (Date.now() < end ? (n++, setTimeout(tick, 5)) : resolve(n)); tick(); })`,
@@ -50,7 +54,9 @@ test("the window is hidden and not throttled in the background, and it is the on
 test("a command that cannot be done fails with what went wrong, and the run goes on", async () => {
   const page = await openPage({ pages: testPages() });
   try {
-    await page.load("sample.html", { appInfo: { name: "x", version: "1", computerName: "Mac" } });
+    await page.load("sample.html", {
+      appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+    });
     await assert.rejects(page.click("#nothing"), /nothing to click: #nothing/);
     await assert.rejects(
       page.until("document.title === 'never'", 50),
@@ -64,7 +70,7 @@ test("a command that cannot be done fails with what went wrong, and the run goes
     );
     assert.equal(await page.text("#nothing"), null);
     await page.load("sample.html", {
-      appInfo: { name: "again", version: "1", computerName: "Mac" },
+      appInfo: { name: "again", version: "1", computerName: "Mac", userName: "Ana" },
     });
     await page.until("document.getElementById('title').textContent === 'again'");
   } finally {
@@ -78,8 +84,12 @@ test("two runs at once have their own data folders and do not disturb each other
     openPage({ pages: testPages() }),
   ]);
   await Promise.all([
-    a.load("sample.html", { appInfo: { name: "A", version: "1", computerName: "Mac" } }),
-    b.load("sample.html", { appInfo: { name: "B", version: "1", computerName: "Mac" } }),
+    a.load("sample.html", {
+      appInfo: { name: "A", version: "1", computerName: "Mac", userName: "Ana" },
+    }),
+    b.load("sample.html", {
+      appInfo: { name: "B", version: "1", computerName: "Mac", userName: "Ana" },
+    }),
   ]);
   await Promise.all([
     a.until("document.getElementById('title').textContent === 'A'"),
@@ -99,7 +109,7 @@ test("a run whose process has ended fails every later command at once", async ()
 test("a page is held to its window kind: the fake host refuses what the router refuses", async () => {
   const page = await openPage({ pages: testPages() });
   try {
-    const fixtures = { appInfo: { name: "x", version: "1", computerName: "Mac" } };
+    const fixtures = { appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" } };
     // The main window may ask for the app's name; a table window may not.
     await page.load("sample.html", fixtures);
     await page.until("document.getElementById('title').textContent === 'x'");
@@ -130,7 +140,9 @@ test("a command fails with its name when no page is loaded or the page does not 
   const page = await openPage({ pages: testPages(), answerMs: 300 });
   try {
     await assert.rejects(page.calls(), /calls: no page is loaded/);
-    await page.load("sample.html", { appInfo: { name: "x", version: "1", computerName: "Mac" } });
+    await page.load("sample.html", {
+      appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+    });
     // A page busy for longer than the limit, started as the command that follows is on its way.
     await page.eval(
       "(setTimeout(() => { const end = Date.now() + 1500; while (Date.now() < end); }, 0), 1)",
@@ -156,7 +168,9 @@ test("a command fails with its name when no page is loaded or the page does not 
 test("a text of characters of several bytes arrives whole, however the output is cut into chunks", async () => {
   const page = await openPage({ pages: testPages() });
   try {
-    await page.load("sample.html", { appInfo: { name: "x", version: "1", computerName: "Mac" } });
+    await page.load("sample.html", {
+      appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+    });
     // Far past one chunk of the pipe (64 KiB), and not a multiple of 3 bytes at its edge.
     const length = 200_000;
     const echoed = await page.eval<string>(`"\u20ac\u00e8\u{1f600}".repeat(${length})`);

@@ -4,6 +4,7 @@
  * app reads), through a `blob:` of that type, and only once the image has loaded, since a signature is no proof of an image.
  */
 import { type CSSProperties, type ReactNode, useLayoutEffect, useState } from "react";
+import { MAX_BOT_AVATAR } from "../../host-interface.ts";
 import "./avatar.css";
 
 const MOST_BYTES = 65_536; // a profile's picture (`MAX_ICON`)
@@ -12,8 +13,8 @@ const SIGNATURES = {
   "image/jpeg": [0xff, 0xd8, 0xff],
 };
 
-const pictureType = (bytes: Uint8Array): string | undefined =>
-  bytes.length > MOST_BYTES
+const pictureType = (bytes: Uint8Array, bot: boolean): string | undefined =>
+  bytes.length > (bot ? MAX_BOT_AVATAR : MOST_BYTES)
     ? undefined
     : Object.entries(SIGNATURES).find(([, start]) => start.every((b, i) => bytes[i] === b))?.[0];
 
@@ -52,10 +53,12 @@ export function Avatar({
   const [image, setImage] = useState<Image>();
   const [broken, setBroken] = useState<ReadonlySet<Uint8Array>>(new Set());
   // The bytes, not the list, which a holder makes anew at each call: the same picture keeps its `blob:`.
-  const picture = pictures.find((bytes) => !broken.has(bytes) && pictureType(bytes) !== undefined);
+  const picture = pictures.find(
+    (bytes) => !broken.has(bytes) && pictureType(bytes, bot) !== undefined,
+  );
 
   useLayoutEffect(() => {
-    const type = picture && pictureType(picture);
+    const type = picture && pictureType(picture, bot);
     if (!picture || !type) return;
     const url = URL.createObjectURL(new Blob([picture.slice()], { type }));
     setImage({ url, bytes: picture, loaded: false });
@@ -63,7 +66,7 @@ export function Avatar({
       URL.revokeObjectURL(url);
       setImage(undefined);
     };
-  }, [picture]);
+  }, [picture, bot]);
 
   const shown = image?.loaded === true;
   const classes = ["pd-avatar", bot && "pd-avatar-bot", shown && "pd-avatar-picture"];

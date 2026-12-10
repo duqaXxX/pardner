@@ -13,6 +13,7 @@ const pageKinds: Plugin = {
     const input = {
       index: join(PAGES, "index.html"),
       form: join(PAGES, "form", "index.html"),
+      settings: join(PAGES, "settings", "index.html"),
       reply: join(PAGES, "reply", "index.html"),
       composer: join(PAGES, "composer", "index.html"),
       file: join(PAGES, "file", "index.html"),

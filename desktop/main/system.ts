@@ -47,7 +47,11 @@ export function menuTemplate(
   );
 }
 
-const IMAGES = { name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp"] };
+// HEIC and TIFF are the ones `picture:convert` turns into a PNG for the page.
+const IMAGES = {
+  name: "Images",
+  extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic", "heif", "tif", "tiff"],
+};
 
 /**
  * What Electron does for a page, as the handlers' `System`: the dialogs sheet on the asking window
@@ -80,6 +84,14 @@ export function electronSystem(): System {
       const window = windowOf(id);
       if (window !== undefined && !window.isDestroyed()) window.closeFilePreview();
     },
+    print: (id) =>
+      new Promise((resolve) => {
+        const window = windowOf(id);
+        if (window === undefined) return resolve();
+        // The callback runs when the job has ended, was cancelled or failed.
+        window.webContents.print({}, () => resolve());
+      }),
+    secureInput: (on) => app.setSecureKeyboardEntryEnabled(on),
     popMenu: (id, entries) =>
       new Promise((resolve) => {
         const window = windowOf(id);

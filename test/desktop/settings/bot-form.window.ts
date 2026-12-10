@@ -1,0 +1,180 @@
+/**
+ * The `Edit bot` form in a real window (`BotEditSheet`): what it is filled with, what commits its
+ * fields, and its picture. Its rules without a window are in `bot-model.test.ts`.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { Content, DeviceRow, DevicesState, Json } from "../../../desktop/host-interface.ts";
+import type { Fixtures } from "../fake-host.ts";
+import { DEVICES, PREFS } from "../form/form-page.ts";
+import { png } from "../panels/png.ts";
+import { problems } from "../window/components.ts";
+import { literal, openPage, type Page } from "../window/page-driver.ts";
+import { testPages } from "../window/pages.ts";
+import { asked, called, press, texts } from "./settings-page.ts";
+
+let page: Page;
+before(async () => {
+  page = await openPage({ pages: testPages() });
+});
+after(() => page.close());
+
+const BOT = "02".repeat(32);
+const NAME = "input[aria-label='Display name']";
+const DESCRIPTION = "input[aria-label='Description']";
+const CHOOSE = "button[aria-label='Choose a picture']";
+
+const devices = (more: Partial<DevicesState> = {}): DevicesState => ({
+  ...DEVICES,
+  rows: [
+    ...DEVICES.rows,
+    { ...(DEVICES.rows[0] as DeviceRow), id: BOT, kind: "bot", isThisMac: false },
+  ],
+  ...more,
+});
+
+/** The form's window, with the bot's handle told, then the device list `list`. */
+async function open(list: DevicesState = devices(), fixtures: Fixtures = {}): Promise<void> {
+  const content: Content = { kind: "form", form: { is: "edit-bot", bot: BOT } };
+  await page.load(
+    "form.html",
+    {
+      windowContent: content,
+      closeWindow: undefined,
+      fitWindow: undefined,
+      sync: undefined,
+      prefs: PREFS,
+      setBotNote: "saved",
+      ...fixtures,
+    },
+    { kind: "form", content },
+  );
+  await page.until("document.querySelector('h1')");
+  await page.emit("link:reading", {
+    is: "profile",
+    value: {
+      do: "profile",
+      bot: new Uint8Array(Buffer.from(BOT, "hex")),
+      profile: { name: "mini", models: [] },
+    } as unknown as Json,
+  });
+  await page.emit("link:devices", list);
+}
+
+const field = (selector: string) => `document.querySelector(${literal(selector)})`;
+const filled = () => page.until(field(NAME));
+const type = async (selector: string, text: string) => {
+  await page.click(selector);
+  await page.eval(
+    `(() => { const input = ${field(selector)};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${literal(text)});
+      input.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`,
+  );
+};
+const says = (selector: string, words: string | null) =>
+  page.until(`(${field(selector)}?.textContent ?? null) === ${literal(words)}`);
+const notes = () => asked(page, "setBotNote");
+const set = { notes: { [BOT]: { name: "Study", description: "In the study" } } };
+
+test("the form is filled with what was set, with its words, and the name has the focus", async () => {
+  await open(devices(set));
+  await filled();
+  await page.until(`document.activeElement === ${field(NAME)}`);
+  assert.equal(await page.eval("document.title"), "Edit Bot");
+  assert.deepEqual(await texts(page, "h1"), ["Edit bot"]);
+  assert.deepEqual(await texts(page, ".pd-picture-title, .pd-field-title"), [
+    "Picture",
+    "Name",
+    "Description",
+  ]);
+  assert.deepEqual(await texts(page, ".pd-picture-hint, .pd-field-hint"), [
+    "Shown on this Mac only. Click it to choose one, or drop an image on it. With none, the bot's icon or initial shows.",
+    "Leave it empty to show the bot's handle.",
+    "One line under the name. Leave it empty for none.",
+  ]);
+  assert.equal(await page.eval(`${field(NAME)}.value`), "Study");
+  assert.equal(await page.eval(`${field(DESCRIPTION)}.value`), "In the study");
+  await page.until(`${field(NAME)}.placeholder === "mini"`);
+  const buttons = await page.eval<number>("document.querySelectorAll('button').length");
+  assert.equal(buttons, 1, "the picture alone: no Save, nothing to remove");
+  assert.equal(await page.text(".pd-avatar"), "S");
+  await page.until("window.host !== undefined");
+  assert.deepEqual(await problems(page), []);
+});
+
+test("Return and a field losing focus keep a changed field, once", async () => {
+  await open(devices(set));
+  await filled();
+  await type(NAME, "Den");
+  await page.press("Enter");
+  await called(page, "setBotNote");
+  await type(DESCRIPTION, "By the door");
+  await page.click("h1");
+  await called(page, "setBotNote", 2);
+  await page.click(NAME);
+  await page.click("h1");
+  assert.deepEqual(await notes(), [
+    { bot: BOT, name: "Den", description: "In the study" },
+    { bot: BOT, name: "Den", description: "By the door" },
+  ]);
+});
+
+test("the window losing focus and the page going each keep the fields, and Escape closes", async () => {
+  for (const event of ["blur", "beforeunload"]) {
+    await open();
+    await filled();
+    await type(NAME, "Den");
+    await page.eval(`(() => { window.dispatchEvent(new Event(${literal(event)})); })()`);
+    await called(page, "setBotNote");
+    assert.deepEqual(await notes(), [{ bot: BOT, name: "Den" }], event);
+  }
+  await page.press("Escape");
+  await called(page, "closeWindow");
+});
+
+test("a field that breaks its rule says so in place of its hint, and nothing is written", async () => {
+  await open();
+  await filled();
+  await type(NAME, "Claude Code");
+  await says(".pd-field-error", "A bot's name may not hold “Claude Code”.");
+  assert.equal(await page.eval(`${field(NAME)}.getAttribute("aria-invalid")`), "true");
+  await page.press("Enter");
+  await type(DESCRIPTION, "x".repeat(121));
+  await page.until("document.querySelectorAll('.pd-field-error').length === 2");
+  await page.press("Enter");
+  assert.deepEqual(await notes(), []);
+});
+
+test("a chosen picture is saved at once and Remove picture takes it back", async () => {
+  await open(devices(), {
+    openPanel: [{ name: "b.png", type: "image/png", bytes: png(400, 300) }],
+  });
+  await filled();
+  await page.click(CHOOSE);
+  await called(page, "setBotNote");
+  const [sent] = (await notes()) as { bot: string; avatar: Uint8Array }[];
+  assert.equal(sent?.bot, BOT);
+  assert.ok(sent);
+  assert.deepEqual([...sent.avatar.slice(1, 4)], [80, 78, 71]);
+  await page.until("document.querySelector('.pd-avatar img:not([hidden])')");
+  assert.equal(await page.eval("document.querySelector('.pd-avatar img').naturalWidth"), 256);
+  await press(page, "Remove picture");
+  await called(page, "setBotNote", 2);
+  assert.deepEqual((await notes())[1], { bot: BOT, avatar: "remove" });
+  await page.until("!document.querySelector('.pd-avatar img')");
+});
+
+test("the avatar and the icon a bot has show, and an answer that fails says why", async () => {
+  await open(devices({ avatars: { [BOT]: png(40, 40) } }), { setBotNote: "not-saved" });
+  await filled();
+  await page.until("document.querySelector('.pd-avatar img')?.naturalWidth === 40");
+  await press(page, "Remove picture");
+  await says(".pd-form-problem", "Pardner could not save the changes. Try again.");
+  await page.until("document.querySelector('.pd-avatar img')?.naturalWidth === 40");
+});
+
+test("a bot that is no longer in the devices gets no fields", async () => {
+  await open(DEVICES);
+  await says(".pd-form-problem", "This bot is no longer in your devices.");
+  assert.equal(await page.eval(field(NAME)), null);
+});

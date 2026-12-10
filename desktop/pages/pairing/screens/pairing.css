@@ -1,0 +1,180 @@
+/* The screens before this Mac is paired (`PairingScreens.swift`): a column of 480 in the middle of the window.
+   The fields are the form window's (`form/form.css`). */
+
+/* With no title bar, the strip above the screens and the ground around them move the window. */
+.pd-gate {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding-top: var(--space-header-height);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.pd-gate-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  -webkit-app-region: no-drag;
+}
+
+/* Centred while it fits; its margins give way and the body scrolls when it does not. */
+.pd-pairing {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: calc(var(--space-gap) * 2);
+  width: 100%;
+  max-width: calc(480px + var(--space-gap) * 8);
+  margin: auto;
+  padding: 0 calc(var(--space-gap) * 4) calc(var(--space-gap) * 4);
+  overflow-wrap: anywhere;
+}
+
+.pd-pairing h1,
+.pd-pairing h2,
+.pd-pairing p {
+  margin: 0;
+}
+
+.pd-pairing h1 {
+  font: 700 24px/30px var(--font-display);
+}
+
+.pd-pairing-mark {
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap);
+  font: 700 18px/22px var(--font-display);
+}
+
+.pd-pairing-mark span {
+  display: flex;
+}
+
+.pd-pairing-muted,
+.pd-pairing-line {
+  color: var(--color-muted);
+}
+
+.pd-pairing-status {
+  color: var(--color-agent-text);
+}
+
+.pd-pairing-problem {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-del-text);
+}
+
+.pd-pairing-stale,
+.pd-pairing-warning {
+  padding: calc(var(--space-gap) * 1.5);
+  border-radius: var(--radius-control);
+  background: var(--color-agent-soft);
+}
+
+.pd-pairing-stale {
+  color: var(--color-agent-text);
+}
+
+.pd-pairing-warning {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+}
+
+/* A recovery's keep line, and one key the past waits on with its conversations. */
+.pd-pairing-keep {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--color-agent-text);
+}
+
+.pd-pairing-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+  padding: calc(var(--space-gap) * 1.5);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+}
+
+.pd-pairing-lines {
+  font-size: 12px;
+  line-height: 16px;
+  white-space: pre-line;
+  color: var(--color-muted);
+}
+
+.pd-pairing-heading {
+  font: 600 14px/20px var(--font-ui);
+}
+
+.pd-pairing .pd-field-input[aria-invalid="true"] {
+  border-color: var(--color-del-text);
+}
+
+.pd-pairing-mono {
+  font: 400 12px/18px var(--font-mono);
+}
+
+.pd-pairing-error {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-del-text);
+}
+
+.pd-pairing-actions {
+  display: flex;
+  gap: var(--space-gap);
+}
+
+/* One way in: the button, and under it what it does and what it needs. */
+.pd-pairing-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-top: var(--space-gap);
+}
+
+.pd-pairing-choice .pd-pairing-line {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pd-pairing-string {
+  padding: calc(var(--space-gap) * 1.5);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  font: 400 11px/16px var(--font-mono);
+  word-break: break-all;
+  resize: none;
+  user-select: text;
+}
+
+.pd-pairing-device {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pd-pairing-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pd-pairing-short {
+  font: 500 18px/24px var(--font-mono);
+  user-select: text;
+}
+
+.pd-pairing-device .pd-pairing-line {
+  font-size: 12px;
+  line-height: 16px;
+}

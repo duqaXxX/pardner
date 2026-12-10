@@ -1,11 +1,11 @@
 /**
- * The main window (P3, unit S5): nothing until this Mac is paired, then the start cover over the frame with the sidebar and its usage
+ * The main window (P3, unit S5): the pairing's screens until this Mac is paired, then the start cover over the frame with the sidebar and its usage
  * boxes, the other-key bar, the shown channel's conversation under its header, or the empty window, the right column beside it, and the
  * deletion's alerts. The right column draws the open thread's panel, or the Files or the GitHub panel over it (`panels/column/side.ts`);
  * the Files panel (P8) is the shell's own, with what it keeps for each pairing.
  * The thread's requests are answered by their cards, on the window's answer store. The sessions board takes the conversation's place while
  * it is on (a flag of the window, never saved): the column is then on the chosen thread of any channel. The parts that come later each take
- * one import and one slot here: the pairing's screens in the gate (P9), the GitHub panel and its card among the slots (P8). The
+ * one import and one slot here: the GitHub panel and its card among the slots (P8). The
  * composer's parts (P7) stand in the conversation's and the panel's slots, each drawn from the controller of its place, and Stop is the
  * composer's too. The file viewer's card (P8) is the shell's own, over one exchange for each pairing.
  */
@@ -25,6 +25,7 @@ import { webField } from "../composer/view/web-field.ts";
 import { Conversation } from "../conversation/conversation.tsx";
 import { ChannelHeader } from "../conversation/header.tsx";
 import { Frame } from "../frame.tsx";
+import { PairingScreens } from "../pairing/screens/pairing.tsx";
 import { SideColumn, type SideSlots } from "../panels/column/column.tsx";
 import { PanelSelector } from "../panels/column/head.tsx";
 import {
@@ -306,8 +307,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const [uncovered, setUncovered] = useState(false);
   if (paired && side.startEnded && !uncovered) setUncovered(true);
 
-  // The pairing's screens are P9's: until then a Mac that is not paired shows its window empty.
-  if (!paired) return <div className="pd-gate" data-phase={link.phase.is} />;
+  if (!paired) return <PairingScreens host={host} link={shell.link} />;
 
   const rows = link.devices?.rows ?? [];
   const ready = rows.length > 0;

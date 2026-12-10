@@ -14,10 +14,11 @@ import { WINDOWS } from "../host-interface.ts";
 import manifest from "../package.json" with { type: "json" };
 import { createDrafts, followingPhases, forgettingRemovals } from "./composer-drafts.ts";
 import { createSetups } from "./composer-setup.ts";
-import { computerNameOnce } from "./computer-name.ts";
+import { computerNameOnce, userNameOnce } from "./computer-name.ts";
 import { createMainHandlers, type System } from "./handlers.ts";
 import { createLinkClient } from "./link-client.ts";
 import { lockContents, lockSession } from "./lockdown.ts";
+import { createPictures } from "./pictures.ts";
 import { createPrefs } from "./prefs.ts";
 import { createPreviews } from "./previews.ts";
 import { createRouter, type Router, unbuilt } from "./router.ts";
@@ -98,10 +99,16 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   const previews = createPreviews(join(temp, `${manifest.identifier}-viewer`), system);
   previews.sweep();
   app.on("will-quit", () => previews.sweep());
+  // The conversions of pictures keep theirs beside it, swept alike.
+  const pictures = createPictures(join(temp, `${manifest.identifier}-convert`));
+  pictures.sweep();
+  app.on("will-quit", () => pictures.sweep());
+  app.on("will-quit", () => system.secureInput(false));
   // The Mac's name, one value for `app:info` and the link's `init`. The window waits for the link's
   // client, which needs it, so the lookup starts here, beside `ready`.
   const ownName = computerNameOnce();
   void ownName();
+  const fullName = userNameOnce();
   await app.whenReady();
 
   const pages = options.pages ?? join(import.meta.dirname, "..", "out", "pages");
@@ -124,6 +131,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   const windows = createWindows({
     hidden: options.hidden ?? false,
     router,
+    secureInput: (on) => system.secureInput(on),
     watch: {
       composer: (place) => drafts.refresh(place),
       setupClosed: (id) => setups.step(id, "closed"),
@@ -144,6 +152,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       windows,
       system,
       previews,
+      pictures,
       prefs: createPrefs(join(app.getPath("userData"), "prefs.json")),
       router,
       drafts,
@@ -154,6 +163,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         name: app.getName(),
         version: app.getVersion(),
         computerName: await ownName(),
+        userName: await fullName(),
       }),
     },
   );
@@ -199,6 +209,10 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       setImmediate(() => app.quit());
     });
   });
+
+  // A window that cannot be closed refuses the quit too, so Command-Q, a logout and a restart make it
+  // closable first. On every `before-quit`: the quit that `will-quit` puts off asks again.
+  app.on("before-quit", () => windows.quitting());
 
   const window = await windows.showMain();
   return { window, router, windows, system, linkProcess: () => linkProcess };

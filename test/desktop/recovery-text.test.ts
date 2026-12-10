@@ -8,7 +8,14 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatRecoveryKey, readRecoveryKey } from "../../desktop/recovery-text.ts";
+import {
+  formatRecoveryKey,
+  RECOVERY_SYMBOLS,
+  readRecoveryKey,
+  readRecoverySymbols,
+  recoverySymbols,
+  symbolValue,
+} from "../../desktop/recovery-text.ts";
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const secret = (h: string) => new Uint8Array(Buffer.from(h, "hex"));
@@ -167,4 +174,70 @@ test("a secret is read into a fresh array each time, and showing one changes not
     assert.equal(hex(second.secret), before);
     assert.equal(first.secret.length, 32);
   }
+});
+
+/** The values a person's typing of `text` leaves, separators dropped. */
+const values = (text: string) =>
+  new Uint8Array([...text.replaceAll("-", "")].map((char) => symbolValue(char)));
+
+test("the 53 symbol values of a secret are those its text shows, in an array of their own", () => {
+  for (const v of vectors) {
+    const input = secret(v.hex);
+    const symbols = recoverySymbols(input);
+    assert.ok(symbols instanceof Uint8Array);
+    assert.equal(symbols.length, 53);
+    assert.equal(Array.from(symbols, (value) => RECOVERY_SYMBOLS.charAt(value)).join(""), v.text);
+    assert.equal(hex(input), v.hex, "the secret is not touched");
+    assert.notEqual(recoverySymbols(input), symbols);
+  }
+  for (const size of [0, 31, 33])
+    assert.throws(() => recoverySymbols(new Uint8Array(size)), RangeError, String(size));
+});
+
+/** What reading the values answers: the secret as hex, or the error. */
+const readValues = (symbols: Uint8Array) => {
+  const answer = readRecoverySymbols(symbols);
+  return answer.ok ? hex(answer.secret) : answer.error;
+};
+
+test("typed symbol values read back to the secret, and are left as they were", () => {
+  for (const v of vectors) {
+    const typed = values(v.text);
+    assert.equal(readValues(typed), v.hex);
+    assert.deepEqual(typed, values(v.text));
+  }
+});
+
+test("the values refuse all that a text refuses", () => {
+  assert.equal(readValues(values(good.slice(0, -1))), "wrong-length", "52 values");
+  assert.equal(readValues(values(`${good}0`)), "wrong-length", "54 values");
+  assert.equal(readValues(new Uint8Array(0)), "wrong-length", "nothing typed");
+  assert.equal(readValues(values(`${good.slice(0, -1)}G`)), "wrong-check");
+  assert.equal(readValues(values(`2${good.slice(1, -1)}0`)), "out-of-range");
+  for (const symbol of "*~$=U") {
+    assert.equal(readValues(values(`${symbol}${good.slice(1)}`)), "bad-character", symbol);
+    assert.equal(
+      readValues(values(`${good.slice(0, 51)}${symbol}${good.slice(52)}`)),
+      "bad-character",
+      symbol,
+    );
+  }
+});
+
+test("values and text give the same answer for every one wrong symbol at every place", () => {
+  for (let i = 0; i < 53; i++)
+    for (let value = 0; value < 37; value++) {
+      const changed = good.slice(0, i) + RECOVERY_SYMBOLS.charAt(value) + good.slice(i + 1);
+      assert.equal(readValues(values(changed)), read(changed), `place ${i}, value ${value}`);
+    }
+});
+
+test("a typed character has Crockford's value, and anything else has none", () => {
+  assert.deepEqual([..."0Oo1IiLlZz*~$=Uu"].map(symbolValue), [
+    ...[0, 0, 0],
+    ...[1, 1, 1, 1, 1],
+    ...[31, 31],
+    ...[32, 33, 34, 35, 36, 36],
+  ]);
+  for (const bad of ["!", " ", "-", "é", "ſ", "ı", "٠"]) assert.equal(symbolValue(bad), -1, bad);
 });

@@ -24,7 +24,19 @@ type Form = Extract<Content, { kind: "form" }>["form"];
 const ONE: ReadonlySet<WindowKind> = new Set(["main", "settings", "menu-panel"]);
 
 /** The kinds that end with the pairing: they show a copy of their own of what was read under it, which no event takes back. */
-const OF_PAIRING: ReadonlySet<WindowKind> = new Set(["file", "table", "reply"]);
+const OF_PAIRING: ReadonlySet<WindowKind> = new Set(["file", "table", "reply", "form"]);
+
+/**
+ * Whether Settings ends at `phase`: at every phase but `paired` and a `starting`, which says nothing
+ * yet. A failed fault ends it too, where the other kinds stay: the frozen app resets its window there.
+ */
+const endsSettings = (phase: Phase): boolean => phase.is !== "paired" && phase.is !== "starting";
+
+/** What a phase has the main window hold: the recovery key shown on it (`sheet`), or typed in it (P9 design 4.4). */
+const holds = (phase: Phase): "sheet" | "entry" | undefined => {
+  if (phase.is === "sheet") return "sheet";
+  return phase.is === "recovering" && phase.step.is === "type-key" ? "entry" : undefined;
+};
 
 /**
  * What tells one window from another for the kinds that have one for each value they show, as
@@ -71,19 +83,27 @@ export interface Watch {
  * Each is made by `createWindow`, so each has the same page process, lock-down and router
  * registration. `showMain` also answers the main window, which the app's start needs.
  */
-export function createWindows(options: { hidden: boolean; router: Router; watch?: Watch }): Omit<
-  Windows,
-  "showMain"
-> & {
+export function createWindows(options: {
+  hidden: boolean;
+  router: Router;
+  watch?: Watch;
+  /** Turns the Mac's secure keyboard entry on or off. */
+  secureInput(on: boolean): void;
+}): Omit<Windows, "showMain"> & {
   showMain(target?: MainTarget): Promise<BrowserWindow>;
   /** Whether a composer's window of the place is open. */
   composerOpen(place: PlaceRef): boolean;
   /** Closes the place's window, if it has one. */
   closeComposer(place: PlaceRef): void;
-  /** The link's phase changed: the end of a pairing closes the windows of `OF_PAIRING`, and none opens until the next. */
+  /**
+   * The link's phase changed: the end of a pairing closes Settings and the windows of `OF_PAIRING`, and none opens until the next; a
+   * phase that shows or takes the recovery key protects the main window.
+   */
   phase(phase: Phase): void;
+  /** The app was asked to quit: the main window may be closed, whatever the phase holds. */
+  quitting(): void;
 } {
-  const { hidden, router, watch } = options;
+  const { hidden, router, watch, secureInput } = options;
   const byId = new Map<number, BrowserWindow>();
   const one = new Map<WindowKind, BrowserWindow>();
   const values = new Map<string, BrowserWindow>();
@@ -91,6 +111,9 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
   const ofPairing = new Map<number, BrowserWindow>();
   // Undefined until a pairing is held in this run: false once that one has ended.
   let paired: boolean | undefined;
+  // Whether the phase has ended Settings since a pairing was held: none opens until it is paired again.
+  let settingsOver = false;
+  let holding: ReturnType<typeof holds>;
   let formWindow: { window: BrowserWindow; form: Form } | undefined;
   let issueWindow: { window: BrowserWindow; place: string } | undefined;
   const contents = createContentStore();
@@ -104,9 +127,10 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
   const sizeOf = (kind: WindowKind, content?: Content) => {
     const size = WINDOWS[kind].size;
     if (!("share" in size)) {
-      // The forms Swift draws at another width than its `ChannelSheet`: its `NameSheet` and its set-up.
+      // The forms Swift draws at another width than its `ChannelSheet`: its `NameSheet`, its set-up and its channel panel.
       const form = content?.kind === "form" ? content.form.is : undefined;
-      const width = form === "rename" ? 420 : form === "setup" ? 600 : undefined;
+      const widths = { create: undefined, rename: 420, "edit-bot": 420, setup: 600, settings: 540 };
+      const width = form && widths[form];
       return width === undefined ? size : { ...size, width };
     }
     // A share of the main window's, as the Swift composer window was drawn.
@@ -115,6 +139,14 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
     const width = open?.[0] ?? main.width;
     const height = open?.[1] ?? main.height;
     return { width: Math.round(width * size.share), height: Math.round(height * size.share) };
+  };
+
+  /** The main window as the phase wants it; one made while the phase holds is given the same. */
+  const protect = (window: BrowserWindow) => {
+    window.setContentProtection(holding !== undefined);
+    // No close takes the sheet away, as the frozen app's window. `quitting` lets a quit through.
+    window.setClosable(holding !== "sheet");
+    secureInput(holding !== undefined && window.isFocused());
   };
 
   /** The window is placed over the centre of the main window, as Swift's composer window is; with none open, the system places it. */
@@ -126,6 +158,21 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
     window.setPosition(
       Math.round(over.x + (over.width - width) / 2),
       Math.round(over.y + (over.height - height) / 2),
+    );
+  };
+
+  /**
+   * Settings is centred on the screen the main window is on, as Swift's, its top left kept on a smaller one; with the
+   * main window closed or minimised, the system places it.
+   */
+  const centreOnMainScreen = (window: BrowserWindow) => {
+    const main = one.get("main");
+    if (main === undefined || main.isDestroyed() || main.isMinimized()) return;
+    const area = screen.getDisplayMatching(main.getBounds()).workArea;
+    const [width = 0, height = 0] = window.getSize();
+    window.setPosition(
+      Math.max(area.x, Math.round(area.x + (area.width - width) / 2)),
+      Math.max(area.y, Math.round(area.y + (area.height - height) / 2)),
     );
   };
 
@@ -176,6 +223,7 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
     byId.set(id, window);
     if (OF_PAIRING.has(kind)) ofPairing.set(id, window);
     if (ONE.has(kind)) one.set(kind, window);
+    if (kind === "settings") centreOnMainScreen(window);
     if (value !== undefined) values.set(value, window);
     if (issue !== undefined) issueWindow = { window, place: issue };
     if (held !== undefined) helds.keep(id, held);
@@ -186,6 +234,14 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
       centreOnMain(window);
       // The stub of the small composer starts with the window, not when its page has loaded.
       watch?.composer(place);
+    }
+    if (kind === "main") {
+      // Before the page loads: it asks for the key as soon as it hears the phase.
+      protect(window);
+      // The secure keyboard entry is the whole Mac's: held only while this window has the focus.
+      window.on("focus", () => secureInput(holding !== undefined));
+      window.on("blur", () => secureInput(false));
+      window.once("closed", () => secureInput(false));
     }
     // While the window is still there for its Quick Look panel to be closed; `closed` also covers one destroyed.
     window.on("close", () => watch?.ended(id));
@@ -258,6 +314,7 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
     open: async (content, held) => {
       // An ask that a page sent before it heard of the end: nothing of it is shown or kept.
       if (paired === false && OF_PAIRING.has(content.kind)) return undefined;
+      if (settingsOver && content.kind === "settings") return undefined;
       if (content.kind === "form") return showForm(content);
       if (content.kind === "issue") await showIssue(content);
       else await show(content.kind, content, held);
@@ -292,6 +349,15 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
     composerOpen: (place) => composers.has(placeKey(place)),
     closeComposer: (place) => composers.get(placeKey(place))?.close(),
     phase(phase) {
+      holding = holds(phase);
+      const main = one.get("main");
+      if (main !== undefined && !main.isDestroyed()) protect(main);
+      if (phase.is === "paired") settingsOver = false;
+      else if (paired !== undefined && endsSettings(phase)) {
+        settingsOver = true;
+        // Not `close()`, as below.
+        one.get("settings")?.destroy();
+      }
       if (phase.is === "paired") paired = true;
       else if (paired && endsPairing(phase)) {
         paired = false;
@@ -302,6 +368,10 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
           window.destroy();
         }
       }
+    },
+    quitting() {
+      const main = one.get("main");
+      if (main !== undefined && !main.isDestroyed()) main.setClosable(true);
     },
   };
 }

@@ -143,6 +143,27 @@ test("a picture that does not decode gives way to the next, and with none left t
   await page.until(`document.querySelector(".pd-avatar").textContent === "M"`);
 });
 
+test("a bot's mark draws an avatar past a person's limit, up to a bot's own", async () => {
+  await draw(page, []);
+  const real = new Uint8Array(await png());
+  // A PNG ends at its last chunk: what follows is not read, so the picture still decodes at any size.
+  const sized = (bytes: number) => {
+    const picture = new Uint8Array(bytes);
+    picture.set(real);
+    return [picture];
+  };
+  const initial = (name: string) =>
+    page.until(`document.querySelector(".pd-avatar").textContent === ${literal(name)}`);
+  await redraw(page, [bot(botText("hi"), { pictures: sized(300_000) })]);
+  await page.until(DRAWN);
+  await draw(page, [bot(botText("hi"), { pictures: sized(300_001) })]);
+  await initial("M");
+  await draw(page, [person("hi", { pictures: sized(65_536) })]);
+  await page.until(DRAWN);
+  await draw(page, [person("hi", { pictures: sized(65_537) })]);
+  await initial("A");
+});
+
 // MARK: the body
 
 test("a person's heading, list and fence are read as blocks", async () => {

@@ -105,7 +105,7 @@ const entry = (id: string, label: string, enabled: boolean) => ({ is: "item", id
 const menu = (rename: boolean, remove: boolean) => ({
   items: [
     entry("rename", "Rename…", rename),
-    entry("settings", "Channel Settings…", false),
+    { is: "item", id: "settings", label: "Channel Settings…" },
     { is: "separator" },
     entry("delete", "Delete Channel…", remove),
   ],
@@ -143,6 +143,15 @@ test("Rename… opens the form with the channel's name", async () => {
         form: { is: "rename", what: "channel", target: CHANNEL_ID, current: "general" },
       },
     },
+  ]);
+});
+
+test("Channel Settings… opens the channel's form", async () => {
+  await app(new Talk(), { popMenu: "settings" });
+  await actions();
+  await waitFor("the form", async () => (await calls(page, "openWindow")).length === 1);
+  assert.deepEqual(await calls(page, "openWindow"), [
+    { content: { kind: "form", form: { is: "settings", channel: CHANNEL_ID } } },
   ]);
 });
 

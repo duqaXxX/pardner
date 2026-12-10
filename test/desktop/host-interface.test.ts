@@ -12,9 +12,11 @@ import {
   bindingOf,
   EVENT_METHODS,
   EVENT_STATE,
+  MAX_BOT_AVATAR,
   MAX_DRAFT,
   MAX_FILE,
   MAX_FILES,
+  MAX_PICTURE_SOURCE,
   MAX_THUMBNAIL,
   type Phase,
   REQUESTS,
@@ -127,11 +129,17 @@ test("a limit is a limit: one past it is refused, and the limit itself is not", 
   assert.equal(REQUESTS["link:open"].arg.is({ url: `https://a/${"x".repeat(2048)}` }), false);
   assert.equal(REQUESTS["window:fit"].arg.is({ height: 99 }), false);
   assert.equal(REQUESTS["window:fit"].arg.is({ height: 4001 }), false);
-  assert.equal(
-    REQUESTS["bots:set-note"].arg.is({ bot: ID, avatar: new Uint8Array(65_537) }),
-    false,
-  );
-  assert.equal(REQUESTS["bots:set-note"].arg.is({ bot: ID, avatar: new Uint8Array(65_536) }), true);
+  // A bot's avatar has a limit of its own, above a person's picture (P9 design 4.1).
+  const note = (n: number) => ({ bot: ID, avatar: new Uint8Array(n) });
+  assert.equal(REQUESTS["bots:set-note"].arg.is(note(MAX_BOT_AVATAR)), true);
+  assert.equal(REQUESTS["bots:set-note"].arg.is(note(MAX_BOT_AVATAR + 1)), false);
+  const picture = (n: number) => ({ picture: new Uint8Array(n) });
+  assert.equal(REQUESTS["profile:set"].arg.is(picture(65_536)), true);
+  assert.equal(REQUESTS["profile:set"].arg.is(picture(65_537)), false);
+  const convert = (n: number) => ({ bytes: new Uint8Array(n) });
+  assert.equal(REQUESTS["picture:convert"].arg.is(convert(MAX_PICTURE_SOURCE)), true);
+  assert.equal(REQUESTS["picture:convert"].arg.is(convert(MAX_PICTURE_SOURCE + 1)), false);
+  assert.deepEqual([MAX_BOT_AVATAR, MAX_PICTURE_SOURCE], [300_000, 32_000_000]);
   // A bot id is 32 bytes: an id of 31 or 33 is no id, and nor is an uppercase one.
   for (const bad of [ID.slice(2), `${ID}00`, ID.toUpperCase()])
     assert.equal(REQUESTS["channels:alone"].arg.is({ channel: bad }), false, bad);
@@ -765,8 +773,9 @@ test("window:open of a file takes what the viewer holds beside its content, and 
   const held = (over: object) => shape.is({ content: file?.content, held: { ...HELD, ...over } });
   assert.equal(held({ bytes: new Uint8Array((100 << 20) - 16) }), true);
   assert.equal(held({ bytes: new Uint8Array((100 << 20) - 15) }), false);
-  assert.equal(held({ avatar: new Uint8Array(65_536) }), true);
-  assert.equal(held({ avatar: new Uint8Array(65_537) }), false);
+  // A file's window may be a bot's, whose avatar is the larger one.
+  assert.equal(held({ avatar: new Uint8Array(MAX_BOT_AVATAR) }), true);
+  assert.equal(held({ avatar: new Uint8Array(MAX_BOT_AVATAR + 1) }), false);
   // A path of the contract's most units, and a name the bot sent whole.
   assert.equal(held({ name: "a".repeat(4096), line: "a".repeat(65_536) }), true);
   assert.equal(held({ name: "a".repeat(4097) }), false);
@@ -1066,4 +1075,21 @@ test("the composer's ask of a set-up carries a place and a bot, and its answer i
   assert.equal(shape.is({ place: COMPOSER_PLACE, bot: ID }), true);
   for (const bad of [{ place: COMPOSER_PLACE }, { bot: ID }, { place: COMPOSER_PLACE, bot: "x" }])
     assert.equal(shape.is(bad), false, JSON.stringify(bad));
+});
+
+test("settings may ask to pair again, print is the main window's alone, and a picture is converted for settings and a form", () => {
+  const kinds = Object.keys(WINDOWS) as WindowKind[];
+  const may = (channel: keyof typeof REQUESTS, argument: unknown) =>
+    kinds.filter((kind) => senderMayCall(kind, null, channel, argument));
+  assert.deepEqual(may("pairing:pair-again", undefined), ["main", "settings"]);
+  assert.deepEqual(may("window:print", undefined), ["main"]);
+  assert.deepEqual(may("picture:convert", { bytes: new Uint8Array(1) }), ["settings", "form"]);
+  assert.deepEqual([REQUESTS["window:print"].to, REQUESTS["window:print"].arg], ["main", null]);
+  assert.equal(REQUESTS["picture:convert"].to, "main");
+  // A set-up's form draws a bot's folder list: it converts nothing.
+  const setup = { channel: ID, bot: ID };
+  assert.equal(
+    senderMayCall("form", setup, "picture:convert", { bytes: new Uint8Array(1) }),
+    false,
+  );
 });

@@ -8,8 +8,8 @@ session and answers the approvals from its rows. The words and behaviours follow
 [The app: the composer and requests](app-composer-and-requests.md), and its board, in
 [The app: panels](app-panels.md).
 
-The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
-Mac is paired by the Electron app's own link.
+The Electron app is not shipped. What this page describes appears only once a Mac is
+[paired](desktop-pairing.md) by the Electron app's own link.
 
 The functions of this page:
 

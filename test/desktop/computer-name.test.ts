@@ -14,6 +14,8 @@ import {
   computerNameOnce,
   MAX_COMPUTER_NAME,
   runWithin,
+  userName,
+  userNameOnce,
 } from "../../desktop/main/computer-name.ts";
 
 const SCUTIL = "/usr/sbin/scutil";
@@ -96,6 +98,48 @@ test("the name is looked up once per process, on first use, and every answer is 
   assert.deepEqual(await Promise.all([once(), once()]), ["First", "First"]);
   assert.equal(await once(), "First");
   assert.equal(looked, 1);
+});
+
+/** `userName` over an `id` that answers `out` (or fails), recording how it was asked. */
+function askedUser(out: string | Error) {
+  const calls: { file: string; args: string[]; timeout: number }[] = [];
+  const run = async (file: string, args: string[], timeout: number) => {
+    calls.push({ file, args, timeout });
+    if (out instanceof Error) throw out;
+    return out;
+  };
+  return { calls, name: () => userName({ run }) };
+}
+
+test("the user's full name is id -F's, trimmed, with a time limit of 2 s", async () => {
+  const { calls, name } = askedUser("  Ana Maria d'Alt\u00e0 \n");
+  assert.equal(await name(), "Ana Maria d'Alt\u00e0");
+  assert.deepEqual(calls, [{ file: "/usr/bin/id", args: ["-F"], timeout: 2000 }]);
+});
+
+test("the user's name is empty when id fails or prints no letter, and cut to 64 bytes as the computer's", async () => {
+  for (const out of [new Error("ENOENT"), "", "\n", "  \t "])
+    assert.equal(await askedUser(out).name(), "", JSON.stringify(String(out)));
+  assert.equal(await askedUser("\u{1F600}".repeat(40)).name(), "\u{1F600}".repeat(16));
+  assert.equal(await askedUser("x".repeat(65)).name(), "x".repeat(64));
+  assert.equal(await askedUser(`${"x".repeat(63)} yyy`).name(), "x".repeat(63));
+});
+
+test("the user's name is looked up once per process, on first use", async () => {
+  let looked = 0;
+  const once = userNameOnce({
+    run: async () => `User ${++looked}\n`,
+  });
+  assert.equal(looked, 0);
+  assert.deepEqual(await Promise.all([once(), once()]), ["User 1", "User 1"]);
+  assert.equal(await once(), "User 1");
+  assert.equal(looked, 1);
+});
+
+test("on a Mac the user's name is read from id with no failure", { skip: !mac }, async () => {
+  // The name itself is not compared: it is the person's.
+  const answered = await userName();
+  assert.ok(bytesOf(answered) <= MAX_COMPUTER_NAME);
 });
 
 test("a program that outlives its limit is killed and its answer is an error", async () => {

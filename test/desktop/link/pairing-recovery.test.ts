@@ -188,7 +188,7 @@ test("the sheet's key is given only while the sheet is shown, as the bytes the p
   const { r, made } = await showing();
   assert.equal(await shownKey(r), null, "not shown yet");
   const answer = r.core.sheet("Person: x");
-  assert.deepEqual(r.phase(), { is: "sheet", context: "Person: x" });
+  assert.deepEqual(r.phase(), { is: "sheet", context: "Person: x", recovering: true });
   const bytes = await shownKey(r);
   assert.ok(bytes);
   const copy = new Uint8Array(bytes);

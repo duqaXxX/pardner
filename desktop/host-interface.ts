@@ -37,7 +37,11 @@ import {
 
 const MAX_TEXT = 1_048_576; // the protocol's frame limit, in bytes: more units never fit
 export const MAX_FILE = (100 << 20) - 16; // the relay's largest blob less the seal's tag
-const MAX_PICTURE = 65_536; // a profile's or a bot's picture (`MAX_ICON`)
+export const MAX_PICTURE = 65_536; // a person's picture (`MAX_ICON`)
+/** A bot's avatar, which the app alone keeps: a 256 pixel PNG of noise is 263,473 bytes (P9 design 4.1). */
+export const MAX_BOT_AVATAR = 300_000;
+/** The picked picture file `picture:convert` takes, as the frozen app's import takes one (`AvatarImport.maxInput`). */
+export const MAX_PICTURE_SOURCE = 32_000_000;
 /** A message's files at most: the contract's own limit of `channels:send`. */
 export const MAX_FILES = 256;
 /** A composer's draft text, in UTF-16 units: the field takes a paste up to it (P7 plan 5.5; 1 MB a frame cost about 0.9 ms of the main process, probe Q7). */
@@ -57,7 +61,7 @@ const relayKey = text(200, 1);
 const person = text(256, 1);
 const inChannel = object({ channel: id });
 const inPlace = object({ channel: id, root: maybe(ref) });
-const picture = maybe(union(word("remove"), bytes(MAX_PICTURE))); // absent keeps it
+const pictureUpTo = (most: number) => maybe(union(word("remove"), bytes(most))); // absent keeps it
 // The sessions board's read marks (`ReadMarks.swift`): by `<channel>/<thread>`, a thread's key being its opening message's sender and
 // name, the time of the last reply seen. A bot's clock may be far ahead, so any safe time is one.
 export const MAX_MARKS = 4096;
@@ -189,7 +193,7 @@ const held = object({
   name: text(4096), // the file's, which a bot may send whole
   sender: text(256),
   isBot: flag,
-  avatar: maybe(bytes(MAX_PICTURE)),
+  avatar: maybe(bytes(MAX_BOT_AVATAR)), // the sender may be a bot
   line: text(65_536), // the header's line: a call's path, or when and where a file was sent
   read: maybe(text(256)), // the size and when it was read
   note: maybe(text(256)),
@@ -333,7 +337,7 @@ export const REQUESTS = {
       bot: id,
       name: maybe(text(64, 1)),
       description: maybe(text(1024, 1)),
-      avatar: picture,
+      avatar: pictureUpTo(MAX_BOT_AVATAR),
     }),
   ),
 
@@ -359,7 +363,10 @@ export const REQUESTS = {
     "acknowledgeUndelivered",
     object({ channel: id, names: list(hex(16), 4096) }),
   ),
-  "profile:set": toLink("setProfile", object({ name: maybe(codePoints(64)), picture })),
+  "profile:set": toLink(
+    "setProfile",
+    object({ name: maybe(codePoints(64)), picture: pictureUpTo(MAX_PICTURE) }),
+  ),
   "sections:arrange": toLink(
     "arrange",
     object({
@@ -426,6 +433,8 @@ export const REQUESTS = {
   "window:fit": toMain("fitWindow", object({ height: int(100, 4000) })), // a `fits` window follows its page
   "window:close": toMain("closeWindow", null),
   "window:show-main": toMain("showMain", object({ channel: maybe(id), thread: maybe(text(200)) })),
+  // Prints the window's own document; answered when the job has ended or was cancelled
+  "window:print": toMain("printWindow", null),
 
   // What the system does for a page: panels, pasteboard, menus, the browser
   "menu:pop": toMain("popMenu", object({ items: list(menuItem, 16) })),
@@ -436,6 +445,8 @@ export const REQUESTS = {
     object({ purpose: word("picture", "attachments"), place: maybe(place) }),
   ),
   "dialog:save": toMain("savePanel", object({ name: text(255, 1), bytes: bytes(MAX_FILE) })),
+  // A picture the page cannot decode (HEIC, TIFF), as a PNG
+  "picture:convert": toMain("convertPicture", object({ bytes: bytes(MAX_PICTURE_SOURCE) })),
   // Quick Look of bytes the page holds, from the window that asks; a name of an unlisted type is refused (`viewer-name.ts`)
   "file:preview": toMain("previewFile", object({ name: text(4096), bytes: bytes(MAX_FILE) })),
   "file:preview-close": toMain("closePreview", null), // the page's card moved or closed
@@ -538,6 +549,8 @@ type Kind = "app" | "bot";
 /** What a pairing form refused: the Swift `PairingInputError`. */
 export type Entered = {
   refused?: "address" | "relayKey" | "enrolmentSecret" | "person" | "name" | "notReady";
+  /** Why the act failed, the whole sentence to show. */
+  failed?: string;
 };
 export type Sent = { is: "queued"; name: string } | Why | Ended | { is: "not-saved" };
 export type DeviceRefusal =
@@ -567,9 +580,10 @@ export interface Prefs {
 
 /** The answer to each request. */
 export interface Results {
-  "app:info": { name: string; version: string; computerName: string };
+  "app:info": { name: string; version: string; computerName: string; userName: string };
   "pairing:set-up": Entered;
   "pairing:retype-secret": Entered & { retyped?: boolean };
+  // `why` is the whole sentence to show
   "pairing:cancel":
     | {
         is: "erased" | "abandoning" | "wait-for-answer" | "confirm-unreachable" | "not-cancellable";
@@ -632,6 +646,7 @@ export interface Results {
   "window:fit": undefined;
   "window:close": undefined;
   "window:show-main": undefined;
+  "window:print": undefined;
   "menu:pop": string | null; // the chosen item's id
   "clipboard:write": undefined;
   // `picked`, for a pick with a place: each file's chip, picture or refusal; the other answer carries the files themselves
@@ -640,6 +655,9 @@ export interface Results {
     | { picked: PickedFile[] }
     | null;
   "dialog:save": boolean;
+  "picture:convert":
+    | { is: "png"; bytes: Uint8Array }
+    | { is: "refused"; why: "unreadable" | "too-small" };
   "file:preview": undefined; // also when a close or a newer preview came first
   "file:preview-close": undefined;
   "emoji:show": undefined;
@@ -716,7 +734,8 @@ export interface Candidate {
 export type Phase =
   | { is: "starting" | "setting-up" | "paired" | "removed" | "keys-missing" }
   | { is: "unpaired"; note?: "stale-sheet" | "stale-recovery-key" }
-  | { is: "sheet"; context: string } // the recovery key to write down is `pairing:recovery-key`'s; the answer, `pairing:sheet-answer`
+  // The recovery key to write down is `pairing:recovery-key`'s; the answer, `pairing:sheet-answer`. `recovering`: a recovery's new key.
+  | { is: "sheet"; context: string; recovering?: true }
   | { is: "enrolling"; asksSecret: boolean }
   | { is: "joining"; pairingString: string; shortForm: string; waiting: boolean; name: string }
   | { is: "recovering"; step: RecoveryStep }
@@ -948,7 +967,7 @@ export const WINDOWS = {
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff channels:create channels:alone",
       "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
       "search:candidates search:open search:stop window:open window:show-main dialog:open dialog:save",
-      `emoji:show prefs:set composer:move file:preview file:preview-close ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
+      `emoji:show prefs:set composer:move file:preview file:preview-close window:print ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
     hears: names<keyof Events>(
       `link:phase window:content-changed setup:changed composer:changed ${LIVE}`,
@@ -958,7 +977,7 @@ export const WINDOWS = {
     ...kind("app://settings", "settings", { width: 760, height: 560 }, false),
     may: names<Channel>(
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff pairing:change-relay profile:set",
-      "channels:person-name-fits bots:set-note window:open dialog:open prefs:set login-item:get",
+      "pairing:pair-again channels:person-name-fits bots:set-note window:open dialog:open picture:convert prefs:set login-item:get",
       `login-item:set notifications:access ${SYNC} ${SYSTEM}`,
     ),
     hears: names<keyof Events>(`window:content-changed ${LIVE}`),
@@ -968,7 +987,7 @@ export const WINDOWS = {
     // `setup:step` is a set-up's alone, and `window:open` a channel's settings form's (`senderMayCall`)
     may: names<Channel>(
       "channels:create channels:alone channels:own-alone-named channels:set-name channels:delete bots:set-note",
-      `dialog:open window:fit setup:step window:open ${SYNC} ${SYSTEM} ${MESSAGES}`,
+      `dialog:open picture:convert window:fit setup:step window:open ${SYNC} ${SYSTEM} ${MESSAGES}`,
     ),
     hears: names<keyof Events>(LIVE),
   },

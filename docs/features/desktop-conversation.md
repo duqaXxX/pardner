@@ -7,8 +7,8 @@ and its messages, the selection and the menus, and the deletion. The words, size
 app's, in
 [The app: messages and threads](app-messages-and-threads.md).
 
-The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
-Mac is paired by the Electron app's own link. The open thread stands beside it in
+The Electron app is not shipped. What this page describes appears only once a Mac is
+[paired](desktop-pairing.md) by the Electron app's own link. The open thread stands beside it in
 [the thread column](desktop-thread.md), and the header's Files button in [files](desktop-files.md). Not built yet: the
 header's GitHub button. The composer is described in [the composer](desktop-composer.md). A file in a message opens
 in the viewer, described in [files](desktop-files.md).
@@ -132,8 +132,9 @@ table as it was when opened, and it closes when the Mac's pairing ends.
 ### Details
 
 The header shows `#` and the channel's name on one line. Its `…` menu holds `Rename…`, `Channel Settings…`, which
-is off, and `Delete Channel…`. Both `Rename…` and `Delete Channel…` are off until the device list is read, and
-`Rename…` is off in a channel the link stopped sending in.
+opens [the channel's settings](desktop-sidebar.md#the-electron-apps-channel-settings-window-lists-the-bots-set-up-in-a-channel),
+and `Delete Channel…`. Both `Rename…` and `Delete Channel…` are off until the device list is read, and `Rename…` is
+off in a channel the link stopped sending in.
 
 ## The Electron app selects and copies the text of one message at a time
 

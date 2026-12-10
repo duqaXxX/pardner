@@ -16,9 +16,9 @@ export const WEB_PREFERENCES = {
  * loads (its first message may come while it loads). It is the one place a window is made, so the
  * page's process settings are the same for every kind; the contents' refusals come from
  * `lockContents`, which the app applies to every `WebContents` as it is created. A test run keeps
- * the window hidden and awake. `loaded` ends when the page has loaded. The main window has no title
- * bar: its page draws from the top edge, with the traffic lights over it (the Swift window's
- * `hiddenTitleBar`).
+ * the window hidden and awake. `loaded` ends when the page has loaded. The main and Settings windows
+ * have no title bar: their page draws from the top edge, with the traffic lights over it (the Swift
+ * windows' `hiddenTitleBar`).
  */
 export function createWindow(options: {
   kind: WindowKind;
@@ -35,11 +35,17 @@ export function createWindow(options: {
     ...("least" in spec ? { minWidth: spec.least.width, minHeight: spec.least.height } : {}),
     // The table's sizes are the page's own, and `window:fit` sets the same measure.
     useContentSize: true,
-    // A reply's, a table's, a file's and a composer's window is closed, never put in the Dock, as Swift's (`windowMinimizeBehavior(.disabled)`).
-    ...(["reply", "table", "file", "composer"].includes(kind) ? { minimizable: false } : {}),
+    // A reply's, a table's, a file's, a composer's and the Settings window is closed, never put in the Dock, as Swift's (`windowMinimizeBehavior(.disabled)`).
+    ...(["reply", "table", "file", "composer", "settings"].includes(kind)
+      ? { minimizable: false }
+      : {}),
     // (9, 9) centres a 14 point button in a 32 point strip, the height of the Swift window's hidden title bar.
     ...(kind === "main"
       ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 9, y: 9 } }
+      : {}),
+    // The Settings page draws from the top edge too, with its list of panes under the traffic lights. It keeps its one size, as Swift's.
+    ...(kind === "settings"
+      ? { titleBarStyle: "hidden" as const, resizable: false, fullscreenable: false }
       : {}),
     show: false,
     webPreferences: { ...WEB_PREFERENCES, backgroundThrottling: !hidden },

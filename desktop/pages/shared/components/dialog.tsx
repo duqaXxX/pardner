@@ -18,6 +18,11 @@ export interface DialogProps {
   confirmLabel: string;
   /** `null`: no Cancel button, for an alert that only says something; Escape still calls `onCancel`. */
   cancelLabel?: string | null;
+  /** What the buttons are called where their text says too little. */
+  confirmName?: string;
+  cancelName?: string;
+  /** A line beside the buttons, which stays in sight while a long body scrolls. */
+  note?: ReactNode;
   /** The deletion tone: the default action is drawn in the deletion colour, the focus starts on Cancel and Enter on the dialog itself does nothing. */
   destructive?: boolean;
   /** Enter does not press the action even when it has the focus, for what cannot be undone: a click and Space do. */
@@ -45,6 +50,9 @@ export function Dialog({
   children,
   confirmLabel,
   cancelLabel = "Cancel",
+  confirmName,
+  cancelName,
+  note,
   destructive = false,
   returnNeverConfirms = false,
   role = "dialog",
@@ -128,8 +136,19 @@ export function Dialog({
             {children}
           </div>
           <div className="pd-dialog-actions">
-            {cancelLabel !== null && <Button onClick={onCancel}>{cancelLabel}</Button>}
-            <Button ref={confirm} kind="prominent" disabled={confirmDisabled} onClick={onConfirm}>
+            {note !== undefined && <p className="pd-dialog-note">{note}</p>}
+            {cancelLabel !== null && (
+              <Button aria-label={cancelName} onClick={onCancel}>
+                {cancelLabel}
+              </Button>
+            )}
+            <Button
+              ref={confirm}
+              kind="prominent"
+              aria-label={confirmName}
+              disabled={confirmDisabled}
+              onClick={onConfirm}
+            >
               {confirmLabel}
             </Button>
           </div>

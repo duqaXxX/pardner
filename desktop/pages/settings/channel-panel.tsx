@@ -1,0 +1,74 @@
+/**
+ * The `Channel Settings…` window (`ChannelPanelView`): the bots set up in a channel, a card each, in the form window. It asks the bot
+ * nothing: `Change…` opens the bot's set-up window, which takes this one's place. What a card says is `botCards`.
+ */
+import { useState, useSyncExternalStore } from "react";
+import { FormWindow } from "../form/form-window.tsx";
+import { host } from "../form/host.ts";
+import type { Form } from "../form/types.ts";
+import { openWorld } from "../requests/setup/world.ts";
+import { Avatar } from "../shared/avatar.tsx";
+import { Button } from "../shared/components/button.tsx";
+import { bareChannelName, botPictures } from "../shared/reading/naming.ts";
+import { botCards, EMPTY_LINE, FOOTER } from "./channel-model.ts";
+import "./channel-panel.css";
+
+export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings" }> }) {
+  // The set-up window's reading, with the messages: a bot's folder is in its states and its answers.
+  const [world] = useState(openWorld);
+  const seen = useSyncExternalStore(world.subscribe, world.get);
+  const cards = botCards(seen, form.channel);
+  return (
+    <FormWindow
+      className="pd-channel-panel"
+      windowTitle="Channel Settings"
+      title="Channel Settings"
+    >
+      <p className="pd-channel-name">
+        #<bdi>{bareChannelName(form.channel, seen.reading)}</bdi>
+      </p>
+      <div className="pd-channel-bots">
+        <h2>Bots in this channel</h2>
+        {cards.map((card) => (
+          <section key={card.bot} className="pd-channel-card" aria-label={card.shownName}>
+            <header>
+              <Avatar
+                name={card.name}
+                pictures={botPictures(card.bot, seen.reading)}
+                bot
+                size={26}
+              />
+              <span className="pd-channel-who">
+                <bdi>{card.shownName}</bdi>
+              </span>
+              <Button
+                aria-label={`Change ${card.shownName}`}
+                disabled={!card.canChange}
+                onClick={() =>
+                  void host.openWindow({
+                    content: {
+                      kind: "form",
+                      form: { is: "setup", channel: form.channel, bot: card.bot, mode: "change" },
+                    },
+                  })
+                }
+              >
+                Change…
+              </Button>
+            </header>
+            <dl>
+              <dt>Folder</dt>
+              <dd className="pd-channel-value pd-channel-folder">
+                <bdi dir="ltr">{card.folder}</bdi>
+              </dd>
+              <dt>Starts</dt>
+              <dd className="pd-channel-value">{card.starts}</dd>
+              {card.state !== undefined && <dd className="pd-channel-state">{card.state}</dd>}
+            </dl>
+          </section>
+        ))}
+        <p className="pd-channel-foot">{cards.length === 0 ? EMPTY_LINE : FOOTER}</p>
+      </div>
+    </FormWindow>
+  );
+}

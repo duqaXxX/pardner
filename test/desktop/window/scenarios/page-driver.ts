@@ -116,6 +116,8 @@ export default async function (running: Running, params: { preload: string; answ
       loaded = true;
     },
     set: (fixtures: unknown) => tell("set", fixtures),
+    hold: (method: unknown) => tell("hold", method),
+    release: (method: unknown) => tell("release", method),
     emit: (event: unknown) => tell("emit", event),
     calls: () => tell("calls"),
     settings: () => ({
