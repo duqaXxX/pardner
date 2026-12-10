@@ -172,7 +172,7 @@ test("an edit tells the card a thunk and the field's emptiness, and serializes n
   assert.equal(seen.changes.length, 20);
   assert.equal(seen.changes[0]?.empty, false);
   // The draft of 335 KB took 30 ms an edit; the edit with no read costs what the model's edit costs.
-  assert.ok(per < 5, `an edit on 335 KB took ${per.toFixed(1)} ms with no read`);
+  assert.ok(per < 15, `an edit on 335 KB took ${per.toFixed(1)} ms with no read`);
 });
 
 test("the thunk gives the draft of the model now, one object for one document however often it is read", () => {

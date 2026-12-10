@@ -12,5 +12,5 @@ export default async function (running: Running, params: { ready: string }) {
   const held = { pid: link?.pid, piped: link?.stdout !== null };
   writeFileSync(`${params.ready}.tmp`, JSON.stringify(held));
   renameSync(`${params.ready}.tmp`, params.ready);
-  await new Promise((resolve) => setTimeout(resolve, 60_000));
+  await new Promise(() => {});
 }

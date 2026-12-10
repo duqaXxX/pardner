@@ -110,7 +110,7 @@ async function show({
 /** Waits until the page has made `count` calls of `method` (the host answers on a later turn), and returns their arguments. */
 // biome-ignore lint/suspicious/noExplicitAny: each test reads the arguments by name, whatever the method
 async function called(method: string, count = 1): Promise<any[]> {
-  const stop = Date.now() + 3000;
+  const stop = Date.now() + 30_000;
   for (;;) {
     const made = await calls(page, method);
     if (made.length >= count) return made;

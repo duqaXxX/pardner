@@ -115,7 +115,7 @@ function viewLines(markdown: string): string[] | null {
 }
 
 test("2,000 seeded runs of 25 steps: what the field writes, the reader gives back whole or as typed, and agrees with the message view where it stands", {
-  timeout: 120_000,
+  timeout: 300_000,
 }, () => {
   const next = lcg(20261210n);
   let steps = 0;

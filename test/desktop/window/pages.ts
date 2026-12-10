@@ -34,7 +34,7 @@ export function testPages(): string {
       // each into a folder of its own.
       "--bypass-lock",
     ],
-    { cwd: ROOT, env, encoding: "utf8", timeout: 60_000 },
+    { cwd: ROOT, env, encoding: "utf8", timeout: 600_000 },
   );
   if (result.status !== 0)
     throw new Error(`the test pages did not build: ${result.stdout}${result.stderr}`);

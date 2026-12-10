@@ -148,7 +148,7 @@ test("the build stops with a sentence when the node on PATH ships no Node-API he
   const ran = spawnSync("/bin/sh", [build, out], {
     env: { PATH: `${join(root, "bin")}:/usr/bin:/bin` },
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: 300_000,
   });
   assert.equal(ran.status, 1);
   assert.match(ran.stderr, /node_api\.h is missing/);

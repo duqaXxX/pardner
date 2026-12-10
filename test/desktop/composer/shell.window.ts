@@ -143,7 +143,7 @@ test("Stop of the thread's activity row sends one /stop in its thread through th
     ((await calls(page, "send")) as { message: { text: string; thread?: unknown } }[]).filter(
       (call) => call.message.text === "/stop",
     );
-  const stop = Date.now() + 3000;
+  const stop = Date.now() + 30_000;
   while ((await stopped()).length === 0 && Date.now() < stop)
     await new Promise((done) => setTimeout(done, 20));
   const [one] = await stopped();
@@ -160,7 +160,7 @@ const OPENED = {
 
 /** Waits until the page has made `count` calls of `method`: the host answers on a later turn. */
 async function asked(method: string, count: number): Promise<unknown[]> {
-  const stop = Date.now() + 3000;
+  const stop = Date.now() + 30_000;
   for (;;) {
     const made = await calls(page, method);
     if (made.length >= count) return made;

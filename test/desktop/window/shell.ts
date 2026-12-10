@@ -125,8 +125,8 @@ export const chosen = (page: Page): Promise<string | null> =>
   );
 
 /**
- * Chooses a channel by a click and waits until the page has heard it: the driver's click returns before the page
- * handles it, so what a test tells next could pass it.
+ * Chooses a channel by a click and waits until the page shows it chosen: the page has had the click when the driver
+ * returns, and may draw the choice later, so what a test tells next could pass it.
  */
 export async function choose(page: Page, channel: Hex): Promise<void> {
   await page.click(`[data-channel="${channel}"] .pd-row-main`);

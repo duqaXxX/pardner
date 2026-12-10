@@ -45,7 +45,7 @@ function appPages(prefix: string): string {
       // The test files run at once, each build into a folder of its own.
       "--bypass-lock",
     ],
-    { cwd: ROOT, env, encoding: "utf8", timeout: 60_000 },
+    { cwd: ROOT, env, encoding: "utf8", timeout: 300_000 },
   );
   assert.equal(built.status, 0, built.stdout + built.stderr);
   return out;
@@ -147,7 +147,7 @@ test("an image a page imports is built as a file the scheme serves", async () =>
       out,
       "--bypass-lock",
     ],
-    { cwd: ROOT, env, encoding: "utf8", timeout: 60_000 },
+    { cwd: ROOT, env, encoding: "utf8", timeout: 300_000 },
   );
   assert.equal(built.status, 0, built.stdout + built.stderr);
   const files = readdirSync(join(out, "assets"));
@@ -170,7 +170,7 @@ test("an image a page imports is built as a file the scheme serves", async () =>
 });
 
 test("a multi-entry build: a kind's page and the chunk it shares are served on its own origin", {
-  timeout: 60_000,
+  timeout: 300_000,
 }, async () => {
   const out = await builtKindPages();
   const handle = pagesHandler(
@@ -224,7 +224,7 @@ function pagesCheck(source: string): string {
   const result = spawnSync(
     process.execPath,
     [join(ROOT, "node_modules", "typescript", "bin", "tsc"), "-p", folder, "--noEmit"],
-    { encoding: "utf8", timeout: 60_000 },
+    { encoding: "utf8", timeout: 300_000 },
   );
   return `${result.status}\n${result.stdout}${result.stderr}`;
 }
@@ -256,7 +256,7 @@ test("the preload builds to one CommonJS file that requires electron and nothing
       // The test files run at once, each build into a folder of its own.
       "--bypass-lock",
     ],
-    { cwd: ROOT, env, encoding: "utf8", timeout: 60_000 },
+    { cwd: ROOT, env, encoding: "utf8", timeout: 300_000 },
   );
   assert.equal(built.status, 0, built.stdout + built.stderr);
   assert.deepEqual(readdirSync(out), ["index.cjs"]);

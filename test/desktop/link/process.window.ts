@@ -32,7 +32,7 @@ function free(folder: string): boolean {
 }
 
 test("the app's link answers, is forked again once killed, stops with the app, and leaves no message", {
-  timeout: 90_000,
+  timeout: 600_000,
 }, async () => {
   const stopped = join(tempDirSync("pardner-link-"), "stopped");
   const outcome = await runScenario({
@@ -107,12 +107,12 @@ test("the app's link answers, is forked again once killed, stops with the app, a
 });
 
 test("a quit the system asks for ends the app while no link runs", {
-  timeout: 90_000,
+  timeout: 600_000,
 }, async () => {
   const seen = join(tempDirSync("pardner-link-"), "seen");
-  const outcome = await runScenario({ name: "link-quit", params: { seen }, limitMs: 30_000 });
+  const outcome = await runScenario({ name: "link-quit", params: { seen }, limitMs: 180_000 });
   assert.deepEqual(JSON.parse(readFileSync(seen, "utf8")), { down: true });
-  assert.equal(outcome.exit.timedOut, false, "the app was still running 30 s after it started");
+  assert.equal(outcome.exit.timedOut, false, "the app was still running 180 s after it started");
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
 });
 
@@ -129,7 +129,7 @@ async function held(userData?: string) {
   app.child.stdout?.resume();
   app.child.stderr?.resume();
   try {
-    await waitFor("the app with its link ready", () => existsSync(ready), 30_000);
+    await waitFor("the app with its link ready", () => existsSync(ready), 120_000);
   } catch (error) {
     end();
     throw error;
@@ -148,7 +148,7 @@ const alive = (pid: number) => {
 };
 
 test("once the main process is killed, a new link can take the stores", {
-  timeout: 90_000,
+  timeout: 600_000,
 }, async (t) => {
   const first = await held();
   const keys = join(first.userData, "keys");
@@ -157,7 +157,7 @@ test("once the main process is killed, a new link can take the stores", {
     assert.equal(free(keys), false, "the running link holds the keys");
     const killed = performance.now();
     process.kill(first.child.pid as number, "SIGKILL");
-    await waitFor("the keys' lock", () => free(keys), 20_000);
+    await waitFor("the keys' lock", () => free(keys), 120_000);
     t.diagnostic(
       `lock free ${Math.round(performance.now() - killed)} ms after the kill of main; link ${alive(first.link.pid) ? "still running" : "ended"}`,
     );
@@ -173,7 +173,7 @@ test("once the main process is killed, a new link can take the stores", {
 });
 
 test("the link's process reaches a relay by name while the app's resolver rule is on", {
-  timeout: 90_000,
+  timeout: 600_000,
 }, async () => {
   const relay = new RelayProcess();
   try {

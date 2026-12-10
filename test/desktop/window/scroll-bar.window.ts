@@ -230,7 +230,7 @@ test("a drag of the knob with real mouse events scrolls in proportion to the poi
     await page.mouse("down", x, y);
     await frames();
     for (let step = 1; step <= 2; step++) {
-      await page.mouse("move", x, y + (by * step) / 2);
+      await page.mouse("move", x, y + (by * step) / 2, { scrollBar: true });
       await frames();
     }
     await page.mouse("up", x, y + by);

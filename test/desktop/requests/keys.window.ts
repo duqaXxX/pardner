@@ -125,9 +125,14 @@ test("a setup card has one button: Return starts, and Escape closes the panel", 
   await card(fixture("setup untouched"));
   await focusCard(page);
   await key(page, "Enter");
-  assert.deepEqual(await sent(page), [
-    { type: "setup", selection: { model: "default", effort: "default", bypass: false } },
-  ]);
+  const answers = await sent(page);
+  // Seen once to send nothing, in a full run (2026-12-10), and not reproduced since: a failure says who had the keyboard.
+  const held = `focus: ${await focused(page)}; card: ${await page.eval(`document.querySelector(${literal(CARD)})?.outerHTML`)}`;
+  assert.deepEqual(
+    answers,
+    [{ type: "setup", selection: { model: "default", effort: "default", bypass: false } }],
+    held,
+  );
 });
 
 test("Return does nothing while Answer is not enabled, and Escape skips", async () => {

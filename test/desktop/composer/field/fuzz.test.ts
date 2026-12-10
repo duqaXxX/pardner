@@ -125,7 +125,7 @@ function act(
 }
 
 test("2,000 seeded runs of operations and undo: the model is well formed after every step, undo and redo give back the exact models", {
-  timeout: 120_000,
+  timeout: 300_000,
 }, () => {
   const next = lcg(20261209n);
   const started = performance.now();

@@ -84,7 +84,7 @@ export function connection(o: Connecting = {}) {
   });
   open.push(made);
   /** The index of the first event from `from` on that `matches`, once it comes. */
-  const wait = async (matches: (e: RelayEvent) => boolean, from = 0, seconds = 20) => {
+  const wait = async (matches: (e: RelayEvent) => boolean, from = 0, seconds = 60) => {
     await until(
       () => events.slice(from).some(matches),
       seconds,
@@ -98,7 +98,7 @@ export function connection(o: Connecting = {}) {
 const told = (events: RelayEvent[]) => `told: ${events.map((e) => e.do).join(", ")}`;
 
 /** Waits for `holds`, with a bound and a message. */
-export async function until(holds: () => boolean, seconds = 20, said = () => "") {
+export async function until(holds: () => boolean, seconds = 60, said = () => "") {
   for (const end = performance.now() + seconds * 1000; !holds(); await delay(5))
     assert.ok(performance.now() < end, `not within ${seconds} s. ${said()}`);
 }

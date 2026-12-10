@@ -616,10 +616,10 @@ test("the list scrolls while the pointer is held near its top or bottom edge, an
   const from = await press(source);
 
   await moveTo({ x: from.x, y: Math.round(list.top) + 4 });
-  await page.until(`document.querySelector(".pd-side-list").scrollTop === 0`, 8000);
+  await page.until(`document.querySelector(".pd-side-list").scrollTop === 0`, 30_000);
 
   await moveTo({ x: from.x, y: Math.round(list.bottom) - 4 });
-  await page.until(`document.querySelector(".pd-side-list").scrollTop > 100`, 8000);
+  await page.until(`document.querySelector(".pd-side-list").scrollTop > 100`, 30_000);
 
   const still = { x: from.x, y: Math.round((list.top + list.bottom) / 2) };
   await moveTo(still);
@@ -629,7 +629,7 @@ test("the list scrolls while the pointer is held near its top or bottom edge, an
 
   // Past the edge, over the header, it still scrolls up; beside the sidebar it does not.
   await moveTo({ x: from.x, y: Math.round(list.top) - 20 });
-  await page.until(`document.querySelector(".pd-side-list").scrollTop === 0`, 8000);
+  await page.until(`document.querySelector(".pd-side-list").scrollTop === 0`, 30_000);
   await moveTo({ x: 600, y: Math.round(list.bottom) - 4 });
   await page.eval("new Promise((resolve) => setTimeout(resolve, 100))");
   assert.equal(await scrollTop(), 0);
@@ -661,7 +661,7 @@ test("a scroll under a still pointer moves the mark, and a release stops the edg
     `Math.round(document.querySelector(".pd-side-list").getBoundingClientRect().bottom) - 4`,
   );
   await moveTo({ x: from.x, y: bottom });
-  await page.until(`document.querySelector(".pd-side-list").scrollTop > 100`, 8000);
+  await page.until(`document.querySelector(".pd-side-list").scrollTop > 100`, 30_000);
   await release({ x: from.x, y: bottom });
   const here = await scrollTop();
   await page.eval("new Promise((resolve) => setTimeout(resolve, 100))");

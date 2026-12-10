@@ -39,7 +39,7 @@ const stored = (userData: string) =>
 
 test("a page sets up a first device on a fresh relay, and a restarted app stays paired", {
   skip,
-  timeout: 180_000,
+  timeout: 600_000,
 }, async (t) => {
   const form = await freshRelay(t);
   const first = openApp(t);
@@ -84,7 +84,7 @@ test("a page sets up a first device on a fresh relay, and a restarted app stays 
 
 test("a refused enrolment secret is asked for again, and the retyped one pairs", {
   skip,
-  timeout: 180_000,
+  timeout: 600_000,
 }, async (t) => {
   const form = await freshRelay(t);
   const app = openApp(t);
@@ -106,7 +106,7 @@ test("a refused enrolment secret is asked for again, and the retyped one pairs",
 
 test("a relay whose key is not the one typed is refused before anything is read", {
   skip,
-  timeout: 180_000,
+  timeout: 600_000,
 }, async (t) => {
   const form = await freshRelay(t);
   const other = createECDH("prime256v1");

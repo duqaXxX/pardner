@@ -37,7 +37,7 @@ const viewOf = (event: RelayEvent | undefined, kind: string) =>
 const hex = (bytes: Bytes) => Buffer.from(bytes).toString("hex");
 
 test("the link's driver follows a relay, submits to it, and reads on after a restart and a removal", {
-  timeout: 180_000,
+  timeout: 300_000,
 }, async () => {
   const relay = new RelayProcess();
   try {

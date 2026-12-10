@@ -166,7 +166,7 @@ test("a text of characters of several bytes arrives whole, however the output is
   }
 });
 
-test("a run ends itself with code 124 when its own limit passes and no test is there to kill it", async () => {
+test("a run ends itself with code 124 when its own limit passes and its caller has not ended it", async () => {
   const folder = tempDirSync("pardner-self-end-");
   const run = {
     options: { userData: join(folder, "data"), hidden: true },
@@ -181,4 +181,32 @@ test("a run ends itself with code 124 when its own limit passes and no test is t
   const exit = await finish(child, 30_000);
   assert.equal(exit.timedOut, false);
   assert.equal(exit.code, 124);
+});
+
+test("an input command resolves once the page has had its event, so what follows it reads the effect", async () => {
+  const page = await openPage({ pages: testPages() });
+  try {
+    await page.load("composer-field.html", {});
+    await page.eval(
+      `(globalThis.__had = { keyup: 0, pointermove: 0, pointerup: 0, wheel: 0 },
+        Object.keys(__had).forEach((type) => addEventListener(type, () => __had[type]++, true)), 1)`,
+    );
+    const had = (type: string) => page.eval<number>(`__had.${type}`);
+    // Sixty of each: the page takes a move or a wheel with its next frame, and a key as soon as it can.
+    for (let n = 1; n <= 60; n++) {
+      await page.press("a");
+      assert.equal(await had("keyup"), n, "press");
+      await page.mouse("move", 10 + (n % 2) * 20, 10, { button: "none" });
+      assert.ok((await had("pointermove")) >= n, `move ${n}`);
+      await page.wheel(50, 50, 10);
+      assert.equal(await had("wheel"), n, "wheel");
+    }
+    for (let n = 1; n <= 20; n++) {
+      await page.mouse("down", 10, 10);
+      await page.mouse("up", 10, 10);
+      assert.equal(await had("pointerup"), n, "release");
+    }
+  } finally {
+    await page.close();
+  }
 });

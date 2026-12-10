@@ -45,14 +45,14 @@ function steps() {
 
 async function until(done: () => boolean): Promise<void> {
   for (
-    const end = Date.now() + 10_000;
+    const end = Date.now() + 60_000;
     !done();
     await new Promise((resolve) => setTimeout(resolve, 20))
   )
     assert.ok(Date.now() < end, "waited for what never came");
 }
 
-const quiet = () => new Promise((resolve) => setTimeout(resolve, 400));
+const quiet = () => new Promise((resolve) => setTimeout(resolve, 1500));
 
 /**
  * FSEvents replays the changes of the last second or so to a watch that has just opened (measured

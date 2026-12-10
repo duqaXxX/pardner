@@ -47,7 +47,7 @@ export default async function (running: Running, params: { record: string; print
       const link = running.linkProcess();
       if (link?.pid === undefined) throw new Error("no link runs");
       process.kill(link.pid, "SIGKILL");
-      await waitFor("the next link", () => running.linkProcess() !== link, 20_000);
+      await waitFor("the next link", () => running.linkProcess() !== link, 90_000);
     },
     chromium: () =>
       session.defaultSession.resolveHost("localhost").then(

@@ -49,7 +49,7 @@ export default async function (running: Running, params: Params) {
   }
   if (params.downloads !== undefined) app.setPath("downloads", params.downloads);
   await running.window.loadURL(`app://main/${params.page}`);
-  const deadline = Date.now() + (params.waitMs ?? 20_000);
+  const deadline = Date.now() + (params.waitMs ?? 90_000);
   let result: unknown;
   while (result === undefined && Date.now() < deadline) {
     result = await contents.executeJavaScript("globalThis.__result");

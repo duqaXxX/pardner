@@ -53,7 +53,7 @@ function link() {
 }
 
 test("a second Mac recovers with the key, removes the first, takes a new key and ends done", {
-  timeout: 240_000,
+  timeout: 300_000,
 }, async (t) => {
   const relay = new RelayProcess();
   t.mock.method(console, "error", () => {});

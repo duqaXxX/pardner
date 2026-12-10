@@ -72,7 +72,7 @@ export const inside = (page: Page, selector: string, x = 5) =>
       return { x: Math.round(r.left + ${x}), y: Math.round(r.top + r.height / 2) }; })()`,
   );
 
-/** The page has heard what the system's input did to it: the driver returns before the page handles it. */
+/** The page has drawn what the system's input did to it: the driver returns once the page has had the event. */
 const heard = (page: Page) => frames(page);
 
 export async function press(page: Page, point: Point, button: "left" | "right" = "left") {

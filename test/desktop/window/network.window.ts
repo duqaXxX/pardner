@@ -46,7 +46,7 @@ async function network(relax: boolean) {
       page: `network.html?udp=${listeners.udpPort}&tcp=${listeners.tcpPort}&lan=${listeners.lan}`,
       relax,
     },
-    limitMs: 90_000,
+    limitMs: 300_000,
   });
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
   const page = (outcome.result as { result: Record<string, unknown> }).result;

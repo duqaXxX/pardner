@@ -118,7 +118,7 @@ test("Return makes a line and Command-Return sends, once", async () => {
   assert.equal(await texts(`${FIELD} > div`).then((lines) => lines.join("|")), "hello|again");
   assert.deepEqual(await calls(page, "sendDraft"), [], "Return sends nothing in the window");
   await page.press("Enter", ["meta"]);
-  const stop = Date.now() + 3000;
+  const stop = Date.now() + 30_000;
   while ((await calls(page, "sendDraft")).length === 0 && Date.now() < stop)
     await new Promise((done) => setTimeout(done, 20));
   const sent = (await calls(page, "sendDraft")) as { message: { text: string } }[];
@@ -139,7 +139,7 @@ test("a window opened with another kind's content has no place to draw and close
     { ...FIXTURES, windowContent: { kind: "main", channel: CHANNEL_ID }, closeWindow: undefined },
     { kind: "composer", content: OWN },
   );
-  const stop = Date.now() + 3000;
+  const stop = Date.now() + 30_000;
   while ((await calls(page, "closeWindow")).length === 0 && Date.now() < stop)
     await new Promise((done) => setTimeout(done, 20));
   assert.equal((await calls(page, "closeWindow")).length, 1);

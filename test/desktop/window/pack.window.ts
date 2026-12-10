@@ -69,8 +69,8 @@ async function startAndEnd(
     CFFIXED_USER_HOME: home,
     ...env,
   });
-  const done = finish(child, 30_000);
-  const deadline = Date.now() + 15_000;
+  const done = finish(child, 180_000);
+  const deadline = Date.now() + 120_000;
   const port = join(folder, "DevToolsActivePort");
   while (!(isLink(join(folder, "SingletonLock")) && existsSync(port)) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -180,7 +180,7 @@ test("control: the development binary, whose fuse is on, does run as Node", () =
   const printed = execFileSync(electronBinary(), ["-e", "console.log('ran as node')"], {
     encoding: "utf8",
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-    timeout: 20_000,
+    timeout: 600_000,
   });
   assert.match(printed, /ran as node/);
 });

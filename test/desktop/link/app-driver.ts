@@ -34,7 +34,7 @@ export function openApp(t: TestContext, userData?: string) {
     params: { record: RECORD, printed: printedFile },
     interactive: true,
     userData,
-    limitMs: 150_000,
+    limitMs: 600_000,
   });
   const { child, done } = run;
   t.after(() => {

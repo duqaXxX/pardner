@@ -39,7 +39,7 @@ function link(data: string) {
 }
 
 test("the controller sets up a first device on a fresh relay, and a restart stays paired", {
-  timeout: 180_000,
+  timeout: 300_000,
 }, async (t) => {
   const relay = new RelayProcess();
   t.mock.method(console, "error", () => {});

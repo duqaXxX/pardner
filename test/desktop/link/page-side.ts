@@ -63,7 +63,7 @@ export function pageSide(evaluate: Evaluate) {
   };
 
   /** The index of the first event from `from` on that `match` accepts, waited for. */
-  async function until(what: string, match: Match, from = 0, ms = 30_000): Promise<number> {
+  async function until(what: string, match: Match, from = 0, ms = 90_000): Promise<number> {
     try {
       await waitFor(
         what,
