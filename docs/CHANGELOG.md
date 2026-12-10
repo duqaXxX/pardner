@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format follows
   `Start at login`, which the Swift app lacks), Profile, Devices, Relay, Bots and Notifications. A bot's picture,
   name and description are set in `Edit Bot`, and `Channel Settings…` shows each bot's folder and opens its
   set-up. A picture the page cannot read is converted by macOS's `sips`. No protocol or daemon change.
+- The GitHub panel and New issue of the Electron app (part P8, second half; nothing the owner sees yet: the app is
+  not shipped), described on `docs/features/desktop-github.md`. The right column lists a repository's pull requests,
+  issues and commits, with items ticked into a message. A commit, an issue and a pull request open in a card over the
+  window, and `New issue` opens a window that fills the repository's templates. The New issue window closes when the
+  Mac's pairing ends. No protocol or daemon change.
 - The Files panel and the file viewer of the Electron app (part P8, first half; nothing the owner sees yet: the app
   is not shipped), described on `docs/features/desktop-files.md` and
   `docs/features/desktop-conversation.md`. `Files on the bot machine` shows the channel's folder as a tree in the right

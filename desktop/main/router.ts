@@ -116,7 +116,10 @@ function seenByIssue(
 ): unknown {
   const bound = (value: unknown): boolean => {
     const of = (value as { channel?: unknown } | null)?.channel;
-    return of instanceof Uint8Array && Buffer.from(of).toString("hex") === channel;
+    // Not Node's `Buffer`: the page tests' fake host runs this router in a sandboxed preload, which has none.
+    const hex =
+      of instanceof Uint8Array ? Array.from(of, (b) => b.toString(16).padStart(2, "0")) : [];
+    return of instanceof Uint8Array && hex.join("") === channel;
   };
   if (event === "link:channels") {
     const state = payload as ChannelsState;

@@ -9,6 +9,7 @@ import { Button } from "../../shared/components/button.tsx";
 import { Dialog } from "../../shared/components/dialog.tsx";
 import { shown } from "../../shared/markdown/marks.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import { CardArrows, useCardKeys } from "./card-keys.tsx";
 import {
   neighbourOf,
   type Viewer,
@@ -33,12 +34,6 @@ const resized = (changed: () => void) => {
 /** Whether the card is wide enough for the thread, which the shell asks to draw the thread's composer once. */
 export const useCardHoldsThread = (): boolean =>
   useSyncExternalStore(resized, () => window.innerWidth - 2 * INSET >= HOLDS_THREAD);
-
-const Chevron = ({ d }: { d: string }) => (
-  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-    <path d={d} fill="none" stroke="currentColor" strokeWidth="2" />
-  </svg>
-);
 
 /** The bar's `Open in a window`, which waits for the file: the window is given what the card holds. */
 function OpenInWindow({
@@ -101,27 +96,10 @@ export function ViewerCard({
   const previous = neighbourOf(reading, target, -1);
   const next = neighbourOf(reading, target, 1);
 
-  useEffect(() => {
-    // A field, a card, a list and a tooltip take their own keys first; a dialog and an open list are the platform's.
-    const keyed = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
-      if (document.querySelector("dialog[open], [popover]:popover-open") !== null) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        viewer.close();
-        return;
-      }
-      const step = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
-      if (step === 0 || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
-      if ((event.target as Element).closest?.("input, textarea, select, [contenteditable]")) return;
-      const to = neighbourOf(store.snapshot().reading, target, step);
-      if (!to) return;
-      event.preventDefault();
-      viewer.open(to);
-    };
-    window.addEventListener("keydown", keyed);
-    return () => window.removeEventListener("keydown", keyed);
-  }, [viewer, store, target]);
+  useCardKeys(viewer.close, (step) => {
+    const to = neighbourOf(store.snapshot().reading, target, step);
+    return to && (() => viewer.open(to));
+  });
 
   // The card takes the keys as it appears, and again when what had them goes: the thread's panel, or an arrow or a button of the file before.
   const beside = thread !== undefined;
@@ -159,30 +137,11 @@ export function ViewerCard({
             </>
           }
         >
-          {previous && (
-            <button
-              type="button"
-              className="pd-viewer-arrow"
-              data-side="left"
-              aria-label="Previous file"
-              title="Previous file"
-              onClick={() => viewer.open(previous)}
-            >
-              <Chevron d="M10 3 5 8l5 5" />
-            </button>
-          )}
-          {next && (
-            <button
-              type="button"
-              className="pd-viewer-arrow"
-              data-side="right"
-              aria-label="Next file"
-              title="Next file"
-              onClick={() => viewer.open(next)}
-            >
-              <Chevron d="m6 3 5 5-5 5" />
-            </button>
-          )}
+          <CardArrows
+            noun="file"
+            previous={previous && (() => viewer.open(previous))}
+            next={next && (() => viewer.open(next))}
+          />
         </FileViewer>
         {beside && <div className="pd-viewer-thread">{thread}</div>}
       </section>

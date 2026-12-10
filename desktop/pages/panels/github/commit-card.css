@@ -1,0 +1,111 @@
+/* The commit card's content (`GithubCommit.swift`). Its diff lines are the thread's (`call.css`). */
+.pd-commit-sha {
+  flex: none;
+  color: var(--color-brand-text);
+  font-family: var(--font-mono);
+}
+
+.pd-commit-muted {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.pd-commit-message {
+  white-space: pre-wrap;
+}
+
+.pd-commit-people {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 4px 8px;
+  font-size: 12px;
+}
+
+.pd-commit-people dt {
+  color: var(--color-muted);
+}
+
+.pd-commit-people dd {
+  margin: 0;
+}
+
+.pd-commit-mono {
+  font-family: var(--font-mono);
+}
+
+.pd-commit-summary {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pd-commit-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.pd-commit-file {
+  overflow: hidden;
+  border: var(--divider) solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.pd-commit-file > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  font: 400 12px var(--font-mono);
+  text-align: left;
+  user-select: none;
+}
+
+/* The file's box clips: the ring is drawn inside the button. */
+.pd-commit-file > button:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--color-brand));
+  outline-offset: -2px;
+}
+
+.pd-commit-file > button > svg {
+  flex: none;
+}
+
+.pd-commit-counts {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.pd-commit-added {
+  color: var(--color-add-text);
+}
+
+.pd-commit-removed {
+  color: var(--color-del-text);
+}
+
+.pd-commit-sentence {
+  margin: 0;
+  padding: 8px;
+  border-top: var(--divider) solid var(--color-line);
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.pd-commit-diff {
+  padding: var(--space-preview-pad-y) 0;
+  border-top: var(--divider) solid var(--color-line);
+}
+
+/* A long diff is laid out a row at a time, as it comes into view. */
+.pd-commit-row[data-full] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 4000px;
+}

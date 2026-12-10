@@ -26,8 +26,8 @@ The functions of this page:
 ### Details
 
 - `Files on the bot machine` in the channel's header shows the panel in place of the open thread, and goes back to
-  it. With a thread open the column's head switches between `Thread` and `Files`; `Close the panel` and Esc close
-  both.
+  it. With a thread open the column's head switches between `Thread`, `Files` and, where offered,
+  [`GitHub`](desktop-github.md); `Close the panel` and Esc close the panel and the thread.
 - The panel asks the open thread's bot, else the channel's first, and never on a timer: the first time it shows a
   place, when the channel, thread or bot changes, and at `Refresh`.
 - Its head names the repository, else the folder, the bot's machine and the branch, and how old the list is.

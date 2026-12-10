@@ -53,7 +53,7 @@ export default async function (running: Running) {
   const [file] = await ask("file");
   if (file === undefined) return { error: "no file window" };
   const fileId = file.webContents.id;
-  for (const kind of ["table", "reply", "composer", "settings"] as const) await ask(kind);
+  for (const kind of ["table", "reply", "issue", "composer", "settings"] as const) await ask(kind);
   // The one form window is a bot's first set-up, whose end the composing windows are told.
   const SETUP = { kind: "form", form: { is: "setup", channel: ID, bot: ID, mode: "first" } };
   const askSetupForm = () => open(`host.openWindow(${JSON.stringify({ content: SETUP })})`);
@@ -98,6 +98,7 @@ export default async function (running: Running) {
     file: (await ask("file")).length,
     table: (await ask("table")).length,
     reply: (await ask("reply")).length,
+    issue: (await ask("issue")).length,
     settings: (await ask("settings")).length,
     form: (await askSetupForm()).length,
   };
@@ -107,6 +108,7 @@ export default async function (running: Running) {
     file: (await ask("file")).length,
     table: (await ask("table")).length,
     reply: (await ask("reply")).length,
+    issue: (await ask("issue")).length,
     settings: (await ask("settings")).length,
     form: (await askSetupForm()).length,
   };

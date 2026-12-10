@@ -133,6 +133,7 @@ textarea {
     [role="menuitemradio"],
     summary,
     select,
+    .pd-issue-box,
     input[type="checkbox"],
     input[type="radio"],
     input[type="button"],

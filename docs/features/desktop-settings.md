@@ -49,7 +49,7 @@ leaves the choice as it was.
 | Row | Choices, the first one the default | What it changes |
 |---|---|---|
 | `Appearance` | `Light`, `Dark` | Every window of the app |
-| `GitHub panel` | `Yes`, `No` | Whether the GitHub panel is offered; the Electron app has no GitHub panel yet |
+| `GitHub panel` | `Yes`, `No` | Whether the [GitHub panel](desktop-github.md) is offered |
 | `Menu bar item` | `Yes`, `No` | Stored for the menu bar item, which the Electron app does not have yet |
 | `Start at login` | `No`, `Yes` | Whether macOS starts the app at login. The Swift app has no such row |
 

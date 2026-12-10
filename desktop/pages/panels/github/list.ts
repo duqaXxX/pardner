@@ -1,0 +1,244 @@
+/**
+ * The bot's answer to `/github` and what a row says of it (`GithubList`, `GithubPill` and `PanelAge` of the Swift app, `GithubList.swift`):
+ * plain values, no DOM. Titles, names, labels, branches and addresses are GitHub's text, as another device gives it.
+ */
+
+import { flag, int, list as listOf, maybe, type Of, type Shape, text } from "../../../shape.ts";
+import { isKept } from "../../shared/markdown/links.ts";
+import { shown } from "../../shared/markdown/marks.ts";
+import { dateTime, type Region } from "../../shared/reading/naming.ts";
+import { ageWords } from "../files/words.ts";
+
+export const words = text(Number.MAX_SAFE_INTEGER);
+export const whole = int(-Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+/** A string that may also be `null` or absent. */
+export const optional: Shape<string | null | undefined> = {
+  is: (value): value is string | null | undefined =>
+    value === undefined || value === null || words.is(value),
+};
+
+type Fields = Readonly<Record<string, Shape<unknown>>>;
+
+/** What an object of these fields reads as: a field that may be absent is optional. */
+type Held<F extends Fields> = {
+  [K in keyof F as undefined extends Of<F[K]> ? never : K]: Of<F[K]>;
+} & { [K in keyof F as undefined extends Of<F[K]> ? K : never]?: Of<F[K]> };
+
+/** An object that holds these fields, and may hold others: a later bot's. */
+export const holding = <F extends Fields>(fields: F): Shape<Held<F>> => ({
+  is: (value): value is Held<F> =>
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.entries(fields).every(([name, field]) =>
+      field.is((value as Record<string, unknown>)[name]),
+    ),
+});
+
+const pull = holding({
+  number: whole,
+  title: words,
+  author: words,
+  updatedAt: words,
+  isDraft: flag,
+  headRefName: words,
+  baseRefName: words,
+  reviewDecision: words,
+  checks: words,
+  url: words,
+});
+
+const issue = holding({
+  number: whole,
+  title: words,
+  state: words,
+  labels: listOf(holding({ name: words, color: words }), Number.MAX_SAFE_INTEGER),
+  author: words,
+  comments: whole,
+  updatedAt: words,
+  body: words,
+  url: words,
+  // A bot of before the cards sends neither date; one with no planning status sends none.
+  createdAt: optional,
+  closedAt: optional,
+  status: optional,
+});
+
+const commit = holding({ sha: words, author: words, date: words, subject: words });
+
+const answer = holding({
+  repository: optional,
+  defaultBranch: optional,
+  readAt: {
+    is: (value): value is number => typeof value === "number" && Number.isFinite(value),
+  } satisfies Shape<number>,
+  prs: listOf(pull, Number.MAX_SAFE_INTEGER),
+  issues: listOf(issue, Number.MAX_SAFE_INTEGER),
+  commits: listOf(commit, Number.MAX_SAFE_INTEGER),
+  errors: listOf(holding({ source: words, message: words }), Number.MAX_SAFE_INTEGER),
+  openIssues: maybe(whole),
+});
+
+export type GithubPull = Of<typeof pull>;
+export type GithubIssue = Of<typeof issue>;
+export type GithubCommit = Of<typeof commit>;
+export type GithubList = Omit<Of<typeof answer>, "repository" | "defaultBranch"> & {
+  /** `owner/name` of the `origin` remote. */
+  readonly repository?: string;
+  readonly defaultBranch?: string;
+};
+
+/** An issue or a pull request, as a card is asked to open it. */
+export interface GithubItem {
+  readonly is: "issue" | "pull";
+  readonly number: number;
+}
+
+/** The three lists, as the tabs name them. */
+export type GithubTab = "pulls" | "issues" | "commits";
+
+/** The value of a blob of JSON; none for bytes that are no JSON in UTF-8. */
+export function parsed(bytes: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The lists from the blob's bytes; none for bytes that are no list. A name the bot could not tell is left out. */
+export function readGithub(bytes: Uint8Array): GithubList | undefined {
+  const value = parsed(bytes);
+  if (!answer.is(value)) return undefined;
+  const { repository, defaultBranch, ...rest } = value;
+  return {
+    ...rest,
+    ...(typeof repository === "string" && { repository }),
+    ...(typeof defaultBranch === "string" && { defaultBranch }),
+  };
+}
+
+/** The issues the tab lists: a bot of before the open list also sent closed ones. */
+export const openIssues = (list: GithubList): GithubIssue[] =>
+  list.issues.filter((one) => one.state.toUpperCase() === "OPEN");
+
+/** The sentence of the run that failed for a tab's list, which the panel shows over it. */
+export const failureOf = (list: GithubList, source: "prs" | "issues" | "commits") =>
+  list.errors.find((one) => one.source === source)?.message;
+
+/** The address a click may open: an `https` one that a link may offer, whatever the bot sent. */
+export const address = (url: string): string | undefined =>
+  /^https:\/\//i.test(url) && isKept(url) ? url : undefined;
+
+/** The repository's page, built for an `owner/name` of the characters GitHub allows whose name is not dots alone. */
+export function repositoryPage(repository: string | undefined): string | undefined {
+  if (repository === undefined) return undefined;
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(repository))
+    return undefined;
+  return /\/\.+$/.test(repository) ? undefined : `https://github.com/${repository}`;
+}
+
+const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
+
+/** A time of gh's (`Z`) or of git's (an offset), in milliseconds; none for any other text. */
+export function githubDate(iso: string): number | undefined {
+  const ms = TIME.test(iso) ? Date.parse(iso) : Number.NaN;
+  return Number.isNaN(ms) ? undefined : ms;
+}
+
+/** A state of a pull request or an issue, drawn as a pill; `spoken` is what a screen reader says when the text alone would be misread. */
+export interface GithubPill {
+  readonly text: string;
+  readonly tone: "good" | "bad" | "waiting" | "neutral";
+  readonly spoken?: string;
+}
+
+const DIGITS = /^[0-9]+$/;
+
+/** `<done>/<total>`: two numbers around one slash, a total of at least 1 and no more done than the total. */
+function counts(written: string): { done: number; total: number } | undefined {
+  const parts = written.split("/");
+  if (parts.length !== 2 || !parts.every((part) => DIGITS.test(part))) return undefined;
+  const [done = 0, total = 0] = parts.map(Number);
+  return Number.isSafeInteger(total) && total >= 1 && done <= total ? { done, total } : undefined;
+}
+
+function checksPill(checks: string): GithubPill | undefined {
+  if (checks === "passed") return { text: "Checks passed", tone: "good" };
+  if (checks.startsWith("pending ")) {
+    const found = counts(checks.slice("pending ".length));
+    if (!found) return { text: "Checks pending", tone: "waiting" };
+    const { done, total } = found;
+    return {
+      text: `Checks pending ${done}/${total}`,
+      tone: "waiting",
+      spoken: `Checks pending, ${done} of ${total} done`,
+    };
+  }
+  const failing = /^failing ([0-9]+)$/.exec(checks);
+  const count = Number(failing?.[1] ?? 0);
+  if (count === 0) return undefined;
+  return { text: count === 1 ? "1 check failing" : `${count} checks failing`, tone: "bad" };
+}
+
+const REVIEWS: Readonly<Record<string, GithubPill>> = {
+  REVIEW_REQUIRED: { text: "Review required", tone: "waiting" },
+  CHANGES_REQUESTED: { text: "Changes requested", tone: "bad" },
+  APPROVED: { text: "Approved", tone: "good" },
+};
+
+/** The pills of a pull request: the checks, the review and the draft. A state the bot or gh adds later has none. */
+export function pullPills({ checks, reviewDecision, isDraft }: GithubPull): GithubPill[] {
+  const pills: GithubPill[] = [];
+  const checked = checksPill(checks);
+  if (checked) pills.push(checked);
+  const review = Object.hasOwn(REVIEWS, reviewDecision) ? REVIEWS[reviewDecision] : undefined;
+  if (review) pills.push(review);
+  if (isDraft) pills.push({ text: "Draft", tone: "neutral" });
+  return pills;
+}
+
+/** The pills of an issue: the `In progress` status, then the labels. */
+export const issuePills = ({ status, labels }: GithubIssue): GithubPill[] => [
+  ...(status === "In progress" ? [{ text: "In progress", tone: "waiting" } as const] : []),
+  ...labels.map(({ name }) => ({ text: shown(name), tone: "neutral" }) as const),
+];
+
+const joined = (parts: readonly (string | false | undefined)[]) =>
+  parts.filter(Boolean).join(" · ");
+
+const opened = (author: string) => author !== "" && `opened by ${shown(author)}`;
+
+function updated(iso: string, now: number, region: Region) {
+  const ms = githubDate(iso);
+  return ms !== undefined && `updated ${ageWords(ms, now, region)}`;
+}
+
+/** `#n · opened by <login> · updated <age> · <head> into <base>`; a part the bot left empty is left out. */
+export const pullLine = (one: GithubPull, now: number, region: Region = {}): string =>
+  joined([
+    `#${one.number}`,
+    opened(one.author),
+    updated(one.updatedAt, now, region),
+    one.headRefName !== "" &&
+      one.baseRefName !== "" &&
+      `${shown(one.headRefName)} into ${shown(one.baseRefName)}`,
+  ]);
+
+/** `#n · opened by <login> · updated <age>`, then the comments when there are any. */
+export const issueLine = (one: GithubIssue, now: number, region: Region = {}): string =>
+  joined([
+    `#${one.number}`,
+    opened(one.author),
+    updated(one.updatedAt, now, region),
+    one.comments !== 0 && (one.comments === 1 ? "1 comment" : `${one.comments} comments`),
+  ]);
+
+/** `<author> · <date>`: the commit's own day and time. */
+export function commitLine(
+  { author, date }: Pick<GithubCommit, "author" | "date">,
+  region: Region = {},
+): string {
+  const ms = githubDate(date);
+  return joined([author !== "" && shown(author), ms !== undefined && dateTime(ms, region)]);
+}

@@ -107,6 +107,11 @@ test("each page builds: a relative script, no inline script, its own code in the
   const table = builtPage(out, join("table", "index.html"));
   assert.match(table.script, /^\.\.\/assets\/table-[\w-]+\.js$/);
   assert.match(readFileSync(join(out, "table", table.script), "utf8"), /pd-table-window/);
+
+  // The New issue window's page, which `app://issue/` serves.
+  const issue = builtPage(out, join("issue", "index.html"));
+  assert.match(issue.script, /^\.\.\/assets\/issue-[\w-]+\.js$/);
+  assert.match(readFileSync(join(out, "issue", issue.script), "utf8"), /pd-issue-card/);
 });
 
 test("the pages' stylesheets point at the four font files, built as files and not inlined", () => {
