@@ -711,18 +711,18 @@ export function createExchange({
   };
 }
 
-/** The main window's exchange: it asks through the Panels channel it finds or makes. */
+/** The main window's exchange: it asks through the Panels channel it finds or makes, which `gate` gives a New issue window. */
 export function mainExchange(
   deps: Omit<ExchangeDeps, "gate" | "host" | "reading"> & {
     host: ExchangeDeps["host"] & Parameters<typeof panelsChannel>[0]["host"];
     reading: ExchangeDeps["reading"] & Pick<ReadingStore, "pages">;
   },
-): Exchange {
+): Exchange & { readonly gate: PanelsGate } {
   const gate = panelsChannel({
     host: deps.host,
     reading: deps.reading,
     late: () => exchange.lateReplies(),
   });
   const exchange: Exchange = createExchange({ ...deps, gate });
-  return exchange;
+  return { ...exchange, gate };
 }

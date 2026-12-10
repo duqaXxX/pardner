@@ -9,8 +9,8 @@ app's, in
 
 The Electron app is not shipped. What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The open thread stands beside it in
-[the thread column](desktop-thread.md), and the header's Files button in [files](desktop-files.md). Not built yet: the
-header's GitHub button. The composer is described in [the composer](desktop-composer.md). A file in a message opens
+[the thread column](desktop-thread.md), and the header's Files button in [files](desktop-files.md), its GitHub button in
+[GitHub](desktop-github.md). The composer is described in [the composer](desktop-composer.md). A file in a message opens
 in the viewer, described in [files](desktop-files.md).
 
 The functions of this page:

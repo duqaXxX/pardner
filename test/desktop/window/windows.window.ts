@@ -284,13 +284,13 @@ test("a file's window opened again shows the new copy in the same window", async
   assert.deepEqual(outcome.result, { windows: 1, raises: 1, body: "second", held: null });
 });
 
-test("the end of the pairing closes the windows that hold a copy of their own, Settings and the form too, and a starting link closes none", async () => {
+test("the end of the pairing closes the windows that hold a copy of their own, New issue, Settings and the form too, and a starting link closes none", async () => {
   const outcome = await runScenario({
     name: "windows-unpair",
     options: { pages: pagesOfEveryKind(), temp: tempDirSync("pardner-temp-") },
   });
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
-  const all = ["composer", "file", "form", "main", "reply", "settings", "table"];
+  const all = ["composer", "file", "form", "issue", "main", "reply", "settings", "table"];
   const stayed = ["composer", "main"];
   assert.deepEqual(outcome.result, {
     kept: { windows: all, preview: true, unpreviewed: 0 },
@@ -305,8 +305,8 @@ test("the end of the pairing closes the windows that hold a copy of their own, S
       unpreviewed: [true],
       steps: ["closed"],
     },
-    late: { file: 0, table: 0, reply: 0, settings: 0, form: 0 },
-    again: { file: 1, table: 1, reply: 1, settings: 1, form: 1 },
+    late: { file: 0, table: 0, reply: 0, issue: 0, settings: 0, form: 0 },
+    again: { file: 1, table: 1, reply: 1, issue: 1, settings: 1, form: 1 },
     // What was opened again goes with the file that was loading.
     loading: { settled: true, windows: stayed },
   });

@@ -1,0 +1,123 @@
+/* The New issue window (`GithubIssue.swift`, `GithubIssueFields.swift`): the chooser's cards, a form's fields and the line under them. The
+   rows and the fields are the form window's (`form.css`). */
+.pd-issue p {
+  margin: 0;
+}
+
+.pd-issue-muted,
+.pd-issue-about,
+.pd-issue-note {
+  color: var(--color-muted);
+}
+
+.pd-issue-muted,
+.pd-issue-about {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-issue-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pd-issue-choose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+}
+
+/* A list and a form scroll past 360 points instead of growing the window. */
+.pd-issue-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+  max-height: 360px;
+}
+
+.pd-issue-fields {
+  gap: calc(var(--space-gap) * 2);
+  padding-right: var(--space-gap);
+}
+
+.pd-issue-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: calc(var(--space-gap) * 1.5);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.pd-issue-locked {
+  gap: 4px;
+}
+
+.pd-issue-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pd-issue-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.pd-issue-note {
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.pd-issue-again {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-brand-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* The text holds 6 to 12 lines, a form's text 4 to 10, and grows with what is written in between (`Area`). */
+.pd-issue-area {
+  min-height: calc(6lh + 16px);
+  max-height: calc(12lh + 16px);
+  resize: none;
+  font: inherit;
+}
+
+.pd-issue-area.pd-issue-few {
+  min-height: calc(4lh + 16px);
+  max-height: calc(10lh + 16px);
+}
+
+.pd-issue-boxes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pd-issue-box {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.pd-issue-refused {
+  color: var(--color-del-text);
+  font-size: 13px;
+}
+
+.pd-issue-opened {
+  color: var(--color-brand-text);
+}

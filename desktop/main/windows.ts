@@ -23,8 +23,11 @@ type Form = Extract<Content, { kind: "form" }>["form"];
  */
 const ONE: ReadonlySet<WindowKind> = new Set(["main", "settings", "menu-panel"]);
 
-/** The kinds that end with the pairing: they show a copy of their own of what was read under it, which no event takes back. */
-const OF_PAIRING: ReadonlySet<WindowKind> = new Set(["file", "table", "reply", "form"]);
+/**
+ * The kinds that end with the pairing: they show a copy of their own of what was read under it, which no event takes back. New issue
+ * holds the templates, the repository's name and the bot's name.
+ */
+const OF_PAIRING: ReadonlySet<WindowKind> = new Set(["file", "table", "reply", "form", "issue"]);
 
 /**
  * Whether Settings ends at `phase`: at every phase but `paired` and a `starting`, which says nothing

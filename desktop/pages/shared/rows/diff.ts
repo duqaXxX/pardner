@@ -18,9 +18,20 @@ export interface DiffLine {
 // A context line has two spaces where the square goes.
 const NUMBERED = /^([-+ ])(?:\u{1F7E9}|\u{1F7E5}| {2}) ( *[0-9]+) (.*)$/su;
 
+const tintOf = (line: string): DiffTint =>
+  line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : "plain";
+
+/** A line of git's own diff, whole: the daemon wrote none of it, so nothing in it is a square or a number. */
+export const gitLine = (line: string): DiffLine => ({
+  tint: tintOf(line),
+  sign: "",
+  number: "",
+  text: line,
+});
+
 /** `line` read: one of another shape (`...` between hunks, `… +3 lines`, a body with no numbers) keeps all its words, with no sign and no number. */
 export function diffLine(line: string): DiffLine {
-  const tint = line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : "plain";
+  const tint = tintOf(line);
   const [, sign = "", number = "", text = line] = NUMBERED.exec(line) ?? [];
   return { tint, sign, number, text };
 }

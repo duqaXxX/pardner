@@ -49,7 +49,7 @@ import {
 import "./files.css";
 
 /** A plain value of the reading, so that a reply that streams draws none of the panel again. */
-const useHeard = <T,>(reading: ReadingStore, read: (state: ReadingState) => T): T =>
+export const useHeard = <T,>(reading: ReadingStore, read: (state: ReadingState) => T): T =>
   useSyncExternalStore(reading.subscribe, () => read(reading.snapshot().reading));
 
 /** The state before anything is asked, which another place's state reads as. */
@@ -63,6 +63,43 @@ function Age({ readAt }: { readAt: number }) {
     return () => clearInterval(timer);
   }, []);
   return <span className="pd-files-age">{updatedWords(readAt, Date.now())}</span>;
+}
+
+/**
+ * The lines under the head's row, which the GitHub panel shows too (the shell of `FilesPanel.swift`): the folder or repository, a second
+ * fact of whose it is with the branch, a link, and how old the list is.
+ */
+export function PanelFacts({
+  name,
+  fact,
+  branch,
+  link,
+  readAt,
+}: {
+  name: string | undefined;
+  fact: string;
+  branch: string | undefined;
+  link?: ReactNode;
+  readAt: number | undefined;
+}) {
+  return (
+    <div className="pd-files-meta">
+      <div>
+        {name !== undefined && <Cut text={shown(name)} className="pd-files-name-of" />}
+        <span className="pd-files-machine">
+          {fact}
+          {branch !== undefined && (
+            <>
+              {" · branch "}
+              <span className="pd-files-branch">{shown(branch)}</span>
+            </>
+          )}
+        </span>
+        {link}
+      </div>
+      {readAt !== undefined && <Age readAt={readAt} />}
+    </div>
+  );
 }
 
 /** The words over the tree, or in its place: update the bot, waiting for it, or what the last request came to. */
@@ -213,21 +250,7 @@ export function FilesPanel({
           </Button>
         }
       >
-        <div className="pd-files-meta">
-          <div>
-            {name !== undefined && <Cut text={shown(name)} className="pd-files-name-of" />}
-            <span className="pd-files-machine">
-              {machineWords(botName)}
-              {branch !== undefined && (
-                <>
-                  {" · branch "}
-                  <span className="pd-files-branch">{shown(branch)}</span>
-                </>
-              )}
-            </span>
-          </div>
-          {readAt !== undefined && <Age readAt={readAt} />}
-        </div>
+        <PanelFacts name={name} fact={machineWords(botName)} branch={branch} readAt={readAt} />
       </PanelHead>
       <div className="pd-panel-body pd-files">
         {place && value ? (

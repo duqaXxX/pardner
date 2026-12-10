@@ -1,0 +1,161 @@
+# The Electron app: GitHub
+
+Back to [Features](../features.md).
+
+The GitHub panel in the right column of the Electron app's main window (`desktop/pages/panels/github/`). The words and
+behaviours follow the Swift app's, in [The app: panels](app-panels.md).
+
+The Electron app is not shipped. What this page describes appears only once a Mac is
+[paired](desktop-pairing.md) by the Electron app's own link.
+
+The functions of this page:
+
+- [The Electron app lists a repository's pull requests, issues and commits in the GitHub panel](#the-electron-app-lists-a-repositorys-pull-requests-issues-and-commits-in-the-github-panel)
+- [The issue and pull request card](#the-issue-and-pull-request-card)
+- [The commit card](#the-commit-card)
+- [The Electron app's GitHub panel ticks items into a message](#the-electron-apps-github-panel-ticks-items-into-a-message)
+- [New issue](#new-issue)
+
+## The Electron app lists a repository's pull requests, issues and commits in the GitHub panel
+
+- Test suite: `test/desktop/panels/github.window.ts`, `test/desktop/panels/github.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- `GitHub pull requests, issues and commits` in the channel's header shows the panel in the right column; the column's
+  head switches between it, `Files` and an open thread. It is offered while `GitHub panel` is `Yes` in
+  [Settings](desktop-settings.md), General, and the bot says the channel's folder has a GitHub remote.
+- The panel asks the open thread's bot, else the channel's first, and never on a timer: each time the panel appears,
+  when the channel or the bot changes, and at `Refresh`. The lists already read stay while a request waits.
+- Its head names the repository, else the folder, how old the list is, whose credentials read it, the default branch and
+  `Open on GitHub`.
+- The tabs `Pull requests`, `Issues` and `Commits` carry their counts, and the issues' count is GitHub's number of open
+  issues. A count of zero is not shown, and where the row does not fit no count is.
+- A pull request shows its title, the pills of its checks, review and draft state, and the line
+  `#n · opened by <login> · updated <age> · <head> into <base>`. An issue shows `In progress` when that is its status on
+  GitHub, then its labels. A commit shows its subject over its short hash, author and day.
+- Past the issues the bot sends, the list ends with `Showing the <n> newest of <total> open issues.`. An empty list says
+  `No open pull requests.`, `No issues.` or `No commits.`. A list the bot could not read has its sentence above it.
+- Before anything is read the panel says `No files read yet.`, as the Swift app does. While a request waits it says
+  `Waiting for <bot>…`; a bot too old gets `Update the bot to see its GitHub pull requests and issues here.`; an answer
+  that is no list says `The GitHub lists could not be read.` over the old lists. The bot's refusal takes the place of
+  the tabs and lists.
+- `Open on GitHub` and the number of a pull request or an issue ask `Open this link?` before they open. An address that
+  is not `https` is drawn as text.
+
+## The issue and pull request card
+
+- Test suite: `test/desktop/panels/item.window.ts`, `test/desktop/panels/item.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- The title of an issue or of a pull request opens a card over the main window, as in the
+  [Swift app](app-panels.md). A pull request's title is text for a bot too old to read the card.
+- The card opens at once on what the list holds: `#n` and the title, the pills and the line of who opened it and when it
+  was updated, and an issue's text, or `This issue has no description.`. It says `Waiting for <bot>…` until the bot
+  answers.
+- With the answer an issue shows `Open`, `Closed`, `Closed as not planned` or `Closed as duplicate`, `In progress`, the
+  dates, then `Labels`, `Assignees` and `Milestone`. A pull request shows `Merged`, `Open` or `Closed`, `Draft`, its
+  branches, the dates, `Checks`, `Review` and the lines added and removed.
+- Below, a pull request's `Checks` (a mark, the name, which asks to open the check's page, the workflow and the time, or
+  `running` or `queued`), `Closed by:` or `Closes:` with the items named, the text or `No description.`, a pull
+  request's `Files` and the comments, oldest first, each with its author, its date and a review's state.
+- A text or a comment over 16,000 bytes is drawn as plain monospace text in a box of its own. The card says
+  `This text is cut.`, `<n> more files` and `<n> earlier comments not shown` for what the bot left out.
+- While a pull request shown has a check pending, the card asks the bot for it again every 15 seconds.
+- A reference of the same repository opens that item's card, with no arrows when the list does not hold it. Another
+  repository's asks `Open this link?`.
+- Left, Right, the `Previous` and `Next` buttons move through the list as it was when the card opened. The card keeps the
+  last 8 items it read until it closes.
+- The bar has `Open on GitHub`, `Read from the list at <date and time>` and the place, such as `3 of 17`.
+- `Esc`, `Close the issue` or `Close the pull request`, a change of channel and, with the panel drawn behind the card, a
+  change of its bot close the card and delete the request that waits with its answer; the end of the pairing closes it
+  too. A click on the scrim does nothing. With `GitHub panel` turned off the card stays, and a move to an item not read
+  says so.
+- A refusal is the bot's sentence; a restart, a request the bot could not read, an answer that is no card and a request
+  that did not go say so, with `Read again`.
+
+## The commit card
+
+- Test suite: `test/desktop/panels/commit.window.ts`, `test/desktop/panels/commit.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- In the Electron app a commit's subject in the `Commits` tab opens a card over the main window, as in the
+  [Swift app](app-panels.md#in-the-app-a-commit-of-the-github-panel-opens-in-a-card-with-its-files-and-diff). The card
+  holds the commits the tab showed when it opened, so a newer list does not reorder them.
+- The header is the subject, then the short hash, the author and the day, from the list. Below, once the bot answers:
+  the message, `Author`, `Committer` when the name or the time differs, `Hash`, `Parents`, the count of the files
+  changed and a fold for each file. A merge says `Changes against the first parent.`.
+- A commit with one file opens its fold and one with more starts folded. A diff keeps git's lines, tinted by their first
+  character, with hidden code points written as their numbers. A file with no diff says why, and a diff, a message or a
+  list of files that the bot cut says so.
+- Left, Right, `Previous commit` and `Next commit` move through the commits. The card keeps the last 8 it read until
+  it closes, and a move to a commit it does not hold asks the bot for it.
+- `Open on GitHub` asks `Open this link?` before it opens. The bar also says the place, such as `3 of 30`.
+- `Esc`, `Close the commit`, a change of channel and, with the panel drawn behind the card, a change of its bot close
+  the card and delete the request that waits with its answer; the end of the pairing closes it too. A click on the
+  scrim does nothing. With `GitHub panel` turned off the card stays, and a move to a commit not read says so.
+- While the bot has not answered the card says `Waiting for <bot>…`. A bot too old gets
+  `Update the bot to read a commit here.`. A refusal is the bot's sentence; a restart, a request the bot could not read,
+  an answer that is no commit and a request that did not go say so, with `Read again`.
+
+## The Electron app's GitHub panel ticks items into a message
+
+- Test suite: `test/desktop/panels/github.window.ts`, `test/desktop/composer/ticks.test.ts`, `test/desktop/composer/panel.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- The panel's foot is a composer of its own, with `Send to` for a new thread or one of the bot's, as the
+  [Files panel's](desktop-files.md#the-electron-apps-files-panel-ticks-files-into-a-message) is.
+- A box on each row ticks the item. A ticked item is a chip over the field (`PR #18`, `Issue #4`, a short hash), and
+  its line goes under the message's text: `Pull request #18 <title>: <address>`, `Issue #4 <title>: <address>` or
+  `Commit <short hash> <subject>`.
+- Ticks go with the bot and the repository they came from, so another panel's ticks are dropped when you switch to this
+  one.
+
+## New issue
+
+- Test suite: `test/desktop/panels/issue.window.ts`, `test/desktop/panels/issue.test.ts`, `test/desktop/panels/issue-templates.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- `New issue` on the panel's `Issues` tab opens a window of its own, titled `New issue`, for the channel and its bot.
+  A second press for the same channel and bot brings it forward; one for another channel or bot takes its place. `Esc`
+  or the window's close button closes it, and what was typed goes. The window also closes when the pairing ends.
+- The window asks the bot for the repository's issue templates once, showing `Waiting for <bot>…` meanwhile. With
+  templates or contact links it offers `Choose a template`: each template with its description, `Blank issue` where
+  the repository allows it (with `Maintainers only` when GitHub says so) and the contact links, which ask `Open this link?` before they open. A
+  template with a field the window cannot fill says `This template needs a field that cannot be filled here.` and
+  offers `Open on GitHub`. A bot that lists no templates, or a listing that fails, leaves the plain form.
+- The form has `Title`, whose hint names the repository and whose GitHub credentials open the issue, then `Text`,
+  whose last line says `Opened from Pardner by <your name>`. A Markdown template fills both; a form template shows its
+  own fields (a line, a text, a menu with `None`, ticks) with `Required` where GitHub asks for an answer, and
+  `Choose another template` goes back to the chooser.
+- `Create`, or Return outside a field of several lines, is on once the title and every required field are filled. It
+  sends one request: while it waits the window says `Waiting for <bot>…` and nothing more can be sent. The answer is
+  the link `Opened issue #n`, and the panel reads its lists again; a bot that restarted before answering also has the
+  lists read again, since the issue may exist.
+- Otherwise the window keeps what was typed and says why: the bot's own sentence, or one of `<bot> restarted before it
+  answered. The issue may exist: check the repository before creating it again.`, `<bot> could not read the request. Try
+  again.`, `The text is too long to send. Shorten it and try again.`, `Update the bot to create issues from here.`, `The GitHub panel is turned off in
+  Settings. Turn it on to create issues.`, `The bot no longer reads templates. Choose Blank issue or update the bot.`,
+  `The request could not be sent. Check the repository before creating the issue again.` or
+  `The bot's answer could not be read. Check the repository before creating the issue again.`
+- A window closed while its request waits leaves the request in the hidden channel the panels ask through; the panel
+  reads its lists again when the answer comes.

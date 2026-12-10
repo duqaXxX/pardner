@@ -1,0 +1,225 @@
+/* The GitHub panel (`GithubPanelContent.swift`): the tabs, the rows of the three lists and the alert. Its header is the Files panel's. */
+
+/* With the repository's link the header is the narrow arrangement of `FilesPanel.swift`: the name and the age, then whose credentials and the link. */
+.pd-files-meta:has(.pd-github-page) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+}
+
+.pd-files-meta:has(.pd-github-page) > div {
+  display: contents;
+}
+
+.pd-files-meta:has(.pd-github-page) .pd-files-name-of {
+  grid-area: 1 / 1;
+  justify-self: start;
+}
+
+.pd-files-meta:has(.pd-github-page) .pd-files-age {
+  grid-area: 1 / 2;
+  justify-self: end;
+}
+
+.pd-files-meta:has(.pd-github-page) .pd-files-machine {
+  grid-area: 2 / 1;
+}
+
+.pd-github-page {
+  grid-area: 2 / 2;
+  white-space: nowrap;
+}
+
+.pd-github {
+  display: flex;
+  flex-direction: column;
+}
+
+.pd-github > * {
+  flex: none;
+}
+
+/* The room the row of tabs has between the panel's margins: it is measured against it (`tabs.tsx`). */
+.pd-github-tabs {
+  display: flex;
+  overflow: hidden;
+  margin: 14px var(--space-margin) 0;
+}
+
+.pd-github-tabs .pd-github-count {
+  margin-left: 6px;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.pd-github-tabs[data-narrow] .pd-github-count {
+  display: none;
+}
+
+.pd-github-hint,
+.pd-github-foot {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-github-hint {
+  padding: 10px var(--space-margin) 6px;
+}
+
+.pd-github-foot {
+  padding: 8px var(--space-margin);
+}
+
+.pd-github-new {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px var(--space-margin) 6px;
+}
+
+.pd-github > .pd-github-list {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 8px 0;
+}
+
+.pd-github-status,
+.pd-github-empty,
+.pd-github-end {
+  margin: 0;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+.pd-github-status {
+  padding: 0 12px 6px;
+  font-size: 12px;
+}
+
+.pd-github-empty {
+  padding: 12px;
+  font-size: 13px;
+}
+
+.pd-github-end {
+  padding: 12px;
+  font-size: 12px;
+}
+
+.pd-github-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pd-github-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 8px;
+}
+
+.pd-github-row[data-ticked] {
+  background: var(--color-select);
+}
+
+/* Level with the middle of the title's first line, which is 20 px high under 10 px of padding. */
+.pd-github-row > input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 12.5px 2.5px 0;
+  accent-color: var(--color-brand);
+}
+
+.pd-github-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 0;
+}
+
+.pd-github-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 8px;
+}
+
+.pd-github-title {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.pd-github-list[data-list="issues"] .pd-github-title {
+  font-size: 12px;
+}
+
+.pd-github-heading .pd-pill {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+/* One line; the padding keeps a link's focus ring inside what is cut. */
+.pd-github-line {
+  overflow: hidden;
+  margin: 0 -3px;
+  padding: 0 3px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-github-sha {
+  margin-right: 8px;
+  color: var(--color-brand-text);
+  font-family: var(--font-mono);
+}
+
+.pd-github-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--color-agent-soft);
+  color: var(--color-agent-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pd-github-alert svg {
+  flex: none;
+  margin-top: 2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pd-github-alert p {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}

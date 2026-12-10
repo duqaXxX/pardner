@@ -1,0 +1,494 @@
+/**
+ * The GitHub panel's rules (`GithubList`, `GithubWords` and `PanelAge` of the Swift app; P8 plan 4): the bot's blob, the pills and the
+ * lines of a row, the words, the address a number opens and the page of a repository, with the cases of `GithubListTests`; and what the
+ * panel keeps while it is not drawn (`GithubPanelModel`), over the exchange, with the cases of `GithubPanelModelTests` that are not the
+ * exchange's own (`exchange.test.ts`) nor a card's. Synthetic content.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { type TestContext, test } from "node:test";
+import { ageWords } from "../../../desktop/pages/panels/files/words.ts";
+import {
+  address,
+  commitLine,
+  failureOf,
+  type GithubIssue,
+  type GithubList,
+  type GithubPull,
+  githubDate,
+  issueLine,
+  issuePills,
+  openIssues,
+  pullLine,
+  pullPills,
+  readGithub,
+  repositoryPage,
+} from "../../../desktop/pages/panels/github/list.ts";
+import { createGithubModel, keptAt } from "../../../desktop/pages/panels/github/model.ts";
+import {
+  credentialsWords,
+  GITHUB_WORDS,
+  named,
+  showingWords,
+} from "../../../desktop/pages/panels/github/words.ts";
+import { dateTime } from "../../../desktop/pages/shared/reading/naming.ts";
+import { answerFile, BOT, exchangeRig, fileBytes, PLACE, SERVED, SHOWN, until } from "./rig.ts";
+
+const REGION = { locale: "en-US", timeZone: "UTC" };
+const bytes = (value: unknown) =>
+  new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value));
+const at = (iso: string) => Date.parse(iso);
+
+const RECORDED = (
+  JSON.parse(
+    readFileSync(join(import.meta.dirname, "../../chat/relay/panel-answers.json"), "utf8"),
+  ) as { cases: { name: string; blob: unknown }[] }
+).cases.find((one) => one.name === "github")?.blob;
+
+const pull = (more: Partial<GithubPull> = {}): GithubPull => ({
+  number: 18,
+  title: "Add a flag",
+  author: "ada",
+  updatedAt: "2026-12-02T08:00:00Z",
+  isDraft: false,
+  headRefName: "feat/flag",
+  baseRefName: "main",
+  reviewDecision: "",
+  checks: "none",
+  url: "https://github.com/o/demo/pull/18",
+  ...more,
+});
+
+const issue = (more: Partial<GithubIssue> = {}): GithubIssue => ({
+  number: 7,
+  title: "Crash",
+  state: "OPEN",
+  labels: [],
+  author: "bob",
+  comments: 0,
+  updatedAt: "2026-12-01T09:00:00Z",
+  body: "",
+  url: "https://github.com/o/demo/issues/7",
+  ...more,
+});
+
+const list = (more: Record<string, unknown> = {}) => ({
+  repository: "o/demo",
+  defaultBranch: "main",
+  readAt: 1_700_000_000_000,
+  prs: [],
+  issues: [],
+  commits: [],
+  errors: [],
+  ...more,
+});
+
+// MARK: the blob
+
+test("the blob the bot's code writes is read with all it holds", () => {
+  assert.ok(RECORDED, "the fixture has a github case");
+  assert.deepEqual(readGithub(bytes(RECORDED)), RECORDED);
+});
+
+test("a field an older bot does not send may be left out, and an unknown one is skipped", () => {
+  const { createdAt, closedAt, status, ...old } = issue({
+    createdAt: "",
+    closedAt: "",
+    status: "",
+  });
+  const read = readGithub(bytes(list({ issues: [old], later: { anything: 1 } })));
+  assert.equal(read?.openIssues, undefined);
+  assert.equal(read?.issues[0]?.status, undefined);
+  assert.equal(read?.issues[0]?.createdAt, undefined);
+});
+
+test("a repository or a branch the bot could not name is null", () => {
+  const errors = [{ source: "commits", message: "git could not read the commits." }];
+  const read = readGithub(bytes(list({ repository: null, defaultBranch: null, errors })));
+  assert.ok(read);
+  assert.equal(read.repository, undefined);
+  assert.equal(read.defaultBranch, undefined);
+  assert.equal(failureOf(read, "commits"), "git could not read the commits.");
+  assert.equal(failureOf(read, "prs"), undefined);
+});
+
+test("bytes that are no list read as none", () => {
+  const bad: unknown[] = [
+    "",
+    "not json",
+    "null",
+    "[]",
+    { repository: "o/demo" },
+    list({ readAt: "1" }),
+    list({ repository: 4 }),
+    list({ defaultBranch: false }),
+    list({ openIssues: 1.5 }),
+    list({ openIssues: "2" }),
+    list({ prs: {} }),
+    list({ prs: [null] }),
+    list({ prs: [{ ...pull(), author: null }] }),
+    list({ prs: [{ ...pull(), number: 1.5 }] }),
+    list({ prs: [{ ...pull(), isDraft: "no" }] }),
+    list({ issues: [{ ...issue(), labels: [{ name: 1, color: "" }] }] }),
+    list({ issues: [{ ...issue(), comments: "3" }] }),
+    list({ issues: [{ ...issue(), status: 3 }] }),
+    list({ commits: [{ sha: "a", author: "b", date: "c" }] }),
+    list({ errors: [{ source: "prs" }] }),
+  ];
+  for (const value of bad) assert.equal(readGithub(bytes(value)), undefined, JSON.stringify(value));
+  assert.equal(readGithub(new Uint8Array([0x7b, 0xff, 0x7d])), undefined, "not UTF-8");
+});
+
+test("the tab lists the open issues, whatever the case of the word", () => {
+  const issues = ["OPEN", "open", "CLOSED", ""].map((state, n) => issue({ number: n, state }));
+  const read = readGithub(bytes(list({ issues }))) as GithubList;
+  assert.deepEqual(
+    openIssues(read).map((one) => one.number),
+    [0, 1],
+  );
+});
+
+// MARK: the pills
+
+const pillTexts = (checks: string) => pullPills(pull({ checks })).map((pill) => pill.text);
+
+test("the checks pill follows the bot's words, with counts only when they are two numbers that fit", () => {
+  assert.deepEqual(pullPills(pull({ checks: "passed" })), [
+    { text: "Checks passed", tone: "good" },
+  ]);
+  assert.deepEqual(pullPills(pull({ checks: "pending 4/9" })), [
+    { text: "Checks pending 4/9", tone: "waiting", spoken: "Checks pending, 4 of 9 done" },
+  ]);
+  assert.deepEqual(pillTexts("pending 0/1"), ["Checks pending 0/1"]);
+  assert.deepEqual(pillTexts("pending 12/30"), ["Checks pending 12/30"]);
+  for (const odd of [
+    "pending ",
+    "pending 4",
+    "pending x/9",
+    "pending 4/x",
+    "pending 4/9/1",
+    "pending 10/9",
+    "pending 4/0",
+    "pending -1/9",
+    "pending +4/9",
+    "pending 4 / 9",
+    "pending /9",
+    "pending 4/",
+    `pending 1/${"9".repeat(40)}`,
+  ])
+    assert.deepEqual(
+      pullPills(pull({ checks: odd })),
+      [{ text: "Checks pending", tone: "waiting" }],
+      odd,
+    );
+  assert.deepEqual(pullPills(pull({ checks: "failing 1" })), [
+    { text: "1 check failing", tone: "bad" },
+  ]);
+  assert.deepEqual(pillTexts("failing 12"), ["12 checks failing"]);
+  for (const odd of [
+    "none",
+    "",
+    "failing",
+    "failing ",
+    "failing x",
+    "failing 0",
+    "failing -1",
+    "failing 1.5",
+    "unknown",
+    "pending",
+    "pendingx",
+    "Pending",
+  ])
+    assert.deepEqual(pillTexts(odd), [], odd);
+});
+
+test("the review pill follows gh's decision, and a draft's comes after the others", () => {
+  const review = (reviewDecision: string) => pullPills(pull({ reviewDecision }));
+  assert.deepEqual(review("REVIEW_REQUIRED"), [{ text: "Review required", tone: "waiting" }]);
+  assert.deepEqual(review("CHANGES_REQUESTED"), [{ text: "Changes requested", tone: "bad" }]);
+  assert.deepEqual(review("APPROVED"), [{ text: "Approved", tone: "good" }]);
+  assert.deepEqual(review(""), []);
+  assert.deepEqual(review("SOMETHING_LATER"), []);
+  assert.deepEqual(
+    pullPills(pull({ checks: "passed", reviewDecision: "APPROVED", isDraft: true })).map(
+      (pill) => pill.text,
+    ),
+    ["Checks passed", "Approved", "Draft"],
+  );
+  assert.deepEqual(pullPills(pull({ isDraft: true })), [{ text: "Draft", tone: "neutral" }]);
+});
+
+test("an issue's pills are its In progress status, then its labels; no other status shows", () => {
+  const labels = [{ name: "bug", color: "d73a4a" }];
+  assert.deepEqual(issuePills(issue({ status: "In progress", labels })), [
+    { text: "In progress", tone: "waiting" },
+    { text: "bug", tone: "neutral" },
+  ]);
+  assert.deepEqual(issuePills(issue({ status: "Backlog" })), []);
+  assert.deepEqual(issuePills(issue()), []);
+});
+
+// MARK: the lines
+
+test("a pull request's line names the author, the age and the branches, and leaves out what is empty", () => {
+  const now = at("2026-12-02T08:05:00Z");
+  assert.equal(
+    pullLine(pull(), now, REGION),
+    "#18 · opened by ada · updated 5 min ago · feat/flag into main",
+  );
+  assert.equal(
+    pullLine(
+      pull({ number: 7, author: "", updatedAt: "not a date", headRefName: "" }),
+      now,
+      REGION,
+    ),
+    "#7",
+  );
+});
+
+test("an issue's line adds its comments, and a commit's holds its author and day", () => {
+  const now = at("2026-12-02T09:00:00Z");
+  const day = dateTime(at("2026-12-01T09:00:00Z"), REGION);
+  assert.equal(
+    issueLine(issue({ comments: 3 }), now, REGION),
+    `#7 · opened by bob · updated ${day} · 3 comments`,
+  );
+  assert.equal(issueLine(issue(), now, REGION), `#7 · opened by bob · updated ${day}`);
+  assert.equal(
+    issueLine(issue({ author: "", updatedAt: "", comments: 1 }), now, REGION),
+    "#7 · 1 comment",
+  );
+  const commit = { sha: "a".repeat(40), subject: "s", date: "2026-12-03T11:00:00+01:00" };
+  assert.equal(
+    commitLine({ ...commit, author: "Ada" }, REGION),
+    `Ada · ${dateTime(at(commit.date), REGION)}`,
+  );
+  assert.equal(commitLine({ ...commit, author: "", date: "" }, REGION), "");
+});
+
+test("a name in a line shows its hidden code points", () => {
+  const line = pullLine(pull({ author: "a‮b", headRefName: "x​y", updatedAt: "" }), 0, REGION);
+  assert.equal(line, "#18 · opened by a[U+202E]b · x[U+200B]y into main");
+});
+
+test("times of gh and of git are read, with or without fractions, and nothing else", () => {
+  assert.equal(githubDate("2026-12-03T10:00:00Z"), githubDate("2026-12-03T11:00:00+01:00"));
+  assert.equal(githubDate("2026-12-03T10:00:00.250Z"), at("2026-12-03T10:00:00.250Z"));
+  for (const bad of ["", "yesterday", "2026", "2026-12-03", "Dec 3, 2026", "2026-13-03T10:00:00Z"])
+    assert.equal(githubDate(bad), undefined, bad);
+});
+
+test("the age words are the Files panel's, a clock a little ahead reading just now", () => {
+  const now = 1_700_000_000_000;
+  assert.equal(ageWords(now - 59_000, now), "just now");
+  assert.equal(ageWords(now - 60_000, now), "1 min ago");
+  assert.equal(ageWords(now - 3_600_000, now), "1 h ago");
+  assert.equal(ageWords(now - 86_400_000, now, REGION), dateTime(now - 86_400_000, REGION));
+  assert.equal(ageWords(now + 30_000, now), "just now");
+});
+
+// MARK: addresses
+
+test("only an https address of a host is opened", () => {
+  const good = "https://github.com/o/demo/pull/18";
+  assert.equal(address(good), good);
+  for (const bad of [
+    "http://github.com/o/demo",
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "github.com/o/demo",
+    "",
+    "https://",
+    "https:github.com/o",
+    "ssh://github.com/o/demo",
+    "https://user@example.com/o",
+    "https://127.0.0.1/o",
+  ])
+    assert.equal(address(bad), undefined, bad);
+});
+
+test("the repository's page is built from an owner and a name alone", () => {
+  assert.equal(repositoryPage("o/demo"), "https://github.com/o/demo");
+  assert.equal(
+    repositoryPage("mona_octocorp/my.repo-2"),
+    "https://github.com/mona_octocorp/my.repo-2",
+  );
+  assert.equal(repositoryPage("o/.github"), "https://github.com/o/.github");
+  assert.equal(repositoryPage("o/a.."), "https://github.com/o/a..");
+  for (const bad of [
+    undefined,
+    "",
+    "o",
+    "o/demo/extra",
+    "../x/y",
+    "o/ demo",
+    "o/de mo",
+    "-o/demo",
+    "https://evil.example/x",
+    "o/demo?x=1",
+    "o/demo#x",
+    "o/demo\n",
+    "o/..",
+    "o/.",
+    "o/...",
+  ])
+    assert.equal(repositoryPage(bad), undefined, JSON.stringify(bad));
+});
+
+// MARK: words
+
+test("the bot's machine is read as the bot's name, whatever the name holds", () => {
+  assert.equal(
+    named("gh is not installed on the bot's machine.", "mini"),
+    "gh is not installed on mini's machine.",
+  );
+  assert.equal(
+    named("gh on the bot's machine is not signed in.", "$& $1"),
+    "gh on $& $1's machine is not signed in.",
+  );
+  assert.equal(
+    named("This folder has no GitHub remote.", "mini"),
+    "This folder has no GitHub remote.",
+  );
+});
+
+test("the header's, the issues' end and the failures' words", () => {
+  assert.equal(credentialsWords("mini"), "Read with mini's credentials");
+  assert.equal(credentialsWords(undefined), "No bot is set up here");
+  assert.equal(showingWords(250, 1412), "Showing the 250 newest of 1412 open issues.");
+  assert.equal(GITHUB_WORDS.notSent, "The request could not be sent. Refresh to try again.");
+  assert.equal(
+    GITHUB_WORDS.restarted("mini"),
+    "mini restarted before sending the GitHub lists. Refresh to ask again.",
+  );
+  assert.equal(
+    GITHUB_WORDS.notRead("mini"),
+    "mini could not read the request. Refresh to ask again.",
+  );
+});
+
+// MARK: what the panel keeps
+
+function modelRig(t: TestContext, options: Parameters<typeof exchangeRig>[1] = {}) {
+  const r = exchangeRig(t, options);
+  return { r, model: createGithubModel(r.exchange) };
+}
+
+const BOB = { ...PLACE, bot: BOT.replaceAll("03", "07") };
+
+/** The bot answers request `n` with `value`, and the model has read it. */
+async function read(
+  { r, model }: ReturnType<typeof modelRig>,
+  n = 0,
+  value: unknown = RECORDED,
+): Promise<void> {
+  await r.requests(n + 1);
+  await r.echo(n);
+  r.answers.fetch = [fileBytes(JSON.stringify(value))];
+  r.reply(n, {
+    content: { markdown: "", panel: "github" },
+    files: [answerFile(0xb1 + n, "github.json")],
+  });
+  await until(() => model.list.snapshot().step === "done", `the answer ${n}`);
+}
+
+test("the request is a top level github prompt of the Panels channel, about the channel alone", async (t) => {
+  const rig = modelRig(t);
+  rig.model.follow(PLACE, "ab12", { reload: true });
+  await rig.r.requests(1);
+  const [request] = rig.r.sent;
+  assert.equal(request?.text, "/github");
+  assert.equal(request?.panel, "github");
+  assert.deepEqual(request?.about, { channel: SHOWN });
+  assert.equal(request?.thread, undefined);
+  await read(rig);
+  assert.deepEqual(rig.model.list.snapshot().value, RECORDED);
+});
+
+test("nothing is asked of a bot that does not serve github, nor with the setting off", (t) => {
+  const old = modelRig(t);
+  old.r.profile(["files"]);
+  old.model.follow(PLACE, undefined, { reload: true });
+  old.model.list.refresh();
+  assert.equal(old.model.list.snapshot().served, false);
+  assert.equal(old.model.list.snapshot().step, "idle");
+  assert.equal(old.r.sent.length, 0);
+
+  const off = modelRig(t, { githubPanel: false });
+  off.model.follow(PLACE, undefined, { reload: true });
+  off.model.list.refresh();
+  assert.equal(off.model.list.snapshot().step, "idle");
+});
+
+test("another thread of the channel asks nothing and moves the picker; the owner's pick stays", async (t) => {
+  const { r, model } = modelRig(t);
+  model.follow(PLACE, "ab12");
+  assert.equal(model.get().target, "ab12", "the picker starts on the open thread");
+  model.pick(undefined);
+  model.follow(PLACE, "ab12");
+  assert.equal(model.get().target, undefined);
+  model.follow(PLACE, "cd34");
+  assert.equal(model.get().target, "cd34");
+  model.follow(PLACE, undefined);
+  assert.equal(model.get().target, undefined);
+  await r.requests(1);
+});
+
+test("the panel shown again asks again; another channel or bot forgets the lists and the tab", async (t) => {
+  const rig = modelRig(t);
+  const { r, model } = rig;
+  model.follow(PLACE, undefined, { reload: true });
+  await read(rig);
+  model.setTab("commits");
+  model.follow(PLACE, "ab12", { reload: true });
+  await r.requests(2);
+  assert.equal(model.get().tab, "commits");
+  assert.ok(model.list.snapshot().value, "the old list stays while the new one is asked");
+  assert.equal(keptAt(model.get(), PLACE, "ab12"), model.get());
+  assert.equal(keptAt(model.get(), BOB, "ab12").tab, "pulls");
+  r.devices();
+  model.follow(BOB, undefined);
+  assert.equal(model.list.snapshot().value, undefined);
+  assert.equal(model.get().tab, "pulls");
+});
+
+test("with no bot nothing is asked", (t) => {
+  const { r, model } = modelRig(t);
+  model.follow(undefined, undefined, { reload: true });
+  assert.equal(model.list.snapshot().step, "idle");
+  assert.equal(r.sent.length, 0);
+});
+
+test("a list that cannot be read keeps the old one and says so", async (t) => {
+  const rig = modelRig(t);
+  const { r, model } = rig;
+  model.follow(PLACE, undefined);
+  await read(rig);
+  model.list.refresh();
+  await r.requests(2);
+  await r.echo(1);
+  r.answers.fetch = [fileBytes("not json")];
+  r.reply(1, {
+    content: { markdown: "", panel: "github" },
+    files: [answerFile(0xc2, "github.json")],
+  });
+  await until(() => model.list.snapshot().step === "failed", "unreadable");
+  assert.equal(model.list.snapshot().sentence, "The GitHub lists could not be read.");
+  assert.deepEqual(model.list.snapshot().value, RECORDED);
+});
+
+test("the list is asked again from outside only while the panel is still about that place", async (t) => {
+  const rig = modelRig(t);
+  const { r, model } = rig;
+  model.refreshed(PLACE);
+  assert.equal(r.sent.length, 0, "a panel never shown has nothing to ask again");
+  model.follow(PLACE, undefined);
+  await read(rig);
+  model.refreshed(BOB);
+  assert.equal(model.list.snapshot().step, "done");
+  // The thread of a form's place is no part of the lists' place.
+  model.refreshed({ ...PLACE, thread: "ab12" });
+  await r.requests(2);
+  assert.ok(SERVED.includes("github"));
+});

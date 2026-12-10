@@ -39,11 +39,15 @@ export function headerName(
   return folder.split("/").findLast((part) => part !== "") ?? folder;
 }
 
-/** How old the list is; a time a little ahead of this clock reads `just now`. */
-export function updatedWords(readAt: number, now: number, region: Region = {}): string {
-  const seconds = (now - readAt) / 1000;
-  if (seconds < 60) return "Updated just now";
-  if (seconds < 3600) return `Updated ${Math.trunc(seconds / 60)} min ago`;
-  if (seconds < 86_400) return `Updated ${Math.trunc(seconds / 3600)} h ago`;
-  return `Updated ${dateTime(readAt, region)}`;
+/** How long ago, as the panels' headers and rows say it; a time a little ahead of this clock reads `just now`. */
+export function ageWords(at: number, now: number, region: Region = {}): string {
+  const seconds = (now - at) / 1000;
+  if (seconds < 60) return "just now";
+  if (seconds < 3600) return `${Math.trunc(seconds / 60)} min ago`;
+  if (seconds < 86_400) return `${Math.trunc(seconds / 3600)} h ago`;
+  return dateTime(at, region);
 }
+
+/** How old the list is. */
+export const updatedWords = (readAt: number, now: number, region: Region = {}): string =>
+  `Updated ${ageWords(readAt, now, region)}`;

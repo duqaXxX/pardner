@@ -2,12 +2,12 @@
  * The main window (P3, unit S5): the pairing's screens until this Mac is paired, then the start cover over the frame with the sidebar and its usage
  * boxes, the other-key bar, the shown channel's conversation under its header, or the empty window, the right column beside it, and the
  * deletion's alerts. The right column draws the open thread's panel, or the Files or the GitHub panel over it (`panels/column/side.ts`);
- * the Files panel (P8) is the shell's own, with what it keeps for each pairing.
+ * the Files and GitHub panels (P8) are the shell's own, with what each keeps for each pairing, and so are the GitHub panel's cards.
  * The thread's requests are answered by their cards, on the window's answer store. The sessions board takes the conversation's place while
- * it is on (a flag of the window, never saved): the column is then on the chosen thread of any channel. The parts that come later each take
- * one import and one slot here: the GitHub panel and its card among the slots (P8). The
- * composer's parts (P7) stand in the conversation's and the panel's slots, each drawn from the controller of its place, and Stop is the
- * composer's too. The file viewer's card (P8) is the shell's own, over one exchange for each pairing.
+ * it is on (a flag of the window, never saved): the column is then on the chosen thread of any channel. A part that comes later takes one
+ * import and one slot here. The composer's parts (P7) stand in the conversation's and
+ * the panel's slots, each drawn from the controller of its place, and Stop is the composer's too. The file viewer's card (P8) is the
+ * shell's own, over one exchange for each pairing.
  */
 import {
   useCallback,
@@ -41,6 +41,11 @@ import {
 import { mainExchange } from "../panels/exchange/exchange.ts";
 import { createFilesModel } from "../panels/files/model.ts";
 import { FilesPanel } from "../panels/files/panel.tsx";
+import { CommitCard } from "../panels/github/commit-card.tsx";
+import { ItemCard } from "../panels/github/item-card.tsx";
+import { createGithubModel } from "../panels/github/model.ts";
+import { GithubPanel } from "../panels/github/panel.tsx";
+import { issueOpener } from "../panels/issue/opener.ts";
 import { useCardHoldsThread, ViewerCard } from "../panels/viewer/card.tsx";
 import { createViewer, homeOf } from "../panels/viewer/model.ts";
 import type { Openers } from "../panels/viewer/openers.ts";
@@ -110,7 +115,14 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const newPanels = () => {
     const githubPanel = () => layout.get().githubPanel;
     const exchange = mainExchange({ host, reading, link: shell.link, githubPanel });
-    return { exchange, viewer: createViewer(exchange), files: createFilesModel(exchange) };
+    const github = createGithubModel(exchange);
+    return {
+      exchange,
+      viewer: createViewer(exchange),
+      files: createFilesModel(exchange),
+      github,
+      issue: issueOpener({ host, reading, link: shell.link, gate: exchange.gate, github }),
+    };
   };
   const [panels, setPanels] = useState(newPanels);
   // A link whose process starts again says `starting`: a paired window stays as it is, with its light amber (plan 9).
@@ -147,6 +159,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     () => () => {
       viewer.stop();
       panels.exchange.stop();
+      panels.issue.stop();
     },
     [panels, viewer],
   );
@@ -170,6 +183,25 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     home && viewedThread !== undefined && !viewed?.threadHidden
       ? { channel: home.channel, thread: viewedThread }
       : undefined;
+  // The GitHub panel's card open, of the channel on the column from the render itself: the close below runs after it.
+  const { commit, item } = panels.github;
+  const committing = useSyncExternalStore(commit.subscribe, () => {
+    const card = commit.get();
+    // With no card and no channel both sides would be `undefined`.
+    return card !== undefined && card.place.channel === at;
+  });
+  const itemShown = useSyncExternalStore(item.subscribe, () => {
+    const card = item.get();
+    return card !== undefined && card.place.channel === at;
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the cleanup runs when the column's channel changes
+  useLayoutEffect(
+    () => () => {
+      commit.close();
+      item.close();
+    },
+    [commit, item, at],
+  );
   // The key alone is read here: a streamed part renders the conversation, not the whole window.
   const open = useSyncExternalStore(reading.subscribe, () =>
     openThread(reading.snapshot().reading, held, at),
@@ -182,7 +214,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const offersGithub = useSyncExternalStore(
     reading.subscribe,
     () =>
-      slots?.github !== undefined &&
+      (slots === undefined || slots.github !== undefined) &&
       githubOffered(reading.snapshot().reading, githubPanel, at, open),
   );
   const offered: Offered = {
@@ -207,7 +239,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
       <PanelSelector options={options} value={column} onChange={show} />
     );
   // A slot written as `shown && <Card />` is no card while `shown` is false.
-  const covered = viewed !== undefined || Boolean(slots?.card);
+  const covered = viewed !== undefined || committing || itemShown || Boolean(slots?.card);
   const onScreen = drawsThread(column, covered);
   const placed = at === undefined || open === undefined ? undefined : placeKey(at, open);
 
@@ -254,6 +286,18 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
         reading={reading}
         composers={composers}
         stores={stores}
+      />
+    ),
+    github: (side) => (
+      <GithubPanel
+        at={side}
+        openCommit={panels.github.openCommit}
+        openItem={panels.github.openItem}
+        model={panels.github}
+        reading={reading}
+        composers={composers}
+        stores={stores}
+        newIssue={panels.issue.open}
       />
     ),
   };
@@ -525,6 +569,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
             )
           }
         />
+      ) : committing ? (
+        <CommitCard card={commit} reading={reading} on={githubPanel} />
+      ) : itemShown ? (
+        <ItemCard card={item} reading={reading} on={githubPanel} />
       ) : (
         slots?.card
       )}
