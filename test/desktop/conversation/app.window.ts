@@ -37,6 +37,7 @@ after(() => page.close());
 
 // A channel that sorts before the talk's own, so that a replay that brings it first shows it first.
 const FIRST = channelId(0);
+const ACTIONS = '#pd-header [aria-label="Channel actions"]';
 const BAND = ".pd-block[data-selected]";
 const block = (ref: Ref) => `.pd-block[data-message="${keyOf(ref)}"]`;
 const has = (selector: string) => `document.querySelector(${literal(selector)}) !== null`;
@@ -77,25 +78,25 @@ test("the header is the title row alone above its line, 54 high in both themes",
     assert.ok(Math.abs(title.top + title.height / 2 - (header.top + 27)) <= 2, "centred");
     assert.equal(title.left - header.left, 20);
   }
-  assert.equal(await count(page, "#pd-header button"), 1);
-  assert.equal(
-    await page.eval(`document.querySelector("#pd-header button").ariaLabel`),
-    "Channel actions",
+  assert.deepEqual(
+    await page.eval(`[...document.querySelectorAll("#pd-header button")].map((e) => e.ariaLabel)`),
+    ["Files on the bot machine", "Channel actions"],
   );
-  assert.equal(await page.style("#pd-header button", "app-region"), "no-drag");
+  assert.equal(await page.style(ACTIONS, "app-region"), "no-drag");
 });
 
 test("a long name keeps one line and leaves the button its place, and a name is text", async () => {
   await app(new Talk());
   await tell(page, names([[CHANNEL_ID, `<b>${"very-long-name ".repeat(40)}`]]));
   await page.until(`document.querySelector("#pd-header h1").textContent.startsWith("#<b>")`);
-  const [header, title, button] = [
+  const [header, title, first, button] = [
     await rect(page, "#pd-header"),
     await rect(page, "#pd-header h1"),
     await rect(page, "#pd-header button"),
+    await rect(page, ACTIONS),
   ];
   assert.equal(title.height, 22);
-  assert.ok(title.right <= button.left);
+  assert.ok(title.right <= first.left);
   assert.equal(button.right, header.right - 20);
   assert.equal(await count(page, "#pd-header h1 b"), 0);
 });
@@ -113,7 +114,7 @@ const menu = (rename: boolean, remove: boolean) => ({
 /** Clicks `…` and gives the menu the page popped. */
 async function actions() {
   const popped = (await calls(page, "popMenu")).length;
-  await page.click("#pd-header button");
+  await page.click(ACTIONS);
   await waitFor("the menu", async () => (await calls(page, "popMenu")).length > popped);
   return (await calls(page, "popMenu")).at(-1);
 }
@@ -303,7 +304,7 @@ async function loads(root: Ref) {
 }
 
 for (const [from, act] of [
-  ["the header", () => page.click("#pd-header button")],
+  ["the header", () => page.click(ACTIONS)],
   ["the sidebar", () => rightClick(page, `[data-channel="${CHANNEL_ID}"] .pd-row-main`)],
 ] as const)
   test(`Delete Channel… from ${from} asks, and Delete hands the channel to the link`, async () => {
@@ -377,7 +378,7 @@ test("a refused deletion says it was not taken", async () => {
 test("a question open when the pairing ends is not asked of the next", async () => {
   const talk = new Talk();
   await app(talk, DELETES);
-  await page.click("#pd-header button");
+  await page.click(ACTIONS);
   await title("Delete this channel?");
   await page.emit("link:phase", { is: "removed" });
   await page.until(has(".pd-gate"));

@@ -1,0 +1,97 @@
+# The Electron app: files
+
+Back to [Features](../features.md).
+
+The Files panel in the right column of the Electron app's main window (`desktop/pages/panels/files/`) and the file
+viewer it opens (`desktop/pages/panels/viewer/`). The words and behaviours follow the Swift app's, in
+[The app: panels](app-panels.md).
+
+The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a Mac is
+paired by the Electron app's own link.
+
+The functions of this page:
+
+- [The Electron app lists the files of a channel's folder in the Files panel](#the-electron-app-lists-the-files-of-a-channels-folder-in-the-files-panel)
+- [The Electron app's Files panel ticks files into a message](#the-electron-apps-files-panel-ticks-files-into-a-message)
+- [The Electron app shows a file in a viewer over the window](#the-electron-app-shows-a-file-in-a-viewer-over-the-window)
+- [The Electron app opens a file from a message or a call's line](#the-electron-app-opens-a-file-from-a-message-or-a-calls-line)
+
+## The Electron app lists the files of a channel's folder in the Files panel
+
+- Test suite: `test/desktop/panels/files.window.ts`, `test/desktop/panels/files.test.ts`, `test/desktop/panels/side.window.ts`, `test/desktop/panels/exchange.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- `Files on the bot machine` in the channel's header shows the panel in place of the open thread, and goes back to
+  it. With a thread open the column's head switches between `Thread` and `Files`; `Close the panel` and Esc close
+  both.
+- The panel asks the open thread's bot, else the channel's first, and never on a timer: the first time it shows a
+  place, when the channel, thread or bot changes, and at `Refresh`.
+- Its head names the repository, else the folder, the bot's machine and the branch, and how old the list is.
+- Folders come first and start closed. `Filter files` keeps the files whose path holds what is typed, in any case,
+  with their folders open.
+- A changed file reads `Changed`, or `Changed in this thread` in a thread. A list the bot cut says so under its last
+  row.
+- The list, the filter and the open folders stay while the thread or another panel is shown. Another channel, thread
+  or bot starts them again.
+- The 20,000 files a list holds at most are all reached by scrolling; the page holds only the rows on screen and a
+  few past them. A test draws such a list in under 5 s, a limit with room for a slow CI runner (51 ms on an Apple
+  silicon Mac with Electron 45.6.1, 2026-12-10).
+
+## The Electron app's Files panel ticks files into a message
+
+- Test suite: `test/desktop/panels/files.window.ts`, `test/desktop/composer/ticks.test.ts`, `test/desktop/composer/panel.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- The composer at the panel's foot is a draft of its own. `Send to` picks `New thread` or one of the bot's sessions,
+  and starts on the open thread.
+- A ticked file is a chip over the field, and its absolute path on the bot's machine goes under the message's text,
+  as `Files: …`.
+- Moving `Send to` moves the ticks, and the typed text and the files into a draft that has none.
+- What the panel sent and has not been delivered is listed at its foot.
+
+## The Electron app shows a file in a viewer over the window
+
+- Test suite: `test/desktop/panels/viewer.window.ts`, `test/desktop/panels/viewer.test.ts`, `test/desktop/panels/file-window.window.ts`, `test/desktop/panels/files.window.ts`, `test/desktop/previews.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A click on a file's name asks the bot for the file and shows it in a card over the window. Inside a thread, a
+  window wide enough has the thread on the card's right, with its composer.
+- Its close button and Esc close it; `Save…` and Command-S save the file, with no exec bit.
+- PNG, JPEG, GIF and WebP are drawn as images, with zoom; a `.md` file of up to 16,000 bytes as Markdown; any other
+  text as monospace, HTML and SVG included.
+- Any other file shows its name, type and size. For the extensions `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`,
+  `pptx`, `pages`, `numbers`, `key`, `zip`, `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp`, `tif`, `tiff`, `heic`,
+  `heif`, `mp3`, `m4a`, `aac`, `wav`, `aif`, `aiff`, `mp4`, `m4v` and `mov`, in either case, `Quick Look` opens
+  macOS's panel on a temporary copy; a file of any other name, with no extension included, has no such button.
+- `Open in a window` opens the file in a window of its own, which closes when the Mac's pairing ends, with its
+  Quick Look copy removed. Chosen again for a file whose window is open, it raises that window and draws the new copy
+  there from its start, with an image fitted and an open Quick Look closed; a click that fetches the file again changes
+  the viewer alone.
+
+## The Electron app opens a file from a message or a call's line
+
+- Test suite: `test/desktop/panels/openers.window.ts`, `test/desktop/panels/openers.test.ts`, `test/desktop/files/files.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A click on a message's file card or image, or on an image a call returned, opens it in the viewer. In a thread, the
+  arrows go through the thread's files.
+- The path in the title of a finished call of one of the person's own bots is a link: the bot is asked for the file in
+  the call's thread. A long preview also offers `Open file` beside `Show all N lines`.
+- A `.txt`, `.md` or `.csv` file of UTF-8 text, up to 20 MiB, sent by an active device of the person's own account, bots included,
+  shows up to 12 of its first lines on its card, from the first time the card is in view. PDF and Word files keep the icon.

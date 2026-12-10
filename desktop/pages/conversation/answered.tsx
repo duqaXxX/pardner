@@ -4,6 +4,7 @@
  * for its context menu.
  */
 import { useState } from "react";
+import { imageOpens, messageOpens, type Openers, pathOpens } from "../panels/viewer/openers.ts";
 import { CallImages, messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
 import { useOpened } from "../shared/markdown/fold.ts";
@@ -40,6 +41,7 @@ export function Answered({
   senders,
   folder,
   files,
+  opens,
   onOpenReply,
 }: {
   channel: Hex;
@@ -50,6 +52,8 @@ export function Answered({
   /** The folder the channel is bound to, which a call's path is written from. */
   folder: string | undefined;
   files: FileStore;
+  /** What opens a file in the viewer. */
+  opens?: Openers | undefined;
   /** Shows a reply whole. */
   onOpenReply?: ((reply: Reply) => void) | undefined;
 }) {
@@ -64,9 +68,16 @@ export function Answered({
         state={lineState(thread, line)}
         folder={folder}
         onOpenReply={onOpenReply}
+        onOpenFile={pathOpens(opens, channel, thread.key, line)}
         thumbnails={
           images && (
-            <CallImages store={files} channel={channel} files={images} path={line.fields.path} />
+            <CallImages
+              store={files}
+              channel={channel}
+              files={images}
+              path={line.fields.path}
+              onOpen={imageOpens(opens, channel, thread.key, line)}
+            />
           )
         }
       />
@@ -84,7 +95,14 @@ export function Answered({
         return content.is === "unreadable" ? (
           <UnreadableRow {...row} count={content.count} />
         ) : (
-          <MessageRow {...row} files={messageFiles(message, bot, { store: files, channel })} />
+          <MessageRow
+            {...row}
+            files={messageFiles(message, bot, {
+              store: files,
+              channel,
+              ...messageOpens(opens, channel, thread.key, message),
+            })}
+          />
         );
       }
       case "segment":
@@ -101,7 +119,13 @@ export function Answered({
           />
         );
       case "body":
-        return <LineBody line={content.line} index={content.index} />;
+        return (
+          <LineBody
+            line={content.line}
+            index={content.index}
+            onOpenFile={pathOpens(opens, channel, thread.key, content.line)}
+          />
+        );
     }
   };
   return (

@@ -1,10 +1,16 @@
 /**
  * The rules of a composer's message that the main process and the pages share (P7 plan 5.5): the limits of the files and the words
- * of each refusal, as the frozen app's `Attachments.swift` says them, the names of a message's files, the contract's own check of an
- * assembled message, and the two joins of a draft with a message that comes back to it. Pure data and functions: no DOM, no Electron,
- * no Node, only the contract's shapes.
+ * of each refusal, as the frozen app's `Attachments.swift` says them, the names of a message's files, the lines a panel's ticked items
+ * add to it, the contract's own check of an assembled message, and the two joins of a draft with a message that comes back to it. Pure
+ * data and functions: no DOM, no Electron, no Node, only the contract's shapes.
  */
-import { type ArgOf, type PlaceRef, REQUESTS } from "./host-interface.ts";
+import {
+  type ArgOf,
+  type PlaceRef,
+  REQUESTS,
+  type TickedItem,
+  type TickedSource,
+} from "./host-interface.ts";
 
 const MIB = 1024 * 1024;
 
@@ -156,6 +162,81 @@ interface Held<F> {
 }
 
 const blank = (text: string) => /^\p{White_Space}*$/u.test(text);
+
+/** What tells a ticked item from another: all it says, as the frozen app's `Reference` compares. */
+const itemKey = (item: TickedItem): string => {
+  if (item.is === "path") return JSON.stringify([item.is, item.path]);
+  if (item.is === "commit") return JSON.stringify([item.is, item.sha, item.subject]);
+  return JSON.stringify([item.is, item.number, item.title, item.url]);
+};
+/** Whether two ticked items are one: the same kind, saying the same. */
+export const sameItem = (one: TickedItem, other: TickedItem): boolean =>
+  itemKey(one) === itemKey(other);
+
+/** The same bot and the same list: its folder, or the repository for the GitHub panel. */
+export const sameSource = (one: TickedSource, other: TickedSource): boolean =>
+  one.bot === other.bot && one.folder === other.folder;
+
+/** Whether items ticked on `held` do not go with a panel about `now`: another bot's, or another folder's once the list says one. */
+export const otherSource = (held: TickedSource, now: TickedSource): boolean =>
+  held.bot !== now.bot || (now.folder !== undefined && held.folder !== now.folder);
+
+/** What a chip names: the file's own name, `PR #18`, `Issue #4`, or the commit's short sha. */
+export function referenceName(item: TickedItem): string {
+  switch (item.is) {
+    case "path":
+      return item.path.split("/").filter(Boolean).at(-1) ?? item.path;
+    case "pull":
+      return `PR #${item.number}`;
+    case "issue":
+      return `Issue #${item.number}`;
+    case "commit":
+      return item.sha.slice(0, 7);
+  }
+}
+
+/** `text` on one line: each run of line terminators becomes a space, so that nothing in an item adds a line to the message. */
+const flat = (text: string) =>
+  text
+    .split(/[\n\v\f\r\u0085\u2028\u2029]+/u)
+    .filter(Boolean)
+    .join(" ");
+
+/** A title or a subject after `head`, as one line whatever gh gave. */
+function titled(head: string, title: string): string {
+  const one = flat(title).trim();
+  return one === "" ? head : `${head} ${one}`;
+}
+
+/** The line a pull request, an issue or a commit adds; a file joins the `Files:` line instead. */
+function itemLine(item: Exclude<TickedItem, { is: "path" }>): string {
+  if (item.is === "commit") return titled(`Commit ${item.sha.slice(0, 7)}`, item.subject);
+  const head = item.is === "pull" ? "Pull request" : "Issue";
+  return titled(`${head} #${item.number}`, item.title) + (item.url === "" ? "" : `: ${item.url}`);
+}
+
+/**
+ * The lines the ticked items add to a message, none for no item: the files on one line, then each pull request, issue and commit on its
+ * own, in the order ticked. A U+FFFC, which stands for a picture in the text, is left out of them.
+ */
+export function referenceLines(items: readonly TickedItem[]): string | undefined {
+  const paths: string[] = [];
+  const others: string[] = [];
+  for (const item of items) {
+    if (item.is === "path") paths.push(item.path);
+    else others.push(itemLine(item));
+  }
+  const lines = [...(paths.length > 0 ? [`Files: ${paths.join(", ")}`] : []), ...others];
+  // A file's name and an address are flattened as a title is.
+  return lines.length === 0 ? undefined : lines.map(flat).join("\n").replaceAll("\uFFFC", "");
+}
+
+/** The message as it is sent (`ComposerModel.composed`): the text, then the items' lines after a blank line. */
+export function composedWith(text: string, items: readonly TickedItem[]): string {
+  const lines = referenceLines(items);
+  if (lines === undefined) return text;
+  return blank(text) ? lines : `${text}\n\n${lines}`;
+}
 
 /**
  * A held message given back to the draft (`ComposerModel.putBack`): as it was into an empty draft, else in front of it with a blank

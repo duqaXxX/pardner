@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
-import type { BrowserWindow } from "electron";
+import { type BrowserWindow, screen } from "electron";
 import { placeKey } from "../composer-rules.ts";
-import { type Content, type PlaceRef, WINDOWS, type WindowKind } from "../host-interface.ts";
+import {
+  type Content,
+  type Held,
+  type Phase,
+  type PlaceRef,
+  WINDOWS,
+  type WindowKind,
+} from "../host-interface.ts";
+import { endsPairing } from "./composer-drafts.ts";
 import { createContentStore } from "./content-store.ts";
 import type { MainTarget, Windows } from "./handlers.ts";
 import type { Router } from "./router.ts";
@@ -15,17 +23,36 @@ type Form = Extract<Content, { kind: "form" }>["form"];
  */
 const ONE: ReadonlySet<WindowKind> = new Set(["main", "settings", "menu-panel"]);
 
+/** The kinds that end with the pairing: they show a copy of their own of what was read under it, which no event takes back. */
+const OF_PAIRING: ReadonlySet<WindowKind> = new Set(["file", "table", "reply"]);
+
 /**
- * What tells one reply's window from another: its title and output, as Swift's `ReplyContent` is
- * `Hashable`. A digest, since the main process keeps no reply's text (design 3.1). In JSON, which
- * says where the title ends and keeps apart the halves of a character that UTF-8 would read alike.
+ * What tells one window from another for the kinds that have one for each value they show, as
+ * Swift's window values are `Hashable`: a reply's title and output, a table's text, piece and size,
+ * a file's channel, thread, bot, source and subject. A digest, since the main process keeps no
+ * reply's or table's text (design 3.1). In JSON, which says where a string ends and keeps apart the
+ * halves of a character that UTF-8 would read alike.
  */
-const replyOf = (content?: Content): string | undefined =>
-  content?.kind === "reply"
-    ? createHash("sha256")
-        .update(JSON.stringify([content.title, content.output]))
-        .digest("hex")
-    : undefined;
+const digestOf = (content?: Content): string | undefined => {
+  let value: unknown[];
+  if (content?.kind === "reply") value = [content.title, content.output];
+  else if (content?.kind === "table") value = [content.text, content.piece, content.size];
+  else if (content?.kind === "file") {
+    const { channel, thread, bot, source, about } = content;
+    const from =
+      source.is === "path"
+        ? [source.path]
+        : [source.blob, source.name, source.size, source.type, source.at];
+    value = [channel, thread, bot, source.is, from, about && [about.channel, about.thread]];
+  } else return undefined;
+  return createHash("sha256")
+    .update(JSON.stringify([content.kind, ...value]))
+    .digest("hex");
+};
+
+/** The place a New issue window writes for: its bot, and the channel and thread of the issue (Swift's `PanelPlace`). */
+const placeOfIssue = ({ channel, bot, about }: Extract<Content, { kind: "issue" }>): string =>
+  JSON.stringify([channel, bot, about.channel, about.thread]);
 
 /** What the main process follows of the windows it makes, told when a window ends too: the composer's stub and a set-up's held message. */
 export interface Watch {
@@ -33,12 +60,14 @@ export interface Watch {
   composer(place: PlaceRef): void;
   /** A set-up's window `id` ended, by any means. */
   setupClosed(id: number): void;
+  /** The window `id` is closing, or has ended by any means: told twice for a close that goes through. */
+  ended(id: number): void;
 }
 
 /**
  * The windows of the app (design 3.1), by kind: one window of a kind in `ONE`, one form window
- * whatever its form (as Swift's), one of a reply for its title and output, one of a composer for each
- * place (centred over the main window), any number of the others.
+ * whatever its form (as Swift's), one New issue window, one of a reply, a table or a file for each
+ * value it shows (`digestOf`), one of a composer for each place (centred over the main window).
  * Each is made by `createWindow`, so each has the same page process, lock-down and router
  * registration. `showMain` also answers the main window, which the app's start needs.
  */
@@ -51,14 +80,21 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
   composerOpen(place: PlaceRef): boolean;
   /** Closes the place's window, if it has one. */
   closeComposer(place: PlaceRef): void;
+  /** The link's phase changed: the end of a pairing closes the windows of `OF_PAIRING`, and none opens until the next. */
+  phase(phase: Phase): void;
 } {
   const { hidden, router, watch } = options;
   const byId = new Map<number, BrowserWindow>();
   const one = new Map<WindowKind, BrowserWindow>();
-  const replies = new Map<string, BrowserWindow>();
+  const values = new Map<string, BrowserWindow>();
   const composers = new Map<string, BrowserWindow>();
+  const ofPairing = new Map<number, BrowserWindow>();
+  // Undefined until a pairing is held in this run: false once that one has ended.
+  let paired: boolean | undefined;
   let formWindow: { window: BrowserWindow; form: Form } | undefined;
+  let issueWindow: { window: BrowserWindow; place: string } | undefined;
   const contents = createContentStore();
+  const helds = createContentStore<Held>();
 
   const raise = (window: BrowserWindow) => {
     if (window.isMinimized()) window.restore();
@@ -93,8 +129,9 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
     );
   };
 
-  async function show(kind: WindowKind, content?: Content): Promise<BrowserWindow> {
-    const reply = replyOf(content);
+  async function show(kind: WindowKind, content?: Content, held?: Held): Promise<BrowserWindow> {
+    const value = digestOf(content);
+    const issue = content?.kind === "issue" ? placeOfIssue(content) : undefined;
     const place: PlaceRef | undefined =
       content?.kind === "composer"
         ? {
@@ -105,18 +142,25 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
         : undefined;
     const placeId = place === undefined ? undefined : placeKey(place);
     const have =
-      reply !== undefined
-        ? replies.get(reply)
-        : placeId !== undefined
-          ? composers.get(placeId)
-          : one.get(kind);
+      value !== undefined
+        ? values.get(value)
+        : issue !== undefined
+          ? issueWindow?.place === issue
+            ? issueWindow.window
+            : undefined
+          : placeId !== undefined
+            ? composers.get(placeId)
+            : one.get(kind);
     if (have !== undefined) {
-      // Opened again with other content: the page holds the old, so it is told to pull the new. A reply's window has its own, and a
-      // composer's place is its content: a second open keeps nothing.
-      if (content !== undefined && reply === undefined && placeId === undefined) {
-        contents.keep(have.webContents.id, content);
-        router.deliverTo(have.webContents.id, "window:content-changed", undefined);
-      }
+      // Opened again with something new: the page holds the old, so it is told to pull the new. A file's window takes the new copy, its bytes
+      // and header; its content is what made it the same window, so none is kept. Another window of a value, of an issue or of a composer's
+      // place has what it was opened with.
+      const again = have.webContents.id;
+      const single = content !== undefined && ONE.has(kind);
+      if (single) contents.keep(again, content);
+      if (held !== undefined) helds.keep(again, held);
+      if (single || held !== undefined)
+        router.deliverTo(again, "window:content-changed", undefined);
       raise(have);
       return have;
     }
@@ -130,8 +174,11 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
     // Kept before the load, so that a second ask while this loads raises this window, and the page may pull at once.
     const id = window.webContents.id;
     byId.set(id, window);
+    if (OF_PAIRING.has(kind)) ofPairing.set(id, window);
     if (ONE.has(kind)) one.set(kind, window);
-    if (reply !== undefined) replies.set(reply, window);
+    if (value !== undefined) values.set(value, window);
+    if (issue !== undefined) issueWindow = { window, place: issue };
+    if (held !== undefined) helds.keep(id, held);
     if (content?.kind === "form") formWindow = { window, form: content.form };
     if (content !== undefined) contents.keep(id, content);
     if (place !== undefined && placeId !== undefined) {
@@ -140,11 +187,17 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
       // The stub of the small composer starts with the window, not when its page has loaded.
       watch?.composer(place);
     }
+    // While the window is still there for its Quick Look panel to be closed; `closed` also covers one destroyed.
+    window.on("close", () => watch?.ended(id));
     window.once("closed", () => {
+      watch?.ended(id);
       byId.delete(id);
+      ofPairing.delete(id);
       contents.drop(id);
+      helds.drop(id);
       if (one.get(kind) === window) one.delete(kind);
-      if (reply !== undefined) replies.delete(reply);
+      if (value !== undefined && values.get(value) === window) values.delete(value);
+      if (issueWindow?.window === window) issueWindow = undefined;
       if (formWindow?.window === window) formWindow = undefined;
       if (place !== undefined && placeId !== undefined && composers.get(placeId) === window) {
         composers.delete(placeId);
@@ -189,16 +242,39 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
     return asked.is === "setup" ? { is: "opened" } : undefined;
   }
 
+  /**
+   * A New issue asked for the place of the open one raises it; for another place it takes its
+   * place, made before the old one is closed, as `showForm` does.
+   */
+  async function showIssue(content: Extract<Content, { kind: "issue" }>): Promise<void> {
+    const open = issueWindow;
+    const replaces = open !== undefined && open.place !== placeOfIssue(content);
+    const shown = show("issue", content);
+    if (replaces) open.window.close();
+    await shown;
+  }
+
   return {
-    open: async (content) => {
+    open: async (content, held) => {
+      // An ask that a page sent before it heard of the end: nothing of it is shown or kept.
+      if (paired === false && OF_PAIRING.has(content.kind)) return undefined;
       if (content.kind === "form") return showForm(content);
-      await show(content.kind, content);
+      if (content.kind === "issue") await showIssue(content);
+      else await show(content.kind, content, held);
       return undefined;
     },
     take: (id) => contents.take(id),
+    takeHeld: (id) => helds.take(id),
     fit(id, height) {
       const window = byId.get(id);
-      if (window !== undefined) window.setContentSize(window.getContentSize()[0] ?? 0, height);
+      if (window === undefined) return;
+      // Read before it grows: grown, it may lie mostly on a display below.
+      const area = screen.getDisplayMatching(window.getBounds()).workArea;
+      window.setContentSize(window.getContentSize()[0] ?? 0, height);
+      // The system keeps the top edge, so a taller window can end below the screen, its foot out of reach: it is moved up.
+      const bounds = window.getBounds();
+      if (bounds.y + bounds.height > area.y + area.height)
+        window.setPosition(bounds.x, Math.max(area.y, area.y + area.height - bounds.height));
     },
     close: (id) => byId.get(id)?.close(),
     setupWindow: (channel, bot) => {
@@ -215,5 +291,17 @@ export function createWindows(options: { hidden: boolean; router: Router; watch?
     showMain: (target) => show("main", target),
     composerOpen: (place) => composers.has(placeKey(place)),
     closeComposer: (place) => composers.get(placeKey(place))?.close(),
+    phase(phase) {
+      if (phase.is === "paired") paired = true;
+      else if (paired && endsPairing(phase)) {
+        paired = false;
+        for (const [id, window] of ofPairing) {
+          // As at `close`: the preview goes while the window is still there.
+          watch?.ended(id);
+          // Not `close()`, which a page's `beforeunload` may refuse.
+          window.destroy();
+        }
+      }
+    },
   };
 }

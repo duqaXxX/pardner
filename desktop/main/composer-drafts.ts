@@ -2,7 +2,8 @@
  * The composer's drafts (P7 plan 5.5 and 5.9): one for each place, kept by the main process in memory so that a closed window loses
  * none, as the frozen app's `Composers` keeps one model for each place. An exception to design 3.1, by the owner's decision of 2026-12-09:
  * the text, the label and the files of messages not yet sent stay here until they go, and nothing is written to disk or printed
- * (invariant 3). The keys stay in the link.
+ * (invariant 3). The keys stay in the link. A panel place's draft also holds the items its panel ticked, which are written into the
+ * message it sends or holds.
  *
  * A place has the draft, the sends in flight or failed (its entries) and the windows that asked for it. The draft has a generation:
  * the page sets its text with the one it was told last, and a set that carries an older one is dropped, so that a late set of a
@@ -10,20 +11,25 @@
  * thumbnails. A file's bytes are held by one record (the draft's, then its entry's while the call is open): the release of a
  * trigger is that record leaving the store, so `stats` counts what is held and a test sees the trigger free it. The triggers are a
  * chip's removal, the send (the draft moves into the entry with the files the message names and the rest go), the call's answer, a
- * drop. Typing never frees a picture: a marker the text lost comes back with an undo (`ComposerModel` keeps the file too).
+ * move (of the pictures a text it takes had lost), a drop. Typing never frees a picture: a marker the text lost comes back with an
+ * undo (`ComposerModel` keeps the file too).
  */
 import {
+  composedWith,
   type Entry,
   FILES_TOO_BIG,
   isSendable,
   LIMITS,
   type Outgoing,
+  otherSource,
   type Piece,
   placeKey,
   putBack,
   refusal,
   restoreAfterFailure,
   SEAL,
+  sameItem,
+  sameSource,
   UNTYPED,
   uniqueNames,
 } from "../composer-rules.ts";
@@ -37,6 +43,7 @@ import {
   type PlaceRef,
   type Results,
   type Sent,
+  type TickedItem,
 } from "../host-interface.ts";
 import { isPictureType } from "../pages/composer/attachments/kinds.ts";
 import { failureLine, SENT_THREW } from "../pages/composer/model/failure.ts";
@@ -79,6 +86,8 @@ interface Slot {
   label?: string;
   markers: (string | undefined)[];
   files: Held[];
+  /** The items its panel ticked; none rather than an empty list. */
+  refs?: NonNullable<DraftState["refs"]>;
   generation: number;
 }
 
@@ -143,6 +152,17 @@ export interface Drafts {
    * thumbnail, write it again if it must, and attach it, which applies the pictures' byte limits to the copy it holds.
    */
   pick(from: Sender, arg: { place: PlaceRef; files: Offered[] }): Promise<PickedFile[]>;
+  /**
+   * The Files panel's `Send to` (`ComposerModel.hand(over:)`), between two panel places of one channel: the text, with the pictures its
+   * markers name, goes into a draft with no text; the other files go into a draft that holds none; the ticked items always go, in place
+   * of the target's of another bot or folder. Both get a new generation, so that a late `set` of either field writes nothing back, and
+   * both are told. Labels, sends in flight and a held message stay.
+   */
+  move(from: Sender, arg: ArgOf<"composer:move">): Results["composer:move"];
+  /** Ticks or unticks an item of a panel place's draft; one from another bot or folder takes the place of those held. */
+  tick(from: Sender, arg: ArgOf<"composer:tick">): Results["composer:tick"];
+  /** The panel place is about `source`: items of another bot or folder go, and `label` becomes the draft's (`ComposerModel.address`). */
+  address(from: Sender, arg: ArgOf<"composer:address">): Results["composer:address"];
   /** Drops one place, with its entries and its bytes. */
   forget(place: PlaceRef): void;
   /** Drops every place of a channel. */
@@ -163,14 +183,27 @@ export function dropsDrafts(phase: Phase, restart = false): boolean {
   return !(phase.is === "starting" && restart);
 }
 
-/** What the link client hands the router, with the drafts following the phase: the client's own `starting` after its process ends is told as a restart. */
+/**
+ * Whether a pairing that was held has ended at `phase`: where the drafts go, but for a `starting`, which says nothing yet (a link that
+ * comes back or a Retry reads the same pairing again).
+ */
+export function endsPairing(phase: Phase): boolean {
+  return phase.is !== "starting" && dropsDrafts(phase);
+}
+
+/**
+ * What the link client hands the router, with the drafts and the windows following the phase: the client's own `starting` after its
+ * process ends is told as a restart.
+ */
 export function followingPhases(
   router: Pick<Router, "publishPhase">,
   drafts: Pick<Drafts, "phase">,
+  windows: { phase(phase: Phase): void },
 ): (phase: Phase, restart?: boolean) => void {
   return (phase, restart) => {
     router.publishPhase(phase);
     drafts.phase(phase, restart);
+    windows.phase(phase);
   };
 }
 
@@ -249,6 +282,9 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     ...(draft.label !== undefined && { label: draft.label }),
     markers: [...draft.markers],
     files: draft.files.map(fileOf),
+    ...(draft.refs && {
+      refs: { source: draft.refs.source, items: [...draft.refs.items] },
+    }),
     generation: draft.generation,
     entries: entries.map(({ entry, files }) => ({
       ...entry,
@@ -260,6 +296,11 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   const tell = (where: Where) => {
     for (const id of where.windows)
       deps.router.deliverTo(id, "composer:changed", { place: where.ref, state: stateOf(where) });
+  };
+  /** The draft's items are `items`, ticked on `source`; with none it holds neither. */
+  const tickedOn = (draft: Slot, source: ArgOf<"composer:tick">["source"], items: TickedItem[]) => {
+    if (items.length === 0) delete draft.refs;
+    else draft.refs = { source, items };
   };
   const live = (where: Where, kept: Kept) =>
     places.get(keyOf(where.ref)) === where && where.entries.includes(kept);
@@ -430,7 +471,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       return true;
     },
 
-    send(from, { place, generation, message, files: ids }) {
+    send(from, { place, generation, message, files: ids, refs = [] }) {
       // A word of the daemon needs no draft, and a message of another channel or thread is no one's: all are the page's mistake.
       const thread =
         message.thread === undefined ? undefined : `${message.thread.device}${message.thread.name}`;
@@ -448,8 +489,14 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       const where = known(from, place);
       if (where === undefined) return refused();
       const { draft } = where;
-      // A repeat of a send, or a send of a page that missed a change, reaches the link once: the page asked for the draft it saw.
-      if (generation !== draft.generation) return { is: "stale", generation: draft.generation };
+      // A repeat of a send, or a send of a page that missed a change, reaches the link once: the page asked for the draft it saw. A
+      // tick raises no generation (a text on its way would be refused), so the items the page wrote are compared with the draft's.
+      const items = draft.refs?.items ?? [];
+      const written =
+        refs.length === items.length &&
+        items.every((item, i) => sameItem(item, refs[i] as TickedItem));
+      if (generation !== draft.generation || !written)
+        return { is: "stale", generation: draft.generation };
       const files = carried(draft, ids);
       if (files === undefined) return refused();
       const names = uniqueNames(files.map((file) => file.name));
@@ -514,12 +561,14 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (where === undefined || where.held !== undefined || where.ref.thread !== undefined) return;
       const { draft } = where;
       if (draft.label !== bot) return;
-      const made = assemble(draft.text, draft.markers, draft.files, true);
+      // The ticked items go with the message as its lines (`ComposerModel.hold`), so a message put back holds them in its text.
+      const text = composedWith(draft.text, draft.refs?.items ?? []);
+      const made = assemble(text, draft.markers, draft.files, true);
       // As `canSend`: a file the message carries, or text beyond blanks (the markers of pictures are no text).
-      const blank = /^\p{White_Space}*$/u.test(draft.text.replaceAll("\uFFFC", ""));
+      const blank = /^\p{White_Space}*$/u.test(text.replaceAll("\uFFFC", ""));
       if (made.is !== "made" || (made.files.length === 0 && blank)) return;
       where.held = {
-        text: draft.text,
+        text,
         markers: [...draft.markers],
         label: bot,
         files: draft.files,
@@ -653,6 +702,84 @@ export function createDrafts(deps: DraftsDeps): Drafts {
           ? { is: "attached", file: stored.file }
           : refused(one.name, stored.line);
       });
+    },
+
+    move(from, { from: source, to }) {
+      if (!source.panel || !to.panel || source.channel !== to.channel)
+        throw new Refusal("composer:move", "wrong shape");
+      if (keyOf(source) === keyOf(to)) return;
+      // A place no call made holds nothing to move, and makes no draft of the other.
+      const left = known(from, source);
+      if (left === undefined) return;
+      const taken = at(from, to);
+      const [here, there] = [left.draft, taken.draft];
+      const text = there.text === "" && here.text !== "";
+      const chip = (file: Held) => file.marker === undefined;
+      const named = (file: Held) => !chip(file) && here.markers.includes(file.marker);
+      const chips = !there.files.some(chip);
+      const going = new Set(
+        here.files.filter((file) => (text && named(file)) || (chips && chip(file))),
+      );
+      there.files = [...there.files, ...going];
+      // A picture the text had lost comes back by no undo once the field takes another text; one no `set` has shown yet is still the page's.
+      here.files = here.files.filter(
+        (file) => !going.has(file) && (!text || chip(file) || file.pending === true),
+      );
+      if (text) {
+        there.text = here.text;
+        there.markers = here.markers;
+        here.text = "";
+        here.markers = [];
+      }
+      // Swift's `add(reference:source:)` of each item into the target, in turn.
+      if (here.refs) {
+        const { source, items } = here.refs;
+        const kept = there.refs && sameSource(there.refs.source, source) ? there.refs.items : [];
+        const added = items.filter((item) => !kept.some((one) => sameItem(one, item)));
+        tickedOn(there, source, [...kept, ...added]);
+        delete here.refs;
+      }
+      here.generation = ++clock;
+      there.generation = ++clock;
+      // A pick that is reading for the draft that was left adds no file to it.
+      if (text || going.size > 0) left.moves++;
+      tell(left);
+      tell(taken);
+    },
+
+    tick(from, { place, source, item, on }) {
+      if (!place.panel) throw new Refusal("composer:tick", "wrong shape");
+      // An untick in a place no call made takes nothing, and makes no draft.
+      const where = on ? at(from, place) : known(from, place);
+      if (where === undefined) return;
+      const { draft } = where;
+      const { refs } = draft;
+      if (on) {
+        const kept = refs && sameSource(refs.source, source) ? refs.items : [];
+        if (kept.some((one) => sameItem(one, item))) return;
+        tickedOn(draft, source, [...kept, item]);
+      } else if (refs) {
+        tickedOn(
+          draft,
+          refs.source,
+          refs.items.filter((one) => !sameItem(one, item)),
+        );
+      }
+      tell(where);
+    },
+
+    address(from, { place, source, label }) {
+      if (!place.panel || (label !== undefined && place.thread !== undefined))
+        throw new Refusal("composer:address", "wrong shape");
+      const where = label !== undefined ? at(from, place) : known(from, place);
+      if (where === undefined) return;
+      const { draft } = where;
+      const stale = draft.refs !== undefined && otherSource(draft.refs.source, source);
+      const named = label !== undefined && label !== draft.label;
+      if (!stale && !named) return;
+      if (stale) delete draft.refs;
+      if (named) draft.label = label;
+      tell(where);
     },
 
     forget: (place) => {

@@ -3,6 +3,7 @@
  * as `[Image N]`, where each picture sits in it, the files the message carries under names that tell them apart, and the size of
  * the body the link will write from it.
  */
+
 import {
   MAX_BODY,
   type Piece,
@@ -11,6 +12,7 @@ import {
   UNTYPED,
   uniqueNames,
 } from "../../../composer-rules.ts";
+import type { TickedItem } from "../../../host-interface.ts";
 
 /** A file the draft holds, with the id of the marker in the text that stands for it when it is a picture placed in the text. */
 export interface DraftPiece extends Piece {
@@ -27,6 +29,8 @@ export interface Draft {
   /** The bot a channel's message is a prompt to. */
   readonly label?: string;
   readonly pieces: readonly DraftPiece[];
+  /** The items a panel ticked, which the message names after the text. */
+  readonly refs?: readonly TickedItem[];
 }
 
 export interface Image {

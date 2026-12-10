@@ -105,27 +105,17 @@ export const GOOD: Record<string, unknown[]> = {
     { content: { kind: "form", form: { is: "rename", what: "device", current: "Mac" } } },
     { content: { kind: "form", form: { is: "settings", channel: ID } } },
     { content: { kind: "form", form: { is: "edit-bot", bot: ID } } },
-    { content: { kind: "issue", channel: ID, bot: ID, thread: "t", repository: "a/b" } },
-    { content: { kind: "reply", title: "t", output: "o" } },
     {
       content: {
-        kind: "file",
+        kind: "issue",
         channel: ID,
-        thread: "t",
         bot: ID,
-        source: { is: "sent", blob: ID, name: "a", size: 1, type: "text/plain", at: 1 },
+        thread: "t",
+        repository: "a/b",
         about: ABOUT,
       },
     },
-    {
-      content: {
-        kind: "file",
-        channel: ID,
-        thread: "",
-        bot: ID,
-        source: { is: "path", path: "/a" },
-      },
-    },
+    { content: { kind: "reply", title: "t", output: "o" } },
     { content: { kind: "table", text: "|a|", piece: 0, size: 14 } },
     { content: { kind: "composer", channel: ID, thread: "t", panel: false } },
     { content: { kind: "main", channel: ID, thread: "t" } },
@@ -207,6 +197,13 @@ export const GOOD: Record<string, unknown[]> = {
       files: ["f1"],
     },
     {
+      place: { channel: ID, panel: true },
+      generation: 3,
+      message: { is: "prompt", channel: ID, bot: ID, text: "Files: /w/a" },
+      files: [],
+      refs: [{ is: "path", path: "/w/a" }],
+    },
+    {
       place: COMPOSER_PLACE,
       generation: 3,
       message: {
@@ -225,6 +222,43 @@ export const GOOD: Record<string, unknown[]> = {
     },
   ],
   "composer:dismiss": [{ place: COMPOSER_PLACE, entry: "e1" }],
+  "file:preview": [{ name: "a.pdf", bytes: new Uint8Array(3) }],
+  "composer:move": [
+    {
+      from: { channel: ID, thread: "t", panel: true },
+      to: { channel: ID, panel: true },
+    },
+  ],
+  "composer:tick": [
+    {
+      place: { channel: ID, panel: true },
+      source: { bot: ID, folder: "/w" },
+      item: { is: "path", path: "/w/a.ts" },
+      on: true,
+    },
+    {
+      place: { channel: ID, thread: "t", panel: true },
+      source: { bot: ID },
+      item: { is: "pull", number: 18, title: "T", url: "https://github.com/o/d/pull/18" },
+      on: false,
+    },
+    {
+      place: { channel: ID, panel: true },
+      source: { bot: ID, folder: "o/d" },
+      item: { is: "issue", number: 4, title: "", url: "" },
+      on: true,
+    },
+    {
+      place: { channel: ID, panel: true },
+      source: { bot: ID, folder: "o/d" },
+      item: { is: "commit", sha: "abc1234", subject: "S" },
+      on: true,
+    },
+  ],
+  "composer:address": [
+    { place: { channel: ID, panel: true }, source: { bot: ID, folder: "/w" }, label: ID },
+    { place: { channel: ID, thread: "t", panel: true }, source: { bot: ID } },
+  ],
   "composer:settled": [{ place: COMPOSER_PLACE, entries: ["e1", "e2"] }],
   "composer:setup": [{ place: COMPOSER_PLACE, bot: ID }],
 };
@@ -289,11 +323,59 @@ export function* wrongShapes(good: unknown): Generator<{ where: string; bad: unk
   }
 }
 
-export const BOUND = ["file", "issue"] as const;
+/** What a file's window is handed by the main page's viewer: the bytes and what its header draws. */
+export const HELD = {
+  bytes: new Uint8Array(3),
+  name: "a.txt",
+  sender: "Mini",
+  isBot: true,
+  avatar: new Uint8Array(2),
+  line: "src/a.txt",
+  read: "3 bytes \u00B7 Read at 10:00",
+  note: "Changed after this call (modified 10:01)",
+};
+
+/** The `window:open` of a file, which the main window alone sends: so it is no entry of `GOOD`, whose arguments every sender takes. */
+export const FILE_OPEN = [
+  {
+    content: {
+      kind: "file",
+      channel: ID,
+      thread: "t",
+      bot: ID,
+      source: { is: "sent", blob: ID, name: "a", size: 1, type: "text/plain", at: 1 },
+      about: ABOUT,
+    },
+    held: HELD,
+  },
+  {
+    content: {
+      kind: "file",
+      channel: ID,
+      thread: "",
+      bot: ID,
+      source: { is: "path", path: "a/b.ts" },
+    },
+    held: { bytes: new Uint8Array(0), name: "", sender: "", isBot: false, line: "" },
+  },
+];
+
+/** A panel request's own fields, which no composer sends and the contract takes of the main and issue windows alone. */
+export const PANEL_FIELDS = {
+  sha: "ab".repeat(20),
+  item: "pull",
+  number: 7,
+  title: "Crash",
+  body: "",
+  by: "Ana",
+  template: { file: "bug.yml", oid: "ab".repeat(20) },
+  answers: { "1": "x", "2": ["a", "b"], "3": [true, false] },
+};
+
+export const BOUND = ["issue"] as const;
 export const OWN = { channel: ID, bot: ID };
-/** What each bound page sends (`FileOpener.open`, `PanelExchange.ask`), and the panel it names. */
+/** What the bound issue page sends (`PanelExchange.ask`), and the panel it names. */
 export const FORM = {
-  file: { is: "prompt", channel: ID, bot: ID, text: "/open /a b/c.txt", files: [], open: true },
   issue: {
     is: "prompt",
     channel: ID,
@@ -304,4 +386,4 @@ export const FORM = {
     panel: "issue",
   },
 } as const;
-export const PANEL = { file: "open", issue: "issue" } as const;
+export const PANEL = { issue: "issue" } as const;

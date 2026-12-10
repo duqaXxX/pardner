@@ -1342,3 +1342,160 @@ test("nothing is written to disk and nothing is printed: the store's module reac
 test("the draft text's bound and the refusal words are the contract's", () => {
   assert.equal(TOO_LONG, "This message is too long to send.");
 });
+
+// `composer:move`: the panel's `Send to` moves what a draft holds to another panel place of the channel (`ComposerModel.hand(over:)`)
+
+const NEW_THREAD = { channel: ID, panel: true };
+const OF_THREAD = { channel: ID, thread: KEY, panel: true };
+/** The two ways round: from the thread's panel draft to the new thread's, as `Send to` moves it. */
+const move = (drafts: Drafts, from: Place = OF_THREAD, to: Place = NEW_THREAD) =>
+  drafts.move(MAIN, { from, to });
+const names = (state: DraftState) => state.files.map((file) => file.name);
+
+test("a move takes the text with its pictures and the other files into an empty panel draft", () => {
+  const { drafts } = rig();
+  stateOf(drafts, OF_THREAD);
+  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png", marker: "m1" }));
+  attached(attach(drafts, OF_THREAD, "a.txt", bytesOf(4)));
+  typed(drafts, OF_THREAD, "look ￼", { markers: ["m1"] });
+  const before = [stateOf(drafts, OF_THREAD), stateOf(drafts, NEW_THREAD)];
+  move(drafts);
+  const [left, taken] = [stateOf(drafts, OF_THREAD), stateOf(drafts, NEW_THREAD)];
+  assert.deepEqual([left.text, left.markers, names(left)], ["", [], []]);
+  assert.deepEqual(
+    [taken.text, taken.markers, names(taken)],
+    ["look ￼", ["m1"], ["p.png", "a.txt"]],
+  );
+  // Both generations are raised, so that a late set of either field writes nothing back.
+  assert.ok(left.generation > (before[0]?.generation ?? 0));
+  assert.ok(taken.generation > (before[1]?.generation ?? 0));
+  for (const [place, generation] of [
+    [OF_THREAD, before[0]?.generation],
+    [NEW_THREAD, before[1]?.generation],
+  ] as const) {
+    const late = { place, generation: generation ?? 0, text: "late", markers: [] };
+    assert.equal(drafts.set(MAIN, late).kept, false);
+  }
+  assert.equal(stateOf(drafts, OF_THREAD).text, "");
+  assert.equal(stateOf(drafts, NEW_THREAD).text, "look ￼");
+  assert.equal(drafts.stats().files, 2);
+});
+
+test("a draft that has a text keeps it: the other's text and pictures stay, its files move all the same", () => {
+  const { drafts } = rig();
+  stateOf(drafts, OF_THREAD);
+  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png", marker: "m1" }));
+  attached(attach(drafts, OF_THREAD, "a.txt", bytesOf(4)));
+  typed(drafts, OF_THREAD, "look ￼", { markers: ["m1"] });
+  typed(drafts, NEW_THREAD, "typed there");
+  move(drafts);
+  const [left, taken] = [stateOf(drafts, OF_THREAD), stateOf(drafts, NEW_THREAD)];
+  assert.deepEqual([left.text, left.markers, names(left)], ["look ￼", ["m1"], ["p.png"]]);
+  assert.deepEqual([taken.text, names(taken)], ["typed there", ["a.txt"]]);
+});
+
+test("a draft that holds a file takes no file: the text moves alone, with its pictures", () => {
+  const { drafts } = rig();
+  stateOf(drafts, OF_THREAD);
+  stateOf(drafts, NEW_THREAD);
+  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png", marker: "m1" }));
+  attached(attach(drafts, OF_THREAD, "a.txt", bytesOf(4)));
+  attached(attach(drafts, NEW_THREAD, "b.txt", bytesOf(2)));
+  typed(drafts, OF_THREAD, "look ￼", { markers: ["m1"] });
+  move(drafts);
+  const [left, taken] = [stateOf(drafts, OF_THREAD), stateOf(drafts, NEW_THREAD)];
+  assert.deepEqual([left.text, names(left)], ["", ["a.txt"]]);
+  assert.deepEqual([taken.text, names(taken)], ["look ￼", ["b.txt", "p.png"]]);
+});
+
+test("a picture alone is a text, and a picture the text lost does not travel with it", () => {
+  const { drafts } = rig();
+  stateOf(drafts, OF_THREAD);
+  attached(attach(drafts, OF_THREAD, "gone.png", bytesOf(3), { type: "image/png", marker: "m0" }));
+  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png", marker: "m1" }));
+  // The page typed over the first picture: its marker is gone, the file is held for an undo.
+  typed(drafts, OF_THREAD, "￼", { markers: ["m1"] });
+  move(drafts);
+  assert.deepEqual(names(stateOf(drafts, NEW_THREAD)), ["p.png"]);
+  // The field that was left takes its text anew: no undo can bring the marker back, so its picture goes.
+  assert.deepEqual(names(stateOf(drafts, OF_THREAD)), []);
+  assert.equal(drafts.stats().files, 1);
+});
+
+test("a picture whose marker no set has shown yet stays behind", () => {
+  const { drafts } = rig();
+  typed(drafts, OF_THREAD, "words");
+  attached(attach(drafts, OF_THREAD, "p.png", bytesOf(3), { type: "image/png", marker: "m1" }));
+  move(drafts);
+  assert.deepEqual(names(stateOf(drafts, OF_THREAD)), ["p.png"]);
+  assert.equal(stateOf(drafts, NEW_THREAD).text, "words");
+});
+
+test("a move with no text and no files raises the generations and changes nothing else; both places are told", () => {
+  const { drafts, told } = rig();
+  const before = stateOf(drafts, OF_THREAD);
+  told.length = 0;
+  move(drafts);
+  assert.deepEqual(
+    told.map((one) => [one.id, one.payload.place, one.payload.state.text]),
+    [
+      [MAIN.id, { channel: ID, thread: KEY, panel: true }, ""],
+      [MAIN.id, { channel: ID, panel: true }, ""],
+    ],
+  );
+  assert.ok(stateOf(drafts, OF_THREAD).generation > before.generation);
+  // The same move again does the same, and takes nothing back.
+  typed(drafts, NEW_THREAD, "there");
+  move(drafts);
+  move(drafts);
+  assert.equal(stateOf(drafts, NEW_THREAD).text, "there");
+});
+
+test("a move from a place that has no draft, or onto itself, does nothing", () => {
+  const { drafts, told } = rig();
+  move(drafts);
+  assert.deepEqual([told.length, drafts.stats().places], [0, 0]);
+  typed(drafts, NEW_THREAD, "words");
+  const { generation } = stateOf(drafts, NEW_THREAD);
+  move(drafts, NEW_THREAD, NEW_THREAD);
+  assert.deepEqual(
+    [stateOf(drafts, NEW_THREAD).text, stateOf(drafts, NEW_THREAD).generation, told.length],
+    ["words", generation, 0],
+  );
+});
+
+test("a move is between two panel places of one channel", () => {
+  const { drafts } = rig();
+  typed(drafts, NEW_THREAD, "words");
+  for (const [from, to] of [
+    [CHANNEL, NEW_THREAD],
+    [NEW_THREAD, THREAD],
+    [NEW_THREAD, { channel: OTHER, panel: true }],
+  ] as const)
+    assert.throws(() => drafts.move(MAIN, { from, to }), Refusal, JSON.stringify([from, to]));
+  assert.equal(stateOf(drafts, NEW_THREAD).text, "words");
+});
+
+test("a pick whose files were moved away while it read them adds none", async () => {
+  const { drafts } = rig();
+  typed(drafts, OF_THREAD, "words");
+  let read: (value: { is: "read"; bytes: Uint8Array }) => void = () => {};
+  const picked = drafts.pick(MAIN, {
+    place: OF_THREAD,
+    files: [
+      {
+        is: "offered",
+        name: "late.txt",
+        type: "text/plain",
+        size: 3,
+        read: () => new Promise((resolve) => (read = resolve as typeof read)),
+      } as never,
+    ],
+  });
+  move(drafts);
+  read({ is: "read", bytes: bytesOf(3) });
+  const [answer] = await picked;
+  assert.equal(answer?.is, "refused");
+  assert.deepEqual(names(stateOf(drafts, OF_THREAD)), []);
+  assert.deepEqual(names(stateOf(drafts, NEW_THREAD)), []);
+});

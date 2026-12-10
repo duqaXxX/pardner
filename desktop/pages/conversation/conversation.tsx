@@ -5,6 +5,7 @@
  * click `shared/column/context-menu.ts`'s.
  */
 import { Fragment, type MouseEvent, type ReactNode, useSyncExternalStore } from "react";
+import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
 import { OlderRow } from "../shared/column/older.tsx";
 import type { Reveal } from "../shared/column/reveal.ts";
@@ -34,6 +35,8 @@ export interface ConversationProps {
   /** The link stopped sending in this channel. */
   faulted: boolean;
   files: FileStore;
+  /** What opens a file in the viewer; without it no file and no path is clickable. */
+  opens?: Openers | undefined;
   onOpenThread: BlockProps["onOpenThread"];
   onOpenReply?: BlockProps["onOpenReply"];
   /** What asks the older history; without it no row asks. */
@@ -51,6 +54,7 @@ function Messages({
   open,
   presence,
   files,
+  opens,
   onOpenThread,
   onOpenReply,
   pages,
@@ -105,6 +109,7 @@ function Messages({
               folder={bot === undefined ? undefined : channel.bound.get(bot)?.bind.folder}
               today={day}
               files={files}
+              opens={opens}
               onOpenThread={onOpenThread}
               onOpenReply={onOpenReply}
             />

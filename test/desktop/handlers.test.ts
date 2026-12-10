@@ -21,6 +21,7 @@ import { test } from "node:test";
 import {
   type Content,
   type Events,
+  type Held,
   type MenuItem,
   REQUESTS,
 } from "../../desktop/host-interface.ts";
@@ -50,6 +51,7 @@ function harness(stageName?: () => string) {
   const delivered: [string, unknown][] = [];
   const answers = {
     take: null as Content | null,
+    held: null as Held | null,
     opened: undefined as Awaited<ReturnType<Windows["open"]>>,
     menu: null as number | null,
     files: [] as string[],
@@ -57,9 +59,13 @@ function harness(stageName?: () => string) {
     login: "not-registered" as LoginItem,
   };
   const windows: Windows = {
-    open: async (content) => {
-      calls.push(["open", content]);
+    open: async (content, held) => {
+      calls.push(["open", content, held]);
       return answers.opened;
+    },
+    takeHeld: (id) => {
+      calls.push(["takeHeld", id]);
+      return answers.held;
     },
     take: (id) => {
       calls.push(["take", id]);
@@ -82,6 +88,8 @@ function harness(stageName?: () => string) {
       calls.push(["pickSavePath", id, name]);
       return answers.savePath;
     },
+    previewFile: () => assert.fail("the previews call the system, the handlers do not"),
+    closePreview: () => assert.fail("the previews call the system, the handlers do not"),
     popMenu: async (id, labels) => {
       calls.push(["popMenu", id, labels]);
       return answers.menu;
@@ -99,7 +107,19 @@ function harness(stageName?: () => string) {
   };
   // The store of drafts answers with its method's name, and records the sender and the argument it was given.
   const drafts = Object.fromEntries(
-    ["draft", "set", "attach", "remove", "send", "dismiss", "settled", "pick"].map((name) => [
+    [
+      "draft",
+      "set",
+      "attach",
+      "remove",
+      "send",
+      "dismiss",
+      "settled",
+      "pick",
+      "move",
+      "tick",
+      "address",
+    ].map((name) => [
       name,
       (sender: Sender, argument: unknown) => {
         calls.push([`drafts.${name}`, sender, argument]);
@@ -116,9 +136,15 @@ function harness(stageName?: () => string) {
     opened: (sender, channel, bot) => void calls.push(["setups.opened", sender, channel, bot]),
     step: (window, step) => void calls.push(["setups.step", window, step]),
   };
+  const previews = {
+    show: async (id: number, name: string, bytes: Uint8Array) =>
+      void calls.push(["previews.show", id, name, bytes]),
+    close: (id: number) => void calls.push(["previews.close", id]),
+  };
   const handlers = createMainHandlers({
     windows,
     system,
+    previews,
     prefs,
     router,
     drafts,
@@ -142,38 +168,49 @@ test("the table has a method for each request the main process answers, but the 
   assert.deepEqual(Object.keys(harness().handlers).sort(), wanted);
 });
 
-test("a window opens with its content, and a file's path is checked before anything opens", async () => {
+test("a window opens with its content, and a file's with what the viewer holds beside it", async () => {
   const { handlers, calls } = harness();
-  const file = (path: string): Content => ({
+  const settings: Content = { kind: "settings", pane: "Relay" };
+  // A call's path is as the agent wrote it, often relative: the main process reads no such file.
+  const file: Extract<Content, { kind: "file" }> = {
     kind: "file",
     channel: ID,
     thread: "t",
     bot: ID,
-    source: { is: "path", path },
-  });
-  const settings: Content = { kind: "settings", pane: "Relay" };
+    source: { is: "path", path: "src/ünï cödé/a b.txt" },
+  };
+  const held = {
+    bytes: new Uint8Array([1]),
+    name: "a b.txt",
+    sender: "Mini",
+    isBot: true,
+    line: "",
+  };
   await handlers.openWindow(from, { content: settings });
-  await handlers.openWindow(from, { content: file("/srv/p/ünï cödé/a b.txt") });
-  const sent: Content = {
-    ...file("x"),
-    source: { is: "sent", blob: ID, name: "../../a", size: 1, type: "text/plain", at: 1 },
-  } as Content;
-  await handlers.openWindow(from, { content: sent }); // a sent file names a blob, not a path
-  assert.equal(calls.length, 3);
-  for (const path of [
-    "rel/a",
-    "/a/../b",
-    "/a//b",
-    "/a/./b",
-    "/a\0b",
-    `/${"a".repeat(4096)}`,
-    "~/a",
-  ])
-    await assert.rejects(
-      async () => handlers.openWindow(from, { content: file(path) }),
-      refusal("window:open", "wrong shape"),
-    );
-  assert.equal(calls.length, 3, "none of the refused opened a window");
+  await handlers.openWindow(from, { content: file, held });
+  assert.deepEqual(calls, [
+    ["open", settings, undefined],
+    ["open", file, held],
+  ]);
+});
+
+test("a preview and its close go to the previews with the window that asked", async () => {
+  const { handlers, calls } = harness();
+  const bytes = new Uint8Array([1]);
+  await handlers.previewFile(from, { name: "a.pdf", bytes });
+  await handlers.closePreview(from, NONE);
+  assert.deepEqual(calls, [
+    ["previews.show", from.id, "a.pdf", bytes],
+    ["previews.close", from.id],
+  ]);
+});
+
+test("a window pulls what was held for it", () => {
+  const { handlers, calls, answers } = harness();
+  answers.held = { bytes: new Uint8Array([1]), name: "a", sender: "", isBot: false, line: "" };
+  const file: Sender = { id: 11, kind: "file", binding: null };
+  assert.equal(handlers.windowHeld(file, NONE), answers.held);
+  assert.deepEqual(calls, [["takeHeld", 11]]);
 });
 
 test("an ask to open answers what the windows did", async () => {
@@ -465,6 +502,38 @@ test("the save panel replaces the chosen file whole: its mode stays, no temporar
   ]);
 });
 
+test("a saved file has no exec bit, over an executable one too: its other bits stay", async () => {
+  const { handlers, answers, folder } = harness();
+  mkdirSync(join(folder, "out"));
+  for (const [before, after] of [
+    [0o755, 0o644],
+    [0o700, 0o600],
+    [0o751, 0o640],
+    [0o111, 0o000],
+  ] as const) {
+    const target = join(folder, "out", `run-${before.toString(8)}.sh`);
+    writeFileSync(target, "old");
+    chmodSync(target, before);
+    answers.savePath = target;
+    await handlers.savePanel(from, { name: "a", bytes: new Uint8Array([35, 33]) });
+    assert.equal(statSync(target).mode & 0o7777, after, before.toString(8));
+  }
+  // Through a symlink to an executable file, whose mode the new file would take.
+  const run = join(folder, "out", "run.sh");
+  const link = join(folder, "out", "link.sh");
+  writeFileSync(run, "old");
+  chmodSync(run, 0o755);
+  symlinkSync(run, link);
+  answers.savePath = link;
+  await handlers.savePanel(from, { name: "a", bytes: new Uint8Array([1]) });
+  assert.equal(statSync(link).mode & 0o111, 0);
+  // A new file takes the umask's mode, which gives a plain file no exec bit.
+  const fresh = join(folder, "out", "new.sh");
+  answers.savePath = fresh;
+  await handlers.savePanel(from, { name: "a", bytes: new Uint8Array([1]) });
+  assert.equal(statSync(fresh).mode & 0o111, 0);
+});
+
 test("a save that fails leaves the existing file as it was and no temporary file", async () => {
   const { handlers, answers, folder } = harness();
   const out = join(folder, "out");
@@ -583,6 +652,9 @@ test("each of the composer's requests is the store's: it gets the sender and the
     ["sendDraft", "send"],
     ["dismiss", "dismiss"],
     ["settled", "settled"],
+    ["moveDraft", "move"],
+    ["tickDraft", "tick"],
+    ["addressDraft", "address"],
   ] as const;
   for (const [method, store] of table) {
     calls.length = 0;
@@ -609,7 +681,7 @@ test("composer:setup is the flow's ask, answered whole, and a first set-up opene
   assert.deepEqual(await handlers.askSetup(from, ask), { is: "opened" });
   assert.deepEqual(calls, [["setups.ask", from, ask]]);
   calls.length = 0;
-  const setup = (mode: "first" | "change"): Content => ({
+  const setup = (mode: "first" | "change"): Extract<Content, { kind: "form" }> => ({
     kind: "form",
     form: { is: "setup", channel: ID, bot: ask.bot, mode },
   });

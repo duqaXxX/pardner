@@ -248,7 +248,7 @@ test("picks and Other survive closing and opening the panel", async () => {
   await page.click(question(2, ".pd-card-other"));
   await page.type("typed");
   await page.until(`document.querySelectorAll(".pd-card-other")[1].value === "typed"`);
-  await page.click(`${PANEL} [aria-label="Close the thread"]`);
+  await page.click(`${PANEL} [aria-label="Close the panel"]`);
   await page.until(gone(PANEL));
   await openPanel(page, talk);
   assert.deepEqual(await checked(), ["false", "true", "false"]);

@@ -1,0 +1,454 @@
+{
+  "cases": [
+    {
+      "name": "files",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"files\",\"text\":\"/files\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "files",
+        "session": false
+      },
+      "file": {
+        "name": "files.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "folder": "/work",
+        "repository": "alice/demo",
+        "branch": "main",
+        "scope": "channel",
+        "partial": false,
+        "entries": [
+          {
+            "path": "a.txt",
+            "size": 4,
+            "changed": true
+          },
+          {
+            "path": "b.txt",
+            "size": 2,
+            "changed": false
+          },
+          {
+            "path": "src/notes.md",
+            "size": 8,
+            "changed": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "open",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"open\",\"text\":\"/open /work/src/notes.md\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "open",
+        "modified": 1790000120000,
+        "session": false
+      },
+      "file": {
+        "name": "notes.md",
+        "type": "application/octet-stream"
+      },
+      "text": "# Notes\n"
+    },
+    {
+      "name": "a refusal of the core",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"files\",\"text\":\"/files\"}",
+      "answer": {
+        "markdown": "This channel has no folder.",
+        "session": false
+      }
+    },
+    {
+      "name": "a list the relay does not take",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"files\",\"text\":\"/files\"}",
+      "answer": {
+        "markdown": "The list of files could not be shared: it is too large for the relay.",
+        "session": false
+      }
+    },
+    {
+      "name": "github",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"github\",\"text\":\"/github\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "github",
+        "session": false
+      },
+      "file": {
+        "name": "github.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "repository": "alice/demo",
+        "defaultBranch": "main",
+        "readAt": 1780000000000,
+        "prs": [
+          {
+            "number": 18,
+            "title": "Add a --version flag",
+            "author": "alice",
+            "updatedAt": "2026-12-02T08:00:00Z",
+            "isDraft": true,
+            "headRefName": "feature",
+            "baseRefName": "main",
+            "reviewDecision": "REVIEW_REQUIRED",
+            "checks": "failing 1",
+            "url": "https://github.com/alice/demo/pull/18"
+          }
+        ],
+        "issues": [
+          {
+            "number": 7,
+            "title": "Crash on start",
+            "state": "OPEN",
+            "labels": [
+              {
+                "name": "bug",
+                "color": "d73a4a"
+              }
+            ],
+            "author": "bob",
+            "comments": 1,
+            "createdAt": "2026-11-30T08:30:00Z",
+            "updatedAt": "2026-12-01T00:00:00Z",
+            "closedAt": "",
+            "body": "It crashes.",
+            "url": "https://github.com/alice/demo/issues/7",
+            "status": "In progress"
+          }
+        ],
+        "openIssues": 1,
+        "commits": [
+          {
+            "sha": "e34dd3d3f96066fcf27a9ce9d9ab2a2327bcd683",
+            "author": "alice",
+            "date": "2026-09-21T14:14:20Z",
+            "subject": "b.txt"
+          },
+          {
+            "sha": "5c71243fec60d40a740af8f4cda5b59ffde2a63b",
+            "author": "alice",
+            "date": "2026-09-21T14:13:20Z",
+            "subject": "a.txt"
+          }
+        ],
+        "errors": []
+      }
+    },
+    {
+      "name": "commit",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"commit\",\"sha\":\"e34dd3d3f96066fcf27a9ce9d9ab2a2327bcd683\",\"text\":\"/commit\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "commit",
+        "session": false
+      },
+      "file": {
+        "name": "commit.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "sha": "e34dd3d3f96066fcf27a9ce9d9ab2a2327bcd683",
+        "parents": [
+          "5c71243fec60d40a740af8f4cda5b59ffde2a63b"
+        ],
+        "author": "alice",
+        "authorDate": "2026-09-21T14:14:20Z",
+        "committer": "alice",
+        "committerDate": "2026-09-21T14:14:20Z",
+        "message": "b.txt",
+        "messageCut": false,
+        "files": [
+          {
+            "path": "b.txt",
+            "status": "A",
+            "added": 1,
+            "removed": 0,
+            "binary": false,
+            "hunks": "@@ -0,0 +1 @@\n+x",
+            "cut": false
+          }
+        ],
+        "filesCut": false
+      }
+    },
+    {
+      "name": "github-item issue",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"item\":\"issue\",\"number\":7,\"open\":true,\"panel\":\"github-item\",\"text\":\"/github-item\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "github-item",
+        "session": false
+      },
+      "file": {
+        "name": "github-item.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "number": 7,
+        "title": "Crash on start",
+        "state": "OPEN",
+        "author": "bob",
+        "assignees": [
+          "carol"
+        ],
+        "labels": [
+          {
+            "name": "bug",
+            "color": ""
+          }
+        ],
+        "milestone": "v2",
+        "createdAt": "2026-11-30T08:30:00Z",
+        "updatedAt": "2026-12-01T00:00:00Z",
+        "closedAt": "",
+        "url": "https://github.com/alice/demo/issues/7",
+        "body": "It crashes.\n\nSteps: run it.",
+        "bodyCut": false,
+        "comments": [
+          {
+            "author": "carol",
+            "body": "Seen too.",
+            "createdAt": "2026-12-01T10:00:00Z",
+            "minimized": false,
+            "cut": false,
+            "url": "https://github.com/alice/demo/issues/7#issuecomment-1"
+          }
+        ],
+        "earlier": 0,
+        "item": "issue",
+        "stateReason": "",
+        "status": "In progress",
+        "closedBy": [
+          {
+            "number": 9,
+            "repository": "alice/demo",
+            "url": "https://github.com/alice/demo/pull/9"
+          }
+        ]
+      }
+    },
+    {
+      "name": "github-item pull",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"item\":\"pull\",\"number\":9,\"open\":true,\"panel\":\"github-item\",\"text\":\"/github-item\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "github-item",
+        "session": false
+      },
+      "file": {
+        "name": "github-item.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "number": 9,
+        "title": "Fix the crash",
+        "state": "OPEN",
+        "author": "alice",
+        "assignees": [],
+        "labels": [],
+        "milestone": "",
+        "createdAt": "2026-12-01T09:00:00Z",
+        "updatedAt": "2026-12-02T09:00:00Z",
+        "closedAt": "",
+        "url": "https://github.com/alice/demo/pull/9",
+        "body": "Fixes it.",
+        "bodyCut": false,
+        "comments": [
+          {
+            "author": "carol",
+            "body": "Fine.",
+            "createdAt": "2026-12-01T10:30:00Z",
+            "minimized": false,
+            "cut": false,
+            "url": "",
+            "state": "APPROVED"
+          }
+        ],
+        "earlier": 0,
+        "item": "pull",
+        "isDraft": false,
+        "headRefName": "fix",
+        "baseRefName": "main",
+        "mergedAt": "",
+        "additions": 12,
+        "deletions": 3,
+        "changedFiles": 1,
+        "reviewDecision": "APPROVED",
+        "checks": "passed",
+        "checkList": [
+          {
+            "name": "build",
+            "workflow": "CI",
+            "state": "pass",
+            "startedAt": "2026-12-01T09:50:00Z",
+            "completedAt": "2026-12-01T09:52:05Z",
+            "url": "https://example.com/runs/1"
+          }
+        ],
+        "closes": [
+          {
+            "number": 7,
+            "repository": "alice/demo",
+            "url": "https://github.com/alice/demo/issues/7"
+          }
+        ],
+        "files": [
+          {
+            "path": "src/a.ts",
+            "added": 12,
+            "removed": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "issue-templates",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"issue-templates\",\"text\":\"/issue-templates\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "issue-templates",
+        "session": false
+      },
+      "file": {
+        "name": "issue-templates.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "blank": {
+          "allowed": true,
+          "maintainersOnly": true
+        },
+        "contacts": [
+          {
+            "name": "Report a security vulnerability",
+            "url": "https://example.com/security/advisories/new",
+            "about": "Privately, never in a public issue (see SECURITY.md)."
+          }
+        ],
+        "templates": [
+          {
+            "file": "bug.yml",
+            "oid": "43aae771f664ed09c0da0224af864380addec2ba",
+            "kind": "form",
+            "name": "Bug report",
+            "description": "Something differs from what the docs say.",
+            "fields": [
+              {
+                "index": 0,
+                "type": "markdown",
+                "label": "",
+                "description": "",
+                "required": false,
+                "value": "This repository is public. Leave out tokens and real ids,\npaths from your machine: replace them with placeholders.\n"
+              },
+              {
+                "index": 1,
+                "type": "input",
+                "id": "version",
+                "label": "Version or commit",
+                "description": "The output of `tool --version`, or the commit you installed from.",
+                "required": true,
+                "placeholder": "1.2.3, or 79fc27b"
+              },
+              {
+                "index": 2,
+                "type": "input",
+                "id": "platform",
+                "label": "Platform",
+                "description": "",
+                "required": false,
+                "value": "macOS"
+              },
+              {
+                "index": 3,
+                "type": "textarea",
+                "id": "steps",
+                "label": "What you did",
+                "description": "",
+                "required": true,
+                "placeholder": "1. `run it`\n2. A file attached\n"
+              },
+              {
+                "index": 4,
+                "type": "textarea",
+                "id": "actual",
+                "label": "What happened",
+                "description": "The reply, and any line from the log.",
+                "required": false,
+                "render": "text"
+              },
+              {
+                "index": 5,
+                "type": "textarea",
+                "id": "notes",
+                "label": "Notes",
+                "description": "",
+                "required": false
+              },
+              {
+                "index": 6,
+                "type": "checkboxes",
+                "label": "Before you submit",
+                "description": "",
+                "required": false,
+                "options": [
+                  {
+                    "label": "This issue holds no token, real id or personal path.",
+                    "required": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "file": "question.md",
+            "oid": "70907780cad5376f2ee69b7a34d0d10e04a85820",
+            "kind": "markdown",
+            "name": "Question",
+            "description": "Ask how something works.",
+            "title": "[Question] ",
+            "body": "## Your question\n\nSay what you tried.\n"
+          }
+        ],
+        "repository": "alice/demo"
+      }
+    },
+    {
+      "name": "issue from a form",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"answers\":{\"1\":\"1.2.3\",\"3\":\"It broke.\",\"6\":[true]},\"body\":\"\",\"by\":\"Ana\",\"open\":true,\"panel\":\"issue\",\"template\":{\"file\":\"bug.yml\",\"oid\":\"43aae771f664ed09c0da0224af864380addec2ba\"},\"text\":\"/issue\",\"title\":\"Crash on start\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "issue",
+        "session": false
+      },
+      "file": {
+        "name": "issue.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "number": 21,
+        "url": "https://github.com/alice/demo/issues/21"
+      }
+    },
+    {
+      "name": "a blank issue",
+      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"body\":\"Text.\",\"open\":true,\"panel\":\"issue\",\"text\":\"/issue\",\"title\":\"Idea\"}",
+      "answer": {
+        "markdown": "",
+        "panel": "issue",
+        "session": false
+      },
+      "file": {
+        "name": "issue.json",
+        "type": "application/octet-stream"
+      },
+      "blob": {
+        "number": 21,
+        "url": "https://github.com/alice/demo/issues/21"
+      }
+    }
+  ]
+}

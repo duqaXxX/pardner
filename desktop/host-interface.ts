@@ -70,9 +70,24 @@ const read = object({ floor: time, marks: record(time, MAX_MARKS, marked) });
 // A composer's place (P7 plan 5.5, as the frozen app's `Composers.Place`): a channel's, one of its threads' by the thread's key, and the Files panel's own.
 const place = object({ channel: id, thread: maybe(text(200)), panel: maybe(flag) });
 const draftId = text(64, 1); // what the store names a file, an entry or a marker by
+// What a panel ticks (P8 plan 4): a reference a message names, never bytes. A title and a subject are GitHub's words.
+const tickedItem = union(
+  object({ is: word("path"), path: text(MAX_TEXT, 1) }),
+  object({
+    is: word("pull", "issue"),
+    number: int(1, Number.MAX_SAFE_INTEGER),
+    title: text(MAX_TEXT),
+    url: text(MAX_TEXT),
+  }),
+  object({ is: word("commit"), sha: text(64, 1), subject: text(MAX_TEXT) }),
+);
+// The bot whose machine an item is on, and the folder its list was of (the repository, for the GitHub panel).
+const tickedSource = object({ bot: id, folder: maybe(text(MAX_TEXT)) });
 
 export type Ref = Of<typeof ref>;
 export type PlaceRef = Of<typeof place>;
+export type TickedItem = Of<typeof tickedItem>;
+export type TickedSource = Of<typeof tickedSource>;
 export type Json = null | boolean | number | string | Uint8Array | Json[] | { [key: string]: Json };
 
 /** The fields of a text and of a prompt, apart from their files: a composer sends them without, and the store adds its own. */
@@ -95,12 +110,31 @@ const promptMessage = {
   about,
 };
 
+/**
+ * What a panel's request carries beside its word (kind 2 with `panel`, `src/chat/relay/inbound.ts`):
+ * `channels:send`'s alone, so a composer's draft carries none. A title and a text have the frame's
+ * length, so that the writer's `too-long` and the bot's own limits are what answer a long one.
+ */
+const panelFields = {
+  sha: maybe(text(64, 1)), // `commit`
+  item: maybe(word("issue", "pull")), // `github-item`, with `number`
+  number: maybe(int(1, Number.MAX_SAFE_INTEGER)),
+  title: maybe(text(MAX_TEXT)), // `issue`, with the four below
+  body: maybe(text(MAX_TEXT)),
+  by: maybe(text(256, 1)),
+  template: maybe(object({ file: text(255, 1), oid: text(64, 1) })),
+  // By the index of a form's elements (`IssueAnswers`). A template is at most 64 KiB, so no list is longer.
+  answers: maybe(
+    record(union(text(MAX_TEXT), list(text(MAX_TEXT), 65_536), list(flag, 65_536)), 256),
+  ),
+};
+
 /** A message a page asks the link to write: the link makes the content and the header's `thread`. */
 const outgoing = union(
   // Kind 1, a text (`ComposerModel`, a composer with no bot)
   object({ ...textMessage, files: list(file, MAX_FILES) }),
   // Kind 2, a prompt to a bot
-  object({ ...promptMessage, files: list(file, MAX_FILES) }),
+  object({ ...promptMessage, ...panelFields, files: list(file, MAX_FILES) }),
   // Kind 10, the owner's answer to a bot's request, in a card's own words (`RequestCardModel`)
   object({
     is: word("reply"),
@@ -125,12 +159,45 @@ const outgoing = union(
   }),
 );
 
+/** A file's window: the file a call or a message named, and the channel whose view named it (`about`). */
+const fileContent = object({
+  kind: word("file"),
+  channel: id,
+  thread: text(200),
+  bot: id,
+  source: union(
+    // Only a length is checked here: a call's path is as the agent wrote it, and the main process reads no file of it
+    object({ is: word("path"), path: text(4096, 1) }),
+    object({
+      is: word("sent"),
+      blob: id,
+      name: text(255),
+      size: int(0, 2 ** 40),
+      type: text(255),
+      at: int(0, 2 ** 52),
+    }),
+  ),
+  about,
+});
+
 /**
- * What a window is opened with, by value: the page of that kind asks for it with `window:content`,
- * when it loads and each time `window:content-changed` tells it that a window of a kind that has
- * one was opened again. The main window's is the thread to show (`channel`, `thread`).
+ * What the main page's viewer holds of the file it showed, handed to the file's window as it opens:
+ * the bytes it fetched and what the window's header draws. A pin's snapshot: the window asks nothing.
  */
-const content = union(
+const held = object({
+  bytes: bytes(MAX_FILE),
+  name: text(4096), // the file's, which a bot may send whole
+  sender: text(256),
+  isBot: flag,
+  avatar: maybe(bytes(MAX_PICTURE)),
+  line: text(65_536), // the header's line: a call's path, or when and where a file was sent
+  read: maybe(text(256)), // the size and when it was read
+  note: maybe(text(256)),
+});
+export type Held = Of<typeof held>;
+
+/** Every content but a file's, which `window:open` takes with nothing beside it. */
+const plainContent = union(
   object({
     kind: word("settings"),
     pane: maybe(word("General", "Profile", "Devices", "Relay", "Bots", "Notifications")),
@@ -162,31 +229,22 @@ const content = union(
     bot: id,
     thread: maybe(text(200)),
     repository: maybe(text(256)),
+    // The channel the issue is for: the window sends to `channel`, the Panels channel
+    about: object({ channel: id, thread: maybe(text(200)) }),
   }),
   object({ kind: word("reply"), title: text(512), output: text(MAX_TEXT) }),
-  object({
-    kind: word("file"),
-    channel: id,
-    thread: text(200),
-    bot: id,
-    source: union(
-      // Only a length is checked here: the main process's `openWindow` handler owns the rest (B3b)
-      object({ is: word("path"), path: text(4096, 1) }),
-      object({
-        is: word("sent"),
-        blob: id,
-        name: text(255),
-        size: int(0, 2 ** 40),
-        type: text(255),
-        at: int(0, 2 ** 52),
-      }),
-    ),
-    about,
-  }),
   object({ kind: word("table"), text: text(MAX_TEXT), piece: int(0, 100_000), size: int(8, 64) }),
   object({ kind: word("composer"), channel: id, thread: maybe(text(200)), panel: flag }),
   object({ kind: word("main"), channel: id, thread: maybe(text(200)) }),
 );
+
+/**
+ * What a window is opened with, by value: the page of that kind asks for it with `window:content`,
+ * when it loads and each time `window:content-changed` tells it that a window of a kind that has
+ * one was opened again. The main window's is the thread to show (`channel`, `thread`). A file's
+ * window, told the same, pulls `window:held` alone: its content is the one it has.
+ */
+const content = union(plainContent, fileContent);
 export type Content = Of<typeof content>;
 
 /**
@@ -358,8 +416,13 @@ export const REQUESTS = {
   // Windows (`Shell/PardnerApp`, `Screens/Windows`)
   // Where a set-up's run stands; the main process takes the channel and bot from the window's binding
   "setup:step": toMain("setupStep", object({ step: word("started", "done", "failed") })),
-  "window:open": toMain("openWindow", object({ content })),
+  "window:open": toMain(
+    "openWindow",
+    union(object({ content: plainContent }), object({ content: fileContent, held })),
+  ),
   "window:content": toMain("windowContent", null), // what this window was opened with
+  // What a file's window was opened with beside its content, taken once for each open: the main process then drops the bytes
+  "window:held": toMain("windowHeld", null),
   "window:fit": toMain("fitWindow", object({ height: int(100, 4000) })), // a `fits` window follows its page
   "window:close": toMain("closeWindow", null),
   "window:show-main": toMain("showMain", object({ channel: maybe(id), thread: maybe(text(200)) })),
@@ -373,6 +436,9 @@ export const REQUESTS = {
     object({ purpose: word("picture", "attachments"), place: maybe(place) }),
   ),
   "dialog:save": toMain("savePanel", object({ name: text(255, 1), bytes: bytes(MAX_FILE) })),
+  // Quick Look of bytes the page holds, from the window that asks; a name of an unlisted type is refused (`viewer-name.ts`)
+  "file:preview": toMain("previewFile", object({ name: text(4096), bytes: bytes(MAX_FILE) })),
+  "file:preview-close": toMain("closePreview", null), // the page's card moved or closed
   "emoji:show": toMain("showEmoji", null),
   "link:open": toMain("openLink", object({ url: text(2048, 1) })),
 
@@ -422,8 +488,9 @@ export const REQUESTS = {
   ),
   "composer:remove": toMain("removeFile", object({ place, file: draftId })),
   // The page's message without its files: the store adds the files named by `files`, in that order. The page's `send` (U2) passes the
-  // generation of the draft it showed; a `stale` answer means nothing went out, and the page takes that generation and asks again
-  // only if the owner presses send again (U5 shows the draft as it is).
+  // generation of the draft it showed and `refs`, the ticked items it wrote into the text (none: absent). A `stale` answer, for a
+  // draft or items that are no longer those, means nothing went out, and the page takes the draft and asks again only if the owner
+  // presses send again (U5 shows the draft as it is).
   "composer:send": toMain(
     "sendDraft",
     object({
@@ -431,8 +498,24 @@ export const REQUESTS = {
       generation: int(0, Number.MAX_SAFE_INTEGER), // the one the page saw: a repeat of a send carries an older one and is refused
       message: union(object(textMessage), object(promptMessage)),
       files: list(draftId, MAX_FILES),
+      // No cap on what the owner ticks: the bound is past what a message could name.
+      refs: maybe(list(tickedItem, MAX_TEXT)),
     }),
   ),
+  // A panel's tick (`on`) or untick of an item of a panel place's draft. A call of its own, as a file's: the panel ticks while the
+  // place's window writes the text, so an item never travels with it.
+  "composer:tick": toMain(
+    "tickDraft",
+    object({ place, source: tickedSource, item: tickedItem, on: flag }),
+  ),
+  // What a panel's composer is about (`ComposerModel.address`): the items of another bot or folder go, and `label`, for a place with no
+  // thread, becomes the draft's.
+  "composer:address": toMain(
+    "addressDraft",
+    object({ place, source: tickedSource, label: maybe(id) }),
+  ),
+  // The Files panel's `Send to` of one channel: what one panel draft holds goes to the other (`ComposerModel.hand(over:)`)
+  "composer:move": toMain("moveDraft", object({ from: place, to: place })),
   "composer:dismiss": toMain("dismiss", object({ place, entry: draftId })),
   "composer:settled": toMain("settled", object({ place, entries: list(draftId, 4096) })),
   // The first mention of a bot not set up (plan 5.6): the main process opens the set-up and holds the message while it works. This is the
@@ -545,6 +628,7 @@ export interface Results {
   // Said of a set-up alone: `setting-up`, a first set-up of that channel and bot is open; `busy`, another form is
   "window:open": { is: "opened" | "setting-up" | "busy" } | undefined;
   "window:content": Content | null;
+  "window:held": Held | null; // null once taken, until the window is opened again, and for a reloaded window
   "window:fit": undefined;
   "window:close": undefined;
   "window:show-main": undefined;
@@ -556,6 +640,8 @@ export interface Results {
     | { picked: PickedFile[] }
     | null;
   "dialog:save": boolean;
+  "file:preview": undefined; // also when a close or a newer preview came first
+  "file:preview-close": undefined;
   "emoji:show": undefined;
   "link:open": undefined;
   "prefs:get": Prefs;
@@ -570,8 +656,11 @@ export interface Results {
   "composer:send":
     | { is: "sent"; entry: string; generation: number }
     | { is: "refused"; line: string }
-    // The draft is not the one the page saw (a repeat of a send, a change the page missed): nothing was sent, and `generation` is the current one
+    // The draft or its ticked items are not what the page saw (a repeat of a send, a change the page missed): nothing was sent, and `generation` is the draft's
     | { is: "stale"; generation: number };
+  "composer:move": undefined;
+  "composer:tick": undefined;
+  "composer:address": undefined;
   "composer:dismiss": undefined;
   "composer:settled": undefined;
   "composer:setup": Results["window:open"];
@@ -601,6 +690,8 @@ export interface DraftState {
   label?: string;
   markers: (string | undefined)[];
   files: DraftFile[];
+  /** The items a panel ticked, in the order ticked, and where they came from: a panel place's draft alone has them. */
+  refs?: { source: TickedSource; items: TickedItem[] };
   /** The order of writes: the page sets its text with the one it was told last. */
   generation: number;
   entries: Entry[];
@@ -750,7 +841,7 @@ export interface Events {
   "link:devices": DevicesState;
   "link:channels": ChannelsState;
   "link:reading": Reading;
-  "window:content-changed": undefined; // a window of a kind that has one was opened again: pull `window:content`
+  "window:content-changed": undefined; // opened again: a window of a kind that has one pulls `window:content`, a file's `window:held`
   // A set-up's run, for the composer that holds the message: its page's steps, and `closed` from the main process
   "setup:changed": { channel: string; bot: string; step: ArgOf<"setup:step">["step"] | "closed" };
   "prefs:changed": Prefs;
@@ -817,7 +908,7 @@ const names = <T extends string>(...lines: string[]) =>
 const SYSTEM = "window:content window:close menu:pop clipboard:write link:open prefs:get";
 const MESSAGES = "channels:send channels:delete-messages channels:acknowledge";
 const DRAFTS =
-  "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled composer:setup";
+  "composer:draft composer:set composer:attach composer:remove composer:send composer:tick composer:address composer:dismiss composer:settled composer:setup";
 const LIVE =
   "link:light link:present link:relay link:devices link:channels link:reading prefs:changed";
 // A window that hears LIVE can ask for the state it missed (`link:sync`): the main process keeps none of the text events.
@@ -857,7 +948,7 @@ export const WINDOWS = {
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff channels:create channels:alone",
       "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
       "search:candidates search:open search:stop window:open window:show-main dialog:open dialog:save",
-      `emoji:show prefs:set ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
+      `emoji:show prefs:set composer:move file:preview file:preview-close ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
     hears: names<keyof Events>(
       `link:phase window:content-changed setup:changed composer:changed ${LIVE}`,
@@ -883,7 +974,10 @@ export const WINDOWS = {
   },
   issue: {
     ...kind("app://issue", "issue", { width: 520, height: 300 }, true),
-    may: names<Channel>(`channels:send window:fit ${SYNC} ${SYSTEM}`),
+    // It asks in the Panels channel as the panel does, fetches the answer and deletes its request
+    may: names<Channel>(
+      `files:fetch channels:alone channels:send channels:delete-messages window:fit ${SYNC} ${SYSTEM}`,
+    ),
     hears: names<keyof Events>(LIVE),
   },
   reply: {
@@ -893,11 +987,9 @@ export const WINDOWS = {
   },
   file: {
     ...kind("app://file", "file", { width: 760, height: 600 }, false),
-    // It deletes the requests it superseded (`FileOpener.sweep`); it opens no panel and acknowledges nothing.
-    may: names<Channel>(
-      `files:fetch dialog:save channels:send channels:delete-messages ${SYNC} ${SYSTEM}`,
-    ),
-    hears: names<keyof Events>(LIVE),
+    // It draws the bytes it was opened with, then each new copy: it saves and previews them, and asks the link nothing
+    may: names<Channel>(`dialog:save file:preview file:preview-close window:held ${SYSTEM}`),
+    hears: names<keyof Events>("window:content-changed prefs:changed"),
   },
   table: {
     ...kind("app://table", "table", { width: 640, height: 480 }, true),
@@ -928,33 +1020,11 @@ export interface Binding {
   bot?: string;
   about?: { channel: string; thread?: string };
 }
-/** The prompt a bound kind may send: its text, the panels that go with that text (`undefined` for none) and whether it may carry a `thread`. */
-interface Form {
-  text: RegExp;
-  panels: (text: string) => (string | undefined)[];
-  thread: boolean;
-}
-const LINE = "[^\\p{Cc}\\u2028\\u2029]";
-/**
- * The kinds bound to what they were opened with, each with the one prompt its Swift window sent: a
- * daemon word in any other text (`/bypass on`, `/bind`, `!ls`) would run with no confirmation.
- * `file` asks `/open <path>`, on one line (`FileOpener.open`); `issue` asks for the issue or its
- * templates, with the panel of the same name and no thread (`PanelExchange.ask`).
- */
-const BOUND: Partial<Record<WindowKind, Form>> = {
-  file: {
-    text: new RegExp(`^/open [^\\s\\p{Cc}]${LINE}{0,4095}$`, "u"),
-    panels: () => [undefined, "open"],
-    thread: true,
-  },
-  issue: { text: /^\/issue(?:-templates)?$/, panels: (text) => [text.slice(1)], thread: false },
-};
-
 /**
  * The binding of a window opened with `content`: the main process keeps it with the window. `null`
- * for a window that has none. A panel's window sends to the Panels channel (`channel`) and names the
- * channel it shows in `about`, which only a `file` content carries. Of the forms, a set-up is bound
- * to its channel and bot and a channel's settings to its channel.
+ * for a window that has none. An issue's window sends to the Panels channel (`channel`) and names
+ * the channel the issue is for in `about`. A file's window sends nothing that names a channel. Of
+ * the forms, a set-up is bound to its channel and bot and a channel's settings to its channel.
  */
 export const bindingOf = (content: Content): Binding | null => {
   if (content.kind === "form") {
@@ -962,11 +1032,9 @@ export const bindingOf = (content: Content): Binding | null => {
     if (form.is === "setup") return { channel: form.channel, bot: form.bot };
     return form.is === "settings" ? { channel: form.channel } : null;
   }
-  if (content.kind !== "file" && content.kind !== "issue") return null;
-  const { channel, bot } = content;
-  return "about" in content && content.about
-    ? { channel, bot, about: content.about }
-    : { channel, bot };
+  if (content.kind !== "issue") return null;
+  const { channel, bot, about } = content;
+  return { channel, bot, about };
 };
 
 /** The channel and bot of a set-up's window; undefined for any other window. */
@@ -977,6 +1045,7 @@ export const setupOf = (kind: WindowKind, binding: Binding | null) =>
 
 /** What a set-up's window sends of the form kind's list; its `channels:send` is one of the words below. */
 const SETUP = names<Channel>(`setup:step channels:send window:fit ${SYNC} ${SYSTEM}`);
+const LINE = "[^\\p{Cc}\\u2028\\u2029]";
 /**
  * The words of a set-up (`BotSetupModel.run`), each the whole of a one line prompt: the folder, and what
  * new threads start with, with the lengths the contract gives a model and an effort.
@@ -1024,26 +1093,49 @@ const aboutIs = (about: unknown, bound: Binding["about"]): boolean => {
   return !!bound && !!a && a.channel === bound.channel && a.thread === bound.thread;
 };
 
-/** Whether `argument` is the one prompt of `form`: its text, a panel that goes with it, no `control` and no attachment. */
-function mayPrompt(form: Form, argument: unknown): boolean {
+/** The fields of a new issue's request, which `/issue` alone carries. */
+const ISSUE_FIELDS = ["title", "body", "by", "template", "answers"];
+const PANEL_FIELDS = Object.keys(panelFields);
+
+/**
+ * Whether `argument` is a prompt the issue window's Swift sent (`PanelExchange.ask`): `/issue` or
+ * `/issue-templates` with the panel of the same name, no thread, no `control`, no attachment and no
+ * field of another panel. A daemon word in any other text (`/bypass on`, `/bind`, `!ls`) would run
+ * with no confirmation.
+ */
+function mayAskIssue(argument: unknown): boolean {
   const m = (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
-  if (m.is !== "prompt" || typeof m.text !== "string" || !form.text.test(m.text)) return false;
+  if (m.is !== "prompt" || (m.text !== "/issue" && m.text !== "/issue-templates")) return false;
+  const fields = m.text === "/issue" ? ISSUE_FIELDS : [];
   return (
-    form.panels(m.text).includes(m.panel as string | undefined) &&
+    m.panel === m.text.slice(1) &&
     m.open === true &&
     !m.control &&
-    (form.thread || m.thread === undefined) &&
+    m.thread === undefined &&
     (m.files as unknown[]).length === 0 &&
-    ((m.images as unknown[] | undefined) ?? []).length === 0
+    ((m.images as unknown[] | undefined) ?? []).length === 0 &&
+    PANEL_FIELDS.every((field) => m[field] === undefined || fields.includes(field))
   );
 }
 
+/** Whether a message to send holds a panel's own field. */
+const asksPanel = (argument: unknown): boolean => {
+  const m = (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
+  return PANEL_FIELDS.some((field) => m[field] !== undefined);
+};
+
+/** Whether a `window:open` asks for a file's window, whose bytes only the main page holds. */
+const opensFile = (argument: unknown): boolean => {
+  const asked = argument as { content?: { kind?: unknown }; held?: unknown } | undefined;
+  return asked?.content?.kind === "file" || asked?.held !== undefined;
+};
+
 /**
  * Whether a window of `kind`, opened with `binding`, may send `request` with this shape-checked
- * `argument`: it is on the kind's list, and a bound kind (a page that shows a bot's file or an issue
- * form, which a broken page could use) writes only the prompt of its `BOUND` form and names no
- * channel or bot but its own, and no subject but the one it was opened with. A bound kind with no
- * binding may send nothing.
+ * `argument`: it is on the kind's list; a panel's own fields are the main and issue windows' alone;
+ * a file's window is opened by the main window alone; and the issue window (a form a broken page
+ * could use) writes only the prompts of `mayAskIssue` and names no channel or bot but its own, and
+ * no subject but the one it was opened with. An issue window with no binding may send nothing.
  *
  * The form kind's rules hang on the binding, since its other forms have none. A set-up (it draws a
  * bot's folder list and can send `/bypass on`) sends only what `SETUP` lists, and its words; no
@@ -1057,6 +1149,9 @@ export function senderMayCall(
   argument: unknown,
 ): boolean {
   if (!(WINDOWS[kind].may as readonly Channel[]).includes(request)) return false;
+  if (request === "window:open" && kind !== "main" && opensFile(argument)) return false;
+  if (request === "channels:send" && kind !== "main" && kind !== "issue" && asksPanel(argument))
+    return false;
   const setup = setupOf(kind, binding);
   if (setup)
     return SETUP.includes(request) && (request !== "channels:send" || maySetUp(setup, argument));
@@ -1066,10 +1161,9 @@ export function senderMayCall(
     return (argument as { place?: unknown } | undefined)?.place === undefined;
   if (request === "window:open" && kind === "form")
     return binding !== null && setupAsked(argument) === binding.channel;
-  const form = BOUND[kind];
-  if (!form) return true;
+  if (kind !== "issue") return true;
   if (!binding) return false;
-  if (request === "channels:send" && !mayPrompt(form, argument)) return false;
+  if (request === "channels:send" && !mayAskIssue(argument)) return false;
   return named(argument).every(([key, id]) =>
     key === "about" ? aboutIs(id, binding.about) : id === binding[key as "channel" | "bot"],
   );

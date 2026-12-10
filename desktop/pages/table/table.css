@@ -1,0 +1,36 @@
+/* The table window (`TableWindow.swift`): the table, scrolling past the window, over `Copy` at the right. */
+
+.pd-table-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.pd-table-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+/* The table and the room around it (`gap * 2`): its height is what the window takes, whatever the window's own. */
+.pd-table-pad {
+  width: max-content;
+  min-width: 100%;
+  padding: calc(2 * var(--space-gap));
+}
+
+.pd-table-pad .pd-md-table {
+  width: max-content;
+  margin: 0 auto;
+}
+
+.pd-table-end {
+  border-top: var(--divider) solid var(--color-line);
+}
+
+.pd-table-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-gap);
+  /* Select All takes the table alone. */
+  user-select: none;
+}

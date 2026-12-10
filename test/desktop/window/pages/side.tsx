@@ -1,0 +1,52 @@
+// The test entry of the main window's side column: the app's own shell, with stand-ins in place of the Files panel, the GitHub panel and
+// GitHub's card. The test raises and drops the card with a `stand-card` event.
+import "./problems.ts";
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "../../../../desktop/pages/shared/tokens.css";
+import "../../../../desktop/pages/shared/base.css";
+import type { PanelAt, SideSlots } from "../../../../desktop/pages/panels/column/column.tsx";
+import { PanelHead } from "../../../../desktop/pages/panels/column/head.tsx";
+import { showAppearance } from "../../../../desktop/pages/shared/theme.ts";
+import { App } from "../../../../desktop/pages/shell/app.tsx";
+import { startShell } from "../../../../desktop/pages/shell/state.ts";
+
+// The channel of every stand-in ever mounted: a panel of the later units asks its bot as it mounts.
+declare global {
+  var __mounted: string[];
+}
+globalThis.__mounted = [];
+
+function StandIn({ name, at }: { name: string; at: PanelAt }) {
+  // The mount alone is recorded.
+  useEffect(() => void globalThis.__mounted.push(at.channel), []);
+  return (
+    <>
+      <PanelHead selector={at.selector} onClose={at.onClose}>
+        <p>{name} of this channel</p>
+      </PanelHead>
+      <div className="pd-panel-body" data-channel={at.channel} data-thread={at.thread ?? ""}>
+        <input aria-label={`${name} field`} />
+      </div>
+    </>
+  );
+}
+
+const standIn = (name: string) => (at: PanelAt) => <StandIn name={name} at={at} />;
+
+const slots: SideSlots = { files: standIn("files"), github: standIn("github") };
+const covered: SideSlots = { ...slots, card: <div className="stand-card">a card</div> };
+
+const shell = startShell(window.host, showAppearance);
+
+function Page() {
+  const [card, setCard] = useState(false);
+  useEffect(() => {
+    const heard = (event: Event) => setCard((event as CustomEvent<boolean>).detail);
+    addEventListener("stand-card", heard);
+    return () => removeEventListener("stand-card", heard);
+  }, []);
+  return <App shell={shell} slots={card ? covered : slots} />;
+}
+
+createRoot(document.getElementById("root") as HTMLElement).render(<Page />);

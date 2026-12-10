@@ -7,7 +7,8 @@ type in, the tools under it, the bot list, the files of the message, the message
 and behaviours follow the Swift app's composer, in [The app: the composer and requests](app-composer-and-requests.md).
 
 The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a Mac is
-paired by the Electron app's own link. The composer of the Files and GitHub panels is not built.
+paired by the Electron app's own link. The composer at the Files panel's foot is described in
+[files](desktop-files.md); the GitHub panel is not built.
 
 The functions of this page:
 

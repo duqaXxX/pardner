@@ -1,6 +1,7 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, screen } from "electron";
+import type { Content } from "../../../../desktop/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { CONTENT, ID } from "../contents.ts";
+import { CONTENT, ID, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -23,7 +24,7 @@ export default async function (running: Running) {
   const windows: Record<string, BrowserWindow> = {};
   for (const [kind, content] of Object.entries(CONTENT)) {
     const had = ids();
-    const answer = await ask(main, `host.openWindow(${JSON.stringify({ content })})`);
+    const answer = await ask(main, opening(content));
     const [window] = others(had);
     if (window === undefined) {
       opened[kind] = { answer };
@@ -72,10 +73,53 @@ export default async function (running: Running) {
   ];
   const second = { raised, sameCount: BrowserWindow.getAllWindows().length === count, again };
 
-  // Two windows of a kind that has many.
-  const tables = BrowserWindow.getAllWindows().length;
-  await ask(main, `host.openWindow(${JSON.stringify({ content: CONTENT.table })})`);
-  const manyOfAKind = BrowserWindow.getAllWindows().length === tables + 1;
+  /** How many windows an ask of the main page makes. */
+  const made = async (script: string) => {
+    const had = ids();
+    await ask(main, script);
+    return others(had);
+  };
+
+  // A file's, a table's and a New issue window are raised by a second ask for what they show.
+  const values: Record<string, unknown> = {};
+  for (const kind of ["file", "table", "issue"]) {
+    const window = windows[kind];
+    if (window === undefined) continue;
+    let raises = 0;
+    window.focus = () => void raises++;
+    values[kind] = { made: (await made(opening(CONTENT[kind]))).length, raises };
+  }
+
+  // Another value makes another window: the same path of another bot, another table of one reply, a call's relative path.
+  const OTHER = "cd".repeat(32);
+  const file = CONTENT.file as Extract<Content, { kind: "file" }>;
+  const table = CONTENT.table as Extract<Content, { kind: "table" }>;
+  const issue = CONTENT.issue as Extract<Content, { kind: "issue" }>;
+  const another = {
+    bot: (await made(opening({ ...file, bot: OTHER }))).length,
+    table: (await made(opening({ ...table, piece: 1 }))).length,
+    relative: (await made(opening({ ...file, source: { is: "path", path: "../a b.txt" } }))).length,
+  };
+
+  // One New issue window: another channel's takes its place.
+  const first = windows.issue;
+  const [taker] = await made(opening({ ...issue, about: { channel: OTHER } }));
+  if (first !== undefined)
+    await waitFor("the first New issue window to close", () => first.isDestroyed());
+  const replaced = {
+    made: taker !== undefined,
+    closed: first?.isDestroyed(),
+    // The one that took its place is the one a second ask raises, and the first value opens anew.
+    again: (await made(opening({ ...issue, about: { channel: OTHER } }))).length,
+    back: (await made(opening(issue))).length,
+  };
+
+  // A file's window takes the bytes it was opened with, once; the second ask above replaced them.
+  const pullHeld = `host.windowHeld().then((held) => held && { ...held, bytes: Array.from(held.bytes), avatar: held.avatar && Array.from(held.avatar) })`;
+  const held = windows.file && [
+    await ask(windows.file, pullHeld),
+    await ask(windows.file, pullHeld),
+  ];
 
   // A page takes its content once.
   const pulled: Record<string, unknown> = {};
@@ -89,10 +133,9 @@ export default async function (running: Running) {
   }
   pulled.main = await ask(main, "host.windowContent()");
 
-  // A path that is not normalised is refused, whoever sends it, and opens nothing.
-  const badPath = { ...CONTENT.file, source: { is: "path", path: "/a/../b" } };
+  // A file with nothing to show is no ask, and opens nothing.
   const before = BrowserWindow.getAllWindows().length;
-  const bad = await ask(main, `host.openWindow(${JSON.stringify({ content: badPath })})`);
+  const bad = await ask(main, `host.openWindow(${JSON.stringify({ content: CONTENT.file })})`);
   const refusedOpens = BrowserWindow.getAllWindows().length === before;
 
   // `window:fit` and `window:close` act on the window that sent them.
@@ -108,6 +151,22 @@ export default async function (running: Running) {
     form.webContents.executeJavaScript("host.closeWindow()").catch(() => {});
     await waitFor("the form window to close", () => form.isDestroyed());
     closed = form.isDestroyed();
+  }
+
+  // A table's window fits a short page, one as tall as the screen lets a table ask, one past the screen, then a short one again.
+  let placed: unknown;
+  const grid = windows.table;
+  if (grid !== undefined) {
+    const area = screen.getDisplayMatching(grid.getBounds()).workArea;
+    const at = async (height: number) => {
+      await ask(grid, `host.fitWindow({ height: ${height} })`);
+      return grid.getBounds();
+    };
+    const first = grid.getBounds();
+    const short = await at(200);
+    const tall = await at(area.height - 40);
+    const over = await at(Math.min(4000, area.height + 100));
+    placed = { area, first, short, tall, over, back: await at(200) };
   }
 
   // A rename's window is narrower than the other forms', and keeps its width as it fits its page. The
@@ -201,11 +260,15 @@ export default async function (running: Running) {
     opened,
     renderers,
     second,
-    manyOfAKind,
+    values,
+    another,
+    replaced,
+    held,
     pulled,
     bad,
     refusedOpens,
     renames,
+    placed,
     fit,
     closed,
     showMain,

@@ -249,7 +249,7 @@
 .pd-md-table :is(th, td) {
   height: 32px;
   padding: 6px 8px;
-  font-size: 13px;
+  font-size: var(--md-table-size, 13px);
   font-weight: 400;
   line-height: 20px;
   text-align: left;
@@ -278,4 +278,85 @@
 .pd-md-table .pd-md-numeric {
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* A table that fits only by wrapping (`table-fit.ts`): no column under its floor, which is 90 of text (and the 20 or
+   16 beside it) for a wide column and its own width for a narrow one. */
+.pd-md-table-squeezed .pd-md-floored {
+  min-width: 106px;
+  overflow-wrap: anywhere;
+}
+
+.pd-md-table-squeezed .pd-md-floored:is(:first-child, :last-child) {
+  min-width: 110px;
+}
+
+.pd-md-table-squeezed .pd-md-unwrapped {
+  white-space: nowrap;
+}
+
+/* A preview and the table's own window wrap no cell. */
+.pd-md-table-preview :is(th, td),
+.pd-md-table-whole :is(th, td) {
+  white-space: nowrap;
+}
+
+/* The table's own window draws it at its natural widths. */
+.pd-md-table-whole table {
+  width: max-content;
+}
+
+/* A preview (`TableCard`, `.preview`): the card clips the table at its edge, which fades over 24. The columns left
+   out stay in the table, where a copy finds them, and are not seen. */
+.pd-md-table-preview {
+  position: relative;
+  overflow: clip;
+}
+
+.pd-md-table-preview .pd-md-table-view {
+  mask-image: linear-gradient(to right, var(--color-text) calc(100% - 24px), transparent);
+}
+
+.pd-md-table .pd-md-cut {
+  opacity: 0;
+}
+
+/* The footer is the button, and its box is stretched over the whole card (`MarkdownView.swift`: 2 above, 10 under). */
+.pd-md-table-open {
+  display: block;
+  margin: 0;
+  padding: 2px 12px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  line-height: 16px;
+  user-select: none;
+}
+
+.pd-md-table-open::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  content: "";
+}
+
+.pd-md-table-open:focus-visible {
+  outline: none;
+}
+
+.pd-md-table-open:focus-visible::after {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}
+
+/* While its columns are read, a table is laid out unwrapped at its natural widths. */
+.pd-md-table table.pd-md-measure {
+  width: max-content;
+}
+
+.pd-md-table table.pd-md-measure :is(th, td) {
+  min-width: 0;
+  overflow-wrap: normal;
+  white-space: nowrap;
 }

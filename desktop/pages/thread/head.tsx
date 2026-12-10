@@ -1,10 +1,12 @@
 /**
  * The thread panel's head (`ThreadPanel.swift`: the title, `SessionControls`, the close button and `SessionRow`): the session's title, the
- * `…` menu of the thread, popped through the host, and the session's data under them. The title and the line are the bot's text: they reach
- * the page as React children and attribute values.
+ * `…` menu of the thread, popped through the host, and the session's data under them. With a panel to switch to, the title and the data are
+ * the lines under the right column's selector. The title and the line are the bot's text: they reach the page as React children and
+ * attribute values.
  */
-import { useSyncExternalStore } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 import type { HostApi } from "../../host-interface.ts";
+import { PanelHead } from "../panels/column/head.tsx";
 import { Button } from "../shared/components/button.tsx";
 import type { Ask } from "../shared/deletion/ask.ts";
 import { offerForThread } from "../shared/deletion/offer.ts";
@@ -72,7 +74,9 @@ export function ThreadHead({
   thread: key,
   menus,
   onClose,
+  closeLabel = "Close the thread",
   goTo,
+  selector,
 }: {
   store: ReadingStore;
   channel: Hex;
@@ -80,8 +84,12 @@ export function ThreadHead({
   thread: string;
   menus: HeadMenus;
   onClose(): void;
+  /** The close button's name where it closes more than the thread, as in the viewer's card. */
+  closeLabel?: string | undefined;
   /** The sessions board's panel names the thread's channel, which may not be the one shown: the button leaves the board for it. */
   goTo?: { name: string; onGo(): void };
+  /** The right column's selector, with a panel to switch to. */
+  selector?: ReactNode;
 }) {
   const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
   const thread = useSyncExternalStore(store.subscribe, held);
@@ -101,47 +109,56 @@ export function ThreadHead({
     const offer = now && offerForThread(now, menus.devices());
     if (offer) menus.onDelete(offer.ask);
   };
+  const heading = title !== undefined && (
+    <h2 className="pd-thread-title">
+      <bdi>{title}</bdi>
+    </h2>
+  );
+  const buttons = (
+    <>
+      {goTo && (
+        <button type="button" className="pd-thread-go" onClick={goTo.onGo}>
+          Go to <bdi>{goTo.name}</bdi>
+        </button>
+      )}
+      {offered && (
+        <Button
+          kind="icon"
+          aria-label="Thread actions"
+          aria-haspopup="menu"
+          onClick={() => void actions(offered.title)}
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <circle cx="3" cy="8" r="1.4" />
+            <circle cx="8" cy="8" r="1.4" />
+            <circle cx="13" cy="8" r="1.4" />
+          </svg>
+        </Button>
+      )}
+    </>
+  );
+  const data = line !== undefined && <SessionRow line={line} />;
+  if (selector !== undefined)
+    return (
+      <PanelHead className="pd-thread-head" selector={selector} actions={buttons} onClose={onClose}>
+        {heading}
+        {data}
+      </PanelHead>
+    );
   return (
     <div className="pd-thread-head">
       <div className="pd-thread-title-row">
-        {title !== undefined && (
-          <h2 className="pd-thread-title">
-            <bdi>{title}</bdi>
-          </h2>
-        )}
+        {heading}
         <div className="pd-thread-buttons">
-          {goTo && (
-            <button type="button" className="pd-thread-go" onClick={goTo.onGo}>
-              Go to <bdi>{goTo.name}</bdi>
-            </button>
-          )}
-          {offered && (
-            <Button
-              kind="icon"
-              aria-label="Thread actions"
-              aria-haspopup="menu"
-              onClick={() => void actions(offered.title)}
-            >
-              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                <circle cx="3" cy="8" r="1.4" />
-                <circle cx="8" cy="8" r="1.4" />
-                <circle cx="13" cy="8" r="1.4" />
-              </svg>
-            </Button>
-          )}
-          <Button
-            kind="icon"
-            aria-label="Close the thread"
-            title="Close the thread"
-            onClick={onClose}
-          >
+          {buttons}
+          <Button kind="icon" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
               <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
             </svg>
           </Button>
         </div>
       </div>
-      {line !== undefined && <SessionRow line={line} />}
+      {data}
     </div>
   );
 }

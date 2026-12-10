@@ -23,3 +23,7 @@ export const openAddress = (url: string): void => send((host) => host.openLink({
 
 /** Asks the host to put `text` on the clipboard. */
 export const copyText = (text: string): void => send((host) => host.writeClipboard({ text }));
+
+/** Asks the host for the window of the table that is piece `piece` of `text`, drawn from a message's paragraph size. */
+export const openTableWindow = (text: string, piece: number): void =>
+  send((host) => host.openWindow({ content: { kind: "table", text, piece, size: 14 } }));

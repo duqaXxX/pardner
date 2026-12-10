@@ -8,8 +8,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   byteSize,
+  firstLines,
   imageType,
   isImageName,
+  isTextName,
+  PREVIEW_COLUMNS,
+  PREVIEW_MOST,
   showsFiles,
   titledImages,
 } from "../../../desktop/pages/shared/files/rules.ts";
@@ -136,4 +140,71 @@ test("a size reads as the system writes a file's size, with the region's decimal
   ];
   for (const [size, words] of cases) assert.equal(byteSize(size, "en-US"), words, String(size));
   assert.equal(byteSize(1_500_000, "it-IT"), "1,5 MB");
+});
+
+// MARK: a text file's first lines (the text cases of `FilePreviewTests`)
+
+const utf8 = (text: string) => new TextEncoder().encode(text);
+
+test("a name that ends in .txt, .md or .csv, in any case, is a text file's, and no other", () => {
+  for (const name of ["a.txt", "A.TXT", "notes.md", "t.Csv", "dir/x.txt", "x.txt/", "a b.é.md"])
+    assert.equal(isTextName(name), true, name);
+  for (const name of [".txt", "..txt", "txt", "a.txt.pdf", "a.markdown", "page.html", "a.docx", ""])
+    assert.equal(isTextName(name), false, name);
+});
+
+test("a long text of CRLF, CR alone or LF lines gives twelve lines", () => {
+  const rows = Array.from({ length: 110_000 }, (_, i) => `row ${i}`);
+  for (const separator of ["\r\n", "\r", "\n"])
+    assert.deepEqual(firstLines(utf8(rows.join(separator))), rows.slice(0, 12), separator);
+});
+
+test("every line end the system reads splits, and the empty lines at the end are left out", () => {
+  assert.deepEqual(firstLines(utf8("a\vb\fc\u0085d\u2028e\u2029f")), [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+  ]);
+  assert.deepEqual(firstLines(utf8("  one\n\ntwo\n\n\n")), ["  one", "", "two"]);
+});
+
+test("a line is cut to the card's columns, in Characters", () => {
+  assert.deepEqual(firstLines(utf8("x".repeat(5000))), ["x".repeat(PREVIEW_COLUMNS)]);
+  // A pair of surrogates and a letter with its mark are each one Character, never cut in two.
+  assert.deepEqual(firstLines(utf8("\u{1F600}e\u0301".repeat(100))), [
+    "\u{1F600}e\u0301".repeat(100).slice(0, (PREVIEW_COLUMNS >> 1) * 4 + 2),
+  ]);
+});
+
+test("the text's first 4096 bytes alone are read, cut at a whole character", () => {
+  // Two bytes each after one of one byte: the cut falls inside a character, which is left out.
+  const [line, ...rest] = firstLines(utf8(`a\n${"\u00e9".repeat(5000)}`)) ?? [];
+  assert.equal(line, "a");
+  assert.deepEqual(rest, ["\u00e9".repeat(PREVIEW_COLUMNS)]);
+  const past = `${"\n".repeat(4095)}\u00e9tail`;
+  assert.equal(firstLines(utf8(past)), undefined, "nothing but line ends within the prefix");
+});
+
+test("bytes that are no UTF-8 text, hold a NUL or say nothing give no lines", () => {
+  for (const other of [
+    bytes("caf", 0xe9, "\n"),
+    bytes("a", 0, "b\n"),
+    bytes(),
+    utf8(" \n\n\t"),
+    // Bad past the prefix: the whole file is what must be text.
+    bytes("a".repeat(5000), 0xff),
+  ])
+    assert.equal(firstLines(other), undefined);
+  assert.deepEqual(firstLines(utf8("caf\u00e9\n")), ["caf\u00e9"]);
+});
+
+test("a file over 20 MiB gives no lines, and one of 20 MiB does", () => {
+  assert.equal(PREVIEW_MOST, 20 << 20);
+  assert.equal(firstLines(new Uint8Array(PREVIEW_MOST + 1).fill(0x61)), undefined);
+  assert.deepEqual(firstLines(new Uint8Array(PREVIEW_MOST).fill(0x61)), [
+    "a".repeat(PREVIEW_COLUMNS),
+  ]);
 });

@@ -7,7 +7,7 @@
 import childProcess from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow } from "electron";
 import { type Options, start } from "../../../desktop/main/app.ts";
@@ -62,8 +62,11 @@ if (held !== undefined) {
     });
 }
 
+// The app sweeps its previews' folder as it starts: never the one of this Mac's temporary folder.
+const temp = join(dirname(run.result), "temp");
+
 // No top-level `await`: Electron emits `ready` only once the entry module has been evaluated.
-start(run.options)
+start({ temp, ...run.options })
   .then(async (started) => {
     if (started === undefined) throw new Error("the app did not start: another instance holds it");
     const scenario = await import(pathToFileURL(run.scenario).href);

@@ -1,0 +1,218 @@
+/* The viewer's card (`MainWindow.viewer`: 32 under the title bar, 8 elsewhere, corners 10) and the viewer in it (`FileWindow.swift`). */
+.pd-viewer {
+  position: fixed;
+  z-index: 5;
+  inset: 0;
+  background: var(--color-viewer-scrim);
+  user-select: none;
+  /* The scrim and the title bar's strip move the window. */
+  -webkit-app-region: drag;
+}
+
+/* A file's own window (`FileWindow.swift`): the viewer fills it, and a picture stands on the app's ground. */
+.pd-file-window {
+  display: flex;
+  height: 100vh;
+  background: var(--color-bg);
+  user-select: none;
+}
+
+.pd-viewer-card {
+  position: absolute;
+  inset: 32px 8px 8px;
+  display: flex;
+  overflow: hidden;
+  border: var(--divider) solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-bg);
+  -webkit-app-region: no-drag;
+}
+
+.pd-viewer-card:focus {
+  outline: none;
+}
+
+.pd-viewer-thread {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 380px;
+  min-height: 0;
+  border-left: var(--divider) solid var(--color-line);
+  background: var(--color-panel);
+}
+
+.pd-viewer-file {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pd-viewer-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-gap);
+  min-height: var(--space-header-height);
+  padding: var(--space-gap) 12px;
+  border-bottom: var(--divider) solid var(--color-line);
+}
+
+/* The button stands where the thread panel's own does, so that it stays put as the panel comes and goes. */
+.pd-viewer-head[data-closes] > .pd-button {
+  align-self: flex-start;
+}
+
+.pd-viewer-who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.pd-viewer-sender {
+  font-weight: 600;
+}
+
+.pd-viewer-line,
+.pd-viewer-read,
+.pd-viewer-note {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.pd-viewer-line[data-mono] {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  user-select: text;
+}
+
+.pd-viewer-note {
+  color: var(--color-agent-text);
+  font-weight: 500;
+}
+
+.pd-viewer-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.pd-viewer-body[data-picture] {
+  background: var(--color-viewer-ground);
+}
+
+.pd-file-window .pd-viewer-body[data-picture] {
+  background: none;
+}
+
+.pd-viewer-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  margin: 0;
+  padding: 16px;
+  color: var(--color-muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.pd-viewer-picture,
+.pd-viewer-markdown,
+.pd-viewer-text,
+.pd-viewer-other {
+  position: absolute;
+  inset: 0;
+}
+
+/* An automatic margin centres an image smaller than its room and cuts nothing of a larger one. */
+.pd-viewer-picture {
+  display: flex;
+}
+
+.pd-viewer-picture img {
+  flex: none;
+  margin: auto;
+}
+
+.pd-viewer-markdown {
+  padding: 16px;
+  user-select: text;
+}
+
+.pd-viewer-text {
+  padding: 8px 12px;
+  font: 400 12px/18px var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* A long text is laid out a piece at a time, as it comes into view. */
+.pd-viewer-piece {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 9000px;
+}
+
+.pd-viewer-other {
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+.pd-viewer-other p {
+  margin: 4px 0 12px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.pd-viewer-arrow {
+  position: absolute;
+  top: calc(50% - 18px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: var(--divider) solid var(--color-line);
+  border-radius: 50%;
+  background: var(--color-surface);
+}
+
+.pd-viewer-arrow[data-side="left"] {
+  left: 12px;
+}
+
+.pd-viewer-arrow[data-side="right"] {
+  right: 12px;
+}
+
+.pd-viewer-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-gap);
+  height: 40px;
+  padding: 0 12px;
+  border-top: var(--divider) solid var(--color-line);
+  white-space: nowrap;
+}
+
+.pd-viewer-bar input[type="range"] {
+  min-width: 0;
+  max-width: 160px;
+  accent-color: var(--color-brand);
+}
+
+.pd-viewer-actions {
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  gap: var(--space-gap);
+}

@@ -9,8 +9,9 @@ app's, in
 
 The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
 Mac is paired by the Electron app's own link. The open thread stands beside it in
-[the thread column](desktop-thread.md). Not built yet: the header's Files and GitHub buttons. The composer is described in [the composer](desktop-composer.md). A file
-opens nothing.
+[the thread column](desktop-thread.md), and the header's Files button in [files](desktop-files.md). Not built yet: the
+header's GitHub button. The composer is described in [the composer](desktop-composer.md). A file in a message opens
+in the viewer, described in [files](desktop-files.md).
 
 The functions of this page:
 
@@ -19,6 +20,7 @@ The functions of this page:
 - [The Electron app marks the message whose thread is open and says what became of a prompt](#the-electron-app-marks-the-message-whose-thread-is-open-and-says-what-became-of-a-prompt)
 - [The Electron app shows what a typed word answered under it](#the-electron-app-shows-what-a-typed-word-answered-under-it)
 - [The Electron app shows a message's images and file cards](#the-electron-app-shows-a-messages-images-and-file-cards)
+- [The Electron app shows a wide table as a preview and opens it in a window](#the-electron-app-shows-a-wide-table-as-a-preview-and-opens-it-in-a-window)
 - [The Electron app's channel header renames the channel from its menu](#the-electron-apps-channel-header-renames-the-channel-from-its-menu)
 - [The Electron app selects and copies the text of one message at a time](#the-electron-app-selects-and-copies-the-text-of-one-message-at-a-time)
 - [The Electron app's context menus copy a message and offer its deletion](#the-electron-apps-context-menus-copy-a-message-and-offer-its-deletion)
@@ -102,7 +104,23 @@ their folds and previews, the images a call returned, the turn's length, and `In
 ### Details
 
 An image stands under its name, which folds it, and is fetched when it first comes into view. Any other file is a
-card with an icon, its name and its size. The fetched images are dropped when the Mac's pairing ends.
+card with an icon, its name and its size. The card of a `.txt`, `.md` or `.csv` file of UTF-8 text, up to 20 MiB, sent by an
+active device of the person's own account, also shows up to 12 of its first lines above the name. A click on a card or an image opens the file in
+the viewer, described in [files](desktop-files.md). The fetched images are dropped when the Mac's pairing ends.
+
+## The Electron app shows a wide table as a preview and opens it in a window
+
+- Test suite: `test/desktop/table/preview.window.ts`, `test/desktop/table/table.window.ts`, `test/desktop/table/source.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+A table whose columns would not fit the column shows the ones that fit whole, from the left, with a fade at the right
+edge and a footer, `+N columns · Open table`. A click anywhere on it opens the whole table in a window of its own, 640
+points wide and as tall as the table up to the screen, with `Copy` for the table as Markdown. The window shows the
+table as it was when opened, and it closes when the Mac's pairing ends.
 
 ## The Electron app's channel header renames the channel from its menu
 

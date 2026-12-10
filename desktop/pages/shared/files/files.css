@@ -36,11 +36,41 @@
 }
 
 .pd-file-card,
-.pd-image-name {
+.pd-image-name,
+.pd-file-line {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 13px;
+}
+
+.pd-file-card[data-preview] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.pd-file-line {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* A picture of a page: white with black text in both themes, as Swift draws it, so no token of the theme. */
+.pd-file-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 200px;
+  height: auto;
+  border: 1px solid var(--color-line);
+  background: white;
+  fill: black;
+  font: 10px var(--font-mono);
+  user-select: none;
+}
+
+/* On the line itself: the engine gives an SVG text a `white-space` of its own. */
+.pd-file-preview text {
+  white-space: pre;
 }
 
 .pd-file-name {

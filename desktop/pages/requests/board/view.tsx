@@ -100,8 +100,10 @@ export interface BoardProps {
   /** What a row's Stop sends through (the composer's part). */
   stop?: Stopper | undefined;
   marks: ReadMarks;
-  /** The `placeKey` of the thread the panel draws: its row is the band, shows no dot, and the rows are compact while it is open. */
+  /** The `placeKey` of the thread the right column is on: its row is the band, and the rows are compact while it is open. */
   chosen: string | undefined;
+  /** The `placeKey` of the thread on screen: its row shows no dot. None under a panel or a card, where the thread is not read. */
+  onScreen: string | undefined;
   /** The channel the sidebar lists first, which the empty board offers to go to. */
   first: Hex | undefined;
   onOpen(row: Row): void;
@@ -117,6 +119,7 @@ export function SessionsBoard({
   stop,
   marks,
   chosen,
+  onScreen,
   first,
   onOpen,
   onChannel,
@@ -129,8 +132,14 @@ export function SessionsBoard({
   // biome-ignore lint/correctness/useExhaustiveDependencies: a mark that rose is a new `markState`
   const built = useMemo(
     () =>
-      buildBoard({ reading, history, now: Date.now(), marks, ...(chosen && { drawn: chosen }) }),
-    [reading, history, marks, markState, chosen],
+      buildBoard({
+        reading,
+        history,
+        now: Date.now(),
+        marks,
+        ...(onScreen && { drawn: onScreen }),
+      }),
+    [reading, history, marks, markState, onScreen],
   );
   // Recent's rows move to Ended with time, with no message: the minute's clock regroups them.
   const board = useMemo(() => regrouped(built, clock), [built, clock]);

@@ -12,6 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
 import { OlderRow } from "../shared/column/older.tsx";
 import type { Reveal } from "../shared/column/reveal.ts";
@@ -49,6 +50,8 @@ export interface ThreadListProps {
   thread: string;
   presence: Presence & { readonly activeBots: ReadonlySet<Hex> };
   files: FileStore;
+  /** What opens a file in the viewer, one object until the device list changes; without it no file and no path is clickable. */
+  opens?: Openers | undefined;
   /** What asks the older history; without it no row asks. */
   pages?: History | undefined;
   /** The requests to bring a row to the top, each by the row's id (`buildRows`): a `Reveal` of this list's own. */
@@ -82,6 +85,7 @@ function Replies({
   older,
   presence,
   files,
+  opens,
   pages,
   reveal,
   onContextMenu,
@@ -120,6 +124,7 @@ function Replies({
     return (
       <ReplyRow
         channel={channel.id}
+        thread={thread.key}
         row={row}
         opening={opening}
         sender={
@@ -151,6 +156,7 @@ function Replies({
         open={content.is === "fold" && isFoldOpen(content.fold, folds)}
         today={today}
         files={files}
+        opens={opens}
         onToggle={onToggle}
         onOpenReply={onOpenReply}
         card={card}

@@ -8,6 +8,7 @@
 
 import type { ReactNode } from "react";
 import { createContext, memo, Profiler, type ProfilerOnRenderCallback, useContext } from "react";
+import { imageOpens, messageOpens, type Openers, pathOpens } from "../panels/viewer/openers.ts";
 import { CallImages, messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
 import { shownInProse } from "../shared/markdown/marks.ts";
@@ -40,6 +41,8 @@ export interface Call {
 
 export interface ReplyRowProps {
   channel: Hex;
+  /** The key of the thread. */
+  thread: string;
   row: ThreadRow;
   /** The thread's opening message, which the scroll never holds. */
   opening: boolean;
@@ -61,6 +64,7 @@ export interface ReplyRowProps {
   /** The day and the time zone its times are written in: either changed, they are written again. */
   today: string;
   files: FileStore;
+  opens: Openers | undefined;
   onToggle(fold: CallFold): void;
   onOpenReply: ((reply: Reply) => void) | undefined;
   card: ((request: Message) => ReactNode) | undefined;
@@ -102,7 +106,7 @@ const Indented = ({ children }: { children: ReactNode }) => (
 
 /** What a row draws under its names. */
 function drawn(props: ReplyRowProps): ReactNode {
-  const { channel, row, sender, calls, files, onOpenReply } = props;
+  const { channel, thread, row, sender, calls, files, opens, onOpenReply } = props;
   const { content, duration, showsHead } = row;
   const who = sender as Sender;
   const call = ({ line, state, images }: Call) => (
@@ -111,9 +115,16 @@ function drawn(props: ReplyRowProps): ReactNode {
       state={state}
       folder={props.folder}
       onOpenReply={onOpenReply}
+      onOpenFile={pathOpens(opens, channel, thread, line)}
       thumbnails={
         images && (
-          <CallImages store={files} channel={channel} files={images} path={line.fields.path} />
+          <CallImages
+            store={files}
+            channel={channel}
+            files={images}
+            path={line.fields.path}
+            onOpen={imageOpens(opens, channel, thread, line)}
+          />
         )
       }
     />
@@ -157,7 +168,11 @@ function drawn(props: ReplyRowProps): ReactNode {
           thread
           joins={row.joins}
           duration={duration}
-          files={messageFiles(message, who.bot, { store: files, channel })}
+          files={messageFiles(message, who.bot, {
+            store: files,
+            channel,
+            ...messageOpens(opens, channel, thread, message),
+          })}
           note={
             props.offline !== undefined ? (
               <>
@@ -218,7 +233,11 @@ function drawn(props: ReplyRowProps): ReactNode {
     case "body":
       return (
         <Indented>
-          <LineBody line={content.line} index={content.index} />
+          <LineBody
+            line={content.line}
+            index={content.index}
+            onOpenFile={pathOpens(opens, channel, thread, content.line)}
+          />
         </Indented>
       );
   }

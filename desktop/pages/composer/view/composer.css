@@ -521,6 +521,122 @@
   color: var(--color-muted);
 }
 
+/* The items a panel ticked, above the field: one line of chips that scrolls sideways (`ReferenceChips`). */
+.pd-composer-refs {
+  display: flex;
+  gap: 6px;
+  padding: 12px 14px 0;
+}
+
+.pd-ref-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 2px 0 8px;
+  border-radius: 6px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pd-ref-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-ref-chip button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+/* A panel's composer at its foot (`PanelComposer`): its rows on their way, `Send to` and its pick, and the composer. */
+.pd-panel-composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 8px;
+}
+
+/* A long run of failed messages scrolls here and leaves the panel its body. */
+.pd-panel-pending {
+  display: flex;
+  max-height: 160px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 var(--space-margin);
+}
+
+.pd-panel-pending:empty {
+  display: none;
+}
+
+.pd-send-to {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 var(--space-margin);
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.pd-send-to > span:first-child {
+  flex: none;
+}
+
+/* The pick as a chip of the app's own that is as wide as the chosen title, with the system's menu button laid over it, unseen. */
+.pd-send-to-pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.pd-send-to-pick:has(select:focus-visible) {
+  outline: 2px solid var(--color-brand);
+}
+
+.pd-send-to-pick bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-send-to-pick svg {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  color: var(--color-muted);
+}
+
+.pd-send-to-pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+
 /* The small composer's place while its window is open (`WindowStub`): a dashed card with one line and its link. */
 .pd-composer-stub {
   display: flex;

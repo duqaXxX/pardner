@@ -2,12 +2,17 @@
  * The windows the main process opens (design 3.1, 3.5, 4.1; `desktop/main/windows.ts`): one for each
  * kind of the table, on its own origin and folder, each with the page process's settings and the
  * lock-down the main window has, each registered with the router so that its page may send the
- * kind's own messages and no other, one for a kind that has one, one for a reply, and a page's content
- * taken once.
+ * kind's own messages and no other, one for a kind that has one, one for each value of a reply, a table
+ * and a file, one New issue window, and a page's content and a file's bytes taken once.
  */
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { before, test } from "node:test";
+import type { Rectangle } from "electron";
 import { WINDOWS, type WindowKind } from "../../../desktop/host-interface.ts";
+import manifest from "../../../desktop/package.json" with { type: "json" };
+import { tempDirSync } from "../../support/temp.ts";
 import { CONTENT } from "./contents.ts";
 import { builtKindPages, pagesOfEveryKind } from "./pages.ts";
 import { type Outcome, runScenario } from "./run.ts";
@@ -29,11 +34,15 @@ let live: {
   opened: Record<string, Opened>;
   renderers: (boolean | undefined)[];
   second: { raised: number; sameCount: boolean; again: { value?: unknown }[] };
-  manyOfAKind: boolean;
+  values: Record<string, { made: number; raises: number }>;
+  another: Record<string, number>;
+  replaced: { made: boolean; closed: boolean; again: number; back: number };
+  held: { value: unknown }[];
   pulled: Record<string, unknown>;
   bad: { error?: string };
   refusedOpens: boolean;
   renames: number[][][];
+  placed: Record<"area" | "first" | "short" | "tall" | "over" | "back", Rectangle>;
   fit: { answer: { value?: unknown }; size: number[] };
   closed: boolean;
   showMain: {
@@ -109,14 +118,44 @@ test("a page of a kind is refused what only another kind may send", () => {
   }
 });
 
-test("a kind that has one window raises it, and one that has many opens another", () => {
+test("a kind that has one window raises it", () => {
   assert.equal(live.second.raised, 2, "opened from the main page and from the window itself");
   assert.equal(live.second.sameCount, true);
   assert.deepEqual(
     live.second.again.map((a) => a.value),
     [undefined, undefined],
   );
-  assert.equal(live.manyOfAKind, true);
+});
+
+test("a second ask for what a file's, a table's or a New issue window shows raises it", () => {
+  const raised = { made: 0, raises: 1 };
+  assert.deepEqual(live.values, { file: raised, table: raised, issue: raised });
+});
+
+test("the same path of two bots, another table and a relative path each open a window of their own", () => {
+  assert.deepEqual(live.another, { bot: 1, table: 1, relative: 1 });
+});
+
+test("a New issue for another channel takes the window's place", () => {
+  assert.deepEqual(live.replaced, { made: true, closed: true, again: 0, back: 1 });
+});
+
+test("a file's window shows the bytes it was opened with, taken once", () => {
+  assert.deepEqual(live.held, [
+    {
+      value: {
+        bytes: [104, 105, 10],
+        name: "a b.txt",
+        sender: "Mini",
+        isBot: true,
+        avatar: [1, 2],
+        line: "/srv/a b.txt",
+        read: "3 bytes",
+        note: "Changed after this call",
+      },
+    },
+    { value: null },
+  ]);
 });
 
 test("a window takes its content once, and the main process holds none after", () => {
@@ -125,7 +164,7 @@ test("a window takes its content once, and the main process holds none after", (
   assert.deepEqual(live.pulled.main, { value: null }, "a window opened with none");
 });
 
-test("a path that is not normalised opens no window and says only that the shape is wrong", () => {
+test("a file with nothing to show opens no window and says only that the shape is wrong", () => {
   assert.match(live.bad.error ?? "", /refused: window:open \(wrong shape\)$/);
   assert.equal(live.refusedOpens, true);
 });
@@ -143,6 +182,18 @@ test("a window fits its page's height and closes itself", () => {
   assert.equal(live.fit.answer.value, undefined);
   assert.deepEqual(live.fit.size, [(WINDOWS.form.size as { width: number }).width, 333]);
   assert.equal(live.closed, true);
+});
+
+test("a window that would grow past the screen's bottom is moved up, and one with room keeps its place", () => {
+  const { area, first, short, tall, over, back } = live.placed;
+  const at = JSON.stringify(live.placed);
+  assert.deepEqual([short.x, short.y], [first.x, first.y], at);
+  assert.ok(tall.y >= area.y && tall.y + tall.height <= area.y + area.height, at);
+  assert.equal(tall.x, first.x, at);
+  // Taller than the room there is, it starts at the top of it.
+  assert.equal(over.y, area.y, at);
+  // A window that shrinks is not moved back down.
+  assert.deepEqual([back.x, back.y], [over.x, over.y], at);
 });
 
 test("a single window opened again with other content is told, and pulls the new content", () => {
@@ -168,7 +219,7 @@ test("a main window opened again after it closed has its target as its first con
   ]);
 });
 
-test("a reply has one window, and its window cannot be minimised", async () => {
+test("a reply has one window, and neither it, a table's nor a file's can be minimised", async () => {
   const outcome = await runScenario({
     name: "windows-reply",
     options: { pages: pagesOfEveryKind() },
@@ -184,7 +235,7 @@ test("a reply has one window, and its window cannot be minimised", async () => {
     title: 1,
     split: 1,
     halves: 2,
-    minimisable: { reply: false, main: true },
+    minimisable: { reply: false, table: false, file: false, main: true },
     reopened: 1,
   });
 });
@@ -197,4 +248,57 @@ test("a window of another kind runs the script of a real multi-entry build, whic
   assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
   // The title is set by the page's script, from the module both pages import.
   assert.deepEqual(outcome.result, { mainTitle: "MAIN", settingsTitle: "SETTINGS", refused: 404 });
+});
+
+test("a preview is a private file under the app's own folder, removed by its close, its window's end, the app's start and its quit", async () => {
+  const temp = tempDirSync("pardner-temp-");
+  const root = join(temp, `${manifest.identifier}-viewer`);
+  mkdirSync(root);
+  writeFileSync(join(root, "stale"), "an earlier run's");
+  const outcome = await runScenario({
+    name: "windows-preview",
+    options: { pages: pagesOfEveryKind(), temp },
+    params: { root },
+  });
+  assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
+  assert.deepEqual(outcome.result, {
+    swept: true,
+    answered: "ok",
+    written: { name: "ü.pdf", root: true, bytes: [104, 105], modes: [0o700, 0o700, 0o600] },
+    closed: "ok",
+    removed: true,
+    ended: [true, true],
+    unlisted:
+      "Error invoking remote method 'file:preview': Refusal: refused: file:preview (not allowed)",
+  });
+  assert.equal(existsSync(root), false, "the quit swept what no window owned");
+});
+
+test("a file's window opened again shows the new copy in the same window", async () => {
+  const outcome = await runScenario({
+    name: "windows-recopy",
+    options: { temp: tempDirSync("pardner-temp-") },
+  });
+  assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
+  // Raised, not made again; its page took the new bytes, so the main process holds none.
+  assert.deepEqual(outcome.result, { windows: 1, raises: 1, body: "second", held: null });
+});
+
+test("the end of the pairing closes the file, table and reply windows with what they hold, and a starting link closes none", async () => {
+  const outcome = await runScenario({
+    name: "windows-unpair",
+    options: { pages: pagesOfEveryKind(), temp: tempDirSync("pardner-temp-") },
+  });
+  assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
+  const all = ["composer", "file", "main", "reply", "settings", "table"];
+  const stayed = ["composer", "main", "settings"];
+  assert.deepEqual(outcome.result, {
+    kept: { windows: all, preview: true, unpreviewed: 0 },
+    // The panel is closed while its window is still there.
+    removed: { windows: stayed, held: null, preview: false, unpreviewed: [true] },
+    late: { file: 0, table: 0, reply: 0 },
+    again: { file: 1, table: 1, reply: 1 },
+    // The table and the reply opened again go with the file that was loading.
+    loading: { settled: true, windows: stayed },
+  });
 });

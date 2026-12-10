@@ -1,0 +1,99 @@
+/* The right column (`SidePanel.swift`): its cells share one place, and the head is the same in the three panels. */
+.pd-side-column {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.pd-side-cell {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The thread under a panel keeps its layout, and so its scroll. */
+.pd-side-cell[inert] {
+  visibility: hidden;
+}
+
+.pd-panel-head {
+  flex: none;
+  padding: 10px 12px 12px var(--space-margin);
+  border-bottom: var(--divider) solid var(--color-line);
+  user-select: none;
+}
+
+.pd-panel-head-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pd-panel-head-actions {
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pd-panel-head-actions > .pd-button {
+  flex: none;
+}
+
+.pd-panel-head-actions svg {
+  fill: currentColor;
+}
+
+.pd-panel-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 6px 0;
+}
+
+.pd-panel-meta > * {
+  min-width: 0;
+  min-height: 16px;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-panel-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A 2 px inset container holding 28 px items. */
+.pd-selector {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: calc(var(--radius-control) + 2px);
+  background: var(--color-raised);
+}
+
+.pd-selector button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pd-selector button[aria-pressed="true"] {
+  background: var(--color-panel);
+  color: var(--color-text);
+}

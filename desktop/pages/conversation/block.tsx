@@ -4,6 +4,7 @@
  * block alone: R keeps an unchanged message and thread the same object, and the senders, which are the reading's, are compared by value.
  */
 import { createContext, memo, Profiler, type ProfilerOnRenderCallback, useContext } from "react";
+import { messageOpens, type Openers } from "../panels/viewer/openers.ts";
 import { messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
 import type { Hex } from "../shared/reading/ids.ts";
@@ -35,6 +36,8 @@ export interface BlockProps {
   /** The day and the time zone its times are written in: either changed, they are written again. */
   today: string;
   files: FileStore;
+  /** What opens a file in the viewer. One object until the device list changes, or every block renders again. */
+  opens?: Openers | undefined;
   onOpenThread(thread: { channel: Hex; root: string }): void;
   /** Shows whole a reply that stands under a typed word. One function for the list's life, or every block renders again. */
   onOpenReply?: ((reply: Reply) => void) | undefined;
@@ -46,7 +49,7 @@ const sameBlock = (a: BlockProps, b: BlockProps): boolean =>
   );
 
 export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
-  const { channel, message, thread, senders, joins, selected, offline, files } = props;
+  const { channel, message, thread, senders, joins, selected, offline, files, opens } = props;
   const sender = senders.by.get(message.key) as Sender;
   const word = thread !== undefined && isWord(thread);
   const session = thread !== undefined && showsSummary(thread, message.kind) ? thread : undefined;
@@ -68,7 +71,11 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
           mention={sender.mention}
           joins={joins}
           tinted={selected}
-          files={messageFiles(message, sender.bot, { store: files, channel })}
+          files={messageFiles(message, sender.bot, {
+            store: files,
+            channel,
+            ...messageOpens(opens, channel, thread?.key, message),
+          })}
           note={
             offline !== undefined ? (
               <>
@@ -88,6 +95,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
               senders={senders}
               folder={props.folder}
               files={files}
+              opens={opens}
               onOpenReply={props.onOpenReply}
             />
           </div>

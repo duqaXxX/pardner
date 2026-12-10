@@ -9,8 +9,8 @@ window of a whole reply (`desktop/pages/reply/`), and the usage boxes of the sid
 
 The Electron app is not shipped and has no pairing screen yet, so what this page describes appears only once a
 Mac is paired by the Electron app's own link. The cards that answer a request are described in
-[requests](desktop-requests.md). The composer under the thread is described in [the composer](desktop-composer.md). A file opens
-nothing.
+[requests](desktop-requests.md). The composer under the thread is described in [the composer](desktop-composer.md). A file opens in
+the viewer, described in [files](desktop-files.md).
 
 The functions of this page:
 
@@ -35,7 +35,7 @@ The functions of this page:
 
 - A click on a thread's summary opens it in the window's right column, at its newest reply and with its task list
   closed.
-- `Close the thread` and Esc close it, and the band under its message goes. A field, a tooltip, an alert and the
+- `Close the panel` and Esc close it, and the band under its message goes. A field, a tooltip, an alert and the
   task list take their own Esc first.
 - It also closes when another channel is chosen, when the thread is deleted and when it turns out to be a typed
   word's answer. A reconnection closes it, and what the link reads again brings it back, at its end.
@@ -151,7 +151,7 @@ The functions of this page:
   `Copy`, which copies the output as written.
 - One reply has one window: asked again, the one that is open comes forward. Another title or output opens a
   second one.
-- The window cannot be minimised, and Esc closes it.
+- The window cannot be minimised, and Esc closes it. It also closes when the Mac's pairing ends.
 - A title over 512 UTF-16 units (an emoji counts as two) is cut.
 
 ## The Electron app's sidebar shows the usage of each account

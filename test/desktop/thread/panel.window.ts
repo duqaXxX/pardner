@@ -28,7 +28,7 @@ after(() => page.close());
 const PANEL = "#pd-panel";
 const LIST = `${PANEL} .pd-list`;
 const BAND = ".pd-block[data-selected]";
-const CLOSE = `${PANEL} [aria-label="Close the thread"]`;
+const CLOSE = `${PANEL} [aria-label="Close the panel"]`;
 const FIRST = channelId(0);
 const running = { task: true, status: "in_progress" };
 const gone = (selector: string) => `document.querySelector(${literal(selector)}) === null`;
