@@ -527,25 +527,6 @@ test("a column of numbers is aligned right and its digits have one width, a colu
   );
 });
 
-test("a table too wide for its column scrolls inside its card, and the page does not", async () => {
-  const word = "supercalifragilistic";
-  const cells = (cell: string) => `| ${[cell, cell, cell, cell].join(" | ")} |`;
-  await draw([cells("h"), "|---|---|---|---|", cells(word), cells(word)].join("\n"), {
-    width: 360,
-  });
-  const fits = await page.eval<{ card: boolean; page: boolean; scrolls: string }>(
-    `(() => { const card = document.querySelector(".pd-md-table");
-      return { card: card.scrollWidth > card.clientWidth, page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-        scrolls: getComputedStyle(card).overflowX }; })()`,
-  );
-  assert.deepEqual(fits, { card: true, page: true, scrolls: "auto" });
-  assert.equal(
-    await page.eval("document.querySelector('.pd-md-table').classList.contains('scroll')"),
-    true,
-    "by the shared class",
-  );
-});
-
 test("a text over the cap is drawn as written, all of it prose, in one element", async () => {
   const text = `# not a heading\n\nbefore \`code\` ${"a".repeat(16_100)}\n\n- not a list \`two\``;
   await draw(text);

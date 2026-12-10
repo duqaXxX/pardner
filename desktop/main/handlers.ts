@@ -4,15 +4,17 @@ import { dirname, join } from "node:path";
 import {
   type Content,
   type Events,
+  type Held,
   type MenuItem,
   type Results,
   setupOf,
 } from "../host-interface.ts";
-import { checkedLink, checkedPath, safeName } from "./checks.ts";
+import { checkedLink, safeName } from "./checks.ts";
 import type { Drafts } from "./composer-drafts.ts";
 import type { Setups } from "./composer-setup.ts";
 import { offerChosen, readChosenAll } from "./files.ts";
 import type { PrefsStore } from "./prefs.ts";
+import type { Previews } from "./previews.ts";
 import { type MainHandlers, Refusal, type Router } from "./router.ts";
 
 /** What the main window is opened with: the thread it shows. */
@@ -23,12 +25,15 @@ export type LoginItem = Results["login-item:get"];
 /** The windows the main process keeps: the handlers say which, the manager (`windows.ts`) makes them. */
 export interface Windows {
   /**
-   * Opens the window of the content's kind, or raises the one that exists for a kind that has only
-   * one. The answer is `window:open`'s.
+   * Opens the window of the content's kind, or raises the one that exists for it (a kind that has
+   * only one, a value already shown). A file's content comes with what the new window pulls once.
+   * The answer is `window:open`'s.
    */
-  open(content: Content): Promise<Results["window:open"]>;
+  open(content: Content, held?: Held): Promise<Results["window:open"]>;
   /** The content the window `id` was opened with, once. */
   take(id: number): Content | null;
+  /** What the window `id` was opened with beside its content, once. */
+  takeHeld(id: number): Held | null;
   fit(id: number, height: number): void;
   close(id: number): void;
   /** The id of the open window that is the first set-up of `bot` in `channel`; none when there is none (a change, another bot, a closed window). */
@@ -54,6 +59,10 @@ export interface System {
   pickFiles(id: number, purpose: "picture" | "attachments"): Promise<string[]>;
   /** The path chosen in the save panel, or undefined when it was cancelled. */
   pickSavePath(id: number, name: string): Promise<string | undefined>;
+  /** Shows the file at `path`, titled `name`, in the Quick Look panel from the window `id`. */
+  previewFile(id: number, path: string, name: string): void;
+  /** Closes the Quick Look panel the window `id` opened. */
+  closePreview(id: number): void;
   /**
    * Pops a menu of these entries; the index chosen, or null. An index counts the entries in order,
    * a separator included and a submenu's own in place of the submenu, which cannot be chosen.
@@ -73,6 +82,8 @@ export function createMainHandlers(deps: {
   system: System;
   prefs: PrefsStore;
   router: Pick<Router, "deliver">;
+  /** The files of Quick Look. */
+  previews: Pick<Previews, "show" | "close">;
   /** The composer's drafts: its requests are the store's own. */
   drafts: Drafts;
   /** The first mention of a bot not set up: the flow that holds the composer's message while its set-up works. */
@@ -80,19 +91,15 @@ export function createMainHandlers(deps: {
   /** The name of a save's stage; tests pin it to make two saves meet. */
   stageName?: () => string;
 }): Omit<MainHandlers, "appInfo"> {
-  const { windows, system, prefs, router, drafts, setups } = deps;
+  const { windows, system, previews, prefs, router, drafts, setups } = deps;
   const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
   const deliver = <E extends Parameters<Router["deliver"]>[0]>(event: E, payload: Events[E]) =>
     router.deliver(event, payload);
   return {
-    openWindow: async (from, { content }) => {
-      if (
-        content.kind === "file" &&
-        content.source.is === "path" &&
-        !checkedPath(content.source.path)
-      )
-        throw new Refusal("window:open", "wrong shape");
-      const answer = await windows.open(content);
+    openWindow: async (from, asked) => {
+      const { content } = asked;
+      // The main process reads no file of a file's content: its bytes come in `held`, from the main page.
+      const answer = await windows.open(content, "held" in asked ? asked.held : undefined);
       // A first set-up another window opened (a channel's settings) holds the channel's own composer's message; a change holds none.
       if (
         content.kind === "form" &&
@@ -111,6 +118,7 @@ export function createMainHandlers(deps: {
       setups.step(from.id, step);
     },
     windowContent: (from) => windows.take(from.id),
+    windowHeld: (from) => windows.takeHeld(from.id),
     fitWindow: (from, { height }) => {
       windows.fit(from.id, height);
     },
@@ -164,14 +172,15 @@ export function createMainHandlers(deps: {
       // Staged beside the target under a short name of its own (the target's name may be at the
       // file system's limit), then renamed over it: a failure midway leaves the person's file as it
       // was. The stage is created with the target's mode, so that a private file is never readable by
-      // others while it is written. Where the target is a symlink the rename replaces the link, as
+      // others while it is written, and without its exec bits: the bytes are a bot's, and a saved
+      // file is never one that runs. Where the target is a symlink the rename replaces the link, as
       // the rename of `prefs.json` would. The error of the disk names the place they chose: the page
       // hears only that it failed.
       const staged = join(dirname(path), stageName());
       let made = false;
       try {
         const mode = await stat(path).then(
-          (info) => info.mode & 0o777,
+          (info) => info.mode & 0o666,
           () => undefined,
         );
         // `wx` fails on a name that exists: only a file this save made is ever removed below.
@@ -184,6 +193,12 @@ export function createMainHandlers(deps: {
         throw new Refusal("dialog:save", "not saved");
       }
       return true;
+    },
+    previewFile: async (from, { name, bytes }) => {
+      await previews.show(from.id, name, bytes);
+    },
+    closePreview: (from) => {
+      previews.close(from.id);
     },
     showEmoji: () => {
       system.showEmoji();
@@ -214,6 +229,9 @@ export function createMainHandlers(deps: {
     sendDraft: (from, argument) => drafts.send(from, argument),
     dismiss: (from, argument) => drafts.dismiss(from, argument),
     settled: (from, argument) => drafts.settled(from, argument),
+    moveDraft: (from, argument) => drafts.move(from, argument),
+    tickDraft: (from, argument) => drafts.tick(from, argument),
+    addressDraft: (from, argument) => drafts.address(from, argument),
     askSetup: (from, argument) => setups.ask(from, argument),
   };
 }

@@ -1,9 +1,11 @@
 /**
- * The composer's card (`ComposerView.card` of the Swift app): the notice, the formatting row, the files, the field's place, a rule and the button
- * row, under the line that says why the composer takes no text and the bot list. React renders the card around an empty host element and never
+ * The composer's card (`ComposerView.card` of the Swift app): the notice, the formatting row, the files, a panel's ticked items, the field's
+ * place, a rule and the button row, under the line that says why the composer takes no text and the bot list. React renders the card around an empty host element and never
  * writes its children: the field's own code does, through the place's `FieldPart` (plan 12.6), which also answers the tools that need the field.
  */
 import { type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
+import { referenceName } from "../../../composer-rules.ts";
+import type { TickedItem } from "../../../host-interface.ts";
 import { shown } from "../../shared/markdown/marks.ts";
 import { availabilityOf, disabledLine } from "../model/availability.ts";
 import { canMention, envOf, isPicking, matches, type Typing } from "../model/bots.ts";
@@ -18,12 +20,15 @@ import {
   ArrowUp,
   At,
   Close,
+  CommitDot,
   Doc,
   Emoji,
   Expand,
   Format,
+  IssueDot,
   Mic,
   Plus,
+  PullRequest,
   Video,
   Warning,
 } from "./icons.tsx";
@@ -116,6 +121,35 @@ function FileChips({ controller }: { controller: Controller }) {
       })}
     </div>
   );
+}
+
+const ITEM_ICONS = { path: Doc, pull: PullRequest, issue: IssueDot, commit: CommitDot } as const;
+
+/** The items a panel ticked, above the field: what each is and its name, with the button that unticks it (`ReferenceChips`). */
+function ReferenceChips({ controller }: { controller: Controller }) {
+  const { refs } = useComposer(controller);
+  if (!refs) return null;
+  const chip = (item: TickedItem) => {
+    const name = shown(referenceName(item));
+    const Icon = ITEM_ICONS[item.is];
+    return (
+      // An item is held once: all it says is its identity.
+      <span key={JSON.stringify(item)} className="pd-ref-chip">
+        <Icon />
+        <bdi className="pd-ref-name">{name}</bdi>
+        <button
+          type="button"
+          aria-label={`Remove ${name}`}
+          title="Remove"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => controller.tick(refs.source, item, false)}
+        >
+          <Close />
+        </button>
+      </span>
+    );
+  };
+  return <div className="pd-composer-refs scroll">{refs.items.map(chip)}</div>;
 }
 
 export function Composer({ controller, stores, field, expand, inWindow = false }: ComposerProps) {
@@ -212,6 +246,7 @@ export function Composer({ controller, stores, field, expand, inWindow = false }
             <FormattingRow part={field} view={view} off={ready ? undefined : ""} />
           )}
           <FileChips controller={controller} />
+          <ReferenceChips controller={controller} />
           <FieldHost part={field} host={host} onBlur={controller.flush} />
           <div className="pd-composer-tools" role="toolbar" aria-label="Message tools">
             <Tool label="Attach a file" off={ready ? undefined : ""} onClick={() => field.attach()}>

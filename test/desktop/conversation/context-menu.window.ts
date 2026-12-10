@@ -106,6 +106,19 @@ test("a right click on a selection keeps it, and Copy takes the whole of it", as
   assert.deepEqual(await wrote(), ["paragraph here.\n\nSecond"]);
 });
 
+test("Copy of a selection across a table's preview takes its rows and nothing of its footer", async () => {
+  const columns = Array.from({ length: 20 }, (_, n) => `column-${n}`);
+  const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const table = [row(columns), row(columns.map(() => "---")), row(columns)].join("\n");
+  const { mine } = await people(`Before\n\n${table}\n\nAfter`);
+  await page.until(`document.querySelector(".pd-md-table-preview") !== null`);
+  await drag(page, await at(page, body(mine), "Before"), await at(page, body(mine), "After", true));
+  assert.deepEqual(await menu(await at(page, body(mine), "After")), ["Copy", ...MINE]);
+  await answer("Copy");
+  const line = columns.join("\t");
+  assert.deepEqual(await wrote(), [`Before\n\n${line}\n${line}\n\nAfter`]);
+});
+
 test("the empty room of a short message, its head and its band give its menu with no Copy", async () => {
   const { mine, theirs } = await people();
   const width = await page.eval<number>(`document.querySelector(".pd-list").clientWidth`);

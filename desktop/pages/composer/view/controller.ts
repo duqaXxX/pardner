@@ -1,15 +1,18 @@
 /**
  * The page's side of one place's draft (plan 5.3 to 5.6): what it holds of the main process's draft, the calls it makes (`composer:*`) and
  * the order of their writes, the one send at a time, the notice, and the words of the daemon with the failed row of one that did not go.
+ * For a panel place it also ticks items and addresses the draft to the panel's bot (P8 plan 4).
  * No DOM: the frame is a port, and the field (U7b) reads the state and calls `edit`.
  */
-import type { Entry, Outgoing } from "../../../composer-rules.ts";
+import { type Entry, type Outgoing, otherSource } from "../../../composer-rules.ts";
 import type {
   ChannelsState,
   DevicesState,
   DraftFile,
   DraftState,
   HostApi,
+  TickedItem,
+  TickedSource,
 } from "../../../host-interface.ts";
 import { senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
@@ -28,8 +31,8 @@ import { failureLine, SENT_THREW } from "../model/failure.ts";
 import { IDLE, press, released } from "../model/gate.ts";
 import type { Draft } from "../model/outgoing.ts";
 import type { Place } from "../model/place.ts";
-import { noteSeen, type Row } from "../model/rows.ts";
-import { plan } from "../model/send.ts";
+import { type Claims, noteSeen, type Row } from "../model/rows.ts";
+import { isActiveBot, plan } from "../model/send.ts";
 import { canBind, firstMention, setupNotice } from "../model/setup.ts";
 
 /** What the page asks of the host for a place's composer. */
@@ -37,6 +40,8 @@ export type ComposerHost = Pick<
   HostApi,
   | "draft"
   | "setDraft"
+  | "tickDraft"
+  | "addressDraft"
   | "sendDraft"
   | "send"
   | "removeFile"
@@ -84,6 +89,10 @@ export interface ComposerState {
   readonly label: string | undefined;
   readonly markers: readonly (string | undefined)[];
   readonly files: readonly DraftFile[];
+  /** The ticked items of a panel place, as main told them last: a page never writes them with the draft. */
+  readonly refs: DraftState["refs"];
+  /** What the channel's panels queued, which this composer does not draw; the registry tells it. */
+  readonly claims: Claims | undefined;
   /** The order of writes: what main told last. */
   readonly generation: number;
   /** Bumped when the controller sets the text itself (a main move, a send's clearing, a restore, a pick, a suggestion), never by `edit`: the field draws it again. */
@@ -132,6 +141,14 @@ export interface Controller {
   /** The entries the rows no longer need, which the store may forget. */
   settle(ids: readonly string[]): void;
   removeFile(file: string): Promise<void>;
+  /** A panel's tick or untick of an item of `source`; the draft's items come back with main's next state. */
+  tick(source: TickedSource, item: TickedItem, on: boolean): void;
+  /**
+   * The panel's composer is about `bot`, and its list is of `folder` (none: not read yet), as `ComposerModel.address`: the items of
+   * another bot or folder go, and a new thread's message is a prompt to `bot`. Nothing for a place that is no panel's.
+   */
+  address(bot: string, folder?: string): void;
+  claim(claims: Claims): void;
   /** A key the open bot list takes (Return and Tab pick, Escape closes, Up and Down move); true when it was taken. */
   listKey(press: Press): boolean;
   /** A click on a bot of the open list: it becomes the label. */
@@ -156,6 +173,7 @@ export const draftOf = (state: ComposerState): Draft => ({
   text: state.text,
   markers: state.markers,
   ...(state.label !== undefined && { label: state.label }),
+  ...(state.refs && { refs: state.refs.items }),
   pieces: state.files.map(({ id, name, type, size, marker }) => ({
     id,
     name,
@@ -175,6 +193,8 @@ export function createController(deps: ControllerDeps): Controller {
     label: undefined,
     markers: [],
     files: [],
+    refs: undefined,
+    claims: undefined,
     generation: 0,
     revision: 0,
     typed: false,
@@ -202,6 +222,8 @@ export function createController(deps: ControllerDeps): Controller {
   const asked = new Set<string>();
   // The first read of the main process's draft while it is in flight: a second ask shares it, and a failed one is made again by the next ask.
   let loading: Promise<void> | undefined;
+  // What the panel's view last addressed this composer to: a send addresses it again, as the label may be gone.
+  let about: TickedSource | undefined;
 
   const put = (change: Partial<ComposerState>) => {
     state = { ...state, ...change };
@@ -227,14 +249,42 @@ export function createController(deps: ControllerDeps): Controller {
   });
   const env = () => envOf({ place, ...world() });
 
+  /**
+   * A panel's label is written by `address`, in main, from this page or the one that shows the panel: it is main's as the files are,
+   * unless an edit of this page is still to be kept.
+   */
+  const heardLabel = (next: DraftState) =>
+    place.panel === true && place.thread === undefined && !dirty ? { label: next.label } : {};
+
+  /** What main alone writes of a draft, taken from each state it tells. */
+  const mains = (next: DraftState) => ({
+    entries: next.entries,
+    files: next.files,
+    refs: next.refs,
+    window: next.window,
+    held: next.held === true,
+    ...heardLabel(next),
+  });
+
+  function readdress() {
+    if (closed || !about) return;
+    const source = about;
+    const label =
+      place.thread === undefined && state.label !== source.bot && isActiveBot(world(), source.bot)
+        ? source.bot
+        : undefined;
+    const stale = state.refs !== undefined && otherSource(state.refs.source, source);
+    if (label === undefined && !stale) return;
+    if (label !== undefined) put({ label });
+    // As main drops them: a send right after writes none of them.
+    if (stale) put({ refs: undefined });
+    void host
+      .addressDraft({ place, source, ...(label !== undefined && { label }) })
+      .catch(() => {});
+  }
+
   function adopt(next: DraftState, takeText: boolean) {
-    put({
-      generation: next.generation,
-      entries: next.entries,
-      files: next.files,
-      window: next.window,
-      held: next.held === true,
-    });
+    put({ generation: next.generation, ...mains(next) });
     if (!takeText) return;
     cancelFrame?.();
     cancelFrame = undefined;
@@ -340,11 +390,25 @@ export function createController(deps: ControllerDeps): Controller {
   const notify = (text: string) => put({ notice: { text, count: (state.notice?.count ?? 0) + 1 } });
 
   async function submit() {
+    // A panel's items are main's: a tick the page made, or another window's, may not have reached it, and the message is written
+    // from them. Main answers this after the calls the page has already made.
+    if (place.panel) {
+      const heard = await host.draft({ place }).catch(() => undefined);
+      if (closed) return;
+      if (heard === undefined) return notify(SENT_THREW);
+      put({ refs: heard.refs });
+    }
     take();
+    // The panel's composer is addressed again, whether or not its view is there to do it (`ComposerModel.submit`).
+    readdress();
     const { reading, devices, channels } = world();
     // The open bot list takes Return; a press of Send or Command-Return meanwhile sends nothing (Swift's `canSend`).
     const picking = isPicking(typing(), env());
-    const planned = plan({ place, reading, devices, busy: { picking } }, draftOf(state));
+    const draft = draftOf(state);
+    const planned = plan(
+      { place, reading, devices, busy: { picking }, ...(about && { addressed: about.bot }) },
+      draft,
+    );
     if (planned.is === "nothing") return;
     if (planned.is === "refused") return notify(planned.notice);
     const { message } = planned;
@@ -358,12 +422,17 @@ export function createController(deps: ControllerDeps): Controller {
       });
       if (first.is === "wait") return;
       if (first.is === "ask") {
+        // Main holds its own copy of the draft: it is told what the field says now, before it is asked to.
+        flush();
         const answer = await host.askSetup({ place, bot: first.bot });
         const words = setupNotice(answer, senderName(first.bot, reading));
         if (words !== undefined) notify(words);
         return;
       }
     }
+    // In a panel's place main may answer `stale` for the items alone, the draft not moved: it is given the text as it stands before
+    // the call, so that the answer brings it back.
+    if (place.panel) flush();
     const { text, label, markers, generation, typed } = state;
     // The page's copy is empty and no frame is left before the call: a late set can never refill what the send emptied.
     cancelFrame?.();
@@ -372,9 +441,13 @@ export function createController(deps: ControllerDeps): Controller {
     reader = undefined;
     given("", undefined, []);
     put({ notice: undefined, picker: { closed: false, index: 0 } });
-    // The text goes back only into an empty field with no label and no edit since (plan 5.3): what was typed meanwhile is never overwritten.
+    // The text goes back only into an empty field with no label and no edit since (plan 5.3): what was typed meanwhile is never
+    // overwritten. A panel's own label, which `address` writes again at once, is no later choice.
     const restore = (words: string) => {
-      if (state.text === "" && state.label === undefined && !dirty) {
+      const free =
+        state.label === undefined ||
+        (place.panel === true && place.thread === undefined && state.label === label);
+      if (state.text === "" && free && !dirty) {
         given(text, label, markers, typed);
         dirty = true;
         serial += 1;
@@ -389,6 +462,7 @@ export function createController(deps: ControllerDeps): Controller {
         generation,
         message,
         files: planned.pieces.map((piece) => piece.id),
+        ...(draft.refs && { refs: [...draft.refs] }),
       });
     } catch {
       return restore(SENT_THREW);
@@ -446,12 +520,7 @@ export function createController(deps: ControllerDeps): Controller {
       // A send in flight moves the draft by itself: its answer says where, and what is typed meanwhile is the next message's. The files are
       // main's, as they stand: a file attached to the next draft is not the send's.
       if (state.sending) {
-        put({
-          entries: next.entries,
-          files: next.files,
-          window: next.window,
-          held: next.held === true,
-        });
+        put(mains(next));
         return;
       }
       // A window that had the draft has closed: its text, set under the generation both pages hold, is main's now.
@@ -525,6 +594,15 @@ export function createController(deps: ControllerDeps): Controller {
       own(text, state.label, [], true);
     },
     toggleFormatting: () => put({ formatting: !state.formatting }),
+    tick(source, item, on) {
+      if (!closed && place.panel) void host.tickDraft({ place, source, item, on }).catch(() => {});
+    },
+    address(bot, folder) {
+      if (closed || !place.panel) return;
+      about = { bot, ...(folder !== undefined && { folder }) };
+      readdress();
+    },
+    claim: (claims) => put({ claims }),
     took(file) {
       if (!closed && !state.files.some((one) => one.id === file.id))
         put({ files: [...state.files, file] });

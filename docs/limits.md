@@ -182,7 +182,7 @@ The composer refuses the text and says so in its notice line, and nothing goes i
 
 ### A table wider than its column
 
-The column shows the columns that fit whole, from the left, with a fade at the right edge and a footer, `+N columns · Open table`; a click on the table or the footer opens the whole table in a window of its own, as wide as the table within the screen and scrolling past it. The window shows the table as it was when opened, and it draws the cells at the size of the pane it was opened from, and its Copy copies the table as Markdown rebuilt from its cells (code spans in backticks, links kept as links, punctuation escaped; emphasis is not written back). There is no sideways scroll in the thread, since the system's bar under a table showed always with a mouse. Text in the preview cannot be selected, and a link in it is no link until the window is open
+The column shows the columns that fit whole, from the left, with a fade at the right edge and a footer, `+N columns · Open table`; a click on the table or the footer opens the whole table in a window of its own, as wide as the table within the screen (in the Electron app, 640 points wide and as tall as the table up to the screen) and scrolling past it. The window shows the table as it was when opened, and it draws the cells at the size of the pane it was opened from, and its Copy copies the table as Markdown rebuilt from its cells (code spans in backticks, links kept as links, punctuation escaped; emphasis is not written back). There is no sideways scroll in the thread, since the system's bar under a table showed always with a mouse. Text in the preview cannot be selected, and a link in it is no link until the window is open
 
 ### Being told when a session waits or ends
 

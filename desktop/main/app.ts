@@ -19,6 +19,7 @@ import { createMainHandlers, type System } from "./handlers.ts";
 import { createLinkClient } from "./link-client.ts";
 import { lockContents, lockSession } from "./lockdown.ts";
 import { createPrefs } from "./prefs.ts";
+import { createPreviews } from "./previews.ts";
 import { createRouter, type Router, unbuilt } from "./router.ts";
 import { type PolicyName, pagesHandler } from "./scheme.ts";
 import { electronSystem } from "./system.ts";
@@ -34,6 +35,8 @@ const LINK_ENTRY = import.meta.filename.endsWith(".ts")
 export interface Options {
   /** The data folder, in place of the one the app's identifier names. */
   userData?: string;
+  /** The folder the previews' own is made in, in place of the system's temporary one. */
+  temp?: string;
   /** The folder the scheme serves, in place of the built pages. */
   pages?: string;
   /** The layers of the content policy the scheme sends. */
@@ -89,6 +92,12 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     { scheme: "app", privileges: { standard: true, secure: true } },
   ]);
   app.on("web-contents-created", (_event, contents) => lockContents(contents));
+  // The files of Quick Look, under a folder the identifier names: what an earlier run left goes now, as the Swift app's.
+  const system = electronSystem();
+  const temp = options.temp ?? app.getPath("temp");
+  const previews = createPreviews(join(temp, `${manifest.identifier}-viewer`), system);
+  previews.sweep();
+  app.on("will-quit", () => previews.sweep());
   // The Mac's name, one value for `app:info` and the link's `init`. The window waits for the link's
   // client, which needs it, so the lookup starts here, beside `ready`.
   const ownName = computerNameOnce();
@@ -118,9 +127,9 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     watch: {
       composer: (place) => drafts.refresh(place),
       setupClosed: (id) => setups.step(id, "closed"),
+      ended: (id) => previews.close(id),
     },
   });
-  const system = electronSystem();
   // The composer's drafts live here, in memory (P7 plan 5.5). Their send goes to the link as the page's own `channels:send` would.
   const drafts = createDrafts({
     router,
@@ -134,6 +143,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     createMainHandlers({
       windows,
       system,
+      previews,
       prefs: createPrefs(join(app.getPath("userData"), "prefs.json")),
       router,
       drafts,
@@ -166,11 +176,12 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       set: manifest.identifier.endsWith(".dev") ? "dev" : "release",
       ownName: await ownName(),
     },
-    // The drafts follow the phase, as the frozen app's composers follow the pairing's; a link process coming back is no pairing ending.
+    // The drafts and the windows follow the phase, as the frozen app's composers follow the pairing's; a link process coming back is
+    // no pairing ending.
     router: {
       deliver: router.deliver,
       deliverTo: router.deliverTo,
-      publishPhase: followingPhases(router, drafts),
+      publishPhase: followingPhases(router, drafts, windows),
     },
   });
   // A channel or a thread the link queued the removal of takes its drafts with it.

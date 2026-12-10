@@ -99,7 +99,7 @@ export function useNow(ticking: boolean): number {
 
 /**
  * A call's head on one line: the mark, the title, the words after it and, at the right, how the line stands. With `onOpen` the title and the
- * words are one button; the blank part of the row is never one.
+ * words are one button; with `onOpenFile`, and no `onOpen`, the title alone is one. The blank part of the row is never one.
  */
 function CallHead({
   line,
@@ -107,12 +107,14 @@ function CallHead({
   form,
   folder,
   onOpen,
+  onOpenFile,
 }: {
   line: WorkLine;
   state: LineState;
   form: LineForm;
   folder: string | undefined;
   onOpen: (() => void) | undefined;
+  onOpenFile: (() => void) | undefined;
 }) {
   const { fields } = line;
   const { verb, subject } = shownTitle(fields, form, folder);
@@ -120,25 +122,36 @@ function CallHead({
   const now = useNow(state.is === "running" && state.since !== undefined);
   const stands = lineStateWords(line, state, now);
   const calls = callCount(fields);
-  const said = (
-    <>
-      <span className="pd-call-title">
-        <Cut className="pd-call-verb" text={verb} />
-        {subject !== undefined && <Cut className="pd-call-subject" text={subject} />}
-      </span>
-      {words !== undefined && <bdi className="pd-call-words">{words}</bdi>}
-    </>
+  const title = (
+    <span className="pd-call-title">
+      <Cut className="pd-call-verb" text={verb} />
+      {subject !== undefined && <Cut className="pd-call-subject" text={subject} />}
+    </span>
+  );
+  const after = words !== undefined && <bdi className="pd-call-words">{words}</bdi>;
+  const file = onOpen ? undefined : onOpenFile;
+  const link = (onClick: () => void, children: ReactNode) => (
+    <button type="button" className="pd-call-open" onClick={onClick}>
+      {children}
+    </button>
   );
   return (
-    <div className="pd-call-head" title={tooltip(fields, form)}>
+    <div className="pd-call-head" title={tooltip(fields, form, file && fields.path)}>
       <Mark mark={lineMark(fields)} />
       <div className="pd-call-said">
         {onOpen ? (
-          <button type="button" className="pd-call-open" onClick={onOpen}>
-            {said}
-          </button>
+          link(
+            onOpen,
+            <>
+              {title}
+              {after}
+            </>,
+          )
         ) : (
-          said
+          <>
+            {file ? link(file, title) : title}
+            {after}
+          </>
         )}
       </div>
       {stands && <span className={`pd-call-state pd-call-${stands.tone}`}>{stands.text}</span>}
@@ -159,10 +172,19 @@ export interface LineRowProps {
   thumbnails?: ReactNode;
   /** Shows a reply whole. Without it a message's `Show` is greyed and an agent's reply head is no link. */
   onOpenReply?: ((reply: Reply) => void) | undefined;
+  /** Opens the file the call named (`pathOpens`): its title is then a link. */
+  onOpenFile?: (() => void) | undefined;
 }
 
 /** A call or a task: its head and what stands under it. A record is its words alone. */
-export function LineRow({ line, state, folder, thumbnails, onOpenReply }: LineRowProps) {
+export function LineRow({
+  line,
+  state,
+  folder,
+  thumbnails,
+  onOpenReply,
+  onOpenFile,
+}: LineRowProps) {
   const { fields } = line;
   if (fields.preview?.record) return <div className="pd-call-record">{fields.preview.body}</div>;
   const form = lineForm(fields);
@@ -178,6 +200,7 @@ export function LineRow({ line, state, folder, thumbnails, onOpenReply }: LineRo
         form={form}
         folder={folder}
         onOpen={form === "agent-replied" ? open : undefined}
+        onOpenFile={onOpenFile}
       />
       {details !== undefined && <div className="pd-call-text">{details}</div>}
       {under?.is === "show" && (
@@ -266,10 +289,19 @@ let refocus: string | undefined;
 
 /**
  * The `index`th row of the body of a line's preview, a row of its own in the list under the line's head; none for a row that is not drawn.
- * The footer of a long body opens the block: a list builds its rows from the same state (`useOpened` over `callKeys`). The holder's gap between rows is
- * `--rows-gap` (8 where it sets none), which a body's row takes back so that the preview reads as one block.
+ * The footer of a long body opens the block: a list builds its rows from the same state (`useOpened` over `callKeys`). With `onOpenFile`
+ * the footer also offers the call's file (`LongBlockFooter`). The holder's gap between rows is `--rows-gap` (8 where it sets none), which
+ * a body's row takes back so that the preview reads as one block.
  */
-export function LineBody({ line, index }: { line: WorkLine; index: number }) {
+export function LineBody({
+  line,
+  index,
+  onOpenFile,
+}: {
+  line: WorkLine;
+  index: number;
+  onOpenFile?: (() => void) | undefined;
+}) {
   const key = callKey(line);
   const open = useOpen(key);
   const { preview } = line.fields;
@@ -290,24 +322,31 @@ export function LineBody({ line, index }: { line: WorkLine; index: number }) {
         </pre>
       )}
       {row.footer !== undefined && (
-        <button
-          type="button"
-          className="pd-body-fold"
-          aria-expanded={open}
-          ref={(button) => {
-            if (!button || refocus !== key) return;
-            refocus = undefined;
-            // The lines being read stay where they are, as after a click.
-            button.focus({ preventScroll: true });
-          }}
-          onClick={(event) => {
-            // A click that a key made counts no press of the mouse.
-            if (event.detail === 0) refocus = key;
-            toggle(key);
-          }}
-        >
-          {row.footer}
-        </button>
+        <div className="pd-body-foot">
+          <button
+            type="button"
+            className="pd-body-fold"
+            aria-expanded={open}
+            ref={(button) => {
+              if (!button || refocus !== key) return;
+              refocus = undefined;
+              // The lines being read stay where they are, as after a click.
+              button.focus({ preventScroll: true });
+            }}
+            onClick={(event) => {
+              // A click that a key made counts no press of the mouse.
+              if (event.detail === 0) refocus = key;
+              toggle(key);
+            }}
+          >
+            {row.footer}
+          </button>
+          {onOpenFile && (
+            <button type="button" className="pd-body-open" onClick={onOpenFile}>
+              Open file
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

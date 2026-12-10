@@ -29,12 +29,15 @@ import {
   COMPOSER_PLACE,
   changed,
   FILE,
+  FILE_OPEN,
   FORM,
   GOOD,
+  HELD,
   ID,
   OTHER,
   OWN,
   PANEL,
+  PANEL_FIELDS,
   paths,
   REF,
   SECTION,
@@ -357,13 +360,11 @@ test("link:sync is a request to the link with no argument, sent by every kind th
       .filter(([, window]) => (window.may as readonly string[]).includes("link:sync"))
       .map(([name]) => name)
       .sort(),
-    ["composer", "file", "form", "issue", "main", "menu-panel", "settings"],
+    ["composer", "form", "issue", "main", "menu-panel", "settings"],
   );
-  // A bound window (a file or an issue) sends it with no channel or bot to check.
-  const own = { channel: ID, bot: ID };
-  for (const kind of ["file", "issue"] as const)
-    assert.equal(senderMayCall(kind, own, "link:sync", undefined), true, kind);
-  assert.equal(senderMayCall("file", null, "link:sync", undefined), false);
+  // The bound window sends it with no channel or bot to check.
+  assert.equal(senderMayCall("issue", OWN, "link:sync", undefined), true);
+  assert.equal(senderMayCall("issue", null, "link:sync", undefined), false);
 });
 
 test("the tables agree: every name a window lists exists, and nothing is left unsendable or unheard", () => {
@@ -471,34 +472,18 @@ test("a kind that shows only a value it was given cannot ask the link for anythi
 });
 
 test("a window opened with a channel and a bot is bound to them", () => {
-  const { file, issue } = Object.fromEntries(
-    GOOD["window:open"]?.map((arg) => [(arg as { content: { kind: string } }).content.kind, arg]) ??
-      [],
-  ) as Record<string, { content: never }>;
-  assert.deepEqual(bindingOf(file?.content as never), OWN);
-  assert.deepEqual(bindingOf(issue?.content as never), OWN);
-  assert.deepEqual(
-    bindingOf({
-      kind: "file",
-      channel: OTHER,
-      thread: "",
-      bot: ID,
-      source: { is: "path", path: "/a" },
-    }),
-    { channel: OTHER, bot: ID },
-  );
-  // The subject a Files panel lists rides in `about`, as the content gives it.
-  const subject = (about?: { channel: string; thread?: string }) =>
-    bindingOf({
-      kind: "file",
-      channel: ID,
-      thread: "",
-      bot: ID,
-      source: { is: "path", path: "/a" },
-      about,
-    });
-  assert.deepEqual(subject(ABOUT), { ...OWN, about: ABOUT });
-  assert.deepEqual(subject({ channel: OTHER }), { ...OWN, about: { channel: OTHER } });
+  const issue = GOOD["window:open"]?.find(
+    (arg) => (arg as { content: { kind: string } }).content.kind === "issue",
+  ) as { content: never };
+  // The issue form's subject rides in `about`, as the content gives it.
+  assert.deepEqual(bindingOf(issue.content), { ...OWN, about: ABOUT });
+  assert.deepEqual(bindingOf({ kind: "issue", channel: OTHER, bot: ID, about: { channel: ID } }), {
+    channel: OTHER,
+    bot: ID,
+    about: { channel: ID },
+  });
+  // A file's window sends nothing that names a channel: it is held to its rights alone.
+  for (const arg of FILE_OPEN) assert.equal(bindingOf(arg.content as never), null);
   for (const arg of GOOD["window:open"] ?? []) {
     const { content } = arg as { content: Parameters<typeof bindingOf>[0] };
     // A set-up's and a channel's settings form are bound too (`requests/setup-window.test.ts`).
@@ -508,7 +493,7 @@ test("a window opened with a channel and a bot is bound to them", () => {
   }
 });
 
-test("a file or issue window sends only a prompt to its own channel and bot", () => {
+test("an issue window sends only a prompt to its own channel and bot", () => {
   for (const kind of BOUND) {
     const prompt = (channel: string, bot: string) => ({
       message: { ...FORM[kind], channel, bot },
@@ -539,8 +524,7 @@ test("a file or issue window sends only a prompt to its own channel and bot", ()
       );
     // A request that carries a channel is for the bound channel alone.
     const del = (channel: string) => ({ channel, targets: [REF] });
-    const deletes = kind === "file"; // an issue form asks nothing of the kind
-    assert.equal(senderMayCall(kind, OWN, "channels:delete-messages", del(ID)), deletes, kind);
+    assert.equal(senderMayCall(kind, OWN, "channels:delete-messages", del(ID)), true, kind);
     assert.equal(senderMayCall(kind, OWN, "channels:delete-messages", del(OTHER)), false, kind);
     // No binding at all (the window was not opened by `window:open`): refused, whatever it asks.
     assert.equal(senderMayCall(kind, null, "channels:send", prompt(ID, ID)), false, kind);
@@ -625,76 +609,51 @@ test("the sheet phase holds no key: the type refuses one", () => {
 });
 
 // A daemon word in a prompt runs with no confirmation (`/bypass on` makes every tool run without
-// asking, and at a channel's top it is the channel's stored default): a bound page sends the one
+// asking, and at a channel's top it is the channel's stored default): the bound page sends the one
 // form of text its Swift window sent, and nothing else.
-test("a file or issue window sends only the text its page needs", () => {
-  const send = (kind: "file" | "issue", over: Record<string, unknown>) => {
-    const arg = { message: { ...FORM[kind], ...over } };
+test("an issue window sends only the text its page needs, with no thread", () => {
+  const send = (over: Record<string, unknown>) => {
+    const arg = { message: { ...FORM.issue, ...over } };
     assert.equal(REQUESTS["channels:send"].arg.is(arg), true, `shape: ${JSON.stringify(over)}`);
-    return senderMayCall(kind, OWN, "channels:send", arg);
+    return senderMayCall("issue", OWN, "channels:send", arg);
   };
-  for (const kind of BOUND) assert.equal(send(kind, {}), true, kind);
-  const words = ["/bypass on", "/bind", "/rewind", "!ls", "/plan", "hello", ""];
-  for (const kind of BOUND) {
-    for (const thread of [undefined, REF])
-      for (const text of words)
-        for (const panel of [undefined, PANEL[kind]])
-          assert.equal(send(kind, { text, thread, panel }), false, `${kind} ${text} ${!!thread}`);
-    for (const text of [" /bypass on", "\n/bypass on", "\t!ls", "/bypass on\n"])
-      assert.equal(send(kind, { text }), false, `${kind} ${JSON.stringify(text)}`);
-    assert.equal(send(kind, { control: true }), false, `${kind} control`);
-    assert.equal(send(kind, { open: false }), false, `${kind} open false`);
-    assert.equal(send(kind, { open: undefined }), false, `${kind} open absent`);
-    assert.equal(send(kind, { files: [FILE] }), false, `${kind} files`);
-    assert.equal(send(kind, { images: [{ at: 0, name: "a" }] }), false, `${kind} images`);
-    assert.equal(send(kind, { panel: "files" }), false, `${kind} another panel`);
-    // The shape refuses an unknown `is`; the sender rule holds without it all the same.
-    const unknown = { message: { ...FORM[kind], is: "unknown" } };
-    assert.equal(senderMayCall(kind, OWN, "channels:send", unknown), false, `${kind} unknown is`);
-  }
-  // The file window asks `/open` with one path, on one line, and a thread when a call's path was clicked.
-  assert.equal(send("file", { thread: REF }), true);
-  assert.equal(send("file", { panel: "open", about: ABOUT }), false, "no subject bound");
-  for (const text of [
-    "/open",
-    "/open ",
-    "/open a\n/bypass on",
-    "/open a\r!ls",
-    "/open\na",
-    "/open\ta",
-  ])
-    assert.equal(send("file", { text }), false, JSON.stringify(text));
-  assert.equal(send("file", { text: `/open ${"a".repeat(4096)}` }), true);
-  assert.equal(send("file", { text: `/open ${"a".repeat(4097)}` }), false);
-  assert.equal(send("file", { text: "/opened a" }), false);
-  assert.equal(send("file", { text: "/open a\u2028/bypass on" }), false);
+  assert.equal(send({}), true);
+  const words = ["/bypass on", "/bind", "/rewind", "!ls", "/plan", "/open a", "hello", ""];
+  for (const thread of [undefined, REF])
+    for (const text of words)
+      for (const panel of [undefined, PANEL.issue])
+        assert.equal(send({ text, thread, panel }), false, `${text} ${!!thread}`);
+  for (const text of [" /bypass on", "\n/bypass on", "\t!ls", "/bypass on\n", "/issue\n/bypass on"])
+    assert.equal(send({ text }), false, JSON.stringify(text));
+  assert.equal(send({ control: true }), false, "control");
+  assert.equal(send({ open: false }), false, "open false");
+  assert.equal(send({ open: undefined }), false, "open absent");
+  assert.equal(send({ files: [FILE] }), false, "files");
+  assert.equal(send({ images: [{ at: 0, name: "a" }] }), false, "images");
+  assert.equal(send({ panel: "files" }), false, "another panel");
+  // The shape refuses an unknown `is`; the sender rule holds without it all the same.
+  const unknown = { message: { ...FORM.issue, is: "unknown" } };
+  assert.equal(senderMayCall("issue", OWN, "channels:send", unknown), false, "unknown is");
   // The issue window asks for the issue, or for its templates, with the panel of the same name and no thread.
-  assert.equal(send("issue", { text: "/issue-templates", panel: "issue-templates" }), true);
-  assert.equal(send("issue", { text: "/issue-templates", panel: "issue" }), false);
-  assert.equal(send("issue", { text: "/issue", panel: "issue-templates" }), false);
-  assert.equal(send("issue", { text: "/issue extra" }), false);
-  assert.equal(send("issue", { thread: REF }), false);
-  assert.equal(send("issue", { panel: undefined }), false);
+  assert.equal(send({ text: "/issue-templates", panel: "issue-templates" }), true);
+  assert.equal(send({ text: "/issue-templates", panel: "issue" }), false);
+  assert.equal(send({ text: "/issue", panel: "issue-templates" }), false);
+  assert.equal(send({ text: "/issue extra" }), false);
+  assert.equal(send({ thread: REF }), false);
+  assert.equal(send({ panel: undefined }), false);
 });
 
-// The Files panel's file window sends to the Panels channel (its `content.channel`) and names the
-// channel it lists in `about` (`FileOpener.open`): the subject is not the bound channel.
-test("a file window names the subject it was opened with, and no other", () => {
+// The issue window sends to the Panels channel (its `content.channel`) and names the channel the
+// issue is for in `about`: the subject is not the bound channel.
+test("an issue window names the subject it was opened with, and no other", () => {
   const PANELS = ID;
   const SUBJECT = OTHER;
-  const bound = (about?: { channel: string; thread?: string }) =>
-    bindingOf({
-      kind: "file",
-      channel: PANELS,
-      thread: "",
-      bot: ID,
-      source: { is: "path", path: "/a" },
-      about,
-    });
+  const bound = (about: { channel: string; thread?: string }) =>
+    bindingOf({ kind: "issue", channel: PANELS, bot: ID, about });
   const send = (binding: ReturnType<typeof bound>, about: unknown, over = {}) => {
-    const arg = { message: { ...FORM.file, panel: "open", about, ...over } };
+    const arg = { message: { ...FORM.issue, about, ...over } };
     assert.equal(REQUESTS["channels:send"].arg.is(arg), true, `shape: ${JSON.stringify(about)}`);
-    return senderMayCall("file", binding, "channels:send", arg);
+    return senderMayCall("issue", binding, "channels:send", arg);
   };
   const listed = { channel: SUBJECT, thread: "t" };
   assert.equal(send(bound(listed), listed), true);
@@ -706,25 +665,267 @@ test("a file window names the subject it was opened with, and no other", () => {
   assert.equal(send(bound(listed), { channel: SUBJECT, thread: "u" }), false, "other thread");
   assert.equal(send(bound(listed), { channel: SUBJECT }), false, "thread dropped");
   assert.equal(send(bound({ channel: SUBJECT }), listed), false, "thread added");
-  // A window opened with no subject names none, whatever the Panels channel is.
-  assert.equal(send(bound(), { channel: SUBJECT }), false, "none bound");
-  assert.equal(send(bound(), { channel: PANELS }), false, "none bound, own channel");
   // The channel and the bot of the request stay the bound ones.
   assert.equal(send(bound(listed), listed, { channel: SUBJECT }), false, "subject as channel");
   assert.equal(send(bound(listed), listed, { bot: SUBJECT }), false, "other bot");
 });
 
-test("a file or issue window may delete what it asked, and acknowledge nothing", () => {
-  assert.equal(WINDOWS.file.may.includes("channels:delete-messages" as never), true);
-  for (const kind of BOUND) {
-    assert.equal(WINDOWS[kind].may.includes("channels:acknowledge" as never), false, kind);
-    for (const channel of ["dialog:open", "emoji:show"])
-      assert.equal(WINDOWS[kind].may.includes(channel as never), false, `${kind} ${channel}`);
+test("an issue window may fetch and delete what it asked in its own channel, and acknowledge nothing", () => {
+  assert.deepEqual([...WINDOWS.issue.may].sort(), [
+    "channels:alone",
+    "channels:delete-messages",
+    "channels:send",
+    "clipboard:write",
+    "files:fetch",
+    "link:open",
+    "link:sync",
+    "menu:pop",
+    "prefs:get",
+    "window:close",
+    "window:content",
+    "window:fit",
+  ]);
+  const asks: [
+    channel: "channels:alone" | "channels:delete-messages" | "files:fetch",
+    rest: object,
+  ][] = [
+    ["channels:alone", {}],
+    ["channels:delete-messages", { targets: [REF] }],
+    ["files:fetch", { blob: ID }],
+  ];
+  for (const [channel, rest] of asks) {
+    assert.equal(senderMayCall("issue", OWN, channel, { channel: ID, ...rest }), true, channel);
+    assert.equal(senderMayCall("issue", OWN, channel, { channel: OTHER, ...rest }), false, channel);
+    assert.equal(senderMayCall("issue", null, channel, { channel: ID, ...rest }), false, channel);
   }
-  assert.equal(WINDOWS.issue.may.includes("channels:delete-messages" as never), false);
+});
+
+test("a file window is handed its bytes: it takes them, saves them and asks the system, and nothing of the link", () => {
+  assert.deepEqual([...WINDOWS.file.may].sort(), [
+    "clipboard:write",
+    "dialog:save",
+    "file:preview",
+    "file:preview-close",
+    "link:open",
+    "menu:pop",
+    "prefs:get",
+    "window:close",
+    "window:content",
+    "window:held",
+  ]);
+  assert.deepEqual([...WINDOWS.file.hears], ["prefs:changed"]);
+  for (const channel of WINDOWS.file.may) assert.equal(REQUESTS[channel].to, "main", channel);
+});
+
+test("Quick Look is asked by the main and file windows alone, with a name and bytes", () => {
+  const preview = REQUESTS["file:preview"];
+  assert.deepEqual([preview.to, preview.as], ["main", "previewFile"]);
+  assert.deepEqual(
+    [REQUESTS["file:preview-close"].to, REQUESTS["file:preview-close"].as],
+    ["main", "closePreview"],
+  );
+  assert.equal(REQUESTS["file:preview-close"].arg, null);
+  const shape = preview.arg;
+  assert.equal(shape.is({ name: "a".repeat(4096), bytes: new Uint8Array(0) }), true);
+  assert.equal(shape.is({ name: "", bytes: new Uint8Array((100 << 20) - 16) }), true);
+  assert.equal(shape.is({ name: "a".repeat(4097), bytes: new Uint8Array(0) }), false);
+  assert.equal(shape.is({ name: "a", bytes: new Uint8Array((100 << 20) - 15) }), false);
+  for (const kind of Object.keys(WINDOWS) as WindowKind[])
+    for (const channel of ["file:preview", "file:preview-close"] as const)
+      assert.equal(
+        senderMayCall(kind, OWN, channel, undefined),
+        kind === "main" || kind === "file",
+        `${kind} ${channel}`,
+      );
+});
+
+test("window:held is the file window's alone, and takes no argument", () => {
+  assert.equal(REQUESTS["window:held"].to, "main");
+  assert.equal(REQUESTS["window:held"].arg, null);
+  assert.equal(REQUESTS["window:held"].as, "windowHeld");
+  for (const kind of Object.keys(WINDOWS) as WindowKind[])
+    assert.equal(senderMayCall(kind, OWN, "window:held", undefined), kind === "file", kind);
+});
+
+test("window:open of a file takes what the viewer holds beside its content, and no other content takes it", () => {
+  const shape = REQUESTS["window:open"].arg;
+  for (const argument of FILE_OPEN) {
+    assert.equal(shape.is(argument), true);
+    assert.equal(shape.is({ content: argument.content }), false, "a file with nothing to show");
+    for (const { where, bad } of wrongShapes(argument)) assert.equal(shape.is(bad), false, where);
+  }
+  for (const argument of GOOD["window:open"] ?? [])
+    assert.equal(
+      shape.is({ ...(argument as object), held: HELD }),
+      false,
+      JSON.stringify(argument),
+    );
+  const [file] = FILE_OPEN;
+  const held = (over: object) => shape.is({ content: file?.content, held: { ...HELD, ...over } });
+  assert.equal(held({ bytes: new Uint8Array((100 << 20) - 16) }), true);
+  assert.equal(held({ bytes: new Uint8Array((100 << 20) - 15) }), false);
+  assert.equal(held({ avatar: new Uint8Array(65_536) }), true);
+  assert.equal(held({ avatar: new Uint8Array(65_537) }), false);
+  // A path of the contract's most units, and a name the bot sent whole.
+  assert.equal(held({ name: "a".repeat(4096), line: "a".repeat(65_536) }), true);
+  assert.equal(held({ name: "a".repeat(4097) }), false);
+  assert.equal(held({ line: "a".repeat(65_537) }), false);
+  assert.equal(held({ sender: "a".repeat(257) }), false);
+  assert.equal(held({ read: undefined, note: undefined, avatar: undefined }), true);
+});
+
+test("a file's window is opened by the main window alone, which holds its bytes", () => {
+  for (const kind of Object.keys(WINDOWS) as WindowKind[])
+    for (const argument of FILE_OPEN)
+      assert.equal(
+        senderMayCall(kind, OWN, "window:open", argument),
+        kind === "main",
+        `${kind} ${argument.content.source.is}`,
+      );
+  // A held beside another content is no way round it.
+  for (const kind of ["settings", "menu-panel"] as const)
+    assert.equal(
+      senderMayCall(kind, null, "window:open", { content: { kind: "settings" }, held: HELD }),
+      false,
+      kind,
+    );
+});
+
+test("a panel's fields are channels:send's alone, each of its shape: composer:send takes none", () => {
+  const send = REQUESTS["channels:send"].arg;
+  const message = { ...FORM.issue, ...PANEL_FIELDS };
+  assert.equal(send.is({ message }), true);
+  for (const { where, bad } of wrongShapes({ message })) assert.equal(send.is(bad), false, where);
+  const bad: object[] = [
+    { sha: "" },
+    { sha: "a".repeat(65) },
+    { item: "commit" },
+    { number: 0 },
+    { number: 1.5 },
+    { number: Number.MAX_SAFE_INTEGER + 1 },
+    { number: "7" },
+    { title: "a".repeat(1_048_577) },
+    { body: "a".repeat(1_048_577) },
+    { by: "a".repeat(257) },
+    { template: { file: "bug.yml" } },
+    { template: { file: "", oid: "a" } },
+    { template: { file: "a".repeat(256), oid: "a" } },
+    { answers: { "1": 1 } },
+    { answers: { "1": ["a", true] } },
+    { answers: { "1": [1] } },
+    { answers: ["a"] },
+    { answers: Object.fromEntries(Array.from({ length: 257 }, (_, i) => [i, "a"])) },
+  ];
+  for (const over of bad)
+    assert.equal(send.is({ message: { ...FORM.issue, ...over } }), false, JSON.stringify(over));
+  // A title, a text and the answers a person typed, and a form's empty ones, go as they are.
+  for (const over of [{ title: "" }, { answers: {} }, { answers: { "1": [] } }])
+    assert.equal(send.is({ message: { ...FORM.issue, ...over } }), true, JSON.stringify(over));
+  const composed = REQUESTS["composer:send"].arg;
+  const draft = { place: COMPOSER_PLACE, generation: 1, files: [] };
+  const prompt = { is: "prompt", channel: ID, bot: ID, text: "hi" };
+  assert.equal(composed.is({ ...draft, message: prompt }), true);
+  for (const [field, value] of Object.entries(PANEL_FIELDS))
+    assert.equal(composed.is({ ...draft, message: { ...prompt, [field]: value } }), false, field);
+  // A text carries none either.
+  for (const [field, value] of Object.entries(PANEL_FIELDS))
+    assert.equal(
+      send.is({ message: { is: "text", channel: ID, text: "t", files: [], [field]: value } }),
+      false,
+      field,
+    );
+});
+
+test("the main window sends a panel's fields, an issue window those of a new issue, and no other kind any of them", () => {
+  const ofAnIssue = ["title", "body", "by", "template", "answers"];
+  for (const [field, value] of Object.entries(PANEL_FIELDS)) {
+    const argument = { message: { ...FORM.issue, [field]: value } };
+    assert.equal(senderMayCall("main", null, "channels:send", argument), true, `main ${field}`);
+    assert.equal(
+      senderMayCall("issue", OWN, "channels:send", argument),
+      ofAnIssue.includes(field),
+      `issue ${field}`,
+    );
+    const templates = {
+      message: {
+        ...FORM.issue,
+        text: "/issue-templates",
+        panel: "issue-templates",
+        [field]: value,
+      },
+    };
+    assert.equal(senderMayCall("issue", OWN, "channels:send", templates), false, field);
+    for (const kind of ["form", "composer", "menu-panel"] as const) {
+      assert.equal(senderMayCall(kind, null, "channels:send", argument), false, `${kind} ${field}`);
+      assert.equal(
+        senderMayCall(kind, null, "channels:send", { message: { ...FORM.issue } }),
+        true,
+        `${kind} without it`,
+      );
+    }
+  }
+});
+
+test("composer:move is the main window's alone, between two places", () => {
+  const move = REQUESTS["composer:move"];
+  assert.equal(move.to, "main");
+  assert.equal(move.as, "moveDraft");
+  const argument = { from: { channel: ID, panel: true }, to: COMPOSER_PLACE };
+  assert.equal(move.arg.is(argument), true);
+  for (const bad of [{ from: argument.from }, { to: argument.to }, { ...argument, extra: 1 }])
+    assert.equal(move.arg.is(bad), false, JSON.stringify(bad));
+  for (const kind of Object.keys(WINDOWS) as WindowKind[])
+    assert.equal(senderMayCall(kind, OWN, "composer:move", argument), kind === "main", kind);
+});
+
+test("a ticked item is one of four shapes, and its source a bot with a folder or none", () => {
+  const tick = REQUESTS["composer:tick"].arg;
+  assert.equal(REQUESTS["composer:tick"].as, "tickDraft");
+  assert.equal(REQUESTS["composer:address"].as, "addressDraft");
+  const argument = {
+    place: { channel: ID, panel: true },
+    source: { bot: ID, folder: "/w" },
+    item: { is: "path", path: "/w/a" },
+    on: true,
+  };
+  assert.equal(tick.is(argument), true);
+  const items = [
+    { is: "path", path: "" },
+    { is: "path" },
+    { is: "file", path: "/w/a" },
+    { is: "path", path: "/w/a", title: "T" },
+    { is: "pull", number: 0, title: "T", url: "u" },
+    { is: "issue", number: 1.5, title: "T", url: "u" },
+    { is: "issue", number: 4, title: "T" },
+    { is: "commit", sha: "", subject: "S" },
+    { is: "commit", sha: "a".repeat(65), subject: "S" },
+  ];
+  // The items a send says it wrote are the same shapes.
+  const sent = {
+    place: argument.place,
+    generation: 1,
+    message: { is: "text", channel: ID, text: "" },
+    files: [],
+  };
+  const send = REQUESTS["composer:send"].arg;
+  assert.equal(send.is({ ...sent, refs: [argument.item] }), true);
+  for (const item of items) {
+    assert.equal(tick.is({ ...argument, item }), false, JSON.stringify(item));
+    assert.equal(send.is({ ...sent, refs: [item] }), false, JSON.stringify(item));
+  }
+  for (const source of [{}, { bot: "mini" }, { bot: ID, repository: "o/d" }])
+    assert.equal(tick.is({ ...argument, source }), false, JSON.stringify(source));
+  const address = REQUESTS["composer:address"].arg;
+  const heard = { place: argument.place, source: argument.source };
+  assert.equal(address.is(heard), true);
+  assert.equal(address.is({ ...heard, label: ID }), true);
+  assert.equal(address.is({ ...heard, label: "mini" }), false);
+  assert.equal(address.is({ place: argument.place }), false);
 });
 
 const COMPOSER = [
+  "composer:tick",
+  "composer:address",
   "composer:draft",
   "composer:set",
   "composer:attach",
@@ -747,7 +948,7 @@ test("the composer's messages are the main process's, sent by the main and compo
       );
       for (const good of GOOD[channel] ?? [])
         assert.equal(
-          senderMayCall(kind, kind === "file" || kind === "issue" ? OWN : null, channel, good),
+          senderMayCall(kind, kind === "issue" ? OWN : null, channel, good),
           sender,
           `${kind} ${channel}`,
         );

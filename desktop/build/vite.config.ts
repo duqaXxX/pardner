@@ -15,6 +15,8 @@ const pageKinds: Plugin = {
       form: join(PAGES, "form", "index.html"),
       reply: join(PAGES, "reply", "index.html"),
       composer: join(PAGES, "composer", "index.html"),
+      file: join(PAGES, "file", "index.html"),
+      table: join(PAGES, "table", "index.html"),
     };
     return { build: { rolldownOptions: { input } } };
   },

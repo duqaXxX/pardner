@@ -1,0 +1,189 @@
+/* The Files panel (`FilesPanel.swift`, `FilesPanelContent.swift`): the header's line, the filter and the tree. */
+
+/* One line while it fits; else the machine's words go under the folder's name, and the age stays beside it. */
+.pd-files-meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.pd-files-meta > div {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.pd-files-meta .pd-files-name-of {
+  max-width: 100%;
+  color: var(--color-text);
+  font-family: var(--font-mono);
+}
+
+.pd-files-machine {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-files-branch {
+  font-family: var(--font-mono);
+}
+
+.pd-files-age {
+  flex: none;
+}
+
+.pd-files {
+  display: flex;
+  flex-direction: column;
+}
+
+.pd-files-filter {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px var(--space-margin) 16px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-files-filter p {
+  margin: 0;
+}
+
+.pd-files-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin-bottom: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-bg);
+}
+
+.pd-files-field:focus-within {
+  border-color: var(--color-brand);
+}
+
+.pd-files-field svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.pd-files-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.pd-files-note {
+  margin: auto;
+  padding: 12px var(--space-margin);
+  color: var(--color-muted);
+  font-size: 13px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.pd-files-filter ~ .pd-files-note {
+  margin: 0 auto;
+}
+
+.pd-files-partial {
+  margin: 0;
+  padding: 12px var(--space-margin);
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.pd-files-tree {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Its height and the rows above the screen are given by `tree.tsx`, whose pitch is a row's height and the gap. */
+.pd-files-rows {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.pd-files-row {
+  display: flex;
+  box-sizing: border-box;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding-right: 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-muted);
+  text-align: left;
+}
+
+.pd-files-file[data-ticked] {
+  background: var(--color-select);
+}
+
+.pd-files-file input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0 2px;
+  accent-color: var(--color-brand);
+}
+
+.pd-files-icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.pd-files-label {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.pd-files-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.pd-files-file .pd-pill {
+  flex: none;
+}
+
+.pd-files-size {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

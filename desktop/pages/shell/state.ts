@@ -11,6 +11,7 @@ import type {
   Phase,
   Prefs,
 } from "../../host-interface.ts";
+import type { OpenPanel } from "../panels/column/side.ts";
 import { startReadMarks } from "../requests/board/read-marks.ts";
 import { createReveal } from "../shared/column/reveal.ts";
 import type { Hex } from "../shared/reading/ids.ts";
@@ -56,17 +57,25 @@ function held<T extends object>(initial: T) {
 }
 
 /**
- * The chosen thread: a summary's click or the window's opening sets it; the person lets it go by closing the panel or by choosing another
- * channel.
+ * What the right column was asked for. The chosen thread: a summary's click or the window's opening sets it; the person lets it go by
+ * closing the column or by choosing another channel. And the panel asked for over it, none for the thread's own (`panels/column/side.ts`
+ * says what is then drawn).
  */
 export function threadChoice() {
-  const state = held<{ thread: ThreadChoice | undefined }>({ thread: undefined });
+  const state = held<{ thread: ThreadChoice | undefined; panel: OpenPanel | undefined }>({
+    thread: undefined,
+    panel: undefined,
+  });
   return {
     get: () => state.get().thread,
+    panel: () => state.get().panel,
     subscribe: state.subscribe,
-    choose: (thread: ThreadChoice) => state.put({ thread }),
-    /** The panel's close button and its Escape. */
-    close: () => state.put({ thread: undefined }),
+    /** An opened thread takes the column, also the one that was open under a panel. */
+    choose: (thread: ThreadChoice) => state.put({ thread, panel: undefined }),
+    /** A panel over the thread, or none: back to the thread's. */
+    show: (panel: OpenPanel | undefined) => state.put({ panel }),
+    /** The column's close button and its Escape: the panel and the thread. */
+    close: () => state.put({ thread: undefined, panel: undefined }),
     /** The person's choice of channel is now `channel`. Never the channel on screen, which a reset empties. */
     follow(channel: Hex | undefined) {
       const { thread } = state.get();
@@ -117,17 +126,24 @@ function startLink(host: HostApi, choose: (thread: ThreadChoice) => void) {
   return { get: state.get, subscribe: state.subscribe };
 }
 
-/** This Mac's folds and column widths, and its appearance. */
+/** This Mac's folds and column widths, its appearance and whether the GitHub panel is offered. */
 export function startLayout(
   host: Pick<HostApi, "prefs" | "setPrefs" | "onPrefs">,
   appearance: (prefs: Prefs) => void,
 ) {
-  const state = held<Pick<Prefs, "folded" | "columns">>({ folded: [], columns: {} });
+  // The GitHub switch is off until the settings are read, so that no button the owner turned off is drawn for a moment.
+  const state = held<Pick<Prefs, "folded" | "columns" | "githubPanel">>({
+    folded: [],
+    columns: {},
+    githubPanel: false,
+  });
   let resizing = false;
   let writing = 0;
   let queue: Promise<unknown> = Promise.resolve();
   const heard = (prefs: Prefs) => {
     appearance(prefs);
+    // Settings alone writes it, so what is heard is the newest.
+    state.put({ githubPanel: prefs.githubPanel });
     // While the page writes or a drag is on, what is heard of its folds and widths is older than its own, or their echo.
     if (!resizing && writing === 0) state.put({ folded: prefs.folded, columns: prefs.columns });
   };

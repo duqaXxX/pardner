@@ -1,18 +1,27 @@
 // The test entry of the composer's card (`composer/view/`): the card, the rows on their way and the thread's Stop, on a real reading store
 // and the fake host, under the frame's own column. `showCard` mounts a place; the field's part is a plain placeholder that writes into the
 // host element the card gives it, counts its mounts and disposals in `__field` and records the calls the card makes of it in `__tools`.
-// `__edit` plays what the field does, a change of the text.
+// `__edit` plays what the field does, a change of the text. With `panel`, `showCard` mounts a panel's foot in the card's place, over a
+// stand-in for the panel's list: a checkbox for each item, ticked through `useTicks`.
 import "./problems.ts";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../../../../desktop/pages/shared/tokens.css";
 import "../../../../desktop/pages/shared/base.css";
-import type { ChannelsState, DevicesState } from "../../../../desktop/host-interface.ts";
+import type {
+  ChannelsState,
+  DevicesState,
+  TickedItem,
+} from "../../../../desktop/host-interface.ts";
 import { inFrame } from "../../../../desktop/pages/composer/view/animation-frame.ts";
 import { Composer } from "../../../../desktop/pages/composer/view/card.tsx";
 import { createComposers } from "../../../../desktop/pages/composer/view/composers.ts";
 import type { FieldPart } from "../../../../desktop/pages/composer/view/field-part.ts";
+import {
+  PanelComposer,
+  useTicks,
+} from "../../../../desktop/pages/composer/view/panel-composer.tsx";
 import { PendingRows } from "../../../../desktop/pages/composer/view/pending.tsx";
 import { StopButton } from "../../../../desktop/pages/composer/view/stop-button.tsx";
 import { webField } from "../../../../desktop/pages/composer/view/web-field.ts";
@@ -26,6 +35,8 @@ interface Shown {
   real?: boolean;
   /** The width of the column, in px. */
   width?: number;
+  /** A panel's foot: its bot, its list's folder, and the items of its list. */
+  panel?: { bot: string; folder?: string; items: TickedItem[] };
 }
 
 declare global {
@@ -130,6 +141,29 @@ function Load({ controller }: { controller: ReturnType<typeof composers.of> }) {
   return null;
 }
 
+/** The foot of a panel and a stand-in for its list, with the pick the panel keeps. */
+function Panel({ channel, bot, folder, items }: { channel: string } & NonNullable<Shown["panel"]>) {
+  const [target, onTarget] = useState<string>();
+  const pick = { composers, stores, channel, bot, folder, target };
+  const { ticked, tick } = useTicks(pick);
+  return (
+    <>
+      <div style={{ flex: 1, padding: "0 20px" }}>
+        {items.map((item) => (
+          <input
+            key={JSON.stringify(item)}
+            type="checkbox"
+            className="test-tick"
+            checked={ticked(item)}
+            onChange={(event) => tick(item, event.target.checked)}
+          />
+        ))}
+      </div>
+      <PanelComposer {...pick} onTarget={onTarget} />
+    </>
+  );
+}
+
 function render(): void {
   const shown = current;
   if (!shown) {
@@ -138,6 +172,22 @@ function render(): void {
   }
   const place = { channel: shown.channel, ...(shown.thread && { thread: shown.thread }) };
   const controller = composers.of(place);
+  if (shown.panel) {
+    root.render(
+      <main
+        style={{
+          width: shown.width ?? 420,
+          height: 520,
+          display: "flex",
+          flexDirection: "column",
+          background: "var(--color-panel)",
+        }}
+      >
+        <Panel channel={shown.channel} {...shown.panel} />
+      </main>,
+    );
+    return;
+  }
   root.render(
     <main
       style={{

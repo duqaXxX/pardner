@@ -2,7 +2,7 @@
  * The rows of the messages on their way (plan 5.4, `ComposerModel.rows` and `take(items:)`): one for each message not yet read back,
  * a pure function of the entries the store tells the page, the channel's outbox and refused items, and the names the reading holds.
  * Swift keeps state to join a call with its outbox item; here the join is by name and by content, so that the same inputs always
- * give the same rows and a restart rebuilds them from the outbox alone.
+ * give the same rows and a restart rebuilds them from the outbox alone. What a panel's composer queued is drawn by that composer alone.
  */
 import type { Entry } from "../../../composer-rules.ts";
 import type { ArgOf, OutboxItem } from "../../../host-interface.ts";
@@ -32,6 +32,14 @@ export interface Row {
   readonly dismiss?: { readonly entry?: string; readonly acknowledge?: string };
 }
 
+/** What the panel places of a channel queued, which no other composer of it draws (`Composers.items(for:)` of the Swift app). */
+export interface Claims {
+  /** The names of what they queued, kept after their entries went. */
+  readonly names: ReadonlySet<string>;
+  /** Their calls in flight, which the outbox may list before the answer names them. */
+  readonly calling: readonly { readonly thread?: string; readonly entry: Entry }[];
+}
+
 export interface RowsWorld {
   readonly place: Place;
   /** The place's entries, in the order they were made. */
@@ -46,6 +54,8 @@ export interface RowsWorld {
   readonly seen: ReadonlySet<string>;
   /** The names of refused items the owner closed. */
   readonly dismissed: ReadonlySet<string>;
+  /** What the channel's panels queued, for a place that is no panel's. */
+  readonly claims?: Claims;
 }
 
 /** The names of the messages the reading holds in `channel`. */
@@ -138,6 +148,15 @@ export function pendingRows(world: RowsWorld): Row[] {
     if (claimed.has(item.name) || world.dismissed.has(item.name) || !drawn(place, item, fields))
       continue;
     const text = shownText(fields);
+    // Whether a call still to answer made this item.
+    const same = (entry: Entry) =>
+      kindOf(entry) === item.kind && entry.label === item.to && entry.text === text;
+    const thread = item.thread && refKey(item.thread);
+    if (
+      world.claims?.names.has(item.name) ||
+      world.claims?.calling.some((call) => call.thread === thread && same(call.entry))
+    )
+      continue;
     const row = {
       id: `item-${item.name}`,
       text,
@@ -156,8 +175,6 @@ export function pendingRows(world: RowsWorld): Row[] {
     }
     if (holdsControl(fields, place.thread !== undefined) || held.has(item.name)) continue;
     // The call that queued it is still to answer: its row stands for it.
-    const same = (entry: Entry) =>
-      kindOf(entry) === item.kind && entry.label === item.to && entry.text === text;
     if (calling.some(same)) continue;
     rows.push({ ...row, status: waiting(item) });
   }

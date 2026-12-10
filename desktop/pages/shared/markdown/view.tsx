@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { CodeBlock } from "./code-block.tsx";
+import { openTableWindow } from "./host.ts";
 import { Runs } from "./inline.tsx";
 import { type Gap, gaps } from "./layout.ts";
 import { LinkQuestion } from "./link-question.tsx";
@@ -64,7 +65,9 @@ function BodyView({
   links,
   foldKey,
   lead,
+  openTable,
 }: {
+  openTable: () => void;
   body: Body;
   links: readonly string[];
   foldKey: string | undefined;
@@ -89,7 +92,7 @@ function BodyView({
     case "code":
       return <CodeBlock language={body.language} text={body.text} foldKey={foldKey} />;
     case "table":
-      return <Table table={body.table} links={links} />;
+      return <Table table={body.table} links={links} openWhole={openTable} />;
     case "rule":
       return <hr className="pd-md-rule" />;
   }
@@ -98,11 +101,14 @@ function BodyView({
 /** One piece, a row: its quote bars, its list indent and marker, then its body, each with the space the piece has above it. */
 function Row({
   entry,
+  source,
   links,
   foldKey,
   lead,
 }: {
   entry: Entry;
+  /** The whole text, which a table's window is opened from. */
+  source: string;
   links: readonly string[];
   foldKey: string | undefined;
   lead?: ReactNode;
@@ -129,6 +135,7 @@ function Row({
           links={links}
           foldKey={foldKey === undefined ? undefined : `${foldKey}#${entry.index}`}
           lead={lead}
+          openTable={() => openTableWindow(source, entry.index)}
         />
       </div>
     </div>
@@ -180,7 +187,13 @@ export function Markdown({
               {one.map((item) => (
                 <li key={item[0]?.index}>
                   {item.map((entry) => (
-                    <Row key={entry.index} entry={entry} links={decision.links} foldKey={foldKey} />
+                    <Row
+                      key={entry.index}
+                      entry={entry}
+                      source={text}
+                      links={decision.links}
+                      foldKey={foldKey}
+                    />
                   ))}
                 </li>
               ))}
@@ -189,6 +202,7 @@ export function Markdown({
             <Row
               key={one.index}
               entry={one}
+              source={text}
               links={decision.links}
               foldKey={foldKey}
               lead={joined && one.index === 0 ? lead : undefined}

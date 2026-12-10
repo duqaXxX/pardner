@@ -48,6 +48,25 @@
   fill: currentColor;
 }
 
+/* Under the right column's selector the title and the data are the head's two muted lines. */
+.pd-panel-meta > .pd-thread-title {
+  flex: none;
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.pd-panel-meta > .pd-session {
+  height: 16px;
+  padding: 0;
+}
+
+/* A narrow column cuts `Go to` before the buttons. */
+.pd-panel-head-actions > .pd-thread-go {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* One line: the branch is cut first, the context and the tokens stay whole at the right. */
 .pd-session {
   display: flex;

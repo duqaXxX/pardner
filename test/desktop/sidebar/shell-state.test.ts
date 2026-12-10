@@ -43,8 +43,19 @@ function settings(stored: Prefs = PREFS) {
 test("the folds and widths stored come in, and the appearance is shown", async () => {
   const { layout, themes } = settings({ ...PREFS, folded: ["a"], columns: { sidebar: 300 } });
   await turn();
-  assert.deepEqual(layout.get(), { folded: ["a"], columns: { sidebar: 300 } });
+  assert.deepEqual(layout.get(), { folded: ["a"], columns: { sidebar: 300 }, githubPanel: true });
   assert.deepEqual(themes, ["Light"]);
+});
+
+test("the GitHub panel's switch is off until it is read, and follows it also while this window writes", async () => {
+  const { layout, writes, hear } = settings();
+  assert.equal(layout.get().githubPanel, false, "no button for a moment before it is read");
+  await turn();
+  assert.equal(layout.get().githubPanel, true);
+  layout.fold(["a"]);
+  hear({ ...PREFS, githubPanel: false });
+  assert.deepEqual(layout.get(), { folded: ["a"], columns: {}, githubPanel: false });
+  assert.equal(writes.length, 0, "the write is on its way");
 });
 
 test("two folds made while the first write is in flight are both kept, written one at a time in order", async () => {
@@ -70,12 +81,16 @@ test("while a write is in flight, a change heard applies its appearance and leav
   layout.fold(["a"]);
   await turn();
   hear({ ...PREFS, appearance: "Dark", folded: [], columns: { sidebar: 222 } });
-  assert.deepEqual(layout.get(), { folded: ["a"], columns: {} });
+  assert.deepEqual(layout.get(), { folded: ["a"], columns: {}, githubPanel: true });
   assert.equal(themes.at(-1), "Dark");
   writes[0]?.end();
   await turn();
   hear({ ...PREFS, folded: ["c"], columns: { sidebar: 222 } });
-  assert.deepEqual(layout.get(), { folded: ["c"], columns: { sidebar: 222 } }, "and after it, all");
+  assert.deepEqual(
+    layout.get(),
+    { folded: ["c"], columns: { sidebar: 222 }, githubPanel: true },
+    "and after it, all",
+  );
 });
 
 test("a write that is refused does not stop the next, and leaves the page's choice", async () => {

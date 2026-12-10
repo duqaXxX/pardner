@@ -21,7 +21,7 @@ import { FORM, GOOD, ID, OTHER, wrongShapes } from "./good-arguments.ts";
 const KINDS = Object.keys(WINDOWS) as WindowKind[];
 const CONTENT: Partial<Record<WindowKind, Content>> = {
   file: { kind: "file", channel: ID, thread: "t", bot: ID, source: { is: "path", path: "/a" } },
-  issue: { kind: "issue", channel: ID, bot: ID },
+  issue: { kind: "issue", channel: ID, bot: ID, about: { channel: OTHER } },
 };
 
 test("the fake host has the contract's methods and no other", () => {
@@ -186,12 +186,12 @@ test("a page is refused what its kind may not send, with the router's text", asy
   assert.equal(await table.host.fitWindow({ height: 300 }), undefined);
   await assert.rejects(table.host.appInfo(), /^Refusal: refused: app:info \(not allowed\)$/);
   // A bound window asks about its own channel only.
-  const file = fakeHost({ closeWindow: undefined } as never, {
-    kind: "file",
-    content: CONTENT.file,
+  const issue = fakeHost({ closeWindow: undefined } as never, {
+    kind: "issue",
+    content: CONTENT.issue,
   });
   await assert.rejects(
-    file.host.send({ message: { ...FORM.file, channel: OTHER } } as never),
+    issue.host.send({ message: { ...FORM.issue, channel: OTHER } } as never),
     /\(not allowed\)/,
   );
   assert.throws(
@@ -199,7 +199,7 @@ test("a page is refused what its kind may not send, with the router's text", asy
     /cannot hold the content/,
   );
   // A bound window with no content may send nothing.
-  await assert.rejects(fakeHost({}, { kind: "file" }).host.closeWindow(), /\(not allowed\)/);
+  await assert.rejects(fakeHost({}, { kind: "issue" }).host.closeWindow(), /\(not allowed\)/);
 });
 
 test("an event reaches the listeners of its method until they unsubscribe", () => {
@@ -238,7 +238,12 @@ test("an event reaches a page only if its kind hears it, and the gate follows th
     for (const [event, method] of Object.entries(EVENT_METHODS))
       listen[method]?.(() => heard.push(event));
     for (const event of Object.keys(EVENT_METHODS) as (keyof Events)[])
-      if (event !== "link:gate") fake.emit(event, { is: "paired" } as never);
+      if (event !== "link:gate")
+        fake.emit(event, {
+          is: event === "link:reading" ? "loaded" : "paired",
+          outboxes: {},
+          undelivered: {},
+        } as never);
     return heard.sort();
   };
   for (const kind of KINDS) {

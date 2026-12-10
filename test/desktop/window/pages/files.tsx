@@ -95,7 +95,7 @@ globalThis.drawFiles = (spec) =>
       ? (file: FileInfo) => void globalThis.__opened.push([file.blob, file.name])
       : undefined;
     const files = spec.files ?? [];
-    const common = { store, channel, onOpen };
+    const common = { store, channel, onOpen, preview: spec.preview ?? false };
     root.render(
       <>
         <div style={{ height: spec.above ?? 0 }} />

@@ -26,7 +26,19 @@ import {
   type Target,
   unbuilt,
 } from "../../desktop/main/router.ts";
-import { BOUND, FORM, GOOD, ID, OTHER, OWN, PANEL, REF, wrongShapes } from "./good-arguments.ts";
+import {
+  BOUND,
+  FILE_OPEN,
+  FORM,
+  GOOD,
+  ID,
+  OTHER,
+  OWN,
+  PANEL,
+  PANEL_FIELDS,
+  REF,
+  wrongShapes,
+} from "./good-arguments.ts";
 
 const KINDS = Object.keys(WINDOWS) as WindowKind[];
 const CHANNELS = Object.keys(REQUESTS) as Channel[];
@@ -93,7 +105,7 @@ const CONTENT = {
     bot: ID,
     source: { is: "path", path: "/a" },
   },
-  issue: { kind: "issue", channel: ID, bot: ID },
+  issue: { kind: "issue", channel: ID, bot: ID, about: { channel: OTHER } },
 } as const;
 
 /** What a kind with no binding of its own sends only with a certain one, or a certain argument (`requests/setup-window.test.ts`). */
@@ -313,7 +325,7 @@ test("a table that lacks a method refuses as not built, and no handler changes a
   await refused(bare.route(from, "window:close", []), /refused: window:close \(not built\)/);
   await refused(bare.route(from, "channels:alone", [{ channel: ID }]), /\(not built\)/);
 
-  const content = { ...CONTENT.file, about: { channel: ID, thread: "t" } };
+  const content = { ...CONTENT.issue, about: { channel: ID, thread: "t" } };
   const attempts: string[] = [];
   const seen: unknown[] = [];
   const router = createRouter({
@@ -335,11 +347,11 @@ test("a table that lacks a method refuses as not built, and no handler changes a
     },
     link: unbuilt("link"),
   });
-  router.add(target, "file", content);
-  const file = { id: 1, origin: WINDOWS.file.origin as string | undefined };
-  await router.route(file, "window:close", []);
+  router.add(target, "issue", content);
+  const issue = { id: 1, origin: WINDOWS.issue.origin as string | undefined };
+  await router.route(issue, "window:close", []);
   assert.deepEqual(attempts, ["binding", "about"], "each change threw");
-  await router.route(file, "window:close", []);
+  await router.route(issue, "window:close", []);
   assert.equal(attempts.length, 4);
   assert.equal(Object.isFrozen(content), false, "the caller's own content is left alone");
   const own = {
@@ -374,14 +386,14 @@ test("the router answers each of the contract's channels on the ipc, with the se
 
 // What a bound window may send, through the router
 
-test("a window opened with a file or issue binding sends its one prompt and asks about its own channel", async () => {
+test("a window opened with an issue binding sends its one prompt and asks about its own channel", async () => {
   for (const kind of BOUND) {
     const h = harness();
     const from = h.open(kind, CONTENT[kind]);
     const prompt = (over: Record<string, unknown>) => ({ message: { ...FORM[kind], ...over } });
     await h.router.route(from, "channels:send", [prompt({})]);
     assert.equal(h.heard.at(-1)?.method, "send");
-    assert.deepEqual(h.heard.at(-1)?.from.binding, OWN);
+    assert.deepEqual(h.heard.at(-1)?.from.binding, { ...OWN, about: { channel: OTHER } });
     await h.router.route(from, "window:close", []);
     const before = h.heard.length;
     const attacks = [
@@ -390,27 +402,176 @@ test("a window opened with a file or issue binding sends its one prompt and asks
       prompt({ control: true }),
       prompt({ channel: OTHER }),
       prompt({ bot: OTHER }),
-      prompt({ panel: PANEL[kind], about: { channel: OTHER } }),
+      prompt({ panel: PANEL[kind], about: { channel: ID } }),
+      prompt({ sha: PANEL_FIELDS.sha }),
       { message: { is: "text", channel: ID, text: "t", files: [] } },
       { message: { is: "reply", channel: ID, request: REF, answer: { type: "shell", run: true } } },
     ];
     for (const attack of attacks)
       await refused(h.router.route(from, "channels:send", [attack]), /not allowed/);
-    // A file window may delete its own requests, so another channel is what refuses it; an issue
-    // window may not delete at all, whichever channel it names.
-    const deletes = (WINDOWS[kind].may as readonly string[]).includes("channels:delete-messages");
-    assert.equal(deletes, kind === "file");
-    const own = [{ channel: ID, targets: [REF] }];
-    if (deletes) {
-      await h.router.route(from, "channels:delete-messages", own);
-      assert.equal(h.heard.pop()?.method, "deleteMessages", "its own channel is answered");
-    } else await refused(h.router.route(from, "channels:delete-messages", own), /not allowed/);
+    // It deletes the requests it made, in its own channel alone.
+    await h.router.route(from, "channels:delete-messages", [{ channel: ID, targets: [REF] }]);
+    assert.equal(h.heard.pop()?.method, "deleteMessages", "its own channel is answered");
     await refused(
       h.router.route(from, "channels:delete-messages", [{ channel: OTHER, targets: [REF] }]),
       /not allowed/,
     );
     assert.equal(h.heard.length, before, kind);
   }
+});
+
+test("a file window is refused every send, delete and fetch, and hears no reading", async () => {
+  const h = harness();
+  const [held] = FILE_OPEN;
+  const file = h.open("file", held?.content as Parameters<typeof h.open>[1]);
+  for (const [channel, argument] of [
+    ["channels:send", { message: { ...FORM.issue, text: "/open /a", panel: undefined } }],
+    ["channels:delete-messages", { channel: ID, targets: [REF] }],
+    ["files:fetch", { channel: ID, blob: ID }],
+    ["link:sync", undefined],
+    ["window:open", held],
+  ] as const)
+    await refused(
+      h.router.route(file, channel, argument === undefined ? [] : [argument]),
+      /not allowed/,
+    );
+  assert.equal(h.heard.length, 0);
+  await h.router.route(file, "window:held", []);
+  assert.equal(h.heard.at(-1)?.method, "windowHeld");
+  assert.equal(h.heard.at(-1)?.from.binding, null);
+  h.router.deliver("link:reading", { is: "loaded" });
+  h.router.deliver("link:channels", { outboxes: {}, faulted: [], undelivered: {} });
+  h.router.deliverTo(file.id, "link:reading", { is: "reset" });
+  assert.deepEqual(h.sent, []);
+});
+
+// What an issue window hears: the messages of its bound channel alone
+
+const bytes = (hex: string) => new Uint8Array(Buffer.from(hex, "hex"));
+const message = (channel: string, text: string) => ({
+  do: "message",
+  position: 1,
+  channel: bytes(channel),
+  text,
+});
+const deletion = (channel: string) => ({
+  do: "deletion",
+  channel: bytes(channel),
+  scope: "messages",
+  covered: [],
+});
+const item = (content: string) => ({ name: "n", kind: 2, content, state: "waiting", files: [] });
+
+/** Everything the link says of its channels and its reading, with the messages of two channels in it. */
+const SAID: [event: "link:channels" | "link:reading", payload: unknown][] = [
+  [
+    "link:channels",
+    {
+      creating: OTHER,
+      refusal: { channel: OTHER, code: 4 },
+      faulted: [OTHER],
+      outboxes: { [ID]: [item("mine")], [OTHER]: [item("theirs")] },
+      undelivered: { [OTHER]: [item("theirs too")], [ID]: [item("mine too")] },
+    },
+  ],
+  [
+    "link:reading",
+    {
+      is: "delivered",
+      views: [
+        message(OTHER, "theirs"),
+        message(ID, "mine"),
+        deletion(OTHER),
+        deletion(ID),
+        { do: "rest", first: true },
+        { do: "incarnation", incarnation: bytes(ID), first: true, changed: false },
+        { do: "a-new-view", text: "unknown" },
+      ],
+    },
+  ],
+  ["link:reading", { is: "delivered", views: [message(OTHER, "theirs alone")] }],
+  ["link:reading", { is: "page", value: { do: "page", page: 1, channel: bytes(ID), done: true } }],
+  [
+    "link:reading",
+    { is: "page", value: { do: "page", page: 2, channel: bytes(OTHER), done: true } },
+  ],
+  ["link:reading", { is: "dropped", value: { do: "dropped", channel: bytes(ID), gone: [] } }],
+  ["link:reading", { is: "dropped", value: { do: "dropped", channel: bytes(OTHER), gone: [] } }],
+  ["link:reading", { is: "found", value: { do: "found", run: 1, position: 1, text: "theirs" } }],
+  ["link:reading", { is: "usage", value: { do: "usage" } }],
+  ["link:reading", { is: "arrangement", value: { do: "arrangement" } }],
+  ["link:reading", { is: "profile-write", value: { do: "profile-write" } }],
+  ["link:reading", { is: "profile", value: { do: "profile" } }],
+  ["link:reading", { is: "names", value: { do: "names", names: [] } }],
+  ["link:reading", { is: "loaded" }],
+  ["link:reading", { is: "unreached" }],
+  ["link:reading", { is: "reset" }],
+];
+
+/** What of `SAID` a window bound to the channel `ID` is told. */
+const OWN_ONLY: unknown[] = [
+  {
+    creating: OTHER,
+    refusal: { channel: OTHER, code: 4 },
+    faulted: [OTHER],
+    outboxes: { [ID]: [item("mine")] },
+    undelivered: { [ID]: [item("mine too")] },
+  },
+  {
+    is: "delivered",
+    views: [
+      message(ID, "mine"),
+      deletion(ID),
+      { do: "rest", first: true },
+      { do: "incarnation", incarnation: bytes(ID), first: true, changed: false },
+    ],
+  },
+  { is: "page", value: { do: "page", page: 1, channel: bytes(ID), done: true } },
+  { is: "dropped", value: { do: "dropped", channel: bytes(ID), gone: [] } },
+  { is: "profile", value: { do: "profile" } },
+  { is: "names", value: { do: "names", names: [] } },
+  { is: "loaded" },
+  { is: "unreached" },
+  { is: "reset" },
+];
+
+test("an issue window hears of its bound channel's messages and outbox alone, live and at link:sync; the main window hears all", () => {
+  for (const toOne of [false, true]) {
+    const h = harness();
+    const issue = h.open("issue", CONTENT.issue);
+    const main = h.open("main");
+    for (const [event, payload] of SAID)
+      if (toOne) {
+        h.router.deliverTo(issue.id, event, payload as never);
+        h.router.deliverTo(main.id, event, payload as never);
+      } else h.router.deliver(event, payload as never);
+    const told = (id: number) =>
+      h.sent.filter((entry) => entry.id === id).map((entry) => entry.payload);
+    assert.deepEqual(told(issue.id), OWN_ONLY, `to one: ${toOne}`);
+    assert.deepEqual(
+      told(main.id),
+      SAID.map(([, payload]) => payload),
+      "the main window's events are as the link said them",
+    );
+    assert.equal(JSON.stringify(told(issue.id)).includes("theirs"), false);
+  }
+});
+
+test("an issue window with no binding is told no channel's message", () => {
+  const h = harness();
+  const issue = h.open("issue");
+  for (const [event, payload] of SAID) h.router.deliver(event, payload as never);
+  assert.ok(h.sent.every((entry) => entry.id === issue.id));
+  const all = JSON.stringify(h.sent);
+  assert.equal(all.includes("theirs"), false);
+  assert.equal(all.includes("mine"), false);
+});
+
+test("a channel named as a property of an object is no channel of an issue window's outbox", () => {
+  const h = harness();
+  const issue = h.open("issue", CONTENT.issue);
+  h.router.deliverTo(issue.id, "link:channels", { outboxes: {}, faulted: [], undelivered: {} });
+  assert.deepEqual(h.sent[0]?.payload, { outboxes: {}, faulted: [], undelivered: {} });
 });
 
 test("a bound window with no binding is refused everything, also what its kind may send", async () => {
@@ -432,17 +593,20 @@ test("a bound window with no binding is refused everything, also what its kind m
 
 test("the binding is the window's own: another window of the kind, opened with other content, keeps its own", async () => {
   const h = harness();
-  const mine = h.open("file", CONTENT.file);
-  const theirs = h.open("file", { ...CONTENT.file, channel: OTHER, bot: OTHER });
-  const prompt = { message: { ...FORM.file } };
+  const mine = h.open("issue", CONTENT.issue);
+  const theirs = h.open("issue", { ...CONTENT.issue, channel: OTHER, bot: OTHER });
+  const prompt = { message: { ...FORM.issue } };
   await h.router.route(mine, "channels:send", [prompt]);
   await refused(h.router.route(theirs, "channels:send", [prompt]), /not allowed/);
   await h.router.route(theirs, "channels:send", [
-    { message: { ...FORM.file, channel: OTHER, bot: OTHER } },
+    { message: { ...FORM.issue, channel: OTHER, bot: OTHER } },
   ]);
   assert.deepEqual(
     h.heard.map((entry) => entry.from.binding),
-    [OWN, { channel: OTHER, bot: OTHER }],
+    [
+      { ...OWN, about: { channel: OTHER } },
+      { channel: OTHER, bot: OTHER, about: { channel: OTHER } },
+    ],
   );
 });
 
@@ -500,8 +664,14 @@ test("an event reaches the windows of the kinds that hear it, and no other", () 
   const twin = h.open("main");
   for (const event of Object.keys(EVENT_METHODS) as (keyof Events)[]) {
     h.sent.length = 0;
+    // What the link says of channels and its reading, which an issue window is told a part of, holds here nothing to cut.
+    const payload = {
+      marker: event,
+      ...(event === "link:channels" && { outboxes: {}, undelivered: {} }),
+      ...(event === "link:reading" && { is: "loaded" }),
+    };
     // The phase and the gate are `publishPhase`'s by type; their routing by kind is the same code.
-    h.router.deliver(event as never, { marker: event } as never);
+    h.router.deliver(event as never, payload as never);
     const heard = KINDS.filter((kind) =>
       (WINDOWS[kind].hears as readonly string[]).includes(event),
     );
@@ -512,7 +682,7 @@ test("an event reaches the windows of the kinds that hear it, and no other", () 
     assert.deepEqual(h.sent.map((entry) => entry.id).sort(), expected.sort(), event);
     for (const entry of h.sent) {
       assert.equal(entry.channel, event);
-      assert.deepEqual(entry.payload, { marker: event });
+      assert.deepEqual(entry.payload, payload);
     }
   }
 });

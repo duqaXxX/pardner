@@ -104,8 +104,9 @@ test("bytes of no image make no object URL: SVG and HTML are never decoded", asy
     host(text('<svg xmlns="http://www.w3.org/2000/svg"/>'), text("<!doctype html>")),
     decode,
   );
-  assert.deepEqual(await view(store).answer(), { is: "none" });
-  assert.deepEqual(await view(store, other).answer(), { is: "none" });
+  // They are text, whose lines a card of a text file's name may show: never a picture.
+  assert.equal((await view(store).answer())?.is, "text");
+  assert.deepEqual(await view(store, other).answer(), { is: "text", lines: ["<!doctype html>"] });
   assert.equal(decode.mock.callCount(), 0);
   assert.deepEqual(created, []);
 });
@@ -243,4 +244,15 @@ test("a dropped store revokes every URL, held or not, and keeps nothing that arr
   await waitFor("the late URL revoked", async () => revoked.length === 3);
   assert.deepEqual(waiting.told, []);
   assert.equal(store.known(channel, third), false);
+});
+
+test("a blob that is text is told with its first lines, once, and keeps no URL", async () => {
+  const relay = host({ is: "file", bytes: new TextEncoder().encode("one\ntwo\n") });
+  const store = fileStore(relay, measure);
+  const first = view(store);
+  assert.deepEqual(await first.answer(), { is: "text", lines: ["one", "two"] });
+  first.release();
+  assert.deepEqual(await view(store).answer(), { is: "text", lines: ["one", "two"] });
+  assert.equal(relay.asked.length, 1);
+  assert.deepEqual(created, []);
 });

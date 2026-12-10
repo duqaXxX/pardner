@@ -48,9 +48,18 @@ function Link({ address, children }: { address: string; children: ReactNode }) {
 /**
  * The runs of a paragraph, a heading, a cell or a refused text, in order. A link is the runs that follow one another
  * with the same index in `links`, so a label with a styled word is one link, one tab stop. An index that names no
- * address (the parser never makes one) is drawn as text.
+ * address (the parser never makes one) is drawn as text. `inert` (a table's preview, which a click opens) draws a
+ * link in its colour with nothing to press or to reach.
  */
-export function Runs({ inlines, links }: { inlines: readonly Inline[]; links: readonly string[] }) {
+export function Runs({
+  inlines,
+  links,
+  inert = false,
+}: {
+  inlines: readonly Inline[];
+  links: readonly string[];
+  inert?: boolean;
+}) {
   const out: ReactNode[] = [];
   for (let at = 0; at < inlines.length; ) {
     const link = inlines[at]?.link;
@@ -65,6 +74,10 @@ export function Runs({ inlines, links }: { inlines: readonly Inline[]; links: re
     out.push(
       address === undefined ? (
         <Fragment key={at}>{runs}</Fragment>
+      ) : inert ? (
+        <span key={at} className="pd-md-link">
+          {runs}
+        </span>
       ) : (
         <Link key={at} address={address}>
           {runs}

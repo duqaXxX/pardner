@@ -74,6 +74,12 @@ export function electronSystem(): System {
       const { filePath } = await dialog.showSaveDialog(window, { defaultPath: name });
       return filePath === "" ? undefined : filePath;
     },
+    previewFile: (id, path, name) => windowOf(id)?.previewFile(path, name),
+    closePreview(id) {
+      // A preview is also closed as its window ends, when the window may be past any call.
+      const window = windowOf(id);
+      if (window !== undefined && !window.isDestroyed()) window.closeFilePreview();
+    },
     popMenu: (id, entries) =>
       new Promise((resolve) => {
         const window = windowOf(id);

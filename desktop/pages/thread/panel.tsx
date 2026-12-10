@@ -1,7 +1,7 @@
 /**
  * The column of one thread (`ThreadPanel`): its head, the list of its replies, the session's activity at the foot and the composer's
- * place, in the frame's panel, which is a flex column. The window mounts one for the thread it has open, a new one for each, so that each
- * opens at its end with its task list closed.
+ * place, in the right column's cell (`panels/column/column.tsx`), which is a flex column. The window mounts one for the thread it has open,
+ * a new one for each, so that each opens at its end with its task list closed.
  */
 import { type ReactNode, useState } from "react";
 import type { Stopper } from "../composer/view/composers.ts";
@@ -16,7 +16,9 @@ import { ThreadList, type ThreadListProps } from "./list.tsx";
 export function ThreadPanel({
   menus,
   onClose,
+  closeLabel,
   goTo,
+  selector,
   composer,
   stop,
   ...list
@@ -24,8 +26,12 @@ export function ThreadPanel({
   menus: Menus;
   /** The head's close button. */
   onClose(): void;
+  /** Its name, when not `Close the thread`. */
+  closeLabel?: string;
   /** The head's `Go to #channel`, drawn only on the sessions board. */
   goTo?: { name: string; onGo(): void };
+  /** The right column's selector, with a panel to switch to: the head is then the panels' own. */
+  selector?: ReactNode;
   /** Under the activity row (the composer's, P7). */
   composer?: ReactNode;
   /** The activity row's Stop. */
@@ -42,7 +48,9 @@ export function ThreadPanel({
         thread={thread}
         menus={menus}
         onClose={onClose}
+        closeLabel={closeLabel}
         {...(goTo && { goTo })}
+        selector={selector}
       />
       <ThreadList {...list} menus={menus} reveal={reveal} />
       <ThreadActivity

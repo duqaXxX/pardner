@@ -1,15 +1,15 @@
 /**
- * The images a page has fetched, by channel and blob id (the Swift `ThumbnailStore`, keyed there by blob alone; the
+ * The files a page has fetched to draw, by channel and blob id (the Swift `ThumbnailStore`, keyed there by blob alone; the
  * link opens a file per channel, so what one channel was told says nothing of another): one fetch a file whoever asks, an image kept
- * as an object URL while a view holds it and within a budget after, its URL revoked when it is dropped, and the verdict
- * that a blob cannot be drawn kept. A fetch the connection could not make is asked again while a view waits. It lives
- * in the page's memory alone.
+ * as an object URL while a view holds it and within a budget after, its URL revoked when it is dropped, a text's first lines
+ * kept in place of its bytes, and the verdict that a blob cannot be drawn kept. A fetch the connection could not make is asked
+ * again while a view waits. It lives in the page's memory alone.
  */
 import type { HostApi, Results } from "../../../host-interface.ts";
 import type { Hex } from "../reading/ids.ts";
-import { imageType } from "./rules.ts";
+import { firstLines, imageType } from "./rules.ts";
 
-/** What a blob turned out to be: an image to draw, or nothing a page draws (the file's card). */
+/** What a blob turned out to be: an image to draw, a text's first lines (a card's preview), or nothing a page draws. */
 export type Made =
   | {
       readonly is: "image";
@@ -17,6 +17,7 @@ export type Made =
       readonly width: number;
       readonly height: number;
     }
+  | { readonly is: "text"; readonly lines: readonly string[] }
   | { readonly is: "none" };
 
 export interface FileStore {
@@ -77,7 +78,10 @@ export function fileStore(
   /** No URL is made before the bytes say they are an image and the engine has decoded them. */
   async function make(bytes: Uint8Array): Promise<{ made: Made; bytes: number }> {
     const type = imageType(bytes);
-    if (type === undefined) return { made: NONE, bytes: 0 };
+    if (type === undefined) {
+      const lines = firstLines(bytes);
+      return { made: lines ? { is: "text", lines } : NONE, bytes: 0 };
+    }
     try {
       // What crossed from the host is a view of an `ArrayBuffer`: no copy is made to say so.
       const image = new Blob([bytes as Uint8Array<ArrayBuffer>], { type });

@@ -4,11 +4,13 @@ import {
   type Binding,
   bindingOf,
   type Channel,
+  type ChannelsState,
   type Content,
   EVENT_STATE,
   type Events,
   type Phase,
   REQUESTS,
+  type Reading,
   type Results,
   senderMayCall,
   setupOf,
@@ -91,13 +93,60 @@ export function gateOf(phase: Phase): Events["link:gate"] {
   return phase.is === "paired" || phase.is === "starting" ? phase.is : "not-ready";
 }
 
+/** The entry of one channel alone of a table by channel. */
+const entryOf = <T>(table: Record<string, T>, channel: string | undefined): Record<string, T> =>
+  channel !== undefined && Object.hasOwn(table, channel) ? { [channel]: table[channel] as T } : {};
+
+/** The views of a delivery that carry no channel's text: the link's own. */
+const OWN_VIEWS = new Set(
+  "read incarnation rest present give-back refused put-back fault".split(" "),
+);
+/** What the link read that holds no channel's text. */
+const OWN_READING = new Set<Reading["is"]>(["loaded", "reset", "unreached", "names", "profile"]);
+
+/**
+ * What of an event an issue window is told (P8 design, "The issue window"): it can write what it
+ * reads to a public repository, so it hears its bound channel's outbox and messages alone, by a
+ * list of what may pass. A view it turns out to need is added here by name. Undefined: nothing.
+ */
+function seenByIssue(
+  event: "link:channels" | "link:reading",
+  payload: unknown,
+  channel: string | undefined,
+): unknown {
+  const bound = (value: unknown): boolean => {
+    const of = (value as { channel?: unknown } | null)?.channel;
+    return of instanceof Uint8Array && Buffer.from(of).toString("hex") === channel;
+  };
+  if (event === "link:channels") {
+    const state = payload as ChannelsState;
+    return {
+      ...state,
+      outboxes: entryOf(state.outboxes, channel),
+      undelivered: entryOf(state.undelivered, channel),
+    };
+  }
+  const reading = payload as Reading;
+  if (reading.is === "delivered") {
+    const views = reading.views.filter((view) => {
+      const kind = (view as { do?: unknown }).do;
+      if (kind === "message" || kind === "deletion") return bound(view);
+      return typeof kind === "string" && OWN_VIEWS.has(kind);
+    });
+    return views.length === 0 ? undefined : { is: "delivered", views };
+  }
+  if (reading.is === "page" || reading.is === "dropped")
+    return bound(reading.value) ? reading : undefined;
+  return OWN_READING.has(reading.is) ? reading : undefined;
+}
+
 export interface Router {
   /**
    * Registers a window before its page loads, so that its first message is heard, and so that the
    * last state it hears of (`EVENT_STATE`) reaches it when the page has loaded; a window added after
    * its load is told nothing. The binding of a window is computed from its content here and kept
-   * with it, the content itself is not (the page takes it with `window:content`, once); a `file` or
-   * `issue` window added with no content has no binding and may send nothing. A set-up's window
+   * with it, the content itself is not (the page takes it with `window:content`, once); an `issue`
+   * window added with no content has no binding and may send nothing. A set-up's window
    * that ends is told to the windows that hear `setup:changed`, as `closed`.
    */
   add(target: Target, kind: WindowKind, content?: Content): void;
@@ -109,7 +158,7 @@ export interface Router {
   ): Promise<unknown>;
   /** Registers every request of the contract on the ipc. */
   install(ipc: Pick<IpcMain, "handle">): void;
-  /** Sends an event to every window whose kind hears it, and to no other; a state is kept for the windows opened later. */
+  /** Sends an event to every window whose kind hears it, and to no other, an issue window's cut to its channel; a state is kept for the windows opened later. */
   deliver<E extends Exclude<keyof Events, Published>>(event: E, payload: Events[E]): void;
   /** Sends an event to one window, if its kind hears it: an announcement that is that window's alone, and never kept. */
   deliverTo<E extends Exclude<keyof Events, Published>>(
@@ -151,12 +200,23 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
     return handle(sender, argument);
   };
 
-  const hears = (kind: WindowKind, event: string) =>
-    (WINDOWS[kind].hears as readonly string[]).includes(event);
+  // Every event leaves through here: what a window does not hear, or may not see, is not sent.
+  const tell = (
+    { kind, binding, target }: Sender & { target: Target },
+    event: keyof Events,
+    payload: unknown,
+  ) => {
+    if (!(WINDOWS[kind].hears as readonly string[]).includes(event)) return;
+    if (kind !== "issue" || (event !== "link:channels" && event !== "link:reading")) {
+      target.send(event, payload);
+      return;
+    }
+    const seen = seenByIssue(event, payload, binding?.channel);
+    if (seen !== undefined) target.send(event, seen);
+  };
   const send = <E extends keyof Events>(event: E, payload: Events[E]) => {
     if (EVENT_STATE[event]) last.set(event, payload);
-    for (const { kind, target } of windows.values())
-      if (hears(kind, event)) target.send(event, payload);
+    for (const window of windows.values()) tell(window, event, payload);
   };
 
   return {
@@ -165,14 +225,15 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
         throw new Error(`a ${kind} window cannot hold the content of a ${content.kind} one`);
       const own = content === undefined ? null : frozen(content);
       const binding = own === null ? null : Object.freeze(bindingOf(own));
-      windows.set(target.id, { id: target.id, kind, binding, target });
+      const window = { id: target.id, kind, binding, target };
+      windows.set(target.id, window);
       target.once("destroyed", () => {
         windows.delete(target.id);
         const setup = setupOf(kind, binding);
         if (setup) send("setup:changed", { ...setup, step: "closed" });
       });
       target.on("did-finish-load", () => {
-        for (const [event, payload] of last) if (hears(kind, event)) target.send(event, payload);
+        for (const [event, payload] of last) tell(window, event, payload);
       });
     },
     route,
@@ -185,7 +246,7 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
     deliver: send,
     deliverTo(id, event, payload) {
       const window = windows.get(id);
-      if (window !== undefined && hears(window.kind, event)) window.target.send(event, payload);
+      if (window !== undefined) tell(window, event, payload);
     },
     publishPhase(phase) {
       send("link:phase", phase);

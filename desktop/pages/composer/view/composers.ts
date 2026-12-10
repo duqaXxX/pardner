@@ -1,16 +1,18 @@
 /**
- * The controllers of a window's places, one for each (Swift's `Composers`): the channel's and each thread's, made when first asked and
- * told what the main process says of their place. `stop` is the one function the activity row and a board row call (plan 5.8).
+ * The controllers of a window's places, one for each (Swift's `Composers`): the channel's, each thread's and the panels' own, made when
+ * first asked and told what the main process says of their place. What a panel's composer queued is told to the channel's others, which
+ * then draw none of it. `stop` is the one function the activity row and a board row call (plan 5.8).
  */
 import { placeKey } from "../../../composer-rules.ts";
 import type { HostApi } from "../../../host-interface.ts";
 import { canCommand, stop as stopWord } from "../model/control.ts";
 import type { Place } from "../model/place.ts";
+import type { Claims } from "../model/rows.ts";
 import { type Controller, createController, type World } from "./controller.ts";
 import { createPart, type FieldPart, type PartDeps, type PartHost } from "./field-part.ts";
 
 export interface ComposersDeps {
-  host: PartHost & Pick<HostApi, "onComposerChanged">;
+  host: PartHost & Pick<HostApi, "onComposerChanged" | "moveDraft">;
   world(): World;
   changes(listener: () => void): () => void;
   frame(run: () => void): () => void;
@@ -35,6 +37,8 @@ export interface Composers {
   /** The field's part of a place, made once and mounted on each field the card shows. */
   part(place: Place): FieldPart;
   readonly stop: Stopper;
+  /** The panel's `Send to` (`ComposerModel.hand(over:)`): what the draft of `from` holds goes to that of `to`, both panel places. */
+  hand(from: Place, to: Place): void;
   /** Opens the place's window with the draft the page has typed set first, so that the window reads it; none where the page opens no window. */
   readonly expand: ((place: Place) => void) | undefined;
   /** The pairing ended: every controller is closed and forgotten; the registry stays for the next. */
@@ -52,6 +56,36 @@ export function createComposers(deps: ComposersDeps): Composers {
   deps.host.onComposerChanged(({ place, state }) =>
     controllers.get(placeKey(place))?.changed(state),
   );
+  // By channel: the names its panels queued, which only grow while the pairing lasts, and what the others were last told.
+  const queued = new Map<string, Set<string>>();
+  const told = new Map<string, { claims: Claims; key: string }>();
+  const gather = (channel: string) => {
+    let names = queued.get(channel);
+    if (!names) {
+      names = new Set();
+      queued.set(channel, names);
+    }
+    const calling: Claims["calling"][number][] = [];
+    for (const { place, get } of controllers.values()) {
+      if (!place.panel || place.channel !== channel) continue;
+      for (const entry of get().entries) {
+        if (entry.name !== undefined) names.add(entry.name);
+        if (entry.phase === "calling")
+          calling.push({ ...(place.thread !== undefined && { thread: place.thread }), entry });
+      }
+    }
+    // Names only join the set, so its size says whether it changed.
+    const key = JSON.stringify([names.size, calling.map((call) => call.entry.id)]);
+    if (
+      told.get(channel)?.key === key ||
+      (names.size === 0 && !told.has(channel) && calling.length === 0)
+    )
+      return;
+    const claims = { names: new Set(names), calling };
+    told.set(channel, { claims, key });
+    for (const controller of controllers.values())
+      if (!controller.place.panel && controller.place.channel === channel) controller.claim(claims);
+  };
   const of = (place: Place): Controller => {
     const key = placeKey(place);
     let controller = controllers.get(key);
@@ -64,6 +98,12 @@ export function createComposers(deps: ComposersDeps): Composers {
         frame,
       });
       controllers.set(key, controller);
+      const { channel } = place;
+      if (place.panel) controller.subscribe(() => gather(channel));
+      else {
+        const claimed = told.get(channel);
+        if (claimed) controller.claim(claimed.claims);
+      }
     }
     return controller;
   };
@@ -108,10 +148,20 @@ export function createComposers(deps: ComposersDeps): Composers {
     part,
     expand,
     stop: stopper,
+    hand(from, to) {
+      const [source, target] = [placeKey(from), placeKey(to)];
+      if (source === target) return;
+      // What either field typed since its last frame is main's first: the move is of main's drafts.
+      controllers.get(source)?.flush();
+      controllers.get(target)?.flush();
+      void deps.host.moveDraft({ from, to }).catch(() => {});
+    },
     drop() {
       for (const controller of controllers.values()) controller.close();
       controllers.clear();
       parts.clear();
+      queued.clear();
+      told.clear();
     },
   };
 }

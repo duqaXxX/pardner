@@ -94,6 +94,43 @@ test("a panel's request adds control, open, panel and about, keys sorted at ever
   assert.equal(about.content, `{"about":{"channel":"${bot}"},"text":"/x"}`);
 });
 
+test("a panel's own fields are written beside its word, keys sorted at every level, an empty text kept", () => {
+  const draft = written({
+    is: "prompt",
+    channel,
+    bot,
+    text: "/issue",
+    files: [],
+    open: true,
+    panel: "issue",
+    title: "Crash / on start",
+    body: "",
+    by: "Ana",
+    template: { oid: "ab".repeat(20), file: "bug.yml" },
+    answers: { "2": [true, false], "0": "v1", "1": ["a"] },
+    sha: "cd".repeat(20),
+    item: "pull",
+    number: 7,
+  });
+  assert.equal(
+    draft.content,
+    `{"answers":{"0":"v1","1":["a"],"2":[true,false]},"body":"","by":"Ana","item":"pull","number":7,"open":true,"panel":"issue","sha":"${"cd".repeat(20)}","template":{"file":"bug.yml","oid":"${"ab".repeat(20)}"},"text":"/issue","title":"Crash / on start"}`,
+  );
+});
+
+test("a new issue's text past what one message holds is refused as too long", () => {
+  const made = writeDraft(platform, {
+    is: "prompt",
+    channel,
+    bot,
+    text: "/issue",
+    files: [],
+    title: "t",
+    body: "x".repeat(MAX_CONTENT),
+  });
+  assert.deepEqual(made, { is: "refused", why: "too-long" });
+});
+
 test("each image gets the digest of its file's bytes, as the bot reads it", () => {
   const second = { bytes: new Uint8Array([9]), type: "image/png", name: "été 2.png" };
   const text = "[Image 1] and [Image 2]";

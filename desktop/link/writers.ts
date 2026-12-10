@@ -1,7 +1,7 @@
 /**
  * The app's writers of the protocol (P1 design 2.6): the draft `channels:send` asks for, kinds 1, 2
- * and 10, as the frozen app's `ComposerModel`, `RequestCardModel` and `FileOpener` write them. The
- * page never writes a content or a header. A content is JSON with sorted keys inside the encrypted
+ * and 10, as the frozen app's `ComposerModel`, `RequestCardModel`, `FileOpener` and `PanelExchange`
+ * write them. The page never writes a content or a header. A content is JSON with sorted keys inside the encrypted
  * body, the one place a serializer is allowed (crypto.md 3).
  */
 import { toHex } from "../../src/protocol/bytes.ts";
@@ -45,6 +45,15 @@ function prompt(platform: Pick<Platform, "sha256">, message: Extract<Outgoing, {
     open: message.open || undefined,
     panel: message.panel,
     about: message.about,
+    // A panel's own fields, as the bot reads them (`#panel` of the relay chat): an empty text is kept
+    sha: message.sha,
+    item: message.item,
+    number: message.number,
+    title: message.title,
+    body: message.body,
+    by: message.by,
+    template: message.template,
+    answers: message.answers,
   };
 }
 

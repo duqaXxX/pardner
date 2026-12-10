@@ -1,6 +1,7 @@
 import { BrowserWindow } from "electron";
 import type { Content } from "../../../../desktop/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { CONTENT, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
 const ids = () => new Set(BrowserWindow.getAllWindows().map((w) => w.id));
@@ -39,7 +40,14 @@ export default async function (running: Running) {
     (await made(open(reply("t", "\ud800")))).length +
     (await made(open(reply("t", "\udc00")))).length;
 
-  const minimisable = { reply: first.isMinimizable(), main: main.isMinimizable() };
+  const [table] = await made(open({ kind: "table", text: "| a |\n|---|", piece: 0, size: 14 }));
+  const [file] = await made(opening(CONTENT.file));
+  const minimisable = {
+    reply: first.isMinimizable(),
+    table: table?.isMinimizable(),
+    file: file?.isMinimizable(),
+    main: main.isMinimizable(),
+  };
 
   first.close();
   await waitFor("the reply window to close", () => first.isDestroyed());

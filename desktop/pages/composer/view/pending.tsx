@@ -116,8 +116,19 @@ export function PendingRows({
         held: heldNames(reading, place.channel),
         seen: state.seen,
         dismissed: state.dismissed,
+        ...(state.claims && { claims: state.claims }),
       }),
-    [place, state.entries, state.local, state.seen, state.dismissed, outbox, undelivered, reading],
+    [
+      place,
+      state.entries,
+      state.local,
+      state.seen,
+      state.dismissed,
+      state.claims,
+      outbox,
+      undelivered,
+      reading,
+    ],
   );
   // An entry no row draws any more (read back, or gone) is the store's to forget; one still calling is never.
   useEffect(() => {

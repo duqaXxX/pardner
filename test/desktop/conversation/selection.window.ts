@@ -397,6 +397,17 @@ test("a table copies as its rows, the cells joined by tabs, an empty one kept", 
   assert.equal(await copied(), "apple\t3\tred one\npear\t12");
 });
 
+test("a preview of a wide table copies as its rows, every column, and nothing of its footer", async () => {
+  const columns = Array.from({ length: 20 }, (_, n) => `column-${n}`);
+  const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const table = [row(columns), row(columns.map(() => "---")), row(columns)].join("\n");
+  const unit = await message(`Before\n\n${table}\n\nAfter`);
+  await page.until(`document.querySelector(".pd-md-table-preview") !== null`);
+  await whole(unit);
+  const line = columns.join("\t");
+  assert.equal(await copied(), `Before\n\n${line}\n${line}\n\nAfter`);
+});
+
 test("a prompt's mention is copied with the words, on their line or on its own", async () => {
   const talk = emptied();
   const joined = talk.prompted("run `npm test` now");

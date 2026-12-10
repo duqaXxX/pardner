@@ -492,3 +492,158 @@ test("in a slot that gives its children no width, the files still take the colum
   await show({ kind: "call", files: [info(second, "a.png"), info(third, "b.png")] });
   assert.deepEqual(await size(".pd-thumb-box"), [160, 160]);
 });
+
+// MARK: a text file's first lines (the text cases of `FilePreviewTests`)
+
+const text = (blob: string, name = "notes.txt", length = 113) =>
+  info(blob, name, "text/plain", length);
+const PREVIEW = ".pd-file-preview";
+const lines = () => texts(`${PREVIEW} text`);
+const turns = () =>
+  page.eval("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))");
+
+test("a text file's card shows its first lines over its name, and the icon stands until then", async () => {
+  await show({ kind: "message", files: [text(picture)], opener: true, preview: true });
+  await askedFor(1);
+  assert.equal(await count(PREVIEW), 0, "no loading state: the card is the icon's");
+  assert.equal(await count(".pd-file-card svg"), 1);
+  await give(picture, { text: "one\n  two  spaced\n<img src=x onerror=__pwn(1)>\n\n" });
+  await there(PREVIEW);
+  assert.deepEqual(await lines(), ["one", "  two  spaced", "<img src=x onerror=__pwn(1)>"]);
+  assert.equal(await count("img"), 0, "markup is drawn as written");
+  assert.deepEqual(await page.eval("__hits"), []);
+  assert.equal(await attribute(page, PREVIEW, "aria-hidden"), "true");
+  const above = await page.eval<boolean>(
+    `document.querySelector("${PREVIEW}").getBoundingClientRect().bottom <=
+      document.querySelector(".pd-file-name").getBoundingClientRect().top`,
+  );
+  assert.ok(above);
+  assert.equal((await size(PREVIEW))[0], 480);
+  // The leading spaces are drawn, not collapsed.
+  const widths = await page.eval<number[]>(
+    `[...document.querySelectorAll("${PREVIEW} text")].map((t) => t.getComputedTextLength())`,
+  );
+  assert.ok((widths[1] as number) > 4 * (widths[0] as number), `${widths}`);
+  assert.equal(await page.style(PREVIEW, "cursor"), "pointer");
+  await page.click(PREVIEW);
+  await page.until("__opened.length === 1");
+  assert.deepEqual(await opened(), [[picture, "notes.txt"]], "the preview is the card's click");
+  assert.deepEqual(await asked(), [picture]);
+});
+
+test("a bot's .md and .csv file show theirs too, with nowhere to open and the arrow", async () => {
+  for (const [blob, name] of [
+    [picture, "a.md"],
+    [second, "b.CSV"],
+  ] as const) {
+    await show({ kind: "bot", files: [text(blob, name)], preview: true });
+    await give(blob, { text: "# title" });
+    await there(PREVIEW);
+    assert.deepEqual(await lines(), ["# title"]);
+    assert.equal(await count("button"), 0);
+    assert.equal(await page.style(".pd-file-card", "cursor"), "auto");
+  }
+});
+
+test("no preview and no fetch for another sender, another type or a file over 20 MiB; 20 MiB is fetched", async () => {
+  await show({ kind: "message", files: [text(picture)] });
+  await turns();
+  assert.deepEqual(await asked(), [], "a sender whose files show none");
+  const none = ["page.html", "sheet.xlsx", "paper.pdf", "letter.docx", "noext", ".txt"];
+  await show({
+    kind: "message",
+    files: [...none.map((name) => text(second, name)), text(report, "big.txt", (20 << 20) + 1)],
+    preview: true,
+  });
+  await turns();
+  assert.deepEqual(await asked(), []);
+  await show({ kind: "message", files: [text(third, "limit.txt", 20 << 20)], preview: true });
+  await askedFor(1);
+  assert.deepEqual(await asked(), [third]);
+});
+
+test("a card gets its preview when the device list makes its sender one of one's own, and loses it with that", async () => {
+  const shown: Spec = { kind: "message", files: [text(picture)] };
+  await show(shown);
+  await turns();
+  assert.deepEqual(await asked(), []);
+  await show({ ...shown, preview: true });
+  await askedFor(1);
+  await give(picture, { text: "now" });
+  await there(PREVIEW);
+  await show(shown);
+  await there(PREVIEW, 0);
+  assert.equal(await count(".pd-file-card"), 1);
+  assert.deepEqual(await asked(), [picture]);
+});
+
+test("a file the relay no longer holds, bytes that are no text and an empty one keep the icon card", async () => {
+  for (const [blob, what] of [
+    [picture, "gone"],
+    [second, { base64: Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 1]).toString("base64") }],
+    [report, { text: " \n\n" }],
+  ] as const) {
+    await show({ kind: "message", files: [text(blob)], preview: true });
+    await askedFor(1);
+    await give(blob, what);
+    await turns();
+    assert.equal(await count(PREVIEW), 0);
+    assert.equal(await count(".pd-file-card svg"), 1);
+  }
+});
+
+test("a card out of view is fetched when it comes into view, and a reused one never shows the old lines", async () => {
+  await show({ kind: "message", files: [text(picture)], preview: true, above: 4000 });
+  await turns();
+  assert.deepEqual(await asked(), []);
+  await page.eval("document.querySelector('.pd-file-card').scrollIntoView()");
+  await askedFor(1);
+  await give(picture, { text: "first" });
+  await there(PREVIEW);
+  await show({ kind: "message", files: [text(second, "other.txt")], preview: true });
+  assert.equal(await count(PREVIEW), 0);
+  // The same card under a name with no preview drops what it drew.
+  await give(second, { text: "second" });
+  await there(PREVIEW);
+  await show({ kind: "message", files: [text(second, "other.bin")], preview: true });
+  await there(PREVIEW, 0);
+});
+
+test("a line fits the page at its columns and one more would not; twelve lines stay under 200 high", async () => {
+  await show({ kind: "message", files: [text(picture)], preview: true });
+  await give(picture, { text: `${"M".repeat(300)}\n${"row\n".repeat(40)}` });
+  await there(PREVIEW);
+  const drawn = await lines();
+  assert.equal(drawn.length, 12);
+  const long = await page.eval<number>(
+    `document.querySelector("${PREVIEW} text").getComputedTextLength()`,
+  );
+  const one = long / (drawn[0] as string).length;
+  assert.ok(long <= 480 - 16, `${long} fits inside the insets`);
+  assert.ok(long + one > 480 - 16, `${long} + ${one} would not`);
+  const [, height] = await size(PREVIEW);
+  assert.ok(height <= 200, `${height}`);
+});
+
+test("a narrow column scales the page down whole", async () => {
+  await show({ kind: "message", files: [text(picture)], preview: true });
+  await give(picture, { text: "a\nb\nc\nd" });
+  await there(PREVIEW);
+  const [width, height] = await size(PREVIEW);
+  await page.eval(`void (document.getElementById("root").style.width = "240px")`);
+  const [small, low] = await size(PREVIEW);
+  assert.equal(small, 240);
+  assert.ok(
+    Math.abs(low / height - small / width) < 0.05,
+    `${small} x ${low} of ${width} x ${height}`,
+  );
+  await page.eval(`void (document.getElementById("root").style.width = "600px")`);
+});
+
+test("image bytes behind a text file's name are drawn on its card, at most 200 high", async () => {
+  await show({ kind: "message", files: [text(picture)], preview: true });
+  await give(picture, { png: [400, 600] });
+  await pictures();
+  const [width, height] = await size(".pd-file-card img");
+  assert.ok(height <= 200 && Math.abs(width / height - 2 / 3) < 0.05, `${width} x ${height}`);
+});

@@ -1,12 +1,22 @@
 /**
  * The main window (P3, unit S5): nothing until this Mac is paired, then the start cover over the frame with the sidebar and its usage
- * boxes, the other-key bar, the shown channel's conversation under its header, or the empty window, the open thread's panel beside it, and
- * the deletion's alerts. The panel's requests are answered by their cards, on the window's answer store. The sessions board takes the
- * conversation's place while it is on (a flag of the window, never saved): the panel then draws the chosen thread of any channel. The parts
- * that come later each take one import and one slot here: the pairing's screens in the gate (P9). The composer's parts (P7) stand in the
- * conversation's and the panel's slots, each drawn from the controller of its place, and Stop is the composer's too.
+ * boxes, the other-key bar, the shown channel's conversation under its header, or the empty window, the right column beside it, and the
+ * deletion's alerts. The right column draws the open thread's panel, or the Files or the GitHub panel over it (`panels/column/side.ts`);
+ * the Files panel (P8) is the shell's own, with what it keeps for each pairing.
+ * The thread's requests are answered by their cards, on the window's answer store. The sessions board takes the conversation's place while
+ * it is on (a flag of the window, never saved): the column is then on the chosen thread of any channel. The parts that come later each take
+ * one import and one slot here: the pairing's screens in the gate (P9), the GitHub panel and its card among the slots (P8). The
+ * composer's parts (P7) stand in the conversation's and the panel's slots, each drawn from the controller of its place, and Stop is the
+ * composer's too. The file viewer's card (P8) is the shell's own, over one exchange for each pairing.
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { inFrame } from "../composer/view/animation-frame.ts";
 import { createComposers } from "../composer/view/composers.ts";
 import { opensComposer } from "../composer/view/expand.ts";
@@ -15,6 +25,24 @@ import { webField } from "../composer/view/web-field.ts";
 import { Conversation } from "../conversation/conversation.tsx";
 import { ChannelHeader } from "../conversation/header.tsx";
 import { Frame } from "../frame.tsx";
+import { SideColumn, type SideSlots } from "../panels/column/column.tsx";
+import { PanelSelector } from "../panels/column/head.tsx";
+import {
+  afterButton,
+  closesOnChange,
+  drawnSide,
+  drawsThread,
+  githubOffered,
+  type Offered,
+  type Side,
+  sideOptions,
+} from "../panels/column/side.ts";
+import { mainExchange } from "../panels/exchange/exchange.ts";
+import { createFilesModel } from "../panels/files/model.ts";
+import { FilesPanel } from "../panels/files/panel.tsx";
+import { useCardHoldsThread, ViewerCard } from "../panels/viewer/card.tsx";
+import { createViewer, homeOf } from "../panels/viewer/model.ts";
+import type { Openers } from "../panels/viewer/openers.ts";
 import { opensReply } from "../reply/open.ts";
 import { boardInputs } from "../requests/board/board.ts";
 import { SessionsEntry } from "../requests/board/entry.tsx";
@@ -45,7 +73,7 @@ import { OtherKeyBar } from "./other-key.tsx";
 import { openThread, type Shell } from "./state.ts";
 import "./shell.css";
 
-/** Marks the thread read while the panel draws it and at each new reply of it, whatever centre the window shows (nothing is drawn). */
+/** Marks the thread read while the column draws it and at each new reply of it, whatever centre the window shows (nothing is drawn). */
 function ReadsDrawn({
   store,
   marks,
@@ -66,16 +94,24 @@ function ReadsDrawn({
   return null;
 }
 
-export function App({ shell }: { shell: Shell }) {
+/** `slots`, a test page's, stands in for the shell's own panels, and raises a card in GitHub's place. */
+export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const { host, layout, source, pages, reading, thread } = shell;
   const link = useSyncExternalStore(shell.link.subscribe, shell.link.get);
-  const { folded, columns } = useSyncExternalStore(layout.subscribe, layout.get);
+  const { folded, columns, githubPanel } = useSyncExternalStore(layout.subscribe, layout.get);
   const side = useSyncExternalStore(source.subscribe, source.get);
   const [choice, choose] = useChoice(side, link.target);
   const shown = shownChannel(choice, side.channels);
   // The one deletion model of a pairing: a question or a failure of one is never shown in the next.
   const newDeletions = () => createDeletions({ host, loadThread: (pages as History).loadThread });
   const [deletions, setDeletions] = useState(newDeletions);
+  // The panels' requests and the file viewer of a pairing: what they hold goes with it.
+  const newPanels = () => {
+    const githubPanel = () => layout.get().githubPanel;
+    const exchange = mainExchange({ host, reading, link: shell.link, githubPanel });
+    return { exchange, viewer: createViewer(exchange), files: createFilesModel(exchange) };
+  };
+  const [panels, setPanels] = useState(newPanels);
   // A link whose process starts again says `starting`: a paired window stays as it is, with its light amber (plan 9).
   const [paired, setPaired] = useState(false);
   const [onBoard, setOnBoard] = useState(false);
@@ -83,6 +119,7 @@ export function App({ shell }: { shell: Shell }) {
     setPaired(!paired);
     if (paired) {
       setDeletions(newDeletions());
+      setPanels(newPanels());
       setOnBoard(false);
     }
   }
@@ -101,8 +138,37 @@ export function App({ shell }: { shell: Shell }) {
 
   useEffect(() => (onBoard ? undefined : thread.follow(choice)), [thread, choice, onBoard]);
   const held = useSyncExternalStore(thread.subscribe, thread.get);
-  // The channel the panel draws: the shown one, or on the board the chosen thread's own.
+  const panel = useSyncExternalStore(thread.subscribe, thread.panel);
+  // The channel the column is on: the shown one, or on the board the chosen thread's own.
   const at = onBoard ? held?.channel : shown;
+  const { viewer } = panels;
+  useEffect(
+    () => () => {
+      viewer.stop();
+      panels.exchange.stop();
+    },
+    [panels, viewer],
+  );
+  // A card is of the channel it was opened over.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the cleanup runs when the channel on screen changes
+  useLayoutEffect(() => () => viewer.close(), [viewer, shown]);
+  const viewed = useSyncExternalStore(viewer.subscribe, viewer.get);
+  const holdsThread = useCardHoldsThread();
+  const home = viewed && homeOf(viewed.target);
+  // The thread beside the viewer's file: its own, while the reading holds it and the card has the room.
+  const viewedThread = useSyncExternalStore(reading.subscribe, () =>
+    home?.thread === undefined || !holdsThread
+      ? undefined
+      : openThread(
+          reading.snapshot().reading,
+          { channel: home.channel, root: home.thread },
+          home.channel,
+        ),
+  );
+  const beside =
+    home && viewedThread !== undefined && !viewed?.threadHidden
+      ? { channel: home.channel, thread: viewedThread }
+      : undefined;
   // The key alone is read here: a streamed part renders the conversation, not the whole window.
   const open = useSyncExternalStore(reading.subscribe, () =>
     openThread(reading.snapshot().reading, held, at),
@@ -111,6 +177,38 @@ export function App({ shell }: { shell: Shell }) {
     if (!paired) return;
     pages?.open(at === undefined || open === undefined ? undefined : { channel: at, thread: open });
   }, [pages, paired, at, open]);
+
+  const offersGithub = useSyncExternalStore(
+    reading.subscribe,
+    () =>
+      slots?.github !== undefined &&
+      githubOffered(reading.snapshot().reading, githubPanel, at, open),
+  );
+  const offered: Offered = {
+    files: (slots === undefined || slots.files !== undefined) && at !== undefined,
+    github: offersGithub,
+  };
+  // A panel asked in another channel is gone at once, so that nothing is drawn or asked of the new one; the store follows.
+  const left =
+    panel !== undefined && at !== undefined && closesOnChange(panel.channel, at, held?.channel);
+  useLayoutEffect(() => {
+    if (panel === undefined || at === undefined || panel.channel === at) return;
+    // The panel alone: the open thread goes with the person's choice (`follow`), never with the channel on
+    // screen, which falls back to another one while the chosen one is missing from the list.
+    thread.show(left ? undefined : { is: panel.is, channel: at });
+  }, [thread, panel, at, left]);
+  const column = left ? undefined : drawnSide(panel?.is ?? "thread", open !== undefined, offered);
+  const show = (side: Side) =>
+    thread.show(side === "thread" || at === undefined ? undefined : { is: side, channel: at });
+  const options = sideOptions(open !== undefined, offered);
+  const selector =
+    column === undefined || options.length === 0 ? undefined : (
+      <PanelSelector options={options} value={column} onChange={show} />
+    );
+  // A slot written as `shown && <Card />` is no card while `shown` is false.
+  const covered = viewed !== undefined || Boolean(slots?.card);
+  const onScreen = drawsThread(column, covered);
+  const placed = at === undefined || open === undefined ? undefined : placeKey(at, open);
 
   // What the owner chose and answered on the cards: above the panel, which unmounts when it is closed.
   const [answers] = useState(() => createAnswers({ host, reading, link: shell.link }));
@@ -147,6 +245,18 @@ export function App({ shell }: { shell: Shell }) {
     }),
   );
 
+  const drawn: SideSlots = slots ?? {
+    files: (side) => (
+      <FilesPanel
+        at={side}
+        model={panels.files}
+        reading={reading}
+        composers={composers}
+        stores={stores}
+      />
+    ),
+  };
+
   // The fetched images of one pairing: they go with it, once its views are gone. So do the cards' entries.
   const [files] = useState(() => createFileStore(host));
   useEffect(() => {
@@ -155,7 +265,9 @@ export function App({ shell }: { shell: Shell }) {
     files.drop();
     answers.drop();
     composers.drop();
-  }, [files, answers, composers, paired]);
+    // A panel is of a channel of the pairing that ended.
+    thread.show(undefined);
+  }, [files, answers, composers, thread, paired]);
 
   const activeBots = useMemo(
     () =>
@@ -163,6 +275,15 @@ export function App({ shell }: { shell: Shell }) {
         link.devices?.rows.flatMap((row) => (row.kind === "bot" && row.active ? [row.id] : [])),
       ),
     [link.devices],
+  );
+  // What a click on a file or on a call's path opens, and whose text files show their first lines.
+  const opens = useMemo<Openers>(
+    () => ({
+      open: viewer.open,
+      bots: activeBots,
+      devices: new Set(link.devices?.rows.flatMap((row) => (row.active ? [row.id] : []))),
+    }),
+    [viewer, activeBots, link.devices],
   );
   const deleteChannel = useCallback(
     (id: Hex) => {
@@ -194,7 +315,7 @@ export function App({ shell }: { shell: Shell }) {
   const presence = { light: link.light, present: link.present, activeBots };
   return (
     <>
-      <div className="pd-window" inert={!uncovered}>
+      <div className="pd-window" inert={!uncovered || covered}>
         {asksPairAgain(link.light, link.reachable) && (
           <OtherKeyBar onPairAgain={() => void host.pairAgain().catch(() => {})} />
         )}
@@ -213,6 +334,9 @@ export function App({ shell }: { shell: Shell }) {
                 ready={ready}
                 faulted={faulted}
                 onDelete={deleteChannel}
+                offered={offered}
+                shown={column}
+                onPanel={(asked) => show(afterButton(asked, column))}
               />
             )
           }
@@ -227,7 +351,15 @@ export function App({ shell }: { shell: Shell }) {
               onFold={layout.fold}
               {...(shown !== undefined && !onBoard && { chosen: shown })}
               board={
-                <SessionsEntry store={reading} chosen={onBoard} onOpen={() => setOnBoard(true)} />
+                <SessionsEntry
+                  store={reading}
+                  chosen={onBoard}
+                  onOpen={() => {
+                    // The Files and GitHub panels belong to a channel: the board turns back to the thread.
+                    thread.show(undefined);
+                    setOnBoard(true);
+                  }}
+                />
               }
               onChoose={(id) => {
                 setOnBoard(false);
@@ -238,44 +370,69 @@ export function App({ shell }: { shell: Shell }) {
             />
           }
           panel={
-            at === undefined || open === undefined ? undefined : (
-              // A panel of its own for each thread: it opens at its end, with its task list closed.
-              <ThreadPanel
-                key={`${at}${open}`}
-                reading={reading}
+            column === undefined || at === undefined ? undefined : (
+              <SideColumn
+                shown={column}
                 channel={at}
-                thread={open}
-                presence={presence}
-                files={files}
-                pages={pages}
-                menus={menus}
-                onOpenReply={openReply}
-                card={card}
-                stop={composers.stop}
-                pending={
-                  <PlacePending
-                    composers={composers}
-                    stores={stores}
-                    place={{ channel: at, thread: open }}
-                  />
+                thread={
+                  open === undefined ? undefined : (
+                    // A panel of its own for each thread: it opens at its end, with its task list closed.
+                    <ThreadPanel
+                      key={`${at}${open}`}
+                      reading={reading}
+                      channel={at}
+                      thread={open}
+                      presence={presence}
+                      files={files}
+                      opens={opens}
+                      pages={pages}
+                      menus={menus}
+                      onOpenReply={openReply}
+                      card={card}
+                      stop={composers.stop}
+                      selector={selector}
+                      pending={
+                        <PlacePending
+                          composers={composers}
+                          stores={stores}
+                          place={{ channel: at, thread: open }}
+                        />
+                      }
+                      composer={
+                        // A composer's place has one field, which the viewer's card draws while it shows this thread.
+                        (beside?.channel !== at || beside.thread !== open) && (
+                          <PlaceComposer
+                            composers={composers}
+                            stores={stores}
+                            place={{ channel: at, thread: open }}
+                          />
+                        )
+                      }
+                      onClose={thread.close}
+                      {...(onBoard && {
+                        goTo: {
+                          name: channelName(at, reading.snapshot().reading),
+                          onGo: () => {
+                            choose(at);
+                            setOnBoard(false);
+                          },
+                        },
+                      })}
+                    />
+                  )
                 }
-                composer={
-                  <PlaceComposer
-                    composers={composers}
-                    stores={stores}
-                    place={{ channel: at, thread: open }}
-                  />
+                panel={
+                  column === "thread"
+                    ? undefined
+                    : drawn[column]?.({
+                        channel: at,
+                        thread: open,
+                        selector,
+                        onClose: thread.close,
+                        exchange: panels.exchange,
+                        openFile: viewer.open,
+                      })
                 }
-                onClose={thread.close}
-                {...(onBoard && {
-                  goTo: {
-                    name: channelName(at, reading.snapshot().reading),
-                    onGo: () => {
-                      choose(at);
-                      setOnBoard(false);
-                    },
-                  },
-                })}
               />
             )
           }
@@ -285,7 +442,8 @@ export function App({ shell }: { shell: Shell }) {
               <PlaceComposer composers={composers} stores={stores} place={{ channel: shown }} />
             )
           }
-          onClosePanel={thread.close}
+          // A card over the window takes its own Escape.
+          onClosePanel={covered ? undefined : thread.close}
         >
           {onBoard ? (
             <SessionsBoard
@@ -293,7 +451,8 @@ export function App({ shell }: { shell: Shell }) {
               answers={answers}
               stop={composers.stop}
               marks={shell.marks}
-              chosen={open === undefined || at === undefined ? undefined : placeKey(at, open)}
+              chosen={column === undefined ? undefined : placed}
+              onScreen={onScreen ? placed : undefined}
               first={first}
               onOpen={(row) => thread.choose({ channel: row.channel, root: row.thread })}
               onChannel={(row) => {
@@ -321,6 +480,7 @@ export function App({ shell }: { shell: Shell }) {
               presence={presence}
               faulted={faulted}
               files={files}
+              opens={opens}
               onOpenThread={thread.choose}
               onOpenReply={openReply}
               pages={pages}
@@ -333,8 +493,40 @@ export function App({ shell }: { shell: Shell }) {
           )}
         </Frame>
       </div>
-      {at !== undefined && open !== undefined && (
+      {onScreen && at !== undefined && open !== undefined && (
         <ReadsDrawn store={reading} marks={shell.marks} channel={at} thread={open} />
+      )}
+      {viewed ? (
+        <ViewerCard
+          viewer={viewer}
+          shot={viewed}
+          reading={reading}
+          host={host}
+          toggles={viewedThread !== undefined}
+          thread={
+            beside && (
+              <ThreadPanel
+                key={`${beside.channel}${beside.thread}`}
+                reading={reading}
+                channel={beside.channel}
+                thread={beside.thread}
+                presence={presence}
+                files={files}
+                opens={opens}
+                menus={menus}
+                onOpenReply={openReply}
+                card={card}
+                stop={composers.stop}
+                pending={<PlacePending composers={composers} stores={stores} place={beside} />}
+                composer={<PlaceComposer composers={composers} stores={stores} place={beside} />}
+                onClose={viewer.close}
+                closeLabel="Close the viewer"
+              />
+            )
+          }
+        />
+      ) : (
+        slots?.card
       )}
       <StartCover done={uncovered} />
       <DeletionAlerts deletions={deletions} />

@@ -10,6 +10,8 @@ export interface Spec {
   path?: string;
   /** Whether the files have somewhere to open. */
   opener?: boolean;
+  /** Whether a text file's card shows its first lines. */
+  preview?: boolean;
   /** Empty room above, so that the component starts out of view. */
   above?: number;
   /** Fetch through `window.host`, the contract's own method, and not through the page's table. */

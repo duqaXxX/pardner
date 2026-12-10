@@ -1,0 +1,262 @@
+/**
+ * What opens the file viewer from the conversation and the thread (P8 plan 4, "The viewer card"; the openers of `LongBlockTests` and
+ * `FilePreviewTests` of the Swift app): a message's file card and image, a call's image, a call's path and `Open file`, in the app's own shell
+ * with real mouse. Where a click does nothing the pointer is no hand. Synthetic content.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { DraftState, Prefs } from "../../../desktop/host-interface.ts";
+import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
+import type { Fixtures } from "../fake-host.ts";
+import { fileView } from "../reading/fixtures.ts";
+import { count, texts } from "../rows/page.ts";
+import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
+import { literal, openPage, type Page } from "../window/page-driver.ts";
+import { testPages } from "../window/pages.ts";
+import { calls, devices, FIXTURES, frames, PREFS, paired, tell } from "../window/shell.ts";
+import { waitFor } from "../window/wait.ts";
+
+let page: Page;
+before(async () => {
+  page = await openPage({ pages: testPages() });
+  await page.resize(1400, 900);
+});
+after(() => page.close());
+
+const PANEL = "#pd-panel";
+const CARD = ".pd-viewer-card";
+const LINE = ".pd-viewer-line";
+const COLUMN = ".pd-viewer-thread";
+
+const flag =
+  "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAIAAAAt/+nTAAAAOElEQVR4nO3PsQkAAAzDsPz/dHpFliLwbFCaTBvvu94DAAAAAAAAAAAAAAAAAAAAAAAAAAAAPAQcOkv4asq/aw0AAAAASUVORK5CYII=";
+const PNG = new Uint8Array(Buffer.from(flag, "base64"));
+const DRAFT: DraftState = {
+  text: "",
+  markers: [],
+  files: [],
+  generation: 1,
+  entries: [],
+  window: false,
+};
+const answers = (bytes: Uint8Array): Fixtures => ({
+  prefs: { ...PREFS, read: { floor: 0, marks: {} } } satisfies Prefs,
+  send: { is: "queued", name: "ab".repeat(16) },
+  draft: DRAFT,
+  setDraft: { kept: true, generation: 1 },
+  settled: undefined,
+  savePanel: true,
+  previewFile: undefined,
+  closePreview: undefined,
+  fetchFile: { is: "file", bytes },
+});
+
+const has = (selector: string) => `document.querySelector(${literal(selector)}) !== null`;
+const gone = (selector: string) => `document.querySelector(${literal(selector)}) === null`;
+const block = (ref: Ref) => `.pd-block[data-message="${keyOf(ref)}"]`;
+const row = (ref: Ref) => `${PANEL} [data-line="${keyOf(ref)}"]`;
+const read = (selector: string) =>
+  page.eval<string>(`document.querySelector(${literal(selector)})?.textContent ?? ""`);
+
+/** The app, paired and uncovered, with the talk's channel on screen. */
+async function open(talk: Talk, fixtures: Fixtures = {}, list = devices()) {
+  await page.load("viewer.html", { ...FIXTURES, ...answers(PNG), ...fixtures });
+  await page.until("document.querySelector('#root > *') !== null");
+  await paired(page, list);
+  await tell(page, { is: "loaded" }, delivered(talk), { is: "unreached" });
+  await page.until(has(".pd-block"));
+  await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
+  await page.eval("document.fonts.ready.then(() => true)");
+}
+
+async function openThread(talk: Talk) {
+  await page.click(`${block(talk.prompt)} .pd-summary`);
+  await page.until(has(`${PANEL} .pd-thread-head`));
+  await frames(page);
+}
+
+/** Clicks `selector` once it is there and in view, and waits for the viewer's card. */
+async function clickOpens(selector: string) {
+  await page.until(has(selector));
+  await page.eval(
+    `void document.querySelector(${literal(selector)}).scrollIntoView({ block: "center" })`,
+  );
+  await frames(page);
+  await page.click(selector);
+  await page.until(has(CARD));
+  await frames(page);
+}
+
+async function close() {
+  await page.press("Escape");
+  await page.until(gone(CARD));
+}
+
+/** The prompts the page asked the host to send. */
+const opens = async () =>
+  ((await calls(page, "send")) as { message: Record<string, unknown> }[]).map((c) => c.message);
+
+test("a channel's file card and the image under a name open the viewer on that file", async () => {
+  const talk = new Talk();
+  const said = talk.put(
+    1,
+    ALICE,
+    { markdown: "see" },
+    {
+      files: [fileView(0x21, "shot.png"), fileView(0x22, "two.pdf", "application/pdf")],
+    },
+  );
+  await open(talk);
+  const card = `${block(said)} button.pd-file-card`;
+  await clickOpens(card);
+  assert.match(await read(LINE), /in #.* · two\.pdf · PDF document$/);
+  // A message of the channel is the opening message of its thread, as in Swift: the card has its column, and its files the arrows.
+  assert.equal(await count(page, `${COLUMN} .pd-thread-head`), 1);
+  assert.equal(await count(page, `${CARD} [aria-label="Previous file"]`), 1);
+  await close();
+  await clickOpens(`${block(said)} .pd-file-open`);
+  assert.match(await read(LINE), /· shot\.png ·/);
+});
+
+test("a thread's files and a call's image open in the thread, and the arrows go through them", async () => {
+  const talk = new Talk();
+  talk.put(
+    1,
+    ALICE,
+    { markdown: "see" },
+    {
+      inThread: true,
+      files: [fileView(0x24, "mine.pdf", "application/pdf")],
+    },
+  );
+  const call = talk.line("Read: /work/seen.png", { path: "/work/seen.png" });
+  talk.image(call);
+  talk.put(
+    1,
+    BOT,
+    { say: "file", title: "report" },
+    {
+      inThread: true,
+      files: [fileView(0x23, "report.bin", "application/octet-stream")],
+    },
+  );
+  await open(talk);
+  await openThread(talk);
+  await clickOpens(`${PANEL} .pd-thumb .pd-file-open`);
+  assert.match(await read(LINE), /· seen\.png ·/, "the name from the call's path");
+  assert.equal(await count(page, `${COLUMN} .pd-thread-head`), 1);
+  await page.press("Left");
+  await page.until(`document.querySelector("${LINE}").textContent.includes("mine.pdf")`);
+  await page.press("Right");
+  await page.press("Right");
+  await page.until(`document.querySelector("${LINE}").textContent.includes("report.bin")`);
+  // A file of the card's own thread column opens in the same card.
+  await page.click(`${COLUMN} .pd-thumb .pd-file-open`);
+  await page.until(`document.querySelector("${LINE}").textContent.includes("seen.png")`);
+});
+
+test("a finished call's path is a link, its title alone: the bot is asked for the file in the thread", async () => {
+  const talk = new Talk();
+  const done = talk.line("Edit: /work/a.ts", { path: "/work/a.ts", details: "2 lines" });
+  await open(talk);
+  await openThread(talk);
+  const title = `${row(done)} button.pd-call-open`;
+  await page.until(has(title));
+  assert.equal(await page.style(title, "cursor"), "pointer");
+  assert.equal(
+    await count(page, `${title} .pd-call-words`),
+    0,
+    "the words are no part of the link",
+  );
+  assert.equal(await page.style(`${row(done)} .pd-call-words`, "cursor"), "auto");
+  assert.equal(await page.style(`${row(done)} .pd-call-head`, "cursor"), "auto");
+  assert.match(
+    await page.eval<string>(
+      `document.querySelector(${literal(`${row(done)} .pd-call-head`)}).title`,
+    ),
+    /^\/work\/a\.ts\n/,
+  );
+  await clickOpens(title);
+  assert.equal(await read(LINE), "/work/a.ts");
+  await waitFor("the request", async () => (await opens()).length === 1);
+  const [message] = await opens();
+  assert.deepEqual(
+    [message?.is, message?.text, message?.channel, message?.open, message?.thread !== undefined],
+    ["prompt", "/open /work/a.ts", CHANNEL_ID, true, true],
+  );
+});
+
+test("a long body's footer offers Open file, which asks for the call's path", async () => {
+  const body = Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n");
+  const preview = { title: "Write(long.txt)", summary: "40 lines", body, language: null };
+  const talk = new Talk();
+  talk.line("Write: /work/long.txt", { path: "/work/long.txt", preview });
+  await open(talk);
+  await openThread(talk);
+  const button = `${PANEL} .pd-body-open`;
+  await page.until(has(button));
+  assert.deepEqual(await texts(page, button), ["Open file"]);
+  assert.equal(await page.style(button, "cursor"), "pointer");
+  assert.equal(await page.style(`${PANEL} .pd-body-foot`, "column-gap"), "12px");
+  assert.equal(await page.style(`${PANEL} .pd-body-foot`, "cursor"), "auto");
+  await clickOpens(button);
+  assert.equal(await read(LINE), "/work/long.txt");
+  await waitFor("the request", async () => (await opens()).length === 1);
+  assert.equal((await opens())[0]?.text, "/open /work/long.txt");
+});
+
+test("a call under a typed word links its path too", async () => {
+  const talk = new Talk();
+  const word = talk.word("/review");
+  const line = talk.under(word, "Edit: /work/w.ts", { path: "/work/w.ts" });
+  await open(talk);
+  await clickOpens(`.pd-block [data-line="${keyOf(line)}"] button.pd-call-open`);
+  assert.equal(await read(LINE), "/work/w.ts");
+});
+
+test("a failed or running call, and a call of a bot that is no longer one's own, link nothing", async () => {
+  const body = Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n");
+  const preview = { title: "Write(long.txt)", summary: "40 lines", body, language: null };
+  const talk = new Talk();
+  talk.line("Edit: /work/f.ts", { path: "/work/f.ts", status: "error", preview });
+  talk.line("Edit: /work/r.ts", { path: "/work/r.ts", status: "in_progress" });
+  talk.line("Run: ls", {});
+  await open(talk);
+  await openThread(talk);
+  await page.until(`document.querySelectorAll("${PANEL} .pd-call").length === 3`);
+  assert.equal(await count(page, `${PANEL} .pd-call-open`), 0);
+  assert.equal(await count(page, `${PANEL} .pd-body-open`), 0);
+  assert.deepEqual(await texts(page, `${PANEL} .pd-body-fold`), ["Show all 40 lines"]);
+
+  const gone = new Talk();
+  gone.line("Edit: /work/a.ts", { path: "/work/a.ts", preview });
+  await open(gone, {}, devices({ bot: false }));
+  await openThread(gone);
+  await page.until(has(`${PANEL} .pd-body-fold`));
+  assert.equal(await count(page, `${PANEL} .pd-call-open`), 0);
+  assert.equal(await count(page, `${PANEL} .pd-body-open`), 0);
+});
+
+test("the person's own text file shows its first lines in the app, and a removed bot's does not", async () => {
+  const talk = new Talk();
+  const mine = talk.put(
+    1,
+    ALICE,
+    { markdown: "see" },
+    { files: [fileView(0x31, "a.txt", "text/plain")] },
+  );
+  const theirs = talk.put(
+    1,
+    BOT,
+    { say: "file", title: "b" },
+    { files: [fileView(0x32, "b.txt", "text/plain")] },
+  );
+  const text = answers(new TextEncoder().encode("hello\nworld"));
+  await open(talk, text);
+  await page.until(`document.querySelectorAll(".pd-file-preview").length === 2`);
+  assert.deepEqual(await texts(page, `${block(mine)} .pd-file-preview text`), ["hello", "world"]);
+  await open(talk, text, devices({ bot: false }));
+  await page.until(has(`${block(mine)} .pd-file-preview`));
+  await frames(page);
+  assert.equal(await count(page, `${block(theirs)} .pd-file-preview`), 0);
+});

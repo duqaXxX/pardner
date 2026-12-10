@@ -1,15 +1,30 @@
 /**
- * The channel's header (`ChannelHeader.swift`): `#name` on one line and the `…` menu of the channel's acts, popped through the host. The
- * Files and GitHub buttons come with their panels (P8).
+ * The channel's header (`ChannelHeader.swift`): `#name` on one line, the buttons of the right column's panels and the `…` menu of the
+ * channel's acts, popped through the host. A panel has its button while the column offers it.
  */
 import { useSyncExternalStore } from "react";
 import type { HostApi } from "../../host-interface.ts";
+import type { Offered, Panel, Side } from "../panels/column/side.ts";
 import { Button } from "../shared/components/button.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { bareChannelName } from "../shared/reading/naming.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
 import { headerMenu } from "../sidebar/model/menus.ts";
 import "./header.css";
+
+const PANELS: readonly { panel: Panel; label: string; glyph: string }[] = [
+  {
+    panel: "files",
+    label: "Files on the bot machine",
+    glyph: "M1.8 12.6V3.8h4.4l1.5 1.7h6.5v7.1Z",
+  },
+  {
+    panel: "github",
+    label: "GitHub pull requests, issues and commits",
+    glyph:
+      "M4 5.4v5.2M12 10.6V6a2 2 0 0 0-2-2H8.6M10 2 8 4l2 2M2.5 3.9a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M2.5 12.1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M10.5 12.1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0",
+  },
+];
 
 export function ChannelHeader({
   channel,
@@ -18,6 +33,9 @@ export function ChannelHeader({
   ready,
   faulted,
   onDelete,
+  offered,
+  shown,
+  onPanel,
 }: {
   channel: Hex;
   source: SidebarSource;
@@ -27,6 +45,10 @@ export function ChannelHeader({
   faulted: boolean;
   /** `Delete Channel…`: the owner asks before anything is deleted. */
   onDelete(channel: Hex): void;
+  offered: Offered;
+  /** What the right column draws: a screen reader says its button is pressed, which looks no other. */
+  shown: Side | undefined;
+  onPanel(panel: Panel): void;
 }) {
   const name = useSyncExternalStore(source.subscribe, () => bareChannelName(channel, source.get()));
   const actions = async () => {
@@ -52,6 +74,27 @@ export function ChannelHeader({
       <h1>
         #<bdi>{name}</bdi>
       </h1>
+      {PANELS.filter(({ panel }) => offered[panel]).map(({ panel, label, glyph }) => (
+        <Button
+          key={panel}
+          kind="icon"
+          aria-label={label}
+          title={label}
+          aria-pressed={shown === panel}
+          onClick={() => onPanel(panel)}
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path
+              d={glyph}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </Button>
+      ))}
       <Button
         kind="icon"
         aria-label="Channel actions"

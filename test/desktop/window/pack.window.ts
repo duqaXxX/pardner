@@ -103,6 +103,8 @@ for (const set of Object.keys(SETS) as SetName[]) {
     assert.equal(plist(app, "CFBundleIdentifier"), identifier);
     assert.equal(plist(app, "CFBundleName"), name);
     assert.equal(plist(app, "CFBundleExecutable"), name);
+    // macOS marks every file the app creates as downloaded, a saved file among them.
+    assert.equal(plist(app, "LSFileQuarantineEnabled"), "true");
     assert.ok(existsSync(join(app, "Contents", "MacOS", name)));
     assert.ok(!existsSync(join(app, "Contents", "MacOS", "Electron")));
     assert.ok(!existsSync(join(app, "Contents", "Resources", "default_app.asar")));

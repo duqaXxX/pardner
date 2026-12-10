@@ -1,8 +1,9 @@
 /**
  * The files a channel and a thread draw (the Swift `FileRow`, `MessageFiles`, `ImageFileRow` and `ThumbnailRow`): a
  * card of a file's name and size, an image under a name line that folds it, and the row of a call's images. An image
- * is fetched when its row first comes into view; a card fetches nothing. A file's name is a bot's or a person's: it is
- * drawn as code, isolated. Nothing is a button for opening until a caller gives `onOpen`.
+ * is fetched when its row first comes into view; a card fetches nothing, but a text file's whose sender is a device of
+ * the account, for its first lines. A file's name is a bot's or a person's: it is drawn as code, isolated, and its
+ * text as written. Nothing is a button for opening until a caller gives `onOpen`.
  */
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { HostApi } from "../../../host-interface.ts";
@@ -10,13 +11,24 @@ import { toggle, useOpen } from "../markdown/fold.ts";
 import { shown } from "../markdown/marks.ts";
 import type { Hex } from "../reading/ids.ts";
 import { type FileInfo, IMAGE_TYPES, type Message } from "../reading/message.ts";
-import { byteSize, isImageName, showsFiles, titledImages } from "./rules.ts";
+import {
+  byteSize,
+  isImageName,
+  isTextName,
+  PREVIEW_MOST,
+  showsFiles,
+  titledImages,
+} from "./rules.ts";
 import { type FileStore, fileStore, type Made } from "./store.ts";
 import "./files.css";
 
 /** The most an image under a name line and a call's thumbnail are high, in pixels (`ImageFileRow.maxHeight`, `ThumbnailRow.height`). */
 const IMAGE_HEIGHT = 360;
 const THUMBNAIL_HEIGHT = 160;
+/** A text file's preview: its page's width, the room inside it and a line of it, in the page's own units (`Thumbnail.pageWidth`). */
+const PAGE_WIDTH = 480;
+const PAGE_INSET = 8;
+const PAGE_LINE = 12;
 
 /**
  * The page's store of images over the host. The engine's `createImageBitmap` is the check of the bytes: it refuses a
@@ -37,6 +49,8 @@ interface From {
   channel: Hex;
   /** Opens a file: with none, no file is clickable. */
   onOpen?: ((file: FileInfo) => void) | undefined;
+  /** Whether a text file's card shows its first lines: for the files of a device of the person's account. */
+  preview?: boolean | undefined;
 }
 
 const Name = ({ name }: { name: string }) => <span className="pd-file-name">{shown(name)}</span>;
@@ -49,41 +63,15 @@ const Document = () => (
   </svg>
 );
 
-/** A file's card: an icon, its name (`title`) and its size, or the name alone for a body that names no file. */
-export function FileCard({
-  title,
-  file,
-  onOpen,
-}: {
-  title: string;
-  file?: FileInfo | undefined;
-  onOpen?: From["onOpen"];
-}) {
-  const content = (
-    <>
-      <Document />
-      <Name name={title} />
-      {file && <Size size={file.size} />}
-    </>
-  );
-  return file && onOpen ? (
-    <button type="button" className="pd-file-card" onClick={() => onOpen(file)}>
-      {content}
-    </button>
-  ) : (
-    <div className="pd-file-card">{content}</div>
-  );
-}
-
 /**
  * What `blob` is, once the element `at` has come into view (at once for one the store holds); undefined while it is
- * not known. The blob is held while this answer is drawn, so that its URL stays good.
+ * not known, and with no blob. The blob is held while this answer is drawn, so that its URL stays good.
  */
-function useFile({ store, channel }: From, blob: Hex, at: RefObject<Element | null>) {
+function useFile({ store, channel }: From, blob: Hex | undefined, at: RefObject<Element | null>) {
   const [made, setMade] = useState<Made>();
   useLayoutEffect(() => {
     const element = at.current;
-    if (!element) return;
+    if (!element || blob === undefined) return;
     let release: (() => void) | undefined;
     const take = () => {
       release = store.hold(channel, blob, setMade);
@@ -103,6 +91,89 @@ function useFile({ store, channel }: From, blob: Hex, at: RefObject<Element | nu
     };
   }, [store, channel, blob, at]);
   return made;
+}
+
+/**
+ * A text file's first lines as Swift draws them (`FilePreview`): black on a white page, which a narrower card scales down whole.
+ */
+function FirstLines({ lines }: { lines: readonly string[] }) {
+  const height = lines.length * PAGE_LINE + 2 * PAGE_INSET;
+  return (
+    <svg
+      className="pd-file-preview"
+      viewBox={`0 0 ${PAGE_WIDTH} ${height}`}
+      width={PAGE_WIDTH}
+      height={height}
+      aria-hidden="true"
+    >
+      <svg
+        aria-hidden="true"
+        x={PAGE_INSET}
+        y={PAGE_INSET}
+        width={PAGE_WIDTH - 2 * PAGE_INSET}
+        height={height - 2 * PAGE_INSET}
+      >
+        {/* A text of its own for each line: the engine drops the spaces that start a positioned `tspan`. */}
+        {lines.map((line, at) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a text's lines keep their places
+          <text key={at} x={0} y={at * PAGE_LINE + 10}>
+            {line}
+          </text>
+        ))}
+      </svg>
+    </svg>
+  );
+}
+
+/**
+ * A file's card: an icon, its name (`title`) and its size, or the name alone for a body that names no file. A text file's first lines
+ * stand over them, once the card has been in view and they are known, and take the card's click.
+ */
+export function FileCard({
+  title,
+  file,
+  ...from
+}: From & { title: string; file?: FileInfo | undefined }) {
+  const { onOpen, preview } = from;
+  const at = useRef<HTMLElement>(null);
+  const wanted = preview && file && file.size <= PREVIEW_MOST && isTextName(file.name);
+  const made = useFile(from, wanted ? file.blob : undefined, at);
+  const line = (
+    <>
+      <Document />
+      <Name name={title} />
+      {file && <Size size={file.size} />}
+    </>
+  );
+  // Bytes that are an image are drawn as one, whatever the name (`Thumbnail.make`).
+  const picture =
+    made?.is === "text" ? (
+      <FirstLines lines={made.lines} />
+    ) : made?.is === "image" ? (
+      <img className="pd-file-preview" src={made.url} alt="" draggable={false} />
+    ) : undefined;
+  const content = picture ? (
+    <>
+      {picture}
+      <span className="pd-file-line">{line}</span>
+    </>
+  ) : (
+    line
+  );
+  const shared = {
+    className: "pd-file-card",
+    "data-preview": picture !== undefined || undefined,
+    ref: (element: HTMLElement | null) => {
+      at.current = element;
+    },
+  };
+  return file && onOpen ? (
+    <button type="button" {...shared} onClick={() => onOpen(file)}>
+      {content}
+    </button>
+  ) : (
+    <div {...shared}>{content}</div>
+  );
 }
 
 /** The fetched image at its own size, within `most` pixels of height and the room it has, with its ratio. */
@@ -158,8 +229,8 @@ function ImageRow({ title, file, ...from }: From & { title: string; file: FileIn
   );
   return (
     <div ref={at} className="pd-image-row">
-      {made?.is === "none" ? (
-        <FileCard title={title} file={file} onOpen={from.onOpen} />
+      {made && made.is !== "image" ? (
+        <FileCard {...from} title={title} file={file} />
       ) : made ? (
         <>
           <button
@@ -194,7 +265,7 @@ export function BotFile({
   return file && isImageName(file.name) ? (
     <ImageRow {...from} title={title} file={file} />
   ) : (
-    <FileCard title={title} file={file} onOpen={from.onOpen} />
+    <FileCard {...from} title={title} file={file} />
   );
 }
 
@@ -209,7 +280,7 @@ export function MessageFiles({ files, ...from }: From & { files: readonly FileIn
           <ImageRow key={i} {...from} title={file.name} file={file} />
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: as above
-          <FileCard key={i} title={file.name} file={file} onOpen={from.onOpen} />
+          <FileCard key={i} {...from} title={file.name} file={file} />
         ),
       )}
     </div>
@@ -237,7 +308,7 @@ function Thumbnail({ file, ...from }: From & { file: FileInfo }) {
       ) : made.is === "image" ? (
         <Picture made={made} file={file} most={THUMBNAIL_HEIGHT} onOpen={from.onOpen} />
       ) : (
-        <FileCard title={file.name} file={file} onOpen={from.onOpen} />
+        <FileCard {...from} title={file.name} file={file} />
       )}
     </div>
   );

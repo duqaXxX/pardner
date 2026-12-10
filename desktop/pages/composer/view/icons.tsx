@@ -121,6 +121,31 @@ export const Code = () => (
   </Glyph>
 );
 export const CodeBlock = () => <span aria-hidden="true">{"{ }"}</span>;
+export const PullRequest = () => (
+  <Glyph>
+    <path d="M4 5.5v5M12 10.5V6a2 2 0 0 0-2-2H8.5m1.5-2L8 4l2 2" />
+    <circle cx="4" cy="4" r="1.5" />
+    <circle cx="4" cy="12" r="1.5" />
+    <circle cx="12" cy="12" r="1.5" />
+  </Glyph>
+);
+export const IssueDot = () => (
+  <Glyph>
+    <circle cx="8" cy="8" r="6" strokeDasharray="2.4 2.3" />
+    <circle cx="8" cy="8" r="1.6" fill="currentColor" />
+  </Glyph>
+);
+export const CommitDot = () => (
+  <Glyph>
+    <circle cx="8" cy="8" r="5" />
+    <circle cx="8" cy="8" r="2.2" fill="currentColor" />
+  </Glyph>
+);
+export const ChevronDown = () => (
+  <Glyph>
+    <path d="M3 6l5 5 5-5" />
+  </Glyph>
+);
 export const Doc = () => (
   <Glyph>
     <path d="M4 1.8h5l3 3v9.4H4zM9 1.8v3h3" />

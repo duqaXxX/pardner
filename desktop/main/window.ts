@@ -35,8 +35,8 @@ export function createWindow(options: {
     ...("least" in spec ? { minWidth: spec.least.width, minHeight: spec.least.height } : {}),
     // The table's sizes are the page's own, and `window:fit` sets the same measure.
     useContentSize: true,
-    // A reply's and a composer's window is closed, never put in the Dock, as Swift's (`windowMinimizeBehavior(.disabled)`).
-    ...(kind === "reply" || kind === "composer" ? { minimizable: false } : {}),
+    // A reply's, a table's, a file's and a composer's window is closed, never put in the Dock, as Swift's (`windowMinimizeBehavior(.disabled)`).
+    ...(["reply", "table", "file", "composer"].includes(kind) ? { minimizable: false } : {}),
     // (9, 9) centres a 14 point button in a 32 point strip, the height of the Swift window's hidden title bar.
     ...(kind === "main"
       ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 9, y: 9 } }

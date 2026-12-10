@@ -2,7 +2,7 @@
  * What a send does (composer design 2, `ComposerModel.submit`): which of the five cases a draft is in and the kind each gives, the checks
  * in Swift's order, and the message the page hands to `composer:send` (without its files: the main process adds them).
  */
-import type { Outgoing } from "../../../composer-rules.ts";
+import { composedWith, type Outgoing } from "../../../composer-rules.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
 import { availabilityOf, sessionBot, type Where } from "./availability.ts";
 import { assemble, type Draft, type DraftPiece } from "./outgoing.ts";
@@ -50,9 +50,11 @@ const REFUSED_NOTICES = {
   threadCommand: "Commands go to a bot: use a session's thread.",
   noPanelBot: "This panel has no bot to send to.",
   panelBotGone: "The panel's bot is not one of your active bots.",
+  commandWithItems: "A command takes no ticked items. Untick them to send it.",
 } as const;
 
-const isActiveBot = ({ devices }: Where, bot: string) =>
+/** Whether the bot is one of the person's own that is still a device. */
+export const isActiveBot = ({ devices }: Pick<Where, "devices">, bot: string): boolean =>
   devices?.rows.some((row) => row.id === bot && row.kind === "bot" && row.active) ?? false;
 
 /** The five cases: a channel's label sends a prompt, with none a text; a thread of an own active bot a prompt to it, of a removed one nothing, any other a text. */
@@ -66,7 +68,7 @@ export function sendCase(context: Context, draft: Pick<Draft, "label">): SendCas
 
 const blank = (text: string) => /^\p{White_Space}*$/u.test(text);
 
-/** Whether Return sends: the composer ready, no file being read, the list closed, and text beyond blanks (a label alone has none) or a file. */
+/** Whether Return sends: the composer ready, no file being read, the list closed, and text beyond blanks (a label alone has none), a file or a ticked item. */
 export function canSend(context: Context, draft: Draft): boolean {
   if (availabilityOf(context).is !== "ready") return false;
   if (context.busy?.reading || context.busy?.picking) return false;
@@ -74,7 +76,7 @@ export function canSend(context: Context, draft: Draft): boolean {
   const files = draft.pieces.some(
     (p) => p.marker === undefined || draft.markers.includes(p.marker),
   );
-  return files || !blank(draft.text.replaceAll("￼", ""));
+  return files || (draft.refs?.length ?? 0) > 0 || !blank(draft.text.replaceAll("￼", ""));
 }
 
 /** The send the draft asks for, or why there is none: the checks in Swift's order (`submit`). */
@@ -99,7 +101,11 @@ export function plan(context: Context, draft: Draft): Plan {
     return refuse(
       place.thread === undefined ? REFUSED_NOTICES.channelCommand : REFUSED_NOTICES.threadCommand,
     );
-  const made = assemble(draft.text, draft.markers, draft.pieces, where.is === "prompt");
+  const items = draft.refs ?? [];
+  // The command would reach the bot with the items' lines in it.
+  if (items.length > 0 && /^[/!]/.test(draft.text)) return refuse(REFUSED_NOTICES.commandWithItems);
+  const text = composedWith(draft.text, items);
+  const made = assemble(text, draft.markers, draft.pieces, where.is === "prompt");
   if (made.is === "refused") return refuse(made.line);
   const thread = place.thread === undefined ? undefined : refOfKey(place.thread);
   // A thread whose key names no reference must not become a message to the channel's top level.

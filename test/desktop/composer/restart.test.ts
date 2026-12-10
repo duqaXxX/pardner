@@ -9,7 +9,11 @@ import { EventEmitter } from "node:events";
 import { type TestContext, test } from "node:test";
 import type { Phase } from "../../../desktop/host-interface.ts";
 import type { ToLink } from "../../../desktop/link-wire.ts";
-import { createDrafts, followingPhases } from "../../../desktop/main/composer-drafts.ts";
+import {
+  createDrafts,
+  endsPairing,
+  followingPhases,
+} from "../../../desktop/main/composer-drafts.ts";
 import { createLinkClient } from "../../../desktop/main/link-client.ts";
 import type { Sender } from "../../../desktop/main/router.ts";
 
@@ -35,7 +39,10 @@ function rig(t: TestContext) {
     router: { deliverTo: () => {} },
     send: async () => ({ is: "queued", name: "n" }),
   });
-  const publish = followingPhases({ publishPhase: (phase) => void phases.push(phase) }, drafts);
+  const followed: Phase[] = [];
+  const publish = followingPhases({ publishPhase: (phase) => void phases.push(phase) }, drafts, {
+    phase: (phase) => void followed.push(phase),
+  });
   const client = createLinkClient({
     fork: () => {
       const process = new FakeProcess();
@@ -53,6 +60,7 @@ function rig(t: TestContext) {
     client,
     drafts,
     phases,
+    followed,
     processes,
     type,
     text: () => drafts.draft(MAIN, { place: PLACE }).text,
@@ -83,6 +91,8 @@ test("a link process that ends is a restart: its own starting drops no draft, an
   r.restarts(2000);
   r.restarts(4000);
   assert.equal(r.text(), "an unsent message");
+  assert.deepEqual(r.followed, r.phases, "the windows are told every phase too");
+  assert.deepEqual(r.followed.filter(endsPairing), [], "and none of a restart ends the pairing");
 });
 
 test("the first starting a re-forked process tells is a replay of the restart, and drops nothing", (t) => {
@@ -116,6 +126,27 @@ test("a pairing that ends drops the drafts, and so does a first starting with no
   r.type("two");
   r.says({ is: "starting" });
   assert.equal(r.text(), "", "no process ended: the child's starting is the pairing's");
+});
+
+test("a pairing ends at every phase but paired, a starting and a failed fault", () => {
+  const ends: Record<Exclude<Phase["is"], "fault">, boolean> = {
+    starting: false,
+    paired: false,
+    "setting-up": true,
+    removed: true,
+    "keys-missing": true,
+    unpaired: true,
+    sheet: true,
+    enrolling: true,
+    joining: true,
+    recovering: true,
+    "put-back": true,
+    "link-faulted": true,
+  };
+  for (const [is, ended] of Object.entries(ends))
+    assert.equal(endsPairing({ is } as Phase), ended, is);
+  assert.equal(endsPairing({ is: "fault", kind: "failed", advice: "" }), false);
+  assert.equal(endsPairing({ is: "fault", kind: "malformed-store", advice: "" }), true);
 });
 
 test("after the link stopped five times, Retry forks it again and that starting is a restart too", async (t) => {

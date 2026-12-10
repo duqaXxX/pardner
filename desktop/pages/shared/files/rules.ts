@@ -1,8 +1,8 @@
 /**
  * What a page decides about a file before it draws it (the Swift `MessageFiles`, `FileRow`, `ThumbnailRow` and
- * `Thumbnail`): which bytes are an image, which names and messages ask for one, and the words of a size.
+ * `Thumbnail`): which bytes are an image, which names and messages ask for one, a text file's first lines and the words of a size.
  */
-import { shown } from "../markdown/marks.ts";
+import { characters, shown } from "../markdown/marks.ts";
 import type { Body, FileInfo } from "../reading/message.ts";
 
 /** The four types drawn as an image, each with its first bytes; `null` stands for any byte (a WebP's length). */
@@ -26,14 +26,52 @@ function lastPart(path: string): string {
   return end === 0 ? "" : path.slice(path.lastIndexOf("/", end - 1) + 1, end);
 }
 
-const EXTENSIONS: ReadonlySet<string> = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(["txt", "md", "csv"]);
 
-/** Whether `name` ends in an image extension, as the system reads extensions: `.png` and `..png` have none. */
-export function isImageName(name: string): boolean {
+/** The extension of `name` in lower case, as the system reads extensions: `.png` and `..png` have none. */
+function extensionOf(name: string): string {
   const last = lastPart(name);
   const dot = last.lastIndexOf(".");
   const stem = last.slice(0, Math.max(dot, 0));
-  return stem !== "" && stem !== "." && EXTENSIONS.has(last.slice(dot + 1).toLowerCase());
+  return stem !== "" && stem !== "." ? last.slice(dot + 1).toLowerCase() : "";
+}
+
+/** Whether `name` ends in an image extension. */
+export const isImageName = (name: string): boolean => IMAGE_EXTENSIONS.has(extensionOf(name));
+
+/** Whether `name` is a text file's, whose card may show its first lines. */
+export const isTextName = (name: string): boolean => TEXT_EXTENSIONS.has(extensionOf(name));
+
+/** The most bytes of a file whose card shows its first lines (`Thumbnail.mostBytes`). */
+export const PREVIEW_MOST = 20 << 20;
+/** The Characters of the page's monospace at 10px (0.6 em each) that fit the card's page, 480 wide less 8 each side. */
+export const PREVIEW_COLUMNS = 77;
+const PREVIEW_PREFIX = 4096;
+const PREVIEW_LINES = 12;
+/** What the system reads as a line end. */
+const LINE_END = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/;
+
+/**
+ * The first lines of a file that is wholly UTF-8 text with no NUL, each cut to the card's columns, with no empty one at the end (`firstLines`
+ * of the Swift app): from its first bytes alone, so that one long line is not read. None for any other bytes, a file over `PREVIEW_MOST` and a
+ * text that says nothing.
+ */
+export function firstLines(bytes: Uint8Array): string[] | undefined {
+  if (bytes.length > PREVIEW_MOST || bytes.includes(0)) return undefined;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+  // A stream's decoder holds back the character that the cut would split.
+  const head = new TextDecoder().decode(bytes.subarray(0, PREVIEW_PREFIX), { stream: true });
+  const lines = head
+    .split(LINE_END)
+    .slice(0, PREVIEW_LINES)
+    .map((line) => characters(line).slice(0, PREVIEW_COLUMNS).join(""));
+  while (lines.at(-1) === "") lines.pop();
+  return lines.some((line) => /\S/.test(line)) ? lines : undefined;
 }
 
 /** Whether a message draws its files under its text: a person's prompt, or a person's text. A bot's file is its own body. */

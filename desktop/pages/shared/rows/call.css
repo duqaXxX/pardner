@@ -289,9 +289,14 @@
   color: var(--color-muted);
 }
 
-.pd-body-fold {
-  display: block;
+.pd-body-foot {
+  display: flex;
+  gap: 12px;
   margin: 0 var(--space-preview-pad-x) var(--space-preview-pad-y);
+}
+
+.pd-body-fold,
+.pd-body-open {
   padding: 0;
   border: 0;
   background: transparent;

@@ -2,7 +2,7 @@
  * `npm run pack:desktop -- <release|dev> [out folder]`: packs the app by hand, as Electron's page on
  * application distribution describes (electronjs.org/docs/latest/tutorial/application-distribution,
  * "manual distribution"): a copy of the prebuilt `Electron.app`, the app's files in
- * `Contents/Resources/app`, the names and the identifier in `Info.plist`, the executable renamed
+ * `Contents/Resources/app`, the names, the identifier and the quarantine key in `Info.plist`, the executable renamed
  * (Electron reads "packaged" from it), the fuses, then an ad hoc signature. No archive: its
  * integrity check has no anchor without a real signature (design 6). The app holds what the pack
  * builds itself, in a folder of its own that is removed after: the pages and the preload by Vite,
@@ -142,6 +142,9 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
     ...["-c", set_("CFBundleShortVersionString", version)],
     ...["-c", set_("CFBundleVersion", version)],
     ...["-c", set_("CFBundleExecutable", name)],
+    // macOS then marks every file the app creates as downloaded, a saved file among them (P8 design,
+    // "Save"; its own stores still load, probe 2026-12-10).
+    ...["-c", "Add :LSFileQuarantineEnabled bool true"],
     plist,
   ]);
   renameSync(join(app, "Contents", "MacOS", "Electron"), join(app, "Contents", "MacOS", name));
