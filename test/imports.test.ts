@@ -348,7 +348,7 @@ test("the layers and the seams import neither the protocol package nor its platf
   assert.ok(refusal("host/program.ts", "../protocol/platform.ts"));
 });
 
-test("the shared dial imports node:crypto, node:tls and the protocol, and the relay chat alone imports it", () => {
+test("the shared dial imports node:crypto, node:tls and the protocol; the relay chat imports it, and the other layers, the seams, the relay server and the protocol package do not", () => {
   assert.equal(refusal("relay-link/tls.ts", "node:tls"), null);
   assert.equal(refusal("relay-link/tls.ts", "node:crypto"), null);
   assert.equal(refusal("relay-link/tls.ts", "../protocol/labels.ts"), null);

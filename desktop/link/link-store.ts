@@ -342,8 +342,11 @@ export class LinkStore {
   }
 
   /**
-   * `link-ids` cut to `from` ids, then `bytes` appended and flushed. A cut past the file's end would
-   * fill the gap with zeros, read later as ids the relay never gave: refused.
+   * `bytes` written at id `from` of `link-ids` and flushed, then the file cut to their end. The cut
+   * comes last so that a write that fails before any byte lands leaves the ids already stored (a
+   * failure part-way through a write over stored ids leaves those half replaced: accepted, it was
+   * the loss of them all before); bytes left past `count` by a crash between the two are never read. A write past the file's end would fill the gap with zeros,
+   * read later as ids the relay never gave: refused.
    */
   #append(from: number, bytes: Uint8Array): void {
     let fd: number;
@@ -358,13 +361,17 @@ export class LinkStore {
     }
     try {
       if (fstatSync(fd).size < from * ID) throw new StoreError("a cut past the ids file's end");
-      ftruncateSync(fd, from * ID);
       for (let done = 0; done < bytes.length; ) {
         const n = writeSync(fd, bytes, done, bytes.length - done, from * ID + done);
         if (n === 0) throw new Error("the write made no progress");
         done += n;
       }
       fsyncSync(fd);
+      const end = from * ID + bytes.length;
+      if (fstatSync(fd).size > end) {
+        ftruncateSync(fd, end);
+        fsyncSync(fd);
+      }
     } catch (error) {
       throw error instanceof StoreError
         ? error

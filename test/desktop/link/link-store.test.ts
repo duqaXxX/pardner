@@ -365,6 +365,27 @@ test("a write of another shape is a mismatch, and nothing is written", () => {
   assert.deepEqual(readdirSync(place), []);
 });
 
+test("a write of ids that fails leaves the ids already stored", () => {
+  const place = folder();
+  const store = open(place);
+  const all = Array.from({ length: 12 }, (_, i) => id(i + 1));
+  write(store, kept(0, all, 12));
+  const real = fs.writeSync;
+  const full = mock.method(fs, "writeSync", () => {
+    throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+  });
+  syncBuiltinESMExports();
+  try {
+    // The writer's own ids from 10 on, as a replay writes them again.
+    assert.throws(() => write(store, kept(10, [id(90), id(91)], 12)), StoreError);
+  } finally {
+    full.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(fs.writeSync, real);
+  assert.deepEqual(reload(place)?.ids, all);
+});
+
 test("an ids file that cannot be read now throws and cuts nothing", () => {
   const place = folder();
   write(open(place), kept(0, [id(1), id(2)], 2));
