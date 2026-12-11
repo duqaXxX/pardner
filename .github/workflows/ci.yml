@@ -1,8 +1,9 @@
 # Runs on every pull request, and on main for the commits a release can be tagged on (see `on`
-# below). Three jobs, kept separate: a leak is not a
-# reason to stop reporting a broken test, nor the reverse, so a red check names what broke. The
-# tests run on macOS alone, the one system the daemon supports; lint and types run on Linux, which
-# claims no support.
+# below). The jobs are kept separate: a leak is not a reason to stop reporting a broken test, nor the
+# reverse, so a red check names what broke. The tests run on macOS alone, the one system the daemon
+# supports, as three jobs at once and a fourth, `Tests (macOS)`, that reports their result; lint and
+# types run on Linux, which claims no support. The main ruleset requires three checks by name:
+# `Sensitive-data scan`, `Types and lint` and `Tests (macOS)`.
 name: CI
 
 on:
@@ -71,12 +72,14 @@ jobs:
       # Reports rather than rewrites: CI never edits the code under review.
       - run: npm run lint
       # The tests run from the sources with the types stripped, so a type error survives a green
-      # suite (the `systems` job below).
+      # suite (the macOS test jobs below).
       - run: npm run typecheck
 
-  # The unit tests, on macOS alone. They start no Claude Code process and open no connection.
-  systems:
-    name: Tests (macOS)
+  # The unit tests, on macOS alone. They start no Claude Code process and open no connection. They run as three jobs
+  # at once, so that a pull request waits for the slowest of them and not for their sum (28 min 49 s in
+  # series, 2026-12-11: 10 min, 13.5 min and 4 min). Each installs and fetches Electron for itself.
+  node-tests:
+    name: Node tests (macOS)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,10 +94,56 @@ jobs:
       # The Electron binary is no part of `npm ci`: its download is checked against the package's checksums.json.
       - run: npm run electron:fetch
       - run: npm test
-      # The Electron app in real hidden windows, and its packed sets. The limit leaves room for a slow
-      # hosted runner: the step has taken from 2 to over 10 minutes (2026-12-09).
+
+  # The Electron app in real hidden windows, and its packed sets. The limit leaves room for a slow
+  # hosted runner: the step has taken from 2 to over 10 minutes (2026-12-09).
+  desktop-tests:
+    name: Desktop tests (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run electron:fetch
       - run: npm run test:desktop
         timeout-minutes: 30
-      # The protocol, platform and relay tests a second time, on the Node that Electron ships.
+
+  # The protocol, platform and relay tests a second time, on the Node that Electron ships.
+  electron-node-tests:
+    name: Electron Node tests (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run electron:fetch
       - run: npm run test:electron-node
         timeout-minutes: 15
+
+  # The required check of the main ruleset keeps its name, `Tests (macOS)`, so that the ruleset needs no change; this job
+  # runs nothing and is the one place that says whether the three above passed. `if: always()` is what keeps it
+  # from being skipped when one of them fails: a skipped required check counts as passing. Anything but `success`
+  # (failed, cancelled, skipped) fails it.
+  tests-result:
+    name: Tests (macOS)
+    needs: [node-tests, desktop-tests, electron-node-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || exit 1
+          done

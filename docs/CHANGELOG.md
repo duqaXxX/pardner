@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- CI runs the macOS tests as three jobs at once (`npm test`, `npm run test:desktop`, `npm run test:electron-node`) and a fourth job, `Tests (macOS)`, that reports their result under the name the main ruleset requires, so a pull request waits for the slowest of them. In series they took 28 min 49 s on pull request #446.
+
 ### Removed
 
 - The Swift app: its folder `app/`, its tests and its two CI jobs, `App tests (macOS)` and `App on macOS 15`. The app

@@ -22,6 +22,10 @@
  * test does not follow YAML anchors, reusable workflows, a cache an action opens that these
  * inputs do not switch off, or a workspace path held in a variable before the `docker run`.
  *
+ * And the three checks the main ruleset requires by name, which `ci.yml` must keep reporting (a renamed job leaves a
+ * required check that never reports, and no pull request merges). `Tests (macOS)` only reports the result of the macOS
+ * test jobs, and it must run, and fail, when one of them fails; no step of `ci.yml` may ignore its own failure.
+ *
  * And one rule about when CI runs: `ci.yml` runs on `main` only for a push that changes
  * `package.json`, the file `release.yml` reads the version from, and `release.yml` asks for that
  * push run on the tagged commit. The last test pins the two together.
@@ -515,4 +519,78 @@ test("ci.yml runs on main for the commit that sets the version, where release.ym
   const release = readFileSync(join(DIR, "release.yml"), "utf8");
   assert.match(release, /require\("\.\/package\.json"\)\.version/);
   assert.match(release, /actions\/workflows\/ci\.yml\/runs\?head_sha=\$SHA&event=push&branch=main/);
+});
+
+/** The jobs of a workflow as `id` -> the text of the job, read from the lines two spaces in under `jobs:`. */
+function jobsOf(text: string): Map<string, string> {
+  const jobs = new Map<string, string>();
+  const lines = text.slice(text.indexOf("\njobs:\n") + 1).split("\n");
+  let id: string | null = null;
+  for (const line of lines.slice(1)) {
+    const head = /^ {2}([\w-]+):\s*$/.exec(line);
+    if (head) {
+      id = head[1] as string;
+      jobs.set(id, "");
+    } else if (id !== null && !/^\s*#/.test(line)) {
+      jobs.set(id, `${jobs.get(id)}${line}\n`);
+    }
+  }
+  return jobs;
+}
+
+const nameOf = (job: string): string | undefined => /^ {4}name: (.*)$/m.exec(job)?.[1]?.trim();
+
+test("ci.yml reports the three checks the main ruleset requires", () => {
+  const jobs = jobsOf(readFileSync(join(DIR, "ci.yml"), "utf8"));
+  const names = [...jobs.values()].map(nameOf);
+  for (const required of ["Sensitive-data scan", "Types and lint", "Tests (macOS)"]) {
+    assert.equal(
+      names.filter((name) => name === required).length,
+      1,
+      `exactly one job is named ${required}`,
+    );
+  }
+});
+
+test("`Tests (macOS)` runs nothing, needs every macOS test job and runs even when one of them fails", () => {
+  const jobs = jobsOf(readFileSync(join(DIR, "ci.yml"), "utf8"));
+  const report = [...jobs].find(([, job]) => nameOf(job) === "Tests (macOS)");
+  assert.ok(report, "ci.yml has the job");
+  const [reportId, job] = report;
+  const macJobs = [...jobs]
+    .filter(([id, text]) => id !== reportId && /runs-on: macos-/.test(text))
+    .map(([id]) => id);
+  assert.equal(macJobs.length, 3, "three jobs run the tests on macOS");
+  const needs = /^ {4}needs: \[(.*)\]\s*$/m
+    .exec(job)?.[1]
+    ?.split(",")
+    .map((id) => id.trim());
+  assert.deepEqual(
+    [...(needs ?? [])].sort(),
+    [...macJobs].sort(),
+    "it needs every macOS job, and no other, in the inline form `needs: [a, b, c]`",
+  );
+  // A skipped required check counts as passing: without `always()` a failed job would let this one be skipped.
+  assert.match(job, /^ {4}if: always\(\)\s*$/m);
+  assert.match(job, /RESULTS: \$\{\{ join\(needs\.\*\.result, ' '\) \}\}/);
+  assert.match(job, /\[ "\$result" = "success" \] \|\| exit 1/);
+  assert.doesNotMatch(job, /uses: |npm /, "it installs and tests nothing");
+  assert.match(job, /^ {4}runs-on: ubuntu-/m, "it runs where it costs least");
+});
+
+test("each test command runs in exactly one macOS job", () => {
+  const jobs = jobsOf(readFileSync(join(DIR, "ci.yml"), "utf8"));
+  const macJobs = [...jobs.values()].filter((text) => /runs-on: macos-/.test(text));
+  for (const command of ["npm test", "npm run test:desktop", "npm run test:electron-node"]) {
+    const where = macJobs.filter((text) =>
+      text.split("\n").some((line) => line.trim() === `- run: ${command}`),
+    );
+    assert.equal(where.length, 1, `${command} runs in one job`);
+  }
+});
+
+test("no step of ci.yml ignores its own failure", () => {
+  const ci = codeOf(readFileSync(join(DIR, "ci.yml"), "utf8")).join("\n");
+  // With it, a red `npm test` gives a green job, and a green `Tests (macOS)` rests on that job's say-so.
+  assert.doesNotMatch(ci, /continue-on-error/);
 });

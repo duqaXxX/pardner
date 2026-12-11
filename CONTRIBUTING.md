@@ -179,8 +179,10 @@ Prose, comments and commit messages are English; `test/docs.test.ts` (markdown) 
 `test/english.test.ts` (source comments) fail on an Italian paragraph.
 
 CI runs the tests on macOS, the one system the daemon supports, and lint and types on Linux, which
-claims no support. `Tests (macOS)` runs `npm test` and then the app's two runs of tests ([Building the
-app](#building-the-app)), and `Sensitive-data scan` checks the pushed diff for secrets and private
+claims no support. `Tests (macOS)` reports three jobs that run at once: `npm test`, the app's windows and packed sets
+(`npm run test:desktop`) and the protocol, platform and relay tests on Electron's Node (`npm run
+test:electron-node`; [Building the app](#building-the-app)). It fails when any of the three does, and it is
+the check the main ruleset requires by that name. `Sensitive-data scan` checks the pushed diff for secrets and private
 text (`.github/scripts/scan-sensitive-diff.sh`). CodeQL (`codeql.yml`) and `published-text-scan.yml`,
 which scans the text of issues, pull requests and comments, are workflows of their own. A pull
 request is ready once every job is green. `npm run test:linux` runs the suite in Docker (the Node of `.node-version` unless `PARDNER_LINUX_IMAGE` names another image, a clean copy, a user that is not
