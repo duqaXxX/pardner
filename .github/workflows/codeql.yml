@@ -1,5 +1,5 @@
 # CodeQL in advanced setup, in place of default setup: Swift's autobuild, which default setup runs,
-# builds Xcode projects alone, and the one Swift file the app ships is compiled by a step of the job. Each category
+# builds Xcode projects alone, and the one Swift file the app ships is built by a script. Each category
 # is the one default setup used; whether the alerts on main keep their history across the switch is not
 # documented and is checked on main after it.
 name: CodeQL
@@ -47,6 +47,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The key addon's build reads Node-API's headers from the Node it finds; it needs no package.
+      # No npm cache: a restored cache is code the job runs that no commit reviewed.
+      - if: matrix.language == 'swift'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
@@ -54,17 +61,12 @@ jobs:
           # TRAP caching restores, on a pull request, a cache saved on the default branch's scope.
           trap-caching: false
       # The Electron app's key addon (`desktop/native/keystore.swift`), the one Swift file the app ships (test
-      # fixtures hold probes). Only its compile is traced: the extractor reads what `swift-frontend` compiles
-      # (github/codeql, swift/tools/tracing-config.lua), and the tracer copies and re-signs every toolchain
-      # binary a traced process starts (github/codeql issue 22275: 133 binaries, about 4.3 minutes, closed
-      # not planned), so the bridge (Objective-C++, which CodeQL does not support: codeql.github.com,
-      # supported languages), the link and `codesign` of `desktop/native/build.sh` stay out of it. The flags
-      # are that script's own for the file (`test/github/workflows.test.ts` pins them). The run before this
-      # change took 8 min 6 s in this step on pull request 447 (2026-12-11).
+      # fixtures hold probes): the script that builds the app builds it, for the runner's own architecture. The extractor reads what
+      # `swift-frontend` compiles (github/codeql, swift/tools/tracing-config.lua). The bridge beside it
+      # is Objective-C++, which CodeQL does not support (codeql.github.com, supported languages), so
+      # no other language is listed for it.
       - if: matrix.language == 'swift'
-        run: >-
-          swiftc -O -target "$(uname -m)-apple-macos13.0" -parse-as-library -module-name KeyStore
-          -emit-object desktop/native/keystore.swift -o "$RUNNER_TEMP/keystore.o"
+        run: desktop/native/build.sh "$RUNNER_TEMP/addon"
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}

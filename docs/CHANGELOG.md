@@ -7,15 +7,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- CodeQL's Swift analysis traces only the compile of the key addon's one Swift file (`desktop/native/keystore.swift`), no longer the whole of `desktop/native/build.sh` (the Objective-C++ bridge, the link and `codesign`), and no longer sets up Node. CodeQL's tracer copies and re-signs each toolchain binary a traced process starts; the step took 8 min 6 s on pull request #447 (2026-12-11).
 - The CI job `Desktop tests (macOS)` runs only the real-window files of `test/desktop/` (`npm run test:desktop -- --windows-only`): its `.test.ts` files are the ones `npm test` already runs in `Node tests (macOS)`, and ran twice. They were 71% of the tests and 12% of the time (measured on the Mac mini, 2026-12-11; about 70 s of the hosted runner's job is an estimate). `npm run test:desktop` without the flag runs both, as before.
 - CI runs the macOS tests as three jobs at once (`npm test`, `npm run test:desktop`, `npm run test:electron-node`) and a fourth job, `Tests (macOS)`, that reports their result under the name the main ruleset requires, so a pull request waits for the slowest of them. In series they took 28 min 49 s on pull request #446.
 
 ### Removed
 
 - The Swift app: its folder `app/`, its tests and its two CI jobs, `App tests (macOS)` and `App on macOS 15`. The app
-  is the Electron one in `desktop/`, which needs macOS 13 or later. CodeQL's Swift analysis compiles the app's key addon
-  (`desktop/native/keystore.swift`), and the pages' design tokens are `desktop/pages/shared/tokens.json`. Earlier entries
+  is the Electron one in `desktop/`, which needs macOS 13 or later. CodeQL's Swift analysis builds the app's key addon
+  (`desktop/native/build.sh`), and the pages' design tokens are `desktop/pages/shared/tokens.json`. Earlier entries
   below name files of the Swift app, which are in the git history.
 
 ### Added

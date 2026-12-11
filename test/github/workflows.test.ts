@@ -623,36 +623,3 @@ test("the desktop job leaves out the `.test.ts` files only because `npm test` ru
     "and takes out none of them",
   );
 });
-
-test("CodeQL's Swift step compiles the key addon's file with the flags of build.sh, and nothing else", () => {
-  const root = join(import.meta.dirname, "..", "..");
-  const codeql = codeOf(readFileSync(join(DIR, "codeql.yml"), "utf8"))
-    .join("\n")
-    .replace(/\s*\n\s+/g, " ");
-  const script = readFileSync(join(root, "desktop", "native", "build.sh"), "utf8");
-  const floor = script.match(/^FLOOR=(\S+)$/m)?.[1];
-  assert.ok(floor, "build.sh names its macOS floor");
-  assert.ok(
-    codeql.includes(
-      `swiftc -O -target "$(uname -m)-apple-macos${floor}" -parse-as-library -module-name KeyStore -emit-object desktop/native/keystore.swift`,
-    ),
-    "the compile of keystore.swift, as build.sh does it",
-  );
-  assert.ok(
-    script.includes("-parse-as-library -module-name KeyStore -emit-object"),
-    "build.sh still compiles it so",
-  );
-  // Only a step between `init` and `analyze` is traced, and only the Swift entry has a Swift compiler to run.
-  const text = readFileSync(join(DIR, "codeql.yml"), "utf8");
-  const compile = text.indexOf("swiftc -O");
-  assert.ok(
-    text.indexOf("codeql-action/init@") < compile &&
-      compile < text.indexOf("codeql-action/analyze@"),
-  );
-  assert.match(
-    text.slice(text.lastIndexOf("      - ", compile)),
-    /^ {6}- if: matrix\.language == 'swift'\n {8}run:/,
-  );
-  // What CodeQL does not read stays out of the traced job: every traced binary costs minutes on a hosted runner.
-  assert.doesNotMatch(codeql, /build\.sh|clang|codesign|setup-node/);
-});
