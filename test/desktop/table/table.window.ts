@@ -121,9 +121,14 @@ test("a window of a table of one row keeps the least height, and a tall one stop
   assert.ok(((await heights()).at(-1) ?? 0) >= 100);
   await table(grid(2, "x", 400));
   await waitFor("the fit", async () => (await heights()).length > 0);
-  const screen = await page.eval<number>("screen.availHeight");
-  const last = (await heights()).at(-1) ?? 0;
-  assert.ok(last <= Math.min(screen - 40, 4000) && last >= 100, `${last} on ${screen}`);
+  // The screen's height is set here: the real one can change between the page's read and the test's.
+  await page.eval(`(() => {
+    Object.defineProperty(screen, "availHeight", { get: () => 500, configurable: true });
+    // A taller content box is what the page's observer hears: padding alone is not part of it.
+    document.querySelector(".pd-table-pad").appendChild(document.createElement("div")).style.height = "1px";
+    return true;
+  })()`);
+  await waitFor("the screen's limit", async () => (await heights()).at(-1) === 460);
 });
 
 test("a window resized sideways keeps the height its owner gave it: one height is sent once", async () => {
