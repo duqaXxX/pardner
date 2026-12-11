@@ -15,6 +15,7 @@ import { pack, SETS } from "../../../desktop/build/pack.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
+import { quietData } from "../window/quiet.ts";
 import { finish, launch } from "../window/run.ts";
 import { waitFor } from "../window/wait.ts";
 import { blobs } from "./app-driver.ts";
@@ -92,6 +93,7 @@ test("a packed app pairs through a real relay, and a killed link comes back pair
   const home = realpathSync(tempDirSync("pardner-home-"));
   mkdirSync(join(home, "Library"));
   const data = join(home, "Library", "Application Support", identifier);
+  quietData(data);
   const child = launch(executable, ["--remote-debugging-port=0"], { CFFIXED_USER_HOME: home });
   const done = finish(child, 600_000);
   const app = child.pid as number;

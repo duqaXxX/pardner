@@ -145,6 +145,25 @@ test("Notifications has three rows, all on by default, with their details and no
   assert.deepEqual(await problems(page), []);
 });
 
+test("a refusal of macOS is said under Notifications, read when the pane shows and when the window comes back", async () => {
+  await open(page, "Notifications", { notificationAccess: "refused" });
+  await page.until(
+    "document.querySelector('.pd-settings-detail')?.textContent.startsWith('macOS')",
+  );
+  assert.deepEqual(await details(), [
+    "macOS does not allow notifications from Pardner: System Settings, Notifications.",
+    "A request that needs you, with its command and Allow or Deny.",
+    "When the work a prompt started has ended.",
+  ]);
+  // The owner allows them in System Settings and comes back: the next delivery was met.
+  await page.set({ notificationAccess: "allowed" });
+  await page.eval("(() => { window.dispatchEvent(new Event('focus')); })()");
+  await page.until(
+    "!document.querySelector('.pd-settings-detail').textContent.startsWith('macOS')",
+  );
+  assert.equal((await details()).length, 2);
+});
+
 test("the two kinds are off while Notifications is No", async () => {
   await open(page, "Notifications");
   await becomes("Notifications", "Yes");

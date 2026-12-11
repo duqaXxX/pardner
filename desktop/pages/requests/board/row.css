@@ -419,7 +419,13 @@
   white-space: normal;
 }
 
+/* The same card in the row itself (the menu bar panel), whose list scrolls what it is too high for. */
+.pd-board-open {
+  padding: 6px 12px 4px;
+}
+
 /* A popover is no list: its window does not select, so the command and the input here do. */
-.pd-board-whole .pd-card-mono {
+.pd-board-whole .pd-card-mono,
+.pd-board-open .pd-card-mono {
   user-select: text;
 }

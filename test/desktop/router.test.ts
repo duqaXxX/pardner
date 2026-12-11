@@ -28,10 +28,12 @@ import {
 } from "../../desktop/main/router.ts";
 import {
   BOUND,
+  DONE,
   FILE_OPEN,
   FORM,
   GOOD,
   ID,
+  NOTICE,
   OTHER,
   OWN,
   PANEL,
@@ -651,6 +653,81 @@ test("the phase and the gate are published by publishPhase alone, so the recover
   // @ts-expect-error nor the gate
   h.router.deliver("link:gate", "paired");
   assert.equal(await h.router.route(main, "pairing:recovery-key", []), null);
+});
+
+// The menu panel's page, the menu bar item and the notifications (P10 design 4.2)
+
+for (const channel of ["panel:state", "notify:show", "notify:remove", "notify:delivered"] as const)
+  test(`${channel} reaches its handler from the menu panel, and is refused from every other window`, async () => {
+    const h = harness();
+    const panel = h.open("menu-panel");
+    for (const good of goods(channel))
+      await h.router.route(panel, channel, good === undefined ? [] : [good]);
+    assert.equal(h.heard.length, goods(channel).length);
+    assert.ok(h.heard.every((entry) => entry.from.kind === "menu-panel"));
+    h.heard.length = 0;
+    const others = [
+      ...KINDS.filter((kind) => kind !== "menu-panel").map((kind) => ({ kind, ...h.open(kind) })),
+      // The two bound windows have rules of their own.
+      { kind: "a bound issue", ...h.open("issue", CONTENT.issue) },
+      {
+        kind: "a set-up",
+        ...h.open("form", {
+          kind: "form",
+          form: { is: "setup", channel: ID, bot: ID, mode: "first" },
+        }),
+      },
+    ];
+    for (const { kind, ...from } of others)
+      for (const good of goods(channel))
+        await assert.rejects(
+          h.router.route(from, channel, good === undefined ? [] : [good]),
+          new RegExp(`refused: ${channel} \\(not allowed\\)`),
+          kind,
+        );
+    assert.deepEqual(h.heard, []);
+  });
+
+for (const [event, payload, kinds] of [
+  ["notify:press", { id: NOTICE, button: "first" }, ["menu-panel"]],
+  ["notify:press", { id: DONE, button: "second" }, ["menu-panel"]],
+  ["window:edit", "undo", ["main", "composer"]],
+  ["window:edit", "redo", ["main", "composer"]],
+] as const)
+  test(`${event} (${JSON.stringify(payload).slice(0, 20)}) is heard by ${kinds.join(" and ")} alone, and never replayed`, () => {
+    const h = harness();
+    const windows = KINDS.map((kind) => ({ kind, ...h.open(kind) }));
+    h.router.deliver(event, payload as never);
+    for (const { id } of windows) h.router.deliverTo(id, event, payload as never);
+    const expected = windows
+      .filter(({ kind }) => (kinds as readonly string[]).includes(kind))
+      .map(({ id }) => ({ id, channel: event, payload }));
+    assert.deepEqual(h.sent, [...expected, ...expected]);
+    h.sent.length = 0;
+    for (const { id } of windows) h.load(id);
+    assert.deepEqual(h.sent, []);
+  });
+
+test("window:show-main takes inChannel from the main window and the menu panel, and so does the main window's content", async () => {
+  const h = harness();
+  for (const kind of ["main", "menu-panel"] as const) {
+    const from = h.open(kind);
+    for (const inChannel of [true, false]) {
+      const asked = { channel: ID, thread: "t", inChannel };
+      await h.router.route(from, "window:show-main", [asked]);
+      await h.router.route(from, "window:open", [{ content: { kind: "main", ...asked } }]);
+    }
+    for (const bad of ["true", 1, null])
+      await refused(
+        h.router.route(from, "window:show-main", [{ channel: ID, inChannel: bad }]),
+        /\(wrong shape\)/,
+      );
+  }
+  assert.equal(h.heard.length, 8);
+  await refused(
+    h.router.route(h.open("settings"), "window:show-main", [{ channel: ID, inChannel: true }]),
+    /refused: window:show-main \(not allowed\)/,
+  );
 });
 
 // Events

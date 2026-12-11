@@ -5,7 +5,7 @@
  * check. What no getter shows is proved by behaviour in the other suites of this folder.
  */
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -13,6 +13,7 @@ import { electronBinary } from "../../../desktop/build/electron-binary.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { HOST_METHODS } from "../fake-host.ts";
 import { testPages } from "./pages.ts";
+import { quietData } from "./quiet.ts";
 import { finish, launch, runScenario, startScenario } from "./run.ts";
 
 const DESKTOP = join(import.meta.dirname, "..", "..", "..", "desktop");
@@ -156,7 +157,7 @@ test("the product's entry, unpackaged, names its data folder by the identifier",
   const realFolder = join(homedir(), "Library", "Application Support", identifier);
   const existedBefore = existsSync(realFolder);
   const folder = join(home, "Library", "Application Support", identifier);
-  mkdirSync(join(home, "Library"), { recursive: true });
+  quietData(folder);
   const child = launch(electronBinary(), [DESKTOP], { CFFIXED_USER_HOME: home });
   const done = finish(child, 120_000);
   const deadline = Date.now() + 90_000;

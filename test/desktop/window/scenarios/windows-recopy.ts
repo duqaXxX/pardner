@@ -1,5 +1,5 @@
-import { BrowserWindow } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { appWindows } from "../app-windows.ts";
 import { CONTENT } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
@@ -16,7 +16,7 @@ export default async function (running: Running) {
     main.webContents.executeJavaScript(
       `host.openWindow({ content: ${JSON.stringify(CONTENT.file)}, held: { bytes: new TextEncoder().encode(${JSON.stringify(text)}), name: "a b.txt", sender: "Mini", isBot: true, line: "/srv/a b.txt" } }).then(() => true)`,
     );
-  const others = () => BrowserWindow.getAllWindows().filter((window) => window !== main);
+  const others = () => appWindows(running).filter((window) => window !== main);
 
   await open("first");
   const [file] = others();

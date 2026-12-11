@@ -6,6 +6,9 @@
  */
 import type { Hex } from "../reading/ids.ts";
 
+/** The reader's input, which ends a reveal. Never a `scroll`, which a reveal makes itself. */
+export const REVEAL_INPUTS = ["wheel", "pointerdown", "keydown"] as const;
+
 export function createReveal() {
   let wanted: { channel: Hex; root: string } | undefined;
   const listeners = new Set<() => void>();

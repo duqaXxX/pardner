@@ -7,9 +7,11 @@ import type { Channel } from "../../shared/reading/channel.ts";
 import { memo, waiting as waitingIn } from "../../shared/reading/derived.ts";
 import { type BoardInputs, ENDED_FIRST } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
+import { channelName, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { HistoryState } from "../../shared/reading/store.ts";
 import { isSession } from "../../shared/reading/thread.ts";
+import { sectionPath, treeOf } from "../../sidebar/model/tree.ts";
 import { placeKey, type ReadMarks } from "./read-marks.ts";
 import { type Row, sessionOf } from "./rows.ts";
 
@@ -47,6 +49,17 @@ export interface Board {
 /** The channels the sidebar lists, by id: every one read but the hidden Panels one. */
 export const listedChannels = (reading: ReadingState): readonly Hex[] =>
   [...reading.channels.keys()].filter((id) => id !== reading.arrangement.panels).sort();
+
+/** What a row's line names (`SessionRowLook`): the `#channel`, the bot's name and the sections the channel sits in. */
+export function rowLooks(reading: ReadingState) {
+  const held = listedChannels(reading).map((id) => ({ id, waiting: 0 }));
+  const tree = treeOf(held, reading.arrangement.sections);
+  return (row: Pick<Row, "channel" | "bot">) => ({
+    channel: channelName(row.channel, reading),
+    bot: senderName(row.bot, reading),
+    path: sectionPath(tree, row.channel),
+  });
+}
 
 /** The count on the sidebar's `Sessions` entry, without the rows: the sum of the channels' badges. */
 export const waitingTotal = (

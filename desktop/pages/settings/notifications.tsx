@@ -1,9 +1,32 @@
 /** The Notifications pane (`NotificationsPane`): whether this Mac notifies, and of which kinds. */
+import { useEffect, useState } from "react";
+import type { Results } from "../../host-interface.ts";
+import { host } from "./host.ts";
 import { Pane, YesNoRow } from "./pane.tsx";
 import { storePref, usePrefs } from "./source.ts";
 
+/** The line under `Notifications` when the last delivery met a refusal. */
+const REFUSAL = "macOS does not allow notifications from Pardner: System Settings, Notifications.";
+
+/** Whether macOS refused the last notification, read when the pane shows and when the window comes back. */
+function useRefused(): boolean {
+  const [access, setAccess] = useState<Results["notifications:access"]>();
+  useEffect(() => {
+    const read = () =>
+      void host
+        .notificationAccess()
+        .then(setAccess)
+        .catch(() => {});
+    read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, []);
+  return access === "refused";
+}
+
 export function NotificationsPane() {
   const prefs = usePrefs();
+  const refused = useRefused();
   // The kinds are off while Notifications is No.
   const off = prefs?.notifications === false;
   return (
@@ -11,6 +34,7 @@ export function NotificationsPane() {
       <YesNoRow
         label="Notifications"
         value={prefs?.notifications}
+        detail={refused ? REFUSAL : undefined}
         onChoose={(notifications) => storePref({ notifications })}
       />
       <YesNoRow

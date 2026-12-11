@@ -4,12 +4,12 @@
  * "manual distribution"): a copy of the prebuilt `Electron.app`, the app's files in
  * `Contents/Resources/app`, the names, the identifier and the quarantine key in `Info.plist`, the executable renamed
  * (Electron reads "packaged" from it), the fuses, then an ad hoc signature. No archive: its
- * integrity check has no anchor without a real signature (design 6). The app holds what the pack
- * builds itself, in a folder of its own that is removed after: the pages and the preload by Vite,
- * the main process and the link as JavaScript compiled by `tsc` (design 3.3), so that no `.ts` file
- * ships, and the link's key store addon (`desktop/native/build.sh`), so that a stale build in
- * `desktop/out/` cannot be packed. The app is left under `desktop/out/` unless
- * a folder is given; a copy of the same name there is replaced.
+ * integrity check has no anchor without a real signature (design 6). Beside the menu bar item's
+ * committed images, the app holds what the pack builds itself, in a folder of its own that is
+ * removed after: the pages and the preload by Vite, the main process and the link as JavaScript
+ * compiled by `tsc` (design 3.3), so that no `.ts` file ships, and the link's key store addon
+ * (`desktop/native/build.sh`), so that a stale build in `desktop/out/` cannot be packed. The app is
+ * left under `desktop/out/` unless a folder is given; a copy of the same name there is replaced.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -122,6 +122,8 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
   cpSync(join(stage, "link-js"), join(files, "link"), { recursive: true });
   cpSync(join(stage, "pages"), join(files, "out", "pages"), { recursive: true });
   cpSync(join(stage, "preload"), join(files, "out", "preload"), { recursive: true });
+  // The menu bar item's images are committed, not built: where `main/os/menu-bar.js` looks for them.
+  cpSync(join(DESKTOP, "build", "menu-bar"), join(files, "build", "menu-bar"), { recursive: true });
   const version = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version as string;
   const manifest = {
     ...JSON.parse(readFileSync(join(DESKTOP, "package.json"), "utf8")),

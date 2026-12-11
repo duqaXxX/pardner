@@ -1,0 +1,596 @@
+/**
+ * The menu bar panel's page (P10 design 4.8, reference 2), as the app builds it, in a real window of its kind on the fake host, 410 wide:
+ * the status screen outside `paired`, the header and the two groups of the board's compact rows, what each press asks of the main process,
+ * the answers, the whole request opened in the row, the usage boxes, the height it asks for, what it tells the menu bar item and the
+ * notifications it asks for. The rows' words and order are the board's own and tested there, and when a notification is raised in
+ * `notifier.test.ts`. Synthetic content.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { Json } from "../../../desktop/host-interface.ts";
+import type { Fixtures } from "../fake-host.ts";
+import { filled } from "../reading/fixtures.ts";
+import {
+  ALICE,
+  at,
+  BOT,
+  BOT_ID,
+  bash,
+  Deck,
+  keyOf,
+  ONE,
+  ONE_ID,
+  question,
+  shell,
+  TWO,
+  TWO_ID,
+} from "../requests/deck.ts";
+import { literal, openPage, type Page } from "../window/page-driver.ts";
+import { testPages } from "../window/pages.ts";
+import { calls, devices, frames, names, PREFS, tell } from "../window/shell.ts";
+
+let page: Page;
+before(async () => {
+  page = await openPage({ pages: testPages() });
+  await page.resize(410, 800);
+});
+after(() => page.close());
+
+const QUEUED = "ab".repeat(16);
+const FIXTURES: Fixtures = {
+  sync: undefined,
+  prefs: { appearance: "Light" } as never,
+  panelState: undefined,
+  fitWindow: undefined,
+  showMain: undefined,
+  openWindow: undefined,
+  closeWindow: undefined,
+  send: { is: "queued", name: QUEUED },
+};
+
+const PANEL = ".pd-panel";
+const ROW = ".pd-board-row";
+const ITEM = ".pd-board-item";
+const DETAIL = ".pd-board-line button.pd-board-detail";
+const OPEN_CARD = ".pd-board-open .pd-card";
+const STOP = ".pd-board-stop";
+const ANSWERS = ".pd-board-buttons .pd-board-act:not(.pd-board-stop)";
+
+const has = (selector: string) => `document.querySelector(${literal(selector)}) !== null`;
+const exists = (selector: string) => page.eval<boolean>(has(selector));
+const texts = (selector: string): Promise<string[]> =>
+  page.eval(`[...document.querySelectorAll(${literal(selector)})].map((e) => e.textContent)`);
+const disabled = (selector: string) =>
+  page.eval<boolean>(`document.querySelector(${literal(selector)}).disabled`);
+/** The text of the footer's button, clicked. */
+const footer = async (words: "Open Pardner" | "Settings…") => {
+  const at = words === "Open Pardner" ? 1 : 2;
+  await page.click(`.pd-panel-footer button:nth-child(${at})`);
+};
+/** The calls of a press: what was asked of the main process since `from`, but for the height and the icon. */
+const asked = async (from: number): Promise<[string, unknown][]> =>
+  (await page.calls())
+    .slice(from)
+    .filter(({ method }) => !["fitWindow", "panelState"].includes(method))
+    .map(({ method, argument }) => [method, argument]);
+const mark = async () => (await page.calls()).length;
+/** The message of the first `send` among `done`. */
+const message = (done: [string, unknown][]) => {
+  const [, argument] = done.find(([method]) => method === "send") as [string, unknown];
+  return (argument as { message: Record<string, unknown> }).message;
+};
+const states = () => calls(page, "panelState");
+/** A card that closed left the rows standing: a page that threw would have lost them with it. */
+const stillDrawn = async () => {
+  assert.equal(await exists(ROW), true, "the rows are drawn");
+  assert.deepEqual(await page.eval("globalThis.__problems"), []);
+};
+
+/** The panel's page, loaded, with nothing told yet. */
+async function load(fixtures: Fixtures = {}): Promise<void> {
+  await page.load("menu-panel.html", { ...FIXTURES, ...fixtures }, { kind: "menu-panel" });
+  await page.until(has(PANEL));
+}
+
+/** The page, paired, with its devices and `deck`'s messages in the channels `alpha` and `beta`. */
+async function paired(deck: Deck = new Deck(), fixtures: Fixtures = {}): Promise<void> {
+  await load(fixtures);
+  await page.emit("link:phase", { is: "paired" });
+  await page.emit("link:light", "connected");
+  await page.emit("link:devices", devices());
+  await deliver(deck);
+  await page.until(has(".pd-panel-header"));
+  await page.eval("document.fonts.ready.then(() => true)");
+  await frames(page);
+}
+
+const deliver = (deck: Deck) =>
+  tell(
+    page,
+    { is: "delivered", views: deck.views as never },
+    names([
+      [ONE_ID, "alpha"],
+      [TWO_ID, "beta"],
+    ]),
+  );
+
+/** One session waiting on `request`, titled `title`. */
+const waiting = (request: object, title = "fix the build"): Deck => {
+  const deck = new Deck();
+  deck.waiting(title, request, ONE, 0, 5);
+  return deck;
+};
+
+/** Two waiting sessions, the older request first, and one running. */
+function busy(): Deck {
+  const deck = new Deck();
+  deck.waiting("run the script", shell("make deploy"), TWO, 20, 40);
+  deck.waiting("fix the build", bash("ls -la"), ONE, 0, 10);
+  const root = deck.prompt("write the docs", ONE, 30);
+  deck.start(root, ONE, 31);
+  return deck;
+}
+
+// MARK: the status screen
+
+test("outside the paired screen it says why, with the footer alone and `Settings…` off", async () => {
+  await load();
+  assert.equal(await page.text(".pd-panel-status h1"), "Pardner");
+  assert.equal(await page.text(".pd-panel-status p"), "Pardner is starting.");
+  assert.deepEqual(await texts(".pd-panel-footer button"), ["Open Pardner", "Settings…"]);
+  assert.equal(await disabled(".pd-panel-footer button:nth-child(2)"), true);
+
+  await page.emit("link:phase", { is: "unpaired" });
+  await page.until(
+    `document.querySelector(".pd-panel-status p").textContent.includes("not ready")`,
+  );
+  assert.equal(
+    await page.text(".pd-panel-status p"),
+    "Pardner is not ready on this Mac. Open Pardner to see why.",
+  );
+  // What the reading holds is not shown there.
+  await deliver(busy());
+  await frames(page);
+  assert.equal(await exists(ROW), false);
+  assert.equal(await exists(".pd-panel-header"), false);
+  assert.equal(await exists(".pd-panel-usage"), false);
+
+  const from = await mark();
+  await footer("Open Pardner");
+  await page.until("true");
+  assert.deepEqual(await asked(from), [
+    ["showMain", {}],
+    ["closeWindow", undefined],
+  ]);
+});
+
+// MARK: the header and the rows
+
+test("it asks the link for what it missed and draws the waiting group, then the running one, with the summary", async () => {
+  await paired(busy());
+  assert.equal((await calls(page, "sync")).length, 1);
+  assert.equal(await page.text(".pd-panel-header h1"), "Pardner");
+  assert.equal(
+    await page.text(".pd-panel-header span"),
+    "2 waiting for you · 1 running · across 2 channels",
+  );
+  assert.deepEqual(await texts(".pd-board-heading"), ["Waiting for you2", "Running1"]);
+  assert.deepEqual(await texts(".pd-board-title"), [
+    "fix the build",
+    "run the script",
+    "write the docs",
+  ]);
+  // The compact row: Stop is its square alone, with its words as the tooltip and the name.
+  assert.equal(await page.eval(`document.querySelectorAll("${ITEM}[data-compact]").length`), 3);
+  assert.equal(await page.style(".pd-board-stop-word", "display"), "none");
+  assert.deepEqual(await texts(ANSWERS), ["Allow", "Deny", "Run", "Don’t run"]);
+  assert.equal(await page.eval("document.querySelectorAll('.pd-board-stop').length"), 3);
+});
+
+test("with nothing waiting or running there is no list, and an empty group is hidden", async () => {
+  await paired();
+  assert.equal(await page.text(".pd-panel-header span"), "Nothing waiting, nothing running");
+  assert.equal(await exists(".pd-panel-list"), false);
+
+  const deck = new Deck();
+  const root = deck.prompt("write the docs", ONE, 0);
+  deck.start(root, ONE, 1);
+  await deliver(deck);
+  await page.until(has(ROW));
+  assert.deepEqual(await texts(".pd-board-heading"), ["Running1"]);
+});
+
+test("the list takes its height up to 440 and then scrolls, and the window follows the page", async () => {
+  await paired(busy());
+  const height = () =>
+    page.eval<number>(
+      `Math.ceil(document.querySelector("${PANEL}").getBoundingClientRect().height)`,
+    );
+  const fitted = async () => (await calls(page, "fitWindow")).at(-1);
+  await page.until("true");
+  await frames(page);
+  assert.deepEqual(await fitted(), { height: await height() });
+  const short = await height();
+
+  const deck = new Deck();
+  for (let i = 0; i < 12; i++) deck.waiting(`session ${i}`, question("Which?"), ONE, i, i + 1);
+  await paired(deck);
+  const list = await page.eval<{ client: number; scroll: number }>(
+    `((e) => ({ client: e.clientHeight, scroll: e.scrollHeight }))(document.querySelector(".pd-panel-list"))`,
+  );
+  assert.equal(list.client, 440);
+  assert.ok(list.scroll > 440);
+  await frames(page);
+  assert.deepEqual(await fitted(), { height: await height() });
+  assert.ok((await height()) > short);
+  assert.equal(
+    await page.eval(`document.querySelector("${PANEL}").getBoundingClientRect().width`),
+    410,
+  );
+});
+
+// MARK: presses
+
+test("a press on a row, its title or `#channel` shows the main window there and hides the panel", async () => {
+  const deck = new Deck();
+  const root = deck.waiting("fix the build", bash("ls"), ONE, 0, 5);
+  await paired(deck);
+  const place = await page.eval<string>(`document.querySelector("${ROW}").dataset.place`);
+  for (const [selector, target] of [
+    [".pd-board-title", {}],
+    [".pd-board-time", {}],
+    [".pd-board-channel", { inChannel: true }],
+  ] as const) {
+    const from = await mark();
+    await page.click(selector);
+    const [show, close] = await asked(from);
+    assert.equal(show?.[0], "showMain", selector);
+    const {
+      channel,
+      thread: key,
+      ...rest
+    } = (show as [string, unknown])[1] as Record<string, unknown>;
+    assert.equal(channel, ONE_ID);
+    assert.equal(key, keyOf(root), "the row's thread");
+    assert.ok(place.includes(key));
+    assert.deepEqual(rest, target);
+    assert.deepEqual(close, ["closeWindow", undefined]);
+  }
+});
+
+test("`Open Pardner` and `Settings…` ask for their window and hide the panel", async () => {
+  await paired();
+  let from = await mark();
+  await footer("Open Pardner");
+  assert.deepEqual(await asked(from), [
+    ["showMain", {}],
+    ["closeWindow", undefined],
+  ]);
+  from = await mark();
+  await footer("Settings…");
+  assert.deepEqual(await asked(from), [
+    ["openWindow", { content: { kind: "settings", pane: "General" } }],
+    ["closeWindow", undefined],
+  ]);
+});
+
+test("Escape hides the panel, on the status screen too", async () => {
+  await load();
+  let from = await mark();
+  await page.press("Escape");
+  assert.deepEqual(await asked(from), [["closeWindow", undefined]]);
+  await paired(busy());
+  from = await mark();
+  await page.press("Escape");
+  assert.deepEqual(await asked(from), [["closeWindow", undefined]]);
+});
+
+test("a footer button does not keep the keyboard after its press, so no Return presses it again", async () => {
+  await paired();
+  for (const words of ["Open Pardner", "Settings…"] as const) {
+    await footer(words);
+    await page.until("true");
+    const from = await mark();
+    await page.keys([
+      { type: "keyDown", keyCode: "Enter" },
+      { type: "char", keyCode: "\r" },
+      { type: "keyUp", keyCode: "Enter" },
+    ]);
+    assert.deepEqual(await asked(from), [], words);
+    assert.equal(await page.eval("document.activeElement === document.body"), true, words);
+  }
+});
+
+test("a held Escape's repeats do not hide the panel", async () => {
+  await paired();
+  const from = await mark();
+  const repeat = { type: "keyDown", keyCode: "Escape", modifiers: ["isAutoRepeat"] } as const;
+  await page.keys([
+    { ...repeat, modifiers: [...repeat.modifiers] },
+    { ...repeat, modifiers: [...repeat.modifiers] },
+    { type: "keyUp", keyCode: "Escape" },
+  ]);
+  assert.deepEqual(await asked(from), []);
+});
+
+// MARK: answers
+
+for (const [request, word, answer] of [
+  [bash("ls"), "Allow", { type: "permission", allow: true }],
+  [bash("ls"), "Deny", { type: "permission", allow: false }],
+  [shell("make"), "Run", { type: "shell", run: true }],
+  [shell("make"), "Don’t run", { type: "shell", run: false }],
+] as const)
+  test(`\`${word}\` on a row sends the answer and the panel stays`, async () => {
+    await paired(waiting(request));
+    const from = await mark();
+    const index = (await texts(ANSWERS)).indexOf(word);
+    await page.eval(`document.querySelectorAll(${literal(ANSWERS)})[${index}].dataset.press = ""`);
+    await page.click("[data-press]");
+    await page.until(`document.querySelector(${literal(ANSWERS)}).disabled`);
+    const done = await asked(from);
+    assert.equal(done.length, 1, JSON.stringify(done));
+    assert.equal(done[0]?.[0], "send");
+    const { is, channel, answer: given } = message(done);
+    assert.deepEqual({ is, channel, given }, { is: "reply", channel: ONE_ID, given: answer });
+  });
+
+test("a row's Stop sends `/stop` to the session's bot and the panel stays; it is off once the bot is gone", async () => {
+  await paired(busy());
+  const from = await mark();
+  await page.click(STOP);
+  const done = await asked(from);
+  assert.equal(done.length, 1, JSON.stringify(done));
+  const { is, channel, bot, text, control } = message(done);
+  assert.deepEqual(
+    { is, channel, bot, text, control },
+    { is: "prompt", channel: ONE_ID, bot: BOT_ID, text: "/stop", control: true },
+  );
+
+  await page.emit("link:devices", devices({ bot: false }));
+  await page.until(`document.querySelector("${STOP}").disabled`);
+});
+
+test("the answers of a pairing that ended are forgotten, and not those of a link that starts again", async () => {
+  await paired(waiting(bash("ls")));
+  await page.click(ANSWERS);
+  await page.until(`document.querySelector(${literal(ANSWERS)}).disabled`);
+  /** The pairing's screen goes and comes back through `phase`. */
+  const through = async (phase: "starting" | "unpaired") => {
+    await page.emit("link:phase", { is: phase });
+    await page.until(has(".pd-panel-status"));
+    await page.emit("link:phase", { is: "paired" });
+    await page.until(has(ANSWERS));
+  };
+  await through("starting");
+  assert.equal(await disabled(ANSWERS), true, "the answer is still on its way");
+  await through("unpaired");
+  assert.equal(await disabled(ANSWERS), false);
+});
+
+// MARK: the whole request
+
+/** Clicks the open card's heading and waits until the card's click has given it the keyboard. */
+async function focusOpenCard(): Promise<void> {
+  await page.click(`${OPEN_CARD} .pd-card-heading`);
+  // The card lets go of the keyboard and takes it again on timers of that press: one set after them runs after them. Until then
+  // the focus its `mousedown` gave stands, and a next press would be overtaken by the card's own.
+  await page.eval("new Promise((resolve) => setTimeout(resolve))");
+  await page.until(`document.activeElement?.matches(".pd-card")`);
+}
+
+test("a press on a command opens the whole card in the row, and another closes it", async () => {
+  await paired(waiting(bash("ls -la /somewhere")));
+  assert.equal(await exists(OPEN_CARD), false);
+  const from = await mark();
+  await page.click(DETAIL);
+  await page.until(has(OPEN_CARD));
+  assert.equal(await exists(".pd-board-whole"), false, "no popover");
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-board-open").closest("${ITEM}") !== null`),
+    true,
+  );
+  assert.equal(
+    await page.eval(`document.querySelector("${DETAIL}").getAttribute("aria-expanded")`),
+    "true",
+  );
+  assert.match(await page.text(OPEN_CARD), /ls -la \/somewhere/);
+  assert.equal(await page.style(OPEN_CARD, "border-top-style"), "solid", "the request's own frame");
+  await page.click(DETAIL);
+  await page.until(`!(${has(OPEN_CARD)})`);
+  await stillDrawn();
+  assert.deepEqual(await asked(from), [], "neither press opens a window or hides the panel");
+});
+
+test("the card closes when the row's request becomes another, so that no answer in it reaches the next one", async () => {
+  const deck = new Deck();
+  const root = deck.prompt("fix the build", ONE, 0);
+  deck.start(root, ONE, 1);
+  const first = deck.request(bash("ls"), root, ONE, 2);
+  await paired(deck);
+  await page.click(DETAIL);
+  await page.until(has(OPEN_CARD));
+  // A second request behind it changes nothing: the row is of the oldest open one.
+  deck.request(bash("rm -rf build"), root, ONE, 3);
+  await deliver(deck);
+  await frames(page);
+  assert.match(await page.text(OPEN_CARD), /ls/);
+  const answer = { type: "permission", allow: true };
+  deck.send(10, ONE, ALICE, { answer }, 4, { re: first, thread: root, to: BOT });
+  await deliver(deck);
+  await page.until(`document.querySelector("${DETAIL}").textContent.includes("rm -rf build")`);
+  assert.equal(await exists(OPEN_CARD), false);
+  await stillDrawn();
+});
+
+test("the card in the row closes when the panel loses the focus, as a popover over it did", async () => {
+  await paired(waiting(bash("ls")));
+  await page.click(DETAIL);
+  await page.until(has(OPEN_CARD));
+  await page.eval("void window.dispatchEvent(new Event('blur'))");
+  await page.until(`!(${has(OPEN_CARD)})`);
+  await stillDrawn();
+});
+
+test("with the card focused Escape is its second button's and the panel stays", async () => {
+  await paired(waiting(bash("ls")));
+  await page.click(DETAIL);
+  await page.until(has(OPEN_CARD));
+  await focusOpenCard();
+  const from = await mark();
+  await page.press("Escape");
+  await page.until(`document.querySelector(${literal(ANSWERS)}).disabled`);
+  const done = await asked(from);
+  assert.deepEqual(
+    done.map(([method]) => method),
+    ["send"],
+  );
+  assert.deepEqual(message(done).answer, { type: "permission", allow: false });
+});
+
+test("a press on a row's button takes the keyboard from the open card, so that no Return answers it", async () => {
+  await paired(busy());
+  await page.click(DETAIL);
+  await page.until(has(OPEN_CARD));
+  await focusOpenCard();
+  await page.click(STOP);
+  assert.equal(await page.eval("document.activeElement === document.body"), true);
+});
+
+// MARK: usage
+
+test("a box for each account on the sidebar's ground, and no strip with none", async () => {
+  await paired(busy());
+  assert.equal(await page.style(".pd-panel-usage", "display"), "none");
+  const bot = filled(BOT, 32);
+  await tell(
+    page,
+    {
+      is: "profile",
+      value: {
+        do: "profile",
+        bot,
+        profile: { name: "mini", account: { name: "alice@example.com", plan: "Max" } },
+      } as unknown as Json,
+    },
+    {
+      is: "usage",
+      value: {
+        do: "usage",
+        bot,
+        usage: { at: at(1), session: { percent: 41, resetsAt: null }, week: null },
+      } as unknown as Json,
+    },
+  );
+  await page.until(has(".pd-panel-usage .pd-usage"));
+  assert.match(await page.text(".pd-usage-account"), /alice.*Max/);
+  assert.match(await page.text(".pd-usage-line"), /5 hours · 41%/);
+  assert.equal(await page.eval("document.querySelector('.pd-panel-usage').dataset.ground"), "side");
+});
+
+// MARK: what the menu bar item is told
+
+test("the menu bar item is told the face, the count and whether a channel can be made, once for each change", async () => {
+  await load();
+  await frames(page);
+  assert.deepEqual(await states(), [], "nothing before the gate is known");
+  const told = async (state: object) => {
+    await page.until("true");
+    await frames(page);
+    assert.deepEqual((await states()).at(-1), state);
+  };
+  await page.emit("link:phase", { is: "unpaired" });
+  await told({ face: "offline", waiting: 0, canCreate: false });
+  await page.emit("link:phase", { is: "paired" });
+  await told({ face: "idle", waiting: 0, canCreate: false });
+  await page.emit("link:devices", devices());
+  await told({ face: "idle", waiting: 0, canCreate: true });
+  const deck = new Deck();
+  const root = deck.prompt("write the docs", ONE, 0);
+  deck.start(root, ONE, 1);
+  await deliver(deck);
+  await told({ face: "running", waiting: 0, canCreate: true });
+  deck.waiting("fix the build", bash("ls"), ONE, 2, 5);
+  await deliver(deck);
+  await told({ face: "waiting", waiting: 1, canCreate: true });
+
+  const count = (await states()).length;
+  deck.line({ id: "x", title: "Read", status: "in_progress" }, root, ONE, 6);
+  await deliver(deck);
+  await frames(page);
+  assert.equal((await states()).length, count, "nothing changed for the icon");
+
+  await page.emit("link:light", "unreached");
+  await told({ face: "offline", waiting: 0, canCreate: true });
+});
+
+// MARK: notifications
+
+const NOTES: Fixtures = {
+  prefs: PREFS as never,
+  showNotification: undefined,
+  removeNotifications: undefined,
+  deliveredNotifications: [],
+};
+const raised = async () =>
+  (await calls(page, "showNotification")) as { id: string; buttons?: string }[];
+/** The paired page with its start set read, so that what comes next is live. */
+const listening = async (fixtures: Fixtures) => {
+  await paired(new Deck(), fixtures);
+  await tell(page, { is: "loaded" });
+  await frames(page);
+};
+
+test("a request that reaches the hidden page is raised, and a press the main process sends answers it", async () => {
+  await listening(NOTES);
+  await deliver(waiting(bash("ls")));
+  await page.until("true");
+  await frames(page);
+  const [note, ...more] = await raised();
+  assert.equal(more.length, 0);
+  assert.equal(note?.buttons, "permission");
+
+  const from = await mark();
+  await page.emit("notify:press", { id: note?.id as string, button: "second" });
+  await page.until(`document.querySelector(${literal(ANSWERS)}).disabled`);
+  const done = await asked(from);
+  assert.deepEqual(
+    done.map(([method]) => method),
+    ["send"],
+    "nothing is shown or opened",
+  );
+  assert.deepEqual(message(done).answer, { type: "permission", allow: false });
+});
+
+test("with the switch off, and until the settings are read, nothing is raised", async () => {
+  await listening({ ...NOTES, prefs: { ...PREFS, notifications: false } as never });
+  await deliver(waiting(bash("ls")));
+  await frames(page);
+  assert.deepEqual(await raised(), []);
+
+  // The settings not answered: the page does not take them for on.
+  await listening({ ...NOTES, prefs: undefined as never });
+  await deliver(waiting(bash("ls")));
+  await frames(page);
+  assert.deepEqual(await raised(), []);
+
+  // Switched on while it runs: the next request is raised.
+  await page.emit("prefs:changed", PREFS);
+  const deck = waiting(bash("ls"));
+  deck.waiting("run the script", shell("make deploy"), TWO, 20, 40);
+  await deliver(deck);
+  await page.until("true");
+  await frames(page);
+  assert.deepEqual(
+    (await raised()).map(({ buttons }) => buttons),
+    ["shell"],
+  );
+});
+
+test("the page keeps the Mac's appearance, and does nothing a page must not", async () => {
+  await paired(busy(), { prefs: { appearance: "Dark" } as never });
+  await page.until("document.documentElement.dataset.theme === 'dark'");
+  await page.emit("prefs:changed", { appearance: "Light" } as never);
+  await page.until("document.documentElement.dataset.theme === 'light'");
+  assert.deepEqual(await page.eval("globalThis.__problems"), []);
+});

@@ -13,6 +13,7 @@ const FIXTURES: Fixtures = {
   prefs: PREFS,
   setPrefs: undefined,
   loginItem: "not-registered",
+  notificationAccess: "undecided",
   closeWindow: undefined,
   sync: undefined,
 };

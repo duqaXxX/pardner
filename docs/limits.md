@@ -134,6 +134,7 @@ What it writes is text, and the rows of the pages below are what a reader of tho
 
 - [Limits of the relay chat: the thread](limits/relay-chat-thread.md)
 - [Limits of the relay chat: the app](limits/relay-chat-app.md)
+- [Limits of the relay chat: the app's menus, windows and notifications](limits/relay-chat-system.md)
 
 ## Done on the machine
 

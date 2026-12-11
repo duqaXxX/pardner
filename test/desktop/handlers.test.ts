@@ -24,6 +24,7 @@ import {
   type Held,
   type MenuItem,
   REQUESTS,
+  type Results,
 } from "../../desktop/host-interface.ts";
 import type { Drafts } from "../../desktop/main/composer-drafts.ts";
 import type { Setups } from "../../desktop/main/composer-setup.ts";
@@ -36,6 +37,7 @@ import {
 import { createPrefs } from "../../desktop/main/prefs.ts";
 import { Refusal, type Sender } from "../../desktop/main/router.ts";
 import { tempDirSync } from "../support/temp.ts";
+import { NOTICE, THREAD } from "./good-arguments.ts";
 
 const from: Sender = { id: 7, kind: "main", binding: null };
 const ID = "ab".repeat(32);
@@ -57,6 +59,7 @@ function harness(stageName?: () => string) {
     files: [] as string[],
     savePath: undefined as string | undefined,
     login: "not-registered" as LoginItem,
+    access: "undecided" as Results["notifications:access"],
   };
   const windows: Windows = {
     open: async (content, held) => {
@@ -100,6 +103,7 @@ function harness(stageName?: () => string) {
       return answers.menu;
     },
     loginItem: () => answers.login,
+    appearance: (value: string) => void calls.push(["system.appearance", value]),
     setLoginItem: (on) => {
       calls.push(["setLoginItem", on]);
       answers.login = on ? "enabled" : "not-registered";
@@ -157,6 +161,21 @@ function harness(stageName?: () => string) {
       void calls.push(["previews.show", id, name, bytes]),
     close: (id: number) => void calls.push(["previews.close", id]),
   };
+  const menuBar = {
+    state: (state: unknown) => void calls.push(["menuBar.state", state]),
+    shown: (on: boolean) => void calls.push(["menuBar.shown", on]),
+    hidePanel: () => void calls.push(["menuBar.hidePanel"]),
+  };
+  const appMenu = {
+    canCreate: (on: boolean) => void calls.push(["appMenu.canCreate", on]),
+    appearance: (value: string) => void calls.push(["appMenu.appearance", value]),
+  };
+  const notifications = {
+    show: (note: unknown) => void calls.push(["show", note]),
+    remove: (ids: readonly string[]) => void calls.push(["remove", ids]),
+    delivered: async () => [NOTICE],
+    access: () => answers.access,
+  };
   const handlers = createMainHandlers({
     windows,
     system,
@@ -166,6 +185,9 @@ function harness(stageName?: () => string) {
     router,
     drafts,
     setups,
+    menuBar,
+    appMenu,
+    notifications,
     stageName,
   });
   return { handlers, calls, delivered, answers, folder, endPrint };
@@ -183,6 +205,61 @@ test("the table has a method for each request the main process answers, but the 
     .map((request) => request.as)
     .sort();
   assert.deepEqual(Object.keys(harness().handlers).sort(), wanted);
+});
+
+test("the notifications' messages go to the notifications, whose delivered ids are the answer", async () => {
+  const { handlers, calls, delivered } = harness();
+  const notice = { id: NOTICE, group: THREAD, title: "t", subtitle: "", body: "" };
+  handlers.showNotification(from, notice);
+  handlers.removeNotifications(from, { ids: [NOTICE] });
+  assert.deepEqual(await handlers.deliveredNotifications(from, NONE), [NOTICE]);
+  assert.deepEqual(calls, [
+    ["show", notice],
+    ["remove", [NOTICE]],
+  ]);
+  assert.deepEqual(delivered, []);
+});
+
+test("the panel's state goes to the menu bar and the application menu, and a stored setting is followed", async () => {
+  const { handlers, calls } = harness();
+  const panel: Sender = { id: 9, kind: "menu-panel", binding: null };
+  const state = { face: "waiting", waiting: 2, canCreate: true } as const;
+  await handlers.panelState(panel, state);
+  await handlers.setPrefs(from, { menuBarItem: false });
+  await handlers.setPrefs(from, { appearance: "Dark" });
+  await handlers.setPrefs(from, { menuBarItem: true });
+  assert.deepEqual(calls, [
+    ["menuBar.state", state],
+    ["appMenu.canCreate", true],
+    // Each change says where the item and the appearance stand; one that stands there already changes nothing.
+    ["system.appearance", "Light"],
+    ["menuBar.shown", false],
+    ["appMenu.appearance", "Light"],
+    ["system.appearance", "Dark"],
+    ["menuBar.shown", false],
+    ["appMenu.appearance", "Dark"],
+    ["system.appearance", "Dark"],
+    ["menuBar.shown", true],
+    ["appMenu.appearance", "Dark"],
+  ]);
+});
+
+test("a press in the panel that opens a window hides the panel, and no other window's does", async () => {
+  const { handlers, calls } = harness();
+  const panel: Sender = { id: 9, kind: "menu-panel", binding: null };
+  const settings: Content = { kind: "settings" };
+  await handlers.openWindow(panel, { content: settings });
+  await handlers.showMain(panel, { channel: ID });
+  await handlers.showMain(panel, {});
+  await handlers.openWindow(from, { content: settings });
+  await handlers.showMain(from, {});
+  assert.deepEqual(
+    calls.map(([what]) => what),
+    [
+      ...["menuBar.hidePanel", "open", "menuBar.hidePanel", "showMain"],
+      ...["menuBar.hidePanel", "showMain", "open", "showMain"],
+    ],
+  );
 });
 
 test("a window opens with its content, and a file's with what the viewer holds beside it", async () => {
@@ -300,11 +377,18 @@ test("a window pulls its content, fits to its page's height, closes and shows th
   await handlers.showMain(from, {});
   await handlers.showMain(from, { channel: ID });
   await handlers.showMain(from, { channel: ID, thread: "t1" });
+  await handlers.showMain(from, { channel: ID, thread: "t1", inChannel: true });
+  await handlers.showMain(from, { channel: ID, thread: "t1", inChannel: false });
+  // With no channel there is no content to carry it.
+  await handlers.showMain(from, { inChannel: true });
   // The thread to show is the main window's content, which its page pulls: no event carries it.
   assert.deepEqual(calls, [
     ["showMain", undefined],
     ["showMain", { kind: "main", channel: ID }],
     ["showMain", { kind: "main", channel: ID, thread: "t1" }],
+    ["showMain", { kind: "main", channel: ID, thread: "t1", inChannel: true }],
+    ["showMain", { kind: "main", channel: ID, thread: "t1", inChannel: false }],
+    ["showMain", undefined],
   ]);
   assert.deepEqual(delivered, []);
 });
@@ -495,7 +579,7 @@ test("the open panel answers the chosen files with their bytes, null when cancel
 });
 
 test("an unreadable chosen file and a settings write that fails reach the page with no path", async () => {
-  const { handlers, delivered, answers, folder } = harness();
+  const { handlers, calls, delivered, answers, folder } = harness();
   const file = join(folder, "private-folder", "unreadable.txt");
   mkdirSync(join(folder, "private-folder"));
   writeFileSync(file, "x");
@@ -520,6 +604,12 @@ test("an unreadable chosen file and a settings write that fails reach the page w
     },
   );
   assert.deepEqual(delivered, []);
+  assert.ok(
+    !calls.some(([what]) =>
+      ["system.appearance", "menuBar.shown", "appMenu.appearance"].includes(what as string),
+    ),
+    "nor is the theme, the item or the menu changed",
+  );
 });
 
 test("the save panel replaces the chosen file whole: its mode stays, no temporary file is left, a long name", async () => {
@@ -657,15 +747,16 @@ test("the settings are read, changed, kept and announced to every window", async
   assert.deepEqual((delivered[1]?.[1] as typeof now | undefined)?.columns, { panel: 300 });
 });
 
-test("the login item is read and set, and the notification access is the one answer the platform gives", async () => {
+test("the login item is read and set, and the notification access is what the notifications met", async () => {
   const { handlers, calls, answers } = harness();
   assert.equal(handlers.loginItem(from, NONE), "not-registered");
   assert.equal(handlers.setLoginItem(from, { on: true }), "enabled");
   answers.login = "requires-approval";
   assert.equal(handlers.loginItem(from, NONE), "requires-approval");
   assert.deepEqual(calls, [["setLoginItem", true]]);
-  // Electron has no call for the authorisation (the page says "undecided" and asks nothing more).
   assert.equal(await handlers.notificationAccess(from, NONE), "undecided");
+  answers.access = "refused";
+  assert.equal(await handlers.notificationAccess(from, NONE), "refused");
 });
 
 test("a save whose stage name is taken fails and leaves the other file where it was", async () => {

@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, session } from "electron";
+import { app, session } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { appWindows } from "../app-windows.ts";
 
 /** A page of the test build: loaded in the main window, read once it has set `__result`. */
 export interface Params {
@@ -60,7 +61,7 @@ export default async function (running: Running, params: Params) {
   return {
     result,
     url: contents.getURL(),
-    windows: BrowserWindow.getAllWindows().length,
+    windows: appWindows(running).length,
     cancelled,
     completed,
     downloadEvents: events,

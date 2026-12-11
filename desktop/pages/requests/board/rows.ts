@@ -103,7 +103,8 @@ const BREAK = /\r\n|[\n\r\u2028\u2029]/g;
 /** `text` as the row's one line: each line break written as `↵`, so that a second line cannot hide behind the first, then marked and cut. */
 const oneLine = (text: string): string => shownLine(text.replace(BREAK, " \u21b5 "));
 
-function chipOf(owner: OwnerRequest | undefined): Chip {
+/** The chip of a waiting session by what its request asks. */
+export function chipOf(owner: OwnerRequest | undefined): Chip {
   switch (owner?.is) {
     case "permission":
     case "shell":
@@ -122,7 +123,7 @@ function chipOf(owner: OwnerRequest | undefined): Chip {
 }
 
 /** A permission's tool and what it touches, a command, a question's first text in curly quotes; any other request has none. */
-function requestDetail(owner: OwnerRequest, folder: string | undefined): Detail | undefined {
+export function requestDetail(owner: OwnerRequest, folder: string | undefined): Detail | undefined {
   if (owner.is === "permission") {
     const tool = shown(owner.toolName);
     const subject = toolSubject(owner.input, folder);

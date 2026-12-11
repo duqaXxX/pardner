@@ -1,8 +1,11 @@
 import { join } from "node:path";
 import {
   app,
-  BrowserWindow,
+  type BrowserWindow,
   ipcMain,
+  Menu,
+  type NativeImage,
+  Notification,
   powerMonitor,
   protocol,
   session,
@@ -11,19 +14,25 @@ import {
   utilityProcess,
 } from "electron";
 import { WINDOWS } from "../host-interface.ts";
+import { readNoteId } from "../note-id.ts";
 import manifest from "../package.json" with { type: "json" };
 import { createDrafts, followingPhases, forgettingRemovals } from "./composer-drafts.ts";
 import { createSetups } from "./composer-setup.ts";
 import { computerNameOnce, userNameOnce } from "./computer-name.ts";
-import { createMainHandlers, type System } from "./handlers.ts";
+import { createMainHandlers, prefsWriter, type System } from "./handlers.ts";
 import { createLinkClient } from "./link-client.ts";
 import { lockContents, lockSession } from "./lockdown.ts";
+import { type AppMenu, createAppMenu } from "./os/app-menu.ts";
+import { createLock, mayAnswer } from "./os/gate.ts";
+import { createMenuBar, type MacAppearance, type TrayItem } from "./os/menu-bar.ts";
+import { createNotifications, type NotificationMaker } from "./os/notifications.ts";
 import { createPictures } from "./pictures.ts";
 import { createPrefs } from "./prefs.ts";
 import { createPreviews } from "./previews.ts";
 import { createRouter, type Router, unbuilt } from "./router.ts";
 import { type PolicyName, pagesHandler } from "./scheme.ts";
 import { electronSystem } from "./system.ts";
+import { logNotLoaded } from "./window.ts";
 import { createWindows } from "./windows.ts";
 
 // The link's entry: the TypeScript file in a development run, the compiled one in the pack, which
@@ -46,7 +55,20 @@ export interface Options {
   hidden?: boolean;
   /** The link's output is piped, for the run to read; the product discards it. */
   linkPiped?: boolean;
+  /** The menu bar item, in place of Electron's: a test puts nothing in the Mac's menu bar. */
+  tray?: (image: NativeImage) => TrayItem;
+  /** The Mac's appearance, in place of the system's: a test turns it and changes no setting. */
+  macAppearance?: MacAppearance;
+  /** The notifications, in place of Electron's: a test shows none and asks macOS for nothing. */
+  notifications?: NotificationMaker;
 }
+
+/** Electron's notifications. The first use of any of the three asks macOS for the permission to show them. */
+const ELECTRON_NOTIFICATIONS: NotificationMaker = {
+  make: (options) => new Notification(options),
+  history: () => Notification.getHistory(),
+  remove: (ids) => Notification.remove(ids),
+};
 
 export interface Running {
   window: BrowserWindow;
@@ -54,7 +76,7 @@ export interface Running {
   router: Router;
   /** The link's process, the last one forked; for tests. */
   linkProcess(): UtilityProcess | undefined;
-  /** The windows, for the menu bar item's panel (P10) and for tests. */
+  /** The windows, for tests. */
   windows: ReturnType<typeof createWindows>;
   /** What Electron does for a page; the handlers call its methods when they run, so a test replaces them. */
   system: System;
@@ -74,12 +96,11 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   }
   // From the lock on, a second launch is heard, also while the window is still loading: with no
   // window yet there is nothing to raise, and a window that is loading shows itself when ready.
-  app.on("second-instance", () => {
-    const [window] = BrowserWindow.getAllWindows();
-    if (window === undefined) return;
-    if (window.isMinimized()) window.restore();
-    window.focus();
-  });
+  let secondLaunch = () => {};
+  app.on("second-instance", () => secondLaunch());
+  // Closing every window leaves the app running: the menu bar item and the notifications are the
+  // app too (P10 design 4.7). Without a listener Electron quits.
+  app.on("window-all-closed", () => {});
   // Chromium's resolver answers nothing: a script's name lookups (WebRTC, dns-prefetch) end here.
   app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND");
   // The system bar of "Show scroll bars: always" takes 15 px and shows at rest; "when scrolling" is the overlay bar
@@ -92,7 +113,12 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   protocol.registerSchemesAsPrivileged([
     { scheme: "app", privileges: { standard: true, secure: true } },
   ]);
-  app.on("web-contents-created", (_event, contents) => lockContents(contents));
+  // The lock as the app has heard it, which gates a notification's buttons (P10 design 4.6).
+  const lock = createLock();
+  app.on("web-contents-created", (_event, contents) => {
+    lockContents(contents);
+    contents.on("input-event", (_input, { type }) => lock.input(type));
+  });
   // The files of Quick Look, under a folder the identifier names: what an earlier run left goes now, as the Swift app's.
   const system = electronSystem();
   const temp = options.temp ?? app.getPath("temp");
@@ -136,6 +162,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       composer: (place) => drafts.refresh(place),
       setupClosed: (id) => setups.step(id, "closed"),
       ended: (id) => previews.close(id),
+      paired: (on) => appMenu.paired(on),
     },
   });
   // The composer's drafts live here, in memory (P7 plan 5.5). Their send goes to the link as the page's own `channels:send` would.
@@ -146,6 +173,54 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     closeWindow: (place) => windows.closeComposer(place),
   });
   const setups = createSetups({ windows, drafts });
+  const menuBar = createMenuBar(options.tray, options.macAppearance);
+  const prefs = createPrefs(join(app.getPath("userData"), "prefs.json"));
+  // In place of Electron's default menu, whose Reload drops typed text (P10 design 4.9).
+  const appMenu: AppMenu = createAppMenu({
+    set: (template) => Menu.setApplicationMenu(Menu.buildFromTemplate(template)),
+    actions: {
+      open: (content) => {
+        windows.open(content).catch(logNotLoaded(`the ${content.kind} window`));
+      },
+      appearance: (appearance) => storePrefs({ appearance }),
+      edit: (edit, window) => {
+        const contents = (window as BrowserWindow | undefined)?.webContents;
+        // With a panel of the system in front (a save panel's name field) no window of ours is.
+        if (contents === undefined) {
+          Menu.sendActionToFirstResponder(`${edit}:`);
+          return;
+        }
+        // The native fields' history, and the composer's field's own, which its page runs.
+        contents[edit]();
+        router.deliverTo(contents.id, "window:edit", edit);
+      },
+    },
+  });
+  const storePrefs = prefsWriter({ prefs, router, menuBar, appMenu, system });
+  void prefs.get().then(({ appearance }) => {
+    system.appearance(appearance);
+    appMenu.appearance(appearance);
+  });
+  powerMonitor.on("lock-screen", lock.locked);
+  powerMonitor.on("unlock-screen", lock.unlocked);
+  /** What a press on a notification opens: the app comes forward on the thread its id names. */
+  const openThread = (id: string) => {
+    const place = readNoteId(id)?.place;
+    if (!place) return;
+    app.focus({ steal: true });
+    windows.showMain({ kind: "main", ...place }).catch(logNotLoaded("the main window"));
+  };
+  const notifications = createNotifications({
+    maker: options.notifications ?? ELECTRON_NOTIFICATIONS,
+    enabled: prefs.get().then((stored) => stored.notifications),
+    open: openThread,
+    // A button answers from the notification only where `mayAnswer` says so; else it opens the app.
+    press: (id, button) => {
+      if (mayAnswer(lock.get(), router.latest("link:light")))
+        router.deliver("notify:press", { id, button });
+      else openThread(id);
+    },
+  });
   Object.assign(
     main,
     createMainHandlers({
@@ -153,10 +228,13 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       system,
       previews,
       pictures,
-      prefs: createPrefs(join(app.getPath("userData"), "prefs.json")),
+      prefs,
       router,
       drafts,
       setups,
+      menuBar,
+      appMenu,
+      notifications,
     }),
     {
       appInfo: async () => ({
@@ -212,8 +290,19 @@ export async function start(options: Options = {}): Promise<Running | undefined>
 
   // A window that cannot be closed refuses the quit too, so Command-Q, a logout and a restart make it
   // closable first. On every `before-quit`: the quit that `will-quit` puts off asks again.
-  app.on("before-quit", () => windows.quitting());
+  app.on("before-quit", () => {
+    windows.quitting();
+    menuBar.quitting();
+  });
 
   const window = await windows.showMain();
+  secondLaunch = () => windows.reveal();
+  // A click on the Dock's icon with the main window closed or minimised.
+  app.on("activate", () => {
+    if (!windows.mainOnScreen()) windows.reveal();
+  });
+  // The panel is made at start, also with the item off and on a Mac not paired (P10 design 4.1).
+  menuBar.attach(windows.panel());
+  menuBar.shown((await prefs.get()).menuBarItem);
   return { window, router, windows, system, linkProcess: () => linkProcess };
 }

@@ -171,6 +171,8 @@ export interface Router {
   ): void;
   /** Delivers the phase (the main window's alone) and the gate derived from it (the panel's). */
   publishPhase(phase: Phase): void;
+  /** The last payload of a state event, for what the main process itself reads of the link; undefined before the first. */
+  latest<E extends keyof Events>(event: E): Events[E] | undefined;
 }
 
 /** The router (design 3.5, 4.1): sender, shape, kind and binding are checked before a handler hears of a message. */
@@ -255,5 +257,6 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
       send("link:phase", phase);
       send("link:gate", gateOf(phase));
     },
+    latest: <E extends keyof Events>(event: E) => last.get(event) as Events[E] | undefined,
   };
 }

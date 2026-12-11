@@ -1,5 +1,6 @@
-import { BrowserWindow, type Display, type Rectangle, screen } from "electron";
+import { type BrowserWindow, type Display, type Rectangle, screen } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { appWindows } from "../app-windows.ts";
 
 /**
  * The real app's main window: its title bar, and its page loaded again after the main process told the four state events. The main
@@ -7,7 +8,8 @@ import type { Running } from "../../../../desktop/main/app.ts";
  * A form window beside it keeps the system's title bar; the Settings window has none, keeps its size and is centred on the screen
  * of the main window.
  */
-export default async function ({ router, window, windows }: Running) {
+export default async function (running: Running) {
+  const { router, window, windows } = running;
   /** The height the system's title bar takes of a window: none when the page is as high as the window. */
   const titleBar = (of: BrowserWindow) => (of.getSize()[1] ?? 0) - (of.getContentSize()[1] ?? 0);
   const seen = (expression: string) =>
@@ -26,6 +28,7 @@ export default async function ({ router, window, windows }: Running) {
     frame: titleBar(window),
   };
   router.publishPhase({ is: "paired" });
+  windows.phase({ is: "paired" }); // no Settings opens without a pairing
   router.deliver("link:light", "other-key");
   router.deliver("link:relay", { reachable: false });
   router.deliver("link:devices", {
@@ -45,7 +48,7 @@ export default async function ({ router, window, windows }: Running) {
     `document.querySelector(".pd-otherkey") && { dot: document.querySelector(".pd-side-dot").ariaLabel }`,
   );
   await windows.open({ kind: "form", form: { is: "create" } });
-  const form = BrowserWindow.getAllWindows().find((other) => other !== window);
+  const form = appWindows(running).find((other) => other !== window);
   // The main window's screen is stood in by an area of the run's own: with one display, where the system puts a window
   // could not be told from the centre of that screen. Only the main window's bounds are answered with it, not the
   // form's, which fits its page at its own time.
@@ -61,7 +64,7 @@ export default async function ({ router, window, windows }: Running) {
   };
   const openSettings = async () => {
     await windows.open({ kind: "settings" });
-    return BrowserWindow.getAllWindows().find((other) => other !== window && other !== form);
+    return appWindows(running).find((other) => other !== window && other !== form);
   };
   const end = (of: BrowserWindow) =>
     new Promise<void>((resolve) => {

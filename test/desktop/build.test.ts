@@ -112,6 +112,11 @@ test("each page builds: a relative script, no inline script, its own code in the
   const issue = builtPage(out, join("issue", "index.html"));
   assert.match(issue.script, /^\.\.\/assets\/issue-[\w-]+\.js$/);
   assert.match(readFileSync(join(out, "issue", issue.script), "utf8"), /pd-issue-card/);
+
+  // The menu bar panel's page, which `app://menu-panel/` serves.
+  const panel = builtPage(out, join("menu-panel", "index.html"));
+  assert.match(panel.script, /^\.\.\/assets\/menu-panel-[\w-]+\.js$/);
+  assert.match(readFileSync(join(out, "menu-panel", panel.script), "utf8"), /pd-panel-footer/);
 });
 
 test("the pages' stylesheets point at the four font files, built as files and not inlined", () => {

@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { BrowserWindow } from "electron";
 import type { Content, DraftState, Events } from "../../../../desktop/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { pairWindows } from "../app-windows.ts";
 import { waitFor } from "../wait.ts";
 
 const ID = "ab".repeat(32);
@@ -51,6 +52,7 @@ const centre = (window: BrowserWindow) => {
 export default async function (running: Running, params: unknown) {
   const { folder } = params as { folder: string };
   let main = running.window;
+  await pairWindows(running); // the Settings window below needs a pairing
   await listen(main);
   // The main page shows the channel's composer: it asks for its draft, which says no window is open.
   const before = (await ask(main, `host.draft({ place: ${JSON.stringify(CHANNEL)} })`)) as {

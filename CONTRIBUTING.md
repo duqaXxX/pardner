@@ -228,7 +228,7 @@ the driver of the protocol's `AppLink`; it writes out through `log.ts` alone, in
 build, pack and test it, and `test/desktop/` its tests. `desktop/native/build.sh` builds the addon with
 `swiftc` and `clang++`; the tests that need it build it into a scratch folder on macOS
 (`test/support/enclave-addon.ts`). In a development run Electron 45 runs the main
-process as TypeScript with no build step: its Node 24.23 strips types by itself (Node's v24 page "Modules:
+process as TypeScript with no build step: its Node 24.23 strips types (Node's v24 page "Modules:
 TypeScript", on by default and stable since 24.12.0, read 2026-12-07), so a main file is plain erasable
 TypeScript with `.ts` imports. The packed app holds that code compiled by `tsc` (`desktop/main/tsconfig.json`,
 and `desktop/link/tsconfig.json` for the link and the folders of `src/` it imports, with
@@ -243,7 +243,7 @@ npm run build:desktop
 ```
 
 `npm run build:desktop` builds the pages, the preload and the addon, which needs Apple's command line
-tools. `npx electron desktop` runs the app unpackaged, with the data folder of `Pardner Dev` (the identifier
+tools. `npm run menu-bar:images` redraws `desktop/build/menu-bar/`. `npx electron desktop` runs the app unpackaged, with the data folder of `Pardner Dev` (the identifier
 in `desktop/package.json`). Unpaired, it shows [these screens](docs/features/desktop-pairing.md).
 
 `npm ci` does not download the Electron binary, 253 MB. `npm run electron:fetch` runs the package's
@@ -265,25 +265,24 @@ Two runs of tests belong to the app:
   Each run has its own data folder, through the test entry's option `userData` or, for the packed app and the run of the product's own entry,
   a scratch home (`CFFIXED_USER_HOME`): the product's entry
   (`desktop/main/index.ts`) starts the app with no option and reads no variable or argument, so a
-  release build cannot be pointed elsewhere. The suite takes about 70 s on an idle Mac, over 10 minutes on a slow hosted runner.
+  release build cannot be pointed elsewhere. The suite takes about 100 s on an idle Mac, over 10 minutes on a slow hosted runner.
 - `timeout -k 10 600 npm run test:electron-node` runs `test/protocol`, `test/platform-node`,
   `test/chat/relay`, `test/relay-link` and `test/desktop/link` a second time on Electron's own Node (24, with BoringSSL), the binary run as
   plain Node with `ELECTRON_RUN_AS_NODE=1`, since the app's link process runs there while the
-  repository's suite runs on Node 26 with OpenSSL. It takes about 190 s. The tests that build the
-  Swift app are skipped. A test that cannot pass on that Node for a cause in the test says so with
+  repository's suite runs on Node 26 with OpenSSL. It takes about 190 s. Swift app tests are skipped. A test that cannot pass on that Node for a cause in the test says so with
   `skipOnElectronNode(cause)` (`test/support/electron-node.ts`): four are marked, for an RSA-PSS
   certificate, a memory counter that does not see Electron's buffers (two tests) and `v8.queryObjects`,
   which ends the process. The point forms BoringSSL cannot build are written by hand in
   `test/support/p256-points.ts`, so those tests run on both Nodes.
 
 `npm run pack:desktop -- release` or `-- dev` packs `Pardner` (`io.github.duqaxxx.pardner.desktop`) or
-`Pardner Dev` (`.desktop.dev`) into `desktop/out/` as Electron's page on application distribution
-describes: a clone of the prebuilt `Electron.app`, the app in `Contents/Resources/app` (the pages and the
+`Pardner Dev` (`.desktop.dev`) into `desktop/out/` as Electron's application distribution
+page says: a clone of the prebuilt `Electron.app`, the app in `Contents/Resources/app` (the pages and the
 preload built by Vite, the main process and the link compiled by `tsc` and the link's addon, all made by the
 pack in a folder it removes after, so it needs no earlier `npm run build:desktop` and packs no stale build), the names in
 `Info.plist`, the executable renamed, the fuses `runAsNode`, `nodeOptions`, `nodeCliInspect` and
 `grantFileProtocolExtraPrivileges` off and read back, then an ad hoc signature. Each `.app` is about 250
-MB; delete it when it is no longer needed. Both sets keep the data folder
+MB; delete it after use. Both sets keep the data folder
 `~/Library/Application Support/<identifier>`.
 
 `npm run typecheck` and `npm run lint` cover `desktop/` and `test/desktop/`. A page is checked with

@@ -1,8 +1,9 @@
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog } from "electron";
+import { app, dialog } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { electronSystem } from "../../../../desktop/main/system.ts";
+import { appWindows, pairWindows } from "../app-windows.ts";
 import { waitFor } from "../wait.ts";
 
 /**
@@ -36,8 +37,9 @@ export default async function (running: Running, params: { folder: string; picke
       `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
     );
   // The login item and the notification access are the settings window's alone.
+  await pairWindows(running);
   await ask('host.openWindow({ content: { kind: "settings" } })');
-  const settings = BrowserWindow.getAllWindows().find((w) => w !== running.window);
+  const settings = appWindows(running).find((w) => w !== running.window);
   const askSettings = (call: string) =>
     settings?.webContents.executeJavaScript(
       `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,

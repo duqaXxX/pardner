@@ -1,6 +1,7 @@
-import { app, BrowserWindow } from "electron";
+import { app, type BrowserWindow } from "electron";
 import type { Phase } from "../../../../desktop/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { appWindows } from "../app-windows.ts";
 import { waitFor } from "../wait.ts";
 
 /**
@@ -13,9 +14,6 @@ export default async function (running: Running) {
   app.setSecureKeyboardEntryEnabled = (on) => {
     secured = on;
   };
-  // The main window is destroyed below, with no other window.
-  app.on("window-all-closed", () => {});
-
   const main = running.window;
   const page = (window: BrowserWindow, script: string) =>
     window.webContents.executeJavaScript(script);
@@ -68,7 +66,7 @@ export default async function (running: Running) {
   main.destroy();
   const destroyed = secured;
   const made = running.windows.showMain();
-  const [next] = BrowserWindow.getAllWindows();
+  const [next] = appWindows(running);
   if (next === undefined) return { error: "no main window" };
   const early = { ...state(next), loading: next.webContents.isLoading() };
   await made;

@@ -77,6 +77,10 @@ const host: HostApi = {
   loginItem: () => ipcRenderer.invoke("login-item:get"),
   setLoginItem: (argument) => ipcRenderer.invoke("login-item:set", argument),
   notificationAccess: () => ipcRenderer.invoke("notifications:access"),
+  panelState: (argument) => ipcRenderer.invoke("panel:state", argument),
+  showNotification: (argument) => ipcRenderer.invoke("notify:show", argument),
+  removeNotifications: (argument) => ipcRenderer.invoke("notify:remove", argument),
+  deliveredNotifications: () => ipcRenderer.invoke("notify:delivered"),
   draft: (argument) => ipcRenderer.invoke("composer:draft", argument),
   setDraft: (argument) => ipcRenderer.invoke("composer:set", argument),
   attach: (argument) => ipcRenderer.invoke("composer:attach", argument),
@@ -147,6 +151,16 @@ const host: HostApi = {
     const heard = hearing(listener);
     ipcRenderer.on("composer:changed", heard);
     return () => void ipcRenderer.off("composer:changed", heard);
+  },
+  onNotificationPress: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("notify:press", heard);
+    return () => void ipcRenderer.off("notify:press", heard);
+  },
+  onEdit: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("window:edit", heard);
+    return () => void ipcRenderer.off("window:edit", heard);
   },
 };
 
