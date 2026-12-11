@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The project's Node is 26.15.0 (`.node-version`), a security release of 2026-12-07 (issue #437).
+- `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.341, which bundles Claude Code 2.1.341 (issue #441). The
+  release probe certified it on 2026-12-11 against 0.3.337: the SDK surface table holds, no claim is broken and the
+  release offers the same commands. Nine stream shapes the Claude back end does not read are accepted in
+  `probe/accepted-shapes.json`: four on `rate_limit_event`, `tasks[].accepts_messages` and `waiting_task_ids` on a
+  `background_tasks_changed` record, `accepts_messages` on `task_started`, `report_message_uuids` on
+  `task_notification` and `tool_result_meta[].call_ended` on a user record. `sdk.d.ts` gains
+  `Options.askWhenAutoModeCannotCheck`, `Settings.lockedEffortLevel`, `Settings.customHeadersHelper` and
+  `SDKControlInitializeResponse.resumes_deferred_tool`, which nothing reads. Claude Code lists a session by its title
+  and a short reference instead of its folder's name, so the probe's `L10` scene starts its receiver with `--name` and
+  the claim holds. Claim P47 (a `prompt_suggestion` after a second turn) was not proven, as it comes and goes.
 - The CI job `Desktop tests (macOS)` runs only the real-window files of `test/desktop/` (`npm run test:desktop -- --windows-only`): its `.test.ts` files are the ones `npm test` already runs in `Node tests (macOS)`, and ran twice. They were 71% of the tests and 12% of the time (measured on the Mac mini, 2026-12-11; about 70 s of the hosted runner's job is an estimate). `npm run test:desktop` without the flag runs both, as before.
 - CI runs the macOS tests as three jobs at once (`npm test`, `npm run test:desktop`, `npm run test:electron-node`) and a fourth job, `Tests (macOS)`, that reports their result under the name the main ruleset requires, so a pull request waits for the slowest of them. In series they took 28 min 49 s on pull request #446.
 

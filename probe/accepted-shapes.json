@@ -43,7 +43,11 @@
     "rate_limit_event": {
       "rate_limit_info.unifiedWindows.five_hour.status:string": "2.1.310",
       "rate_limit_info.unifiedWindows.seven_day.status:string": "2.1.310",
-      "written_at:string": "2.1.333"
+      "written_at:string": "2.1.333",
+      "rate_limit_info.overageEnabled:boolean": "2.1.341",
+      "rate_limit_info.surpassedThreshold:number": "2.1.341",
+      "rate_limit_info.unifiedWindows.seven_day.surpassedThreshold:number": "2.1.341",
+      "rate_limit_info.utilization:number": "2.1.341"
     },
     "result/error_during_execution": {
       "modelUsage.*.cacheCreationEphemeral1hInputTokens:number": "2.1.312",
@@ -165,7 +169,8 @@
       "tool_result_meta[].screened_by_plugin:boolean": "2.1.333",
       "tool_result_meta[].file_refusal.reason:string": "2.1.334",
       "tool_result_meta[].file_refusal:object": "2.1.334",
-      "tool_use_result.backgroundOutputPath:string": "2.1.334"
+      "tool_use_result.backgroundOutputPath:string": "2.1.334",
+      "tool_result_meta[].call_ended:string": "2.1.341"
     },
     "stream_event/message_start": {
       "event.message.input_transformations[].path:string": "2.1.318",
@@ -179,7 +184,8 @@
       "description:string": "2.1.332",
       "owned_by_subagent:boolean": "2.1.332",
       "written_at:string": "2.1.333",
-      "duration_ms:number": "2.1.334"
+      "duration_ms:number": "2.1.334",
+      "report_message_uuids:array": "2.1.341"
     },
     "command_lifecycle": {
       "written_at:string": "2.1.333",
@@ -190,7 +196,9 @@
     },
     "system/background_tasks_changed": {
       "written_at:string": "2.1.333",
-      "tasks[].start_time:number": "2.1.337"
+      "tasks[].start_time:number": "2.1.337",
+      "tasks[].accepts_messages:boolean": "2.1.341",
+      "waiting_task_ids:array": "2.1.341"
     },
     "system/compact_boundary": {
       "written_at:string": "2.1.333"
@@ -214,7 +222,8 @@
       "written_at:string": "2.1.333"
     },
     "system/task_started": {
-      "written_at:string": "2.1.333"
+      "written_at:string": "2.1.333",
+      "accepts_messages:boolean": "2.1.341"
     },
     "system/task_updated": {
       "written_at:string": "2.1.333"
