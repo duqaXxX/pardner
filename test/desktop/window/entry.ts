@@ -11,6 +11,8 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow } from "electron";
 import { type Options, start } from "../../../desktop/main/app.ts";
+import { fakeNotifications, type Seed } from "./notification.ts";
+import { fakeAppearance, fakeTray } from "./tray.ts";
 
 const run: {
   options: Options;
@@ -65,8 +67,17 @@ if (held !== undefined) {
 // The app sweeps its previews' folder as it starts: never the one of this Mac's temporary folder.
 const temp = join(dirname(run.result), "temp");
 
+// No run reaches macOS's notifications: the maker is a fake, whose history the run may fill.
+const { notifications: seed } = (run.params ?? {}) as { notifications?: Seed };
+
 // No top-level `await`: Electron emits `ready` only once the entry module has been evaluated.
-start({ temp, ...run.options })
+start({
+  temp,
+  tray: fakeTray,
+  macAppearance: fakeAppearance,
+  notifications: fakeNotifications(seed),
+  ...run.options,
+})
   .then(async (started) => {
     if (started === undefined) throw new Error("the app did not start: another instance holds it");
     const scenario = await import(pathToFileURL(run.scenario).href);

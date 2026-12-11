@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The menu bar item, notifications and menus of the Electron app (part P10 of its work plan; nothing the owner sees
+  yet: the app is not shipped), described on `docs/features/desktop-system.md`. A menu bar item shows whether a
+  session waits or runs, with a panel that lists those sessions and answers them; a request that waits and work that has
+  ended raise a macOS notification. The app has its own application menu in place of Electron's default one (no Reload
+  and no zoom), Undo and Redo reach the composer's own history, windows open on the main window's screen, the main
+  window comes back where it was left, and the panel's channel name scrolls the channel to the session's first message.
 - The Settings and pairing of the Electron app (part P9 of its work plan; nothing the owner sees yet: the app is
   not shipped), described on `docs/features/desktop-pairing.md`, `docs/features/desktop-settings.md` and
   `docs/features/desktop-sidebar.md`. A Mac is paired from the app: a first device with its recovery key sheet,

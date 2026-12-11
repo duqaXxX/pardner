@@ -19,6 +19,7 @@ const pageKinds: Plugin = {
       file: join(PAGES, "file", "index.html"),
       table: join(PAGES, "table", "index.html"),
       issue: join(PAGES, "issue", "index.html"),
+      "menu-panel": join(PAGES, "menu-panel", "index.html"),
     };
     return { build: { rolldownOptions: { input } } };
   },

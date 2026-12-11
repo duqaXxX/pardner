@@ -32,8 +32,12 @@ export interface LinkState {
   readonly channels?: ChannelsState;
   /** The bots the relay says are connected; none before the link has said, null when it does not know. */
   readonly present?: Events["link:present"];
-  /** The channel the window was opened with, or opened again with: a new object each time. */
-  readonly target?: { readonly channel: Hex };
+  /** What the window was opened with, or opened again with: a new object each time. `inChannel` is the menu bar panel's `#channel`. */
+  readonly target?: {
+    readonly channel: Hex;
+    readonly thread?: string | undefined;
+    readonly inChannel?: boolean | undefined;
+  };
 }
 
 /** A thread the person chose, by its channel and its key. */

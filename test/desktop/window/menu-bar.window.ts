@@ -1,0 +1,194 @@
+/**
+ * The menu bar item, its panel and the app's life with no window (P10 design 4.1, 4.7 and the
+ * window tests of its section 5), what only real windows show. Where the panel opens and what an
+ * image is named have their tests in `menu-bar-look.test.ts`.
+ */
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { before, test } from "node:test";
+import { tempDirSync } from "../../support/temp.ts";
+import { pagesOfEveryKind } from "./pages.ts";
+import { type Outcome, runScenario, startScenario } from "./run.ts";
+
+let outcome: Outcome;
+let live: Record<string, Record<string, unknown>>;
+
+before(async () => {
+  outcome = await runScenario({ name: "menu-bar", options: { pages: pagesOfEveryKind() } });
+  live = outcome.result as typeof live;
+});
+
+test("the scenario ran to its end", () => {
+  assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
+  assert.equal((live as { error?: unknown }).error, undefined, JSON.stringify(outcome.result));
+  assert.doesNotMatch(outcome.exit.stderr, /Uncaught|Object has been destroyed/);
+});
+
+test("the panel is made at the start, hidden, a window of 410 by 480 that is not moved or sized", () => {
+  assert.deepEqual(live.start, {
+    made: 1,
+    same: true,
+    visible: false,
+    size: [410, 480],
+    resizable: false,
+    movable: false,
+    items: 1,
+    oneByOne: true,
+    theme: "light",
+    // Until the first `panel:state` the face is offline.
+    image: "offlineTemplate",
+    title: "",
+  });
+});
+
+test("a run that shows its windows does not show the panel, and never throttles its page", () => {
+  assert.deepEqual(live.unhidden, { visible: false, throttling: false });
+});
+
+test("Electron loads each image at 1x and 2x: templates in black, a dot in its own colour", () => {
+  const image = (width: number, template: boolean, colours: string[]) => ({
+    size: [width, 18],
+    scales: [1, 2],
+    template,
+    colours,
+  });
+  assert.deepEqual(live.images, {
+    // Dimmed: no pixel of it is opaque.
+    offlineTemplate: image(18, true, []),
+    idleTemplate: image(18, true, ["000000"]),
+    "running-light": image(28, false, ["000000", "2a56a6"]),
+    "running-dark": image(28, false, ["7fa9f0", "ffffff"]),
+    "waiting-light": image(28, false, ["000000", "a9321f"]),
+    "waiting-dark": image(28, false, ["ee8b7a", "ffffff"]),
+  });
+});
+
+test("the panel's state is the item's face and count, in the Mac's appearance", () => {
+  assert.deepEqual(live.faces, [
+    { image: "waiting-light", title: "3" },
+    { image: "running-light", title: "" },
+    { image: "idleTemplate", title: "" },
+  ]);
+  assert.deepEqual(live.dark, { image: "waiting-dark", title: "3" });
+});
+
+test("the Mac's appearance is read at every draw, also one the app was not told of", () => {
+  assert.deepEqual(live.unsaid, { before: "waiting-dark", after: "waiting-light" });
+});
+
+test("the item's appearance is the Mac's under a forced theme, and its change is listened to", () => {
+  assert.deepEqual(live.system, {
+    same: true,
+    heard: ["AppleInterfaceThemeChangedNotification", "changed"],
+  });
+});
+
+test("a click opens the panel under the icon; a second, a blur and its close hide it", () => {
+  const toggles = live.toggles as Record<string, unknown>;
+  const { place, ...rest } = toggles;
+  const { at, expected } = place as { at: number[]; expected: number[] };
+  assert.deepEqual(at, expected);
+  assert.deepEqual(rest, {
+    opened: true,
+    clickedAgain: false,
+    blurred: false,
+    closed: { destroyed: false, visible: false },
+    pageClosed: { destroyed: false, visible: false },
+    fitted: { size: [410, 300], top: true },
+  });
+});
+
+test("no Settings opens before a pairing is read", () => {
+  assert.equal(live.beforePairing as unknown, 1, "the main window alone");
+  assert.equal(live.beforeAnyPhase as unknown, 1, "none before the link's first phase");
+});
+
+test("a press in the panel that opens a window hides it", () => {
+  assert.deepEqual(live.presses, { byShowMain: false, bySettings: false });
+});
+
+test("the setting destroys the item and keeps the panel, and brings the item back as it stands", () => {
+  assert.deepEqual(live.off, { destroyed: true, panel: { destroyed: false, visible: false } });
+  assert.deepEqual(live.on, { items: 2, theme: "dark", image: "waiting-light", title: "2" });
+  assert.equal(live.lightAgain as unknown, "light");
+});
+
+test("a panel whose process is gone is loaded again", () => {
+  assert.deepEqual(live.afterCrash, { image: "running-light", title: "" });
+});
+
+test("closing the main window keeps the app; the Dock and a second launch show it", () => {
+  assert.deepEqual(live.life, {
+    activate: true,
+    second: true,
+    // A main window on screen is left alone by the Dock, a minimised one is restored.
+    onScreen: [],
+    minimised: ["restore", "focus"],
+  });
+  assert.deepEqual(live.noWindow, { windows: 0, quitAsked: false });
+});
+
+test("leaving the paired screen shows a closed main window, and a starting link shows none", () => {
+  assert.deepEqual(live.leaving, {
+    starting: 0,
+    paired: 0,
+    left: 1,
+    notFromPaired: 0,
+    faulted: 1,
+    sheet: true,
+    kept: { windows: 1, done: [] },
+  });
+});
+
+test("a click on the icon with the panel's window destroyed does nothing", () => {
+  assert.equal(live.clickAfterPanel as unknown, "returned");
+});
+
+test("once a quit is asked nothing shows the main window again", () => {
+  assert.equal(live.quitting as unknown, 0);
+});
+
+test("a quit ends the app, the panel with it", async () => {
+  const run = await runScenario({ name: "nothing", limitMs: 90_000 });
+  assert.equal(run.exit.timedOut, false, "the panel's close refused the quit");
+  assert.equal(run.exit.code, 0, JSON.stringify(run.result));
+});
+
+test("a start with the item off makes none and the panel all the same, in the stored theme", async () => {
+  const userData = join(tempDirSync("pardner-no-item-"), "data");
+  mkdirSync(userData);
+  writeFileSync(join(userData, "prefs.json"), '{"menuBarItem":false,"appearance":"Dark"}\n');
+  const run = await runScenario({
+    name: "menu-bar-off",
+    userData,
+    options: { pages: pagesOfEveryKind() },
+  });
+  assert.equal(run.exit.code, 0, JSON.stringify(run.result));
+  assert.deepEqual(run.result, { items: 0, panel: "app://menu-panel/", theme: "dark" });
+});
+
+test("a panel page that fails to load is logged, at its making and when it is loaded again", async () => {
+  const run = await runScenario({
+    name: "menu-bar-broken",
+    options: { pages: pagesOfEveryKind() },
+  });
+  assert.equal(run.exit.code, 0, JSON.stringify(run.result));
+  const { kept, said } = run.result as { kept: boolean; said: string[] };
+  assert.equal(kept, true, "the window is kept");
+  assert.equal(said.length, 2);
+  for (const line of said) assert.match(line, /^pardner: the menu bar panel did not load: .+/);
+});
+
+test("a real second launch shows a closed main window", async () => {
+  const first = startScenario({ name: "menu-bar-second", limitMs: 180_000 });
+  const ready = join(first.userData, "hold-ready");
+  const deadline = Date.now() + 120_000;
+  while (!existsSync(ready) && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(existsSync(ready), "the first instance closed its window");
+  const second = await runScenario({ name: "nothing", userData: first.userData, limitMs: 180_000 });
+  assert.match(JSON.stringify(second.result), /another instance holds it/);
+  const held = await first.done;
+  assert.deepEqual(held.result, { before: false, after: true });
+});

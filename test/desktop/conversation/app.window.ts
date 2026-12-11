@@ -245,6 +245,219 @@ test("the band returns after a reset and the replay, which empty and fill the ch
   await waitFor("the thread asked again", async () => (await asked()).length > before);
 });
 
+test("a thread opened before any channel was chosen hides while another is first, and returns with its own", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await app(talk);
+  await page.click(".pd-summary");
+  await page.until(has("#pd-panel"));
+  await tell(page, linkEvents()({ is: "add", channel: FIRST }));
+  await page.until(gone(".pd-summary"));
+  await page.until(gone("#pd-panel"));
+  await choose(page, CHANNEL_ID);
+  await page.until(has(BAND));
+  await page.until(has("#pd-panel"));
+});
+
+test("a window opened on a thread has chosen its channel, which a new first one does not take over", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await app(talk, {
+    windowContent: { kind: "main", channel: CHANNEL_ID, thread: keyOf(talk.prompt) },
+  });
+  await page.until(has(BAND));
+  await tell(page, linkEvents()({ is: "add", channel: FIRST }));
+  await frames(page);
+  assert.equal(await count(page, BAND), 1);
+  assert.equal(await count(page, "#pd-panel"), 1);
+});
+
+// MARK: the menu bar panel's `#channel`
+
+const LIST = 'document.querySelector("#pd-conversation .pd-list")';
+const AT_END = `((l) => l.scrollHeight - l.scrollTop - l.clientHeight <= 1)(${LIST})`;
+/** The block of `ref` stands at the list's top. */
+const atTop = (ref: Ref) =>
+  `Math.abs(document.querySelector(${literal(block(ref))}).getBoundingClientRect().top - ${LIST}.getBoundingClientRect().top) < 1`;
+const BOARD = ".pd-board";
+
+/** `n` messages of a few lines at the talk's end. */
+const more = (talk: Talk, n: number) => {
+  for (let i = 0; i < n; i++) talk.said(`m${talk.position} ${"word ".repeat(40)}`);
+};
+
+/** The window opened again on a thread, as a press in the menu bar panel does. */
+async function target(ref: Ref | undefined, inChannel?: true) {
+  await page.set({
+    windowContent: {
+      kind: "main",
+      channel: CHANNEL_ID,
+      ...(ref && { thread: keyOf(ref) }),
+      ...(inChannel && { inChannel }),
+    },
+  });
+  await page.emit("window:content-changed", undefined);
+}
+
+async function board() {
+  await page.click(".pd-board-entry");
+  await page.until(has(BOARD));
+}
+
+/** One more message at the channel's end, delivered and drawn. */
+async function late(talk: Talk) {
+  const from = talk.views.length;
+  const ref = talk.said("a late message");
+  await tell(page, delivered(talk, from));
+  await page.until(has(block(ref)));
+  await frames(page);
+}
+
+test("the panel's `#channel` leaves the board and shows the channel at the thread's message", async () => {
+  const talk = new Talk();
+  more(talk, 40);
+  await app(talk);
+  await board();
+  await target(talk.prompt, true);
+  await page.until(gone(BOARD));
+  await page.until(has(`${block(talk.prompt)}[data-selected]`));
+  await page.until(atTop(talk.prompt));
+  await late(talk);
+  assert.ok(await page.eval(atTop(talk.prompt)), "the channel did not follow to its end");
+});
+
+test("a thread opened from the panel with no `#channel` opens beside, and the board stays", async () => {
+  const talk = new Talk();
+  more(talk, 40);
+  await app(talk);
+  await board();
+  await target(talk.prompt);
+  await waitFor("the thread's page", async () => (await asked()).length === 1);
+  await page.until(has("#pd-panel"));
+  await frames(page);
+  assert.equal(await count(page, BOARD), 1);
+
+  // A channel alone leaves it too, until it says `#channel`.
+  await target(undefined);
+  await frames(page);
+  assert.equal(await count(page, BOARD), 1);
+  await target(undefined, true);
+  await page.until(gone(BOARD));
+});
+
+test("with no `#channel` the channel on screen is not scrolled", async () => {
+  const talk = new Talk();
+  more(talk, 40);
+  await app(talk);
+  await target(talk.prompt);
+  await page.until(has(`${block(talk.prompt)}[data-selected]`));
+  await frames(page);
+  assert.ok(await page.eval(AT_END));
+});
+
+/** A channel whose session starts after twenty messages, as a window just opened reads it: in parts. */
+function inParts() {
+  const talk = new Talk();
+  talk.views.length = 0;
+  talk.position = 10;
+  more(talk, 20);
+  const before = talk.views.length;
+  const root = talk.said("the session's first message");
+  more(talk, 40);
+  return { talk, before, root };
+}
+
+/** The window opened on the `#channel` before its reading holds the thread's message. */
+async function early(talk: Talk, before: number, root: Ref) {
+  await open(page, {
+    windowContent: { kind: "main", channel: CHANNEL_ID, thread: keyOf(root), inChannel: true },
+  });
+  await paired(page);
+  await tell(page, { is: "loaded" }, {
+    is: "delivered",
+    views: talk.views.slice(0, before),
+  } as never);
+  await page.until(has(".pd-block"));
+  await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
+  await frames(page);
+}
+
+test("a window just opened goes to the message when its reading has it", async () => {
+  const { talk, before, root } = inParts();
+  await early(talk, before, root);
+  await tell(page, delivered(talk, before));
+  await page.until(has(block(root)));
+  await page.until(atTop(root));
+});
+
+test("input before the message is there gives the reveal up", async () => {
+  const { talk, before, root } = inParts();
+  await early(talk, before, root);
+  // A key, as a scroll or a click: the reader is here and reading, and is not moved from under their hand.
+  await page.press("Shift");
+  await tell(page, delivered(talk, before));
+  await page.until(has(block(root)));
+  await frames(page);
+  assert.ok(await page.eval(AT_END));
+});
+
+test("the scroll up that asks for older messages gives the reveal up, so their page moves nothing to it", async () => {
+  const { talk, before, root } = inParts();
+  await early(talk, before, root);
+  const { left, top, width, height } = await rect(page, "#pd-conversation .pd-list");
+  await page.cdp("Input.dispatchMouseEvent", {
+    type: "mouseWheel",
+    x: left + width / 2,
+    y: top + height / 2,
+    deltaX: 0,
+    deltaY: -100_000,
+  });
+  await page.until(`${LIST}.scrollTop === 0`);
+  await tell(page, delivered(talk, before));
+  await page.until(has(block(root)));
+  await frames(page);
+  assert.ok(!(await page.eval(atTop(root))));
+});
+
+for (const [name, text] of [
+  ["a short", "A short root prompt"],
+  [
+    "a tall",
+    `A tall root prompt\n\n${"A pasted line of a log with some words to fill it.\n\n".repeat(300)}`,
+  ],
+] as const)
+  test(`the next channel opens at its end after a reveal of ${name} message`, async () => {
+    const talk = new Talk();
+    talk.views.length = 0;
+    talk.position = 10;
+    const root = talk.said(text);
+    more(talk, 30);
+    const other = new Talk();
+    other.views.length = 0;
+    other.position = 150;
+    more(other, 39);
+    const last = other.said("the other channel's newest message");
+    for (const view of other.views) view.channel = filled(0, 32);
+    await app(talk);
+    await tell(page, linkEvents()({ is: "add", channel: FIRST }), delivered(other));
+    await choose(page, CHANNEL_ID);
+    await board();
+    await target(root, true);
+    await page.until(has(block(root)));
+    await page.until(atTop(root));
+    await choose(page, FIRST);
+    await page.until(has(block(last)));
+    await frames(page);
+    await page.until(AT_END);
+    const from = other.views.length;
+    const added = other.said("a late message");
+    for (const view of other.views.slice(from)) view.channel = filled(0, 32);
+    await tell(page, delivered(other, from));
+    await page.until(has(block(added)));
+    await frames(page);
+    assert.ok(await page.eval(AT_END), "it follows a new message to its end");
+  });
+
 // MARK: the older history
 
 test("the window's column asks the older history from its top row, until the first message is held", async () => {

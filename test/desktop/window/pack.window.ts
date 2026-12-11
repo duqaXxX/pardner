@@ -23,6 +23,7 @@ import { electronBinary } from "../../../desktop/build/electron-binary.ts";
 import { frameworkBinary, readFuses } from "../../../desktop/build/fuses.ts";
 import { pack, SETS, type SetName } from "../../../desktop/build/pack.ts";
 import { tempDirSync } from "../../support/temp.ts";
+import { quietData } from "./quiet.ts";
 import { finish, launch } from "./run.ts";
 
 const out = realpathSync(tempDirSync("pardner-pack-"));
@@ -65,6 +66,7 @@ async function startAndEnd(
   const home = realpathSync(tempDirSync("pardner-home-"));
   mkdirSync(join(home, "Library"), { recursive: true });
   const folder = join(home, "Library", "Application Support", identifier);
+  quietData(folder);
   const child = launch(executable, [...args, "--remote-debugging-port=0"], {
     CFFIXED_USER_HOME: home,
     ...env,
@@ -77,10 +79,10 @@ async function startAndEnd(
   }
   const started = isLink(join(folder, "SingletonLock"));
   let pages: { url: string; title: string; type: string }[] = [];
-  // The page lists at once; its title is its address until the document has loaded.
+  // A page lists at once; its title is its address until the document has loaded.
   while (
     started &&
-    !pages.some((page) => page.title === "Pardner") &&
+    pages.filter((page) => page.title === "Pardner").length < 2 &&
     Date.now() < deadline + 10_000
   ) {
     try {
@@ -123,6 +125,10 @@ for (const set of Object.keys(SETS) as SetName[]) {
       "link/desktop/link/main.js",
       "link/desktop/out/native/keystore.node",
       "link/src/protocol/index.js",
+      // The menu bar's panel and the item's committed images, where the compiled main looks for them.
+      "out/pages/menu-panel/index.html",
+      "build/menu-bar/idleTemplate.png",
+      "build/menu-bar/waiting-dark@2x.png",
     ]) {
       assert.ok(existsSync(join(files, file)), file);
     }
@@ -156,9 +162,12 @@ for (const set of Object.keys(SETS) as SetName[]) {
       assert.ok(existsSync(join(run.folder, store)), `the packed link made ${store}/`);
     const window = run.pages.filter((page) => page.type === "page");
     assert.deepEqual(
-      window.map((page) => [page.url, page.title]),
-      [["app://main/", "Pardner"]],
-      "one window, on the page the scheme serves",
+      window.map((page) => [page.url, page.title]).sort(),
+      [
+        ["app://main/", "Pardner"],
+        ["app://menu-panel/", "Pardner"],
+      ],
+      "the main window and the menu bar's hidden panel, on the pages the scheme serves",
     );
 
     // With the fuse off the variable no longer turns the binary into Node: the app starts instead.

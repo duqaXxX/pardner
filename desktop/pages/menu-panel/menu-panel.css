@@ -1,0 +1,81 @@
+/* The menu bar panel (`MenuBarPanel.swift`): 410 wide, the rows 440 high at most, the usage on the sidebar's ground. */
+.pd-panel {
+  width: 410px;
+}
+
+.pd-panel-header,
+.pd-panel-status {
+  padding: 12px 16px;
+}
+
+.pd-panel-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.pd-panel h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.pd-panel-header span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.pd-panel-status p {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.pd-panel-list {
+  max-height: 440px;
+  padding: 0 4px 8px;
+}
+
+/* The first group stands right under the header. */
+.pd-panel-list .pd-board-group:first-child .pd-board-heading {
+  padding-top: 0;
+}
+
+.pd-panel-usage {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-gap) * 1.5);
+  padding: 8px;
+  background: var(--color-side);
+  color: var(--color-side-text);
+}
+
+/* No box, no strip. */
+.pd-panel-usage:empty {
+  display: none;
+}
+
+.pd-panel-footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 16px;
+}
+
+.pd-panel-footer button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-brand-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pd-panel-footer button:disabled {
+  opacity: 0.5;
+}

@@ -121,10 +121,10 @@ The functions of this page:
 
 ## The Electron app's composer formats your text
 
-- Test suite: `test/desktop/composer/field/tools.test.ts`, `test/desktop/composer/field/ops.test.ts`, `test/desktop/composer/field/links.test.ts`, `test/desktop/composer/field/undo.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/field/input.window.ts`, `test/desktop/window/link-popover.window.ts`
+- Test suite: `test/desktop/composer/field/tools.test.ts`, `test/desktop/composer/field/ops.test.ts`, `test/desktop/composer/field/links.test.ts`, `test/desktop/composer/field/undo.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/field/input.window.ts`, `test/desktop/window/link-popover.window.ts`, `test/desktop/composer/window.window.ts`, `test/desktop/window/app-menu.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: Command-Z through the application menu (the menu's Undo does not reach the field yet)
+- By hand: Edit > Undo and Redo from the menu bar with the caret in the field; not tried yet
 
 ### Details
 
@@ -133,7 +133,7 @@ The functions of this page:
   Code and Code block. The tools that are on at the caret or the selection are drawn chosen. The whole row is off
   while the card cannot take text or an input method composes.
 - Command-B and Command-I make bold and italic. Command-Z and Shift-Command-Z undo and redo in the field's own
-  history: a tool, a paste and a removed picture are a step each.
+  history, as Edit > Undo and Redo do: a tool, a paste and a removed picture are a step each.
 - `Link` opens a popover with an address field, `Add link` and, with the caret in a link, `Remove link`. The address
   is a web address with `http` or `https` and a host (`example.com` becomes `https://example.com`); `Add link` is off
   for anything else. Return adds and Escape closes, and neither reaches the field.

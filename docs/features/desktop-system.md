@@ -1,0 +1,141 @@
+# The Electron app: the system
+
+Back to [Features](../features.md).
+
+What the Electron app does with macOS: the item in the menu bar (`desktop/main/os/`), the panel under it
+(`desktop/pages/menu-panel/`), the notifications, the application menu and the places of its windows. The words and
+behaviours follow the Swift app's, in [The app: settings and the system](app-settings-and-system.md). What differs is
+in [Limits of the relay chat: the app's menus, windows and notifications](../limits/relay-chat-system.md).
+
+The Electron app is not shipped. Rows and notifications appear only once a Mac is [paired](desktop-pairing.md) by the
+Electron app's own link.
+
+The functions of this page:
+
+- [The Electron app's menu bar item shows whether a session waits or runs](#the-electron-apps-menu-bar-item-shows-whether-a-session-waits-or-runs)
+- [The Electron app's menu bar panel lists the sessions that wait and run](#the-electron-apps-menu-bar-panel-lists-the-sessions-that-wait-and-run)
+- [The Electron app notifies a request that waits and work that has ended](#the-electron-app-notifies-a-request-that-waits-and-work-that-has-ended)
+- [The Electron app has an application menu of its own](#the-electron-app-has-an-application-menu-of-its-own)
+- [The Electron app's windows open on the main window's screen](#the-electron-apps-windows-open-on-the-main-windows-screen)
+
+## The Electron app's menu bar item shows whether a session waits or runs
+
+- Test suite: `test/desktop/window/menu-bar.window.ts`, `test/desktop/window/menu-bar-images.window.ts`, `test/desktop/menu-bar-look.test.ts`, `test/desktop/menu-panel/panel.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: the item on a real menu bar, in its light and dark looks, whether it changes at once when the Mac's appearance changes with another app in front, and the panel over a full screen app; none has been tried yet
+
+### Details
+
+| The item | When |
+|---|---|
+| The mascot dimmed | The Mac is not paired, or the link is unreached, refused for another key or ended; also before the panel's first reading |
+| The mascot | Paired, with nothing waiting or running. A link that is reconnecting keeps the state of what the app holds |
+| A blue dot | A session runs and none waits for you |
+| A red dot and a number | The number of sessions that wait for you, as the panel lists them |
+
+- `Menu bar item` in [Settings](desktop-settings.md), General, shows or removes it. It is `Yes` by default.
+- The mascot beside a dot is black or white by the Mac's appearance, also when `Appearance` differs from it. The app
+  reads the Mac's appearance each time it draws the item.
+- Closing the main window leaves the app running. A click on the Dock's icon, a second launch, a row of the panel,
+  `Open Pardner` and a press on a notification show it again.
+- When the Mac stops being paired while the main window is closed, the window is shown.
+
+## The Electron app's menu bar panel lists the sessions that wait and run
+
+- Test suite: `test/desktop/menu-panel/page.window.ts`, `test/desktop/menu-panel/panel.test.ts`, `test/desktop/window/menu-bar.window.ts`, `test/desktop/conversation/app.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: the pointing hand while another app is in front, and a second click on the item while the panel is open; neither has been tried yet
+
+### Details
+
+- A click on the item opens the panel under it; a second click, Escape with no card focused, a click elsewhere, or a
+  press that opens a window closes it.
+- Its head says `Pardner` and how many sessions wait and run. Under it are the rows of the
+  [sessions board](desktop-requests.md) in `Waiting for you` and `Running`, in the board's compact form, and the usage
+  boxes. The list scrolls past 440 points.
+- A row with a request to approve answers with `Allow` or `Deny`, `Run` or `Don’t run`. Every row has `Stop`. A press on a command shows
+  the whole card in the row. A press on the row opens its thread in the main window.
+- A press on the channel's name in a row also leaves the sessions board and scrolls the channel to the message that
+  started the session. A window that has not read that message yet scrolls when it has, unless you press a key, click
+  or scroll in it first, as you do to load older messages.
+- The foot has `Open Pardner` and `Settings…`, which is off unless the Mac is paired.
+- On a Mac that is not paired the panel says `Pardner is not ready on this Mac. Open Pardner to see why.`, and while
+  the link starts `Pardner is starting.`.
+
+## The Electron app notifies a request that waits and work that has ended
+
+- Test suite: `test/desktop/window/notifications.window.ts`, `test/desktop/menu-panel/notifier.test.ts`, `test/desktop/menu-panel/plan.test.ts`, `test/desktop/menu-panel/page.window.ts`, `test/desktop/gate.test.ts`, `test/desktop/link/page-notification.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: with real notifications, how macOS draws the banner and its buttons; `Allow` while another app is in front; a button on the locked screen after the lock command, sleep and the lid; what is left after a quit. None of this has been tried on the app yet
+
+### Details
+
+| | A request that waits | Work that ended |
+|---|---|---|
+| Title | The session's title | The session's title |
+| Subtitle | What it asks, the bot and the channel, as `Needs approval · <bot> · #<channel>` | The bot and the channel |
+| Body | The tool and its command or file, the command, the first question, or the session that holds the folder | `Done`, with how long the turn took when the bot says when it began |
+| Buttons | `Allow` and `Deny`, `Run` and `Don’t run`, or `Send anyway` and `Don’t send`; none for the other requests | None |
+
+- A request is notified when it reaches the app while the app runs. What is already there at a start or after a new
+  connection raises nothing.
+- A request's notification is removed once the request no longer waits, and when the Mac stops being paired. `Work
+  done` stays until you clear it or the app quits.
+- A press on the notification brings the app forward on the thread.
+- A button answers the request from the notification, with nothing coming to the front, only when the app knows the Mac
+  is unlocked and the link is connected. At any other time it opens the thread and sends nothing. The app knows the Mac
+  is unlocked after an unlock, or after a click or a key in one of its windows.
+- An answer that is not sent or not delivered, and a reply the bot refuses, raise the notification again.
+- `Notifications`, `Waiting for you` and `Work done` in [Settings](desktop-settings.md), Notifications, say what is
+  notified. With `Notifications` on, macOS is asked for the permission when the app starts; with it off, at the first
+  notification after you turn it on.
+- A request's notification that an app which crashed left behind is taken up at the start with `Notifications` on, and
+  else at the first notification, so that unpairing removes it.
+
+## The Electron app has an application menu of its own
+
+- Test suite: `test/desktop/app-menu.test.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/composer/window.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: the menus as macOS draws them, in an `Appearance` that differs from the Mac's too, the keys from a real menu bar, the list of windows in the Window menu and Undo in the field of a save panel; none has been tried yet
+
+### Details
+
+| Menu | Items |
+|---|---|
+| `Pardner` | About, `Settings…` (Command-comma), Services, Hide, Hide Others, Show All, Quit |
+| `File` | `New Channel…` (Command-N), `Devices…` (Shift-Command-D), `Close` (Command-W) |
+| `Edit` | Undo, Redo, Cut, Copy, Paste, Select All |
+| `View` | `Appearance` with `Light` and `Dark`, Enter Full Screen |
+| `Window` | Minimize, Zoom, Bring All to Front, and the main window |
+
+- There is no Reload, no zoom of the page and no developer tools.
+- `Settings…` and `Devices…` are off unless the Mac is paired. `New Channel…` also needs the device list to be read; with
+  a form already open it brings that form forward.
+- `Appearance` is the setting of [Settings](desktop-settings.md), General, and its mark follows it. The menus, the
+  context menus and the panels macOS draws for the app take it too.
+- Undo and Redo act on the field with the caret. In a composer they use the
+  [composer's own history](desktop-composer.md#the-electron-apps-composer-formats-your-text), and no other field
+  changes.
+
+## The Electron app's windows open on the main window's screen
+
+- Test suite: `test/desktop/window/window-places.window.ts`, `test/desktop/window-place.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: the places with two screens, and with the main window on the second one; not tried yet
+
+### Details
+
+| Window | Where it opens |
+|---|---|
+| The main window | Where it was left, at the size it had |
+| Settings, a form, a reply, a table, a file | Centred on the screen the main window is on |
+| New issue | 40 points under the top of that screen, centred across |
+| A composer's window | Centred over the main window |
+| A second reply, table or file window | 20 points down and right of the one before it |
+
+With the main window closed or minimised, macOS places a new window, except for a second reply, table or file window.

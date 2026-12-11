@@ -5,6 +5,7 @@ import {
   dialog,
   Menu,
   type MenuItemConstructorOptions,
+  nativeTheme,
   shell,
   webContents,
 } from "electron";
@@ -104,6 +105,9 @@ export function electronSystem(): System {
     setLoginItem(on) {
       app.setLoginItemSettings({ openAtLogin: on });
       return loginItem();
+    },
+    appearance(value) {
+      nativeTheme.themeSource = value === "Dark" ? "dark" : "light";
     },
   };
 }

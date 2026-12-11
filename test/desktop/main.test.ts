@@ -175,6 +175,14 @@ test("a window is made in one place, on the origin of its kind", () => {
   );
 });
 
+test("the menu bar's panel is a frameless panel, never shown by its load and never throttled", () => {
+  const window = MAIN.get("main/window.ts") ?? "";
+  // No call of Electron's tells a window's type, so the option is read here.
+  assert.match(window, /type: "panel" as const,\s*frame: false,/);
+  assert.match(window, /backgroundThrottling: !hidden && kind !== "menu-panel"/);
+  assert.match(window, /if \(!hidden && kind !== "menu-panel"\)/);
+});
+
 test("the settings that must come before ready come before it", () => {
   const app = MAIN.get("main/app.ts") ?? "";
   const ready = app.indexOf("app.whenReady()");

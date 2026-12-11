@@ -1,6 +1,7 @@
 import { BrowserWindow } from "electron";
 import type { Content } from "../../../../desktop/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { appWindows } from "../app-windows.ts";
 import { CONTENT, ID } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
@@ -42,7 +43,7 @@ export default async function (running: Running) {
   const main = running.window;
   await listen(main);
   await ask(main, opening(CONTENT.composer as Content));
-  const composer = BrowserWindow.getAllWindows().find((w) => w !== main) as BrowserWindow;
+  const composer = appWindows(running).find((w) => w !== main) as BrowserWindow;
   await listen(composer);
 
   // The same first set-up asked twice at once, so that the second comes while the first loads. By one
@@ -123,7 +124,7 @@ export default async function (running: Running) {
   main.destroy();
   alone.webContents.executeJavaScript(opening(setUp())).catch(() => {});
   await waitFor("the set-up alone", () => alone.isDestroyed() && forms().length === 1);
-  const left = BrowserWindow.getAllWindows().length;
+  const left = appWindows(running).length;
 
   // A set-up still open as the app quits, with the main window beside it, ends it cleanly.
   await running.windows.showMain();

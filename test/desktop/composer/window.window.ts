@@ -126,6 +126,68 @@ test("Return makes a line and Command-Return sends, once", async () => {
   assert.equal(sent[0]?.message.text, "hello\nagain");
 });
 
+test("Edit > Undo and Redo move the composer's own history, and never another field's", async () => {
+  await opened();
+  // A native field of the page, whose history is the page's, as a name field's or a search's.
+  await page.eval(
+    `const other = document.body.appendChild(document.createElement("input")); other.id = "other"; other.focus(); true`,
+  );
+  await page.type("kept");
+  await page.click(FIELD);
+  await page.type("one");
+  const other = () => page.eval<string>(`document.querySelector("#other").value`);
+  const field = () => page.eval<string>(`document.querySelector(${literal(FIELD)}).textContent`);
+  /** What the main process does for the menu's item: the page's own history, then `window:edit`. */
+  const edit = async (to: "undo" | "redo") => {
+    await page.history(to);
+    await page.emit("window:edit", to);
+    await frames(page);
+  };
+  await edit("undo");
+  assert.deepEqual([await field(), await other()], ["", "kept"]);
+  await edit("redo");
+  assert.deepEqual([await field(), await other()], ["one", "kept"]);
+  // With another field in front its history is the page's, and the composer's stays.
+  await page.eval(`void document.querySelector("#other").focus()`);
+  await edit("undo");
+  await page.until(`document.querySelector("#other").value === ""`);
+  assert.equal(await field(), "one");
+  await edit("redo");
+  await page.until(`document.querySelector("#other").value === "kept"`);
+  assert.equal(await field(), "one");
+
+  // An input method's text is the engine's edit, with a native step on the composer's field itself: one press still takes one step.
+  await page.click(FIELD);
+  await page.press("End");
+  await page.cdp("Input.imeSetComposition", { text: "かな", selectionStart: 2, selectionEnd: 2 });
+  await page.cdp("Input.insertText", { text: "かな" });
+  await page.until(`document.querySelector(${literal(FIELD)}).textContent === "oneかな"`);
+  await edit("undo");
+  assert.equal(await field(), "one");
+});
+
+test("Edit > Undo with the caret in another field takes no step of the composer's", async () => {
+  await opened();
+  await page.click(FIELD);
+  await page.type("one");
+  // An input method's text is the one edit of the composer's field that the page's native history holds.
+  await page.cdp("Input.imeSetComposition", { text: "かな", selectionStart: 2, selectionEnd: 2 });
+  await page.cdp("Input.insertText", { text: "かな" });
+  await page.until(`document.querySelector(${literal(FIELD)}).textContent === "oneかな"`);
+  await page.eval(
+    `const other = document.body.appendChild(document.createElement("input")); other.id = "other"; other.focus(); true`,
+  );
+  const field = () => page.eval<string>(`document.querySelector(${literal(FIELD)}).textContent`);
+  for (const to of ["undo", "redo"] as const) {
+    // As the main process does for the menu's item.
+    await page.history(to);
+    await page.emit("window:edit", to);
+    await frames(page);
+    assert.equal(await page.eval("document.activeElement.id"), "other", to);
+    assert.equal(await field(), "oneかな", to);
+  }
+});
+
 test("a held first mention says it waits for the set-up, in the window as in the small composer", async () => {
   await opened(OWN, { draft: { ...DRAFT, held: true } });
   assert.deepEqual(await texts(".pd-composer-line"), [

@@ -27,7 +27,8 @@ The functions of this page:
 
 ### Details
 
-`Settings…` at the sidebar's foot opens `General`, and the person's row opens `Profile`. The panes are `General`,
+`Settings…` at the sidebar's foot opens `General`, and the person's row opens `Profile`. In the application menu,
+`Settings…` opens `General` and `Devices…` opens `Devices`. The panes are `General`,
 `Profile`, `Devices`, `Relay`, `Bots` and `Notifications`. The app has one such window: asked again while it is
 open, it comes forward and shows the pane asked for. It is 760 by 560 points, has no title bar and cannot be
 minimised. Escape closes it, unless it ends a composition, answers an open question, leaves the relay address's
@@ -48,9 +49,9 @@ leaves the choice as it was.
 
 | Row | Choices, the first one the default | What it changes |
 |---|---|---|
-| `Appearance` | `Light`, `Dark` | Every window of the app |
+| `Appearance` | `Light`, `Dark` | Every window of the app, with the menus and panels macOS draws for it |
 | `GitHub panel` | `Yes`, `No` | Whether the [GitHub panel](desktop-github.md) is offered |
-| `Menu bar item` | `Yes`, `No` | Stored for the menu bar item, which the Electron app does not have yet |
+| `Menu bar item` | `Yes`, `No` | Shows the menu bar item or removes it |
 | `Start at login` | `No`, `Yes` | Whether macOS starts the app at login. The Swift app has no such row |
 
 `Start at login` stays `No` until you turn it on. When macOS wants your approval first, the row says `Yes`, with
@@ -67,8 +68,11 @@ under it. The row is read again when the window takes the focus.
 ### Details
 
 `Notifications`, `Waiting for you` and `Work done` are each `Yes` or `No`, `Yes` by default, stored on this Mac.
-The last two are off while `Notifications` is `No`. The Electron app sends no notification yet, so the choices are
-only stored, and no line says when macOS refuses notifications.
+The last two are off while `Notifications` is `No`. They say which
+[notifications](desktop-system.md#the-electron-app-notifies-a-request-that-waits-and-work-that-has-ended) are
+shown. When macOS refused the last one, a line under `Notifications` says
+`macOS does not allow notifications from Pardner: System Settings, Notifications.`; the pane reads this when it shows
+and when its window takes the focus again, so no line shows before a first notification was tried.
 
 ## The Electron app's Relay pane shows the relay, changes its address and offers to pair again
 

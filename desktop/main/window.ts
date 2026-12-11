@@ -11,6 +11,11 @@ export const WEB_PREFERENCES = {
   preload: join(import.meta.dirname, "..", "out", "preload", "index.cjs"),
 } as const;
 
+/** What a load with no one to tell of its failure does with it. */
+export const logNotLoaded = (what: string) => (error: unknown) => {
+  console.error(`pardner: ${what} did not load: ${error instanceof Error ? error.message : error}`);
+};
+
 /**
  * A window of `kind` on the page its origin serves, registered with the router before the page
  * loads (its first message may come while it loads). It is the one place a window is made, so the
@@ -18,7 +23,9 @@ export const WEB_PREFERENCES = {
  * `lockContents`, which the app applies to every `WebContents` as it is created. A test run keeps
  * the window hidden and awake. `loaded` ends when the page has loaded. The main and Settings windows
  * have no title bar: their page draws from the top edge, with the traffic lights over it (the Swift
- * windows' `hiddenTitleBar`).
+ * windows' `hiddenTitleBar`). The menu bar's panel is never shown here, and never throttled (P10
+ * design 4.1): its page runs while no window shows. The main window comes back where it was left,
+ * and it alone is listed in the Window menu (P10 design 4.9, 4.10).
  */
 export function createWindow(options: {
   kind: WindowKind;
@@ -41,17 +48,41 @@ export function createWindow(options: {
       : {}),
     // (9, 9) centres a 14 point button in a 32 point strip, the height of the Swift window's hidden title bar.
     ...(kind === "main"
-      ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 9, y: 9 } }
+      ? {
+          titleBarStyle: "hidden" as const,
+          trafficLightPosition: { x: 9, y: 9 },
+          // The place and the size alone, kept by Electron under this name (P10 design 4.10). Two live windows
+          // cannot share it, and a closed one holds it for one more turn of the event loop (Electron 45.6.1).
+          name: "main",
+          windowStatePersistence: { displayMode: false },
+        }
       : {}),
     // The Settings page draws from the top edge too, with its list of panes under the traffic lights. It keeps its one size, as Swift's.
     ...(kind === "settings"
       ? { titleBarStyle: "hidden" as const, resizable: false, fullscreenable: false }
       : {}),
+    // A frameless window of the `panel` type takes the keys without bringing the app forward. The menu
+    // bar item places it, so it is neither moved nor sized by hand.
+    ...(kind === "menu-panel"
+      ? {
+          type: "panel" as const,
+          frame: false,
+          resizable: false,
+          movable: false,
+          minimizable: false,
+          maximizable: false,
+          fullscreenable: false,
+        }
+      : {}),
     show: false,
-    webPreferences: { ...WEB_PREFERENCES, backgroundThrottling: !hidden },
+    webPreferences: {
+      ...WEB_PREFERENCES,
+      backgroundThrottling: !hidden && kind !== "menu-panel",
+    },
   });
+  if (kind !== "main") window.excludedFromShownWindowsMenu = true;
   router.add(window.webContents, kind, content);
-  if (!hidden) window.once("ready-to-show", () => window.show());
+  if (!hidden && kind !== "menu-panel") window.once("ready-to-show", () => window.show());
   const url = `${WINDOWS[kind].origin}/`;
   return { window, loaded: window.loadURL(url) };
 }

@@ -8,12 +8,14 @@ import { createInterface } from "node:readline";
 import {
   app,
   BrowserWindow,
+  powerMonitor,
   session,
   type UtilityProcess,
   utilityProcess,
   type WebContents,
 } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { log, made } from "../notification.ts";
 import { waitFor } from "../wait.ts";
 import { decode, encode } from "../wire.ts";
 
@@ -33,6 +35,11 @@ export default async function (running: Running, params: { record: string; print
     return child;
   };
   app.once("quit", () => writeFileSync(params.printed, JSON.stringify(printed)));
+  // A press that opens the app is counted, in place of the system taking the front.
+  let activated = 0;
+  app.focus = () => {
+    activated++;
+  };
 
   const contents = running.window.webContents;
   await contents.executeJavaScript(params.record);
@@ -66,6 +73,23 @@ export default async function (running: Running, params: { record: string; print
       if (link?.pid === undefined) throw new Error("no link runs");
       process.kill(link.pid, "SIGKILL");
       await waitFor("the next link", () => running.linkProcess() !== link, 90_000);
+    },
+    // The notifications the maker was asked for, and what was asked of it and of them.
+    notices: () => ({
+      activated,
+      log: [...log],
+      made: made.map(({ id, number, closed, options }) => ({
+        id,
+        number,
+        closed,
+        body: options.body,
+        buttons: options.actions?.map((action) => action.text) ?? [],
+      })),
+    }),
+    // The unlock macOS tells of, then the press on a button of the notification `id`.
+    press: ({ id, button }: { id: string; button: number }) => {
+      powerMonitor.emit("unlock-screen");
+      made.findLast((one) => one.id === id)?.emit("action", { actionIndex: button });
     },
     chromium: () =>
       session.defaultSession.resolveHost("localhost").then(

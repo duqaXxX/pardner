@@ -73,6 +73,7 @@ import { shownChannel } from "../sidebar/model/selection.ts";
 import { channelOrder, creatingLine, treeOf } from "../sidebar/model/tree.ts";
 import { Sidebar } from "../sidebar/sidebar.tsx";
 import { ThreadPanel } from "../thread/panel.tsx";
+import { useChannelReveal } from "./channel-reveal.ts";
 import { useChoice } from "./choice.ts";
 import { StartCover } from "./cover.tsx";
 import { OtherKeyBar } from "./other-key.tsx";
@@ -151,6 +152,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
 
   useEffect(() => (onBoard ? undefined : thread.follow(choice)), [thread, choice, onBoard]);
   const held = useSyncExternalStore(thread.subscribe, thread.get);
+  useChannelReveal({ target: link.target, reading, setOnBoard, reveal: shell.reveal });
   const panel = useSyncExternalStore(thread.subscribe, thread.panel);
   // The channel the column is on: the shown one, or on the board the chosen thread's own.
   const at = onBoard ? held?.channel : shown;

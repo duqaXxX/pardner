@@ -12,6 +12,7 @@ import "../shared/base.css";
 import { composerPlace } from "./model/window.ts";
 import { inFrame } from "./view/animation-frame.ts";
 import { createComposers } from "./view/composers.ts";
+import { followEditMenu } from "./view/edit-menu.ts";
 import { linkStore } from "./view/hooks.ts";
 import { webField } from "./view/web-field.ts";
 import { ComposerWindowPage } from "./view/window-page.tsx";
@@ -22,6 +23,7 @@ const { host } = window;
 // The app's appearance. The answer and the events come in the order the main process sends them.
 host.onPrefs(showAppearance);
 void host.prefs().then(showAppearance);
+followEditMenu(host);
 
 const root = document.getElementById("root");
 if (root === null) throw new Error("the page has no #root element");

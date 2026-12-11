@@ -1,6 +1,7 @@
 import { app, BrowserWindow, screen } from "electron";
 import type { Content } from "../../../../desktop/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { appWindows, pairWindows } from "../app-windows.ts";
 import { CONTENT, ID, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
@@ -22,6 +23,7 @@ export default async function (running: Running) {
   const main = running.window;
   const opened: Record<string, unknown> = {};
   const windows: Record<string, BrowserWindow> = {};
+  await pairWindows(running);
   for (const [kind, content] of Object.entries(CONTENT)) {
     const had = ids();
     const answer = await ask(main, opening(content));
@@ -240,13 +242,13 @@ export default async function (running: Running) {
     viaOpen,
     mainRaised,
     heard,
-    windows: BrowserWindow.getAllWindows().length,
+    windows: appWindows(running).length,
   };
 
   // With the main window closed, a new one opens on the main origin; asked twice while it loads, the
   // last target is its first content, and no window is made for the second ask.
   main.destroy();
-  const afterClose = BrowserWindow.getAllWindows().length;
+  const afterClose = appWindows(running).length;
   const target = (thread: string) => ({ kind: "main", channel: ID, thread }) as const;
   await Promise.all([
     running.windows.showMain(target("t2")),

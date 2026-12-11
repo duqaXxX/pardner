@@ -6,6 +6,7 @@ import {
   type Events,
   type Held,
   type MenuItem,
+  type Prefs,
   type Results,
   setupOf,
 } from "../host-interface.ts";
@@ -13,6 +14,9 @@ import { checkedLink, safeName } from "./checks.ts";
 import type { Drafts } from "./composer-drafts.ts";
 import type { Setups } from "./composer-setup.ts";
 import { offerChosen, readChosenAll } from "./files.ts";
+import type { AppMenu } from "./os/app-menu.ts";
+import type { MenuBar } from "./os/menu-bar.ts";
+import type { Notifications } from "./os/notifications.ts";
 import type { createPictures } from "./pictures.ts";
 import type { PrefsStore } from "./prefs.ts";
 import type { Previews } from "./previews.ts";
@@ -75,6 +79,32 @@ export interface System {
   popMenu(id: number, entries: MenuEntry[]): Promise<number | null>;
   loginItem(): LoginItem;
   setLoginItem(on: boolean): LoginItem;
+  /** The app's Light or Dark, which the menus and the panels macOS draws for it follow. */
+  appearance(value: Prefs["appearance"]): void;
+}
+
+/**
+ * Writes this Mac's settings and tells what shows them: the pages, what macOS draws for the app,
+ * the menu bar item and the application menu, whose Appearance items write through it too.
+ */
+export function prefsWriter(deps: {
+  prefs: PrefsStore;
+  router: Pick<Router, "deliver">;
+  menuBar: Pick<MenuBar, "shown">;
+  appMenu: Pick<AppMenu, "appearance">;
+  system: Pick<System, "appearance">;
+}): (change: Parameters<PrefsStore["set"]>[0]) => Promise<undefined> {
+  const { prefs, router, menuBar, appMenu, system } = deps;
+  return async (change) => {
+    // The error of the disk names the data folder: the page hears only that it failed.
+    const next = await prefs.set(change).catch(() => {
+      throw new Refusal("prefs:set", "not saved");
+    });
+    router.deliver("prefs:changed", next);
+    system.appearance(next.appearance);
+    menuBar.shown(next.menuBarItem);
+    appMenu.appearance(next.appearance);
+  };
 }
 
 /**
@@ -95,15 +125,28 @@ export function createMainHandlers(deps: {
   drafts: Drafts;
   /** The first mention of a bot not set up: the flow that holds the composer's message while its set-up works. */
   setups: Setups;
+  /** The menu bar item and its panel's window. */
+  menuBar: Pick<MenuBar, "state" | "shown" | "hidePanel">;
+  /** The application menu, whose `New Channel…` follows the panel's state. */
+  appMenu: Pick<AppMenu, "canCreate" | "appearance">;
+  /** The notifications the menu panel's page asks for. */
+  notifications: Pick<Notifications, "show" | "remove" | "delivered" | "access">;
   /** The name of a save's stage; tests pin it to make two saves meet. */
   stageName?: () => string;
 }): Omit<MainHandlers, "appInfo"> {
   const { windows, system, previews, pictures, prefs, router, drafts, setups } = deps;
+  const { menuBar, appMenu, notifications } = deps;
+  const storePrefs = prefsWriter(deps);
   const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
   const deliver = <E extends Parameters<Router["deliver"]>[0]>(event: E, payload: Events[E]) =>
     router.deliver(event, payload);
+  /** A press in the panel that opens a window closes it. */
+  const leavePanel = (from: { kind: string }) => {
+    if (from.kind === "menu-panel") menuBar.hidePanel();
+  };
   return {
     openWindow: async (from, asked) => {
+      leavePanel(from);
       const { content } = asked;
       // The main process reads no file of a file's content: its bytes come in `held`, from the main page.
       const answer = await windows.open(content, "held" in asked ? asked.held : undefined);
@@ -132,11 +175,17 @@ export function createMainHandlers(deps: {
     closeWindow: (from) => {
       windows.close(from.id);
     },
-    showMain: async (_from, { channel, thread }) => {
+    showMain: async (from, { channel, thread, inChannel }) => {
+      leavePanel(from);
       await windows.showMain(
         channel === undefined
           ? undefined
-          : { kind: "main", channel, ...(thread === undefined ? {} : { thread }) },
+          : {
+              kind: "main",
+              channel,
+              ...(thread === undefined ? {} : { thread }),
+              ...(inChannel === undefined ? {} : { inChannel }),
+            },
       );
     },
     printWindow: async (from) => {
@@ -220,19 +269,21 @@ export function createMainHandlers(deps: {
       await system.openInBrowser(href);
     },
     prefs: () => prefs.get(),
-    setPrefs: async (_from, change) => {
-      // The error of the disk names the data folder: the page hears only that it failed.
-      const next = await prefs.set(change).catch(() => {
-        throw new Refusal("prefs:set", "not saved");
-      });
-      deliver("prefs:changed", next);
-    },
+    setPrefs: (_from, change) => storePrefs(change),
     loginItem: () => system.loginItem(),
     setLoginItem: (_from, { on }) => system.setLoginItem(on),
-    // Electron documents no call for the notification authorisation (only `Notification.isSupported()`),
-    // and the contract has no "unknown": the platform's answer is not known here, so this is the
-    // word for "not asked". The Notifications pane is P10's, and it needs a word or a request added.
-    notificationAccess: () => "undecided",
+    notificationAccess: () => notifications.access(),
+    panelState: (_from, state) => {
+      menuBar.state(state);
+      appMenu.canCreate(state.canCreate);
+    },
+    showNotification: (_from, note) => {
+      notifications.show(note);
+    },
+    removeNotifications: (_from, { ids }) => {
+      notifications.remove(ids);
+    },
+    deliveredNotifications: () => notifications.delivered(),
     draft: (from, argument) => drafts.draft(from, argument),
     setDraft: (from, argument) => drafts.set(from, argument),
     attach: (from, argument) => drafts.attach(from, argument),

@@ -36,7 +36,9 @@ export default async function (running: Running, params: { preload: string; answ
     // Not throttled in the background, so that the page runs while the Mac's screen is locked.
     webPreferences: { ...WEB_PREFERENCES, preload: params.preload, backgroundThrottling: false },
   });
-  running.window.destroy(); // the app's own window, which no test looks at
+  // The app's own windows, which no test looks at.
+  running.windows.panel().destroy();
+  running.window.destroy();
   const contents = window.webContents;
 
   // What the fake host in the page answers, once the page has done what it was told.
@@ -239,6 +241,10 @@ export default async function (running: Running, params: { preload: string; answ
     selectAll: () => {
       contents.focus();
       contents.selectAll();
+    },
+    history: (to: "undo" | "redo") => {
+      contents.focus();
+      contents[to]();
     },
     // A command of the DevTools protocol, which the page cannot make: the input method (`Input.imeSetComposition`) and the key an editing command names.
     cdp: ({ method, params: args }: { method: string; params?: object }) => {

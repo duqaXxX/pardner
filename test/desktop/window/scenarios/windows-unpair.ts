@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { BrowserWindow } from "electron";
 import type { Held, Phase } from "../../../../desktop/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { appWindows } from "../app-windows.ts";
 import { CONTENT, ID, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
@@ -22,7 +22,7 @@ export default async function (running: Running) {
   const previewed: string[] = [];
   // For each close asked of the panel: whether the window was still there to close it.
   const unpreviewed: boolean[] = [];
-  const all = () => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
+  const all = () => appWindows(running).filter((window) => !window.isDestroyed());
   running.system.previewFile = (_id, path) => void previewed.push(path);
   running.system.closePreview = (id) =>
     void unpreviewed.push(all().some((window) => window.webContents.id === id));

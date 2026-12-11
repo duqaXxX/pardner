@@ -66,10 +66,17 @@ const pictureUpTo = (most: number) => maybe(union(word("remove"), bytes(most)));
 // name, the time of the last reply seen. A bot's clock may be far ahead, so any safe time is one.
 export const MAX_MARKS = 4096;
 const time = int(0, Number.MAX_SAFE_INTEGER);
-const marked: Shape<string> = {
-  is: (v): v is string => typeof v === "string" && /^[0-9a-f]{64}\/[0-9a-f]{96}$/.test(v),
-};
-const read = object({ floor: time, marks: record(time, MAX_MARKS, marked) });
+const matching = (pattern: RegExp): Shape<string> => ({
+  is: (v): v is string => typeof v === "string" && pattern.test(v),
+});
+const THREAD = "[0-9a-f]{64}/[0-9a-f]{96}"; // `<channel>/<thread key>`
+const threadPath = matching(new RegExp(`^${THREAD}$`));
+const read = object({ floor: time, marks: record(time, MAX_MARKS, threadPath) });
+// A notification's id, in the frozen app's form (`SessionNotifier`), so that the main process reads a press's channel and thread off it:
+// `<channel>/<thread key>/<request's key>` for a request that waits, `done/<channel>/<thread key>/<uuid>` for work that ended. The uuid is
+// lowercase, as `crypto.randomUUID()` writes it (Swift's is uppercase).
+const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const noticeId = matching(new RegExp(`^(?:${THREAD}/[0-9a-f]{96}|done/${THREAD}/${UUID})$`));
 
 // A composer's place (P7 plan 5.5, as the frozen app's `Composers.Place`): a channel's, one of its threads' by the thread's key, and the Files panel's own.
 const place = object({ channel: id, thread: maybe(text(200)), panel: maybe(flag) });
@@ -239,7 +246,8 @@ const plainContent = union(
   object({ kind: word("reply"), title: text(512), output: text(MAX_TEXT) }),
   object({ kind: word("table"), text: text(MAX_TEXT), piece: int(0, 100_000), size: int(8, 64) }),
   object({ kind: word("composer"), channel: id, thread: maybe(text(200)), panel: flag }),
-  object({ kind: word("main"), channel: id, thread: maybe(text(200)) }),
+  // `inChannel`: leave the board and scroll the channel to the thread's message; absent, the thread opens beside
+  object({ kind: word("main"), channel: id, thread: maybe(text(200)), inChannel: maybe(flag) }),
 );
 
 /**
@@ -432,7 +440,10 @@ export const REQUESTS = {
   "window:held": toMain("windowHeld", null),
   "window:fit": toMain("fitWindow", object({ height: int(100, 4000) })), // a `fits` window follows its page
   "window:close": toMain("closeWindow", null),
-  "window:show-main": toMain("showMain", object({ channel: maybe(id), thread: maybe(text(200)) })),
+  "window:show-main": toMain(
+    "showMain",
+    object({ channel: maybe(id), thread: maybe(text(200)), inChannel: maybe(flag) }),
+  ),
   // Prints the window's own document; answered when the job has ended or was cancelled
   "window:print": toMain("printWindow", null),
 
@@ -472,6 +483,30 @@ export const REQUESTS = {
   "login-item:get": toMain("loginItem", null),
   "login-item:set": toMain("setLoginItem", object({ on: flag })),
   "notifications:access": toMain("notificationAccess", null),
+
+  // The menu bar item and the notifications, whose model runs in the menu panel's page (P10 design 4.1, 4.2)
+  "panel:state": toMain(
+    "panelState",
+    object({
+      face: word("offline", "idle", "running", "waiting"),
+      waiting: int(0, Number.MAX_SAFE_INTEGER),
+      canCreate: flag, // whether `New Channel…` is on
+    }),
+  ),
+  "notify:show": toMain(
+    "showNotification",
+    object({
+      id: noticeId,
+      group: threadPath,
+      title: text(MAX_TEXT),
+      subtitle: text(MAX_TEXT),
+      body: text(MAX_TEXT),
+      buttons: maybe(word("permission", "shell", "hold")),
+    }),
+  ),
+  "notify:remove": toMain("removeNotifications", object({ ids: list(noticeId, 4096) })),
+  // The ids the main process holds as delivered
+  "notify:delivered": toMain("deliveredNotifications", null),
 
   // The composer's drafts, kept by the main process (P7 plan 5.5): the page's text and label, the files it read, and the sends in flight
   "composer:draft": toMain("draft", object({ place })),
@@ -667,6 +702,10 @@ export interface Results {
   "login-item:get": "enabled" | "requires-approval" | "not-registered";
   "login-item:set": "enabled" | "requires-approval" | "not-registered";
   "notifications:access": "allowed" | "refused" | "undecided";
+  "panel:state": undefined;
+  "notify:show": undefined;
+  "notify:remove": undefined;
+  "notify:delivered": string[];
   "composer:draft": DraftState;
   "composer:set": { kept: boolean; generation: number };
   "composer:attach": { is: "attached"; file: DraftFile } | { is: "refused"; line: string };
@@ -866,6 +905,10 @@ export interface Events {
   "prefs:changed": Prefs;
   // A place's draft changed other than by a page's typing: only the windows that asked for that place hear it, and the main process keeps nothing of it
   "composer:changed": { place: PlaceRef; state: DraftState };
+  // A button of a notification, for the menu panel to answer
+  "notify:press": { id: string; button: "first" | "second" };
+  // The Edit menu's Undo and Redo, for a composer's field, which keeps its own history
+  "window:edit": "undo" | "redo";
 }
 /** The method of `window.host` that listens to each event; it returns the call that stops listening. */
 export const EVENT_METHODS = {
@@ -881,14 +924,17 @@ export const EVENT_METHODS = {
   "setup:changed": "onSetupChanged",
   "prefs:changed": "onPrefs",
   "composer:changed": "onComposerChanged",
+  "notify:press": "onNotificationPress",
+  "window:edit": "onEdit",
 } as const satisfies Record<keyof Events, string>;
 
 /**
  * Whether an event carries the current state, which a window opened after it has not heard: the
  * main process keeps the last payload of each and tells it to a window once its page has loaded.
  * `link:reading` and `link:channels` are not (they carry message text, design 3.1), nor is
- * `window:content-changed` (an announcement to one window, which holds what it announces) or
- * `setup:changed` (a step that happened once: a window loaded later holds no message for it).
+ * `window:content-changed` (an announcement to one window, which holds what it announces),
+ * `setup:changed` (a step that happened once: a window loaded later holds no message for it), nor
+ * `notify:press` and `window:edit` (an act of the owner, done once).
  */
 export const EVENT_STATE = {
   "link:phase": true,
@@ -906,6 +952,8 @@ export const EVENT_STATE = {
   "prefs:changed": true,
   // A draft's text, which the router's `last` map must never keep
   "composer:changed": false,
+  "notify:press": false,
+  "window:edit": false,
 } as const satisfies Record<keyof Events, boolean>;
 
 /** What `window.host` is: one method for each request and one for each event, and nothing else. */
@@ -970,7 +1018,7 @@ export const WINDOWS = {
       `emoji:show prefs:set composer:move file:preview file:preview-close window:print ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
     hears: names<keyof Events>(
-      `link:phase window:content-changed setup:changed composer:changed ${LIVE}`,
+      `link:phase window:content-changed setup:changed composer:changed window:edit ${LIVE}`,
     ),
   },
   settings: {
@@ -1019,12 +1067,15 @@ export const WINDOWS = {
     ...kind("app://composer", "composer", { share: 0.6 }, false),
     // It opens no window itself: a set-up goes through `composer:setup`, which the main process records
     may: names<Channel>(`dialog:open emoji:show ${DRAFTS} ${SYNC} ${SYSTEM} ${MESSAGES}`),
-    hears: names<keyof Events>(`setup:changed composer:changed ${LIVE}`),
+    hears: names<keyof Events>(`setup:changed composer:changed window:edit ${LIVE}`),
   },
   "menu-panel": {
     ...kind("app://menu-panel", "menu-panel", { width: 410, height: 480 }, true),
-    may: names<Channel>(`channels:send window:open window:show-main window:fit ${SYNC} ${SYSTEM}`),
-    hears: names<keyof Events>(`link:gate window:content-changed ${LIVE}`),
+    may: names<Channel>(
+      "panel:state notify:show notify:remove notify:delivered",
+      `channels:send window:open window:show-main window:fit ${SYNC} ${SYSTEM}`,
+    ),
+    hears: names<keyof Events>(`link:gate window:content-changed notify:press ${LIVE}`),
   },
 } as const satisfies Record<string, Spec>;
 

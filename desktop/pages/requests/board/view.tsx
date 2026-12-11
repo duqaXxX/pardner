@@ -16,9 +16,8 @@ import type { Stopper } from "../../composer/view/composers.ts";
 import type { History } from "../../shared/reading/history.ts";
 import { ENDED_FIRST } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
-import { channelName, senderName } from "../../shared/reading/naming.ts";
+import { channelName } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
-import { sectionPath, treeOf } from "../../sidebar/model/tree.ts";
 import type { Answers } from "../cards/store.ts";
 import {
   buildBoard,
@@ -26,6 +25,7 @@ import {
   listedChannels,
   moved,
   regrouped,
+  rowLooks,
   showMoreWords,
   visible,
 } from "./board.ts";
@@ -144,14 +144,7 @@ export function SessionsBoard({
   // Recent's rows move to Ended with time, with no message: the minute's clock regroups them.
   const board = useMemo(() => regrouped(built, clock), [built, clock]);
   const channels = useMemo(() => listedChannels(reading), [reading]);
-  const tree = useMemo(
-    () =>
-      treeOf(
-        channels.map((id) => ({ id, waiting: 0 })),
-        reading.arrangement.sections,
-      ),
-    [channels, reading.arrangement.sections],
-  );
+  const look = useMemo(() => rowLooks(reading), [reading]);
   const more = pages?.boardHasMore(board.horizonChannel, channels) ?? false;
   const reads = pages?.readsFirstPages(channels) ?? false;
 
@@ -248,11 +241,6 @@ export function SessionsBoard({
     );
   }
 
-  const look = (row: Row) => ({
-    channel: channelName(row.channel, reading),
-    bot: senderName(row.bot, reading),
-    path: sectionPath(tree, row.channel),
-  });
   let drawn = 0;
   const group = (title: string, shownRows: readonly Row[], count: number | undefined) => {
     if (shownRows.length === 0) return null;

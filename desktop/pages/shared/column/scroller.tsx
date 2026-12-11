@@ -9,7 +9,7 @@
 import { Component, createRef, type MouseEvent, type ReactNode } from "react";
 import type { Hex } from "../reading/ids.ts";
 import { atEnd, follows } from "./follow.ts";
-import type { Reveal } from "./reveal.ts";
+import { REVEAL_INPUTS, type Reveal } from "./reveal.ts";
 import { holdSelection, keptSelection } from "./selection.ts";
 import "./column.css";
 
@@ -35,8 +35,6 @@ interface Kept {
   readonly selection?: (() => void) | undefined;
 }
 
-// What ends the hold on a revealed row. Never a `scroll`, which the hold makes itself.
-const INPUTS = ["wheel", "pointerdown", "keydown"] as const;
 const LISTEN = { capture: true, passive: true } as const;
 
 const end = (list: Element): number => list.scrollHeight - list.clientHeight;
@@ -103,7 +101,7 @@ export class Scroller extends Component<ScrollerProps> {
     this.sizes?.disconnect();
     this.unsubscribe?.();
     this.release?.();
-    for (const input of INPUTS) removeEventListener(input, this.letGo, LISTEN);
+    for (const input of REVEAL_INPUTS) removeEventListener(input, this.letGo, LISTEN);
   }
 
   private drawn(): HTMLElement[] {
@@ -159,7 +157,7 @@ export class Scroller extends Component<ScrollerProps> {
     if (key === undefined || !this.row(key)) return;
     this.revealing = key;
     this.following = false;
-    for (const input of INPUTS) addEventListener(input, this.letGo, LISTEN);
+    for (const input of REVEAL_INPUTS) addEventListener(input, this.letGo, LISTEN);
     this.toRow();
   }
 
@@ -174,7 +172,7 @@ export class Scroller extends Component<ScrollerProps> {
 
   private readonly letGo = () => {
     const list = this.list.current as HTMLDivElement;
-    for (const input of INPUTS) removeEventListener(input, this.letGo, LISTEN);
+    for (const input of REVEAL_INPUTS) removeEventListener(input, this.letGo, LISTEN);
     this.revealing = undefined;
     this.following = atEnd(list.scrollTop, end(list));
     this.lastTop = list.scrollTop;

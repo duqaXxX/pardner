@@ -30,12 +30,14 @@ import {
   BOUND,
   COMPOSER_PLACE,
   changed,
+  DONE,
   FILE,
   FILE_OPEN,
   FORM,
   GOOD,
   HELD,
   ID,
+  NOTICE,
   OTHER,
   OWN,
   PANEL,
@@ -43,6 +45,7 @@ import {
   paths,
   REF,
   SECTION,
+  THREAD,
   wrongShapes,
 } from "./good-arguments.ts";
 
@@ -143,6 +146,60 @@ test("a limit is a limit: one past it is refused, and the limit itself is not", 
   // A bot id is 32 bytes: an id of 31 or 33 is no id, and nor is an uppercase one.
   for (const bad of [ID.slice(2), `${ID}00`, ID.toUpperCase()])
     assert.equal(REQUESTS["channels:alone"].arg.is({ channel: bad }), false, bad);
+});
+
+test("a notification's ids have the Swift app's form, with a lowercase uuid, so that the main process reads a press's channel and thread off them", () => {
+  const show = REQUESTS["notify:show"].arg;
+  const remove = REQUESTS["notify:remove"].arg;
+  const notice = { id: NOTICE, group: THREAD, title: "", subtitle: "", body: "" };
+  for (const good of [NOTICE, DONE]) assert.equal(show.is({ ...notice, id: good }), true, good);
+  const [channel, thread, request] = NOTICE.split("/") as [string, string, string];
+  for (const bad of [
+    "",
+    THREAD,
+    `${THREAD}/`,
+    `${NOTICE}/x`,
+    `${NOTICE}\n`,
+    ` ${NOTICE}`,
+    `${channel.slice(2)}/${thread}/${request}`,
+    `${channel}/${thread.slice(2)}/${request}`,
+    `${channel}/${thread}/${request.slice(2)}`,
+    NOTICE.toUpperCase(),
+    `done/${NOTICE}`,
+    `done/${THREAD}`,
+    `done/${THREAD}/x`,
+    `${DONE}0`,
+    `done/${THREAD}/ABCDEF01-0000-4000-8000-000000000000`,
+  ]) {
+    assert.equal(show.is({ ...notice, id: bad }), false, JSON.stringify(bad));
+    assert.equal(remove.is({ ids: [NOTICE, bad] }), false, JSON.stringify(bad));
+  }
+  for (const bad of ["", channel, NOTICE, DONE])
+    assert.equal(show.is({ ...notice, group: bad }), false, JSON.stringify(bad));
+  for (const buttons of ["permission", "shell", "hold", undefined])
+    assert.equal(show.is({ ...notice, buttons }), true, buttons);
+  assert.equal(show.is({ ...notice, buttons: "question" }), false);
+});
+
+test("the panel's messages have limits: one past each is refused, and the limit itself is not", () => {
+  const show = REQUESTS["notify:show"].arg;
+  const notice = { id: NOTICE, group: THREAD, title: "", subtitle: "", body: "" };
+  for (const field of ["title", "subtitle", "body"]) {
+    assert.equal(show.is({ ...notice, [field]: "x".repeat(1_048_576) }), true, field);
+    assert.equal(show.is({ ...notice, [field]: "x".repeat(1_048_577) }), false, field);
+  }
+  const remove = REQUESTS["notify:remove"].arg;
+  assert.equal(remove.is({ ids: [] }), true);
+  assert.equal(remove.is({ ids: Array(4096).fill(NOTICE) }), true);
+  assert.equal(remove.is({ ids: Array(4097).fill(NOTICE) }), false);
+  const state = REQUESTS["panel:state"].arg;
+  const panel = { face: "idle", waiting: 0, canCreate: false };
+  for (const face of ["offline", "idle", "running", "waiting"])
+    assert.equal(state.is({ ...panel, face }), true, face);
+  assert.equal(state.is({ ...panel, face: "busy" }), false);
+  assert.equal(state.is({ ...panel, waiting: Number.MAX_SAFE_INTEGER }), true);
+  for (const waiting of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN])
+    assert.equal(state.is({ ...panel, waiting }), false, String(waiting));
 });
 
 /** A name of `n` emoji: `n` code points and `2 * n` UTF-16 units, as the protocol counts a name. */

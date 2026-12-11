@@ -199,6 +199,13 @@ export function cardState(world: CardWorld): CardState {
 
 const replyRef = (request: Message) => ({ device: request.sender, name: request.name });
 
+/** Whether the last answer to the card's request was not sent or not delivered, with no other on its way: what raises its notification again. */
+export function answerFailed(world: CardWorld): boolean {
+  if (cardState(world).is !== "open") return false;
+  const { send, aside } = world.entry;
+  return send?.is === "failed" || repliesOf(world).refused.some((item) => !aside.has(item.name));
+}
+
 /**
  * The entry as a press leaves it, marked in flight before `host.send` is called: the earlier failure is gone and the names of earlier attempts
  * are set aside. `undefined` when the press does nothing: a button with no answer, no buttons, or an answer already on its way.

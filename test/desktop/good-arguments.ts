@@ -13,6 +13,11 @@ export const FILE = { bytes: new Uint8Array(3), type: "image/png", name: "a.png"
 /** A read mark's key: a channel and, after the slash, a thread's key (its opening message's sender and name). */
 export const MARKED = `${ID}/${REF.device}${REF.name}`;
 export const ABOUT = { channel: ID, thread: "t" };
+/** A thread as a notification and a read mark name it: the channel, then the thread's key (its opening message's sender and name). */
+export const THREAD = `${ID}/${"cd".repeat(48)}`;
+/** The ids of the two kinds of notification: a request that waits, and a piece of work that ended. */
+export const NOTICE = `${THREAD}/${"ef".repeat(48)}`;
+export const DONE = `done/${THREAD}/01234567-89ab-4cde-8f01-23456789abcd`;
 /** A composer's place: a channel, a thread of it by its key, and the Files panel's own. */
 export const COMPOSER_PLACE = { channel: ID, thread: "t", panel: false };
 export const PERSON = { address: "relay.example:7443", relayKey: "04ab", person: "p" };
@@ -167,6 +172,12 @@ export const GOOD: Record<string, unknown[]> = {
     {},
   ],
   "login-item:set": [{ on: true }],
+  "panel:state": [{ face: "waiting", waiting: 2, canCreate: true }],
+  "notify:show": [
+    { id: NOTICE, group: THREAD, title: "t", subtitle: "s", body: "b", buttons: "permission" },
+    { id: DONE, group: THREAD, title: "t", subtitle: "", body: "Done" },
+  ],
+  "notify:remove": [{ ids: [NOTICE, DONE] }],
   "composer:draft": [{ place: { channel: ID } }, { place: COMPOSER_PLACE }],
   "composer:set": [
     {

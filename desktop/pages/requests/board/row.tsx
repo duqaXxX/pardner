@@ -1,13 +1,22 @@
 /**
  * A session's row of the board (`SessionRowView` of the Swift app): the state's icon, the title with the dot of an unread reply, the line
  * of sections, `#channel`, bot and detail, the pill, the buttons and the time. The whole row opens the thread; the detail of an approval
- * opens the request's card, and `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line
- * (`white-space: nowrap` in `row.css`: a line break in a tool's name cannot take what follows it off the line).
+ * opens the request's card (in a popover, or in the row for the menu bar panel, whose window can draw nothing outside itself), and
+ * `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line (`white-space: nowrap` in `row.css`:
+ * a line break in a tool's name cannot take what follows it off the line).
  *
  * A press on any of the row's buttons focuses nothing, and the list takes the keyboard (`onKeys`): a press dragged away from `Allow`
  * would otherwise leave it focused for a Return to press, as the Swift app's buttons, which take no focus, never do.
  */
-import { type CSSProperties, type PointerEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Stopper } from "../../composer/view/composers.ts";
 import { StopButton } from "../../composer/view/stop-button.tsx";
 import { cardState } from "../cards/state.ts";
@@ -27,8 +36,10 @@ export interface RowLook {
 /** What a row draws and what a press on its parts does. */
 export interface RowProps {
   row: Row;
-  /** The thread panel is open beside the board: the room is short. */
+  /** The thread panel is open beside the board, or the row is the menu bar panel's: the room is short. */
   compact: boolean;
+  /** The whole request opens in the row, and a second press closes it, in place of the popover. */
+  inline?: boolean;
   /** The band: the row the arrows moved to, else the panel's thread. */
   selected: boolean;
   look: RowLook;
@@ -181,12 +192,39 @@ function Whole({
   );
 }
 
+/** The request's own card under the row's line, which closes when the window loses the keyboard, as a popover over it would. */
+function Opened({
+  answers,
+  request,
+  onClose,
+}: {
+  answers: Answers;
+  request: NonNullable<Row["request"]>;
+  onClose(): void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  // In braces: `scrollIntoView` answers a promise, which React would take for the effect's cleanup.
+  useLayoutEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  useEffect(() => {
+    window.addEventListener("blur", onClose);
+    return () => window.removeEventListener("blur", onClose);
+  }, [onClose]);
+  return (
+    <div ref={box} className="pd-board-open">
+      <RequestCard answers={answers} request={request} />
+    </div>
+  );
+}
+
 let anchors = 0;
 
 /** The row of one session: its state, title, line of words, answer buttons and time; the whole row opens the thread. */
 export function SessionRow({
   row,
   compact,
+  inline,
   selected,
   look,
   answers,
@@ -199,8 +237,9 @@ export function SessionRow({
   const approval = owner?.is === "permission" || owner?.is === "shell";
   const [anchor] = useState(() => `--pd-row-${++anchors}`);
   const [whole, setWhole] = useState<string>();
-  // The popover is for the request it was opened for, so that no answer in it reaches the next one.
+  // The opened card is for the request it was opened for, so that no answer in it reaches the next one.
   if (whole !== undefined && whole !== request?.key) setWhole(undefined);
+  const close = useCallback(() => setWhole(undefined), []);
   const ended = isEndedGroup(row.group);
   const press = (event: PointerEvent) => {
     const target = event.target as Element;
@@ -278,8 +317,11 @@ export function SessionRow({
                     title="Show the whole request"
                     aria-label={spoken}
                     aria-description="Show the whole request"
-                    aria-haspopup="dialog"
-                    onClick={() => setWhole(request.key)}
+                    aria-haspopup={inline ? undefined : "dialog"}
+                    aria-expanded={inline ? whole !== undefined : undefined}
+                    onClick={() =>
+                      setWhole(inline && whole !== undefined ? undefined : request.key)
+                    }
                   >
                     {words}
                   </button>
@@ -311,7 +353,7 @@ export function SessionRow({
           </div>
           <Time row={row} />
         </div>
-        {whole !== undefined && request && (
+        {!inline && whole !== undefined && request && (
           <Whole
             answers={answers}
             request={request}
@@ -322,6 +364,9 @@ export function SessionRow({
           />
         )}
       </div>
+      {inline && whole !== undefined && request && (
+        <Opened answers={answers} request={request} onClose={close} />
+      )}
     </div>
   );
 }

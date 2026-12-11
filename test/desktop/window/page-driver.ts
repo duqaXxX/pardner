@@ -15,6 +15,7 @@
  *   await page.click("#send");                 // real mouse events at the element's centre
  *   await page.type("hello");                  // real key events; `press("Enter")` for a key's own handlers
  *   await page.selectAll();                    // Edit > Select All: a Command-A sent as a key event selects nothing
+ *   await page.history("undo");                // Edit > Undo on the page's native history (`webContents.undo`)
  *   await page.until("document.querySelector('h1')?.textContent === 'Fake'");   // inputs are asynchronous
  *   await page.eval<string>("document.title"); // an expression in the page (not statements); its value must be cloneable
  *   await page.text("h1"); await page.style("#send", "color"); // the DOM, and a computed style
@@ -101,6 +102,8 @@ export interface Page {
   type(text: string): Promise<void>;
   /** The Edit menu's Select All (`webContents.selectAll`): a Command-A sent as a key event selects nothing. */
   selectAll(): Promise<void>;
+  /** The page's native history, one step back or forth (`webContents.undo`, `redo`), as the main process does for Edit > Undo and Redo. */
+  history(to: "undo" | "redo"): Promise<void>;
   /** A command of the DevTools protocol on the page (the input method's `Input.imeSetComposition` and `Input.insertText`, the accessibility tree), with its answer; detached at `close`. */
   cdp<T = unknown>(method: string, params?: object): Promise<T>;
   /** A key's own events; `modifiers` are held for them (`meta` is Cmd). */
@@ -219,6 +222,7 @@ export async function openPage(
     },
     type: (text) => send("type", text),
     selectAll: () => send("selectAll"),
+    history: (to) => send("history", to),
     cdp: (method, params) => send("cdp", { method, params }),
     press: (key, modifiers = []) => send("press", { key, modifiers }),
     keys: (events) => send("keys", events),

@@ -14,6 +14,13 @@ import { pageSide, RECORD } from "./page-side.ts";
 
 const REPLY = "@@driver ";
 
+export interface Notices {
+  /** The times a press brought the app forward. */
+  activated: number;
+  log: string[];
+  made: { id: string; number: number; closed: boolean; body?: string; buttons: string[] }[];
+}
+
 export interface Printed {
   stdout: string;
   stderr: string;
@@ -80,6 +87,10 @@ export function openApp(t: TestContext, userData?: string) {
     userData: run.userData,
     /** Runs `expression` in the Settings window, which the main window's page asked for. */
     inSettings: <T>(expression: string) => send<T>("settings", expression),
+    /** The app's notifications, as its fake maker holds them (`link-drive.ts`). */
+    notices: () => send<Notices>("notices"),
+    /** Unlocks the Mac and presses the button `button` of the notification `id`. */
+    press: (id: string, button: number) => send<undefined>("press", { id, button }),
     /** Kills the link's process; resolves once the app forked the next one. */
     crash: () => send<undefined>("crash"),
     /** What Chromium's resolver answers for `localhost` in this app. */

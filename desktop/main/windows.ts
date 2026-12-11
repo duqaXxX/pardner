@@ -12,14 +12,16 @@ import {
 import { endsPairing } from "./composer-drafts.ts";
 import { createContentStore } from "./content-store.ts";
 import type { MainTarget, Windows } from "./handlers.ts";
+import { cascadeFrom, placeIn } from "./os/window-place.ts";
 import type { Router } from "./router.ts";
-import { createWindow } from "./window.ts";
+import { createWindow, logNotLoaded } from "./window.ts";
 
 type Form = Extract<Content, { kind: "form" }>["form"];
 
 /**
  * The kinds that have one window, which takes what it is opened again with: it is raised and told its
- * new content (the menu bar's panel is P10's). The one form window takes none (`showForm`).
+ * new content. The one form window takes none (`showForm`), and the menu bar's panel is only made
+ * (`panel`).
  */
 const ONE: ReadonlySet<WindowKind> = new Set(["main", "settings", "menu-panel"]);
 
@@ -77,14 +79,18 @@ export interface Watch {
   setupClosed(id: number): void;
   /** The window `id` is closing, or has ended by any means: told twice for a close that goes through. */
   ended(id: number): void;
+  /** Whether Settings opens, told at each phase: what the menu's items for it follow. */
+  paired?(on: boolean): void;
 }
 
 /**
  * The windows of the app (design 3.1), by kind: one window of a kind in `ONE`, one form window
  * whatever its form (as Swift's), one New issue window, one of a reply, a table or a file for each
  * value it shows (`digestOf`), one of a composer for each place (centred over the main window).
- * Each is made by `createWindow`, so each has the same page process, lock-down and router
- * registration. `showMain` also answers the main window, which the app's start needs.
+ * The others open on the main window's screen (`placeOnScreen`). Each is made by `createWindow`, so
+ * each has the same page process, lock-down and router registration. `showMain` also answers the
+ * main window, which the app's start needs. Leaving the paired screen shows the main window when it
+ * is closed or minimised.
  */
 export function createWindows(options: {
   hidden: boolean;
@@ -98,12 +104,18 @@ export function createWindows(options: {
   composerOpen(place: PlaceRef): boolean;
   /** Closes the place's window, if it has one. */
   closeComposer(place: PlaceRef): void;
+  /** The menu bar's panel, made hidden on the first ask and kept (P10 design 4.1). */
+  panel(): BrowserWindow;
+  /** Whether the main window is open and not minimised. */
+  mainOnScreen(): boolean;
+  /** `showMain` for a caller with no one to tell of a load that fails; nothing once a quit is asked. */
+  reveal(): void;
   /**
    * The link's phase changed: the end of a pairing closes Settings and the windows of `OF_PAIRING`, and none opens until the next; a
    * phase that shows or takes the recovery key protects the main window.
    */
   phase(phase: Phase): void;
-  /** The app was asked to quit: the main window may be closed, whatever the phase holds. */
+  /** The app was asked to quit: the main window may be closed, whatever the phase holds, and `reveal` shows it no more. */
   quitting(): void;
 } {
   const { hidden, router, watch, secureInput } = options;
@@ -112,10 +124,16 @@ export function createWindows(options: {
   const values = new Map<string, BrowserWindow>();
   const composers = new Map<string, BrowserWindow>();
   const ofPairing = new Map<number, BrowserWindow>();
+  // The windows of a value and their kinds, the newest last: the next of a kind opens beside it.
+  const cascades = new Map<BrowserWindow, WindowKind>();
   // Undefined until a pairing is held in this run: false once that one has ended.
   let paired: boolean | undefined;
-  // Whether the phase has ended Settings since a pairing was held: none opens until it is paired again.
-  let settingsOver = false;
+  // Whether no Settings opens: until a pairing is read in this run, since the main process may be what
+  // asks for it, and from a phase that ends it until the next pairing.
+  let settingsOver = true;
+  // Whether the paired screen shows: a `starting` says nothing of it.
+  let onPaired = false;
+  let quit = false;
   let holding: ReturnType<typeof holds>;
   let formWindow: { window: BrowserWindow; form: Form } | undefined;
   let issueWindow: { window: BrowserWindow; place: string } | undefined;
@@ -165,18 +183,31 @@ export function createWindows(options: {
   };
 
   /**
-   * Settings is centred on the screen the main window is on, as Swift's, its top left kept on a smaller one; with the
-   * main window closed or minimised, the system places it.
+   * A window opens on the screen the main window is on, as Swift's (P10 design 4.10): centred, New
+   * issue under the top, and the next of a reply, a table or a file beside the newest one of its kind
+   * on that screen. With the main window closed or minimised the system places it, unless there is one
+   * to stand beside.
    */
-  const centreOnMainScreen = (window: BrowserWindow) => {
+  const placeOnScreen = (window: BrowserWindow, kind: WindowKind) => {
     const main = one.get("main");
-    if (main === undefined || main.isDestroyed() || main.isMinimized()) return;
-    const area = screen.getDisplayMatching(main.getBounds()).workArea;
-    const [width = 0, height = 0] = window.getSize();
-    window.setPosition(
-      Math.max(area.x, Math.round(area.x + (area.width - width) / 2)),
-      Math.max(area.y, Math.round(area.y + (area.height - height) / 2)),
-    );
+    const on =
+      main === undefined || main.isDestroyed() || main.isMinimized()
+        ? undefined
+        : screen.getDisplayMatching(main.getBounds());
+    const size = window.getSize() as [number, number];
+    const prior = [...cascades].findLast(([, of]) => of === kind)?.[0];
+    if (prior !== undefined && !prior.isDestroyed()) {
+      const bounds = prior.getBounds();
+      const beside = screen.getDisplayMatching(bounds);
+      if (on === undefined || on.id === beside.id) {
+        const { x, y } = cascadeFrom(bounds, size, beside.workArea);
+        window.setPosition(x, y);
+        return;
+      }
+    }
+    if (on === undefined) return;
+    const { x, y } = placeIn(on.workArea, size, kind === "issue" ? "top" : "centred");
+    window.setPosition(x, y);
   };
 
   async function show(kind: WindowKind, content?: Content, held?: Held): Promise<BrowserWindow> {
@@ -226,8 +257,13 @@ export function createWindows(options: {
     byId.set(id, window);
     if (OF_PAIRING.has(kind)) ofPairing.set(id, window);
     if (ONE.has(kind)) one.set(kind, window);
-    if (kind === "settings") centreOnMainScreen(window);
-    if (value !== undefined) values.set(value, window);
+    // Before it is kept as the newest of its kind. The composer's and the main window have places of their own, the panel the item's.
+    if (kind !== "main" && kind !== "menu-panel" && kind !== "composer")
+      placeOnScreen(window, kind);
+    if (value !== undefined) {
+      values.set(value, window);
+      cascades.set(window, kind);
+    }
     if (issue !== undefined) issueWindow = { window, place: issue };
     if (held !== undefined) helds.keep(id, held);
     if (content?.kind === "form") formWindow = { window, form: content.form };
@@ -252,6 +288,7 @@ export function createWindows(options: {
       watch?.ended(id);
       byId.delete(id);
       ofPairing.delete(id);
+      cascades.delete(window);
       contents.drop(id);
       helds.drop(id);
       if (one.get(kind) === window) one.delete(kind);
@@ -267,7 +304,8 @@ export function createWindows(options: {
     try {
       await loaded;
     } catch (error) {
-      if (!window.isDestroyed()) window.destroy();
+      // The panel is kept: the menu bar loads its page again when the process that failed it is gone.
+      if (kind !== "menu-panel" && !window.isDestroyed()) window.destroy();
       throw error;
     }
     return window;
@@ -275,8 +313,8 @@ export function createWindows(options: {
 
   /**
    * A form asked while one is open raises it and is dropped. The one exception is Swift's: the
-   * set-up of the channel whose settings are open takes their place. The new window is made before
-   * the old one is closed, or the app would end with its last window.
+   * set-up of the channel whose settings are open takes their place, the new window made before
+   * the old one is closed.
    */
   async function showForm(
     content: Extract<Content, { kind: "form" }>,
@@ -313,7 +351,23 @@ export function createWindows(options: {
     await shown;
   }
 
+  const mainOnScreen = () => {
+    const main = one.get("main");
+    return main !== undefined && !main.isDestroyed() && !main.isMinimized();
+  };
+  const reveal = () => {
+    if (quit) return;
+    show("main").catch(logNotLoaded("the main window"));
+  };
+
   return {
+    mainOnScreen,
+    reveal,
+    panel() {
+      // `show` makes the window and keeps it before its first await.
+      if (!one.has("menu-panel")) show("menu-panel").catch(logNotLoaded("the menu bar panel"));
+      return one.get("menu-panel") as BrowserWindow;
+    },
     open: async (content, held) => {
       // An ask that a page sent before it heard of the end: nothing of it is shown or kept.
       if (paired === false && OF_PAIRING.has(content.kind)) return undefined;
@@ -356,11 +410,12 @@ export function createWindows(options: {
       const main = one.get("main");
       if (main !== undefined && !main.isDestroyed()) protect(main);
       if (phase.is === "paired") settingsOver = false;
-      else if (paired !== undefined && endsSettings(phase)) {
+      else if (endsSettings(phase)) {
         settingsOver = true;
         // Not `close()`, as below.
         one.get("settings")?.destroy();
       }
+      watch?.paired?.(!settingsOver);
       if (phase.is === "paired") paired = true;
       else if (paired && endsPairing(phase)) {
         paired = false;
@@ -371,8 +426,15 @@ export function createWindows(options: {
           window.destroy();
         }
       }
+      if (phase.is !== "starting") {
+        const left = onPaired && phase.is !== "paired";
+        onPaired = phase.is === "paired";
+        // As Swift's: the owner is shown why the paired screen is gone, also with the window closed.
+        if (left && !mainOnScreen()) reveal();
+      }
     },
     quitting() {
+      quit = true;
       const main = one.get("main");
       if (main !== undefined && !main.isDestroyed()) main.setClosable(true);
     },

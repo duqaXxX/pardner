@@ -1,0 +1,830 @@
+/**
+ * The notifier (`SessionNotifierTests` of the Swift app; menu bar item design 4 and 7): the gate that tells the start set from a live message,
+ * adoption of what macOS still shows, the order of a raise and a `gone`, the requests answered whose bot has not settled them, the settings,
+ * the gate of the paired screen, and a press on a button. Over the real reading store and answer store, with a stand-in for the host's
+ * notification calls: no macOS, no window. The Swift tests of the notification centre's own side (permission, categories, a click on the
+ * body) are the main process's.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  type ArgOf,
+  type Channel,
+  type ChannelsState,
+  type DeviceRow,
+  type DevicesState,
+  type Events,
+  type OutboxItem,
+  REQUESTS,
+  type Sent,
+} from "../../../desktop/host-interface.ts";
+import {
+  type NotifyPrefs,
+  startNotifier,
+} from "../../../desktop/pages/menu-panel/model/notifier.ts";
+import { createAnswers } from "../../../desktop/pages/requests/cards/store.ts";
+import { busy } from "../../../desktop/pages/shared/reading/naming.ts";
+import { startReading } from "../../../desktop/pages/shared/reading/store.ts";
+import { fakeLink, taken } from "../reading/fake-link.ts";
+import { hexOf } from "../reading/fixtures.ts";
+import {
+  ALICE,
+  BOT,
+  BOT_ID,
+  bash,
+  Deck,
+  keyOf,
+  ONE,
+  ONE_ID,
+  question,
+  type Ref,
+  shell,
+  TWO,
+} from "../requests/deck.ts";
+
+type Note = ArgOf<"notify:show">;
+
+const ALICE_ID = hexOf(ALICE, 32);
+/** The channel a test's last request goes to: once it is raised, every pass before it has run. */
+const LAST = 0x77;
+
+const row = (id: string, kind: "app" | "bot"): DeviceRow => ({
+  id,
+  kind,
+  shortForm: "",
+  adder: { is: "none" },
+  position: 0,
+  active: true,
+  isThisMac: kind === "app",
+  onlyHolderEpochs: 0,
+  addedWhileRemoving: false,
+  isEarlierKeys: false,
+});
+
+const devices: DevicesState = {
+  rows: [row(ALICE_ID, "app"), row(BOT_ID, "bot")],
+  pendingEntry: false,
+  removing: [],
+  seenTogether: true,
+  notes: {},
+  avatars: {},
+};
+
+const permission = { type: "permission", allow: true } as const;
+
+/** What the router takes: an argument of another shape would be refused. */
+const fits = (channel: Channel, argument: unknown) =>
+  assert.ok(REQUESTS[channel].arg?.is(argument), `${channel} refuses the argument`);
+
+/** Every promise job queued so far has run. */
+const ticks = () => new Promise((resolve) => setImmediate(resolve));
+
+function rig() {
+  const link = fakeLink();
+  const reading = startReading(link.host, { messages: true, pages: false });
+  link.devices(devices);
+
+  const deck = new Deck();
+  let fed = 0;
+
+  let gate: Events["link:gate"] | undefined = "paired";
+  let channels: ChannelsState | undefined;
+  const linkListeners = new Set<() => void>();
+  const linkStore = {
+    get: () => ({ gate, devices, channels }),
+    subscribe: (listener: () => void) => {
+      linkListeners.add(listener);
+      return () => void linkListeners.delete(listener);
+    },
+  };
+  const moved = () => {
+    for (const listener of [...linkListeners]) listener();
+  };
+
+  /** What the card's answers were sent as, and what the next send answers. */
+  const sent: ArgOf<"channels:send">["message"][] = [];
+  const outcome: { next: Sent | "never" } = { next: { is: "queued", name: hexOf(0xe1, 16) } };
+  const answers = createAnswers({
+    host: {
+      send: ({ message }) => {
+        sent.push(message);
+        const { next } = outcome;
+        return next === "never" ? new Promise<Sent>(() => {}) : Promise.resolve(next);
+      },
+    },
+    reading,
+    link: linkStore,
+  });
+
+  const prefs: NotifyPrefs = { notifications: true, notifyWaiting: true, notifyDone: true };
+
+  /** What the main process was asked to show and to remove, and what is on screen after both. */
+  const added: Note[] = [];
+  const removed: string[] = [];
+  const visible = new Set<string>();
+  const mains: ArgOf<"window:show-main">[] = [];
+  const centre = {
+    delivered: [] as string[],
+    reads: 0,
+    /** The next `show`s answer only when `release` is called. */
+    holds: false,
+    refuses: false,
+    release: [] as (() => void)[],
+    /** The next read of the delivered ones answers only when `release` is called. */
+    holdsDelivered: false,
+  };
+
+  const notifier = startNotifier({
+    host: {
+      showNotification: (note) => {
+        fits("notify:show", note);
+        if (centre.refuses) return Promise.reject(new Error("refused"));
+        added.push(note);
+        const shown = () => {
+          visible.add(note.id);
+          return undefined;
+        };
+        if (!centre.holds) return Promise.resolve(shown());
+        return new Promise<undefined>((resolve) => centre.release.push(() => resolve(shown())));
+      },
+      removeNotifications: ({ ids }) => {
+        fits("notify:remove", { ids });
+        removed.push(...ids);
+        for (const id of ids) visible.delete(id);
+        return Promise.resolve(undefined);
+      },
+      deliveredNotifications: () => {
+        centre.reads++;
+        const ids = [...centre.delivered];
+        if (!centre.holdsDelivered) return Promise.resolve(ids);
+        return new Promise<string[]>((resolve) => centre.release.push(() => resolve(ids)));
+      },
+      showMain: (argument) => {
+        fits("window:show-main", argument);
+        mains.push(argument);
+        return Promise.resolve(undefined);
+      },
+    },
+    reading,
+    answers,
+    link: linkStore,
+    prefs: () => prefs,
+  });
+
+  /** The messages of the deck not yet delivered, as one delivery. */
+  async function feed(): Promise<void> {
+    const views = deck.views.slice(fed);
+    fed = deck.views.length;
+    await taken(link, reading, { is: "delivered", views: views as never });
+    await ticks();
+  }
+  async function tell(is: "loaded" | "reset" | "unreached"): Promise<void> {
+    await taken(link, reading, { is });
+    await ticks();
+  }
+  /** Delivers `views` again, as a new connection's start set does. */
+  async function again(views: Deck["views"]): Promise<void> {
+    await taken(link, reading, { is: "delivered", views: views as never });
+    await ticks();
+  }
+
+  const id = (request: Ref, root: Ref, channel = ONE) =>
+    `${hexOf(channel, 32)}/${keyOf(root)}/${keyOf(request)}`;
+
+  /** A session that waits on `request`, delivered. */
+  async function waiting(
+    request: object = bash("npm run deploy"),
+    seconds = 600,
+    channel = ONE,
+  ): Promise<{ root: Ref; request: Ref; id: string }> {
+    const root = deck.prompt("deploy", channel, seconds);
+    deck.start(root, channel, seconds + 1);
+    const ref = deck.request(request, root, channel, seconds + 2);
+    await feed();
+    return { root, request: ref, id: id(ref, root, channel) };
+  }
+
+  return {
+    deck,
+    notifier,
+    reading,
+    added,
+    removed,
+    visible,
+    mains,
+    sent,
+    outcome,
+    centre,
+    prefs,
+    feed,
+    again,
+    id,
+    waiting,
+    ids: () => added.map((note) => note.id),
+    load: () => tell("loaded"),
+    reset: () => tell("reset"),
+    unreached: () => tell("unreached"),
+    async gate(next: Events["link:gate"]) {
+      gate = next;
+      moved();
+      await ticks();
+    },
+    async channels(next: ChannelsState) {
+      channels = next;
+      moved();
+      await ticks();
+    },
+    /** The answer of the bot to a request that stands: withdrawn, answered or a reply's verdict. */
+    async say(kind: number, body: object, at: { re: Ref; root: Ref }, seconds = 700) {
+      deck.send(kind, ONE, BOT, body, seconds, { re: at.re, thread: at.root });
+      await feed();
+    },
+    /** alice's reply to a request, from this Mac or another. */
+    async reply(found: { request: Ref; root: Ref }, seconds = 700): Promise<Ref> {
+      const ref = deck.send(10, ONE, ALICE, { answer: permission }, seconds, {
+        to: BOT,
+        re: found.request,
+        thread: found.root,
+      });
+      await feed();
+      return ref;
+    },
+  };
+}
+
+type Rig = ReturnType<typeof rig>;
+
+/** A rig whose start set is answered. */
+async function open(): Promise<Rig> {
+  const r = rig();
+  await r.load();
+  return r;
+}
+
+const doneId = `done/${ONE_ID}/${hexOf(1, 48)}/00000000-0000-4000-8000-000000000000`;
+
+// MARK: the gate
+
+test("the start set raises nothing and a live request after it does", async () => {
+  const r = rig();
+  await r.waiting(bash("ls"), 0);
+  await r.load();
+  const live = await r.waiting();
+  assert.deepEqual(r.ids(), [live.id]);
+  assert.deepEqual([...r.notifier.raised], [keyOf(live.request)]);
+});
+
+test("a pass runs when the start set is answered with no message after it", async () => {
+  const r = rig();
+  await r.waiting(bash("ls"), 0);
+  assert.equal(r.centre.reads, 0, "the gate waits for the start set");
+  await r.load();
+  assert.equal(r.centre.reads, 1, "the gate opened and adopted");
+});
+
+test("a first dial that fails keeps the gate closed until the start set", async () => {
+  const r = rig();
+  await r.unreached();
+  await r.waiting(bash("ls"), 0);
+  assert.equal(r.centre.reads, 0);
+  await r.load();
+  const live = await r.waiting(bash("ls"), 900, LAST);
+  assert.deepEqual(r.ids(), [live.id]);
+});
+
+test("an incarnation change keeps the gate open", async () => {
+  const r = await open();
+  await r.again([{ do: "incarnation", changed: true, first: false } as never]);
+  assert.equal(r.reading.snapshot().history.loaded, false);
+  const live = await r.waiting();
+  assert.deepEqual(r.ids(), [live.id]);
+});
+
+// MARK: a reset
+
+test("a reset removes nothing and raises nothing until the start set again", async () => {
+  const r = rig();
+  const kept = await r.waiting(bash("ls"), 0);
+  const answered = await r.waiting(bash("ls"), 10);
+  r.centre.delivered = [kept.id, answered.id];
+  await r.load();
+  assert.deepEqual([...r.notifier.raised], [keyOf(kept.request), keyOf(answered.request)]);
+  await r.reset();
+  await r.waiting(bash("ls"), 2000);
+  assert.deepEqual(r.removed, []);
+  assert.deepEqual(r.added, []);
+  assert.deepEqual([...r.notifier.raised], [keyOf(kept.request), keyOf(answered.request)]);
+});
+
+test("a reset during a show keeps the notification of a request still open", async () => {
+  const r = await open();
+  r.centre.holds = true;
+  const found = await r.waiting();
+  await r.reset();
+  for (const release of r.centre.release) release();
+  await ticks();
+  assert.ok(r.visible.has(found.id));
+  assert.ok(
+    r.notifier.raised.has(keyOf(found.request)),
+    "an empty reading is not the request gone",
+  );
+  await r.again(r.deck.views);
+  await r.load();
+  assert.deepEqual(r.removed, []);
+  assert.ok(r.visible.has(found.id));
+  assert.ok(r.notifier.raised.has(keyOf(found.request)));
+});
+
+test("a reset during a show, and a start set without the request, removes it", async () => {
+  const r = await open();
+  r.centre.holds = true;
+  const found = await r.waiting();
+  await r.reset();
+  await r.again([]);
+  await r.load();
+  for (const release of r.centre.release) release();
+  await ticks();
+  assert.ok(r.removed.includes(found.id));
+  assert.equal(r.notifier.raised.size, 0);
+});
+
+test("after a reset the next start set adopts again and absence is gone", async () => {
+  const r = rig();
+  const first = await r.waiting(bash("ls"), 0);
+  await r.load();
+  await r.reset();
+  await r.waiting(bash("ls"), 50, TWO);
+  r.centre.delivered = [first.id];
+  await r.load();
+  assert.ok(r.removed.includes(first.id));
+  assert.equal(r.notifier.raised.has(keyOf(first.request)), false);
+  assert.deepEqual(r.added, []);
+});
+
+test("a request refused after a reset waits again with a notification", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  const reply = await r.reply(found);
+  assert.equal(r.notifier.settling.get(keyOf(found.request)), "replied");
+  r.deck.send(5, ONE, BOT, { markdown: "Not here." }, 710, { re: reply, thread: found.root });
+  await r.reset();
+  await r.again(r.deck.views);
+  await r.load();
+  assert.deepEqual(r.ids(), [found.id, found.id]);
+  assert.deepEqual([...r.notifier.raised], [keyOf(found.request)]);
+  assert.equal(r.notifier.settling.has(keyOf(found.request)), false);
+});
+
+// MARK: leaving the paired screen
+
+test("leaving the paired screen removes the request notifications and forgets them", async () => {
+  const r = rig();
+  // One macOS shows that the notifier does not hold, and a Work done, which stays.
+  const stale = await r.waiting(bash("ls"), 10, TWO);
+  await r.load();
+  const live = await r.waiting();
+  r.centre.delivered = [stale.id, doneId];
+  await r.gate("not-ready");
+  assert.deepEqual(r.removed, [live.id, stale.id]);
+  assert.equal(r.notifier.raised.size, 0);
+  assert.equal(r.notifier.settling.size, 0);
+});
+
+test("leaving the paired screen forgets the requests waiting for the bot", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  r.notifier.press(found.id, "first");
+  assert.equal(r.notifier.settling.get(keyOf(found.request)), "pressed");
+  await r.gate("not-ready");
+  assert.equal(r.notifier.settling.size, 0);
+});
+
+test("a show in flight when the paired screen is left is followed by its removal", async () => {
+  const r = await open();
+  r.centre.holds = true;
+  const found = await r.waiting();
+  await r.gate("not-ready");
+  assert.deepEqual(r.removed, [found.id], "asked after the show, which the main process waits for");
+  assert.equal(r.notifier.raised.size, 0);
+});
+
+test("a gate that is starting ends no pairing: the link's process coming back", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  r.centre.delivered = [found.id];
+  await r.gate("starting");
+  assert.deepEqual(r.removed, []);
+  assert.ok(r.notifier.raised.has(keyOf(found.request)));
+  await r.gate("not-ready");
+  assert.deepEqual(r.removed, [found.id, found.id], "raised, then delivered");
+});
+
+test("a pairing that ends and starts again before the delivered list answers keeps it", async () => {
+  const r = await open();
+  r.centre.delivered = [`${ONE_ID}/${hexOf(1, 48)}/${hexOf(2, 48)}`];
+  const left = r.gate("not-ready");
+  void r.gate("paired");
+  await left;
+  assert.deepEqual(r.removed, []);
+});
+
+// MARK: the settings
+
+test("a request that waits again with Waiting for you off is not raised when it comes back", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  const reply = await r.reply(found);
+  r.prefs.notifyWaiting = false;
+  await r.say(5, { markdown: "Not here." }, { re: reply, root: found.root }, 710);
+  assert.equal(r.notifier.settling.has(keyOf(found.request)), false);
+  r.prefs.notifyWaiting = true;
+  const last = await r.waiting(bash("ls"), 900, LAST);
+  assert.deepEqual(r.ids(), [found.id, last.id]);
+});
+
+test("the settings are read at each raise", async () => {
+  const r = await open();
+  /** A session that starts and then ends: the end of its work. */
+  const work = async (seconds: number) => {
+    const root = r.deck.prompt("work", ONE, seconds);
+    r.deck.start(root, ONE, seconds + 1);
+    await r.feed();
+    r.deck.answer(root, root, ONE, seconds + 50);
+    await r.feed();
+  };
+  r.prefs.notifyWaiting = false;
+  await r.waiting();
+  await work(700);
+  assert.equal(r.added.length, 1);
+  assert.ok(r.added[0]?.body.startsWith("Done"), "Waiting for you is off, Work done is on");
+  r.prefs.notifications = false;
+  r.prefs.notifyWaiting = true;
+  await r.waiting(bash("ls"), 800);
+  await work(900);
+  r.prefs.notifications = true;
+  r.prefs.notifyDone = false;
+  await work(950);
+  assert.equal(r.added.length, 1, "with Notifications off, neither kind is raised");
+  const last = await r.waiting(bash("ls"), 1000, LAST);
+  assert.deepEqual(r.ids().slice(1), [last.id]);
+});
+
+test("nothing is raised outside the paired screen", async () => {
+  const r = await open();
+  await r.gate("starting");
+  await r.waiting();
+  await r.gate("paired");
+  const last = await r.waiting(bash("ls"), 700, LAST);
+  assert.deepEqual(r.ids(), [last.id]);
+});
+
+test("a show the main process refuses leaves nothing raised", async () => {
+  const r = await open();
+  r.centre.refuses = true;
+  const found = await r.waiting();
+  assert.equal(r.notifier.raised.size, 0);
+  await r.say(11, { withdrawn: true }, { re: found.request, root: found.root });
+  assert.deepEqual(r.removed, []);
+});
+
+// MARK: what a notification says
+
+test("a permission request's notification has its session, chip, bot, channel, command and buttons", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  assert.deepEqual(r.added, [
+    {
+      id: found.id,
+      group: `${ONE_ID}/${keyOf(found.root)}`,
+      title: "deploy",
+      subtitle: "Needs approval · 03030303 · #11111111",
+      body: "Bash npm run deploy",
+      buttons: "permission",
+    },
+  ]);
+});
+
+test("a shell command and a held reply have their own buttons, a question none", async () => {
+  const r = await open();
+  await r.waiting(shell("make test"), 600);
+  await r.waiting(question("Which?"), 700);
+  const other = r.deck.prompt("build the app", ONE, 750);
+  r.deck.start(other, ONE, 751);
+  await r.waiting(
+    { type: "hold", other: { channel: ONE_ID, thread: keyOf(other) }, link: "thread `x`" },
+    800,
+  );
+  assert.deepEqual(
+    r.added.map((note) => note.buttons),
+    ["shell", undefined, "hold"],
+  );
+  assert.equal("buttons" in (r.added[1] as Note), false);
+  assert.deepEqual(
+    r.added.map((note) => note.subtitle),
+    ["Needs approval", "Asked you", "Asks to send"].map((chip) => `${chip} · 03030303 · #11111111`),
+  );
+  assert.deepEqual(
+    r.added.map((note) => note.body),
+    ["make test", "“Which?”", "Another session is working in this folder: build the app"],
+  );
+  assert.equal(
+    busy(undefined, r.reading.snapshot().reading),
+    "Another session is working in this folder.",
+  );
+});
+
+test("a setup, a terminal and a request this device cannot read have no body and no buttons", async () => {
+  const r = await open();
+  const selection = { model: "default", effort: "default", bypass: false };
+  await r.waiting({ type: "setup", models: [], efforts: [], bypassOffered: false, selection }, 600);
+  await r.waiting({ type: "terminal", state: "busy" }, 700);
+  await r.waiting({ type: "nothing anyone knows" }, 800);
+  assert.deepEqual(
+    r.added.map(({ body, buttons }) => ({ body, buttons })),
+    Array(3).fill({ body: "", buttons: undefined }),
+  );
+  assert.deepEqual(
+    r.added.map((note) => note.subtitle.split(" · ")[0]),
+    ["Needs setup", "Asks to take over", "Waiting for you"],
+  );
+});
+
+test("a long command is cut and its line breaks are written as marks", async () => {
+  const r = await open();
+  await r.waiting(shell(`echo one\r\necho two ${"x".repeat(10_000)} end`), 600);
+  const body = r.added[0]?.body ?? "";
+  assert.ok(body.startsWith("echo one ↵ echo two ↵ x"));
+  assert.ok(body.endsWith(" end"));
+  assert.ok(body.includes("…"));
+  assert.ok([...body].length <= 4001);
+});
+
+test("a session with no title is headed by its bot and channel once", async () => {
+  const r = await open();
+  const root = r.deck.prompt("", ONE, 600);
+  r.deck.start(root, ONE, 601);
+  r.deck.request(bash("npm run deploy"), root, ONE, 602);
+  await r.feed();
+  assert.equal(r.added[0]?.title, "03030303 · #11111111");
+  assert.equal(r.added[0]?.subtitle, "Needs approval");
+});
+
+test("work done names the session and how long the turn took", async () => {
+  const r = rig();
+  const root = r.deck.prompt("fix the login", ONE, 0);
+  r.deck.start(root, ONE, 1);
+  await r.feed();
+  await r.load();
+  r.deck.answer(root, root, ONE, 30);
+  await r.feed();
+  const note = r.added[0];
+  assert.equal(note?.title, "fix the login");
+  assert.equal(note?.subtitle, "03030303 · #11111111");
+  assert.equal(note?.body, "Done · 29s");
+  assert.equal(note?.group, `${ONE_ID}/${keyOf(root)}`);
+  assert.equal("buttons" in (note as Note), false);
+  assert.match(
+    note?.id ?? "",
+    new RegExp(`^done/${ONE_ID}/${keyOf(root)}/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`),
+  );
+});
+
+test("each work done is its own notification, and none is removed", async () => {
+  const r = await open();
+  const root = r.deck.prompt("fix it", ONE, 0);
+  r.deck.start(root, ONE, 1);
+  await r.feed();
+  r.deck.answer(root, root, ONE, 30);
+  await r.feed();
+  const next = r.deck.prompt("again", ONE, 40, root);
+  r.deck.start(next, ONE, 41);
+  await r.feed();
+  r.deck.answer(next, root, ONE, 50);
+  await r.feed();
+  assert.equal(new Set(r.ids()).size, 2);
+  await r.gate("not-ready");
+  assert.deepEqual(r.removed, []);
+});
+
+// MARK: adoption
+
+test("adoption keeps an open request's notification, removes an answered one and leaves work done", async () => {
+  const r = rig();
+  const kept = await r.waiting(bash("ls"), 0);
+  const answered = await r.waiting(bash("ls"), 10);
+  await r.say(11, { withdrawn: true }, { re: answered.request, root: answered.root }, 20);
+  // One of another pairing, whose channel the reading does not hold.
+  const foreign = `${hexOf(0x99, 32)}/${keyOf(kept.root)}/${keyOf(kept.request)}`;
+  assert.ok(REQUESTS["notify:remove"].arg?.is({ ids: [doneId] }), "a real work done's name");
+  r.centre.delivered = [kept.id, answered.id, doneId, foreign, "something/else"];
+  await r.load();
+  assert.deepEqual(r.removed, [answered.id, foreign]);
+  assert.deepEqual([...r.notifier.raised], [keyOf(kept.request)]);
+  // A later `gone` covers the adopted one.
+  await r.say(11, { withdrawn: true }, { re: kept.request, root: kept.root }, 30);
+  assert.ok(r.removed.includes(kept.id));
+  assert.equal(r.notifier.raised.size, 0);
+});
+
+test("a reset while the delivered list is on its way leaves it to the next adoption", async () => {
+  const r = rig();
+  const kept = await r.waiting(bash("ls"), 0);
+  r.centre.delivered = [kept.id];
+  r.centre.holdsDelivered = true;
+  await r.load();
+  await r.reset();
+  for (const release of r.centre.release.splice(0)) release();
+  await ticks();
+  assert.deepEqual(r.removed, [], "the empty reading says nothing of the request");
+  assert.equal(r.notifier.raised.size, 0);
+});
+
+// MARK: a raise and a gone
+
+test("a request withdrawn during its show has its removal asked after it", async () => {
+  const r = await open();
+  r.centre.holds = true;
+  const found = await r.waiting();
+  await r.say(11, { withdrawn: true }, { re: found.request, root: found.root });
+  assert.deepEqual(r.ids(), [found.id]);
+  assert.deepEqual(r.removed, [found.id]);
+  assert.equal(r.notifier.raised.size, 0);
+});
+
+test("a request answered on another device is removed", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  await r.say(11, { answered: true }, { re: found.request, root: found.root });
+  assert.deepEqual(r.removed, [found.id]);
+  assert.equal(r.notifier.raised.size, 0);
+  assert.equal(r.notifier.settling.size, 0);
+});
+
+// MARK: settling
+
+test("a reply the bot refused raises the request again", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  const reply = await r.reply(found);
+  assert.deepEqual(r.removed, [found.id]);
+  assert.equal(r.notifier.settling.get(keyOf(found.request)), "replied");
+  await r.say(5, { markdown: "Not here." }, { re: reply, root: found.root }, 710);
+  assert.deepEqual(r.ids(), [found.id, found.id]);
+  assert.equal(r.notifier.settling.has(keyOf(found.request)), false);
+  assert.deepEqual([...r.notifier.raised], [keyOf(found.request)]);
+});
+
+test("a reply the bot took leaves settling", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  const reply = await r.reply(found);
+  await r.say(5, { markdown: "" }, { re: reply, root: found.root }, 710);
+  assert.equal(r.notifier.settling.size, 0);
+  assert.equal(r.added.length, 1);
+});
+
+// MARK: a press
+
+test("Allow answers through the card and the request waits for the bot", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  r.notifier.press(found.id, "first");
+  await ticks();
+  assert.deepEqual(
+    r.sent.map((message) => message.is === "reply" && message.answer),
+    [{ type: "permission", allow: true }],
+  );
+  assert.deepEqual(r.mains, [], "an answer opens nothing");
+  assert.equal(r.notifier.settling.get(keyOf(found.request)), "pressed");
+  assert.equal(r.notifier.raised.has(keyOf(found.request)), false);
+  assert.deepEqual(r.removed, [], "macOS dismissed it");
+});
+
+test("Deny answers no, and Don’t run answers a shell command", async () => {
+  const r = await open();
+  const denied = await r.waiting();
+  const held = await r.waiting(shell("make test"), 700);
+  r.notifier.press(denied.id, "second");
+  r.notifier.press(held.id, "second");
+  await ticks();
+  assert.deepEqual(
+    r.sent.map((message) => message.is === "reply" && message.answer),
+    [
+      { type: "permission", allow: false },
+      { type: "shell", run: false },
+    ],
+  );
+});
+
+test("a press naming a request whose notification has no buttons sends nothing and opens the thread", async () => {
+  const r = await open();
+  const selection = { model: "default", effort: "default", bypass: false };
+  // Each has a card with a button that would answer: Skip, Start, Cancel, Go.
+  const found = [
+    await r.waiting(question("Which?"), 600),
+    await r.waiting(
+      { type: "setup", models: [], efforts: [], bypassOffered: false, selection },
+      700,
+    ),
+    await r.waiting({ type: "terminal", state: "busy" }, 800),
+    await r.waiting({ type: "terminal", state: "move" }, 900),
+  ];
+  for (const { id } of found)
+    for (const button of ["first", "second"] as const) r.notifier.press(id, button);
+  await ticks();
+  assert.deepEqual(r.sent, []);
+  assert.deepEqual(
+    r.mains,
+    found.flatMap(({ root }) => {
+      const target = { channel: ONE_ID, thread: keyOf(root) };
+      return [target, target];
+    }),
+  );
+  assert.equal(r.notifier.settling.size, 0);
+  assert.equal(r.notifier.raised.size, found.length);
+});
+
+test("a press on a request answered meanwhile sends nothing and opens the thread", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  await r.say(11, { answered: true }, { re: found.request, root: found.root });
+  r.notifier.press(found.id, "first");
+  assert.deepEqual(r.sent, []);
+  assert.deepEqual(r.mains, [{ channel: ONE_ID, thread: keyOf(found.root) }]);
+});
+
+test("a press on a request the reading does not hold opens the thread", () => {
+  const r = rig();
+  const thread = hexOf(5, 48);
+  r.notifier.press(`${ONE_ID}/${thread}/${hexOf(9, 48)}`, "first");
+  assert.deepEqual(r.sent, []);
+  assert.deepEqual(r.mains, [{ channel: ONE_ID, thread }]);
+  assert.equal(r.notifier.settling.size, 0);
+});
+
+test("a press outside the paired screen sends nothing and opens the thread", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  await r.gate("starting");
+  r.notifier.press(found.id, "first");
+  assert.deepEqual(r.sent, []);
+  assert.deepEqual(r.mains, [{ channel: ONE_ID, thread: keyOf(found.root) }]);
+});
+
+test("a press whose id is no notification's does nothing", () => {
+  const r = rig();
+  for (const id of ["", "00é", `${ONE_ID}/t/${hexOf(1, 48)}`, `${ONE_ID.toUpperCase()}x`])
+    r.notifier.press(id, "first");
+  assert.deepEqual(r.mains, []);
+  assert.deepEqual(r.sent, []);
+});
+
+test("an answer that could not be sent raises the request again", async () => {
+  const r = await open();
+  r.outcome.next = { is: "refused", why: "not-ready" };
+  const found = await r.waiting();
+  r.notifier.press(found.id, "first");
+  await ticks();
+  assert.deepEqual(r.ids(), [found.id, found.id]);
+  assert.deepEqual([...r.notifier.raised], [keyOf(found.request)]);
+  assert.equal(r.notifier.settling.has(keyOf(found.request)), false);
+});
+
+test("an answer the relay did not take raises the request again", async () => {
+  const r = await open();
+  const found = await r.waiting();
+  r.notifier.press(found.id, "first");
+  await ticks();
+  const item: OutboxItem = {
+    name: hexOf(0xe1, 16),
+    kind: 10,
+    to: BOT_ID,
+    re: { device: BOT_ID, name: hexOf(found.request[1], 16) },
+    content: "{}",
+    state: "refused",
+    files: [],
+  };
+  await r.channels({ outboxes: {}, undelivered: { [ONE_ID]: [item] }, faulted: [] });
+  assert.deepEqual(r.ids(), [found.id, found.id]);
+  assert.equal(r.notifier.settling.size, 0);
+});
+
+test("an answer still on its way does not raise the request again", async () => {
+  const r = await open();
+  r.outcome.next = "never";
+  const found = await r.waiting();
+  r.notifier.press(found.id, "first");
+  const last = await r.waiting(bash("ls"), 900, LAST);
+  assert.deepEqual(r.ids(), [found.id, last.id]);
+  assert.equal(r.notifier.settling.get(keyOf(found.request)), "pressed");
+});
+
+test("a second press while the answer is on its way sends nothing more", async () => {
+  const r = await open();
+  r.outcome.next = "never";
+  const found = await r.waiting();
+  r.notifier.press(found.id, "first");
+  r.notifier.press(found.id, "second");
+  assert.equal(r.sent.length, 1);
+  assert.deepEqual(r.mains, [{ channel: ONE_ID, thread: keyOf(found.root) }]);
+});

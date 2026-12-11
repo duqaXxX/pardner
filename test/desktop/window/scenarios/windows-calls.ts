@@ -1,7 +1,8 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BrowserWindow } from "electron";
+import type { BrowserWindow } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { appWindows, pairWindows } from "../app-windows.ts";
 import { waitFor } from "../wait.ts";
 
 /**
@@ -33,8 +34,9 @@ export default async function (running: Running, params: { root: string; tiff: n
     "host.appInfo().then(({ userName }) => ({ type: typeof userName, bytes: new TextEncoder().encode(userName).length }))",
   );
 
+  await pairWindows(running);
   await page(main, 'host.openWindow({ content: { kind: "settings" } }).then(() => true)');
-  const settings = BrowserWindow.getAllWindows().find((window) => window !== main);
+  const settings = appWindows(running).find((window) => window !== main);
   if (settings === undefined) return { error: "no settings window" };
   const convert = (bytes: number[]) =>
     page(
