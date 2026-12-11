@@ -95,8 +95,9 @@ jobs:
       - run: npm run electron:fetch
       - run: npm test
 
-  # The Electron app in real hidden windows, and its packed sets. The limit leaves room for a slow
-  # hosted runner: the step has taken from 2 to over 10 minutes (2026-12-09).
+  # The Electron app in real hidden windows, and its packed sets. The `.test.ts` files of `test/desktop/` are left to
+  # `node-tests` (`npm test` runs them). The limit leaves room for a slow hosted runner: the step has taken from 2 to
+  # over 10 minutes (2026-12-09, with those files in it; 10 min 55 s for the whole job on 2026-12-11).
   desktop-tests:
     name: Desktop tests (macOS)
     runs-on: macos-latest
@@ -110,7 +111,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run electron:fetch
-      - run: npm run test:desktop
+      - run: npm run test:desktop -- --windows-only
         timeout-minutes: 30
 
   # The protocol, platform and relay tests a second time, on the Node that Electron ships.

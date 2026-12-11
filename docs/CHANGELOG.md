@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The CI job `Desktop tests (macOS)` runs only the real-window files of `test/desktop/` (`npm run test:desktop -- --windows-only`): its `.test.ts` files are the ones `npm test` already runs in `Node tests (macOS)`, and ran twice. They were 71% of the tests and 12% of the time (measured on the Mac mini, 2026-12-11; about 70 s of the hosted runner's job is an estimate). `npm run test:desktop` without the flag runs both, as before.
 - CI runs the macOS tests as three jobs at once (`npm test`, `npm run test:desktop`, `npm run test:electron-node`) and a fourth job, `Tests (macOS)`, that reports their result under the name the main ruleset requires, so a pull request waits for the slowest of them. In series they took 28 min 49 s on pull request #446.
 
 ### Removed

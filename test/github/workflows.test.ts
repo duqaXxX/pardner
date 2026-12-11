@@ -581,7 +581,11 @@ test("`Tests (macOS)` runs nothing, needs every macOS test job and runs even whe
 test("each test command runs in exactly one macOS job", () => {
   const jobs = jobsOf(readFileSync(join(DIR, "ci.yml"), "utf8"));
   const macJobs = [...jobs.values()].filter((text) => /runs-on: macos-/.test(text));
-  for (const command of ["npm test", "npm run test:desktop", "npm run test:electron-node"]) {
+  for (const command of [
+    "npm test",
+    "npm run test:desktop -- --windows-only",
+    "npm run test:electron-node",
+  ]) {
     const where = macJobs.filter((text) =>
       text.split("\n").some((line) => line.trim() === `- run: ${command}`),
     );
@@ -593,4 +597,29 @@ test("no step of ci.yml ignores its own failure", () => {
   const ci = codeOf(readFileSync(join(DIR, "ci.yml"), "utf8")).join("\n");
   // With it, a red `npm test` gives a green job, and a green `Tests (macOS)` rests on that job's say-so.
   assert.doesNotMatch(ci, /continue-on-error/);
+});
+
+test("the desktop job leaves out the `.test.ts` files only because `npm test` runs them, all of them", () => {
+  const root = join(import.meta.dirname, "..", "..");
+  assert.match(
+    readFileSync(join(DIR, "ci.yml"), "utf8"),
+    /- run: npm run test:desktop -- --windows-only\n/,
+  );
+  assert.equal(
+    JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts.test,
+    "node .github/scripts/run-tests.mjs",
+  );
+  const runner = readFileSync(join(root, ".github", "scripts", "run-tests.mjs"), "utf8")
+    .split("\n")
+    .filter((line) => !/^\s*\/\//.test(line))
+    .join("\n");
+  assert.ok(
+    runner.includes('"test/**/*.test.ts"'),
+    "npm test runs every `.test.ts` file, those of test/desktop/ included",
+  );
+  assert.doesNotMatch(
+    runner,
+    /--test-(skip-pattern|name-pattern|exclude)|--test-only/,
+    "and takes out none of them",
+  );
 });
