@@ -69,7 +69,7 @@ export default async function (running: Running) {
   says({ is: "paired" });
   const kept = { windows: kinds(), preview: existsSync(preview), unpreviewed: unpreviewed.length };
 
-  // A fault that Retry answers ends none either, but Settings goes, as the frozen app resets its window there.
+  // A fault that Retry answers ends none either, but Settings goes.
   says({ is: "fault", kind: "failed", advice: "Retry." });
   await waitFor("Settings to close", () => !kinds().includes("settings"));
   const faulted = { windows: kinds(), steps: await page("window.steps") };

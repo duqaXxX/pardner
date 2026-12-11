@@ -1,5 +1,5 @@
 /**
- * A thread's summary under the message that opened it (`Summary` of the Swift app): one button of the bot's mark, the replies, the session's
+ * A thread's summary under the message that opened it: one button of the bot's mark, the replies, the session's
  * title, the last reply and the state word. The title is the bot's text, drawn as `shownSessionTitle` marks it.
  */
 import { Avatar } from "../shared/avatar.tsx";

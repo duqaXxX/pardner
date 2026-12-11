@@ -1,11 +1,11 @@
-/** What the sidebar's model tests start from: plain snapshot values of the reading model's types, and the ids of the Swift tests. */
+/** What the sidebar's model tests start from: plain snapshot values of the reading model's types, and their ids. */
 import type { Hex } from "../../../desktop/pages/shared/reading/ids.ts";
 import type {
   Section,
   SidebarChannel,
 } from "../../../desktop/pages/shared/reading/sidebar-types.ts";
 
-/** A channel's id: one byte, 32 times (Swift's `id(_:)`). */
+/** A channel's id: one byte, 32 times. */
 export const channel = (byte: number): Hex => byte.toString(16).padStart(2, "0").repeat(32);
 
 /** A section's id: 16 bytes, as the protocol makes it. */

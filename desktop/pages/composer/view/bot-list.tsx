@@ -1,4 +1,4 @@
-/** The person's active bots that match what follows the `@`, over the card while it waits for a pick (`BotList` of the Swift app). */
+/** The person's active bots that match what follows the `@`, over the card while it waits for a pick. */
 
 import { Avatar } from "../../shared/avatar.tsx";
 import { botPictures } from "../../shared/reading/naming.ts";

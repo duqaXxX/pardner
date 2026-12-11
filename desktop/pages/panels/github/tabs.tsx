@@ -1,5 +1,5 @@
 /**
- * The GitHub panel's tabs (`GithubContent.tabs` of the Swift app): `Pull requests`, `Issues` and `Commits`, each with its count, in the look
+ * The GitHub panel's tabs: `Pull requests`, `Issues` and `Commits`, each with its count, in the look
  * of the panel's selector. Where the row with the counts does not fit between the panel's margins, every count is left out.
  */
 import { useLayoutEffect, useRef } from "react";

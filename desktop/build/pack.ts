@@ -3,7 +3,7 @@
  * application distribution describes (electronjs.org/docs/latest/tutorial/application-distribution,
  * "manual distribution"): a copy of the prebuilt `Electron.app`, the app's files in
  * `Contents/Resources/app`, the names, the identifier and the quarantine key in `Info.plist`, the executable renamed
- * (Electron reads "packaged" from it), the fuses, then an ad hoc signature. No archive: its
+ * (Electron reads "packaged" from it), the app's icon in place of Electron's, the fuses, then an ad hoc signature. No archive: its
  * integrity check has no anchor without a real signature (design 6). Beside the menu bar item's
  * committed images, the app holds what the pack builds itself, in a folder of its own that is
  * removed after: the pages and the preload by Vite, the main process and the link as JavaScript
@@ -114,6 +114,10 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
 
   const resources = join(app, "Contents", "Resources");
   rmSync(join(resources, "default_app.asar"), { force: true });
+  // The app's icon, committed beside this script: `iconutil -c icns` of ten images,
+  // the 1x ones named without their "@1x".
+  rmSync(join(resources, "electron.icns"));
+  cpSync(join(DESKTOP, "build", "icon.icns"), join(resources, "icon.icns"));
   const files = join(resources, "app");
   mkdirSync(join(files, "out"), { recursive: true });
   // The whole compiled folder: `main/` imports the contract (`host-interface.js`, `shape.js`) from beside it.
@@ -144,6 +148,7 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
     ...["-c", set_("CFBundleShortVersionString", version)],
     ...["-c", set_("CFBundleVersion", version)],
     ...["-c", set_("CFBundleExecutable", name)],
+    ...["-c", set_("CFBundleIconFile", "icon.icns")],
     // macOS then marks every file the app creates as downloaded, a saved file among them (P8 design,
     // "Save"; its own stores still load, probe 2026-12-10).
     ...["-c", "Add :LSFileQuarantineEnabled bool true"],

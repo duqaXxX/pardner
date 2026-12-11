@@ -1,6 +1,6 @@
 /**
- * What the page makes of a pasted or dropped file (`attachments/read.ts`), on fake ports: the Swift `ComposerAttachmentTests` that are
- * about reading, naming, refusing and the limits (the limits themselves are `composer-rules.ts`'s, tested in `rules.test.ts`: here only
+ * What the page makes of a pasted or dropped file (`attachments/read.ts`), on fake ports:
+ * reading, naming, refusing and the limits (the limits themselves are `composer-rules.ts`'s, tested in `rules.test.ts`: here only
  * that the page applies them), and the plan's U4 row. A fake "picture" is a real magic number, a tag of its size ("40x20") and padding.
  */
 import assert from "node:assert/strict";

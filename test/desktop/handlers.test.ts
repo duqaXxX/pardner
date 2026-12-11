@@ -232,9 +232,9 @@ test("the panel's state goes to the menu bar and the application menu, and a sto
     ["menuBar.state", state],
     ["appMenu.canCreate", true],
     // Each change says where the item and the appearance stand; one that stands there already changes nothing.
-    ["system.appearance", "Light"],
+    ["system.appearance", "System"],
     ["menuBar.shown", false],
-    ["appMenu.appearance", "Light"],
+    ["appMenu.appearance", "System"],
     ["system.appearance", "Dark"],
     ["menuBar.shown", false],
     ["appMenu.appearance", "Dark"],
@@ -737,7 +737,7 @@ test("the save panel is offered a name with no folder, writes the bytes to the p
 
 test("the settings are read, changed, kept and announced to every window", async () => {
   const { handlers, delivered } = harness();
-  assert.equal((await handlers.prefs(from, NONE)).appearance, "Light");
+  assert.equal((await handlers.prefs(from, NONE)).appearance, "System");
   await handlers.setPrefs(from, { appearance: "Dark", columns: { panel: 300 } });
   const now = await handlers.prefs(from, NONE);
   assert.equal(now.appearance, "Dark");

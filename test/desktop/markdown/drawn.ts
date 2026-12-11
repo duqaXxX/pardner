@@ -1,4 +1,4 @@
-/** What the app draws for a message, read as the Swift view reads it, for the tests of the inline parser. */
+/** What the app draws for a message for the tests of the inline parser. */
 import { parseBlocks } from "../../../desktop/pages/shared/markdown/block-parser.ts";
 import { htmlInlines, inlines } from "../../../desktop/pages/shared/markdown/inline-parser.ts";
 import type { Inline } from "../../../desktop/pages/shared/markdown/tree.ts";

@@ -1,6 +1,6 @@
 /**
- * The session's data line read by its parts (`SessionFacts`; the cases of the Swift `ThreadColumnTests`) and what the thread's head gives
- * it to read (`SessionRow`): the bot's line with the session's cost appended for an account with no plan.
+ * The session's data line read by its parts and what the thread's head gives
+ * it to read: the bot's line with the session's cost appended for an account with no plan.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -82,7 +82,7 @@ test("a context or a count of changes that is not one is text", () => {
     "main (+9007199254740993,-0)",
   ])
     assert.deepEqual(parts(`Sonnet · ${line}`), [model("Sonnet"), plain(line)], line);
-  // As Swift's `Int` reads a number: a sign, leading zeros.
+  // As an integer is read: a sign, leading zeros.
   assert.deepEqual(parts("ctx -5%"), [context(-5)]);
   assert.deepEqual(parts("ctx 250%"), [context(250)]);
   assert.deepEqual(parts("main (+007,-0)"), [branch("main", 7, 0)]);

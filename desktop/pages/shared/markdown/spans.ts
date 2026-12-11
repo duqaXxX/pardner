@@ -1,5 +1,5 @@
 /**
- * Port of Swift `CodeSpans` (CommonMark 0.31.2): a text cut into plain pieces and code spans, the one
+ * Code spans (CommonMark 0.31.2): a text cut into plain pieces and code spans, the one
  * reading a text that the block parser refuses gets. Only code spans are read; the rest stays as written.
  */
 

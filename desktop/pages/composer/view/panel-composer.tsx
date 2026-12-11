@@ -1,5 +1,5 @@
 /**
- * What the Files and GitHub panels hold at their foot (`PanelComposer` of the Swift app): the rows of what the panel sent, `Send to` with a
+ * What the Files and GitHub panels hold at their foot: the rows of what the panel sent, `Send to` with a
  * new thread or one of the bot's sessions, and the composer of that place's own panel draft, whose chips are the ticked items. A panel
  * mounts `PanelComposer` while it has a bot; its list's checkboxes read and tick through `useTicks`. The picked thread is the panel's
  * to keep, so that it outlives a hidden panel.
@@ -73,7 +73,7 @@ export function PanelComposer({
   const controller = composers.of(place);
   const { label, loaded, refs } = useComposer(controller);
   const { devices } = useWorld(stores);
-  // Addressed again whenever the label is gone or another bot's, or the panel is about another bot or folder (`PanelComposer.swift`):
+  // Addressed again whenever the label is gone or another bot's, or the panel is about another bot or folder:
   // the panel never sends text to the channel's people, and its ticks stay with the bot and folder they came from.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the label, the load, the items' source and the devices change what `address` finds
   useEffect(

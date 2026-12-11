@@ -1,5 +1,5 @@
 /**
- * The bot's answer to `/files` and the tree built from its paths (`FilesList` and `FileTree` of the Swift app, `FilesTree.swift`): plain
+ * The bot's answer to `/files` and the tree built from its paths: plain
  * values, no DOM. The paths are another device's text and may hold anything a file name holds.
  */
 

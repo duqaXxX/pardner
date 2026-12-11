@@ -35,7 +35,7 @@ test("the panel is made at the start, hidden, a window of 410 by 480 that is not
     movable: false,
     items: 1,
     oneByOne: true,
-    theme: "light",
+    theme: "system",
     // Until the first `panel:state` the face is offline.
     image: "offlineTemplate",
     title: "",

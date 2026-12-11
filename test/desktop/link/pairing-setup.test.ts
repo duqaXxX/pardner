@@ -1,6 +1,6 @@
 /**
  * The first device's setup, the join, the retyped secret and Cancel (device pairing design 3.5,
- * 3.7), ported from the frozen app's `PairingControllerTests`, with a connection the test speaks for.
+ * 3.7), with a connection the test speaks for.
  */
 import assert from "node:assert/strict";
 import fs, { chmodSync } from "node:fs";

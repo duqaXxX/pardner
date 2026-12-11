@@ -1,5 +1,5 @@
 /**
- * What the table window reads from its content (`TableContent`, `TableWindowTests`): the table, the title, and
+ * What the table window reads from its content: the table, the title, and
  * the Markdown `Copy` rebuilds from the cells. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { read } from "../../../desktop/pages/shared/markdown/read.ts";
 import type { Table } from "../../../desktop/pages/shared/markdown/tree.ts";
 import { markdownOf, tableOf, titleOf } from "../../../desktop/pages/table/source.ts";
+import { linear } from "../../support/linear-time.ts";
 
 /** The table of piece `piece` of `text`, which must be one. */
 function of(text: string, piece = 0): { table: Table; links: readonly string[] } {
@@ -34,7 +35,9 @@ test("the window holds the whole table of its piece, and no other piece is one",
   assert.equal(tableOf(text, 0), undefined, "a paragraph is no table");
   assert.equal(tableOf(text, 7), undefined);
   assert.equal(tableOf("", 0), undefined);
-  assert.equal(tableOf(`${"a".repeat(16_100)}\n\n${grid(2, "x")}`, 1), undefined, "refused");
+  // A file's preview in the viewer opens a window too, on a text far past a message's bound.
+  assert.ok(tableOf(`${"a".repeat(100_000)}\n\n${grid(2, "x")}`, 1));
+  assert.equal(tableOf(`${"a".repeat(512_100)}\n\n${grid(2, "x")}`, 1), undefined, "refused");
 });
 
 test("the window is titled by the first three header cells that hold words, or Table", () => {
@@ -43,7 +46,7 @@ test("the window is titled by the first three header cells that hold words, or T
     title("| File | Lines | Owner | Extra |\n|---|---|---|---|\n| a | 1 | x | y |"),
     "File, Lines, Owner",
   );
-  // Swift takes the first three, then drops the empty ones.
+  // The first three are taken, then the empty ones are dropped.
   assert.equal(title("| | Lines | | Extra |\n|---|---|---|---|\n| a | 1 | x | y |"), "Lines");
   assert.equal(title("| | |\n|---|---|\n| a | 1 |"), "Table");
 });
@@ -92,7 +95,7 @@ test("a copy of hostile and unusual cells reads back as the same table", () => {
     const source = `| h | \`k\` |\n|---|---|\n| ${cell} | z |`;
     const first = of(source);
     const again = of(copied(source));
-    // Emphasis, strong and strikethrough are not written back, as Swift's.
+    // Emphasis, strong and strikethrough are not written back.
     const plain = (table: Table) =>
       table.rows.map((row) =>
         row.map((inlines) => {
@@ -131,4 +134,12 @@ test("a table inside a list or a quote is copied alone", () => {
   const piece = decision.pieces.findIndex((one) => one.body.type === "table");
   const { table, links } = of(text, piece);
   assert.equal(markdownOf(table, links), "| a | b |\n|---|---|\n| 1 | 2 |");
+});
+
+test("a cell of many starts of an address that is none is copied in linear time", () => {
+  const table = (size: number): Table => ({
+    columns: 1,
+    rows: [[[{ text: "_www.a".repeat(size / 6) }]]],
+  });
+  linear(table, (read) => markdownOf(read, []), 64_000);
 });

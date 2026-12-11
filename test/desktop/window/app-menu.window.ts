@@ -22,7 +22,7 @@ test("the app's own menu stands in place of Electron's default one", () => {
 });
 
 test("Settings and Devices follow the pairing, New Channel the panel's state too", () => {
-  assert.deepEqual(live.unpaired, { on: [false, false, false], marks: [true, false] });
+  assert.deepEqual(live.unpaired, { on: [false, false, false], marks: [true, false, false] });
   assert.deepEqual(live.paired, [true, true, false]);
   assert.deepEqual(live.listed, [true, true, true]);
   assert.deepEqual(live.removed, [false, false, false]);
@@ -41,8 +41,11 @@ test("Devices opens Settings on its pane, and Settings brings the open window to
 });
 
 test("the Appearance mark follows the stored setting, written by the menu or by Settings", () => {
-  assert.deepEqual(live.dark, [false, true]);
-  assert.deepEqual(live.light, [true, false]);
+  assert.equal(live.started, "system", "the default follows the Mac");
+  assert.deepEqual(live.dark, [false, false, true]);
+  assert.deepEqual(live.light, [false, true, false]);
+  // Dark then Light, each heard by a page as a change of its colour scheme; `System` adds one on a dark Mac.
+  assert.ok((live.schemes as boolean[]).includes(false), JSON.stringify(live.schemes));
 });
 
 test("Undo and Redo move a native field's history, and are told to the window in front alone", () => {

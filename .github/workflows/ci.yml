@@ -1,5 +1,5 @@
 # Runs on every pull request, and on main for the commits a release can be tagged on (see `on`
-# below). Five jobs, kept separate: a leak is not a
+# below). Three jobs, kept separate: a leak is not a
 # reason to stop reporting a broken test, nor the reverse, so a red check names what broke. The
 # tests run on macOS alone, the one system the daemon supports; lint and types run on Linux, which
 # claims no support.
@@ -12,8 +12,7 @@ on:
     # release.yml asks for this workflow's push run on that commit. Every other commit on main
     # holds the tree its pull request's run already tested: main takes no push without a pull
     # request, and a pull request merges only with current checks (75 of 75 trees equal,
-    # 2026-12-05). `App on macOS 15` is not a required check: for it, the pull request's run is
-    # now the only one. If the main ruleset ever gains a bypass actor, this filter goes.
+    # 2026-12-05). If the main ruleset ever gains a bypass actor, this filter goes.
     paths: [package.json]
   pull_request:
 
@@ -91,8 +90,7 @@ jobs:
       - run: npm ci
       # The Electron binary is no part of `npm ci`: its download is checked against the package's checksums.json.
       - run: npm run electron:fetch
-      # The app's JavaScriptCore test runs in `app-tests` below, on a runner of its own (issue #230).
-      - run: npm test -- --test-skip-pattern="^every vector file passes in JavaScriptCore on CryptoKit$"
+      - run: npm test
       # The Electron app in real hidden windows, and its packed sets. The limit leaves room for a slow
       # hosted runner: the step has taken from 2 to over 10 minutes (2026-12-09).
       - run: npm run test:desktop
@@ -100,41 +98,3 @@ jobs:
       # The protocol, platform and relay tests a second time, on the Node that Electron ships.
       - run: npm run test:electron-node
         timeout-minutes: 15
-      # The shell app, signed ad hoc (no identity, no team): built from the package beside it.
-      - run: xcodebuild -project app/Pardner.xcodeproj -scheme Pardner -configuration Release -derivedDataPath "$RUNNER_TEMP/derived" build
-      # The app pairs nothing without its protocol script, which a build phase joins into the bundle.
-      - run: test -s "$RUNNER_TEMP/derived/Build/Products/Release/Pardner.app/Contents/Resources/protocol.js"
-
-  # The app's own tests in JavaScriptCore on CryptoKit (test/protocol/jsc.test.ts), on a runner of their own: their
-  # build and XCTest run share no CPU with the rest of the suite (issue #230).
-  app-tests:
-    name: App tests (macOS)
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # No npm cache: a restored cache is code the job runs that no commit reviewed.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - run: npm ci
-      - run: node --test test/protocol/jsc.test.ts
-
-  # The app's floor is macOS 15, and the split view's setup order (the autosave name set before the items are added) is not documented by
-  # Apple: the tests that drive it run there, as well as on the latest runner above. No Node: the split's tests need none of the scripts.
-  app-macos-15:
-    name: App on macOS 15
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The floor is the system the app runs on, not the compiler: the image's default Xcode (16.4) fails to compile the package
-      # (sendability and actor-isolation checks), so the job builds with the image's Xcode 26.3, a 26.x Xcode as on the macOS 26 runner.
-      - run: cd app && perl -e 'alarm 900; exec @ARGV' swift test --filter 'ScreensTests/(testAFirstLaunch|testADragged|testTheFirstThread|testAPanel|testThePanelGrows|testANarrowedWindow|testTheSplitItems|testEachFirstLaunch|testThePanelsDefault|testTheRealWindow|testTheHeaderFollowsTheSidebarsWidth|testVoiceOverReadsTheHeaderBetweenTheSidebarAndTheConversation)' && perl -e 'alarm 600; exec @ARGV' swift test --filter '(ThreadScrollTests|ChannelScrollTests|ChannelHeaderTests|SectionNameClickTests)' && perl -e 'alarm 600; exec @ARGV' swift test --filter 'FileOverlayTests/(testTheViewerCoversTheSidebar|testThePanelsClose|testAFileOutsideEveryThreadHasTheHeadersClose|testTheFilesWindowHasNoClose|testEscClosesTheViewer|testAClickOnTheScrim)'
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer

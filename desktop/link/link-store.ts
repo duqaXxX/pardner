@@ -1,5 +1,5 @@
 /**
- * The link's state between launches (P1 design 2.3; the Swift app's `LinkStore`): the ids the device
+ * The link's state between launches (P1 design 2.3): the ids the device
  * read, the relay's newest head, the incarnation, a put-back, a fault and the names covered outside
  * the relay's sequence (`fed`). No key. Two files: `link-ids`, only appended, and `link.json`,
  * written whole; its `count` is the truth, so bytes a crash left past it are ignored on load and

@@ -1,5 +1,5 @@
 {
-  "note": "The bodies of the app's replies to requests (requests design 2.1), each with the request body the bot writes (`shown` in provider.ts). app/Tests/ScreensTests/RequestCardTests.swift builds each answer with the cards' controls and fails when it differs from `answer`; app-answers.test.ts hands each to the bot's inbound path, except the setup cases, which the bot no longer asks and the app still draws for one release.",
+  "note": "The bodies of the app's replies to requests (requests design 2.1), each with the request body the bot writes (`shown` in provider.ts). test/desktop/requests/card.test.ts builds each answer with the cards' controls and fails when it differs from `answer`; app-answers.test.ts hands each to the bot's inbound path, except the setup cases, which the bot no longer asks and the app still draws for one release.",
   "cases": [
     {
       "name": "setup untouched",

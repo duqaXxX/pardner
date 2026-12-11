@@ -1,6 +1,6 @@
 /**
  * The field's operations (port of probe C's `c-ops`): each takes the state `{doc, sel, pending}` and gives a new one, by the
- * rules Swift's field follows (`ComposerFormatting.swift`, `doCommandBy` of `ComposerView.swift`, and NSTextView's own newline
+ * rules of a macOS text field (NSTextView's own newline
  * and delete under them). Pure: the page decides which key or event calls which.
  */
 import {
@@ -77,7 +77,7 @@ function replacedMarks(st: FieldState, S: Pos): Marks {
 }
 
 /**
- * Deletes from S to E (S before E). The joined paragraph's block is the one Swift reads at its first character: the first block's
+ * Deletes from S to E (S before E). The joined paragraph's block is the one at its first character: the first block's
  * when text of it is left, else the last block's when text of it is left or its line end stays, else the first's. What follows is
  * typed with the marks of the first deleted character, as NSTextView keeps them (measured on macOS 27, 2026-12-09).
  */
@@ -110,8 +110,8 @@ function split(d: Doc, p: Pos, t1: BlockType, t2: BlockType): Doc {
 }
 
 /**
- * Text typed, pasted or dropped: a line end in it (LF, CR, CRLF) starts a paragraph of the same block (Swift's paste); U+2028,
- * U+2029, U+0085, a vertical tab and a form feed stay in the block, as NSTextView keeps them and Swift's paragraphs split on LF
+ * Text typed, pasted or dropped: a line end in it (LF, CR, CRLF) starts a paragraph of the same block (as a paste does); U+2028,
+ * U+2029, U+0085, a vertical tab and a form feed stay in the block, as NSTextView keeps them and paragraphs split on LF
  * alone (measured on macOS 27, 2026-12-09; a CR cannot stay in a run, and Markdown reads it as a line end). U+FFFC is dropped, so
  * that only a chip makes an atom. `opts.marks` overrides what the text carries.
  */
@@ -266,14 +266,14 @@ export function toggleMark(st: FieldState, name: MarkName): FieldState {
   return { doc: d, sel: st.sel, pending: null };
 }
 
-/** The offset of `p` in the text with a line end after each block, as the `NSRange`s of Swift count. */
+/** The offset of `p` in the text with a line end after each block, as an `NSRange` counts. */
 function globalOf(d: Doc, p: Pos): number {
   let g = 0;
   for (let i = 0; i < p.b; i++) g += lengthOf(blockAt(d, i)) + 1;
   return g + p.o;
 }
 
-/** The paragraphs a selection touches, as `ComposerTextView.touched()` counts them. */
+/** The paragraphs a selection touches. */
 export function touched(d: Doc, s: Selection): number[] {
   const [S, E] = ordered(s);
   const sG = globalOf(d, S);
@@ -314,11 +314,11 @@ const encoded = (part: string): string =>
 const FOUNDATION_BLANKS = /^[\p{Z}\t\n\v\f\r\u0085]+|[\p{Z}\t\n\v\f\r\u0085]+$/gu;
 
 /**
- * `ComposerFormat.address`: http or https with a host, nothing else (no `javascript:`, no `mailto:`); a bare host takes
- * `https://`. The address is given as Foundation's `URL(string:)` writes it, which is what Swift links: characters it does not
+ * An address a link takes: http or https with a host, nothing else (no `javascript:`, no `mailto:`); a bare host takes
+ * `https://`. The address is given as Foundation's `URL(string:)` writes it, which is what is linked: characters it does not
  * allow after the host are percent-encoded, a host that is not ASCII is punycode, and an authority with a backslash or none is
- * refused. Null when it is no link. Not as Swift: a port past 65535 is refused here, and a zero-width space after
- * the host is encoded where Swift drops it, and a BOM before the host is dropped by the URL parser where Foundation keeps it.
+ * refused. Null when it is no link. A port past 65535 is refused here, and a zero-width space after
+ * the host is encoded where Foundation drops it, and a BOM before the host is dropped by the URL parser where Foundation keeps it.
  */
 export function linkAddress(typed: string): string | null {
   const t = typed.replace(FOUNDATION_BLANKS, "");

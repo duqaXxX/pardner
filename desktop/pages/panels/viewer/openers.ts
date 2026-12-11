@@ -1,6 +1,6 @@
 /**
- * What opens a file of a conversation or a thread in the viewer (`FileRow`, `ThumbnailView`, `LineRow.openFile` and `LongBlock.file` of the
- * Swift app): the click on a message's file, on one of a call's images and on a call's path. A sent file's target is built as the viewer's
+ * What opens a file of a conversation or a thread in the viewer:
+ * the click on a message's file, on one of a call's images and on a call's path. A sent file's target is built as the viewer's
  * arrows find it again among the thread's files (`neighbourOf`).
  */
 import { type Hex, refOfKey } from "../../shared/reading/ids.ts";

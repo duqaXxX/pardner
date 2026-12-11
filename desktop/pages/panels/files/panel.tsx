@@ -1,5 +1,5 @@
 /**
- * The Files panel (`FilesPanel` and `FilesPanelContent` of the Swift app): the folder's header, the filter and the tree over the bot's
+ * The Files panel: the folder's header, the filter and the tree over the bot's
  * list, and the panel's composer at its foot, whose draft a row's box ticks into. What the panel keeps while it is not drawn is
  * `model.ts`'s. Names, paths and a bot's sentences are another device's text.
  */
@@ -66,7 +66,7 @@ function Age({ readAt }: { readAt: number }) {
 }
 
 /**
- * The lines under the head's row, which the GitHub panel shows too (the shell of `FilesPanel.swift`): the folder or repository, a second
+ * The lines under the head's row, which the GitHub panel shows too: the folder or repository, a second
  * fact of whose it is with the branch, a link, and how old the list is.
  */
 export function PanelFacts({

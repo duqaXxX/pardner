@@ -1,7 +1,6 @@
 /**
  * The main window's shell (P3, unit S5), on the app's own page: the phase gate, the start cover, the sidebar in its column with the chosen
  * channel, the other-key bar and its alert, the folds, widths and appearance of this Mac, all by the contract's events and real input.
- * The words are the Swift app's (`MainWindow.swift`, `ConnectionNotices.swift`).
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -369,6 +368,45 @@ test("the window takes this Mac's appearance, and a change of it", async () => {
   await page.emit("prefs:changed", PREFS);
   await page.until(`document.documentElement.dataset.theme === "light"`);
   assert.equal(await theme(), "light");
+});
+
+/** The Mac's appearance as the page hears it, which `themeSource` drives in the app (`system` follows the Mac). */
+const macIs = (value: "light" | "dark") =>
+  page.cdp("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value }],
+  });
+
+test("with System the page is as the Mac, also when the Mac changes while it runs; a choice holds", async () => {
+  await macIs("dark");
+  await open(page, { prefs: { ...PREFS, appearance: "System" } });
+  await page.until(`document.documentElement.dataset.theme === "dark"`);
+  await macIs("light");
+  await page.until(`document.documentElement.dataset.theme === "light"`);
+  await page.emit("prefs:changed", { ...PREFS, appearance: "Dark" });
+  await page.until(`document.documentElement.dataset.theme === "dark"`);
+  await macIs("dark");
+  await macIs("light");
+  await frames(page);
+  assert.equal(await theme(), "dark", "Dark holds whatever the Mac does");
+  await page.emit("prefs:changed", { ...PREFS, appearance: "System" });
+  await page.until(`document.documentElement.dataset.theme === "light"`);
+  await macIs("dark");
+  await page.until(`document.documentElement.dataset.theme === "dark"`);
+});
+
+test("before any script, a page with no theme of its own takes the colours of the Mac's appearance", async () => {
+  await open(page, { prefs: PREFS });
+  const ground = () =>
+    page.eval<string>(
+      `(delete document.documentElement.dataset.theme, getComputedStyle(document.documentElement).getPropertyValue("--color-bg") + " " + getComputedStyle(document.documentElement).colorScheme)`,
+    );
+  await macIs("dark");
+  const dark = await ground();
+  await macIs("light");
+  const light = await ground();
+  assert.match(dark, /^#\w+ dark$/);
+  assert.match(light, /^#\w+ light$/);
+  assert.notEqual(dark.split(" ")[0], light.split(" ")[0]);
 });
 
 const width = () =>

@@ -1,5 +1,5 @@
 /**
- * A thread of a channel (app data design, 6; `MessageThread` of the Swift app): the messages the opening message's thread holds, folded in the
+ * A thread of a channel (app data design, 6): the messages the opening message's thread holds, folded in the
  * relay's order into items, the status of every prompt and request, and what the session says of itself. The thread is a value: a fold copies what
  * it writes once, so a thread, an item or a map no message touched keeps its object, and a memoised row does not render again (plan 4). Who counts
  * decides what is shown (invariant 1): only the session's bot starts, cuts, answers and asks here, and a reply counts only from a device whose
@@ -639,7 +639,7 @@ export class ThreadDraft {
       }
     }
     // The answer is the whole text: it replaces segments that do not add up to it (a part that did not open here, or never queued). An empty
-    // answer keeps the text its parts already showed. The two texts are equal as Swift's `String ==` takes them: by canonical equivalence.
+    // answer keeps the text its parts already showed. The two texts are compared by canonical equivalence.
     const first = this.#w.items[indices[0] as number];
     if (
       markdown === "" ||

@@ -1,6 +1,6 @@
 /**
- * What a card of the GitHub panel reads as its arrows move it (the request half of `GithubCommitWindow` and `GithubItems` of the Swift
- * app): the detail of the entry shown, asked through one panel of the exchange, the last 8 read while the card is open, and what stands
+ * What a card of the GitHub panel reads as its arrows move it (the request half
+ * of the cards): the detail of the entry shown, asked through one panel of the exchange, the last 8 read while the card is open, and what stands
  * where a detail is missing. No DOM.
  */
 import {
@@ -86,7 +86,7 @@ export function createCardReader<V>(
     const state = panel.snapshot();
     const came = state.served === true && served !== true;
     served = state.served;
-    // `servedChanged` of the Swift app: the entry shown was never answered and nothing says why.
+    // The served detail changed: the entry shown was never answered and nothing says why.
     const quiet = !isWaiting(state) && state.sentence === undefined;
     if (came && waitsForProfile && quiet && asked !== undefined && !cache.has(asked)) ask(asked);
     changed();

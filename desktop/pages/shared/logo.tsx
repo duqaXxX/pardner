@@ -1,5 +1,5 @@
 /**
- * The Pardner mark, ported from the Swift `Logo` (the logo board's 64 by 64 units): a speech bubble with two eyes and a smile cut in the
+ * The Pardner mark (the logo board's 64 by 64 units): a speech bubble with two eyes and a smile cut in the
  * colour of the ground it sits on, and a hat in `agent` tilted on its corner, with its band. The band has no token: it is `agent` and its
  * ink in equal parts, next to the board's own brown.
  */

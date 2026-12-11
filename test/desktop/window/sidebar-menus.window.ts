@@ -1,6 +1,6 @@
 /**
  * The sidebar's menus in a real window (plan 3.3): the entries `menu:pop` receives in order, with each off state, what each choice does,
- * the `…` buttons and the `+` (native menus too), and the alert that Remove asks first (the words of `SidebarSectionsTests`; Cancel is the default).
+ * the `…` buttons and the `+` (native menus too), and the alert that Remove asks first (Cancel is the default).
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

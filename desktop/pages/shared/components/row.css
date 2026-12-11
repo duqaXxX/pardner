@@ -1,4 +1,4 @@
-/* ChannelRow in MainWindow.swift: the chosen row on `side-raised`, a row under the pointer on it at half
+/* A channel's row: the chosen row on `side-raised`, a row under the pointer on it at half
    strength, and the trailing action in the room the row's text and badge step aside for. */
 .pd-row {
   position: relative;

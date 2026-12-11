@@ -1,7 +1,7 @@
 /**
  * What the pairing controller's tests share: a link wired as the process wires it (`createLink`) over
  * stores in a folder of its own with a fake enclave, a hub whose messages the test reads, and a
- * connection that says what the test makes it say, as the frozen app's `FakeLink` did.
+ * connection that says what the test makes it say.
  */
 import assert from "node:assert/strict";
 import { createECDH } from "node:crypto";

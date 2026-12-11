@@ -1,5 +1,5 @@
 /**
- * The words of the daemon a thread's composer sends to the session's bot as control prompts (`ComposerModel.command`): `/stop` of the activity
+ * The words of the daemon a thread's composer sends to the session's bot as control prompts: `/stop` of the activity
  * row and of a board row, and the session settings. The prompt carries `control`, which the bot ignores in a thread and no device draws, so it
  * leaves no row but a failed one. The send is the page's `channels:send` with no draft: there is nothing for the store to hold.
  */
@@ -46,7 +46,7 @@ export function controlPrompt(world: Where, word: string): Outgoing | undefined 
 
 /**
  * What a press of `Stop` sends, the one function the activity row and a board row call: `/stop` once for a press (a held key, `event.repeat`,
- * sends nothing), and nothing where the composer cannot command. It is not behind the one-send `Gate` of normal sends: Swift's `command` has no
+ * sends nothing), and nothing where the composer cannot command. It is not behind the one-send `Gate` of normal sends: it has no
  * gate, and Stop must go at once while a long prompt's send is awaiting its answer.
  */
 export function stop(world: Where, key: { repeat?: boolean } = {}): Outgoing | undefined {

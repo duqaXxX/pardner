@@ -1,5 +1,5 @@
 /**
- * What the owner is told of between two readings (`NotificationPlan` of the Swift app; menu bar item design 4.3): a request that reaches the
+ * What the owner is told of between two readings (menu bar item design 4.3): a request that reaches the
  * app live, the end of the work a prompt started, and a request that no longer waits. Pure over two readings. Which messages are live and
  * which are the start set or a page of older history is the caller's `seen`, one position for each channel.
  */

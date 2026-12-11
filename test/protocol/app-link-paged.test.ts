@@ -1424,7 +1424,7 @@ test("a start batch the relay refused moves no floor: after a restart the floor 
 });
 
 // An accepted case (ledger rows 13 and 26): two relay restarts before `loaded` leave the messages the first restart's silent asks never got back
-// out of what the link holds. The screens still hold them (Swift empties a changed incarnation's channels until U4); the link forgets them.
+// out of what the link holds. The screens still hold them (they empty a changed incarnation's channels until U4); the link forgets them.
 test("two relay restarts before loaded: the link forgets the held messages the first restart's unanswered silent asks were to bring back [accepted, rows 13 and 26]", () => {
   const w = world();
   for (let i = 0; i < 250; i++) w.say();
@@ -1489,7 +1489,7 @@ test("a drop keeps the root a held member's `thread` names, and lets go of the r
   const fx = a.settle(first.effects, 1);
   assert.ok(asked(fx).includes(root.position), "the page's closure asks the root");
   assert.ok(views(a.serve(fx, 1)).some((v) => v.position === root.position));
-  const home = a.link.floor(channel); // where HistoryModel leaves a channel, and where a thread's close drops
+  const home = a.link.floor(channel); // where the history leaves a channel, and where a thread's close drops
   assert.ok(root.position < home && (members[0]?.position as number) >= home);
   const second = a.link.drop(channel, home);
   assert.deepEqual(

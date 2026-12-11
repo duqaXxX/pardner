@@ -1,5 +1,5 @@
 /**
- * Port of Swift `CodeMarks`: invisible and control code points written as their numbers, and the
+ * Invisible and control code points written as their numbers, and the
  * combining marks of a Character past the 30th written as one marker and a count, so that what is
  * drawn is what a selection copies and one Character cannot be a tower of 100,000 marks.
  */

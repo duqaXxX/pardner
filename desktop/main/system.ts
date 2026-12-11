@@ -48,6 +48,9 @@ export function menuTemplate(
   );
 }
 
+/** Electron's word for each appearance. */
+const THEMES = { System: "system", Light: "light", Dark: "dark" } as const;
+
 // HEIC and TIFF are the ones `picture:convert` turns into a PNG for the page.
 const IMAGES = {
   name: "Images",
@@ -107,7 +110,7 @@ export function electronSystem(): System {
       return loginItem();
     },
     appearance(value) {
-      nativeTheme.themeSource = value === "Dark" ? "dark" : "light";
+      nativeTheme.themeSource = THEMES[value];
     },
   };
 }

@@ -1,5 +1,5 @@
 /**
- * `testTheMarksTheWriterEmitsAreTheMarksTheReaderReturns` of Swift's `ComposerMarkdownTests` through the field's own reader:
+ * The marks the writer emits are the marks the reader returns, through the field's own reader:
  * texts of two to four runs, from the same pieces and marks and the same generator and seed, are written by the writer, read by
  * `parse` and written again. The text must come back, each character must keep its marks (by the test's allowance for blanks and
  * punctuation), and a model that comes back whole writes the same Markdown. U5a ran the sample against the message view's reader
@@ -82,7 +82,7 @@ function check(runs: Spec): { checked: boolean; failure: string } {
   const last = chars[chars.length - 1];
   if (first === undefined || last === undefined || blankT(first) || blankT(last))
     return { checked: false, failure: "" };
-  // Only a text that reads back as it was, plain, is one the oracle checks (Swift's own guard).
+  // Only a text that reads back as it was, plain, is one the oracle checks.
   const typed = parse(serialize(one([[text, {}]])));
   if (typed.blocks.length !== 1 || textOf(typed.blocks[0] as never) !== text)
     return { checked: false, failure: "" };

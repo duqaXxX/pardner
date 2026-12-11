@@ -1,4 +1,4 @@
-/* The picture's row, in the Settings window and in `Edit bot` (`ProfilePane.picture`, `BotEditSheet.picture`).
+/* The picture's row, in the Settings window and in `Edit bot`.
    Every class here is its own: the sheet reaches both windows' bundles. */
 .pd-picture {
   display: flex;

@@ -1,5 +1,5 @@
 /**
- * What the rows' tests build, as the Swift tests' `Session` does: a session of the bot opened by a prompt of alice's, read through
+ * What the rows' tests build: a session of the bot opened by a prompt of alice's, read through
  * the reading model from the link's views. Each message is one second after the one before unless it names its time. Synthetic content.
  */
 import assert from "node:assert/strict";

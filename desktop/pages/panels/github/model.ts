@@ -1,5 +1,5 @@
 /**
- * What the GitHub panel keeps while it is not drawn (`GithubPanelModel` of the Swift app): its one handle on the exchange, which holds the
+ * What the GitHub panel keeps while it is not drawn: its one handle on the exchange, which holds the
  * lists, the two cards opened from them, one at a time, and the tab and the pick of `Send to`. One for a pairing, outside the React tree. The lists are the channel's: the open thread is no
  * part of their place, only where the pick starts.
  */

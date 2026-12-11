@@ -1,5 +1,5 @@
 /**
- * The tree a message's text is read into (port of `MarkdownBlocks` and `CodeSpans`, design 5.1): plain
+ * The tree a message's text is read into (design 5.1): plain
  * data the view draws, with no DOM and no React. A link is a number into `Decision.links`, never an
  * address a page could navigate (design 4.1, layer 6).
  */
@@ -43,12 +43,27 @@ export type Decision = { type: "refused" } | { type: "read"; pieces: Piece[]; li
 
 /** The deepest nesting drawn; the same for lists and quotes. */
 export const DEEPEST = 8;
-/** The most drawn pieces a text may hold; a table counts its grid's cells. */
+/** The most drawn pieces a message or column text may hold; a table counts its grid's cells. */
 export const MOST = 1_000;
 /** The most columns a table may have. */
 export const WIDEST = 20;
-/** The longest text read for blocks or spans, in Characters; a longer one is drawn as written. */
+/** The longest message or column text read for blocks or spans, in Characters; a longer one is drawn as written. */
 export const MOST_CHARACTERS = 16_000;
+
+/** What a reading of Markdown takes: the longest text in Characters, and the most drawn pieces. */
+export interface Bounds {
+  characters: number;
+  pieces: number;
+  /** The most characters of image addresses drawn, none where absent: an address written once is drawn at every reference to it. */
+  addresses?: number;
+}
+/** A message's text, and every other text drawn in a column. */
+export const TEXT_BOUNDS: Bounds = { characters: MOST_CHARACTERS, pieces: MOST };
+/**
+ * A file in the viewer, read once and drawn alone. `characters` is also the viewer's bound in bytes:
+ * a text has no more Characters than bytes.
+ */
+export const FILE_BOUNDS: Bounds = { characters: 256_000, pieces: 5_000, addresses: 256_000 };
 
 /** The text of a cell, a paragraph or a heading. */
 export function textOf(inlines: readonly Inline[]): string {

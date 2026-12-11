@@ -6,7 +6,7 @@ export type Bytes = Uint8Array;
  * What the package asks of the machine, and all it asks. Synchronous, and a failure on another
  * party's input is a `Result`; a function that returns plain bytes throws on an input outside its
  * limits (the key 32 bytes, the nonce 12, the `hkdf` info at most 1,024 bytes, its length 1 to
- * 8,160), on both engines, which is a fault of the package. A private key never crosses.
+ * 8,160), which is a fault of the package. A private key never crosses.
  */
 export interface Platform {
   /** SHA-256: 32 bytes. */

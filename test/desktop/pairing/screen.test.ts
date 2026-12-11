@@ -1,6 +1,6 @@
 /**
- * What each phase draws (P9 design 4.2): the screen, its words and the actions the link allows in it. The cases of the Swift
- * `PairingModelTests` on the screens and their words, and the words of `PairingScreens.swift`.
+ * What each phase draws (P9 design 4.2): the screen, its words and the actions the link allows in it: the screens
+ * and their words.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

@@ -1,6 +1,6 @@
 /**
  * The parity cases folded as a store folds them: each step taken from the state the step before left (`parity.test.ts` reads the same states
- * against the Swift record). Here the states are held to what only a page needs of them: a state a fold started from reads the same after the
+ * against the record). Here the states are held to what only a page needs of them: a state a fold started from reads the same after the
  * fold (nothing given in is written), and the channels the steps left are what a fold of their messages from scratch makes, hidden fields included.
  */
 import assert from "node:assert/strict";

@@ -1,7 +1,7 @@
 /**
  * What a thread says of itself in the screens' words, over views shaped as the link delivers them: the title, the count of replies, the
- * session's line, the account's line, a scheduled run's line and the guess at the next prompt. Ported from `SessionTextTests` (step D2 design,
- * 3.1 and 3.2) and `RunAndHintTests` (step E1 design, 3.1 and 3.2); synthetic content.
+ * session's line, the account's line, a scheduled run's line and the guess at the next prompt (step D2 design,
+ * 3.1 and 3.2; step E1 design, 3.1 and 3.2); synthetic content.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

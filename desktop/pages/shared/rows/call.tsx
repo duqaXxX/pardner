@@ -1,6 +1,6 @@
 /**
- * A turn's calls as a thread and the answer under a typed word draw them (`LineRow`, `FoldRow`, `LineBodyRow` and the run line of the Swift
- * app): the head on one line, what stands under it, the fold of finished calls and a row of a preview's body. What each says is `line.ts`'s;
+ * A turn's calls as a thread and the answer under a typed word draw them:
+ * the head on one line, what stands under it, the fold of finished calls and a row of a preview's body. What each says is `line.ts`'s;
  * the words of a tool, a path or a diff reach the page as React children and attribute values.
  */
 import { Fragment, type ReactNode, useEffect, useId, useReducer } from "react";
@@ -290,7 +290,7 @@ let refocus: string | undefined;
 /**
  * The `index`th row of the body of a line's preview, a row of its own in the list under the line's head; none for a row that is not drawn.
  * The footer of a long body opens the block: a list builds its rows from the same state (`useOpened` over `callKeys`). With `onOpenFile`
- * the footer also offers the call's file (`LongBlockFooter`). The holder's gap between rows is `--rows-gap` (8 where it sets none), which
+ * the footer also offers the call's file. The holder's gap between rows is `--rows-gap` (8 where it sets none), which
  * a body's row takes back so that the preview reads as one block.
  */
 export function LineBody({

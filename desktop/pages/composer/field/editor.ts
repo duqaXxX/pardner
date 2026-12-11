@@ -90,8 +90,8 @@ const ASKED = new Set(["Tab", "Escape", "ArrowUp", "ArrowDown"]);
 /**
  * The key to hand the card, if this one is the card's to answer: Return (also with Command, which sends in a window), Tab, Escape and
  * the up and down arrows (the bot list; Shift keeps its own meaning, which the card tells), the right arrow in an empty field (the
- * suggestion), Backspace with the caret at the very start (the label), and Control-G (the window). Never a key that Swift's
- * `doCommandBy` leaves to the field: Tab is not a list key, and the Backspace at an item's start is the field's own.
+ * suggestion), Backspace with the caret at the very start (the label), and Control-G (the window). Never a key the field
+ * keeps for itself: Tab is not a list key, and the Backspace at an item's start is the field's own.
  */
 export function keyAsked(e: KeyInfo, st: FieldState): FieldKey | undefined {
   const flags = {
@@ -118,7 +118,7 @@ export function keyAsked(e: KeyInfo, st: FieldState): FieldKey | undefined {
 export type Shortcut = "strong" | "em" | "undo" | "redo" | "swallow";
 
 /**
- * Command-B and Command-I as `formatShortcut` reads them (Shift makes them other keys, as in Swift), Command-Z and Shift-Z; Command-U
+ * Command-B and Command-I as `formatShortcut` reads them (Shift makes them other keys), Command-Z and Shift-Z; Command-U
  * is swallowed (the field has no underline).
  */
 export function shortcutOf(e: KeyInfo): Shortcut | undefined {
@@ -167,7 +167,7 @@ function namesOnly(files: readonly { name?: string }[], text: string): boolean {
 
 /**
  * What a clipboard or a drag holds that the field takes: a file that is no picture, or a picture with no text beside it, goes to the
- * card as files (Swift's `holdsFile`: a file's own name beside it is no text, whatever the file, and a picture copied from a page or a
+ * card as files (a file's own name beside it is no text, whatever the file, and a picture copied from a page or a
  * sheet comes with its text, which wins); else the text without any U+FFFC, which only a chip may be. A text of nothing but chips and blanks is none.
  */
 export function pasted(files: readonly { type: string; name?: string }[], text: string): Pasted {
@@ -183,7 +183,7 @@ export function pasted(files: readonly { type: string; name?: string }[], text: 
 
 /**
  * `text` as a whole paste is judged for the mark limit: with the Character before the selection and the one after it, which it would
- * join (Swift's `refuses(_:replacing:)`). Characters never join across a line end.
+ * join. Characters never join across a line end.
  */
 export function withNeighbours(d: Doc, s: Selection, text: string): string {
   const [S, E] = ordered(s);
@@ -196,7 +196,7 @@ export function withNeighbours(d: Doc, s: Selection, text: string): string {
 
 /**
  * The text a copy or a cut puts on the clipboard: the lines of the selection, a chip as `[Image N]` for its number among the markers of
- * the whole text; a chip with no marker (`bare-N`, one the reader made) is no text, as Swift's `writeSelection` writes nothing for it.
+ * the whole text; a chip with no marker (`bare-N`, one the reader made) is no text.
  */
 export function selectedText(d: Doc, s: Selection): string {
   const [S, E] = ordered(s);
@@ -236,7 +236,7 @@ const isBare = (id: string): boolean => /^bare-\d+$/.test(id);
 
 /**
  * The number each chip shows, from the ids of the chips in order: the markers up to and including it, a chip with no marker of its
- * own taking the count before it and never less than 1 (Swift's `ImageMarker.rank`, which a copy writes too).
+ * own taking the count before it and never less than 1, which a copy writes too.
  */
 export function chipRanks(ids: readonly string[]): number[] {
   let rank = 0;
@@ -325,7 +325,7 @@ export class Editor {
     return { read: () => this.draft(), empty: isBlank(this.state.doc) };
   }
 
-  /** A draft the card gave: its model, the caret at its end, no history (as Swift's field sets a text and drops its undo). */
+  /** A draft the card gave: its model, the caret at its end, no history (a text that is set drops the undo). */
   load(d: Doc): void {
     if (this.#composing) {
       this.#queued = d;
@@ -429,7 +429,7 @@ export class Editor {
 
   /**
    * The cut: what to put on the clipboard, and the selection taken out; none when nothing is selected or a composition runs. A
-   * selection of chips with no marker gives an empty text, which Swift's `writeSelection` writes as it is.
+   * selection of chips with no marker gives an empty text, which is written as it is.
    */
   cut(): string | null {
     if (this.#composing || collapsed(this.state.sel)) return null;

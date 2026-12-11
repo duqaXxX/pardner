@@ -242,7 +242,7 @@ test("hpkeOpen on a store key answers as the key file does: no key, then the enc
     "bad-input",
   );
   assert.deepEqual(store.calls, [], "no key was read for what the platform refuses first");
-  // A point off the curve is answered from the point alone, as Swift's `checkEnc` does: no blob is read.
+  // A point off the curve is answered from the point alone: no blob is read.
   refused(platform.hpkeOpen("r", offCurve, none, none, new Uint8Array(32)), "open-failed");
   assert.deepEqual(store.calls, [], "no key was read for a point off the curve");
   const { enc } = seal(receiving, none, none, text("x"));

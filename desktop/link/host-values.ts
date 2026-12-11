@@ -1,7 +1,6 @@
 /**
  * The values of the host interface as the package takes them, and the package's as a page does: ids
- * in lowercase hex on one side, bytes on the other. The acts on the sections, the search and the
- * profile are the frozen app's `Sections.swift`, `Search.swift` and `ProfilePatch`.
+ * in lowercase hex on one side, bytes on the other.
  */
 import { toHex } from "../../src/protocol/bytes.ts";
 import type {

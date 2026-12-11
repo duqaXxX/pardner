@@ -1,5 +1,5 @@
 /**
- * The one line preview of an answer (`Markup.preview` of the Swift app), which an ended row of the sessions board says: the first paragraph
+ * The one line preview of an answer, which an ended row of the sessions board says: the first paragraph
  * with a word, read as Markdown, its block and inline marks dropped. It is linear in the text, which a bot wrote, and what is parsed of a
  * paragraph is bounded by `PARAGRAPH_BYTES`.
  */

@@ -9,7 +9,7 @@ const MAX = 255;
 const none = (name: string) => name === "" || name === "." || name === "..";
 
 /**
- * As the Swift app's `ViewerFile.fileName`: the last path part, at most 255 UTF-8 bytes with its
+ * A file's name for the viewer: the last path part, at most 255 UTF-8 bytes with its
  * extension kept and no character cut in two; `file` when nothing is left. A NUL, which no file
  * name holds, is `_`.
  */

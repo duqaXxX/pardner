@@ -1,5 +1,5 @@
 /**
- * The files a page has fetched to draw, by channel and blob id (the Swift `ThumbnailStore`, keyed there by blob alone; the
+ * The files a page has fetched to draw, by channel and blob id (the
  * link opens a file per channel, so what one channel was told says nothing of another): one fetch a file whoever asks, an image kept
  * as an object URL while a view holds it and within a budget after, its URL revoked when it is dropped, a text's first lines
  * kept in place of its bytes, and the verdict that a blob cannot be drawn kept. A fetch the connection could not make is asked

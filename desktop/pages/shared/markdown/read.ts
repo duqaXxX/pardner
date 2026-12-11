@@ -1,11 +1,11 @@
 /**
- * The entry the view calls (`MarkdownBlocks.read`, design 2.6): `parse` kept by its text, since a row is drawn
+ * The entry the view calls (design 2.6): `parse` kept by its text, since a row is drawn
  * again each time it scrolls into view and the parse costs a few milliseconds.
  */
 import { parse } from "./parse.ts";
 import { type Decision, MOST_CHARACTERS } from "./tree.ts";
 
-/** How many decisions are kept; the one unused longest goes first (the Swift cache's `countLimit`). */
+/** How many decisions are kept; the one unused longest goes first. */
 export const MOST_CACHED = 500;
 /**
  * How many characters the kept keys add up to: 500 texts of 64,000 would hold 32 to 64 MB (measured 2026-12-07 with dense

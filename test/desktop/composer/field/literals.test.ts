@@ -1,8 +1,8 @@
 /**
- * The fixed strings of Swift's `ComposerMarkdownTests` (the writer) and `ComposerFieldTests` (the tools, Return, links, undo), run
+ * Fixed strings of the writer and of the tools, Return, links and undo, run
  * on the model, the operations, the undo stack and the writer. 66 cases of the 114 probe C ported; the 48 that read Markdown
- * (`parse`, `restored`) are the reader's and wait for the next unit (see the ledger of U5a). A document that a Swift test builds
- * with `restored(from:)` is written here as the model it reads to.
+ * (`parse`, `restored`) are the reader's and wait for the next unit (see the ledger of U5a). A document read
+ * from Markdown is written here as the model it reads to.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -29,7 +29,7 @@ import {
 
 const one = (text: string, marks = {}) => field([[null, [[text, marks]]]]);
 
-// ComposerMarkdownTests: the writer
+// the writer
 
 test("a plain run is written as typed, never escaped", () => {
   for (const typed of [
@@ -128,7 +128,7 @@ test("a link address holding a parenthesis is encoded", () => {
   );
 });
 
-// ComposerFieldTests
+// the field
 
 test("typed text reaches the model as Markdown", () => {
   let st = ops.insertText(emptyState(), "__init__.py");

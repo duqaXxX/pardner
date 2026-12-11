@@ -3,8 +3,7 @@
 Back to [Features](../features.md).
 
 The card under the conversation and under the thread in the Electron app (`desktop/pages/composer/`): the field you
-type in, the tools under it, the bot list, the files of the message, the messages on their way and `Stop`. The words
-and behaviours follow the Swift app's composer, in [The app: the composer and requests](app-composer-and-requests.md).
+type in, the tools under it, the bot list, the files of the message, the messages on their way and `Stop`.
 
 The Electron app is not shipped. What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The composer at the Files panel's foot is described in
@@ -39,14 +38,15 @@ The functions of this page:
   have one, `Reply to <bot>` in a session's thread, or `Reply in the thread` while the thread's bot is not known.
 - Return sends. Shift-Return makes a new line. A held Return sends once. While an input method holds uncommitted
   text, Return belongs to the input method and `Send` is off.
-- Tab in a field with no bot list and no guess leaves the field for the next control, where the Swift app's field
-  types a tab.
-- Where else the field differs from the Swift app's: Control-T and Control-Y do nothing (they transpose characters and
-  paste the kill buffer in a macOS text view); the bot's label at the start of the field has no light dot; a file you
-  paste or drop that is named exactly `image` followed by an extension is taken for a picture from the clipboard and
-  renamed `image-N` with the extension of the picture it ends up as, where the Swift app renames only what comes from the clipboard; a picture you add is placed at
-  the caret as it is once the file has been read, not at the moment you add it; a screen reader does not announce the
-  bot list or its current bot.
+- Tab in a field with no bot list and no guess leaves the field for the next control and types no tab.
+- Control-T and Control-Y do nothing (a macOS text view transposes characters and pastes its kill buffer with
+  them); the bot's label at the start of the field has no light dot; a file you paste or drop that is named exactly
+  `image` followed by an extension is taken for a picture from the clipboard and renamed `image-N` with the extension
+  of the picture it ends up as; a picture you add is placed at the caret as it is once the file has been read, not at
+  the moment you add it; a screen reader does not announce the bot list or its current bot.
+- The tools under the field are `Formatting`, `Attach a file`, `Emoji`, which puts the caret in the field and opens
+  the system's emoji panel, and, in a channel, `Mention a bot`. Recording a video or an audio message and the list of
+  commands are drawn off, each saying that it is not available yet.
 - While a refusal of a picture comes during an input method's composition, the picture's chip stays in the text until
   you delete it; what you composed is kept.
 - The draft is limited by its length as typed: a paste or a drop is refused when the text and the pasted text together
@@ -72,7 +72,7 @@ The functions of this page:
 ### Details
 
 - `Write in a window` in the tools' row, and Control-G in the field, open the place's composer in a window of its own,
-  over the centre of the main window. A place has one window: asking again raises it.
+  60% of the main window's width and height, over its centre. A place has one window: asking again raises it.
 - The window holds the same draft as the small composer, with its files and its tools. Return makes a new line and
   Command-Return sends (the hint says `⌘Return to send`); there is no window button in it. Its title is `Message` and
   the channel's name, `Message in thread` or `Message from the panel`.
@@ -100,7 +100,7 @@ The functions of this page:
 - `Mention a bot` in the tools' row types the `@` for you, and is off in a thread, with a text, with a bot named, and
   when you have no bot.
 - A send with a label for a bot that is not set up asks for its set-up first and holds the message until it is done.
-  While it is held the composer says `Your message will be sent when the set-up is done.` (the Swift app says nothing and shows an empty field); the message goes when the
+  While it is held the composer says `Your message will be sent when the set-up is done.`; the message goes when the
   set-up is done, and comes back into the field if the set-up fails or its window is closed first.
 
 ## The Electron app's composer takes the bot's guess at your next message

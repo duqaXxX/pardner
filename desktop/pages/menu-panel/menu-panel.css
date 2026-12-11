@@ -1,4 +1,4 @@
-/* The menu bar panel (`MenuBarPanel.swift`): 410 wide, the rows 440 high at most, the usage on the sidebar's ground. */
+/* The menu bar panel: 410 wide, the rows 440 high at most, the usage on the sidebar's ground. */
 .pd-panel {
   width: 410px;
 }

@@ -1,6 +1,6 @@
 /**
- * The thread column's list in a real window: what it draws and in which order (the list of `ThreadPanel.swift`), its heads, notices and
- * requests, the slots it keeps for the cards and the pending sends, its menus and copies (the thread cases of `MessageMenuTests`), text
+ * The thread column's list in a real window: what it draws and in which order, its heads, notices and
+ * requests, the slots it keeps for the cards and the pending sends, its menus and copies, text
  * nobody trusted, and that a streamed part renders one row. How it scrolls is `list-scroll.window.ts`'s. Synthetic content.
  */
 import assert from "node:assert/strict";

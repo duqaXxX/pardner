@@ -1,5 +1,5 @@
 /**
- * A file's own window (`FileWindow.swift`): the viewer over the bytes and the header the card held, taken once for each open, with zoom, Save and
+ * A file's own window: the viewer over the bytes and the header the card held, taken once for each open, with zoom, Save and
  * Quick Look, titled by the file's name. It asks the bot nothing. Escape closes it; with nothing to show, as after a reload, it closes.
  */
 import { createRoot } from "react-dom/client";

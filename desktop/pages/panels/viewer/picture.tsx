@@ -1,5 +1,5 @@
 /**
- * An image in the viewer (`ImageFileView` of the Swift app): centred, fitted to its room and never above its own size, and scrolled once it is
+ * An image in the viewer: centred, fitted to its room and never above its own size, and scrolled once it is
  * larger; a pinch zooms. The engine's `createImageBitmap` is the check of the bytes, as in the thread's file store.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";

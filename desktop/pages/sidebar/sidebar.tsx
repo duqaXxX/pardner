@@ -1,5 +1,5 @@
 /**
- * The main window's sidebar (the Swift `Sidebar` and `SidebarHeader`): the header with the connection's dot, the sections and the
+ * The main window's sidebar: the header with the connection's dot, the sections and the
  * channels with their waiting counts, and the foot. It reads the reading model through a `SidebarSource` and takes the rest from its
  * owner: the link's states, the folds and the chosen channel are the shell's, and what the person asks goes back to it or to the host.
  * The open name field, the pending removal, the acts in flight and a drag (`drag.ts`) are its own, and go with it. Every name reaches the page as a React child or an attribute's value, isolated from the direction of its neighbours.

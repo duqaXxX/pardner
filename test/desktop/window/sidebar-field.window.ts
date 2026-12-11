@@ -1,6 +1,6 @@
 /**
  * The name field of New Section… and Rename… in a real window (plan 3.3 and 6, "The name field"): Return sends once, Esc closes with no
- * act, a press anywhere outside commits first (`SectionNameClickTests`: a row, the conversation, an empty place, a text beside, a right
+ * act, a press anywhere outside commits first (a row, the conversation, an empty place, a text beside, a right
  * press; a press inside sends nothing), a composition's Return and a focus lost with the window send nothing.
  */
 import assert from "node:assert/strict";

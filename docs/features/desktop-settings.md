@@ -2,8 +2,7 @@
 
 Back to [Features](../features.md).
 
-The Settings window of the Electron app (`desktop/pages/settings/`), with its six panes listed at the left. The words
-and behaviours follow the Swift app's, in [The app: settings and the system](app-settings-and-system.md).
+The Settings window of the Electron app (`desktop/pages/settings/`), with its six panes listed at the left.
 
 The Electron app is not shipped. This window opens only on a Mac paired by the Electron app's own link.
 
@@ -44,15 +43,18 @@ when the pairing ends.
 
 ### Details
 
-Each row is a choice of two, stored on this Mac at the press. The row shows what is stored, so a write that fails
+Each row is one choice, stored on this Mac at the press. The row shows what is stored, so a write that fails
 leaves the choice as it was.
 
 | Row | Choices, the first one the default | What it changes |
 |---|---|---|
-| `Appearance` | `Light`, `Dark` | Every window of the app, with the menus and panels macOS draws for it |
+| `Appearance` | `System`, `Light`, `Dark` | Every window of the app, with the menus and panels macOS draws for it |
 | `GitHub panel` | `Yes`, `No` | Whether the [GitHub panel](desktop-github.md) is offered |
 | `Menu bar item` | `Yes`, `No` | Shows the menu bar item or removes it |
-| `Start at login` | `No`, `Yes` | Whether macOS starts the app at login. The Swift app has no such row |
+| `Start at login` | `No`, `Yes` | Whether macOS starts the app at login |
+
+With `Appearance` at `System` the app is light or dark as the Mac is, and changes with it while it runs. A Mac that has
+`Light` or `Dark` stored keeps it.
 
 `Start at login` stays `No` until you turn it on. When macOS wants your approval first, the row says `Yes`, with
 `macOS waits for your approval before it starts Pardner at login: System Settings, General, Login Items & Extensions.`

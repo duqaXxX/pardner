@@ -1,5 +1,5 @@
 /**
- * The recovery key's sheet (P9 design 4.3; the frozen app's `RecoverySheetView`): the public part with `Copy` and `Print`, the
+ * The recovery key's sheet (P9 design 4.3): the public part with `Copy` and `Print`, the
  * key drawn, and the key typed back, with `Confirm` only for a match. A dialog inside the main window, drawn while the phase is
  * `sheet`, closed by `Cancel`, Escape or `Confirm` alone. The main process protects the window (P9 design 4.4).
  */
@@ -119,7 +119,7 @@ export function RecoverySheet({
           )}
         </div>
       </Dialog>
-      {/* What a print shows, alone (`sheet.css`): the public lines, as the frozen app's `PublicPrint`. */}
+      {/* What a print shows, alone (`sheet.css`): the public lines. */}
       {printing &&
         createPortal(
           <p className="pd-secret-print" data-theme="light">

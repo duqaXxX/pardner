@@ -1,6 +1,6 @@
 /**
- * Channels with alice (the owner) and her bot, built message by message as the link would deliver them and folded by the real reading, as
- * the Swift tests' `Deck` does; times are seconds after `T0`. Synthetic content.
+ * Channels with alice (the owner) and her bot, built message by message as the link would deliver them and folded by the real reading;
+ * times are seconds after `T0`. Synthetic content.
  */
 import assert from "node:assert/strict";
 import { refKey } from "../../../desktop/pages/shared/reading/ids.ts";

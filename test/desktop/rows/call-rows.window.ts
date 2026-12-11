@@ -1,5 +1,5 @@
 /**
- * A turn's calls in a real window: the drawn cases of the Swift `LineViewsTests` and `CallFoldTests` as page tests (the
+ * A turn's calls in a real window: the drawn cases (the
  * head on one line, its words and states, the preview's body and diff, the fold), the reply's opener and the slot of a
  * call's thumbnails, and hostile text. The lines are the reading model's, made from the link's views.
  */

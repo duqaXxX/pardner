@@ -1,5 +1,5 @@
 /**
- * What the history's tests are built on (`FakeHistory` of `HistoryModelTests.swift`): a store over a link that answers each page as the
+ * What the history's tests are built on: a store over a link that answers each page as the
  * protocol's `AppLink` does, the page's messages as one batch and then its `page` effect, with the floors the pages move. Synthetic ids.
  */
 import type { Reading } from "../../../desktop/host-interface.ts";

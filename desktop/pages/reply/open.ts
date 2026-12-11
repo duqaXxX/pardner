@@ -1,5 +1,5 @@
 /**
- * Shows a reply whole, in a window of its own (`openWindow(id: WindowID.reply, value:)` of the Swift app). The main process gives each
+ * Shows a reply whole, in a window of its own. The main process gives each
  * title and output one window.
  */
 import type { HostApi } from "../../host-interface.ts";

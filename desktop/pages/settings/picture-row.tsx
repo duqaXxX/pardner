@@ -1,5 +1,5 @@
 /**
- * The picture of a profile or a bot (`ProfilePane.picture`, `BotEditSheet.picture`): the mark is the button
+ * The picture of a profile or a bot: the mark is the button
  * that opens the file panel, an image dropped on its row is taken as the panel's file is, and the line under
  * says what a picture is, or why the last file was not one.
  */

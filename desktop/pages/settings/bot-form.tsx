@@ -1,5 +1,5 @@
 /**
- * The `Edit bot` form (`BotEditSheet`): a bot's picture, display name and description, in the form window.
+ * The `Edit bot` form: a bot's picture, display name and description, in the form window.
  * There is no Save: a field commits on Return, on losing the focus and as the window loses it or goes.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";

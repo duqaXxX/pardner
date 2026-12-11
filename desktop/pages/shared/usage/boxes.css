@@ -1,4 +1,4 @@
-/* The usage boxes (`UsageBoxes.swift`, `Bar`): the colours are the sidebar's, whose ground their holder has. 8 between the blocks of a
+/* The usage boxes: the colours are the sidebar's, whose ground their holder has. 8 between the blocks of a
    box and 4 inside one (#203). */
 .pd-usage {
   display: flex;

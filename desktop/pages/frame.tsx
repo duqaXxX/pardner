@@ -52,7 +52,7 @@ const panelMost = (frame: HTMLElement, sidebar: number) =>
 
 /**
  * The choice with the sidebar at `sidebar`: an open panel wider than what it now has room for takes that width, as
- * `boundPanel` in `PaneSplit.swift` does, so a widened sidebar does not leave a width behind that the divider no
+ * so that a widened sidebar does not leave a width behind that the divider no
  * longer shows. A window that narrows leaves the choices alone: they come back with the room.
  */
 const withSidebar = (frame: HTMLElement, now: Columns, sidebar: number): Columns => ({
@@ -86,7 +86,7 @@ export interface FrameProps {
  * The main window's frame (design 3.1): the sidebar, the conversation and the panel with a divider
  * between each two, and the channel's header across the conversation and the panel. The widths are the
  * owner's: a column the person has not sized has its default, and a window too narrow for them takes
- * from the panel first, as `PaneSplit.swift` does, with the conversation at its least (the grid's
+ * from the panel first, with the conversation at its least (the grid's
  * `minmax` in `frame.css`).
  */
 export function Frame({

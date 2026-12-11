@@ -1,7 +1,7 @@
 /**
- * The frame Devices and Bots share: the header of the page shown, the add page (`AddDevice`) and the
- * confirmation of a removal (`RemoveDevices` of `DevicesView.swift`). On those two pages Escape goes back
- * and Return presses the page's button, as Swift's default one; a held Return presses nothing twice, so
+ * The frame Devices and Bots share: the header of the page shown, the add page and the
+ * confirmation of a removal. On those two pages Escape goes back
+ * and Return presses the page's button, as a default button does; a held Return presses nothing twice, so
  * that no device is added or removed unseen.
  */
 import { type MouseEvent, type ReactNode, useEffect, useId, useSyncExternalStore } from "react";
@@ -220,7 +220,7 @@ export function PagedPane(props: {
   const state = useSyncExternalStore(model.subscribe, model.get);
   const known = useReading(reading, all);
   const page = pageIn(state, pane);
-  // A change of pane drops nothing, as in Swift: an answer awaited reaches its form.
+  // A change of pane drops nothing: an answer awaited reaches its form.
   useEffect(() => model.enter(pane), [pane]);
   usePageKeys(
     page === "list"

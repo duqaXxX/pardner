@@ -1,6 +1,6 @@
 /**
  * The bot's guess at the next prompt, drawn in the empty field of the owner's session thread (composer design 8, step E1 design 3.2):
- * cases of Swift's `ComposerModelTests` for the guess and of `RunAndHintTests` for what the reading does with it (the reading's
+ * the guess, and what the reading does with it (the reading's
  * own rules are its parity scenarios), and what a guess that is a bot's text must never do.
  */
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-/* Channel Settings (ChannelPanelView), over the form window's sheet. Every rule is under `.pd-channel-panel`: the window's bundle holds
+/* Channel Settings, over the form window's sheet. Every rule is under `.pd-channel-panel`: the window's bundle holds
    the other forms' sheets too, and theirs hold this one. */
 .pd-form.pd-channel-panel {
   gap: 4px;

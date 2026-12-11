@@ -1,7 +1,7 @@
 /**
- * What the conversation's column reads of the model (`conversation/model.ts`, `shared/presence.ts`): the words a summary speaks
- * (`SessionTextTests`, `MessageBlockTests`, `SelectedMessageTests`), the notes of a prompt and what a block reads of its senders; and
- * the offline line of `shared/rows/sender.ts` (`OfflineLineTests`).
+ * What the conversation's column reads of the model (`conversation/model.ts`, `shared/presence.ts`): the words a summary speaks,
+ * the notes of a prompt and what a block reads of its senders; and
+ * the offline line of `shared/rows/sender.ts`.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

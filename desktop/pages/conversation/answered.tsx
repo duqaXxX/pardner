@@ -1,5 +1,5 @@
 /**
- * What stands under a typed word or a refused prompt (`Answered` of the Swift app): the thread's rows 8 apart, each message with its own
+ * What stands under a typed word or a refused prompt: the thread's rows 8 apart, each message with its own
  * head, then the turn's length and what became of the prompt. Each row names what it draws (`data-message`, `data-answer`, `data-line`),
  * for its context menu.
  */

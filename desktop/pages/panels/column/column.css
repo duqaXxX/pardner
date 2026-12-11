@@ -1,4 +1,4 @@
-/* The right column (`SidePanel.swift`): its cells share one place, and the head is the same in the three panels. */
+/* The right column: its cells share one place, and the head is the same in the three panels. */
 .pd-side-column {
   display: grid;
   flex: 1;

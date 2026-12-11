@@ -1,4 +1,4 @@
-/** The connection light: its word, its colour, and when Pair again is asked (Swift's `LinkModelTests`). */
+/** The connection light: its word, its colour, and when Pair again is asked. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -36,7 +36,8 @@ test("each state has its sidebar colour, a token of both themes", () => {
     new URL("../../../desktop/pages/shared/tokens.css", import.meta.url),
     "utf8",
   );
-  for (const name of [on, wait, off]) assert.equal(tokens.split(`${name}:`).length - 1, 2, name);
+  // Once in each theme, and the dark one again for a page that follows the Mac before its script.
+  for (const name of [on, wait, off]) assert.equal(tokens.split(`${name}:`).length - 1, 3, name);
 });
 
 test("Pair again is asked only while another key answers and nothing reached the relay", () => {

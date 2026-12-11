@@ -1,6 +1,6 @@
 /**
- * A sender's mark (the Swift `Avatar`), a person's a circle and a bot's a rounded square: the picture, else `symbol`, else the name's first
- * character upper-cased. A picture is another device's bytes: it is drawn only when they start as a PNG or a JPEG does (the two the Swift
+ * A sender's mark, a person's a circle and a bot's a rounded square: the picture, else `symbol`, else the name's first
+ * character upper-cased. A picture is another device's bytes: it is drawn only when they start as a PNG or a JPEG does (the two the
  * app reads), through a `blob:` of that type, and only once the image has loaded, since a signature is no proof of an image.
  */
 import { type CSSProperties, type ReactNode, useLayoutEffect, useState } from "react";

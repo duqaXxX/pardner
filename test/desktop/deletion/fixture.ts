@@ -1,5 +1,5 @@
 /**
- * What the deletion's tests are built on (`ScrollFixture` of `DeletionModelTests.swift`): the page's reading model, folded from views made as
+ * What the deletion's tests are built on: the page's reading model, folded from views made as
  * the link delivers them, with Alice as the person's own app and one bot. Synthetic ids.
  */
 import assert from "node:assert/strict";

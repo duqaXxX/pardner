@@ -1,6 +1,6 @@
 /**
- * What the Devices and Bots panes draw of a device (`NameText`, `DeviceInfo`, `DeviceFacts` and
- * `DeviceStatus` of `DevicesView.swift`). A name from another device is a text node of its own, between
+ * What the Devices and Bots panes draw of a device (its name,
+ * facts and status). A name from another device is a text node of its own, between
  * its own quotes when it is a claim, apart from the app's words.
  */
 import type { DeviceRow, DevicesState } from "../../host-interface.ts";

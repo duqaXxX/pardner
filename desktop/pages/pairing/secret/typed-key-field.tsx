@@ -1,5 +1,5 @@
 /**
- * The field a recovery key is typed into (P9 design 4.3; the frozen app's `KeyCaptureView`): a focusable element, not an
+ * The field a recovery key is typed into (P9 design 4.3): a focusable element, not an
  * `input`, so a paste does nothing, which shows a dot for each symbol and no character. It takes the focus as it appears. Its
  * accessibility value is the count. The line under it, with its words, is the caller's.
  */

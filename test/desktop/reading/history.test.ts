@@ -1,6 +1,6 @@
 /**
- * The history of a channel and of a thread (`history.ts`): `HistoryModelTests` of the Swift app but its board's cases (`history-board.test.ts`)
- * and its eight hosted ones (SwiftUI's own rows, which P4 and P6 test as pages), and `HistoryLoadChannelTests`.
+ * The history of a channel and of a thread (`history.ts`), the board's cases apart (`history-board.test.ts`)
+ * and the hosted rows (which P4 and P6 test as pages), the channel's load among them.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -194,6 +194,115 @@ test("a first page the link refused still ends the cover", async () => {
   r.history.show(CHANNEL);
   await settle();
   assert.equal(r.state().startEnded, true);
+});
+
+// MARK: a channel's first go, under which its column waits
+
+const opened = (r: Rig) => [...r.state().opened];
+
+test("a channel is opened when its first go ends, not with its first page", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  r.source.release();
+  await settle();
+  assert.equal(r.state().answered.has(CHANNEL), true);
+  assert.deepEqual(opened(r), [], "10 rows of the 30 a go aims at");
+  r.source.release();
+  await settle();
+  r.source.release();
+  await settle();
+  assert.deepEqual(opened(r), [CHANNEL]);
+});
+
+test("a go that ends at five pages, or on a refused page, opens the channel too", async () => {
+  const short = rig();
+  short.source.script = () => [1, false];
+  short.history.show(CHANNEL);
+  await settle();
+  assert.deepEqual(opened(short), [CHANNEL]);
+  const refused = rig();
+  refused.source.outcome = "refused";
+  refused.history.show(CHANNEL);
+  await settle();
+  assert.deepEqual(opened(refused), [CHANNEL]);
+});
+
+test("a channel left during its first go is opened only by a go made once it is shown again", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.show(ELSEWHERE);
+  r.source.release();
+  await settle();
+  assert.equal(r.state().opened.has(CHANNEL), false, "its go ended off screen");
+  r.source.holdBack = false;
+  r.history.show(CHANNEL);
+  await settle();
+  assert.equal(r.state().opened.has(CHANNEL), true);
+});
+
+test("a channel left and shown again before its page is answered goes on to open", async () => {
+  const r = rig();
+  r.source.holdBack = true;
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.show(ELSEWHERE);
+  r.history.show(CHANNEL);
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  assert.deepEqual(opened(r), [CHANNEL]);
+});
+
+test("an opened channel stays so when it is left", async () => {
+  const r = rig();
+  r.history.show(CHANNEL);
+  await settle();
+  r.history.show(ELSEWHERE);
+  await settle();
+  r.history.showBoard();
+  assert.equal(r.state().opened.has(CHANNEL), true);
+});
+
+test("a restart in the first go leaves the channel unopened, and loaded makes the go again", async () => {
+  for (const answeredFirst of [false, true]) {
+    const r = rig();
+    r.source.holdBack = true;
+    r.history.show(CHANNEL);
+    await settle();
+    if (answeredFirst) r.source.release();
+    await settle();
+    r.link.reading(delivered({ do: "incarnation", changed: true }));
+    r.source.held = [];
+    r.link.reading(pageEvent(KEY, false));
+    await settle();
+    assert.deepEqual(opened(r), [], `first page answered: ${answeredFirst}`);
+    const asked = r.source.asked.length;
+    r.source.holdBack = false;
+    r.link.reading({ is: "loaded" });
+    await settle();
+    assert.ok(r.source.asked.length > asked, `first page answered: ${answeredFirst}`);
+    assert.deepEqual(opened(r), [CHANNEL]);
+  }
+});
+
+test("a reset forgets the opened channels, and the shown one opens again", async () => {
+  const r = rig();
+  r.history.show(CHANNEL);
+  await settle();
+  r.link.reading({ is: "reset" });
+  assert.deepEqual(opened(r), []);
+  r.source.holdBack = true;
+  r.link.reading({ is: "loaded" });
+  await settle();
+  assert.deepEqual(opened(r), [], "a new go, not ended");
+  r.source.holdBack = false;
+  r.source.release();
+  await settle();
+  assert.deepEqual(opened(r), [CHANNEL]);
 });
 
 // MARK: 5.5, a relay restart
@@ -652,7 +761,7 @@ test("a top row of a thread is not the channel's top row", async () => {
   assert.equal(r.source.asked.length, 5);
 });
 
-// MARK: HistoryLoadChannelTests
+// MARK: loading a channel
 
 /** Pages of `CHANNEL`, newest first. */
 function paged(pages: [number, boolean][], options?: { loaded: boolean }): Rig {

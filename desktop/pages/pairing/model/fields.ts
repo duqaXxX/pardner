@@ -26,7 +26,7 @@ const NAME_BYTES = 64;
 const utf8 = new TextEncoder();
 const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-/** `raw` cut to a device name's 64 bytes by whole characters, then trimmed (`PairingModel.fitName`). */
+/** `raw` cut to a device name's 64 bytes by whole characters, then trimmed. */
 export function fitName(raw: string): string {
   let name = "";
   let bytes = 0;

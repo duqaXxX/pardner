@@ -1,8 +1,8 @@
 /**
- * `parse`, the piece builder: the cases of `MarkdownBlocksTests.swift` that do not need SwiftUI, with the same inputs and
- * the same expected trees, named after their Swift counterparts, then the rules the Swift tests cover only through
+ * `parse`, the piece builder: block cases, with the
+ * expected trees, then the rules that show only through
  * the view (the html paragraph, the links index, the caps). `pieces-structure.test.ts` holds the differential check
- * against the real Swift code.
+ * against the recorded oracle.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -291,7 +291,7 @@ test("testAnOuterItemThatOpensWithANestedListIsNotMarkedAgain", () => {
 
 test("an item whose first block draws nothing gives its marker to the next block that draws, of its own or of a nested item", () => {
   const markers = (input: string) => pieces(input).map((one) => one.marker);
-  // The empty link is no run, so the paragraph is no piece (the fixture holds the same cases from Swift).
+  // The empty link is no run, so the paragraph is no piece (the fixture holds the same cases).
   assert.deepEqual(markers("- [](https://x)\n\n  second\n\n  third"), ["•", null]);
   assert.deepEqual(markers("3. [](https://x)\n\n   ```\n   code\n   ```"), ["3."]);
   assert.deepEqual(markers("- [](https://x)\n  > q"), ["•"]);
@@ -605,7 +605,7 @@ test("one entry for each distinct address, in the order the tree meets them, sha
     "https://example.com/x",
     "https://example.com/y",
   ]);
-  // Two spellings of one host are two addresses, as Swift's `URL` equality keeps them apart.
+  // Two spellings of one host are two addresses.
   assert.deepEqual(read("[a](https://EXAMPLE.com/1) [b](https://example.com/1)")?.links.length, 2);
 });
 

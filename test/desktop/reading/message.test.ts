@@ -1,6 +1,5 @@
 /**
- * A link's view read into a `Message` (`BindContentTests`, `ControlContentTests`, `MessageThreadTests`, `PromptImagesContentTests`,
- * `SessionTextContentTests` of the Swift app, and the door's own cases): the shared fixtures, the thread of the header, the body by kind.
+ * A link's view read into a `Message` (and the door's own cases): the shared fixtures, the thread of the header, the body by kind.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -32,7 +31,7 @@ const BOM = String.fromCharCode(0xfeff);
 const ROOT = hexOf(5, 32) + hexOf(6, 16);
 const sha = (letter: string) => letter.repeat(64);
 
-// MARK: BindContentTests
+// MARK: bind content
 
 interface BindCase {
   name: string;
@@ -57,7 +56,7 @@ test("every case of the shared bind fixture reads as it says", () => {
   }
 });
 
-// MARK: ControlContentTests
+// MARK: control content
 
 test("every case of the shared control fixture reads as it says", () => {
   const cases = fixture<{ name: string; content: unknown; inThread?: boolean; control: boolean }>(
@@ -121,7 +120,7 @@ test("the words of the controls, and what each one hides and changes", () => {
   assert.equal(changesSettings("/model opus"), true);
 });
 
-// MARK: MessageThreadTests
+// MARK: message threads
 
 test("the thread is the header's root as hex", () => {
   assert.equal(read({ kind: 1, text: { markdown: "hi" }, thread: [5, 6] }).thread, ROOT);
@@ -178,7 +177,7 @@ test("a bare model is a control at the top and the agent's own word in a thread"
   );
 });
 
-// MARK: PromptImagesContentTests
+// MARK: prompt images content
 
 interface ImageCase {
   name: string;
@@ -379,7 +378,7 @@ test("a file that is no image is not placed", () => {
   );
 });
 
-// MARK: SessionTextContentTests (what a message reads of its text)
+// MARK: what a message reads of its text
 
 interface TextCase {
   name: string;
@@ -913,7 +912,7 @@ test("the ids of a view's bytes are the hex of the bytes, as `fromHex` reads the
   assert.deepEqual(fromHex(message.sender), filled(0xfe, 32));
 });
 
-// Foundation's reader refuses a body whose containers nest past 512 levels, an empty one at the 513th excepted (`Message.swift`, `object`; measured
+// Foundation's reader refuses a body whose containers nest past 512 levels, an empty one at the 513th excepted (measured
 // on macOS 27.2, 2026-12-07), and the message is then one whose body did not open. The body's own object is the first level.
 const deep = (lists: number, bottom: string) =>
   `{"markdown":"hi","k":${"[".repeat(lists)}${bottom}${"]".repeat(lists)}}`;

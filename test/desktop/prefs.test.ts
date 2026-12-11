@@ -19,7 +19,7 @@ test("with no file the settings are the Swift app's defaults, and a read writes 
   const folder = fresh();
   const prefs = createPrefs(join(folder, "prefs.json"));
   assert.deepEqual(await prefs.get(), {
-    appearance: "Light",
+    appearance: "System",
     githubPanel: true,
     menuBarItem: true,
     notifications: true,
@@ -84,6 +84,19 @@ test("a file that holds only some of the fields keeps those and takes the defaul
   assert.deepEqual(await prefs.get(), { ...DEFAULT_PREFS, appearance: "Dark" });
 });
 
+test("a stored Light or Dark stays as it is, and System is stored like them", async () => {
+  const folder = fresh();
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, "prefs.json");
+  for (const appearance of ["Light", "Dark", "System"] as const) {
+    writeFileSync(file, JSON.stringify({ ...DEFAULT_PREFS, appearance }));
+    assert.equal((await createPrefs(file).get()).appearance, appearance);
+  }
+  await createPrefs(file).set({ appearance: "Light" });
+  await createPrefs(file).set({ appearance: "System" });
+  assert.equal((await createPrefs(file).get()).appearance, "System");
+});
+
 test("a file that is empty, cut, not JSON, not an object or of the wrong shape gives the defaults", async () => {
   const folder = fresh();
   mkdirSync(folder, { recursive: true });
@@ -128,7 +141,7 @@ test("a write that fails is refused, leaves the settings as they were and does n
   await assert.rejects(prefs.set({ appearance: "Dark" }));
   assert.equal(
     (await prefs.get()).appearance,
-    "Light",
+    "System",
     "the memory did not take what the disk refused",
   );
   await assert.rejects(

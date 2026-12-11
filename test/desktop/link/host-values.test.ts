@@ -1,7 +1,7 @@
 /**
  * The values of the requests on the sections, the search and the profile as the package takes them,
- * and a search's candidates as a page does (P1 design 2.7): the frozen app's `SearchBridgeTests`
- * and the shapes of its `Sections.swift` and `ProfilePatch`.
+ * and a search's candidates as a page does (P1 design 2.7), and the shapes
+ * of a section's act and a profile's patch.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

@@ -90,7 +90,7 @@ test("Return is a new line of the model, Shift-Return too, and a bullet's empty 
   await ret(["shift"]);
   assert.equal((await lines()).length, 3);
   await mount();
-  // A bullet comes from a restored draft or the tool, never from "- " typed (Swift's field does not read what is typed as Markdown).
+  // A bullet comes from a restored draft or the tool, never from "- " typed (the field does not read what is typed as Markdown).
   await page.eval("cf.field().setDraft({ text: '- x', markers: [] }); cf.field().focus(); true");
   await ret();
   assert.deepEqual(

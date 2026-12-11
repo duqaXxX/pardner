@@ -1,5 +1,5 @@
 /**
- * The session's data line as the thread's head draws it (`SessionFacts` and `SessionRow` of the Swift app). The bot writes one line
+ * The session's data line as the thread's head draws it. The bot writes one line
  * (`⚡ bypass · Sonnet · effort low · main (+0,-0) · ctx 7% · 457.4k tokens · demo`), read here by its parts, in the order it wrote them,
  * so that the row draws the model, the branch, the context and the tokens each in its own way; a part it does not know is `plain`.
  */
@@ -26,7 +26,7 @@ export interface SessionFacts {
 
 const SEPARATOR = " · ";
 
-/** A whole number as Swift's `Int` reads one (a sign, ASCII digits), none for one the page cannot hold. */
+/** A whole number (a sign, ASCII digits), none for one the page cannot hold. */
 function integer(text: string): number | undefined {
   if (!/^[+-]?\d+$/.test(text)) return undefined;
   const value = Number(text);

@@ -1,6 +1,6 @@
 /**
- * The first mention of a bot not set up, followed by the main process (P7 plan 5.6; the frozen app's `ComposerModel.hold(for:)` and the flow of
- * `BotSetupModel`): a composer asks for the set-up window, the window's steps arrive, and the message of the composer that asked is held while
+ * The first mention of a bot not set up, followed by the main process (P7 plan 5.6).
+ * A composer asks for the set-up window, the window's steps arrive, and the message of the composer that asked is held while
  * the set-up works, sent when it is done, and put back when it fails or the window closes first. The held message is main's, so a page that is
  * gone changes nothing. Only one first set-up window is open at a time (the one form window), so one ask is followed at a time, and what is
  * followed is that window: a step or a closing of any other window (a later set-up that changes the bot) is not the flow's.
@@ -16,7 +16,7 @@ export type SetupStep = "started" | "done" | "failed" | "closed";
 export interface Setups {
   /**
    * `composer:setup`: opens the bot's first set-up in the place's channel and answers what `window:open` does; an `opened` is followed. A place
-   * with a thread is refused, as `ComposerModel` asks for a set-up only at the channel's top level (the panel's own composer included).
+   * with a thread is refused, as a set-up is asked at the channel's top level alone (the panel's own composer included).
    */
   ask(from: Sender, arg: { place: PlaceRef; bot: string }): Promise<Results["composer:setup"]>;
   /** A first set-up some other window opened (a channel's settings): the same rule applies to the channel's own composer. */
@@ -42,13 +42,13 @@ export function createSetups(deps: {
 
   return {
     async ask(from, { place, bot }) {
-      // Swift sets up only where `thread == nil` (`ComposerModel.submit`): a thread's composer has no label, so a page that asks is wrong.
+      // A set-up is asked at a channel's top level alone: a thread's composer has no label, so a page that asks is wrong.
       if (place.thread !== undefined) throw new Refusal("composer:setup", "wrong shape");
       const answer = await windows.open({
         kind: "form",
         form: { is: "setup", channel: place.channel, bot, mode: "first" },
       });
-      // Only the ask that opened the window is followed: a `setting-up` or `busy` answer leaves its message in its draft, as Swift's.
+      // Only the ask that opened the window is followed: a `setting-up` or `busy` answer leaves its message in its draft.
       if (answer?.is === "opened") follow(place, bot, from);
       return answer;
     },

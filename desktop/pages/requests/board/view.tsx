@@ -1,5 +1,5 @@
 /**
- * The sessions board's views (`SessionsBoardView` and `BoardHeader` of the Swift app): the header, the four groups of rows, `Show more`, the
+ * The sessions board's views: the header, the four groups of rows, `Show more`, the
  * end row that asks the older pages, and the empty board. The rows are the board model's (`board.ts`); the answers they press are the
  * window's answer store's, the same the thread's cards press. The keyboard is the list's: the arrows move the band, Return opens its row,
  * and Escape is the window's (it closes the panel, not the board).
@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { Stopper } from "../../composer/view/composers.ts";
+import { useFirstGo } from "../../shared/column/first-go.ts";
 import type { History } from "../../shared/reading/history.ts";
 import { ENDED_FIRST } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
@@ -104,6 +105,8 @@ export interface BoardProps {
   chosen: string | undefined;
   /** The `placeKey` of the thread on screen: its row shows no dot. None under a panel or a card, where the thread is not read. */
   onScreen: string | undefined;
+  /** The link is connected: without it no go ends, and the board draws what it holds. */
+  online: boolean;
   /** The channel the sidebar lists first, which the empty board offers to go to. */
   first: Hex | undefined;
   onOpen(row: Row): void;
@@ -112,7 +115,7 @@ export interface BoardProps {
   onShow(channel: Hex): void;
 }
 
-/** The sessions board: the header, the rows of the four groups, the folded ended rows and their end row, or the empty board. */
+/** The sessions board: the header, the rows of the four groups, the folded ended rows and their end row, or the empty board; a spinner until its first go ends. */
 export function SessionsBoard({
   store,
   answers,
@@ -120,6 +123,7 @@ export function SessionsBoard({
   marks,
   chosen,
   onScreen,
+  online,
   first,
   onOpen,
   onChannel,
@@ -147,6 +151,11 @@ export function SessionsBoard({
   const look = useMemo(() => rowLooks(reading), [reading]);
   const more = pages?.boardHasMore(board.horizonChannel, channels) ?? false;
   const reads = pages?.readsFirstPages(channels) ?? false;
+  const loading = useFirstGo("board", {
+    loaded: history.loaded,
+    online,
+    ended: !pages || history.stopped || history.boardOpened,
+  });
 
   const [showsAll, setShowsAll] = useState(false);
   const [picked, setPicked] = useState<string>();
@@ -168,7 +177,14 @@ export function SessionsBoard({
     setPicked(undefined);
     if (chosen === undefined) takeKeys();
   }, [chosen]);
-  useEffect(takeKeys, []);
+  // Also when the list appears, after the spinner or the empty board: it was not there to take them. It takes them
+  // from nothing, from the board and from the sidebar's entry that shows it: a button elsewhere, in the panel, keeps them.
+  const lists = !loading && rows.length > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `lists` is when to take them
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active === document.body || active?.closest('.pd-board, [data-nav="board:"]')) takeKeys();
+  }, [lists]);
   useEffect(() => {
     if (picked === undefined) return;
     list.current
@@ -206,10 +222,10 @@ export function SessionsBoard({
       hidden={false}
     />
   );
-  if (rows.length === 0) {
+  if (loading || rows.length === 0) {
     return (
       <div className="pd-board pd-board-blank">
-        {reads ? (
+        {loading || reads ? (
           <span className="pd-spinner" role="img" aria-label="Loading sessions" />
         ) : (
           <div className="pd-board-none">
@@ -234,7 +250,7 @@ export function SessionsBoard({
             channels={channels}
             shown={0}
             asking={history.boardAsking}
-            hidden={reads}
+            hidden={loading || reads}
           />
         )}
       </div>
@@ -277,7 +293,7 @@ export function SessionsBoard({
   const words = showMoreWords(board, more);
   return (
     <div className="pd-board">
-      {/* A list that scrolls is a focus target of its own, as the Swift list's background is: the keys are not the rows' ancestor's. */}
+      {/* A list that scrolls is a focus target of its own: the keys are not the rows' ancestor's. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the list holds the keyboard of the board, which is no control */}
       <div className="pd-board-list scroll" ref={list} tabIndex={-1} onKeyDown={keyed}>
         <div className="pd-board-content">

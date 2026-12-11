@@ -3,9 +3,8 @@
 Back to [Features](../features.md).
 
 What the Electron app does with macOS: the item in the menu bar (`desktop/main/os/`), the panel under it
-(`desktop/pages/menu-panel/`), the notifications, the application menu and the places of its windows. The words and
-behaviours follow the Swift app's, in [The app: settings and the system](app-settings-and-system.md). What differs is
-in [Limits of the relay chat: the app's menus, windows and notifications](../limits/relay-chat-system.md).
+(`desktop/pages/menu-panel/`), the notifications, the application menu and the places of its windows. What they do
+not do is in [Limits of the relay chat: the app's menus, windows and notifications](../limits/relay-chat-system.md).
 
 The Electron app is not shipped. Rows and notifications appear only once a Mac is [paired](desktop-pairing.md) by the
 Electron app's own link.
@@ -109,7 +108,7 @@ The functions of this page:
 | `Pardner` | About, `Settings…` (Command-comma), Services, Hide, Hide Others, Show All, Quit |
 | `File` | `New Channel…` (Command-N), `Devices…` (Shift-Command-D), `Close` (Command-W) |
 | `Edit` | Undo, Redo, Cut, Copy, Paste, Select All |
-| `View` | `Appearance` with `Light` and `Dark`, Enter Full Screen |
+| `View` | `Appearance` with `System`, `Light` and `Dark`, Enter Full Screen |
 | `Window` | Minimize, Zoom, Bring All to Front, and the main window |
 
 - There is no Reload, no zoom of the page and no developer tools.

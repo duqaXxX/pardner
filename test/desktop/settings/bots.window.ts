@@ -1,5 +1,5 @@
 /**
- * The Bots pane in a real window (P9 design 4.5; `BotsPane` of `SettingsView.swift`): a row for each
+ * The Bots pane in a real window (P9 design 4.5): a row for each
  * active bot with its light, its account and usage, `Edit…` and `Remove`, and the add and remove pages
  * it shares with Devices.
  */

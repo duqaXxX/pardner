@@ -1,4 +1,4 @@
-/** The bots the usage boxes are made of (`Sidebar.listedBots` of the Swift app): which, named how and in what order. */
+/** The bots the usage boxes are made of: which, named how and in what order. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DevicesState } from "../../../desktop/host-interface.ts";

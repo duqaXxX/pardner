@@ -1,5 +1,5 @@
 /**
- * The deletion model the shell holds (`DeletionModel` of the Swift app): one question at a time, what `Delete` sends, a thread loaded whole
+ * The deletion model the shell holds: one question at a time, what `Delete` sends, a thread loaded whole
  * first, and why a deletion was not taken. A deletion cannot be undone, so each case says what was sent.
  */
 import assert from "node:assert/strict";

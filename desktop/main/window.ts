@@ -22,8 +22,8 @@ export const logNotLoaded = (what: string) => (error: unknown) => {
  * page's process settings are the same for every kind; the contents' refusals come from
  * `lockContents`, which the app applies to every `WebContents` as it is created. A test run keeps
  * the window hidden and awake. `loaded` ends when the page has loaded. The main and Settings windows
- * have no title bar: their page draws from the top edge, with the traffic lights over it (the Swift
- * windows' `hiddenTitleBar`). The menu bar's panel is never shown here, and never throttled (P10
+ * have no title bar: their page draws from the top edge, with the traffic lights over it.
+ * The menu bar's panel is never shown here, and never throttled (P10
  * design 4.1): its page runs while no window shows. The main window comes back where it was left,
  * and it alone is listed in the Window menu (P10 design 4.9, 4.10).
  */
@@ -42,11 +42,11 @@ export function createWindow(options: {
     ...("least" in spec ? { minWidth: spec.least.width, minHeight: spec.least.height } : {}),
     // The table's sizes are the page's own, and `window:fit` sets the same measure.
     useContentSize: true,
-    // A reply's, a table's, a file's, a composer's and the Settings window is closed, never put in the Dock, as Swift's (`windowMinimizeBehavior(.disabled)`).
+    // A reply's, a table's, a file's, a composer's and the Settings window is closed, never put in the Dock.
     ...(["reply", "table", "file", "composer", "settings"].includes(kind)
       ? { minimizable: false }
       : {}),
-    // (9, 9) centres a 14 point button in a 32 point strip, the height of the Swift window's hidden title bar.
+    // (9, 9) centres a 14 point button in a 32 point strip, the height of the title bar it stands for.
     ...(kind === "main"
       ? {
           titleBarStyle: "hidden" as const,
@@ -57,7 +57,7 @@ export function createWindow(options: {
           windowStatePersistence: { displayMode: false },
         }
       : {}),
-    // The Settings page draws from the top edge too, with its list of panes under the traffic lights. It keeps its one size, as Swift's.
+    // The Settings page draws from the top edge too, with its list of panes under the traffic lights. It keeps its one size.
     ...(kind === "settings"
       ? { titleBarStyle: "hidden" as const, resizable: false, fullscreenable: false }
       : {}),

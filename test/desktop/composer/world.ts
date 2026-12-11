@@ -1,6 +1,6 @@
 /**
- * What the bots, suggestion, settings and set-up tests share beyond `rig.ts`: the profiles and display names Swift's `named()` and
- * `displayed()` give the bots, the bot's guess and its footer in a thread, a channel's state, and a place's `Where`.
+ * What the bots, suggestion, settings and set-up tests share beyond `rig.ts`: the profiles and display names
+ * given to the bots, the bot's guess and its footer in a thread, a channel's state, and a place's `Where`.
  */
 import type { DevicesState } from "../../../desktop/host-interface.ts";
 import type { Where } from "../../../desktop/pages/composer/model/availability.ts";
@@ -43,7 +43,7 @@ export const where = (
   list: DevicesState | null = devices(),
 ): Where => ({ place, reading, devices: list ?? undefined });
 
-/** `devices()` with one more active bot, which only its pairing string's label names (Swift's `zeta`). */
+/** `devices()` with one more active bot, which only its pairing string's label names (`zeta`). */
 export function withLabelled(list: DevicesState, byte: number, label: string): DevicesState {
   const bot = list.rows.find((row) => row.kind === "bot");
   if (!bot) throw new Error("no bot row");

@@ -1,5 +1,5 @@
 /**
- * A panel's foot in a real window (`PanelComposer.swift`, `ReferenceChips`), for what a unit test cannot see: the pick of `Send to`, the
+ * A panel's foot in a real window, for what a unit test cannot see: the pick of `Send to`, the
  * chips of the ticked items and their remove, the list's ticks, the rows the panel alone draws, and a hostile file name that stays
  * text. The logic is `ticks.test.ts`'s. Synthetic content.
  */

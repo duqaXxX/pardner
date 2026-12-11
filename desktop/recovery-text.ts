@@ -1,6 +1,6 @@
 /**
- * The recovery secret's text form (device pairing design 3.8), a port of the frozen app's
- * `RecoveryText.swift`: the 32-byte secret as a 256-bit big-endian number in 52 Crockford base32
+ * The recovery secret's text form (device pairing design 3.8):
+ * the 32-byte secret as a 256-bit big-endian number in 52 Crockford base32
  * digits, then Crockford's check symbol (the number mod 37), shown in groups of four. The digits are
  * 260 bits wide, so the first one is 0 or 1; a larger one is a value of 2^256 or more. Entry reads
  * case-insensitively, ignores hyphens and spaces, and takes I and L for 1 and O for 0. The check

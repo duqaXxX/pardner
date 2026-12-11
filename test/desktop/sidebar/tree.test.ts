@@ -1,4 +1,4 @@
-/** The tree the sidebar draws, its folds, rows, counts and lines (Swift's `SectionsModelTests`, `SidebarSectionsTests`, `SidebarTests` and the sidebar's part of `ChannelsModelTests`). */
+/** The tree the sidebar draws, its folds, rows, counts and lines. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REQUESTS } from "../../../desktop/host-interface.ts";

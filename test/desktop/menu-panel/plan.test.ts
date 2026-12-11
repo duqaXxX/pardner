@@ -1,5 +1,5 @@
 /**
- * What the owner is told of between two readings (`NotificationPlanTests` of the Swift app; menu bar item design 4.3): each row of the table,
+ * What the owner is told of between two readings (menu bar item design 4.3): each row of the table,
  * the position rule of the gate, a channel made after the start set, a page of older history and a request that waits again. Over synthetic
  * channels built message by message; no host.
  */

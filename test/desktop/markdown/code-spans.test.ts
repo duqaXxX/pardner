@@ -1,6 +1,6 @@
 /**
- * Code spans in a bot's text (CommonMark 0.31.2, 6.1): the cases of `CodeSpansTests.swift`, each test
- * named after its Swift counterpart. The three that need `MarkdownBlocks.parse` are in `blocks.test.ts`.
+ * Code spans in a bot's text (CommonMark 0.31.2, 6.1).
+ * The cases that need the block parser are in `pieces.test.ts`.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -70,7 +70,7 @@ test("testAFencedBlockStaysAsWritten", () => {
 });
 
 test("a backtick fence whose info string holds a backtick opens no fence", () => {
-  // CommonMark 4.5; the Swift tests do not hold it.
+  // CommonMark 4.5.
   assert.deepEqual(pieces("```a`b\nc `x`"), [plain("```a"), code("b c "), plain("x`")]);
   assert.deepEqual(pieces("~~~a`b\n`x`"), [plain("~~~a`b\n`x`")]);
 });
@@ -149,7 +149,7 @@ test("testTheMarksAreCountedAcrossThePlainPiecesAndTheCodeSpansOfARefusedText", 
 });
 
 test("testATextOverTheCapKeepsItsMarksAfterThe30thWritten", () => {
-  // The long half of `testARefusedTextIsDrawnWithItsMarksAfterThe30thWritten`; its refusal half is in blocks.test.ts.
+  // The long case; the refusal of such a text is in pieces.test.ts.
   const tower = `e${"\u{0301}".repeat(100)}`;
   const long = tower + "a".repeat(MOST_CHARACTERS);
   assert.ok(tallest(textOf(styled(long))) <= STACK_LIMIT + 1);
@@ -193,7 +193,7 @@ test("testOrdinaryTextIsNotPastTheLimit", () => {
 });
 
 test("testAHundredThousandMarksAreRefusedInLinearTime", () => {
-  // The Swift bound was 15 s for a quadratic walk of 59 s or more.
+  // A quadratic walk takes 59 s or more.
   linear(
     (size) => `e${"\u{0301}".repeat(size)}`,
     (tower) => {
@@ -205,7 +205,7 @@ test("testAHundredThousandMarksAreRefusedInLinearTime", () => {
   );
 });
 
-// Hostile input, which the Swift tests do not hold: a parse of an input up to 1 MB is linear (`test/support/linear-time.ts`).
+// Hostile input: a parse of an input up to 1 MB is linear (`test/support/linear-time.ts`).
 
 test("1 MB of backticks is one plain piece", () => {
   const ticks = (size: number) => "`".repeat(size);
@@ -284,7 +284,7 @@ test("very long lines and many lines of spans are read in linear time", () => {
 });
 
 test("testCodeSpansShowAControlAndAFormatCodePoint", () => {
-  // From MarkdownBlocksTests.swift: the same rule through `pieces`.
+  // The same rule through `pieces`.
   assert.deepEqual(pieces("`a\u{1}b\u{FFF9}c`"), [code("a[U+0001]b[U+FFF9]c")]);
   assert.deepEqual(pieces("`a\tb`"), [code("a\tb")]);
 });

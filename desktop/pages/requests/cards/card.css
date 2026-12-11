@@ -1,5 +1,5 @@
 /*
- * A request's card (`RequestCardView`): its frame is the request's of `thread/list.css` (`.pd-request`, the agent's colours while it is open).
+ * A request's card: its frame is the request's of `thread/list.css` (`.pd-request`, the agent's colours while it is open).
  */
 .pd-card {
   gap: var(--space-gap);

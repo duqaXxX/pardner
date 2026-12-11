@@ -3,7 +3,7 @@ import "./pill.css";
 
 export type Tone = "good" | "bad" | "waiting" | "neutral";
 
-/** A pill of a state (GithubPillView): the colour says whether it is good, bad, waiting or neither; `spoken` is what a screen reader says in place of the text. */
+/** A pill of a state: the colour says whether it is good, bad, waiting or neither; `spoken` is what a screen reader says in place of the text. */
 export function Pill({
   tone,
   spoken,
@@ -21,7 +21,7 @@ export function Pill({
   );
 }
 
-/** The count of sessions waiting for the person (WaitingBadge), in the agent's amber. */
+/** The count of sessions waiting for the person, in the agent's amber. */
 export function Badge({ count }: { count: number }) {
   return (
     <span className="pd-badge" role="img" aria-label={`${count} waiting for you`}>

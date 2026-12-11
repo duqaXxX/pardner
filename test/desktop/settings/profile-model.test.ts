@@ -1,6 +1,6 @@
 /**
- * The Profile pane's state, over calls the test records and answers (the cases of Swift's
- * `ProfileModelTests`). What belongs to a closed window or an ended pairing has no case here: the main
+ * The Profile pane's state, over calls the test records and answers (the pane's
+ * cases). What belongs to a closed window or an ended pairing has no case here: the main
  * process destroys the Settings window then, and its page with it.
  */
 import assert from "node:assert/strict";

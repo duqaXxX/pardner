@@ -1,5 +1,5 @@
 /**
- * A request's card (`RequestCardView` of the Swift app): the bot's own words, drawn as text, and the controls of its type. What it shows and
+ * A request's card: the bot's own words, drawn as text, and the controls of its type. What it shows and
  * what its buttons send is the card model's (`card.ts`, `state.ts`) and what the owner chose is the answer store's; this draws them and passes
  * the keys of a focused card. It takes the focus only when the owner gives it.
  */
@@ -35,10 +35,10 @@ export function useCardWorld(answers: Answers, request: Message): CardWorld {
   return { reading, request, devices, channels, entry };
 }
 
-// The controls that act on Return themselves. A question's option does not: Return passes it to the card, as the Swift app's options take no focus.
+// The controls that act on Return themselves. A question's option does not: Return passes it to the card.
 const OWN_RETURN = 'select, button:not([role="radio"], [role="checkbox"])';
 const CONTROL = "button, input, select";
-// The buttons that answer: a press on one gives nothing the focus, as the Swift app's buttons take none, so that a press dragged away from
+// The buttons that answer: a press on one gives nothing the focus, so that a press dragged away from
 // `Allow` leaves no button for a Return to press. The card's other buttons (`Show full command`, an option) keep what their press gives.
 const ANSWER = ".pd-card-actions button:enabled";
 
@@ -75,7 +75,7 @@ function keyed(
 }
 
 /**
- * What the mouse does to the card's keyboard: a plain click alone gives it, as a tap does in the Swift app, so that no Return answers after a
+ * What the mouse does to the card's keyboard: a plain click alone gives it, so that no Return answers after a
  * menu or a selection. A primary press focuses the card by itself, and cancelling that would stop a drag's selection: the card lets go of it
  * once the press has done its work, and takes it at the click.
  */

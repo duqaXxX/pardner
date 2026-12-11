@@ -3,8 +3,7 @@
 Back to [Features](../features.md).
 
 The Files panel in the right column of the Electron app's main window (`desktop/pages/panels/files/`) and the file
-viewer it opens (`desktop/pages/panels/viewer/`). The words and behaviours follow the Swift app's, in
-[The app: panels](app-panels.md).
+viewer it opens (`desktop/pages/panels/viewer/`).
 
 The Electron app is not shipped. What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link.
@@ -69,8 +68,10 @@ The functions of this page:
 - A click on a file's name asks the bot for the file and shows it in a card over the window. Inside a thread, a
   window wide enough has the thread on the card's right, with its composer.
 - Its close button and Esc close it; `Save…` and Command-S save the file, with no exec bit.
-- PNG, JPEG, GIF and WebP are drawn as images, with zoom; a `.md` file of up to 16,000 bytes as Markdown; any other
-  text as monospace, HTML and SVG included.
+- PNG, JPEG, GIF and WebP are drawn as images, with zoom; a `.md` or `.markdown` file of up to 256,000 bytes as
+  Markdown; any other text as monospace, HTML and SVG included. A Markdown file of over 5,000 blocks (a table counts
+  its cells), with a table of over 20 columns, or whose images' addresses, one per image, add up to over 256,000
+  characters, is drawn as monospace text too.
 - Any other file shows its name, type and size. For the extensions `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`,
   `pptx`, `pages`, `numbers`, `key`, `zip`, `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp`, `tif`, `tiff`, `heic`,
   `heif`, `mp3`, `m4a`, `aac`, `wav`, `aif`, `aiff`, `mp4`, `m4v` and `mov`, in either case, `Quick Look` opens

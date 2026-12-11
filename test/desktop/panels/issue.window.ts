@@ -1,6 +1,6 @@
 /**
- * The New issue window's page in a real window (`GithubIssueTemplateWindowTests` and the window cases of `GithubIssueTests` of the Swift
- * app): the chooser, a form's fields, Return and Create, the issue's link, hostile text, Escape, and a window with nothing to write. The
+ * The New issue window's page in a real window:
+ * the chooser, a form's fields, Return and Create, the issue's link, hostile text, Escape, and a window with nothing to write. The
  * page runs on the fake host as an `issue` window, so it hears what the router lets such a window hear: the Panels channel's views and the
  * link's own, nothing of another channel. The rules are `issue.test.ts`'s. The templates are the fixture the bot's code writes. Synthetic
  * content.

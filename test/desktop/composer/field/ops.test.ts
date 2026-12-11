@@ -1,6 +1,6 @@
 /**
- * The field's operations, by the rules of Swift's field (`ComposerFormatting.swift`, `ComposerView.swift` `doCommandBy`, and what
- * NSTextView does under them): what typed text carries, the deletes, Return and Shift-Return, the tools, the links, the chips.
+ * The field's operations, by the rules of a macOS text field (what
+ * NSTextView does): what typed text carries, the deletes, Return and Shift-Return, the tools, the links, the chips.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

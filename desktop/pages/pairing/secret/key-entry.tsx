@@ -1,5 +1,5 @@
 /**
- * The step a recovery is typed on (P9 design 4.3; the frozen app's `KeyEntry`): the field, the count, the line of a key that does not
+ * The step a recovery is typed on (P9 design 4.3): the field, the count, the line of a key that does not
  * read, `Cancel` (Escape) and `Use this key` (Return). The focus stays in the field when the person presses elsewhere. The main
  * process protects the window (4.4). As it goes, what was typed is wiped.
  */

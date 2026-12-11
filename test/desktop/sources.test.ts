@@ -112,7 +112,7 @@ export const pageStorage: Rule = (path, source) =>
     /document\s*\.\s*cookie\b/,
   ]);
 
-/** The stylesheet that sets `cursor` (the pointing hand rule, as `Clickable.swift` is in Swift). */
+/** The stylesheet that sets `cursor` (the pointing hand rule). */
 const BASE_CSS = join(PAGES, "shared", "base.css");
 /** The stylesheet that holds every colour, written by `desktop/build/tokens-css.ts`. */
 const TOKENS_CSS = join(PAGES, "shared", "tokens.css");

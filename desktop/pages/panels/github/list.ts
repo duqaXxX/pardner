@@ -1,5 +1,5 @@
 /**
- * The bot's answer to `/github` and what a row says of it (`GithubList`, `GithubPill` and `PanelAge` of the Swift app, `GithubList.swift`):
+ * The bot's answer to `/github` and what a row says of it:
  * plain values, no DOM. Titles, names, labels, branches and addresses are GitHub's text, as another device gives it.
  */
 

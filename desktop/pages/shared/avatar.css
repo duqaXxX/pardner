@@ -1,4 +1,4 @@
-/* `Avatar` in MainWindow.swift: a person's circle, on `brand` unless its holder sets the plate and the ink; a bot's rounded square, its radius
+/* A sender's mark: a person's circle, on `brand` unless its holder sets the plate and the ink; a bot's rounded square, its radius
    0.28 of the side, in the agent's colours. A picture stands on no plate. */
 .pd-avatar {
   display: inline-flex;

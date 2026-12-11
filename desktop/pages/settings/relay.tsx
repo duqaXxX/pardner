@@ -1,5 +1,5 @@
 /**
- * The Relay pane (`RelayPane` and `RelayPaneModel`): the relay this Mac talks to, its address with
+ * The Relay pane: the relay this Mac talks to, its address with
  * Change, how the link stands, its key, and Pair again while another key answers.
  */
 import { useEffect, useId, useRef, useState } from "react";

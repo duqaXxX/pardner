@@ -1,5 +1,5 @@
 /**
- * The words the Files panel says (`FilesWords`, and the header's of `FilesPanel`, of the Swift app). A bot's name, a repository and a folder
+ * The words the Files panel says. A bot's name, a repository and a folder
  * are another device's text: the caller marks them for their hidden code points.
  */
 import { dateTime, type Region } from "../../shared/reading/naming.ts";

@@ -1,7 +1,7 @@
 /**
  * The real addon, built from `desktop/native/` into a scratch folder for the test process (never a
  * stale build in `desktop/out/`), or `undefined` where the tests of the Secure Enclave are skipped:
- * off macOS and where `available()` is false, as the Swift tests skip. A build that fails throws.
+ * off macOS and where `available()` is false. A build that fails throws.
  */
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";

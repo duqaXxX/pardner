@@ -1,7 +1,7 @@
 /**
- * The GitHub panel's rules (`GithubList`, `GithubWords` and `PanelAge` of the Swift app; P8 plan 4): the bot's blob, the pills and the
- * lines of a row, the words, the address a number opens and the page of a repository, with the cases of `GithubListTests`; and what the
- * panel keeps while it is not drawn (`GithubPanelModel`), over the exchange, with the cases of `GithubPanelModelTests` that are not the
+ * The GitHub panel's rules (P8 plan 4): the bot's blob, the pills and the
+ * lines of a row, the words, the address a number opens and the page of a repository; and what the
+ * panel keeps while it is not drawn over the exchange, with the cases that are not the
  * exchange's own (`exchange.test.ts`) nor a card's. Synthetic content.
  */
 import assert from "node:assert/strict";

@@ -1,8 +1,8 @@
 /**
- * The field's reader (plan 12.6, port of `ComposerMarkdown.attributed(from:)` and `restored(from:)`): a Markdown read into the model,
+ * The field's reader (plan 12.6): a Markdown read into the model,
  * and the identity check that gives a draft back as typed text when its Markdown does not read back to itself. It is built on the
  * message view's reader (`shared/markdown`, a port of Foundation's, which passed the writer oracle) instead of a reader of its own:
- * that one gives the blocks and the inlines, and this file only turns them into the model's blocks as Swift's `block(of:)` does.
+ * that one gives the blocks and the inlines, and this file only turns them into the model's blocks.
  * Pure: no DOM.
  */
 
@@ -27,8 +27,8 @@ import { linkAddress } from "./ops.ts";
 import { serialize } from "./serialize.ts";
 
 /**
- * The longest draft read as Markdown, in Characters: the message view's bound, which keeps the reader's cost linear. Swift has
- * none; a longer draft comes back as typed.
+ * The longest draft read as Markdown, in Characters: the message view's bound, which keeps the reader's cost linear. There is
+ * no other bound; a longer draft comes back as typed.
  */
 export const TOO_LONG = MOST_CHARACTERS;
 
@@ -43,7 +43,7 @@ const kept = (address: string): boolean =>
 const HEADINGS: readonly BlockType[] = ["h1", "h2", "h3"];
 
 /**
- * The block a read block is: a code block or a heading first, then a list item, then a quote, as Swift takes the innermost of
+ * The block a read block is: a code block or a heading first, then a list item, then a quote: the innermost of
  * the intent. The reader does not say which of an item and a quote is the inner when both are around, so the item wins; such a
  * text does not write back as it was and `restored` gives it back as typed.
  */
@@ -76,7 +76,7 @@ function linesOf(
 
 /**
  * The model a Markdown reads as, before the identity check. `markers` gives each U+FFFC its atom id, in order; one with no id is
- * a bare atom of its own (Swift's chip with no marker), never plain text.
+ * a bare atom of its own (a chip with no marker), never plain text.
  */
 export function parse(markdown: string, markers: readonly (string | undefined)[] = []): Doc {
   if (exceedsCharacters(markdown, TOO_LONG)) return plain(markdown, markers);
@@ -148,7 +148,7 @@ export function plain(markdown: string, markers: readonly (string | undefined)[]
   );
 }
 
-/** `ComposerMarkdown.restored`: read as Markdown when writing it again gives the same text, else as typed. */
+/** Read as Markdown when writing it again gives the same text, else as typed. */
 export function restored(markdown: string, markers: readonly (string | undefined)[] = []): Doc {
   const read = parse(markdown, markers);
   return serialize(read) === markdown ? read : plain(markdown, markers);

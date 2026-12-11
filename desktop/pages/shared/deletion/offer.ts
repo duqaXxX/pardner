@@ -1,5 +1,5 @@
 /**
- * What a menu offers to delete (`DeletionModel.menuEntry` and `request` of the Swift app; deletion design 3.4, D6, D8). Each function reads the
+ * What a menu offers to delete (deletion design 3.4, D6, D8). Each function reads the
  * reading as it is when it is called: a menu that answers late calls it again with what is held then.
  */
 import type { DevicesState } from "../../../host-interface.ts";

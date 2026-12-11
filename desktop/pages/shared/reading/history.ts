@@ -1,5 +1,5 @@
 /**
- * The paged history on the page's side (`HistoryModel` of the Swift app; paged-history design 5.1 to 5.4): what asks the link for the pages of
+ * The paged history on the page's side (paged-history design 5.1 to 5.4): what asks the link for the pages of
  * the channel shown, of the thread open and of the sessions board, and what is let go when the person leaves a channel or closes a thread.
  * The link holds the floors; this holds the asking. What the screens read of it is in the store's snapshot (`HistoryState`), which is written
  * through the door; the three requests of the link are all it asks.
@@ -240,6 +240,8 @@ export function paging(
     }
     if (since !== epoch) return;
     going.delete(channel);
+    // A go a restart cut is not counted: `loaded` makes it again, and the column waits for that one.
+    if (shown === channel && state().loaded) door.write({ opened: added(state().opened, channel) });
     // The person left while the first page was on its way: no drop was asked then, since its floor was not known. A channel the board
     // paged is not written: the board took its leave back, and `releaseBoardPaged` makes it when the board is left.
     if (shown !== channel && !(onBoard && boardPaged.has(channel))) leave(channel);
@@ -322,7 +324,8 @@ export function paging(
     boardPaging = undefined;
     const scrolled = boardScrolledDuringGo;
     boardScrolledDuringGo = false;
-    door.write({ boardAsking: false });
+    // As a channel's go: one a restart cut, or one the person left, is not counted.
+    door.write({ boardAsking: false, ...(onBoard && state().loaded && { boardOpened: true }) });
     // The person left while a page was on its way: leaving found the go running and left this to it.
     if (!onBoard) releaseBoardPaged();
     runDrops();
@@ -390,7 +393,7 @@ export function paging(
     // A leave is taken back when, once the floor is read, the channel is shown again, or the board paged it and is shown
     // (`releaseBoardPaged` makes that drop when the board is left). A closed thread's drop is not taken back.
     const takenBack = shown === channel || (onBoard && boardPaged.has(channel));
-    // Checked again (Swift does not): a go or a page can start while the floor is read, and avoiding a drop beside a page is left to the
+    // Checked again: a go or a page can start while the floor is read, and avoiding a drop beside a page is left to the
     // link's caller (`page` of `src/protocol/index.ts`). The drop waits once more, but for a leave taken back.
     if (busy(channel)) {
       if (closed) closes.add(channel);
@@ -536,7 +539,8 @@ export function paging(
       if (ends) endPages();
     },
     loaded() {
-      if (shown !== undefined && !state().answered.has(shown)) go(shown, ROWS);
+      const { answered, opened } = state();
+      if (shown !== undefined && !(answered.has(shown) && opened.has(shown))) go(shown, ROWS);
       if (thread && !state().done.has(keyOf(thread))) void older(thread);
       if (!onBoard) return;
       void readFloors();

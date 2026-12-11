@@ -1,12 +1,12 @@
 /**
- * The Profile pane's state (`ProfileModel.swift`): the name and the picture being edited, the sentence of
+ * The Profile pane's state: the name and the picture being edited, the sentence of
  * the last answer and what is in flight. The pane stands on the profile the link shows (`profileShown`).
  * Nothing is saved by a button: a picture is committed when it is made, a name at its triggers, each
  * commit one `profile:set` of the fields it commits, and the edits go when the `profile-write` effect
  * shows them saved. A closed window and an ended pairing take the page with them.
  *
  * A commit posts its call at once, before any answer: a window that closes waits for none. So a name is
- * not asked about first, as Swift's is: the protocol refuses a bad one, and the check says which it was.
+ * not asked about first: the protocol refuses a bad one, and the check says which it was.
  */
 import type { ArgOf, Sent } from "../../host-interface.ts";
 import { FAILED, NOT_CONNECTED, NOT_READY } from "../form/sentences.ts";

@@ -1,6 +1,6 @@
 /**
- * The main window's side column in a window (P8 plan 4, "The side column"), with the window cases of `SidePanelTests`,
- * `SidePanelFrameTests`, `HiddenThreadPanelTests`, `PanelBandTests` and the buttons of `ChannelHeaderTests` of the Swift app: real mouse and
+ * The main window's side column in a window (P8 plan 4, "The side column"), with the buttons of the header:
+ * real mouse and
  * keys. The Files and GitHub panels and the viewer's card are stand-ins (`window/pages/side.tsx`); the column's own rules are `side.test.ts`'s.
  * Synthetic content.
  */

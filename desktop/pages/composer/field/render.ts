@@ -13,7 +13,7 @@ export type ChipFactory = (atom: string) => HTMLElement;
 /** The attribute that names a chip's atom id; the selection map tells a chip by it. */
 export const CHIP_ATTRIBUTE = "data-atom";
 
-/** The class of an empty last item: Swift draws no marker for the empty last paragraph. */
+/** The class of an empty last item: no marker is drawn for the empty last paragraph. */
 export const UNMARKED = "unmarked";
 
 const TAG: Record<BlockType, string> = {

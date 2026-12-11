@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Removed
+
+- The Swift app: its folder `app/`, its tests and its two CI jobs, `App tests (macOS)` and `App on macOS 15`. The app
+  is the Electron one in `desktop/`, which needs macOS 13 or later. CodeQL's Swift analysis builds the app's key addon
+  (`desktop/native/build.sh`), and the pages' design tokens are `desktop/pages/shared/tokens.json`. Earlier entries
+  below name files of the Swift app, which are in the git history.
+
 ### Added
 
 - The menu bar item, notifications and menus of the Electron app (part P10 of its work plan; nothing the owner sees
@@ -510,6 +517,28 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The Electron app starts in the Mac's appearance (nothing the owner sees yet: the app is not shipped). `Appearance`
+  has `System`, the default, beside `Light` and `Dark`; a Mac that has one of those two stored keeps it. A page
+  follows the Mac before its script runs, so a dark Mac sees no light flash.
+- The packed Electron app has Pardner's icon in place of Electron's (nothing the owner sees yet: the app is not
+  shipped).
+- The Electron app shows a spinner in place of a channel's messages the first time the channel is opened, until
+  its first read ends, and then the messages at once, in place of drawing them page by page (nothing the owner
+  sees yet: the app is not shipped).
+- The Electron app's Sessions board keeps its spinner until its first read ends and then shows its rows at once,
+  in place of adding them channel by channel (nothing the owner sees yet: the app is not shipped).
+- The Electron app's Sessions board no longer takes the keyboard from a button of the thread panel when its list
+  appears; a channel's spinner shows under it what is being sent and what failed; a Markdown table drawn while
+  another waits to be measured again is fitted before it is shown (nothing the owner sees yet: the app is not
+  shipped).
+- The Electron app's right column is 640 wide until it is sized, in place of 560, and the main window first opens
+  at 1440 by 900 points, in place of 1280 by 800. A width the owner set stays (nothing the owner sees yet: the app
+  is not shipped).
+- The Electron app's file viewer draws a Markdown file as Markdown up to 256,000 bytes and 5,000 blocks, in place of
+  16,000 bytes; a longer one is drawn as text, and so is one whose image references draw more than 256,000
+  characters of addresses. A file within these bounds is read in time that grows with its size. The columns of all the tables on screen are measured in one pass, so a
+  text with many tables no longer freezes its window. Messages keep their bounds (nothing the owner sees yet: the app
+  is not shipped).
 - The documents over 40,000 bytes are split into pages (step B1 of the Electron app's base). `docs/features.md`, `limits.md`, `setup.md`, `architecture.md` and `sdk-surface.md` are indexes now, each linking its pages in a folder of its name (`docs/features/`, `docs/limits/`, `docs/setup/`, `docs/architecture/`, `docs/sdk-surface/`), and no document is over 40,000 bytes. A feature is a section of its page, with its four fields as a list, in place of a row of one table, and its detail is under it; a table cell of over 400 characters keeps its first sentence and a link to its whole text under the table. `A relay on this Mac` is `docs/setup/relay.md` and `Using it` is `docs/setup/using-it.md`, and a link into a moved section follows it. The probe reads the pages (`probe/features.ts`, `limits.ts`, `commands.ts`, `surface.ts` and the new `probe/doc-pages.ts`): the checklist of what is left by hand and the table of the SDK surface now come in the order of the pages, not of the old tables. `test/docs.test.ts` fails on a document over 40,000 bytes or a table cell over 400 characters (the changelog is exempt), and on a page of a split folder that its index does not link (for limits, that no `Limits of` section links, or that two link).
 - `Changed in this thread` follows what the thread's session wrote (issue #379, point 3). The Files panel marks a thread's file when an Edit, Write or NotebookEdit call of the session's transcript, or of one of its subagents', named it and succeeded, or when it was committed since the thread started; a file someone else wrote after the start is no longer marked because its modification time is later, inside or outside a repository. The agent seam gains `ToolVocabulary.writes` (the input key that names the file, for `Edit`, `Write` and `NotebookEdit` in the Claude module) and the optional `AgentBackend.changedBy(folder, session)`, which reads the transcript with the reader of `touched` (cached on the files' sizes and times) and answers the absolute paths or null when the record cannot be read; the core compares them to the listing by real path, under a 4 seconds limit like the git step's: a transcript that fails to read or runs over it gives no label from the session and makes the answer `partial`. The transcript's lines end at a line feed alone (a raw U+2028 or U+2029 inside a line does not cut it), and the cache evicts the set least recently asked. A file changed through a shell command is marked only once committed. No protocol change.
 - The GitHub panel lists up to the 250 newest open issues, with GitHub's count and the `In progress` status (issue #377, the count and the lists; open pull requests share GitHub's pages, so the list can hold fewer than 250 while more issues are open). The bot reads GitHub's REST list of open issues in three pages at once (`gh api 'repos/<owner>/<name>/issues?state=open&per_page=100&page=<n>' --hostname github.com`; pull requests dropped, an issue once by number) in place of `gh issue list --state all --limit 50`, and the open count by one GraphQL run (`issues(states: OPEN) { totalCount }`); an issue gains the optional `status` (its planning status name) and the answer the optional `openIssues` (left out when the count fails). The app shows the pill `In progress` on an issue's row, the count of the Issues tab from `openIssues` when the bot sends it, and the line `Showing the <n> newest of <total> open issues.` at the end of the list when there are more; the `Open` and `Closed` selector is gone and `New issue` stays. An older app with a new bot shows an empty `Closed` list; an older bot's closed issues are still filtered out. One of the three pages failing fails the whole Issues list, which is then empty with its error beside it. No protocol change: the answer is the panel's JSON blob.

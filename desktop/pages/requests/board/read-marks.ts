@@ -1,5 +1,5 @@
 /**
- * What the owner has read of each session on this Mac (`ReadMarks` of the Swift app; P6 plan 4, "Read marks, on disk"): the `lastReply` seen
+ * What the owner has read of each session on this Mac (P6 plan 4, "Read marks, on disk"): the `lastReply` seen
  * per thread, under a floor, kept in this Mac's settings and never sent: thread keys and times, no text. The main window's page is the one
  * writer.
  */

@@ -1,5 +1,5 @@
 /**
- * The New issue form and the main window's side of it (`GithubIssueTests` and `GithubIssueTemplateFormTests` of the Swift app): the
+ * The New issue form and the main window's side of it: the
  * templates asked once, the chooser's turns, the request the bot reads (the bytes of the fixture its own code writes), each way a request
  * ends, nothing created twice, and the GitHub list read again once an issue of this Mac is answered. The request's life is
  * `exchange.test.ts`'s. Synthetic content.
@@ -202,7 +202,7 @@ test("a form's request is the one the bot read: no text, the template and the an
   assert.equal(form.get().canCreate, true);
   form.create();
   await r.requests(2);
-  // The bot's own test left out the fields it did not answer; the form sends every one, as Swift's does.
+  // The bot's own test left out the fields it did not answer; the form sends every one.
   const { answers: wrote, ...rest } = JSON.parse(r.requestOf(1).content);
   const { answers: read, ...fixture } = JSON.parse(recorded("issue from a form").request);
   assert.deepEqual(rest, fixture);

@@ -1,5 +1,5 @@
 /**
- * The state of the Devices and Bots panes, one for both (`DevicesModel.swift`; P9 design 4.5): the device
+ * The state of the Devices and Bots panes, one for both (P9 design 4.5): the device
  * list, the page open over it, the pairing string and what the link said of it, and the devices ticked for
  * a removal. The link decides; this holds what the page needs between two of its states.
  *
@@ -67,7 +67,7 @@ export const pageIn = (state: DevicesPaneState, pane: DevicePane): Page =>
 /** The log is read: before that the link refuses every act. */
 export const ready = (devices: DevicesState): boolean => devices.rows.length > 0;
 
-/** Nothing opens while an answer is awaited (`working` of `DevicesModel.swift`). */
+/** Nothing opens while an answer is awaited. */
 const working = ({ checking, addAsked, removalAsked }: DevicesPaneState): boolean =>
   checking || addAsked || removalAsked;
 

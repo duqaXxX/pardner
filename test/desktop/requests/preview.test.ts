@@ -1,4 +1,4 @@
-// The one line preview of an answer (`Markup.preview` of the Swift app, `ThreadColumnTests`): the first paragraph with a word, read as Markdown,
+// The one line preview of an answer: the first paragraph with a word, read as Markdown,
 // within a paragraph's budget of bytes. `Markup.plain`'s cases are `rows/line.test.ts`'s.
 import assert from "node:assert/strict";
 import { test } from "node:test";

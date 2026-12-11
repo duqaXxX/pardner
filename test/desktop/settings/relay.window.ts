@@ -1,5 +1,5 @@
 /**
- * The Relay pane in a real window (P9 design 4.5 and 4.2; `RelayPane` and `RelayPaneModel`): the
+ * The Relay pane in a real window (P9 design 4.5 and 4.2): the
  * relay this Mac talks to, the edit of its address and what ends it, and Pair again with its question.
  */
 import assert from "node:assert/strict";

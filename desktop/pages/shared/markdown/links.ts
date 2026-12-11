@@ -1,11 +1,11 @@
-/** Port of `MarkdownBlocks.Reader.isKept` (design 2.4): which link addresses a message may offer. */
+/** The link filter (design 2.4): which link addresses a message may offer. */
 
 const HOST = /^[a-z0-9.-]+$/;
 // Foundation's `URL(string:)` read each of these as no host, no URL or a user (probed, macOS 27.2.1), and the URL
 // standard reads a plain host: `http:example.com`, `http:///example.com`, a backslash. A tab or a line end is
 // dropped by the standard and kept by other readers.
 const WRITTEN = /^https?:\/\/[^/\\]/i;
-// An `@` in the authority: Foundation gives `http://@a.com/` the user `""`, not no user, and Swift refused it.
+// An `@` in the authority: Foundation gives `http://@a.com/` the user `""`, not no user, and such an address is refused.
 const USER = /^https?:\/\/[^/?#]*@/i;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the test is for the C0 controls and the space
 const DROPPED = /\\|[\t\n\r]|[\u0000- ]$/;
@@ -15,7 +15,7 @@ const DROPPED = /\\|[\t\n\r]|[\u0000- ]$/;
  * domain name (ASCII letters, digits, `-` and `.`, a dot, no empty label, a last label of letters or
  * `xn--` and then more, and not `localhost`). Anything else, an IP address in any spelling the URL
  * standard reads included (`0x7f.1`, `3232235521`, full-width digits), is drawn as text. An IDN host is
- * kept as its punycode, as Swift's was.
+ * kept as its punycode.
  *
  * The link list keeps the address as written, not as parsed, so the written form must be one every reader
  * takes the same way (`://` and a host right after it, no backslash, tab or line end, no C0 control or
@@ -42,7 +42,7 @@ export function isKept(address: string): boolean {
   return /^[a-z]{2,}$/.test(last) || (last.startsWith("xn--") && last.length > 4);
 }
 
-/** The host a link's question shows (`LinkConfirmation`): the URL's, in lower case and punycode, and none for an address that does not parse. */
+/** The host a link's question shows: the URL's, in lower case and punycode, and none for an address that does not parse. */
 export function hostOf(address: string): string {
   try {
     return new URL(address).host;

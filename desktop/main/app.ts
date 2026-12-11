@@ -119,7 +119,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     lockContents(contents);
     contents.on("input-event", (_input, { type }) => lock.input(type));
   });
-  // The files of Quick Look, under a folder the identifier names: what an earlier run left goes now, as the Swift app's.
+  // The files of Quick Look, under a folder the identifier names: what an earlier run left goes now.
   const system = electronSystem();
   const temp = options.temp ?? app.getPath("temp");
   const previews = createPreviews(join(temp, `${manifest.identifier}-viewer`), system);
@@ -264,7 +264,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       set: manifest.identifier.endsWith(".dev") ? "dev" : "release",
       ownName: await ownName(),
     },
-    // The drafts and the windows follow the phase, as the frozen app's composers follow the pairing's; a link process coming back is
+    // The drafts and the windows follow the phase; a link process coming back is
     // no pairing ending.
     router: {
       deliver: router.deliver,

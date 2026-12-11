@@ -1,6 +1,5 @@
 /**
- * The app against a real relay, as a page sees it (P1 design 8; the scene of
- * `test/protocol/app-relay.test.ts`): it joins a person the scripted device owns, follows what that
+ * The app against a real relay, as a page sees it (P1 design 8): it joins a person the scripted device owns, follows what that
  * device writes, sends a message of its own, reads on after the relay restarts, and learns it was
  * removed. The relay is reached by name while the app's resolver rule is on. The keys are the
  * Secure Enclave's, in the run's own data folder.

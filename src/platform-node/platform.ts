@@ -114,7 +114,7 @@ function onCurve(point: Uint8Array): boolean {
   }
 }
 
-/** The refusals of `hpkeOpen` on a key the store holds, in the order of the key file's and of Swift's `checkEnc`: no key, a malformed `enc`, a point off the curve, then the open, with the key read for it alone. */
+/** The refusals of `hpkeOpen` on a key the store holds, in the order of the key file's: no key, a malformed `enc`, a point off the curve, then the open, with the key read for it alone. */
 function openInStore(
   store: KeyStore,
   name: string,
@@ -216,7 +216,7 @@ export function createNodePlatform(
     const key = keys.get(name);
     return key?.use === use ? key : undefined;
   };
-  // The names a recovery holds its two keys under, as Swift's `Recovery.taken`: the store's keys count.
+  // The names a recovery holds its two keys under: the store's keys count.
   const taken = (name: string) => has(`${name}.sign`) || has(`${name}.receive`);
   const platform: NodePlatform = {
     sha256: (data) => plain(createHash("sha256").update(data).digest()),

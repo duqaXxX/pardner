@@ -12,7 +12,7 @@ export const useAskToOpen = () => useContext(Ask);
 const stop = (event: SyntheticEvent) => event.stopPropagation();
 
 /**
- * The confirmation before a link opens (`MarkdownView`'s alert, design 2.4): "Open this link?" with the address and,
+ * The confirmation before a link opens (design 2.4): "Open this link?" with the address and,
  * on a line of its own, its host, then Cancel and Open. Open asks the host to open the address of the parse result's
  * list; Cancel and Escape open nothing. The address and the host are text children, so nothing in them is read as
  * markup. The dialog is made only while a question is open, and the platform gives the focus back to the link.

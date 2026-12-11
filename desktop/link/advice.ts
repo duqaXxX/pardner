@@ -1,6 +1,6 @@
 /**
- * What the pairing's phases tell the person, in the frozen app's words (`PairingPhase` of
- * `PairingController.swift`). The sentences built around an error are `problem.ts`'s.
+ * What the pairing's phases tell the person. The sentences
+ * built around an error are `problem.ts`'s.
  */
 export const RETRY = "Retry, or quit Pardner and open it again.";
 export const NO_ENCLAVE = "Pardner cannot pair this computer: this Mac has no Secure Enclave.";

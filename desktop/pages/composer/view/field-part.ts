@@ -76,7 +76,7 @@ export interface FieldKit {
 export interface FieldView {
   readonly active: readonly string[];
   readonly composing: boolean;
-  /** A file is being read or handed over: no message goes before it is held (Swift's `attaching`). */
+  /** A file is being read or handed over: no message goes before it is held. */
   readonly reading: boolean;
 }
 
@@ -112,7 +112,7 @@ export interface PartDeps {
   url?: { make(bytes: Uint8Array): string; revoke(url: string): void };
 }
 
-/** The engine's own name for a picture that came from the clipboard as bytes (Swift names such a picture `image-N.png`). */
+/** The engine's own name for a picture that came from the clipboard as bytes (such a picture is named `image-N.png`). */
 const GENERIC = /^image\.(png|jpe?g|gif|webp|tiff?|bmp)$/i;
 
 const blobUrls = {
@@ -239,7 +239,7 @@ export function createPart(deps: PartDeps): FieldPart {
     ...kit.platform,
     ready: () => field !== undefined && ready(),
     held: () => {
-      // The files main counts (Swift's `counted`): the chips, and the pictures the text names. One the owner deleted from the text is held
+      // The files main counts: the chips, and the pictures the text names. One the owner deleted from the text is held
       // for an undo and counts nowhere; the field's last edit is read first, so that a marker just inserted or deleted is judged as it stands.
       controller.read();
       const { files, markers } = controller.get();
@@ -295,7 +295,7 @@ export function createPart(deps: PartDeps): FieldPart {
     else field.removeAtom(marker);
   }
 
-  /** Adds the files in order; the notice of the last that could not be taken is the owner's (Swift shows the last). */
+  /** Adds the files in order; the notice of the last that could not be taken is the owner's (the card shows the last). */
   async function ingest(incoming: readonly Incoming<File>[], notices: string[] = []) {
     // Counted from before the first read to after the last hand-over, also between two files: `adding` is only the one being handed over.
     ingesting += 1;

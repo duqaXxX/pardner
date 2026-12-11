@@ -35,7 +35,7 @@ test("a window is placed over the main window's centre, and is the composer's sh
   // The frame's centre is the main frame's: a pixel of rounding is all the platform leaves.
   assert.ok(Math.abs(dx) <= 1, `off by ${dx} across`);
   assert.ok(Math.abs(dy) <= 1, `off by ${dy} down`);
-  assert.deepEqual(live.size, [Math.round(1280 * 0.6), Math.round(800 * 0.6)]);
+  assert.deepEqual(live.size, [Math.round(1440 * 0.6), Math.round(900 * 0.6)]);
 });
 
 test("a window that opens tells the pages that show its place, whose draft said none was open before", () => {

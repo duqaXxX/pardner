@@ -1,8 +1,6 @@
 /**
- * The pages' tokens, fonts and base stylesheet (`desktop/pages/shared/`), checked against what they
- * come from: `tokens.css` is `desktop/build/tokens-css.ts` run over the Swift app's `tokens.json`,
- * and the three font files are the Swift app's own. The two tests that read the Swift folder can be
- * dropped when the Swift app leaves and `tokens.json` moves.
+ * The pages' tokens and fonts (`desktop/pages/shared/`): `tokens.css` is
+ * `desktop/build/tokens-css.ts` run over `tokens.json`, and each font ships with its licence.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -12,7 +10,6 @@ import { TOKENS_CSS, TOKENS_JSON, tokensCss } from "../../desktop/build/tokens-c
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const SHARED = join(ROOT, "desktop", "pages", "shared");
-const SWIFT_FONTS = join(ROOT, "app", "Sources", "DesignSystem", "Fonts");
 
 const SAMPLE = {
   about: "ignored",
@@ -38,7 +35,7 @@ test("the generator writes a property for each key, a number in px, each colour 
       "  --space-answer-width: 680px;",
       "}",
       "",
-      '[data-theme="light"] {',
+      ':root:not([data-theme]), [data-theme="light"] {',
       "  color-scheme: light;",
       "  --color-bg: #D8DCE3;",
       "  --color-side-raised: rgba(255,255,255,.16);",
@@ -48,6 +45,14 @@ test("the generator writes a property for each key, a number in px, each colour 
       "  color-scheme: dark;",
       "  --color-bg: #1B1B1B;",
       "  --color-side-raised: #303030;",
+      "}",
+      "",
+      "@media (prefers-color-scheme: dark) {",
+      ":root:not([data-theme]) {",
+      "  color-scheme: dark;",
+      "  --color-bg: #1B1B1B;",
+      "  --color-side-raised: #303030;",
+      "}",
       "}",
       "",
     ].join("\n"),
@@ -97,7 +102,8 @@ test("the themes tell the engine which they are, so that its own controls follow
   const css = tokensCss(SAMPLE);
   assert.match(css, /\[data-theme="light"\] \{\n {2}color-scheme: light;\n/);
   assert.match(css, /\[data-theme="dark"\] \{\n {2}color-scheme: dark;\n/);
-  assert.equal(css.match(/color-scheme/g)?.length, 2);
+  assert.match(css, /:root:not\(\[data-theme\]\) \{\n {2}color-scheme: dark;\n/);
+  assert.equal(css.match(/^ {2}color-scheme:/gm)?.length, 3);
 });
 
 test("a colour of each length the file may hold is written", () => {
@@ -169,12 +175,15 @@ test("every key of tokens.json has its property, each colour in both themes", ()
   assert.equal(count(themes.dark), Object.keys(tokens.colors).length);
 });
 
-test("the pages' fonts and their licences are the Swift app's files, byte for byte", () => {
-  const swift = readdirSync(SWIFT_FONTS).sort();
-  assert.equal(swift.length, 7, "three fonts (Inter has two files) and three licences");
-  assert.deepEqual(readdirSync(join(SHARED, "fonts")).sort(), swift);
-  for (const name of swift) {
-    const ours = readFileSync(join(SHARED, "fonts", name));
-    assert.ok(ours.equals(readFileSync(join(SWIFT_FONTS, name))), name);
-  }
+test("the pages' fonts ship with their licences", () => {
+  // Three families (Inter has two files) and the licence of each: the packed app copies the folder.
+  assert.deepEqual(readdirSync(join(SHARED, "fonts")).sort(), [
+    "InterVariable-Italic.ttf",
+    "InterVariable.ttf",
+    "JetBrainsMono[wght].ttf",
+    "LICENSE-Inter.txt",
+    "OFL-JetBrainsMono.txt",
+    "OFL-SpaceGrotesk.txt",
+    "SpaceGrotesk[wght].ttf",
+  ]);
 });

@@ -1,5 +1,5 @@
 /**
- * What a bot's set-up window shows (`BotSetupModelTests` of the Swift app: the folder field and its list, the pickers and the window's
+ * What a bot's set-up window shows (the folder field and its list, the pickers and the window's
  * words), and the bot's answer to each of its words as the reading keeps it.
  */
 import assert from "node:assert/strict";

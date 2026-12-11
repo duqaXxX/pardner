@@ -1,4 +1,4 @@
-/* The form window's sheets (ChannelSheet.swift, NameSheet.swift, `Field` of PairingScreens.swift). The window
+/* The form window's sheets (new channel, rename and the labelled field). The window
    takes this height (`window:fit`), so nothing here has a margin outside the form's own padding. */
 .pd-form {
   display: flex;
@@ -30,7 +30,7 @@
   font-weight: 600;
 }
 
-/* A plain field, as Swift's: the caret says where the focus is. */
+/* A plain field: the caret says where the focus is. */
 .pd-field-input {
   min-width: 0;
   padding: 7px calc(var(--space-gap) * 1.25);

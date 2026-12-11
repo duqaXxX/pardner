@@ -1,7 +1,7 @@
 /**
  * The address of a link or an image as Foundation spells it (`foundation-url.ts`), against `fixtures/inline-urls.json`:
  * the `absoluteString` of `NSURL(string:)` for each input. The gaps the file lists are held too, so that closing one
- * is noticed. The tests read the fixture and never run Swift.
+ * is noticed. The tests read the fixture alone.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

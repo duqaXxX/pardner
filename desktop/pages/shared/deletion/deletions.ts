@@ -1,5 +1,5 @@
 /**
- * The one deletion model of a window (`DeletionModel` of the Swift app; deletion design 3.8): a menu opens a question with `request`, the
+ * The one deletion model of a window (deletion design 3.8): a menu opens a question with `request`, the
  * alerts show it (`alerts.tsx`), and `Delete` hands the messages to the link. What is deleted leaves the screens when the link tells the
  * reading, so nothing here shows progress.
  */

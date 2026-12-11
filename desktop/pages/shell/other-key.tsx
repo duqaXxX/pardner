@@ -1,6 +1,6 @@
 /**
  * The bar over the main window while a relay answers with another key and no dial has reached the relay, and the question its button
- * asks (the Swift `OtherKeyBar` and `pairAgainAlert`). The question goes with the bar.
+ * asks. The question goes with the bar.
  */
 import { useState } from "react";
 import { Button } from "../shared/components/button.tsx";

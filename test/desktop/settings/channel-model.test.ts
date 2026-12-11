@@ -1,5 +1,5 @@
 /**
- * What the `Channel Settings…` window lists (`ChannelPanelTests` of the Swift app): a card per bot with a folder, read by the product's
+ * What the `Channel Settings…` window lists: a card per bot with a folder, read by the product's
  * reading from the bots' answers to `/bind` and their states, and when a card's `Change…` is on. Synthetic content.
  */
 import assert from "node:assert/strict";

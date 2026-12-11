@@ -1,4 +1,4 @@
-/** The acts on the sections: one in flight, the rest in the order made, the sentences, Move Up and Down (Swift's `SectionsModelTests`). */
+/** The acts on the sections: one in flight, the rest in the order made, the sentences, Move Up and Down. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REQUESTS, type Sent } from "../../../desktop/host-interface.ts";
@@ -261,7 +261,7 @@ test("the line can be set and cleared, and each change is told to who listens", 
 });
 
 test("a name the router would refuse is told with the name's sentence, in its turn and unsent", async () => {
-  // Swift sends it and the link answers `bad-input`; here the host refuses the shape before the link sees it.
+  // Sent, the link would answer `bad-input`; here the host refuses the shape before the link sees it.
   const long = "\u{1F600}".repeat(65);
   for (const act of [
     created(""),

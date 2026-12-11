@@ -1,7 +1,7 @@
 /**
  * The rules of the files a page draws (P4 U4): which bytes are an image, which name is an image's, which messages
- * draw files, how a call's one image is named, and a size in words. The ported cases are `MessageFilesTests` and
- * `ImageFileRowTests` of the Swift app; the sizes and the extensions are what Foundation gave on 2026-12-08
+ * draw files, how a call's one image is named, and a size in words.
+ * The sizes and the extensions are what Foundation gave on 2026-12-08
  * (`ByteCountFormatter` `.file`, `NSString.pathExtension`, macOS 27.2).
  */
 import assert from "node:assert/strict";
@@ -142,7 +142,7 @@ test("a size reads as the system writes a file's size, with the region's decimal
   assert.equal(byteSize(1_500_000, "it-IT"), "1,5 MB");
 });
 
-// MARK: a text file's first lines (the text cases of `FilePreviewTests`)
+// MARK: a text file's first lines
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 

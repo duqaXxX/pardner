@@ -1,5 +1,5 @@
 /**
- * The `Channel Settings…` window (`ChannelPanelView`): the bots set up in a channel, a card each, in the form window. It asks the bot
+ * The `Channel Settings…` window: the bots set up in a channel, a card each, in the form window. It asks the bot
  * nothing: `Change…` opens the bot's set-up window, which takes this one's place. What a card says is `botCards`.
  */
 import { useState, useSyncExternalStore } from "react";

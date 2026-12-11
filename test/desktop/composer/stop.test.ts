@@ -1,6 +1,6 @@
 /**
- * `Stop` and the words a thread's settings send (composer design 9): cases of Swift's `SessionSettingsComposerTests` for a thread's
- * composer, and of the activity row's `Stop` (`ThreadPanel.swift:365-405`): a control prompt to the session's bot in its thread.
+ * `Stop` and the words a thread's settings send (composer design 9): for a thread's
+ * composer, and the activity row's `Stop`: a control prompt to the session's bot in its thread.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

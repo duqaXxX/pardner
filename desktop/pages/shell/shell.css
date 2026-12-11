@@ -1,4 +1,4 @@
-/* The main window around the frame (`MainWindow.swift`, `ConnectionNotices.swift`): the other-key bar over the columns and the start cover over all. Before this Mac is paired the window is `pairing/screens`'. */
+/* The main window around the frame: the other-key bar over the columns and the start cover over all. Before this Mac is paired the window is `pairing/screens`'. */
 
 /* No text of the window's own is selected, so that Select All takes the conversation's pressed text alone
    (`shared/column/selection.ts`); a field keeps its own selection. */

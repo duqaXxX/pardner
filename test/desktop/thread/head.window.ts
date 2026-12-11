@@ -1,5 +1,5 @@
 /**
- * The thread's head in a real window (`ThreadPanel.swift`: the title, `SessionControls`, the close button and `SessionRow`): what it says,
+ * The thread's head in a real window: what it says,
  * what its `…` menu asks, how the session's line is drawn and cut, and text nobody trusted. Synthetic content.
  */
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-/** Where a drop lands: the act each dragged item and hovered place make, from the shown order alone (Swift's `SidebarDragTests`). */
+/** Where a drop lands: the act each dragged item and hovered place make, from the shown order alone. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REQUESTS } from "../../../desktop/host-interface.ts";

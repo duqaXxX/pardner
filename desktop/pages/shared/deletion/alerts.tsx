@@ -1,5 +1,5 @@
 /**
- * The alerts of every deletion (`DeletionAlerts` of the Swift app; deletion design 3.8): the question with Cancel and Delete, where Escape
+ * The alerts of every deletion (deletion design 3.8): the question with Cancel and Delete, where Escape
  * cancels, and the one that tells a deletion that was not taken. One shows at a time and the question goes first, so that no `Delete`
  * appears where an `OK` was clicked. The words are `ask.ts`'s and `deletions.ts`'s.
  */

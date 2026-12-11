@@ -1,6 +1,6 @@
 /**
- * The issue and pull request card in the app's own window (P8 plan 4; `GithubItem.swift` and `GithubViewer.swift`), with the cases of
- * `GithubViewerWindowTests` and the drawn ones of `GithubItemTests`: the card over the `inert` window, the list's copy and the answer,
+ * The issue and pull request card in the app's own window (P8 plan 4):
+ * the card over the `inert` window, the list's copy and the answer,
  * the checks, files and comments, references, arrows and closings, the links, long and hostile text. The rules are `item.test.ts`'s.
  * The list and the answers are the fixture the bot's code writes. Synthetic content.
  */

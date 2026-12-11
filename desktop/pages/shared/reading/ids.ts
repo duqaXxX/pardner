@@ -51,7 +51,7 @@ export function parseObject(text: unknown): Record<string, unknown> | undefined 
   }
 }
 
-/** A JSON number: finite, and no boolean (Swift's `number`). */
+/** A JSON number: finite, and no boolean. */
 export const jsonNumber = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
@@ -71,7 +71,7 @@ export const fromHex = (hex: Hex): Uint8Array =>
     Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16),
   );
 
-/** Hex text of an even number of digits, in either case (as Swift's `Data(hex:)`), written in lowercase; `bytes` is the length it must have. */
+/** Hex text of an even number of digits, in either case written in lowercase; `bytes` is the length it must have. */
 export function readHex(value: unknown, bytes?: number): Hex | undefined {
   if (typeof value !== "string" || value.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(value))
     return undefined;

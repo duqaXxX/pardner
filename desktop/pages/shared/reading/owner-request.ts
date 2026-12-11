@@ -77,7 +77,7 @@ const optional = <K extends string>(key: K, value: unknown) =>
   (typeof value === "string" ? { [key]: value } : {}) as { [P in K]?: string };
 
 /**
- * The order Foundation's `.sortedKeys` gives keys (`OwnerRequest.swift:92`), which is a collation and not the code units: digits compare as numbers
+ * The order Foundation's `.sortedKeys` gives keys, which is a collation and not the code units: digits compare as numbers
  * (`item2` before `item10`), a lower case letter comes before its capital, an accent after its letter, punctuation before digits. `Intl.Collator`
  * with `numeric` matches it on every list measured on 2026-12-07 (2,000 random lists of ASCII, accented Latin and emoji, and the hand lists of the
  * test); a random list that mixed accented Latin letters with a Greek capital differed. Two keys it calls equal are told apart as Foundation tells equal numbers apart (`x1` before `x01`,

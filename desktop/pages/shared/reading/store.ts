@@ -1,5 +1,5 @@
 /**
- * The page's one store of the reading model (plan 2.2 to 2.4; `ConversationModel` of the Swift app): it hears the link's readings and the
+ * The page's one store of the reading model (plan 2.2 to 2.4): it hears the link's readings and the
  * device list, takes them in order through one queue, and holds one snapshot, replaced only when the model or the history's state changed.
  * What it holds is the page's memory alone, emptied by a reset and by `stop()` (plan 3).
  */
@@ -22,7 +22,7 @@ import {
   takeViews,
 } from "./reading.ts";
 
-/** Where the reading of the older history stands (`HistoryModel`'s observed fields): a key is a channel's id, or it with a thread's key. */
+/** Where the reading of the older history stands: a key is a channel's id, or it with a thread's key. */
 export interface HistoryState {
   /** The start set is answered, until a relay restart asks again. */
   readonly loaded: boolean;
@@ -33,12 +33,19 @@ export interface HistoryState {
   readonly asking: ReadonlySet<string>;
   readonly done: ReadonlySet<string>;
   readonly answered: ReadonlySet<Hex>;
+  /** The channels whose first go ended on screen, until a reset: their column is drawn, before that it waits. */
+  readonly opened: ReadonlySet<Hex>;
   readonly floors: ReadonlyMap<Hex, number>;
   readonly boardAsking: boolean;
+  /** A board go ended on the board, until a reset: its rows are drawn, before that it waits. */
+  readonly boardOpened: boolean;
 }
 
 /** What the history's pages write: the rest of `HistoryState` the store makes from the link's events. */
-export type Paging = Pick<HistoryState, "asking" | "done" | "answered" | "floors" | "boardAsking">;
+export type Paging = Pick<
+  HistoryState,
+  "asking" | "done" | "answered" | "opened" | "floors" | "boardAsking" | "boardOpened"
+>;
 
 export interface ReadingSnapshot {
   readonly reading: ReadingState;
@@ -93,8 +100,10 @@ const START: HistoryState = {
   asking: new Set(),
   done: new Set(),
   answered: new Set(),
+  opened: new Set(),
   floors: new Map(),
   boardAsking: false,
+  boardOpened: false,
 };
 
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
@@ -141,7 +150,7 @@ function byDevice<V>(record: unknown, read: (value: unknown) => V | undefined): 
 }
 
 /**
- * One device list (`learn` of the Swift model): the person's own apps are the active ones, the own bots every one the log names, removed ones
+ * One device list: the person's own apps are the active ones, the own bots every one the log names, removed ones
  * too, and the bots' display names and avatars. The avatars' bytes are the event's own, a copy made for this page: the model keeps those very
  * arrays, so nothing here writes into them.
  */

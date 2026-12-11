@@ -1,5 +1,5 @@
 /**
- * The made keys in the Secure Enclave (design 2.2): the Swift app's `SecureEnclaveKeyStore` with the
+ * The made keys in the Secure Enclave (design 2.2), with the
  * CryptoKit calls made by the addon (`desktop/native/`). A key is a blob only this Mac's enclave can
  * use, kept in one file per key in the folder of the set (`<data>/keys/`). The blob is read for each
  * operation and dropped; it is not secret off this enclave.

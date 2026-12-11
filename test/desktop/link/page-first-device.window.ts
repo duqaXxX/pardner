@@ -1,6 +1,5 @@
 /**
- * The app's first device on a real relay, as a page makes it (P1 design 8; the scenarios of
- * `test/protocol/app-first-device.test.ts` and of `app-relay`'s enrolment and pin), and a second one
+ * The app's first device on a real relay, as a page makes it (P1 design 8), and a second one
  * that recovers with the first one's recovery key (P9 design 5): the running app, its router and its
  * link, the relay reached by name while the app's resolver rule is on. The keys are the Secure
  * Enclave's, in the run's own data folder, which is read after the sheet for the recovery key

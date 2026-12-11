@@ -1,5 +1,5 @@
 /**
- * Port of `MarkdownBlocks.hasWideDelimiterRow`: the bound that keeps a hostile table from costing more
+ * The check for a wide delimiter row: the bound that keeps a hostile table from costing more
  * than the parser's cost, which follows a delimiter row's cells.
  */
 import { WIDEST } from "./tree.ts";

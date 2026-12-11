@@ -1,7 +1,7 @@
 /**
- * The cases of the parity oracle, written as the Swift tests write them (`World` of `ConversationTests.swift`): a channel with alice (the owner)
+ * The cases of the parity oracle: a channel with alice (the owner)
  * and her bot, and the views the link would deliver for them, typed as the protocol's `MessageView` and `DeletionView` so that a drift of their
- * shape fails `tsc`. A world keeps the steps it was given: they are the case's JSON, which both the Swift recorder and the page's fold read.
+ * shape fails `tsc`. A world keeps the steps it was given: they are the case's JSON, which the page's fold reads.
  */
 
 import {
@@ -21,7 +21,7 @@ export const BOT = 3;
 /** A byte string in a case's JSON. */
 const HEX_KEY = "$hex";
 
-/** The effects of the link a step may hand the model, by the function of `ReadingModel` that takes each. */
+/** The effects of the link a step may hand the model, by the function of the reading model that takes each. */
 export type EventName = "names" | "arrangement" | "profile" | "usage" | "profile-write" | "dropped";
 
 /**
@@ -38,7 +38,7 @@ export type Step =
 export interface Case {
   /** The file's name, and the name of what it records. */
   name: string;
-  /** The Swift tests the case is made from, `Class.testName`. */
+  /** The tests of the removed app the case is made from, `Class.testName`. */
   from: string[];
   steps: Step[];
 }
@@ -173,7 +173,7 @@ export class World {
     this.#step({ views: views.map(toJson) });
   }
 
-  /** One message delivered, as the Swift tests' `deliver`: the next position unless `at` says one. */
+  /** One message delivered: the next position unless `at` says one. */
   deliver(d: Delivery): Ref {
     const place = d.at ?? this.position;
     if (d.at === undefined) this.position += 1;

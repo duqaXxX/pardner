@@ -1,7 +1,7 @@
 /**
  * The bot's state (paged-history design 4.8): the codecs of kind 18 (usage) and kind 8 (a channel's
  * state), and the vectors of bot-state.json, written apart from the package by a generator of their own.
- * The joined script and JavaScriptCore run the same file (joined.test.ts, jsc.test.ts).
+ * The joined script runs the same file (joined.test.ts).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

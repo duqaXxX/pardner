@@ -1,5 +1,5 @@
 /*
- * The sidebar (MainWindow.swift `Sidebar`, `SidebarHeader`, `Section`, `userRow`; SidebarSections.swift `SectionHeader`): the header
+ * The sidebar: the header
  * stays at the top, the list scrolls, the foot stays at the bottom. The title bar is hidden under the header, whose empty part moves the
  * window. A list clips what is wider than it: it never scrolls sideways.
  */
@@ -180,7 +180,7 @@
   color: var(--color-side-del-text);
 }
 
-/* `SectionNameField`: 28 high on the sidebar's surface, a refusal under it. As a plain text field, it draws no ring: its caret shows. */
+/* The name field: 28 high on the sidebar's surface, a refusal under it. As a plain text field, it draws no ring: its caret shows. */
 .pd-side-field {
   display: flex;
   flex-direction: column;
@@ -275,7 +275,7 @@
 }
 
 /*
- * The drag (`drag.ts`; SidebarDrag.swift `DropZone`): where a drop would land, a 2 px line at the zone's edge or a 1.5 px outline around
+ * The drag (`drag.ts`): where a drop would land, a 2 px line at the zone's edge or a 1.5 px outline around
  * it, and the pill with the row's text that follows the pointer.
  */
 .pd-side-list :is([data-drop="top"], [data-drop="bottom"]) {

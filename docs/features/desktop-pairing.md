@@ -2,12 +2,10 @@
 
 Back to [Features](../features.md).
 
-The screens the Electron app's main window (`desktop/`) shows until this Mac is paired. The words, sizes and
-behaviours follow the Swift app's, in [The app: settings and the system](app-settings-and-system.md). The
+The screens the Electron app's main window (`desktop/`) shows until this Mac is paired. The
 link behind them, with its phases and the sentences of its faults, is in [the link](desktop-link.md).
 
-The Electron app is not shipped. The Swift app is the app in use. The Electron app reads none of the Swift app's
-keys or pairing, so a Mac that starts it for the first time shows these screens.
+The Electron app is not shipped. A Mac that starts it for the first time shows these screens.
 
 The functions of this page:
 
@@ -109,7 +107,7 @@ The functions of this page:
 
 - `Recover with your recovery key` asks `Person id`, `Relay address` and `Relay public key`. Pasting what the
   sheet's `Copy` gave into any of the three fields fills all three. A pasted block of lines that does not hold
-  them says so and changes nothing. The Swift app's `Paste` button is not there. From a removed Mac, or one
+  them says so and changes nothing. There is no `Paste` button. From a removed Mac, or one
   whose keys are missing, a line says that `Continue` erases the old keys first.
 - `Type your recovery key` takes the key as the sheet's `Type it back` does: dots, never a character, and no
   paste into the field. It has the focus as it appears and keeps it when you click elsewhere. `Use this key`,

@@ -1,7 +1,7 @@
 /**
  * The first mention of a bot not set up (composer design 4, plan 5.6): when a message holds for the set-up, where the page may ask for one
- * (`canBind`), and the words of its three answers. Cases of Swift's `BotSetupModelTests` that are the composer's side, `ChannelsModelTests`
- * for `canBind` and `SessionSettingsComposerTests` for `isSetUp`.
+ * (`canBind`), and the words of its three answers. The composer's side, with
+ * `canBind` and `isSetUp`.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

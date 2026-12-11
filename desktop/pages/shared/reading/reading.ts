@@ -1,6 +1,6 @@
 /**
- * The reading model (`ReadingModel` of the Swift app, with `BotProfile`, `ShownNames`, `ShownArrangement`, `ShownProfile` and
- * `ShownProfileWrite`): what the screens draw of what the link delivered, as a value. Each function takes a state and gives the next one, the
+ * The reading model:
+ * what the screens draw of what the link delivered, as a value. Each function takes a state and gives the next one, the
  * same object when the event changes nothing, and shares every part it did not change (plan 4); nothing it is given is written. A value of an
  * unexpected shape is skipped, never thrown at (plan 2.1).
  */
@@ -386,7 +386,7 @@ export function takeProfileWrite(state: ReadingState, effect: unknown): ReadingS
 
 /**
  * A list without a repeated entry: each stays at its first place, so no two rows of a list share an identity. Two spellings of one text (composed
- * and decomposed accents) are one entry, as Swift's `Set<String>` takes them by canonical equivalence; the first spelling is kept.
+ * and decomposed accents) are one entry, by canonical equivalence; the first spelling is kept.
  */
 function unique(values: string[]): string[] {
   const seen = new Set<string>();

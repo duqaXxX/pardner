@@ -246,7 +246,7 @@ export default async function (running: Running) {
   app.emit("activate", {}, false);
   const minimised = [...done];
 
-  // Leaving the paired screen with the main window closed shows it, as Swift.
+  // Leaving the paired screen with the main window closed shows it.
   const says = windows.phase.bind(windows);
   const after = (phase: Parameters<typeof says>[0]) => {
     says(phase);

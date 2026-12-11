@@ -1,8 +1,8 @@
 /**
- * The scenarios of R2b: the Swift tests of the reading model that need the channel (`channel.ts`) and the model (`reading.ts`): routing, controls and
+ * The scenarios of R2b: the cases of the reading model that need the channel (`channel.ts`) and the model (`reading.ts`): routing, controls and
  * hidden words, a bot's state, a bind answer, a panel's request, a click, deletions, drops and rebuilds, names, the arrangement, profiles and usage.
- * Each is written as its Swift test writes it, with the test's own assertions where the page's model can answer them; the Swift recorder folds the
- * same steps and `parity.test.ts` compares the whole model after each. `scenarios.ts` holds the thread's.
+ * Each carries its own assertions where the page's model can answer them; `expected/` was recorded folding the
+ * same steps, and `parity.test.ts` compares the whole model after each. `scenarios.ts` holds the thread's.
  */
 import assert from "node:assert/strict";
 import type { Channel } from "../../../../desktop/pages/shared/reading/channel.ts";
@@ -62,7 +62,7 @@ const state = (o: Record<string, unknown> = {}) => ({
 const DEFAULTS_A = { model: "a", effort: "a", mode: "normal" };
 const DEFAULTS_B = { model: "b", effort: "b", mode: "plan" };
 
-// MARK: ConversationTests, deletions, withdrawals, rebuilds, drops
+// MARK: deletions, withdrawals, rebuilds, drops
 
 scenario(
   "a-deletion-takes-what-it-covers-and-nothing-is-drawn-in-its-place",
@@ -468,9 +468,9 @@ scenario(
   },
 );
 
-// MARK: ConversationTests, control prompts, the bot's line to a top-level prompt, names
+// MARK: control prompts, the bot's line to a top-level prompt, names
 
-/** A stopped turn: a prompt, the bot's work, a `/stop` control and everything the bot writes to it (`stopped` of ConversationTests). */
+/** A stopped turn: a prompt, the bot's work, a `/stop` control and everything the bot writes to it. */
 function stopped(w: World, control = true) {
   const root = prompt(w, "build it");
   start(w, root);
@@ -879,9 +879,9 @@ scenario(
   },
 );
 
-// MARK: ConversationTests, the bind answer
+// MARK: the bind answer
 
-/** A `/bind` prompt and the bot's line under it, which carries the bind field unless `bind` is null (`bindAnswer` of ConversationTests). */
+/** A `/bind` prompt and the bot's line under it, which carries the bind field unless `bind` is null. */
 function bindAnswerOf(
   w: World,
   o: {
@@ -983,7 +983,7 @@ scenario(
   },
 );
 
-// MARK: LinesTests
+// MARK: lines
 
 scenario(
   "the-answer-replaces-the-segments-when-a-part-did-not-open-on-this-device",
@@ -1121,9 +1121,9 @@ scenario(
   },
 );
 
-// MARK: FileContentTests
+// MARK: a file's content
 
-/** A session with the bot started, and the clicks and files of its path (`Scene` of FileContentTests). */
+/** A session with the bot started, and the clicks and files of its path. */
 function fileScene(w: World) {
   const session = prompt(w, "read it");
   start(w, session);
@@ -1306,7 +1306,7 @@ scenario(
   },
 );
 
-// MARK: SessionSettingsTests, the words the app sends and the bot's answers
+// MARK: the words the app sends and the bot's answers
 
 const OPUS_PLAN = { model: "opus", effort: "high", mode: "plan" };
 const DEFAULT = { model: "default", effort: "default", mode: "normal" };
@@ -1704,7 +1704,7 @@ scenario(
   },
 );
 
-// MARK: BotStateTests, a bot's state (kind 8), and the usage
+// MARK: a bot's state (kind 8), and the usage
 
 const bound = (w: World, bot = BOT) => ch(w).bound.get(hexOf(bot, 32));
 
@@ -2150,7 +2150,7 @@ scenario(
   },
 );
 
-// MARK: BindControlTests, a bind answer per bot and the hidden control `/bind`
+// MARK: a bind answer per bot and the hidden control `/bind`
 
 const bindWord = (w: World, text = "/bind /srv/code/demo", to = BOT) =>
   w.deliver({ kind: 2, from: ALICE, json: { text, control: true }, to });
@@ -2425,7 +2425,7 @@ scenario(
   },
 );
 
-// MARK: PanelReadingTests, a panel's request and its answers
+// MARK: a panel's request and its answers
 
 const ABOUT = { channel: "ab".repeat(32) };
 
@@ -3106,7 +3106,7 @@ scenario(
   },
 );
 
-// MARK: branches the mutants of channel.ts showed the cases above did not reach (Swift's own lines, recorded)
+// MARK: branches the mutants of channel.ts showed the cases above did not reach (recorded)
 
 scenario(
   "a-click-the-bot-started-is-cut-or-not-read-and-an-answer-with-a-text-is-a-refusal",
@@ -3347,7 +3347,7 @@ scenario(
   },
 );
 
-// MARK: what the mutants of reading.ts showed no case reached (Swift's own lines, recorded)
+// MARK: what the mutants of reading.ts showed no case reached (recorded)
 
 scenario(
   "a-message-and-the-deletion-that-covers-it-in-one-batch",

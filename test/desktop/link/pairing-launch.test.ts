@@ -1,6 +1,6 @@
 /**
  * The pairing controller's launch table, its faults, Pair again, Retry, this device removed and the
- * join's wait (P1 design 2.5), ported from the frozen app's `PairingControllerTests`, with a
+ * join's wait (P1 design 2.5), with a
  * connection the test speaks for. The device keys are the fake enclave's.
  */
 import assert from "node:assert/strict";

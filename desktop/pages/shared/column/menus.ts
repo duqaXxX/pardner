@@ -1,5 +1,5 @@
 /**
- * What the context menu of a row holds (`MessageMenu`, `exchangeMenu` and the segment's menu of the Swift app), with no DOM so that Node
+ * What the context menu of a row holds, with no DOM so that Node
  * tests it. A row is named by keys alone and read from the reading as it stands: a native menu answers late, and the same names give what is
  * held then, or nothing.
  */
@@ -47,7 +47,7 @@ export function actsOf(
   if (spot.is === "message" || spot.is === "notice") {
     const message = held.messages.find((one) => one.key === spot.key);
     if (!message) return undefined;
-    // A notice's one entry copies it whole, as the Swift app's system event does.
+    // A notice's one entry copies it whole.
     const label =
       spot.is === "notice" ? "Copy" : copyLabel(message, isBot(message.sender, reading));
     return {

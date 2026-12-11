@@ -1,4 +1,4 @@
-/* The Files panel (`FilesPanel.swift`, `FilesPanelContent.swift`): the header's line, the filter and the tree. */
+/* The Files panel: the header's line, the filter and the tree. */
 
 /* One line while it fits; else the machine's words go under the folder's name, and the age stays beside it. */
 .pd-files-meta {

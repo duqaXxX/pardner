@@ -31,7 +31,7 @@ started from a message, and a relay started here has no one to serve.
 ## Requirements
 
 - For the bot: macOS 13 or later, on a Mac that stays awake. The daemon runs as a LaunchAgent in
-  your login session. The app needs macOS 15 or later.
+  your login session. The app needs macOS 13 or later too.
 - Claude Code logged in with a claude.ai subscription, and [Node 26.5.1](https://nodejs.org/) or
   later. It can sit beside the Node your terminal uses: see
   [A Node of its own](docs/setup.md#a-node-of-its-own).

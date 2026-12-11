@@ -1,4 +1,4 @@
-/** The answer name through Web Crypto (`AnswerNameTests`): every `answer-name` vector of the protocol, as the Swift test reads them. */
+/** The answer name through Web Crypto: every `answer-name` vector of the protocol. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answerName } from "../../../desktop/pages/shared/reading/answer-name.ts";

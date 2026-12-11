@@ -1,4 +1,4 @@
-/** The bots the usage boxes are made of (`listedBots` of the Swift app): the sidebar's and, later, the menu bar panel's. */
+/** The bots the usage boxes are made of: the sidebar's and, later, the menu bar panel's. */
 import type { DevicesState } from "../../../host-interface.ts";
 import { botName } from "../reading/naming.ts";
 import type { ReadingState } from "../reading/reading.ts";

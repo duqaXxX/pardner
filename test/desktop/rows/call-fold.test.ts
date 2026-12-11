@@ -1,6 +1,6 @@
 /**
  * The finished calls folded into one line (#27): the words of a fold, what breaks a run and what keeps its own row, the fold's identity
- * across a rebuild, and the space round a call. The model cases of the Swift `CallFoldTests`.
+ * across a rebuild, and the space round a call.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

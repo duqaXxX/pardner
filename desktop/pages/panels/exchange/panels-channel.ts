@@ -1,5 +1,5 @@
 /**
- * The hidden Panels channel (`PanelsChannel` of the Swift app): one channel of the person's alone, found or made the first time a panel
+ * The hidden Panels channel: one channel of the person's alone, found or made the first time a panel
  * asks for it and named in the arrangement beside the sections, through which the panels' requests and answers travel so that no other
  * member of a channel holds their key. The main window's alone: an issue window is given the resolved channel.
  */

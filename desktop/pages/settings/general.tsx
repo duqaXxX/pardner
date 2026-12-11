@@ -1,6 +1,6 @@
 /**
  * The General pane (`GeneralPane`): how the app looks and what it shows on this Mac, and whether it
- * starts at login, which the Swift app has no row for.
+ * starts at login.
  */
 import { useEffect, useState } from "react";
 import type { Results } from "../../host-interface.ts";
@@ -9,6 +9,7 @@ import { ChoiceRow, Pane, YesNoRow } from "./pane.tsx";
 import { storePref, usePrefs } from "./source.ts";
 
 const APPEARANCES = [
+  ["System", "System"],
   ["Light", "Light"],
   ["Dark", "Dark"],
 ] as const;

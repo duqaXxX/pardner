@@ -79,7 +79,7 @@ export interface System {
   popMenu(id: number, entries: MenuEntry[]): Promise<number | null>;
   loginItem(): LoginItem;
   setLoginItem(on: boolean): LoginItem;
-  /** The app's Light or Dark, which the menus and the panels macOS draws for it follow. */
+  /** The app's appearance, which the pages' `prefers-color-scheme`, the menus and the panels macOS draws for it follow. */
   appearance(value: Prefs["appearance"]): void;
 }
 

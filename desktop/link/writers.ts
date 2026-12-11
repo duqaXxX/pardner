@@ -1,7 +1,7 @@
 /**
  * The app's writers of the protocol (P1 design 2.6): the draft `channels:send` asks for, kinds 1, 2
- * and 10, as the frozen app's `ComposerModel`, `RequestCardModel`, `FileOpener` and `PanelExchange`
- * write them. The page never writes a content or a header. A content is JSON with sorted keys inside the encrypted
+ * and 10.
+ * The page never writes a content or a header. A content is JSON with sorted keys inside the encrypted
  * body, the one place a serializer is allowed (crypto.md 3).
  */
 import { toHex } from "../../src/protocol/bytes.ts";
@@ -12,7 +12,7 @@ import { bytesOf, referenceOf } from "./host-values.ts";
 import { isRecord } from "./store-disk.ts";
 
 /**
- * The most bytes a content takes, the frozen app's limit: the relay's frame is 1,048,576 bytes with
+ * The most bytes a content takes: the relay's frame is 1,048,576 bytes with
  * the message's header, its seal and the files' list.
  */
 export const MAX_CONTENT = 1_000_000;

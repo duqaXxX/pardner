@@ -1,4 +1,4 @@
-/** A call's path and title as drawn (the Swift `ToolPath` and `ToolTitle`, with their `ThreadColumnTests` cases). */
+/** A call's path and title as drawn. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { relativePath, titleParts } from "../../../desktop/pages/shared/rows/tool-title.ts";

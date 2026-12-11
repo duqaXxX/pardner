@@ -1,6 +1,6 @@
 /**
- * What a message's files, a call's images and a call's path open in the file viewer (P8 plan 4, "The viewer card"; `FileRow`, `ThumbnailView`,
- * `LineRow.openFile` and `LongBlock.file` of the Swift app): the target of each, which the viewer's arrows must find in the thread's files, and
+ * What a message's files, a call's images and a call's path open in the file viewer (P8 plan 4, "The viewer card"):
+ * the target of each, which the viewer's arrows must find in the thread's files, and
  * when there is none. Synthetic content.
  */
 import assert from "node:assert/strict";

@@ -1,5 +1,5 @@
 /**
- * The drag in the sidebar (sidebar sections design 7, "The drag"; nested sections design 5), ported from the Swift `SidebarDrag`: the place
+ * The drag in the sidebar (sidebar sections design 7, "The drag"; nested sections design 5): the place
  * the pointer stands for in a drop zone, and the act a drop there makes, from the shown order alone. The mark and the drop ask the same.
  */
 import type { Hex } from "../../shared/reading/ids.ts";

@@ -1,4 +1,4 @@
-/** The channel on screen and where the choice goes when it leaves (deletion design 3.8), ported from the Swift `MainWindow`. */
+/** The channel on screen and where the choice goes when it leaves (deletion design 3.8). */
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { SidebarChannel } from "../../shared/reading/sidebar-types.ts";
 

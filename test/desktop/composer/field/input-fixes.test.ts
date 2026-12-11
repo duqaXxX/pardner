@@ -1,7 +1,7 @@
 /**
  * The review round of U5c: what a copied file's name is, what a copy writes for a chip with no marker, how a long paste and each edit
  * cost, what the card is told of an edit, a chip that arrives during a composition, the tools' commit through the editor, and the
- * format shortcuts (Swift refuses Command-Shift-B and Command-Shift-I). The page's events are the window tests'; these are the
+ * format shortcuts (Command-Shift-B and Command-Shift-I are refused). The page's events are the window tests'; these are the
  * decisions under them, run in Node.
  */
 import assert from "node:assert/strict";
@@ -340,7 +340,7 @@ test("a formatting type of beforeinput says that a tool applied, at a caret and 
   assert.equal(editor.input("formatBold", null), false);
 });
 
-// ---- row 14: the format shortcuts are Swift's, and the editor commits the tools' result
+// ---- row 14: the format shortcuts, and the editor commits the tools' result
 
 const key = (name: string, more: Partial<KeyInfo> = {}): KeyInfo => ({
   key: name,

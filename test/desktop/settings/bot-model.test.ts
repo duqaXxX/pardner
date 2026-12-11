@@ -1,6 +1,6 @@
 /**
- * The `Edit bot` form's state, over calls the test records and answers (the cases of Swift's
- * `BotAvatarFormTests` and of the Edit form in `BotNamingTests`). A form closed or opened on another
+ * The `Edit bot` form's state, over calls the test records and answers (the form's
+ * cases, the picture's among them). A form closed or opened on another
  * bot is another page, so no case drops an answer of the one before.
  */
 import assert from "node:assert/strict";

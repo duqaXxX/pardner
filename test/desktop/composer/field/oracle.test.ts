@@ -1,7 +1,7 @@
 /**
- * `testTheMarksTheWriterEmitsAreTheMarksTheReaderReturns` of Swift's `ComposerMarkdownTests`, ported: texts of two to four runs
+ * The marks the writer emits are the marks the reader returns: texts of two to four runs
  * made of the same pieces and marks, with the same generator and seed, are written by the writer and read back; the text must come
- * back and each character keep its marks, by the test's own allowance for blanks and punctuation. Swift reads with Foundation's
+ * back and each character keep its marks, by the test's own allowance for blanks and punctuation. The generator's reader was Foundation's
  * `AttributedString(markdown:)`; here the reader is the app's port of it (`shared/markdown/parse.ts`, which passed the whole oracle
  * in probe C: 55,884 texts, 0 failures). A sample of 5,000 texts keeps this run short: the full one is the probe's script.
  */

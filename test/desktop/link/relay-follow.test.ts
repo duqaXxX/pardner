@@ -1,7 +1,7 @@
 /**
- * The link's driver against a real relay, the other side played by the scripted device (the scene of
- * the Swift app's `testTheLinkProvesFollowsSubmitsRestartsAndIsRemoved`): it proves under the
- * exporter's label, follows what a second device submits, submits an item of its own, reads again
+ * The link's driver against a real relay, the other side played by the scripted device: it
+ * proves under the exporter's label,
+ * follows what a second device submits, submits an item of its own, reads again
  * after the relay restarts, and dials on after its removal. The relay is reached by name.
  */
 import assert from "node:assert/strict";

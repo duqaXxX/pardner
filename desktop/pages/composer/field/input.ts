@@ -145,7 +145,7 @@ export function bindInput(
     e.preventDefault();
     if (editor.composing || !root.isContentEditable) return;
     sync();
-    // An empty text is written too, as a copy does and Swift's `writeSelection` does for chips with no marker; none is nothing cut.
+    // An empty text is written too, as a copy of chips with no marker writes one; null means nothing was cut.
     const text = editor.cut();
     if (text !== null) e.clipboardData?.setData("text/plain", text);
   });

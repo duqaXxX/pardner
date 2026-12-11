@@ -1,5 +1,5 @@
 /**
- * The New issue window's content (`IssueWindow`, `IssueChooser` and `IssueFields` of the Swift app): the chooser of the repository's
+ * The New issue window's content: the chooser of the repository's
  * templates when the bot has any, then the title and the text (or a form's fields), the line of what the last request came to, and Create,
  * which Return presses outside a field of several lines. Names, descriptions, labels, options and the bot's sentences are another device's
  * text, drawn as React children; a link asks before it opens.
@@ -345,7 +345,7 @@ function TextField({ text, hint, set }: { text: string; hint: string; set(text: 
   );
 }
 
-/** A field of several lines that grows with its text between the heights its class gives, as Swift's vertical field does. */
+/** A field of several lines that grows with its text between the heights its class gives. */
 function Area(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
   const area = useRef<HTMLTextAreaElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the height is measured again each time the text changes

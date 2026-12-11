@@ -1,12 +1,12 @@
 /**
- * A session's row of the board (`SessionRowView` of the Swift app): the state's icon, the title with the dot of an unread reply, the line
+ * A session's row of the board: the state's icon, the title with the dot of an unread reply, the line
  * of sections, `#channel`, bot and detail, the pill, the buttons and the time. The whole row opens the thread; the detail of an approval
  * opens the request's card (in a popover, or in the row for the menu bar panel, whose window can draw nothing outside itself), and
  * `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line (`white-space: nowrap` in `row.css`:
  * a line break in a tool's name cannot take what follows it off the line).
  *
  * A press on any of the row's buttons focuses nothing, and the list takes the keyboard (`onKeys`): a press dragged away from `Allow`
- * would otherwise leave it focused for a Return to press, as the Swift app's buttons, which take no focus, never do.
+ * would otherwise leave it focused for a Return to press.
  */
 import {
   type CSSProperties,
@@ -52,7 +52,7 @@ export interface RowProps {
   onKeys(): void;
 }
 
-/** The pill's colours, by the group of colours of the Swift app's `colors(of:)`. */
+/** The pill's colours, by the group of colours. */
 const TONE: Record<Chip, "agent" | "brand" | "plain" | "bad" | "quiet"> = {
   "Needs approval": "agent",
   "Asked you": "agent",
@@ -163,7 +163,7 @@ function Whole({
   useLayoutEffect(() => {
     const element = box.current as HTMLDivElement;
     element.showPopover();
-    // Its own Escape closes it, as a Swift popover does; the card has the keyboard only when it is clicked or reached by Tab.
+    // Its own Escape closes it, as a popover does; the card has the keyboard only when it is clicked or reached by Tab.
     element.focus({ preventScroll: true });
     // On the document in the bubble phase: after the card's own (a card with a button for Escape takes it first), before the frame's on
     // the window, which would close the thread's panel too. Not on the popover: after a selection the focus is on the body.

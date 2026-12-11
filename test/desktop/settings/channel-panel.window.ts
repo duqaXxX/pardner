@@ -1,5 +1,5 @@
 /**
- * The `Channel Settings…` window in a real window (`ChannelPanelView`): its words and cards, what `Change…` asks and when it is off, and
+ * The `Channel Settings…` window in a real window: its words and cards, what `Change…` asks and when it is off, and
  * another device's text. What a card says is in `channel-model.test.ts`. The host is the product's router for a form window bound to the
  * channel, so a window it may not open fails here.
  */

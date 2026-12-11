@@ -1,4 +1,4 @@
-/** Which bots are there (`LinkModel.botLight` of the Swift app), from the link's light and the set `link:present` says is connected. */
+/** Which bots are there, from the link's light and the set `link:present` says is connected. */
 import type { Events } from "../../host-interface.ts";
 import type { Hex } from "./reading/ids.ts";
 

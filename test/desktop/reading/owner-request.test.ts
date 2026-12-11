@@ -1,4 +1,4 @@
-/** A request of the bot's as the cards read it (`testTheRequestsFieldsAreReadByType` and `testAMessageExposesItsRequest`): by type, from the body the bot wrote. */
+/** A request of the bot's as the cards read it: by type, from the body the bot wrote. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readMessage } from "../../../desktop/pages/shared/reading/message.ts";
@@ -220,7 +220,7 @@ test("a permission's input is indented JSON with its keys sorted, nested and emp
 });
 
 /**
- * The order Foundation's `JSONSerialization` gives these keys with `.sortedKeys` (`OwnerRequest.swift:92`), measured on macOS 27.2 on 2026-12-07
+ * The order Foundation's `JSONSerialization` gives these keys with `.sortedKeys`, measured on macOS 27.2 on 2026-12-07
  * with `String(decoding:)` of `data(withJSONObject:options:[.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])`: a collation, not the code
  * units. Each list is one object; the lists that hold two keys Foundation folds into one (`é` and `e` with an accent) are left out.
  */

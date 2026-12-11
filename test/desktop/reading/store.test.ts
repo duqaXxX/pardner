@@ -1,5 +1,5 @@
 /**
- * The page's store (plan 2.2 to 2.4): `ConversationModelTests` of the Swift app, then what the page adds: the one queue and its answer names,
+ * The page's store (plan 2.2 to 2.4): what it holds, then what the page adds: the one queue and its answer names,
  * `stop()`, one notification an event, the light mode, the history's state and the seam its pages are wired to.
  */
 import assert from "node:assert/strict";
@@ -135,7 +135,7 @@ function holdDigests(t: TestContext): () => Promise<void> {
   };
 }
 
-// MARK: ConversationModelTests
+// MARK: the store's cases
 
 test("deliveries and profiles reach the model, and a reset empties it", () => {
   const { link, store } = started();
@@ -841,8 +841,10 @@ test("a reset empties the whole of the history's state, whatever its pages left 
     asking: new Set([CHANNEL]),
     done: new Set([CHANNEL]),
     answered: new Set([CHANNEL]),
+    opened: new Set([CHANNEL]),
     floors: new Map([[CHANNEL, 4]]),
     boardAsking: true,
+    boardOpened: true,
   });
   link.reading({ is: "reset" });
   assert.deepStrictEqual(store.snapshot().history, {
@@ -852,8 +854,10 @@ test("a reset empties the whole of the history's state, whatever its pages left 
     asking: new Set(),
     done: new Set(),
     answered: new Set(),
+    opened: new Set(),
     floors: new Map(),
     boardAsking: false,
+    boardOpened: false,
   });
 });
 

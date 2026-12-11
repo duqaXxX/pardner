@@ -36,7 +36,8 @@ function seal(
   } catch {
     // Only the encoding of the caller's values runs here, and it throws only on a value outside its
     // field (a key, an id or a proof of the wrong length, an unknown kind): a refusal the caller
-    // handles, never an exception thrown across JavaScriptCore. The package has no `instanceof`.
+    // handles, never an exception thrown across a JSContext's boundary (a future iPhone shell). The
+    // package has no `instanceof`.
     return fail("bad-input");
   }
   const sig = platform.sign(signName, signed);

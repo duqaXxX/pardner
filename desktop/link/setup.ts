@@ -1,6 +1,6 @@
 /**
- * Becoming a person's device (device pairing design 3.5 and 3.7; the frozen app's `setUp` and
- * `join`): the first device on a fresh relay, and a device that joins. The form is checked before
+ * Becoming a person's device (device pairing design 3.5 and 3.7):
+ * the first device on a fresh relay, and a device that joins. The form is checked before
  * anything is written; `keys-made` is written before the keys, so that keys with no pairing are only
  * ever a fault; and nothing that carries entry 0 is written before the sheet is confirmed.
  */

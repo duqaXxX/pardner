@@ -1,6 +1,5 @@
 /**
- * Where a card stands, in the plan's order, and what one press does to its entry: the cases of Swift's `RequestCardTests` after a reply,
- * under its names.
+ * Where a card stands, in the plan's order, and what one press does to its entry: the cases after a reply.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

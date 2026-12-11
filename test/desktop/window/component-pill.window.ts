@@ -10,7 +10,7 @@ before(async () => {
 });
 after(() => page.close());
 
-/** Each tone's text and ground: the Swift pill's, by token. */
+/** Each tone's text and ground: the pill's, by token. */
 const TONES = [
   ["good", "--color-brand-text", "--color-brand-soft"],
   ["bad", "--color-del-text", "--color-del-bg"],

@@ -1,5 +1,5 @@
 /**
- * The head the three panels of the right column share (`SidePanelFrame` of the Swift app): the selector, the panel's own buttons and the
+ * The head the three panels of the right column share: the selector, the panel's own buttons and the
  * close button, then the panel's muted lines, 16 px each, over one line.
  */
 import type { ReactNode } from "react";

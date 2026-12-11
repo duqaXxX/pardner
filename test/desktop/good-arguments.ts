@@ -386,7 +386,7 @@ export const PANEL_FIELDS = {
 
 export const BOUND = ["issue"] as const;
 export const OWN = { channel: ID, bot: ID };
-/** What the bound issue page sends (`PanelExchange.ask`), and the panel it names. */
+/** What the bound issue page sends, and the panel it names. */
 export const FORM = {
   issue: {
     is: "prompt",

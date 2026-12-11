@@ -1,7 +1,6 @@
 /**
  * The recovery key's two ways through the link (the sheet that shows one, the entry that takes one;
- * P1 design 2.2, O2, O3) and the resume of a stored recovery (recovery design 2.7), ported from the
- * frozen app's `PairingControllerTests` and `RecoveryControllerTests`.
+ * P1 design 2.2, O2, O3) and the resume of a stored recovery (recovery design 2.7).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

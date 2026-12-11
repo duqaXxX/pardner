@@ -1,5 +1,5 @@
 /**
- * The composer window's page (P7 plan 5.5, `ComposerWindow.swift`): it asks what the window was opened with and draws that place's card, which
+ * The composer window's page (P7 plan 5.5): it asks what the window was opened with and draws that place's card, which
  * reads and sets the draft of the main process as the small composer's does. A window with no place to draw closes. Return is a new line here and
  * Command-Return sends.
  */

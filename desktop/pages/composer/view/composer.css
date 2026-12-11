@@ -1,6 +1,6 @@
 /*
- * The composer's card and the rows on their way (`ComposerView.swift`, `SessionSettingsView.swift`). The card stands alone on the messages' ground,
- * 20 from its sides and its foot, the same in the conversation and in the thread panel. Sizes are the Swift views' own: a tool is 28 by 28, the
+ * The composer's card and the rows on their way. The card stands alone on the messages' ground,
+ * 20 from its sides and its foot, the same in the conversation and in the thread panel. A tool is 28 by 28, the
  * send button 38 by 30, the card's corners the container's radius.
  */
 .pd-composer {
@@ -76,7 +76,7 @@
 /* The host of the field: the field's own code writes inside it, React never does. It scrolls (`.scroll`) past its maximum. */
 .pd-composer-field {
   min-height: 58px;
-  /* Swift's field grows from two lines to eight and then scrolls: eight 17 px lines and the padding. */
+  /* The field grows from two lines to eight and then scrolls: eight 17 px lines and the padding. */
   max-height: 160px;
   padding: 12px 14px;
   /* The host scrolls on both axes (`.scroll`): a long string with no break wraps, and no horizontal bar appears. */
@@ -471,7 +471,7 @@
   margin-inline-start: -16px;
 }
 
-/* The files above the field: an icon, the name and a button that removes the file (`AttachmentChips`). */
+/* The files above the field: an icon, the name and a button that removes the file. */
 .pd-composer-files {
   display: flex;
   gap: 8px;
@@ -669,7 +669,7 @@
   outline-offset: 1px;
 }
 
-/* The composer's own window: the card takes all of it and its field grows with it, as `ComposerView` with `inWindow`. */
+/* The composer's own window: the card takes all of it and its field grows with it. */
 .pd-composer[data-window] {
   flex: 1;
   min-height: 0;

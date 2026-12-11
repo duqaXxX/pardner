@@ -1,14 +1,14 @@
 /**
- * What Swift's field does where its own sources only call the platform, measured on macOS 27 on 2026-12-09 and kept as data:
+ * What the macOS text field of the app's design does where only the platform decides, measured on macOS 27 on 2026-12-09 and kept as data:
  *   - `fixtures/appkit-word-deletes.json`: NSTextView's `deleteWordBackward` and `deleteWordForward` on 41 texts, at every
  *     grapheme boundary: [text, [[caret, "B" or "F", deleted from, deleted to]]]. A text view in a scratch program.
- *   - `fixtures/foundation-link-addresses.json`: what `ComposerFormat.address` (Swift's own lines, compiled alone) gives for
+ *   - `fixtures/foundation-link-addresses.json`: what `ComposerFormat.address` (the removed app's lines, compiled alone) gives for
  *     87 typed addresses, the absolute string of the URL or null.
- *   - `fixtures/foundation-paragraph-separators.json`: what `paragraphRange`, Swift's own paragraph split and a paste into NSTextView
+ *   - `fixtures/foundation-paragraph-separators.json`: what `paragraphRange`, the removed app's paragraph split and a paste into NSTextView
  *     do with eight line separators; `fixtures/foundation-link-absolute-strings.json`: `URL(string:)?.absoluteString` of raw addresses.
- *   - `fixtures/swift-writer.json`: Swift's `ComposerMarkdown.markdown(from:)` (its own lines 112 to 306, compiled alone, run on
+ *   - `fixtures/swift-writer.json`: the removed app's writer (its own lines, compiled alone, run on
  *     an attributed string built from each model) for 6 named models and 140 generated ones: [name, paragraphs, Markdown].
- * The two-kind joins and the marks on line ends are read from `ComposerMarkdown.block(in:at:)` and `ComposerTextView.allCarry`,
+ * The two-kind joins and the marks on line ends are read from that app's source,
  * with NSTextView's attributes for a line end and for a join measured in the same scratch program.
  */
 import assert from "node:assert/strict";
@@ -141,7 +141,7 @@ test("what joins two kinds is written by the kind of the joined line, however it
 // ---- marks on line ends
 
 /**
- * Swift's toggle asks `allCarry` over the selection's range, which holds the line ends between its lines, and a line end carries
+ * The toggle asks about all of the selection's range, which holds the line ends between its lines, and a line end carries
  * the typing attributes of the moment it was typed or pasted. Typed straight through, a line end has the marks of the text before
  * it, which the model's characters alone give; a line end typed with a mark toggled off just before is the case the model does not
  * keep (see the report of U5a).
@@ -181,7 +181,7 @@ test("the line end between two lines is no character of the model: the empty lin
   assert.equal(md(ops.toggleMark(st, "strong")), "a\n\nb");
 });
 
-// ---- the writer against Swift's
+// ---- the writer against the recorded one
 
 interface FixtureRun {
   text: string;
@@ -227,9 +227,9 @@ test("the writer gives the Markdown of Swift's writer for the named models and 1
 
 /**
  * Probe C found 65 of 100,000 fuzz steps whose Markdown the reader reads with other marks (a strike or bold around a code span or a
- * chip, next to a symbol) and could not tell whether Swift's writer writes them too. It does: the named models above are
- * written by Swift's own lines as the port writes them, and the reader loses the mark. Swift's `restored(from:)` gives such a
- * draft back as typed text; the writer is the same and nothing is to change in it.
+ * chip, next to a symbol) and could not tell whether the recorded writer writes them too. It does: the named models above are
+ * written by its lines as the port writes them, and the reader loses the mark. Such a
+ * draft comes back as typed text; the writer is the same and nothing is to change in it.
  */
 test("a struck code span after an emoji is written as Swift writes it, and the reader does not read the strike", () => {
   const named = WRITER.filter(([name]) => name !== null);
@@ -291,7 +291,7 @@ test("typed or pasted text starts a block on the separators Swift's paragraphs s
   assert.equal(f.rows.length, 8);
   for (const [name, , swiftParagraphs, stored] of f.rows) {
     const text = `a${sep[name]}b`;
-    // NSTextView keeps what is pasted as it is, so Swift's own count of paragraphs is the one of the text.
+    // NSTextView keeps what is pasted as it is, so the count of paragraphs is the one of the text.
     assert.equal(
       stored,
       [...text]
@@ -300,7 +300,7 @@ test("typed or pasted text starts a block on the separators Swift's paragraphs s
       name,
     );
     const blocks = ops.insertText(emptyState(), text).doc.blocks;
-    // A carriage return cannot stay in a run of the model; Markdown reads it as a line end, so it starts a block (CR alone: Swift keeps it in one).
+    // A carriage return cannot stay in a run of the model; Markdown reads it as a line end, so it starts a block (CR alone: the recorded writer keeps it in one).
     const expected = name === "CR" ? 2 : swiftParagraphs;
     assert.equal(blocks.length, expected, name);
     if (expected === 1) assert.equal(string(ops.insertText(emptyState(), text)), text, name);

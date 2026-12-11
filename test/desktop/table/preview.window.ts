@@ -1,5 +1,5 @@
 /**
- * A wide table in a message's column, in a real window (`TableCard`, `TableWindowTests`): the preview of the columns
+ * A wide table in a message's column, in a real window: the preview of the columns
  * that fit, its footer, and the click that opens the table's window. Synthetic content.
  */
 import assert from "node:assert/strict";

@@ -1,5 +1,5 @@
 /**
- * A channel (`Channel` of the Swift app): the messages of one channel read in position order, placed in its timeline or in a thread, with what
+ * A channel: the messages of one channel read in position order, placed in its timeline or in a thread, with what
  * the person's own bots say of its setup. Who sent a message decides where it goes and whether it counts (invariant 1): a kind 8 only from the
  * person's own bots, a control or a click only from an own device or a prompt's owner, a panel's answers only from the bot it went to.
  */

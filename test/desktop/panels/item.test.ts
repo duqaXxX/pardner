@@ -1,5 +1,5 @@
 /**
- * The issue and pull request card's rules (`GithubItem.swift`; P8 plan 4), with the cases of `GithubItemTests`: the bot's answer decoded,
+ * The issue and pull request card's rules (P8 plan 4): the bot's answer decoded,
  * the lines of the header, the checks, where a reference opens, and the card's model over the exchange: its request, the answer matched
  * to the item shown, the cache, the arrows, the 15 s recheck of a pending check and every closing ending both. Synthetic content.
  */

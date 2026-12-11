@@ -499,6 +499,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               marks={shell.marks}
               chosen={column === undefined ? undefined : placed}
               onScreen={onScreen ? placed : undefined}
+              online={link.light === "connected"}
               first={first}
               onOpen={(row) => thread.choose({ channel: row.channel, root: row.thread })}
               onChannel={(row) => {

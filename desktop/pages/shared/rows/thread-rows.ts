@@ -1,5 +1,5 @@
 /**
- * The rows a thread and the answer under a typed word draw (`ThreadRows`, `CallFold` and `Answered` of the Swift app): the thread's entries
+ * The rows a thread and the answer under a typed word draw: the thread's entries
  * with their heads, the finished calls folded and the preview bodies cut in rows. Read off the thread's ordered items, never off a map's
  * order, so that a thread read again gives the same rows.
  */

@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 /**
  * The longest name `app:info` answers, in UTF-8 bytes: a device's name
  * in the pairing string is 1 to 64 bytes (`src/protocol/pairing-string.ts`), so a name cut here is
- * one the join form can send. The frozen app cuts the same way (`PairingModel.fitName`).
+ * one the join form can send.
  */
 export const MAX_COMPUTER_NAME = 64;
 const SCUTIL = "/usr/sbin/scutil"; // by its path: no search of PATH decides which program runs
@@ -22,8 +22,8 @@ export const runWithin = (file: string, args: string[], timeout: number) =>
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /**
- * At most `MAX_COMPUTER_NAME` bytes, cut between grapheme clusters, then trimmed: `fitName` of the
- * frozen app drops whole `Character`s, so a joined emoji across the cut goes whole and never leaves
+ * At most `MAX_COMPUTER_NAME` bytes, cut between grapheme clusters, then trimmed: whole
+ * clusters are dropped, so a joined emoji across the cut goes whole and never leaves
  * a joiner or a variation selector, which the protocol's name rule refuses.
  */
 function cut(name: string): string {
@@ -38,7 +38,7 @@ function cut(name: string): string {
 }
 
 /**
- * The Mac's name for the join form (`Host.current().localizedName` of the frozen app):
+ * The Mac's name for the join form (Foundation's `Host.current().localizedName`):
  * `scutil --get ComputerName`, else the host name, so that a failing `scutil` is no failing call.
  */
 export async function computerName(
@@ -53,7 +53,7 @@ export async function computerName(
 }
 
 /**
- * The user's full name, which the first device's form proposes (`NSFullUserName` of the frozen app):
+ * The user's full name, which the first device's form proposes (Foundation's `NSFullUserName`):
  * `id -F`, cut as the computer's name is, and empty when there is none to propose.
  */
 export async function userName(deps: { run?: typeof runWithin } = {}): Promise<string> {

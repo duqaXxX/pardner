@@ -1,5 +1,5 @@
 /**
- * A row of the sessions board (`SessionsBoard.Row` of the Swift app; sessions board design 3): a session's title, its state chip, the detail
+ * A row of the sessions board (sessions board design 3): a session's title, its state chip, the detail
  * of its second line and its time. Pure over the reading model; which buttons a row offers is the view's, which reads the request. What an
  * agent or a bot wrote comes out marked.
  */

@@ -1,5 +1,5 @@
 /**
- * What the New issue window knows of the repository's issue templates (`GithubIssueTemplates.swift`): the bot's answers to `issue-templates`
+ * What the New issue window knows of the repository's issue templates: the bot's answers to `issue-templates`
  * and `issue` decoded, the rules of an issue form's answers (what the window sends by element index, and when Create may be on), and the
  * page a locked template leads to. Plain values, no DOM. Names, descriptions, labels and options are the repository's text.
  */
@@ -63,7 +63,7 @@ export interface IssueOpened {
 
 const KINDS: readonly FieldKind[] = ["markdown", "input", "textarea", "dropdown", "checkboxes"];
 
-/** A value that is no answer: the whole answer is then none, as Swift's decoder throws. */
+/** A value that is no answer: the whole answer is then none. */
 class Unread extends Error {}
 
 type Fields = Record<string, unknown>;
@@ -191,7 +191,7 @@ export const offers = (list: IssueTemplates): boolean =>
 export const questions = (template: IssueTemplate): readonly IssueField[] =>
   (template.fields ?? []).filter((one) => one.kind !== "markdown");
 
-/** Each code point outside `A-Za-z0-9-._~` percent-encoded as its UTF-8 bytes, as Swift's `urlUnreserved` set escapes. */
+/** Each code point outside `A-Za-z0-9-._~` percent-encoded as its UTF-8 bytes. */
 const escaped = (text: string): string =>
   Array.from(new TextEncoder().encode(text), (byte) => {
     const character = String.fromCharCode(byte);

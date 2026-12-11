@@ -113,7 +113,8 @@ export function makePairingProof(
   try {
     possession = encodeDevicePossession(person, device);
   } catch {
-    // A person or a key of the wrong length: a refusal for the caller across JavaScriptCore, never a throw. No `instanceof` here.
+    // A person or a key of the wrong length: a refusal, never a throw out of a JSContext (a future iPhone shell).
+    // No `instanceof` here.
     return fail("bad-input");
   }
   return platform.sign(signName, possession);
@@ -130,7 +131,8 @@ export function pairingString(
   try {
     return ok(encodePairingString(platform, device, proof, name));
   } catch {
-    // A key or a proof of the wrong length: only the encoding throws, and a caller across JavaScriptCore cannot catch.
+    // A key or a proof of the wrong length: only the encoding throws, and a caller across a JSContext's boundary (a future
+    // iPhone shell) cannot catch.
     return fail("bad-input");
   }
 }

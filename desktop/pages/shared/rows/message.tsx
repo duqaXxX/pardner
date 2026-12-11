@@ -1,5 +1,5 @@
 /**
- * A message as a channel and a thread draw it (`MessageRow`, `UnreadableRow` and the segment of `Answered` of the Swift app): its sender's
+ * A message as a channel and a thread draw it: its sender's
  * mark, name and time, then its text, read as Markdown whoever wrote it. The holder gives what the reading says of the sender, so that it
  * can keep a row until one of them changes. Every name and text reaches the page as a React child or an attribute value.
  */

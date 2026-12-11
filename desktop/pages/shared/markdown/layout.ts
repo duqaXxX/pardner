@@ -1,6 +1,6 @@
 /**
  * What the drawing of the pieces decides before any element exists, with no DOM and no React so that Node tests it:
- * the space between two pieces (`MarkdownView.gap`, FA 3.4) and the fold of a long code block (`LongBlock`).
+ * the space between two pieces (FA 3.4) and the fold of a long code block.
  */
 
 import type { Piece } from "./tree.ts";
@@ -40,7 +40,7 @@ export function gaps(
   };
 }
 
-/** A block of up to this many lines is drawn whole (`LongBlock.wholeLines`). */
+/** A block of up to this many lines is drawn whole. */
 export const WHOLE_LINES = 30;
 /** A longer block shows this many lines closed, six under `WHOLE_LINES` so that the cut is plainly a cut. */
 export const SHOWN_LINES = 24;

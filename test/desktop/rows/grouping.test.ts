@@ -1,5 +1,5 @@
 /**
- * Which messages share a head (the Swift `Grouping`, `ChannelView.joined` and `isSystemEvent`, with their `ThreadColumnTests` cases).
+ * Which messages share a head (the joining of messages, and a system event).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

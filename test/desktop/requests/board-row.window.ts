@@ -1,5 +1,5 @@
 /**
- * A session's row of the board as drawn (`SessionRowClickTests`, `SessionRowWholeCommandTests`, `SessionRowFitTests` of the Swift app), on
+ * A session's row of the board as drawn, on
  * a real reading store and real Chromium, with real mouse and keys: what a press on each part does, what the row keeps when its words are
  * hostile or long, where the pill gives way, and what a press dragged off `Allow` leaves behind. Synthetic content.
  */
@@ -83,7 +83,7 @@ const STOP = `${ROW} .pd-board-stop`;
 const DETAIL = `${ROW} .pd-board-detail`;
 const POPOVER = ".pd-board-whole";
 
-// MARK: what each part does (SessionRowClickTests)
+// MARK: what each part does
 
 test("a click on the title, on the row's empty part and on the time opens the thread; `#channel` opens the channel alone", async () => {
   await rows(waiting(bash("ls -la")));
@@ -287,7 +287,7 @@ test("a button reached by Tab is pressed by Return, once", async () => {
   assert.equal(await sends(), 1);
 });
 
-// MARK: the whole request (SessionRowWholeCommandTests)
+// MARK: the whole request
 
 const LONG = `git log --oneline --graph --all --decorate ${"--format=%H ".repeat(30)}`;
 
@@ -442,7 +442,7 @@ test("a long title, a long channel and a long bot name are cut with an ellipsis;
   assert.equal(row.height, 48);
 });
 
-// MARK: the room (SessionRowFitTests)
+// MARK: the room
 
 test("with the panel open the pill gives way and a gap stays before Allow; with room it is drawn", async () => {
   const deck = waiting(bash("pnpm run build --filter=@scope/package-with-a-long-name"));

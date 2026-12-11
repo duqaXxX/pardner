@@ -1,5 +1,5 @@
 /**
- * The acts on the sidebar's sections (sidebar sections design 6), ported from the Swift `SectionsModel`: one act in flight and the rest in
+ * The acts on the sidebar's sections (sidebar sections design 6): one act in flight and the rest in
  * the order the person made them, the sentence of each refusal, and the `before` of Move Up and Move Down.
  */
 import type { ArgOf, HostApi, Sent } from "../../../host-interface.ts";

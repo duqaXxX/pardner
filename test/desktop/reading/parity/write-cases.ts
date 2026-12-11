@@ -1,5 +1,5 @@
 /**
- * Writes `cases/` from the scenarios: `node test/desktop/reading/parity/write-cases.ts`. The folder is the cases' one copy that both sides read;
+ * Writes `cases/` from the scenarios: `node test/desktop/reading/parity/write-cases.ts`. The folder holds the cases the page's tests read;
  * `parity.test.ts` fails when it differs from what the scenarios make.
  */
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";

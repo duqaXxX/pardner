@@ -1,8 +1,8 @@
 /**
  * The contract between the block parser (`block-parser.ts`), the inline parser and the piece builder: what
- * Foundation's `AttributedString(markdown:)` gives the Swift view as block structure, as plain data. The
+ * Foundation's `AttributedString(markdown:)` gives as block structure, as plain data. The
  * blocks come flat, in document order, each already placed: the nesting of quotes and list items is
- * reduced to the three numbers `MarkdownBlocks.pieces` derives from it. Leaves carry the RAW source of
+ * reduced to the three numbers the pieces derive from it. Leaves carry the RAW source of
  * their inline content (backslash escapes, entities, `*`, `` ` `` and `[` are still unread): the inline
  * parser turns `text` into `Inline[]`, the builder caps `depth` and `bars` at `DEEPEST` and writes the `…`
  * of a deeper block.
@@ -25,7 +25,7 @@ export interface Item {
 }
 
 /**
- * The marker `block.item` gives a block that is DRAWN, as `MarkdownBlocks.pieces` does: the first drawn block
+ * The marker `block.item` gives a block that is DRAWN, as the pieces do: the first drawn block
  * of an item takes its marker, so a block that draws nothing (an empty link) leaves it to the next one.
  * `seen` holds the items a drawn block has used; every item around a used one is used too.
  */

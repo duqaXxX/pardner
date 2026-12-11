@@ -1,5 +1,5 @@
 /**
- * The notifier (`SessionNotifier` of the Swift app; menu bar item design 4, P10 design 4.3): it hears the page's stores, with no React
+ * The notifier (menu bar item design 4, P10 design 4.3): it hears the page's stores, with no React
  * effect, and asks the main process to show and to remove notifications. What is told is `plan.ts`'s; this holds what a plan cannot: the gate
  * that tells the start set from a live message, the requests whose notification may be on screen, the requests answered whose bot has not
  * settled them, and a press on a button. The permission, a removal that must wait for its show and a press on a notification's body are the

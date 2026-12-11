@@ -1,4 +1,4 @@
-// The sessions board's model (`SessionsBoardTests` of the Swift app; sessions board design 3, 4.2 and 9): the groups and their order, the chip,
+// The sessions board's model (sessions board design 3, 4.2 and 9): the groups and their order, the chip,
 // the detail and the time of each row, the horizon that cuts the ended group, Recent's completeness, the counts and the header's words, over
 // synthetic channels. The words of a time are `reading/naming.test.ts`'s.
 import assert from "node:assert/strict";

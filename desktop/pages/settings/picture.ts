@@ -1,5 +1,5 @@
 /**
- * What the app does with the file the owner chose as a picture (`AvatarImport.swift`; P9 design 4.5):
+ * What the app does with the file the owner chose as a picture (P9 design 4.5):
  * any image the page or `sips` decodes, cut to the centre square at 256 pixels at most. A bot's avatar
  * is kept as that PNG; a person's picture travels, so it is encoded again until it fits. The decoder and
  * the encoder are given (`picture-web.ts`): this file only says which steps are taken.

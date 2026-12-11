@@ -1,5 +1,5 @@
 /**
- * The Settings window (`SettingsPanel` of `SettingsView.swift`): the six panes listed at the left and the
+ * The Settings window: the six panes listed at the left and the
  * chosen one beside the list. Escape closes the window, unless something in it takes the key first.
  */
 import { type ReactNode, useEffect } from "react";

@@ -1,8 +1,8 @@
 /**
- * Two devices of one person on a real relay, ported from the frozen app's `DevicesRelayTests`: the
+ * Two devices of one person on a real relay: the
  * first sets up, the second joins with the three values and shows its pairing string, the first
  * checks and confirms the add, both lists show both devices, a bot is added the same way, and the
- * first removes the second, which ends removed. The channels and files of that Swift test are the
+ * first removes the second, which ends removed. Channels and files are the
  * channels' and the driver's own scenarios.
  */
 import assert from "node:assert/strict";

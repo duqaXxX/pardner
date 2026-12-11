@@ -54,21 +54,21 @@ The functions of this page:
 
 ## A scheduled run's line, small and grey, before each run's reply: the bot sends `Running scheduled task` with the run's time, and the app draws `Scheduled task started at 22:49`
 
-- Test suite: `test/core/flows/messages-run-hint.test.ts`, `test/agent/claude/translate.test.ts`, `test/chat/relay/run-hint-out.test.ts`, `test/conformance/chat.test.ts`, `app/Tests/ScreensTests/RunAndHintTests.swift`
+- Test suite: `test/core/flows/messages-run-hint.test.ts`, `test/agent/claude/translate.test.ts`, `test/chat/relay/run-hint-out.test.ts`, `test/conformance/chat.test.ts`, `test/desktop/thread/list.window.ts`
 - Probe: by hand: needs a live `/loop`
 - Rests on: `SDKMessage`
 - By hand: Not run yet on `dev`. In a thread, send `/loop 1m say hi`: each minute a grey line `Scheduled task started at <time>` stands above that run's reply, in the Mac's time zone and time format, and the thread's reply count does not grow for it
 
 ## The suggested next prompt in the thread's composer (relay chat and app): italic grey text in the empty field with a `Tab` key cap beside it, Tab or → fills it
 
-- Test suite: `test/core/flows/messages-run-hint.test.ts`, `test/chat/relay/run-hint-out.test.ts`, `test/conformance/chat.test.ts`, `app/Tests/ScreensTests/RunAndHintTests.swift`, `app/Tests/ScreensTests/ComposerModelTests.swift`
+- Test suite: `test/core/flows/messages-run-hint.test.ts`, `test/chat/relay/run-hint-out.test.ts`, `test/conformance/chat.test.ts`, `test/desktop/composer/suggestion.test.ts`
 - Probe: P47
 - Rests on: `Options.promptSuggestions`, `SDKPromptSuggestionMessage`
 - By hand: Not run yet on `dev`. After a turn that ends with a suggestion (about 4 of 11 turns) the composer of the thread, with an empty field and nothing after the turn, shows the guess in grey in place of `Reply to <bot>`: Tab or the right arrow puts it in the field, a typed letter replaces it, Return on the grey text sends nothing, and any new message in the thread takes it away; another member's app shows nothing
 
 ## An image a tool returns, under the call's line (relay chat and app): a thumbnail of each image of a `Read` of a PNG or a screenshot, at most 160 points high, which a click shows in the viewer
 
-- Test suite: `test/agent/claude/translate.test.ts`, `test/core/reply/line-images.test.ts`, `test/core/flows/messages-images.test.ts`, `test/chat/relay/image-out.test.ts`, `test/chat/relay/outbox-images.test.ts`, `test/conformance/chat.test.ts`, `app/Tests/ConversationTests/LineImagesTests.swift`, `app/Tests/ScreensTests/LineImagesViewTests.swift`, `app/Tests/ScreensTests/ImageFileRowTests.swift`
+- Test suite: `test/agent/claude/translate.test.ts`, `test/core/reply/line-images.test.ts`, `test/core/flows/messages-images.test.ts`, `test/chat/relay/image-out.test.ts`, `test/chat/relay/outbox-images.test.ts`, `test/conformance/chat.test.ts`, `test/desktop/files/files.window.ts`
 - Probe: by hand: needs a live `Read` of an image
 - Rests on: `SDKUserMessage`
 - By hand: Not run yet on `dev`. In a thread ask Claude to read a small PNG: under the `Read` line a thumbnail appears once the call ends, the grey box first; a click shows the viewer, which draws the image under the file name of the path the call read when it read one image from a path ending in `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` (`image-1.png` for a screenshot or any other path); the terminal's `Ctrl+O` shows `Read image (113 bytes)` and no image
@@ -92,7 +92,7 @@ The functions of this page:
 - Test suite: `test/chat/relay/attachments.test.ts`, `test/chat/relay/inbound-attachments.test.ts`, `test/protocol/content-vectors/prompt-images-content.json`
 - Probe: by hand: the terminal's own order of text and images in a prompt was not measured
 - Rests on:
-- By hand: The app's part writes `images` now (the function "Images in place in the app", on [the composer and requests page](app-composer-and-requests.md)); not run against a real bot
+- By hand: The app writes `images` ([the composer attaches files and pictures](desktop-composer.md#the-electron-apps-composer-attaches-files-and-pictures)); not run against a real bot
 
 ## Background tasks of every kind: their line, the list of what still runs, each task's end line and Claude Code's report; the reply rests, its stream stopped with no footer, until every task it started has ended and been reported
 

@@ -1,5 +1,5 @@
 /**
- * The right click on the column's rows in a real window (`MessageMenuTests` of the Swift app): where a row is and what its menu holds, what
+ * The right click on the column's rows in a real window: where a row is and what its menu holds, what
  * each entry does, and what happens when the native menu answers late. The harness holds each popped menu until the test answers it.
  * Synthetic content.
  */

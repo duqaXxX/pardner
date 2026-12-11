@@ -1,5 +1,5 @@
 /**
- * The app's pairing between launches (P1 design 2.3; the Swift app's `PairingStore`): how far this
+ * The app's pairing between launches (P1 design 2.3): how far this
  * Mac has got in becoming a device of a person, the relay it pairs with and what the Devices screen
  * keeps. One file, `pairing.json`, written whole, and one file a bot in `avatars/`. It holds no
  * secret: the keys are in the Secure Enclave, the recovery secret and the enrolment secret are never

@@ -1,6 +1,5 @@
 /**
- * The sidebar's menus as `menu:pop` takes them, and the rules of the name field (sidebar sections design 7), ported from the Swift
- * `ChannelActions`, `ChannelSectionActions`, `SectionsMenu` and `SectionNameField`.
+ * The sidebar's menus as `menu:pop` takes them, and the rules of the name field (sidebar sections design 7).
  *
  * The `id` of a chosen entry is its word (`rename`, `remove`, `settings`, `delete`, `move-up`, `move-down`, `new-channel`,
  * `new-section`, `channels`) or, under Move to Section, the section's own id.

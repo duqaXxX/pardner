@@ -1,7 +1,7 @@
 /**
  * What `link:channels` carries (P1 design 3.2), folded from the package's effects: the creation in
  * progress, each channel's outbox, the last refused creation and the channels the link stopped
- * sending in. The frozen app's `PairingController` kept it so.
+ * sending in.
  */
 import { toHex } from "../../src/protocol/bytes.ts";
 import type { AppEffect, OutboxView } from "../../src/protocol/index.ts";

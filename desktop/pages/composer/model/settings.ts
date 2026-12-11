@@ -1,6 +1,6 @@
 /**
- * The session settings of a thread's composer, the `sparkles` popover (`SessionSettingsView.swift`, `ComposerModel`'s `settingsOff`,
- * `valuesOff`, `settingsOptions`, `settingsShown`): what each picker offers and shows. A pick sends through `control.ts`; the pickers show the
+ * The session settings of a thread's composer, the `sparkles` popover:
+ * what each picker offers and shows. A pick sends through `control.ts`; the pickers show the
  * value the bot reported, never the one just sent.
  */
 import { shownInProse } from "../../shared/markdown/marks.ts";

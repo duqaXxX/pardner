@@ -1,5 +1,5 @@
 /**
- * The composer's card in a real window (`ComposerView`, `SessionSettingsView`, `PendingRows`, `ClickableTests` of the Swift app), for what a
+ * The composer's card in a real window, for what a
  * unit test cannot see: that the card is drawn around a field's host that React leaves alone, the Send and Stop states, the tools' hand and
  * arrow and their reasons, the notice, the popover of the session's settings, a pending row and its dismiss, and where the row gives up its
  * hint. The logic is `card-controller.test.ts`'s. Synthetic content.
@@ -684,7 +684,7 @@ test("a long draft grows the field's host to its maximum and scrolls inside it, 
   const host = await page.eval<{ height: number; scrolls: boolean; list: number }>(
     `((host) => ({ height: host.getBoundingClientRect().height, scrolls: host.scrollHeight > host.clientHeight, list: document.querySelector("main > div").getBoundingClientRect().height }))(document.querySelector(".pd-composer-field"))`,
   );
-  // Eight lines of the field's 17 px, with its padding: Swift's `line * 8`.
+  // Eight lines of the field's 17 px, with its padding.
   assert.ok(host.height <= 160, `the host is ${host.height} px`);
   assert.equal(host.scrolls, true);
   assert.ok(host.list >= 150, `the list keeps ${host.list} px`);

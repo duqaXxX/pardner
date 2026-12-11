@@ -1,6 +1,6 @@
 /**
- * What a page decides about a file before it draws it (the Swift `MessageFiles`, `FileRow`, `ThumbnailRow` and
- * `Thumbnail`): which bytes are an image, which names and messages ask for one, a text file's first lines and the words of a size.
+ * What a page decides about a file before it draws it:
+ * which bytes are an image, which names and messages ask for one, a text file's first lines and the words of a size.
  */
 import { characters, shown } from "../markdown/marks.ts";
 import type { Body, FileInfo } from "../reading/message.ts";
@@ -53,8 +53,8 @@ const PREVIEW_LINES = 12;
 const LINE_END = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/;
 
 /**
- * The first lines of a file that is wholly UTF-8 text with no NUL, each cut to the card's columns, with no empty one at the end (`firstLines`
- * of the Swift app): from its first bytes alone, so that one long line is not read. None for any other bytes, a file over `PREVIEW_MOST` and a
+ * The first lines of a file that is wholly UTF-8 text with no NUL, each cut to the card's columns, with no empty one at the end:
+ * from its first bytes alone, so that one long line is not read. None for any other bytes, a file over `PREVIEW_MOST` and a
  * text that says nothing.
  */
 export function firstLines(bytes: Uint8Array): string[] | undefined {

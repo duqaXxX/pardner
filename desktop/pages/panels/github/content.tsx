@@ -1,5 +1,5 @@
 /**
- * What the GitHub panel draws over a list it holds (`GithubContent` of the Swift app): the tabs, the hint, the New issue row of the issues,
+ * What the GitHub panel draws over a list it holds: the tabs, the hint, the New issue row of the issues,
  * the list of the tab and the read-only note. One template for the three lists, so that the tabs never move.
  */
 

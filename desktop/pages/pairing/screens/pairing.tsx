@@ -1,5 +1,5 @@
 /**
- * The main window before this Mac is paired (the frozen app's `PairingScreens.swift`): the model's screen drawn, and its buttons
+ * The main window before this Mac is paired: the model's screen drawn, and its buttons
  * pressed. The screens are one form, so Return presses the screen's own button; they stay mounted through every phase but `paired`.
  */
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";

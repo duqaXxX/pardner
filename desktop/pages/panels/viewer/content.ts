@@ -1,31 +1,48 @@
 /**
- * How the viewer draws a file (`FileContent` and `FileKind` of the Swift app): the bytes decide, whatever the file was named or its sender said,
+ * How the viewer draws a file: the bytes decide, whatever the file was named or its sender said,
  * and the name only tells Markdown from other text. The words of a type come from the extension, since a page has no system type names.
  */
 import { isQuickLookName, viewerName } from "../../../viewer-name.ts";
 import { imageType } from "../../shared/files/rules.ts";
+import { parse } from "../../shared/markdown/parse.ts";
+import { type Decision, FILE_BOUNDS } from "../../shared/markdown/tree.ts";
 
 export type Content =
   | { readonly is: "image"; readonly type: string }
-  | { readonly is: "markdown" | "text"; readonly text: string }
+  /** `read` is the text read as Markdown, once: the card draws it from this. */
+  | {
+      readonly is: "markdown";
+      readonly text: string;
+      readonly read: Extract<Decision, { type: "read" }>;
+    }
+  | { readonly is: "text"; readonly text: string }
   /** The name card; `quickLook` where macOS's Quick Look may be given the file. */
   | { readonly is: "other"; readonly quickLook: boolean };
 
-/** The most bytes drawn as Markdown; a longer file is drawn as text. */
-const MOST_MARKDOWN = 16_000;
+/** `bytes` as UTF-8, undefined where they are not. */
+function utf8(bytes: Uint8Array): string | undefined {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
 
 /** What `bytes` are drawn as; `image` false for bytes whose image the engine could not decode. */
 export function contentOf(bytes: Uint8Array, name: string, image = true): Content {
   const type = image ? imageType(bytes) : undefined;
   if (type !== undefined) return { is: "image", type };
-  if (!bytes.includes(0)) {
-    try {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      const markdown = bytes.length <= MOST_MARKDOWN && /\.(?:md|markdown)$/i.test(name);
-      return { is: markdown ? "markdown" : "text", text };
-    } catch {
-      // Not UTF-8.
+  const text = bytes.includes(0) ? undefined : utf8(bytes);
+  if (text !== undefined) {
+    // A file past either bound of the reading is drawn as text, never in the Markdown view's refused form.
+    if (bytes.length <= FILE_BOUNDS.characters && /\.(?:md|markdown)$/i.test(name)) {
+      // The viewer has no error boundary: a reader that fails leaves the file readable as text.
+      try {
+        const read = parse(text, FILE_BOUNDS);
+        if (read.type === "read") return { is: "markdown", text, read };
+      } catch {}
     }
+    return { is: "text", text };
   }
   // The name the file would be written under is the one judged.
   return { is: "other", quickLook: isQuickLookName(viewerName(name)) };

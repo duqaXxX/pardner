@@ -1,5 +1,5 @@
 /**
- * What the cards over the main window share, the file viewer's and GitHub's (`GithubOverlay` and `ViewerArrows` of the Swift app): Esc
+ * What the cards over the main window share, the file viewer's and GitHub's: Esc
  * closes, Left and Right move, and two round buttons at the middle of the edges, each drawn only where there is a neighbour.
  */
 import { useEffect, useRef } from "react";

@@ -1,7 +1,7 @@
 /**
  * The recovery sheet's logic apart from its drawing (P9 design 4.3), and the key typed one key at a time: when `Confirm` is
- * possible, the answers sent, the print's order and what is wiped. Carried from the frozen app's `RecoverySheetTests`; its
- * secure-input case is the main process's here (`windows`), and a sheet that goes away with its phase declines nothing, since
+ * possible, the answers sent, the print's order and what is wiped. The
+ * secure-input case is the main process's (`windows`), and a sheet that goes away with its phase declines nothing, since
  * the link has ended it by then. What is drawn is `sheet.window.ts`'s. The secrets are synthetic.
  */
 import assert from "node:assert/strict";

@@ -1,8 +1,8 @@
 /**
- * `parse` against the Swift app: for each case of `fixtures/pieces.json` (how it was made is in the file) the
- * decision of the real `MarkdownBlocks.parse` is the expected tree: the pieces with their depth, bars, marker,
+ * `parse` against a recorded oracle: for each case of `fixtures/pieces.json` (how it was made is in the file) the
+ * recorded decision is the expected tree: the pieces with their depth, bars, marker,
  * and body, the runs of every paragraph, heading and cell, and the addresses of the links. The tests read the
- * fixture and never run Swift.
+ * fixture alone.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

@@ -1,5 +1,5 @@
 /**
- * The words and facts of a recovery's screens (P9 design 4.3; the frozen app's `RecoveryScreenWords` and `RecoveryWords`): the
+ * The words and facts of a recovery's screens (P9 design 4.3): the
  * refusals, the lines an answer or a missing key needs, the conversations that stay unreadable and the public part as `Copy` gave it.
  * `screen.ts` draws them.
  */

@@ -1,7 +1,7 @@
 /**
  * What the pairing model does between the link's phases (P9 design 4.2): which page of the first screen shows, what each act asks and
- * what its answer says, when a note or a line goes and when a secret is dropped. The cases of the Swift `PairingModelTests`, plus the
- * answers a page can get that Swift cannot: a link that is down, a call the router refuses, a value the contract would not take.
+ * what its answer says, when a note or a line goes and when a secret is dropped, plus the
+ * answers only a page can get: a link that is down, a call the router refuses, a value the contract would not take.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

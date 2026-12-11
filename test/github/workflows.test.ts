@@ -229,7 +229,7 @@ test("the workflows hold the setup-node steps the Node check reads", () => {
   const count = WORKFLOWS.map((name) =>
     stepsUsing(codeOf(readFileSync(join(DIR, name), "utf8")), "actions/setup-node"),
   ).reduce((all, steps) => all + steps.length, 0);
-  assert.ok(count >= 6, `${count} setup-node steps found`);
+  assert.ok(count >= 5, `${count} setup-node steps found`);
 });
 
 // Fixtures: each of these runs a Node the file does not name, and must be found.

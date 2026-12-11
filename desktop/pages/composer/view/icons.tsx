@@ -1,4 +1,4 @@
-/** The composer's glyphs, on a 16 point grid in the current colour: `Emoji` is the reference's own outline (`EmojiOutline` of the Swift app). */
+/** The composer's glyphs, on a 16 point grid in the current colour: `Emoji` is the reference's own outline. */
 import type { ReactNode } from "react";
 
 const Glyph = ({ children }: { children: ReactNode }) => (

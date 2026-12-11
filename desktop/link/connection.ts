@@ -1,5 +1,5 @@
 /**
- * The app's connection to the relay (P1 design 2.4; the Swift app's `RelayConnection`): the driver
+ * The app's connection to the relay (P1 design 2.4): the driver
  * of `AppLink` (`src/protocol/index.ts`), which holds the policy. This file holds what only the
  * platform can do: the socket (`src/relay-link/tls.ts`), the one timer, the clock, the network poll
  * and the store. One serial queue: each event is handled to the end, its effects with it, before the

@@ -1,5 +1,5 @@
 /**
- * The driver's calls (P1 design 2.4, 2.7): each one the Swift app's `RelayConnection` offers, what it
+ * The driver's calls (P1 design 2.4, 2.7): each one the connection offers, what it
  * hands the link and what it answers, with a link that says what each test scripts; and what the real
  * link answers before it has read anything.
  */

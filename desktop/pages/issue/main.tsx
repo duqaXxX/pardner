@@ -1,5 +1,5 @@
 /**
- * The New issue window's page (`LiveIssueWindow` of the Swift app). It works on its own: its reading, which the router gives the Panels
+ * The New issue window's page. It works on its own: its reading, which the router gives the Panels
  * channel's messages alone, its link state, and an exchange that asks through the Panels channel the main window resolved and named in the
  * content. A window opened with no issue to write closes.
  */

@@ -1,6 +1,6 @@
 /**
- * The composer's window and the small composer's stub (P7 plan 5.5 and 5.6, `ComposerWindow.swift`, `WindowStub` and `sendHint` of the Swift
- * app): the content a window is opened with and the place it names, its title, the words of the stub, of the key that sends and of the held
+ * The composer's window and the small composer's stub (P7 plan 5.5 and 5.6):
+ * the content a window is opened with and the place it names, its title, the words of the stub, of the key that sends and of the held
  * message, the wiring of Control-G and of the window button through the host, and the draft a window's closing gives back to the small
  * composer. A fake host that checks the shapes as the real one does; the frame is the test's.
  */

@@ -1,16 +1,19 @@
 /**
- * A channel as a conversation (`ChannelView` of the Swift app), oldest at the top: the fault line, then the list of the channel's own
- * messages with a separator at each day, under a row that asks the older ones. Every message is in the document: nothing is drawn lazily
+ * A channel as a conversation, oldest at the top: the fault line, then the list of the channel's own
+ * messages with a separator at each day, under a row that asks the older ones. A spinner stands for the list until the channel's first go
+ * ends, over what is being sent to the channel. Every message is in the document: nothing is drawn lazily
  * or virtualised. How the list scrolls is `shared/column/scroller.tsx`'s, what its rows offer on a right
  * click `shared/column/context-menu.ts`'s.
  */
 import { Fragment, type MouseEvent, type ReactNode, useSyncExternalStore } from "react";
 import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
+import { useFirstGo } from "../shared/column/first-go.ts";
 import { OlderRow } from "../shared/column/older.tsx";
 import type { Reveal } from "../shared/column/reveal.ts";
 import { Scroller } from "../shared/column/scroller.tsx";
 import { useToday } from "../shared/column/today.ts";
+import "../shared/components/spinner.css";
 import type { FileStore } from "../shared/files/store.ts";
 import type { Presence } from "../shared/presence.ts";
 import type { Channel } from "../shared/reading/channel.ts";
@@ -121,7 +124,7 @@ function Messages({
   );
 }
 
-/** The column of the channel `channel`: its messages, or nothing while the reading does not hold it. */
+/** The column of the channel `channel`: its messages, a spinner while they are first read (over the rows on their way), or nothing while the reading does not hold it. */
 export function Conversation({
   reading: store,
   channel: id,
@@ -135,6 +138,17 @@ export function Conversation({
     const { done, asking } = store.snapshot().history;
     return done.has(id) ? "first" : asking.has(id) ? "asking" : "more";
   });
+  const loaded = useSyncExternalStore(store.subscribe, () => store.snapshot().history.loaded);
+  // No go is left to wait for: it ended, its first message is held, or none will end.
+  const ended = useSyncExternalStore(store.subscribe, () => {
+    const { stopped, opened, done } = store.snapshot().history;
+    return stopped || opened.has(id) || done.has(id);
+  });
+  const loading = useFirstGo(id, {
+    loaded,
+    online: rest.presence.light === "connected",
+    ended: ended || rest.pages === undefined,
+  });
   const popMenu = (event: MouseEvent) =>
     void popRowMenu(event.target as Element, id, () => store.snapshot().reading, menus);
   return (
@@ -145,16 +159,25 @@ export function Conversation({
         </p>
       )}
       {/* A list of its own for each channel: where one was scrolled and which folds were open do not pass to the next. */}
-      {channel && (
-        <Messages
-          key={id}
-          {...rest}
-          channel={channel}
-          reading={reading}
-          older={older}
-          onContextMenu={popMenu}
-        />
-      )}
+      {channel &&
+        (loading ? (
+          <>
+            <div className="pd-channel-loading">
+              <span className="pd-spinner" role="img" aria-label="Loading messages" />
+            </div>
+            {/* What is being sent, and what failed, does not wait for the reading. */}
+            <div className="pd-list-rows pd-channel-sending scroll">{rest.pending}</div>
+          </>
+        ) : (
+          <Messages
+            key={id}
+            {...rest}
+            channel={channel}
+            reading={reading}
+            older={older}
+            onContextMenu={popMenu}
+          />
+        ))}
     </>
   );
 }

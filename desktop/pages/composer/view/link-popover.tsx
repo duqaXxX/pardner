@@ -4,11 +4,11 @@ import { linkAddress } from "../field/ops.ts";
 import "./link-popover.css";
 
 /**
- * The address of a link, asked where the Link tool is (Swift's `LinkPopover`): one text field and `Add link`, which is off while what is
- * typed is no web address (`linkAddress`, the field's own rule: Swift shows no words for a refusal, the button is simply off), and
+ * The address of a link, asked where the Link tool is: one text field and `Add link`, which is off while what is
+ * typed is no web address (`linkAddress`, the field's own rule: no words for a refusal, the button is simply off), and
  * `Remove link` when `onRemove` is given (the card gives it while the caret is in a link). Enter adds, Escape closes. The address is
  * passed as typed: the field's `tool("link", address)` reads it by the same rule, once. An apply or a removal closes the popover
- * afterwards, as Swift's does. The card mounts it open and takes the focus back to the field in `onClose`.
+ * afterwards. The card mounts it open and takes the focus back to the field in `onClose`.
  */
 export function LinkPopover({
   initial = "",

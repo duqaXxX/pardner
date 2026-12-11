@@ -1,5 +1,5 @@
 /**
- * A turn's line by its fields (turn work design 2.6 and 2.7; `LineForm`, the rules of `LineRow` and `LineBodyRow` of the Swift app): which form
+ * A turn's line by its fields (turn work design 2.6 and 2.7): which form
  * it draws, its words as marked, and what of its output or preview shows. The words the terminal wrote are drawn as they came; the app owns the
  * state's words and an agent's.
  */

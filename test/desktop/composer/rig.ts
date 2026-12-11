@@ -1,5 +1,5 @@
 /**
- * What the composer's tests share: the conversation of the Swift `ComposerModelTests` (alice's session thread with `mini`, her removed
+ * What the composer's tests share: one conversation (alice's session thread with `mini`, her removed
  * bot's, bob's bot's and a thread people opened), folded by the real reading, with the devices list and the helpers that build a
  * draft, a piece and an outbox item.
  */
@@ -55,7 +55,7 @@ export const REMOVED = key(ALICE, 2);
 export const BOBS = key(BOB, 3);
 export const PEOPLE = key(BOB, 4);
 
-/** The four threads of the Swift tests; the message of position `at` is named `at`. */
+/** The four threads; the message of position `at` is named `at`. */
 export function conversation(): ReadingState {
   let reading = setOwn(emptyReading(), new Set([id(ALICE)]), new Set([id(MINI), id(STUDIO)]));
   const put = (kind: number, sender: number, text: unknown, at: number, to?: number) => {

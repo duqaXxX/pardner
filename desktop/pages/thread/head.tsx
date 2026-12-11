@@ -1,5 +1,5 @@
 /**
- * The thread panel's head (`ThreadPanel.swift`: the title, `SessionControls`, the close button and `SessionRow`): the session's title, the
+ * The thread panel's head: the session's title, the
  * `…` menu of the thread, popped through the host, and the session's data under them. With a panel to switch to, the title and the data are
  * the lines under the right column's selector. The title and the line are the bot's text: they reach the page as React children and
  * attribute values.

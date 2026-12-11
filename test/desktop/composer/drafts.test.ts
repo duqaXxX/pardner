@@ -1,7 +1,7 @@
 /**
  * The store of drafts (`desktop/main/composer-drafts.ts`, P7 plan 5.5 and 5.9): one draft for each place with its order of writes, the
- * send that adds the files and answers at the call, the release of every byte at each trigger, the drop rule of the frozen app's
- * `Composers`, and the events a place's windows hear. The link, the router and the clock are fakes the test holds; nothing is read from
+ * send that adds the files and answers at the call, the release of every byte at each trigger, the drop rule of
+ * a pairing that ends, and the events a place's windows hear. The link, the router and the clock are fakes the test holds; nothing is read from
  * or written to the machine.
  */
 import assert from "node:assert/strict";
@@ -1343,7 +1343,7 @@ test("the draft text's bound and the refusal words are the contract's", () => {
   assert.equal(TOO_LONG, "This message is too long to send.");
 });
 
-// `composer:move`: the panel's `Send to` moves what a draft holds to another panel place of the channel (`ComposerModel.hand(over:)`)
+// `composer:move`: the panel's `Send to` moves what a draft holds to another panel place of the channel
 
 const NEW_THREAD = { channel: ID, panel: true };
 const OF_THREAD = { channel: ID, thread: KEY, panel: true };

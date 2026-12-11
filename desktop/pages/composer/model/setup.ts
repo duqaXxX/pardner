@@ -1,6 +1,6 @@
 /**
- * The composer's side of the first mention of a bot not set up (`ComposerModel`'s `isSetUp`, `needsSetup`, `removedFolder` and the check in
- * `submit`, `ChannelsModel.canBind` and `setupAsked`): when a message waits for the set-up window, where the page may ask for it, and the words
+ * The composer's side of the first mention of a bot not set up:
+ * when a message waits for the set-up window, where the page may ask for it, and the words
  * of the answers. The hold, put back and send of the held message are the main process's (plan 5.6).
  */
 import type { ChannelsState, DevicesState } from "../../../host-interface.ts";
@@ -14,7 +14,7 @@ export function isSetUp(reading: ReadingState, channel: Hex, bot: Hex): boolean 
   return answer !== undefined && answer.bind.state === "usable" && !answer.unbound;
 }
 
-/** Whether the bot removed the channel's folder, by its state or a later answer: a word still reaches it (#118 of the frozen app). */
+/** Whether the bot removed the channel's folder, by its state or a later answer: a word still reaches it (#118). */
 export const removedFolder = (reading: ReadingState, channel: Hex, bot: Hex): boolean =>
   reading.channels.get(channel)?.bound.get(bot)?.unbound === true;
 
@@ -50,8 +50,8 @@ export type FirstMention =
 /**
  * What a send of `text` to `bot` from a channel's composer does: it holds for the set-up when the bot's first set-up window is open (`settingUp`),
  * or when it needs one and the text is not a word of the daemon to a bot whose folder was removed (it answers `/status` and `/bind` itself). Only
- * a channel's composer asks; a thread's has no label. While the window is open the answer is `ask` whatever `canBind` says, as Swift's `setupAsked`
- * checks `isSettingUp` first: the page gets the notice. Otherwise a page asks only where `canBind` holds.
+ * a channel's composer asks; a thread's has no label. While the window is open the answer is `ask` whatever `canBind` says:
+ * `settingUp` is checked first: the page gets the notice. Otherwise a page asks only where `canBind` holds.
  */
 export function firstMention(world: {
   reading: ReadingState;

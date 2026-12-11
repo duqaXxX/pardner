@@ -1,4 +1,4 @@
-/** A channel's name or this Mac's (`NameSheet.swift`): one field, filled with the name now shown, and Save. */
+/** A channel's name or this Mac's: one field, filled with the name now shown, and Save. */
 import { useState } from "react";
 import { ChannelName } from "./channel-name.tsx";
 import { Field } from "./field.tsx";

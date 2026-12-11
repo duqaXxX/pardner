@@ -1,6 +1,6 @@
 /**
- * What a request's card shows while it is not ended, and its buttons with the answer each sends (`RequestCardModel` and what
- * `RequestCardView` writes, of the Swift app). Everything an agent or a bot wrote comes out marked: a tool's name, a command, an input, a plan
+ * What a request's card shows while it is not ended, and its buttons with the answer each sends.
+ * Everything an agent or a bot wrote comes out marked: a tool's name, a command, an input, a plan
  * and a folder by the code rule, other words by the prose one. What an answer carries is as the request wrote it.
  */
 import type { ArgOf } from "../../../host-interface.ts";

@@ -1,5 +1,5 @@
 /**
- * The `Edit bot` form's state (`ChannelsModel`'s Edit form): a bot's display name, description and avatar,
+ * The `Edit bot` form's state (`Edit bot`): a bot's display name, description and avatar,
  * all kept on this Mac, with no Save. The fields commit at their triggers and the avatar when it is made
  * or removed. A field that breaks its rule keeps its line and writes nothing.
  *

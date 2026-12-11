@@ -1,6 +1,6 @@
 /**
- * What a bot's display name and description may hold (`BotNameRule.swift`; `testANameFollowsTheHandlesRule`
- * and the rule's other cases of `BotNamingTests`).
+ * What a bot's display name and description may hold (a name follows the handle's rule,
+ * and the rule's other cases).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

@@ -1,5 +1,5 @@
 /**
- * The card of the GitHub panel over the main window (`GithubOverlay` of the Swift app and the card of its `MainWindow`), a commit's or an
+ * The card of the GitHub panel over the main window, a commit's or an
  * item's: the viewer's scrim, card, arrows and bar, with a title row, a body that starts at its top for each entry, and the card's keys.
  * The window under it is `inert`. A click on the scrim does nothing.
  */

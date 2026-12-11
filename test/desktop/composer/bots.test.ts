@@ -1,5 +1,5 @@
 /**
- * The bot list, the label and the mention button of a channel's composer (composer design 2, 3): cases of Swift's `ComposerModelTests` for the
+ * The bot list, the label and the mention button of a channel's composer (composer design 2, 3): the
  * list's filter, the typed mention, the display names with their handles, Escape, Backspace, the keys and the button.
  */
 import assert from "node:assert/strict";
@@ -38,14 +38,14 @@ import {
 } from "./rig.ts";
 import { where, withLabelled, withNames, withProfile } from "./world.ts";
 
-/** Swift's `named()`: `studio` read as `alpha`, `mini` as `Mini Dev`, and a third bot known only by its pairing string's label `zeta`. */
+/** Named bots: `studio` read as `alpha`, `mini` as `Mini Dev`, and a third bot known only by its pairing string's label `zeta`. */
 function named(): Env {
   let reading = withProfile(conversation(), STUDIO, { name: "alpha" });
   reading = withProfile(reading, MINI, { name: "Mini Dev" });
   return envOf(where(reading, CHANNEL_PLACE, withLabelled(devices(), 5, "zeta")));
 }
 
-/** Swift's `displayed()`: `studio` is `alpha` shown as `Study`, `mini` is `Mini Dev`. */
+/** Displayed bots: `studio` is `alpha` shown as `Study`, `mini` is `Mini Dev`. */
 function displayed(studioShown = "Study", miniShown?: string): Env {
   let reading = withProfile(conversation(), STUDIO, { name: "alpha" });
   reading = withProfile(reading, MINI, { name: "Mini Dev" });
@@ -317,7 +317,7 @@ test("the keys of the list: Return, Tab pick; Escape closes and keeps the text; 
   assert.equal(listKey(open, env, { key: "Tab", shift: true }).taken, false);
   assert.equal(listKey(open, env, { key: "ArrowDown", marked: true }).taken, false);
   assert.equal(listKey(open, env, { key: "ArrowRight" }).taken, false);
-  // Shift with Up or Down extends the selection in the field, as Swift's selectors do.
+  // Shift with Up or Down extends the selection in the field.
   for (const key of ["ArrowUp", "ArrowDown"] as const) {
     const shifted = listKey(open, env, { key, shift: true });
     assert.deepEqual([shifted.taken, shifted.state], [false, open], key);

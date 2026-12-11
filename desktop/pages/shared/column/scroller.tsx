@@ -1,5 +1,5 @@
 /**
- * A column's list as it scrolls (the scroll anchors of `ChannelView.swift`): it opens on its newest and stays there while the reader is
+ * A column's list as it scrolls: it opens on its newest and stays there while the reader is
  * at the end, holds the row in view when older ones arrive above, and goes to a row when asked. A row is an element with its key in
  * `data-row`, and no row stands inside another. Chromium's own anchoring stays on beside it. A class, for `getSnapshotBeforeUpdate`:
  * what is on screen is read before a commit changes it, which no hook does. So is the selection, which a growing text would lose

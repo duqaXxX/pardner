@@ -1,6 +1,6 @@
 /**
- * The conversation's column as drawn (`ChannelView.swift`), on a real reading store and real Chromium: the list and its day separators, the
- * blocks and their bands (`SelectedMessageTests`), the notes, the summary row (`MessageBlockTests`), the rows under a typed word, the files
+ * The conversation's column as drawn, on a real reading store and real Chromium: the list and its day separators, the
+ * blocks and their bands, the notes, the summary row, the rows under a typed word, the files
  * and the fault line, and which blocks render when something changes. Synthetic content.
  */
 import assert from "node:assert/strict";

@@ -1,7 +1,7 @@
 /**
  * The app's writers of the protocol (P1 design 2.6): what `channels:send` becomes, one row of the
- * table at a time. The expected contents are written out whole, as the frozen app's
- * `ComposerModel` writes them (sorted keys, no escaped slash).
+ * table at a time. The expected contents are written out whole
+ * (sorted keys, no escaped slash).
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";

@@ -3,8 +3,9 @@
  * written once, so that the profile and the pairing string agree.
  */
 
-// Only what needs no Unicode table, so that Node and JavaScriptCore give one verdict (bot profile design 3.1):
-// a C0 or C1 control, a line or paragraph separator, or a lone surrogate, which Swift turns into
+// Only what needs no Unicode table, so that Node and a future iPhone shell's JavaScriptCore give one verdict
+// (bot profile design 3.1):
+// a C0 or C1 control, a line or paragraph separator, or a lone surrogate, which a UTF-8 encoder turns into
 // U+FFFD so that two strings that differ would look alike. Iterating by code point leaves a lone
 // surrogate as one unit in U+D800 to U+DFFF.
 /** Whether a code point is a control, a line or paragraph separator or a lone surrogate. */
@@ -17,8 +18,8 @@ export const hidden = (c: number): boolean =>
 // No name can pass for another: the refusals of `hidden` (a control, a line or paragraph
 // separator, a lone surrogate), Unicode's default-ignorable code points, which render as nothing
 // (DerivedCoreProperties.txt, Unicode 18.0.0, read 2026-11-20), and the interlinear annotations. The
-// ranges are written here rather than read from an engine's Unicode tables, so that Node and
-// JavaScriptCore give one verdict, as `hidden` does.
+// ranges are written here rather than read from an engine's Unicode tables, so that every engine
+// gives one verdict, as `hidden` does.
 const INVISIBLE: readonly (readonly [number, number])[] = [
   [0x00ad, 0x00ad],
   [0x034f, 0x034f],

@@ -104,7 +104,7 @@ test("each window has the size its kind names, the composer a share of the main 
     const { size } = WINDOWS[kind as WindowKind];
     const expected =
       "share" in size
-        ? [Math.round(1280 * size.share), Math.round(800 * size.share)]
+        ? [Math.round(1440 * size.share), Math.round(900 * size.share)]
         : [size.width, size.height];
     assert.deepEqual(window.size, expected, kind);
   }

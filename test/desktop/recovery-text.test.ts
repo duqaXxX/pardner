@@ -1,9 +1,9 @@
 /**
- * The recovery secret's text form (device pairing design 3.8), ported from `RecoveryTextTests`
- * (`app/Tests/VectorTests/`): the secret as a big-endian number in 52 Crockford base32 digits, then
+ * The recovery secret's text form (device pairing design 3.8):
+ * the secret as a big-endian number in 52 Crockford base32 digits, then
  * the number mod 37 as the check symbol, shown in groups of four. The vectors were computed apart,
- * with Python's integers, as the Swift tests' were. `RecoveryEntry` (a key at a time into a wiped
- * `SecretBuffer`) is Swift's alone: the page's field filters what is typed, and `readRecoveryKey`
+ * with Python's integers. The page's field filters what is typed, and
+ * `readRecoveryKey`
  * takes the whole text.
  */
 import assert from "node:assert/strict";

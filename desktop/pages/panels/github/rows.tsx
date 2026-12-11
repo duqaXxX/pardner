@@ -1,5 +1,5 @@
 /**
- * The rows of the GitHub panel's three lists (`GithubRow` and `GithubCommitRow` of the Swift app): the box that ticks the item into the
+ * The rows of the GitHub panel's three lists: the box that ticks the item into the
  * panel's draft, the title with its pills, and the line under it. A title opens a card only where the panel is given one to open: else it is
  * text. Titles, names, labels and addresses are GitHub's text.
  */

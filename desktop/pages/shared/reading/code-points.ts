@@ -1,8 +1,8 @@
 /** The code points the protocol's text rules refuse (`hidden` and `hiddenInName` of `src/protocol/name-rule.ts`), written here once for the page. */
 
 /**
- * Whether a code point is a control, a line or paragraph separator or a lone surrogate (which a Swift string cannot hold and a page's
- * can, so that the protocol's rule lists it).
+ * Whether a code point is a control, a line or paragraph separator or a lone surrogate (which a page's string
+ * can hold, so that the protocol's rule lists it).
  */
 export const hidden = (c: number): boolean =>
   c <= 0x1f ||

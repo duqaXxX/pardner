@@ -1,6 +1,6 @@
 /**
  * A call's line by its fields (turn work design 2.6, 2.7 and 2.9): its form, its title and words as marked, its mark and end words, its
- * output and its preview's body. The model cases of the Swift `LineViewsTests`, and the markup cases of `ThreadColumnTests`.
+ * output and its preview's body. The model's cases and the markup's.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

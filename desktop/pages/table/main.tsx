@@ -1,5 +1,5 @@
 /**
- * The table window's page (`TableWindow.swift`): the whole table at its natural widths, titled by its first headers,
+ * The table window's page: the whole table at its natural widths, titled by its first headers,
  * scrolling past the window, with `Copy` as Markdown. The window takes the page's height, up to the screen's, and
  * keeps the one its owner gives it while the page's stays. A window with no table to show closes.
  */

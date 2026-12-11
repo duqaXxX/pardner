@@ -1,4 +1,4 @@
-/* The button (PardnerButton in RecoverySheetView.swift, PanelIconButton in SidePanel.swift). Its colours are
+/* The button (a text button and a panel's icon button). Its colours are
    custom properties a holder may set (`--button-icon-color`, `--button-icon-hover`, `--button-icon-size`),
    as the sidebar's row does for its trailing action. */
 .pd-button {

@@ -1,6 +1,6 @@
 /**
  * The light, the bots' presence, the relay's state and what the pages read, as the controller tells
- * them over a connection's events (P1 design 2.4, 3.2), ported from `PairingControllerTests`.
+ * them over a connection's events (P1 design 2.4, 3.2).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

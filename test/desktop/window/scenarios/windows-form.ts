@@ -109,7 +109,7 @@ export default async function (running: Running) {
   const tracked = [await ask(main, opening(setUp())), forms().length];
   const silent = (await heard(main, 4)).length;
 
-  // As Swift's, whoever asks: a composer's first mention takes the settings' place too.
+  // Whoever asks, a composer's first mention takes the settings' place too.
   replacement.destroy();
   await ask(main, opening(SETTINGS));
   const [second] = forms() as [BrowserWindow];

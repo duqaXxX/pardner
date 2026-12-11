@@ -1,5 +1,5 @@
 /**
- * Which messages share a head (`Grouping` and `ChannelView.joined` of the Swift app), and who is a bot: pure, so that the channel and a
+ * Which messages share a head, and who is a bot: pure, so that the channel and a
  * thread draw by one rule.
  */
 import type { Channel } from "../reading/channel.ts";

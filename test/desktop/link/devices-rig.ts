@@ -1,7 +1,7 @@
 /**
  * What the devices' tests share: a person's device log made by the real package (each device a
  * platform of its own), the pairing strings of devices that ask to join it, and the `devices` effect
- * a connection tells. The frozen app's `DeviceFixtures`, made at run time.
+ * a connection tells. Made at run time.
  */
 import assert from "node:assert/strict";
 import type { RelayEvent } from "../../../desktop/link/connection.ts";

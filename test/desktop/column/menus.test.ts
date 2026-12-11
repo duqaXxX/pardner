@@ -1,5 +1,5 @@
 /**
- * What a row's menu holds, with no window (`MessageMenuTests` of the Swift app, and the offers of `DeletionModel.menuEntry`): the copies and
+ * What a row's menu holds, with no window: the copies and
  * the deletion of a message, of an answer, of a call, of a bot's notice and of a request, each read from the reading as it stands when
  * asked. Synthetic content.
  */

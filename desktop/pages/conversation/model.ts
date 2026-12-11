@@ -1,5 +1,5 @@
 /**
- * What the conversation's column reads of the model before it draws (`ChannelView.swift`, `Summary.spoken`):
+ * What the conversation's column reads of the model before it draws:
  * pure, so that a message's block is kept while nothing it reads has changed.
  */
 import { queued } from "../shared/reading/derived.ts";

@@ -7,7 +7,7 @@ import { LinkQuestion } from "./link-question.tsx";
 import { read } from "./read.ts";
 import { styled } from "./spans.ts";
 import { Table } from "./table.tsx";
-import type { Body, Piece } from "./tree.ts";
+import type { Body, Decision, Piece } from "./tree.ts";
 import "./view.css";
 
 /** A piece with the space above it and its place among the pieces, which names its code block. */
@@ -20,7 +20,7 @@ interface Entry {
 /** The pieces of one list: items, each its first piece (the one with the marker) and the pieces that follow it. */
 type Items = Entry[][];
 
-/** Whether a lead can stand in `piece`'s first line: a paragraph at the column that holds no link (`MarkdownView.opens`). */
+/** Whether a lead can stand in `piece`'s first line: a paragraph at the column that holds no link. */
 const opens = (piece: Piece): boolean =>
   piece.depth === 0 &&
   piece.marker === null &&
@@ -33,8 +33,8 @@ const listLevels = (piece: Piece) => Math.max(piece.depth - piece.bars, 0);
 
 /**
  * The entries as the page draws them: a piece outside any list on its own, and each run of pieces inside lists as
- * one flat `ul` of `li`s, whatever the levels: a screen reader hears a list and its items, not a nesting. The Swift
- * view is flat too (never a view nested per level), and the levels are the rows' indents.
+ * one flat `ul` of `li`s, whatever the levels: a screen reader hears a list and its items, not a nesting. It is
+ * flat (never a view nested per level), and the levels are the rows' indents.
  */
 function arrange(entries: Entry[]): (Entry | Items)[] {
   const out: (Entry | Items)[] = [];
@@ -143,7 +143,7 @@ function Row({
 }
 
 /**
- * A message's text as the thread draws it (`MarkdownView`, design 5.1): the pieces `parse` reads, one row each in a
+ * A message's text as the thread draws it (design 5.1): the pieces `parse` reads, one row each in a
  * flat column; a text the bounds refuse is drawn as written with its code spans as code. Text reaches the page only
  * as React children, and a link is inline text with the link role that asks first (`LinkQuestion`) and then has the host
  * open the address of the parse result's list.
@@ -151,17 +151,20 @@ function Row({
  * it every block is drawn whole.
  * `lead` is a node before the first paragraph, in its line; on a line of its own when the text opens with a block or
  * with a paragraph that holds a link.
+ * `decision` is the text already read, by a caller that reads past a message's bounds (a file in the viewer).
  */
 export function Markdown({
   text,
   foldKey,
   lead,
+  decision: given,
 }: {
   text: string;
   foldKey?: string;
   lead?: ReactNode;
+  decision?: Decision;
 }) {
-  const decision = read(text);
+  const decision = given ?? read(text);
   // A text Markdown reads as no piece (a link reference definition) is drawn as typed, not as the lead alone.
   if (decision.type === "refused" || (lead !== undefined && decision.pieces.length === 0))
     return (

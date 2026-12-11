@@ -2,7 +2,7 @@
  * The application menu of a real app (P10 design 4.9): what follows the pairing and the panel, what
  * a press opens, Undo and Redo in the window in front, and which windows the Window menu lists.
  */
-import { app, BrowserWindow, Menu, type MenuItem } from "electron";
+import { app, BrowserWindow, Menu, type MenuItem, nativeTheme } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows, pairWindows } from "../app-windows.ts";
 import { CONTENT, HELD, opening } from "../contents.ts";
@@ -34,7 +34,9 @@ export default async function (running: Running) {
     (find(label).click as unknown as (...of: unknown[]) => void)({}, window, window?.webContents);
   const enabled = () =>
     ["Settings…", "Devices…", "New Channel…"].map((label) => find(label).enabled);
-  const marks = () => [find("Light").checked, find("Dark").checked];
+  const marks = () => ["System", "Light", "Dark"].map((label) => find(label).checked);
+  // With nothing stored the app is as the Mac.
+  const started = nativeTheme.themeSource;
   const ofKind = (kind: string) =>
     appWindows(running).filter((w) => w.webContents.getURL() === `app://${kind}/`);
   const loaded = async (kind: string) => {
@@ -63,7 +65,12 @@ export default async function (running: Running) {
   await waitFor("the new content", async () => (await run(settings, "window.told")) === 1);
   const general = await run(settings, "host.windowContent()");
 
-  // The appearance is the stored setting, whoever writes it.
+  // The appearance is the stored setting, whoever writes it, and a page hears it as its colour scheme.
+  const prefersDark = `matchMedia("(prefers-color-scheme: dark)")`;
+  await run(
+    main,
+    `window.schemes = []; ${prefersDark}.addEventListener("change", (e) => window.schemes.push(e.matches)); true`,
+  );
   press("Dark", main);
   await waitFor(
     "the stored Dark",
@@ -72,6 +79,14 @@ export default async function (running: Running) {
   const dark = marks();
   await run(settings, `host.setPrefs({ appearance: "Light" }).then(() => 1)`);
   const light = marks();
+  // And back to the Mac's own, which the page then follows.
+  press("System", main);
+  await waitFor("the Mac's appearance", () => nativeTheme.themeSource === "system");
+  await waitFor(
+    "the page in the Mac's appearance",
+    async () => (await run(main, `${prefersDark}.matches`)) === nativeTheme.shouldUseDarkColors,
+  );
+  const schemes = await run(main, "window.schemes");
 
   // Undo and Redo: the native field's history in the window in front, and `window:edit` to it alone.
   await run(main, opening(CONTENT.composer));
@@ -128,8 +143,10 @@ export default async function (running: Running) {
     forms,
     devices,
     general,
+    started,
     dark,
     light,
+    schemes,
     typed,
     edits,
     sent,

@@ -1,8 +1,8 @@
 /**
- * The composer's link popover in a real window under the app's content policy (U6; Swift's `LinkPopover`): the focus on its field as it
+ * The composer's link popover in a real window under the app's content policy (U6): the focus on its field as it
  * opens, the address it starts with, Add link off while what is typed is no web address (and Enter doing nothing then), Enter and the
  * button applying what was typed, Remove link where the card gives it, Escape closing, the pointing hand on a button that works and the
- * arrow on one that does not, and no message of the page's own to a refusal (Swift shows none). Nothing here waits for a time: each wait
+ * arrow on one that does not, and no message of the page's own to a refusal. Nothing here waits for a time: each wait
  * is on a condition.
  */
 import assert from "node:assert/strict";
