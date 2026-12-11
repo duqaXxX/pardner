@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- The Electron app's link store (`desktop/link/link-store.ts`) no longer loses ids it had confirmed when a write of `link-ids` fails: the new ids are written at their place and flushed before the file is cut to its new length, so a write that fails before any byte lands leaves the file as it was. A write that fails part-way through, over ids already stored, can leave those half replaced, where it lost them all before (#423).
+
 ### Changed
 
 - The project's Node is 26.15.0 (`.node-version`), a security release of 2026-12-07 (issue #437).

@@ -348,6 +348,7 @@ export class RelayConnection {
     return this.#queued((now) => this.#link.setName(kind, target, text, now));
   }
 
+  /** Queues the person's change to their profile: its name, its icon or both. */
   setProfile(patch: {
     name?: string;
     icon?: Bytes | null;
@@ -360,10 +361,12 @@ export class RelayConnection {
     return this.#queued<Extract<ArrangeAnswer, string>>((now) => this.#link.arrange(act, now));
   }
 
+  /** Queues the deletion of `targets` in `channel`, signed here and kept in the outbox until it is read back. */
   deleteMessages(channel: Bytes, targets: Reference[]): Promise<Queued<SendError>> {
     return this.#queued((now) => this.#link.deleteMessages(channel, targets, now));
   }
 
+  /** Queues the deletion of the whole of `channel`, which a device of an admin of it can ask. */
   deleteChannel(channel: Bytes): Promise<Queued<SendError>> {
     return this.#queued((now) => this.#link.deleteChannel(channel, now));
   }
@@ -377,6 +380,7 @@ export class RelayConnection {
     });
   }
 
+  /** The epochs, the recovery keys and the current one, as the link's reading holds them; `null` when the connection ended. */
   recoveryReading(): Promise<RecoveryReading | null> {
     return this.#call<RecoveryReading | null>(null, (answer) =>
       answer({
@@ -455,6 +459,7 @@ export class RelayConnection {
     });
   }
 
+  /** Stops the search `run` when it is the current one; its waiting batch is dropped. */
   searchStop(run: number): Promise<void> {
     return this.#call<void>(undefined, (answer) => {
       this.#link.searchStop(run);
