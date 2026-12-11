@@ -2931,6 +2931,10 @@ async function heldMessage(s: Stage): Promise<Seen> {
       settingSources: [],
       model: PROBE_MODEL,
       permissionMode: "default",
+      // `--name` sets the session's display name: from Claude Code 2.1.341 a listed session is
+      // named by its title, and a generated title (`Ready reply`) is not unique (measured
+      // 2026-12-11).
+      extraArgs: { name: `held-recv-${tag}` },
       supportedDialogKinds: ["peer_inbound_approval"],
       onUserDialog: async (request) => {
         dialogs.push(request.dialogKind);
@@ -2966,8 +2970,10 @@ async function heldMessage(s: Stage): Promise<Seen> {
         record.type === "system" &&
         record.subtype === "peer_message_hold" &&
         record.state === "held" &&
-        typeof record.from_name === "string" &&
-        record.from_name.startsWith(`held-send-${tag}`),
+        // The sender's name is its generated title from Claude Code 2.1.341 (its folder name
+        // before), so the hold is not matched by name: only the probe's sender writes to this
+        // receiver.
+        typeof record.from_name === "string",
     );
   const drain = (async () => {
     for await (const record of receiver) receiverRecords.push(record);
@@ -2981,8 +2987,10 @@ async function heldMessage(s: Stage): Promise<Seen> {
     say(receiverInput, "Reply with the single word: ready");
     say(
       senderInput,
-      `Use the ListAgents tool, then the SendMessage tool to send the text 'ping' to the ` +
-        `session whose name starts with held-recv-${tag}. Then reply: sent`,
+      `Call the ListAgents tool twice, one call after the other, and read the second result. ` +
+        `Then use the SendMessage tool to send the text 'ping' to the peer session in that ` +
+        `second result whose name starts with held-recv-${tag}, addressed exactly as that ` +
+        `result names it (name and [ref] together as shown). Then reply: sent`,
     );
     const deadline = Date.now() + HOLD_LIMIT;
     while (!held() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 500));
