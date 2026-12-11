@@ -237,7 +237,9 @@ line when the binary is missing.
 
 Two runs of tests belong to the app:
 
-- `timeout -k 10 1200 npm run test:desktop` builds the pages, the preload and the addon, then runs `test/desktop/`:
+- `timeout -k 10 1200 npm run test:desktop` builds the pages, the preload and the addon, then runs `test/desktop/` (CI
+  passes `-- --windows-only`, which leaves out the source rules, the scheme's tests and the fuse flips, the `.test.ts` files
+  that `npm test` runs in its own job; the real-window suites stay):
   the source rules (a page imports nothing of Electron or Node, makes no HTML from a string, keeps
   nothing in the engine's storage; the main process reads no variable), the scheme's path containment
   and headers, the fuse flips, and the real-window suites (`test/desktop/**/*.window.ts`), which

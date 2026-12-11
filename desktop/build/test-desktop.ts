@@ -4,10 +4,14 @@
  * preload and key store addon are built first, and a missing Electron binary ends the run with one line.
  *
  * Run it under a time limit: `timeout -k 10 1200 npm run test:desktop`.
+ *
+ * `--windows-only` leaves out the files that are not window files, for CI, where `npm test` has run them in its own
+ * job: they were 71% of the tests and 12% of the time, run twice (2026-12-11).
  */
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { electronBinaryOrExit } from "./electron-binary.ts";
+import { desktopTestArgs } from "./test-desktop-args.ts";
 
 electronBinaryOrExit();
 
@@ -15,15 +19,8 @@ const root = join(import.meta.dirname, "..", "..");
 const built = spawnSync("npm", ["run", "build:desktop"], { cwd: root, stdio: "inherit" });
 if (built.status !== 0) process.exit(built.status ?? 1);
 
-const result = spawnSync(
-  process.execPath,
-  [
-    "--test",
-    "--test-timeout=900000",
-    ...process.argv.slice(2),
-    "test/desktop/**/*.test.ts",
-    "test/desktop/**/*.window.ts",
-  ],
-  { cwd: root, stdio: "inherit" },
-);
+const result = spawnSync(process.execPath, desktopTestArgs(process.argv.slice(2)), {
+  cwd: root,
+  stdio: "inherit",
+});
 process.exit(result.status ?? 1);
