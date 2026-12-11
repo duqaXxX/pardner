@@ -1,6 +1,6 @@
 /**
- * What `link:channels` carries (P1 design 3.2): the cases of the frozen app's
- * `PairingControllerTests` on the outbox, the creation and the channels' faults.
+ * What `link:channels` carries (P1 design 3.2): the cases
+ * on the outbox, the creation and the channels' faults.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

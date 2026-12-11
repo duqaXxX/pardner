@@ -1,8 +1,8 @@
 /**
  * The pairing store (P1 design 2.3): every stage round-trips, a file that does not read is a fault,
  * a stop between the temporary file and the rename leaves the old file, and the avatars are kept one
- * file a bot. `PairingStoreTests` of the Swift app, ported without its version ladder (the file is
- * new, at version 1) and without its test of concurrent calls (the calls here are synchronous, on
+ * file a bot. There is no version ladder (the file is
+ * new, at version 1) and no test of concurrent calls (the calls here are synchronous, on
  * one thread).
  */
 import assert from "node:assert/strict";

@@ -1,6 +1,6 @@
 /**
  * The rows of a thread and of a typed word's answer: their heads, turns and lengths, and that the reading read again gives the same
- * rows. The row cases of the Swift `ThreadColumnTests` and `LineViewsTests`.
+ * rows.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

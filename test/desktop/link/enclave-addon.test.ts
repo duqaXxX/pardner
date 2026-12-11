@@ -1,7 +1,7 @@
 /**
  * What the real addon answers on its own (`desktop/native/`), built for the run by `test/support/enclave-addon.ts`:
  * its arguments, its errors and the access control of the keys it makes. Skipped where the machine has no
- * Secure Enclave, as the Swift tests are. The store's behaviour over it is `key-store.test.ts`.
+ * Secure Enclave. The store's behaviour over it is `key-store.test.ts`.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

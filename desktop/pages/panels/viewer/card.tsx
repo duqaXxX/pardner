@@ -1,5 +1,5 @@
 /**
- * The viewer over the main window (`FileOverlay` and `MainWindow.viewer` of the Swift app): a card over a scrim that covers the window, the
+ * The viewer over the main window: a card over a scrim that covers the window, the
  * file with its thread on the right, the arrows through the thread's files and the card's keys. The window under it is `inert`. No `<dialog>`:
  * the card holds a thread with menus. A click on the scrim does nothing.
  */

@@ -1,7 +1,7 @@
 /*
- * A turn's calls (`LineViews.swift`, `CallFoldView.swift`, `LongBlockFooter`): a head of 12.5 muted text on one line, what stands under it,
- * the fold of finished calls and a preview's body. The sizes are the Swift views' own where no token holds them. None has an indent of its
- * own: the holder places the row. Only a preview's body can be selected, as in Swift.
+ * A turn's calls: a head of 12.5 muted text on one line, what stands under it,
+ * the fold of finished calls and a preview's body. None has an indent of its
+ * own: the holder places the row. Only a preview's body can be selected.
  */
 .pd-call {
   display: flex;

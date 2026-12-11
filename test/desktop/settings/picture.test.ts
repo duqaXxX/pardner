@@ -1,6 +1,6 @@
 /**
  * What becomes of a file chosen as a picture, over an encoder the test gives (P9 design 4.5; the
- * ladder cases of `PersonPictureImportTests` and `AvatarImportTests`). The real decoder and `sips`
+ * ladder cases). The real decoder and `sips`
  * are in `picture-real.window.ts`.
  */
 import assert from "node:assert/strict";

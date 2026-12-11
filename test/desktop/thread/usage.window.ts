@@ -1,5 +1,5 @@
 /**
- * The usage boxes in a real window (`UsageBoxes.swift`), on the sidebar's ground: one box for an account, its windows and their bars, the
+ * The usage boxes in a real window, on the sidebar's ground: one box for an account, its windows and their bars, the
  * countdown of a reset by the minute, a long account cut in the middle and text nobody trusted. Synthetic content.
  */
 import assert from "node:assert/strict";

@@ -1,6 +1,6 @@
 /**
  * The picture pipeline over what ships: Chromium's decoder and canvas, `picture:convert` and `sips`
- * (P9 design 4.5; the file cases of `AvatarImportTests` and `PersonPictureImportTests`). The files are
+ * (P9 design 4.5; the file cases). The files are
  * synthetic, made here.
  */
 import assert from "node:assert/strict";

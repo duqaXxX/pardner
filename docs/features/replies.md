@@ -36,7 +36,7 @@ The functions of this page:
 
 ## A shell command that runs shows its seconds: the app writes `Running · 12s` on its line, counted every second from the start the daemon sends; a background command's closed line ends `✓ Done · 5m 00s` or `× Failed · 5m 00s`
 
-- Test suite: `test/agent/claude/reply/renderer.test.ts`, `test/chat/relay/lines-out.test.ts`, `app/Tests/ConversationTests/LinesTests.swift`, `app/Tests/ScreensTests/LineViewsTests.swift`
+- Test suite: `test/agent/claude/reply/renderer.test.ts`, `test/chat/relay/lines-out.test.ts`, `test/desktop/rows/line.test.ts`
 - Probe: P10
 - Rests on:
 - By hand: No test draws the counter as it runs. Not run yet in the built app: ask for `sleep 20` in a thread and watch the line count each second, then end `✓ Done` for a background command
@@ -134,7 +134,7 @@ The functions of this page:
 
 ## Finished calls of a reply fold into one muted line in the terminal's words (`Read 2 files, ran 3 shell commands`), opened by a click on their own rows; a running, waiting or failed call, a background command, an agent, a card, a diff and a call with an image keep their rows
 
-- Test suite: `test/agent/claude/reply/renderer.test.ts`, `test/agent/claude/reply/previews.test.ts`, `test/chat/relay/lines-out.test.ts`, `app/Tests/ScreensTests/CallFoldTests.swift`
+- Test suite: `test/agent/claude/reply/renderer.test.ts`, `test/agent/claude/reply/previews.test.ts`, `test/chat/relay/lines-out.test.ts`, `test/desktop/rows/call-fold.test.ts`
 - Probe: by hand: the folded line against the terminal's own on one run
 - Rests on:
 - By hand: Not run yet on `dev`. In a thread, send a prompt that reads two files and runs a command: the calls show as `Read 2 files` and `Ran 1 shell command` lines between the texts, each a click away from its rows, and a failed command keeps its red row. Inline code in a text stands on its own ground with no border

@@ -1,5 +1,5 @@
 /**
- * The menu bar panel's rows and the icon's face (`MenuBarIconTests` and `MenuBarPanelTests` of the Swift app; menu bar item design 2.1 and
+ * The menu bar panel's rows and the icon's face (menu bar item design 2.1 and
  * 2.2): what is not drawing. The rows' words and order are the sessions board's (`requests/board.test.ts`).
  */
 import assert from "node:assert/strict";

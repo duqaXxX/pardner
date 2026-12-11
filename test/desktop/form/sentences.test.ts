@@ -1,6 +1,6 @@
 /**
- * What each answer of a form's act says (`ChannelsModel.finishCreate` and `finishName`): the tables of
- * `ChannelsModelTests`. No sentence means the act is done and the window closes.
+ * What each answer of a form's act says:
+ * No sentence means the act is done and the window closes.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

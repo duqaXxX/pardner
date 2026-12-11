@@ -1,5 +1,5 @@
 /**
- * The composer's own window in a real window (`ComposerWindow.swift`; plan 5.5): the page the main process serves at `app://composer/`, on the
+ * The composer's own window in a real window (plan 5.5): the page the main process serves at `app://composer/`, on the
  * fake host and with a composer's kind and content. What a unit test cannot see: the card filling the window, the hint of the key that sends,
  * the missing window button, the title, the keys (Return is a line, Command-Return sends), the held line, and a window with no place closing.
  * The logic is `window.test.ts`'s. Synthetic content.

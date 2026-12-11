@@ -1,5 +1,5 @@
 /**
- * The words the GitHub panel says (`GithubWords` of the Swift app, and the header's of `FilesPanel`). A bot's name is another device's text:
+ * The words the GitHub panel says (the header's too). A bot's name is another device's text:
  * the caller marks it for its hidden code points.
  */
 import type { PanelWords } from "../exchange/exchange.ts";

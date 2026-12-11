@@ -1,4 +1,4 @@
-/** The window while no channel is read (the Swift `Empty`), for the conversation's column. */
+/** The window while no channel is read, for the conversation's column. */
 import { emptyHint } from "./model/tree.ts";
 import "./sidebar.css";
 

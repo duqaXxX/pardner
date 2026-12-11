@@ -1,5 +1,5 @@
 /**
- * `read`, the entry the view calls (`MarkdownBlocks.read`, design 2.6): the parse of a text costs a few milliseconds
+ * `read`, the entry the view calls (design 2.6): the parse of a text costs a few milliseconds
  * and a row is drawn again each time it scrolls in, so a decision is kept by its text, in a bounded cache.
  */
 import assert from "node:assert/strict";

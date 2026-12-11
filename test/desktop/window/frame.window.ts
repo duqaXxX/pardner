@@ -1,8 +1,8 @@
 /**
  * The main window's frame (B4b), on a page of its own with nothing in its columns and a panel open: three empty columns with the header across the conversation and the
  * panel, and the dividers that resize them, driven by real mouse and key events in a real window.
- * The widths are the Swift window's (`Columns` in `PaneSplit.swift`): sidebar 200 to 360, default 248;
- * conversation 420 at least; panel 320 at least, default 560; a 1 px divider with 2 px of hit slop each
+ * The widths are sidebar 200 to 360, default 248;
+ * conversation 420 at least; panel 320 at least, default 640; a 1 px divider with 2 px of hit slop each
  * side. The keys are the window splitter pattern of the WAI-ARIA Authoring Practices Guide
  * (w3.org/WAI/ARIA/apg/patterns/windowsplitter, read 2026-12-07).
  */
@@ -42,7 +42,7 @@ const widths = async () =>
   [(await box(SIDEBAR)).width, (await box(CONVERSATION)).width, (await box(PANEL)).width] as const;
 
 /** A window of this content size, with the frame loaded and laid out in it. */
-async function open(width = 1280, height = 800, theme = "light") {
+async function open(width = 1440, height = 900, theme = "light") {
   await page.load("columns.html");
   await page.eval(`document.documentElement.dataset.theme = ${literal(theme)}`);
   await page.resize(width, height);
@@ -93,7 +93,7 @@ test("three empty columns and a header across the conversation and the panel", a
     );
   assert.deepEqual(
     await widths(),
-    [248, 470, 560],
+    [248, 550, 640],
     "the default widths, the conversation takes the rest",
   );
   const [side, conversation, panel, header] = await Promise.all(
@@ -110,15 +110,15 @@ test("three empty columns and a header across the conversation and the panel", a
   );
   assert.equal(conversation.top, 54);
   assert.equal(panel.top, 54);
-  assert.equal(side.height, 800, "the sidebar has the whole height");
-  assert.equal(conversation.bottom, 800);
+  assert.equal(side.height, 900, "the sidebar has the whole height");
+  assert.equal(conversation.bottom, 900);
 });
 
 test("each divider is a focusable vertical separator named for the column it sizes", async () => {
   await open();
   for (const [selector, name, value, min, max] of [
     [SIDE_DIVIDER, "Sidebar width", "248", "200", "360"],
-    [PANEL_DIVIDER, "Panel width", "560", "320", "610"],
+    [PANEL_DIVIDER, "Panel width", "640", "320", "770"],
   ] as const) {
     // An `hr` has the role separator without saying it.
     assert.equal(await page.eval(`document.querySelector(${literal(selector)}).tagName`), "HR");
@@ -144,7 +144,7 @@ test("a drag of the sidebar's divider with real mouse events resizes it, and the
   const at = await centre(SIDE_DIVIDER);
   await drag(at, 40);
   await until(SIDEBAR, 288);
-  assert.deepEqual(await widths(), [288, 430, 560]);
+  assert.deepEqual(await widths(), [288, 510, 640]);
   await settled();
   assert.equal(await attribute(page, SIDE_DIVIDER, "aria-valuenow"), "288");
   // The button is up: moving over the divider again changes nothing. Home puts the sidebar at 200, so the drag's
@@ -228,10 +228,10 @@ test("a drag ends when the divider loses the pointer, though the button is still
 
 test("a drag of the panel's divider to the left widens the panel", async () => {
   await open();
-  // The panel's most beside a 248 sidebar is 610: 1280 - 248 - 2 - 420. The pointer ends 40 px left of where it started.
+  // The panel's most beside a 248 sidebar is 770: 1440 - 248 - 2 - 420. The pointer ends 40 px left of where it started.
   await drag(await centre(PANEL_DIVIDER), -40);
-  await until(PANEL, 600);
-  assert.deepEqual(await widths(), [248, 430, 600]);
+  await until(PANEL, 680);
+  assert.deepEqual(await widths(), [248, 510, 680]);
 });
 
 test("no column goes below its least width or above its most: the sidebar 200 to 360, the panel 320 to what the conversation leaves", async () => {
@@ -242,12 +242,12 @@ test("no column goes below its least width or above its most: the sidebar 200 to
   await until(SIDEBAR, 360);
   await drag(await centre(PANEL_DIVIDER), 800);
   await until(PANEL, 320);
-  // The conversation keeps 420 beside the 360 sidebar: 1280 - 360 - 420 - 2.
+  // The conversation keeps 420 beside the 360 sidebar: 1440 - 360 - 420 - 2.
   await drag(await centre(PANEL_DIVIDER), -800);
-  await until(PANEL, 498);
-  assert.deepEqual(await widths(), [360, 420, 498]);
+  await until(PANEL, 658);
+  assert.deepEqual(await widths(), [360, 420, 658]);
   await settled();
-  assert.equal(await attribute(page, PANEL_DIVIDER, "aria-valuemax"), "498");
+  assert.equal(await attribute(page, PANEL_DIVIDER, "aria-valuemax"), "658");
 });
 
 test("the hit area is the divider and two pixels each side of it", async () => {
@@ -277,7 +277,7 @@ test("the hit area is the divider and two pixels each side of it", async () => {
 test("a double click on a divider sets its column to the default width", async () => {
   await open();
   await drag(await centre(PANEL_DIVIDER), 200);
-  await until(PANEL, 360);
+  await until(PANEL, 440);
   await drag(await centre(SIDE_DIVIDER), 60);
   await until(SIDEBAR, 308);
   for (const divider of DIVIDERS) {
@@ -289,12 +289,12 @@ test("a double click on a divider sets its column to the default width", async (
     await page.mouse("up", at.x, at.y, { clicks: 2 });
   }
   await until(SIDEBAR, 248);
-  await until(PANEL, 560);
+  await until(PANEL, 640);
 });
 
 test("a double click gives the panel what the conversation leaves, when the window cannot hold its default", async () => {
   await open(1100, 700);
-  // 1100 - 248 - 420 - 2: the panel's 560 does not fit, and the sidebar keeps its width.
+  // 1100 - 248 - 420 - 2: the panel's 640 does not fit, and the sidebar keeps its width.
   assert.deepEqual(await widths(), [248, 420, 430]);
   await drag(await centre(PANEL_DIVIDER), 50);
   await until(PANEL, 380);
@@ -354,45 +354,45 @@ test("a key with Cmd, Alt, Ctrl or Shift held does nothing to the divider and le
 test("a column that the other one's drag squeezes keeps the width it shows", async () => {
   await open();
   await drag(await centre(PANEL_DIVIDER), -50);
-  await until(PANEL, 610);
+  await until(PANEL, 690);
   await drag(await centre(SIDE_DIVIDER), 112);
   await until(SIDEBAR, 360);
-  await until(PANEL, 498);
+  await until(PANEL, 658);
   await drag(await centre(SIDE_DIVIDER), -112);
   await until(SIDEBAR, 248);
   await frames();
   assert.equal(
     (await box(PANEL)).width,
-    498,
-    "the 610 it had is gone: the layout's width is its width",
+    658,
+    "the 690 it had is gone: the layout's width is its width",
   );
-  // A double click on the sidebar's divider is the same case: the panel at 640 beside a 200 sidebar has 610 beside 248.
+  // A double click on the sidebar's divider is the same case: the panel at 800 beside a 200 sidebar has 770 beside 248.
   await drag(await centre(SIDE_DIVIDER), -48);
   await until(SIDEBAR, 200);
   await drag(await centre(PANEL_DIVIDER), -142);
-  await until(PANEL, 640);
+  await until(PANEL, 800);
   const at = await centre(SIDE_DIVIDER);
   await page.mouse("down", at.x, at.y);
   await page.mouse("up", at.x, at.y);
   await page.mouse("down", at.x, at.y, { clicks: 2 });
   await page.mouse("up", at.x, at.y, { clicks: 2 });
   await until(SIDEBAR, 248);
-  await until(PANEL, 610);
+  await until(PANEL, 770);
   await drag(await centre(SIDE_DIVIDER), -48);
   await until(SIDEBAR, 200);
   await frames();
-  assert.equal((await box(PANEL)).width, 610, "the 640 it had before the reset is gone");
+  assert.equal((await box(PANEL)).width, 770, "the 800 it had before the reset is gone");
 });
 
 test("a key step starts from the width the divider shows, though the window squeezes it below the one chosen", async () => {
-  await open(1280, 800);
+  await open();
   await drag(await centre(PANEL_DIVIDER), -50);
-  await until(PANEL, 610);
+  await until(PANEL, 690);
   await page.resize(1000, 800);
   await page.until("innerWidth === 1000");
   await settled();
   await tabTo(page, PANEL_DIVIDER);
-  // 330 shown: a step from the chosen 610 would be clamped to 330 and show no change.
+  // 330 shown: a step from the chosen 690 would be clamped to 330 and show no change.
   await page.press("Right");
   await until(PANEL, 320);
   assert.deepEqual(await widths(), [248, 430, 320]);
@@ -402,16 +402,16 @@ test("the panel's divider moves with the arrows, so Left makes the panel wider; 
   await open();
   await tabTo(page, PANEL_DIVIDER);
   await page.press("Left");
-  await until(PANEL, 570);
+  await until(PANEL, 650);
   await page.press("Right");
   await page.press("Right");
-  await until(PANEL, 550);
+  await until(PANEL, 630);
   await page.press("Home");
   await until(PANEL, 320);
   await page.press("End");
-  await until(PANEL, 610);
+  await until(PANEL, 770);
   await page.press("Left");
-  assert.equal((await box(PANEL)).width, 610, "never above what the conversation leaves");
+  assert.equal((await box(PANEL)).width, 770, "never above what the conversation leaves");
 });
 
 test("a key that is no arrow, Home or End does nothing, and a click on a divider focuses it", async () => {
@@ -453,12 +453,12 @@ test("at the window's least size no column is below its least width and nothing 
 });
 
 test("a window narrowed below the columns' sum keeps the sidebar's width and takes from the panel, the conversation at its least", async () => {
-  await open(1280, 800);
+  await open();
   await drag(await centre(PANEL_DIVIDER), -50);
-  await until(PANEL, 610);
+  await until(PANEL, 690);
   await page.resize(1000, 800);
   await page.until("innerWidth === 1000");
-  // 1000 - 248 - 420 - 2 = 330 for the panel, whatever its stored 610 was.
+  // 1000 - 248 - 420 - 2 = 330 for the panel, whatever its stored 690 was.
   assert.deepEqual(await widths(), [248, 420, 330]);
   await settled();
   assert.equal(await attribute(page, PANEL_DIVIDER, "aria-valuenow"), "330");
@@ -470,7 +470,7 @@ test("a window narrowed below the columns' sum keeps the sidebar's width and tak
   await page.until("innerWidth === 1500");
   assert.equal(
     (await box(PANEL)).width,
-    610,
+    690,
     "the width the person chose comes back with the room",
   );
 });

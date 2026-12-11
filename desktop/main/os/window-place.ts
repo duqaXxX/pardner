@@ -1,11 +1,11 @@
 /**
  * Where a window that is not the main one opens (P10 design 4.10): on the main window's screen,
- * centred, as Swift's (`Placement.swift`), the next of a kind with one per value beside the one
+ * centred, the next of a kind with one per value beside the one
  * before it. On rectangles alone; `windows.ts` reads the screens.
  */
 import type { Rectangle } from "electron";
 
-/** The room left above a window placed at the top, which grows downward (Swift's `MainScreen.topMargin`). */
+/** The room left above a window placed at the top, which grows downward. */
 const TOP_MARGIN = 40;
 /** How far down and right of the one before it the next window of a kind opens. */
 const CASCADE = 20;

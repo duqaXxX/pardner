@@ -1,6 +1,6 @@
 /**
  * The text helpers of the cards, which the board and the set-up form import too: the shown line, a tool's subject, the fold, the cut and the
- * not sent words. Then the cases of Swift's `RequestCardTests` that are of the marking alone, under their names.
+ * not sent words. Then the cases of the marking alone.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

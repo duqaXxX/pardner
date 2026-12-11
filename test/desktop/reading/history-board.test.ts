@@ -1,5 +1,5 @@
 /**
- * The history's board goes (`history.ts`): the board's cases of `HistoryModelTests` of the Swift app (sessions board design, 4.3). The board's
+ * The history's board goes (`history.ts`): the board's cases (sessions board design, 4.3). The board's
  * inputs are stand-ins of what the board's own model builds (`history-rig.ts`).
  */
 import assert from "node:assert/strict";
@@ -812,4 +812,64 @@ test("readsFirstPages is false once no read will end", () => {
   assert.equal(r.history.readsFirstPages([CHANNEL]), true);
   r.link.reading({ is: "unreached" });
   assert.equal(r.history.readsFirstPages([CHANNEL]), false);
+});
+
+// MARK: the board's first go, under which the board waits
+
+test("the board is opened when its first go ends, whatever goes follow", async () => {
+  const r = rig();
+  provide(r, ALL, { perEnded: 5 }); // the first go of eight pages leaves the goal unmet
+  r.source.holdBack = true;
+  r.history.showBoard();
+  await settle();
+  for (let page = 1; page <= 8; page++) {
+    assert.equal(r.state().boardOpened, false, `before page ${page} is answered`);
+    r.source.release();
+    await settle();
+  }
+  assert.equal(r.state().boardOpened, true);
+  assert.equal(r.state().boardAsking, true, "another go follows");
+});
+
+test("a first go that a refused page ends opens the board", async () => {
+  const r = rig();
+  provide(r, ALL);
+  r.source.outcome = "refused";
+  r.history.showBoard();
+  await settle();
+  assert.equal(r.state().boardOpened, true);
+});
+
+test("a board left during its first go is opened only by a go that ends on it", async () => {
+  const r = rig();
+  provide(r, ALL);
+  await heldBoard(r, () => r.history.show(ELSEWHERE));
+  assert.equal(r.state().boardOpened, false);
+  r.history.showBoard();
+  await settle();
+  assert.equal(r.state().boardOpened, true);
+  r.history.show(ELSEWHERE);
+  assert.equal(r.state().boardOpened, true, "an opened board stays so");
+});
+
+test("a board left and shown again before its page is answered goes on to open", async () => {
+  const r = rig();
+  provide(r, ALL);
+  await heldBoard(r, () => {
+    r.history.show(ELSEWHERE);
+    r.history.showBoard();
+  });
+  assert.equal(r.state().boardOpened, true);
+});
+
+test("a restart in the first board go leaves it unopened until the go made at loaded ends, as a reset does", async () => {
+  const r = rig();
+  provide(r, ALL);
+  await heldBoard(r, () => r.link.reading(delivered({ do: "incarnation", changed: true })));
+  assert.equal(r.state().boardOpened, false);
+  r.link.reading({ is: "loaded" });
+  await settle();
+  assert.equal(r.state().boardOpened, true);
+  r.link.reading({ is: "reset" });
+  assert.equal(r.state().boardOpened, false);
 });

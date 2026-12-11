@@ -1,6 +1,6 @@
 /**
- * The thread column's list as it scrolls, in a real window: it opens at its end and stays there (the thread cases of
- * `ThreadScrollTests`), holds what the reader looks at when an older page lands between the opening message and the replies, asks that
+ * The thread column's list as it scrolls, in a real window: it opens at its end and stays there,
+ * holds what the reader looks at when an older page lands between the opening message and the replies, asks that
  * page while its top row shows, goes to a row when asked, and draws a long thread in time. Scrolls are the list's own; wheels are the
  * system's. Synthetic content.
  */

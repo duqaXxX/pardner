@@ -101,7 +101,7 @@ export interface ComposerState {
   readonly typed: boolean;
   /** The bot list: Escape closed it, and the highlighted bot. */
   readonly picker: { readonly closed: boolean; readonly index: number };
-  /** The formatting row is shown (one for each place, as Swift's composer). */
+  /** The formatting row is shown (one for each place). */
   readonly formatting: boolean;
   /** The sends the main process holds. */
   readonly entries: readonly Entry[];
@@ -144,7 +144,7 @@ export interface Controller {
   /** A panel's tick or untick of an item of `source`; the draft's items come back with main's next state. */
   tick(source: TickedSource, item: TickedItem, on: boolean): void;
   /**
-   * The panel's composer is about `bot`, and its list is of `folder` (none: not read yet), as `ComposerModel.address`: the items of
+   * The panel's composer is about `bot`, and its list is of `folder` (none: not read yet): the items of
    * another bot or folder go, and a new thread's message is a prompt to `bot`. Nothing for a place that is no panel's.
    */
   address(bot: string, folder?: string): void;
@@ -399,10 +399,10 @@ export function createController(deps: ControllerDeps): Controller {
       put({ refs: heard.refs });
     }
     take();
-    // The panel's composer is addressed again, whether or not its view is there to do it (`ComposerModel.submit`).
+    // The panel's composer is addressed again, whether or not its view is there to do it.
     readdress();
     const { reading, devices, channels } = world();
-    // The open bot list takes Return; a press of Send or Command-Return meanwhile sends nothing (Swift's `canSend`).
+    // The open bot list takes Return; a press of Send or Command-Return meanwhile sends nothing.
     const picking = isPicking(typing(), env());
     const draft = draftOf(state);
     const planned = plan(

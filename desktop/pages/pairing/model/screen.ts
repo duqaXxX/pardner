@@ -1,6 +1,6 @@
 /**
  * The screen of each phase before this Mac is paired (P9 design 4.2), as data: its title, its blocks and what each button does. The
- * words are the frozen app's (`PairingScreens.swift`), the advice of a dead end is the link's.
+ * words are this file's, the advice of a dead end is the link's.
  */
 import type { Phase, RecoveryStep } from "../../../host-interface.ts";
 import type { FieldName, Refused } from "./fields.ts";
@@ -525,7 +525,7 @@ function refusal(why: Extract<RecoveryStep, { is: "refused" }>["why"]): Block[] 
   ];
 }
 
-/** The screen of a recovery's step (`RecoveryScreens.swift`). The key's field is drawn under `type-key`'s line (`pairing.tsx`). */
+/** The screen of a recovery's step. The key's field is drawn under `type-key`'s line (`pairing.tsx`). */
 function recovery(state: PairingState, step: RecoveryStep): Screen {
   const at = (title: string, blocks: Block[]) => screen(`recovery-${step.is}`, title, blocks);
   const keep = text(KEEP_KEYS, "keep");

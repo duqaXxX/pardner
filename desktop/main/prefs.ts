@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import { type ArgOf, type Prefs, REQUESTS } from "../host-interface.ts";
 import { writeAtomic } from "./files.ts";
 
-/** What a Mac with no file has: the Swift app's own defaults (`UserDefaults` read with these fallbacks). */
+/** What a Mac with no file has: the defaults, and the appearance of the Mac. */
 export const DEFAULT_PREFS: Prefs = {
-  appearance: "Light",
+  appearance: "System",
   githubPanel: true,
   menuBarItem: true,
   notifications: true,

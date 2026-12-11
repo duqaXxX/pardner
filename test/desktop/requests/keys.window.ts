@@ -1,6 +1,6 @@
 /**
  * The keys of a request's card in the app's own window (plan 4, "Keys"), with real keys: Return is its first button and Escape its second,
- * and who else takes them. With it the key and focus cases of `RequestCardTests` and `HiddenRequestCardTests` of the Swift app, and with
+ * and who else takes them. With it the key and focus cases of a hidden card, and with
  * real presses what of the mouse gives a card the keyboard and where the row's menu opens. A hidden panel is `inert` here, as the app hides
  * what it covers. Synthetic content.
  */
@@ -657,7 +657,7 @@ for (const [name, button] of [
     await dragOff(await at(button));
     assert.deepEqual(await sent(page), [], "the press itself answers nothing");
     assert.equal(await page.eval(`document.activeElement.matches(".pd-card")`), false);
-    // The Swift app's buttons take no focus, so no Return reaches one the press was dragged away from.
+    // The buttons take no focus, so no Return reaches one the press was dragged away from.
     assert.equal(
       await page.eval(`document.activeElement.closest(".pd-card-actions") !== null`),
       false,

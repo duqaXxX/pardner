@@ -40,7 +40,7 @@ export function applyAct(
   const a = (typeof act === "object" && act !== null ? act : {}) as Record<string, unknown>;
   const { section, channel, before, name, parent } = a;
   const forms: Record<string, boolean> = {
-    "section-new": (channel == null || isId(channel)) && (parent == null || isId(parent)), // a Swift nil may arrive as null
+    "section-new": (channel == null || isId(channel)) && (parent == null || isId(parent)), // an absent one may arrive as null
     "section-rename": isId(section),
     "section-move": isId(section) && orNull(before) && orNull(parent), // `parent` is required: absent is no top level
     "section-remove": isId(section),

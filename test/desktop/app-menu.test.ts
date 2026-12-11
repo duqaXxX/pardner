@@ -82,7 +82,8 @@ test("the menu is Swift's, with no Reload, zoom of the page or developer tools",
   assert.deepEqual(
     items(item("Appearance")).map((one) => [one.label, one.type, one.checked]),
     [
-      ["Light", "radio", true],
+      ["System", "radio", true],
+      ["Light", "radio", false],
       ["Dark", "radio", false],
     ],
   );
@@ -108,7 +109,7 @@ test("the menu is built again for a change alone", () => {
   assert.equal(drawn.length, 1);
   menu.paired(false);
   menu.canCreate(false);
-  menu.appearance("Light");
+  menu.appearance("System");
   assert.equal(drawn.length, 1, "the panel tells its state at every count: nothing changed here");
   menu.paired(true);
   menu.paired(true);
@@ -161,7 +162,7 @@ test("an appearance chosen is written, and one that is not written is drawn back
   menu.appearance("Dark");
   assert.deepEqual(
     items(item("Appearance")).map((one) => one.checked),
-    [false, true],
+    [false, false, true],
   );
 
   const failing = harness(true);
@@ -170,6 +171,6 @@ test("an appearance chosen is written, and one that is not written is drawn back
   assert.equal(failing.drawn.length, 2, "macOS has moved the mark: it goes back");
   assert.deepEqual(
     failing.items(failing.item("Appearance")).map((one) => one.checked),
-    [true, false],
+    [true, false, false],
   );
 });

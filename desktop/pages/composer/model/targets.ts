@@ -1,5 +1,5 @@
 /**
- * The picks of the panels' `Send to` (`FilesPanel.targets` and `target` of the Swift app): a new thread, which is no pick, and the
+ * The picks of the panels' `Send to`: a new thread, which is no pick, and the
  * sessions of the panel's bot.
  */
 import type { DevicesState } from "../../../host-interface.ts";

@@ -1,6 +1,5 @@
 /**
- * What a file's own window is given and reads back (P8 plan 4, "What a file window is given"; `FileWindowContent`, `FileOpener.openInWindow`
- * and `FileViewer`'s header of the Swift app). What is given is judged by the contract's own shape, which the main process checks it with.
+ * What a file's own window is given and reads back (P8 plan 4, "What a file window is given"). What is given is judged by the contract's own shape, which the main process checks it with.
  * Synthetic content.
  */
 import assert from "node:assert/strict";

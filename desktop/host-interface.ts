@@ -7,14 +7,11 @@
  * `HostApi`, and a test checks it against these tables. A page that needs a message this file lacks
  * stops its part: the change is a unit of the base (design 3.5).
  *
- * Derived from what the Swift app exchanged with its link: `PairingController` and its extensions,
- * `RelayLinking`, the models of `Screens/`, the platform's `showRecovery` and `enterRecovery` of
- * `ProtocolHost/Recovery.swift` (the sheet and the key entry below) and the system calls of
- * `Screens/` and `Shell/`. The source of each message is in a private table (the plan's notes).
+ * The source of each message is in a private table (the plan's notes).
  *
  * An id is lowercase hex (a channel, device, bot, person or blob 32 bytes, a message's name 16),
- * bytes cross as `Uint8Array` and a time is milliseconds since the epoch. What the Swift answered
- * with an enum or threw for a refusal is a union on the word `is`.
+ * bytes cross as `Uint8Array` and a time is milliseconds since the epoch. An answer with several outcomes,
+ * a refusal among them, is a union on the word `is`.
  */
 
 import type { Entry } from "./composer-rules.ts";
@@ -40,7 +37,7 @@ export const MAX_FILE = (100 << 20) - 16; // the relay's largest blob less the s
 export const MAX_PICTURE = 65_536; // a person's picture (`MAX_ICON`)
 /** A bot's avatar, which the app alone keeps: a 256 pixel PNG of noise is 263,473 bytes (P9 design 4.1). */
 export const MAX_BOT_AVATAR = 300_000;
-/** The picked picture file `picture:convert` takes, as the frozen app's import takes one (`AvatarImport.maxInput`). */
+/** The picked picture file `picture:convert` takes. */
 export const MAX_PICTURE_SOURCE = 32_000_000;
 /** A message's files at most: the contract's own limit of `channels:send`. */
 export const MAX_FILES = 256;
@@ -62,7 +59,7 @@ const person = text(256, 1);
 const inChannel = object({ channel: id });
 const inPlace = object({ channel: id, root: maybe(ref) });
 const pictureUpTo = (most: number) => maybe(union(word("remove"), bytes(most))); // absent keeps it
-// The sessions board's read marks (`ReadMarks.swift`): by `<channel>/<thread>`, a thread's key being its opening message's sender and
+// The sessions board's read marks: by `<channel>/<thread>`, a thread's key being its opening message's sender and
 // name, the time of the last reply seen. A bot's clock may be far ahead, so any safe time is one.
 export const MAX_MARKS = 4096;
 const time = int(0, Number.MAX_SAFE_INTEGER);
@@ -72,13 +69,13 @@ const matching = (pattern: RegExp): Shape<string> => ({
 const THREAD = "[0-9a-f]{64}/[0-9a-f]{96}"; // `<channel>/<thread key>`
 const threadPath = matching(new RegExp(`^${THREAD}$`));
 const read = object({ floor: time, marks: record(time, MAX_MARKS, threadPath) });
-// A notification's id, in the frozen app's form (`SessionNotifier`), so that the main process reads a press's channel and thread off it:
+// A notification's id, so that the main process reads a press's channel and thread off it:
 // `<channel>/<thread key>/<request's key>` for a request that waits, `done/<channel>/<thread key>/<uuid>` for work that ended. The uuid is
-// lowercase, as `crypto.randomUUID()` writes it (Swift's is uppercase).
+// lowercase, as `crypto.randomUUID()` writes it.
 const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const noticeId = matching(new RegExp(`^(?:${THREAD}/[0-9a-f]{96}|done/${THREAD}/${UUID})$`));
 
-// A composer's place (P7 plan 5.5, as the frozen app's `Composers.Place`): a channel's, one of its threads' by the thread's key, and the Files panel's own.
+// A composer's place (P7 plan 5.5): a channel's, one of its threads' by the thread's key, and the Files panel's own.
 const place = object({ channel: id, thread: maybe(text(200)), panel: maybe(flag) });
 const draftId = text(64, 1); // what the store names a file, an entry or a marker by
 // What a panel ticks (P8 plan 4): a reference a message names, never bytes. A title and a subject are GitHub's words.
@@ -142,11 +139,11 @@ const panelFields = {
 
 /** A message a page asks the link to write: the link makes the content and the header's `thread`. */
 const outgoing = union(
-  // Kind 1, a text (`ComposerModel`, a composer with no bot)
+  // Kind 1, a text (a composer with no bot)
   object({ ...textMessage, files: list(file, MAX_FILES) }),
   // Kind 2, a prompt to a bot
   object({ ...promptMessage, ...panelFields, files: list(file, MAX_FILES) }),
-  // Kind 10, the owner's answer to a bot's request, in a card's own words (`RequestCardModel`)
+  // Kind 10, the owner's answer to a bot's request, in a card's own words
   object({
     is: word("reply"),
     channel: id,
@@ -262,7 +259,7 @@ export type Content = Of<typeof content>;
 /**
  * A submenu holds the 64 sections of the sidebar's `Move to Section` (`MAX_SECTIONS` of the
  * protocol), the section-less "Channels", a separator and "New Section…": 67 entries, which is
- * what Swift's `ChannelSectionActions` shows. The 16 of a menu is the limit of its own level.
+ * the most it shows. The 16 of a menu is the limit of its own level.
  */
 const MAX_SUBMENU = 67;
 const leaf = union(
@@ -305,7 +302,7 @@ const toLink = request("link");
 export const REQUESTS = {
   "app:info": toMain("appInfo", null),
 
-  // Pairing (`PairingController` and its extensions): a first device, a joining one, a recovery
+  // Pairing: a first device, a joining one, a recovery
   "pairing:set-up": toLink(
     "setUp",
     object({ address, relayKey, secret: text(256, 1), name: maybe(codePoints(64, 1)) }),
@@ -330,7 +327,7 @@ export const REQUESTS = {
   // The recovery key of phase `sheet`: no event carries it, so that only the window that shows it holds it
   "pairing:recovery-key": toLink("recoveryKey", null),
 
-  // Devices and bots (`PairingController+Devices`)
+  // Devices and bots
   "devices:inspect": toLink("inspectDevice", object({ pairingString: text(4096, 1) })),
   "devices:confirm-add": toLink("confirmAdd", object({ token: text(64, 1) })),
   "devices:confirm-removal": toLink(
@@ -349,7 +346,7 @@ export const REQUESTS = {
     }),
   ),
 
-  // Channels, messages, the profile and the sidebar's sections (`PairingController`, `Channels`, `Sections`)
+  // Channels, messages, the profile and the sidebar's sections
   "channels:create": toLink("createChannel", object({ name: channelName, quiet: maybe(flag) })),
   "channels:alone": toLink("aloneIn", inChannel),
   "channels:own-alone-named": toLink("ownAloneNamed", object({ name: channelName })),
@@ -403,7 +400,7 @@ export const REQUESTS = {
   // The state of the link, said again to this window alone: a window opened late or reloaded asks (`link:sync`, P1 L0)
   "link:sync": toLink("sync", null),
 
-  // History and search (`HistoryModel`, `SearchModel`)
+  // History and search
   "history:page": toLink("page", inPlace),
   "history:floor": toLink("floor", inPlace),
   "history:drop": toLink(
@@ -428,7 +425,7 @@ export const REQUESTS = {
   ),
   "search:stop": toLink("searchStop", object({ run: int(0, 2 ** 31) })),
 
-  // Windows (`Shell/PardnerApp`, `Screens/Windows`)
+  // Windows
   // Where a set-up's run stands; the main process takes the channel and bot from the window's binding
   "setup:step": toMain("setupStep", object({ step: word("started", "done", "failed") })),
   "window:open": toMain(
@@ -469,7 +466,7 @@ export const REQUESTS = {
   "prefs:set": toMain(
     "setPrefs",
     object({
-      appearance: maybe(word("Light", "Dark")),
+      appearance: maybe(word("System", "Light", "Dark")),
       githubPanel: maybe(flag),
       menuBarItem: maybe(flag),
       notifications: maybe(flag),
@@ -554,13 +551,13 @@ export const REQUESTS = {
     "tickDraft",
     object({ place, source: tickedSource, item: tickedItem, on: flag }),
   ),
-  // What a panel's composer is about (`ComposerModel.address`): the items of another bot or folder go, and `label`, for a place with no
+  // What a panel's composer is about: the items of another bot or folder go, and `label`, for a place with no
   // thread, becomes the draft's.
   "composer:address": toMain(
     "addressDraft",
     object({ place, source: tickedSource, label: maybe(id) }),
   ),
-  // The Files panel's `Send to` of one channel: what one panel draft holds goes to the other (`ComposerModel.hand(over:)`)
+  // The Files panel's `Send to` of one channel: what one panel draft holds goes to the other
   "composer:move": toMain("moveDraft", object({ from: place, to: place })),
   "composer:dismiss": toMain("dismiss", object({ place, entry: draftId })),
   "composer:settled": toMain("settled", object({ place, entries: list(draftId, 4096) })),
@@ -581,7 +578,7 @@ export type ArgOf<C extends Channel> =
 type Why = { is: "refused"; why: string };
 type Ended = { is: "ended" };
 type Kind = "app" | "bot";
-/** What a pairing form refused: the Swift `PairingInputError`. */
+/** What a pairing form refused. */
 export type Entered = {
   refused?: "address" | "relayKey" | "enrolmentSecret" | "person" | "name" | "notReady";
   /** Why the act failed, the whole sentence to show. */
@@ -601,7 +598,8 @@ export type DeviceRefusal =
     }
   | { is: "failed"; why: string };
 export interface Prefs {
-  appearance: "Light" | "Dark";
+  /** `System` is the Mac's own, followed as it changes. */
+  appearance: "System" | "Light" | "Dark";
   githubPanel: boolean;
   menuBarItem: boolean;
   notifications: boolean;
@@ -769,7 +767,7 @@ export interface Candidate {
 
 // Events
 
-/** A pairing's state, the first screens' (`PairingPhase`). */
+/** A pairing's state, the first screens'. */
 export type Phase =
   | { is: "starting" | "setting-up" | "paired" | "removed" | "keys-missing" }
   | { is: "unpaired"; note?: "stale-sheet" | "stale-recovery-key" }
@@ -872,7 +870,7 @@ export interface ChannelsState {
   faulted: string[];
   undelivered: Record<string, OutboxItem[]>;
 }
-/** What the link read, in order (`ReadingEvent`). The values are the protocol's own (`AppEffect` of `src/protocol`), carried whole. */
+/** What the link read, in order. The values are the protocol's own (`AppEffect` of `src/protocol`), carried whole. */
 export type Reading =
   | { is: "delivered"; views: Json[] }
   | {
@@ -1002,11 +1000,12 @@ const kind = (origin: string, entry: string, size: Spec["size"], fits: boolean) 
   fits,
 });
 
-/** The window kinds (`Shell/PardnerApp`'s scenes and the menu bar item's panel), by name. */
+/** The window kinds (the menu bar item's panel among them), by name. */
 export const WINDOWS = {
   main: {
-    ...kind("app://main", ".", { width: 1280, height: 800 }, false),
-    // The columns at their least widths (sidebar 200, conversation 420, panel 320) and two 1 px dividers; 560 high, as the Swift window's (`Columns` in `PaneSplit.swift`).
+    // Opens at 1440x900, so that the right column opens at 640.
+    ...kind("app://main", ".", { width: 1440, height: 900 }, false),
+    // The columns at their least widths (sidebar 200, conversation 420, panel 320) and two 1 px dividers; 560 high.
     least: { width: 942, height: 560 },
     may: names<Channel>(
       "app:info pairing:set-up pairing:retype-secret pairing:cancel pairing:pair-again pairing:retry pairing:join",
@@ -1117,7 +1116,7 @@ export const setupOf = (kind: WindowKind, binding: Binding | null) =>
 const SETUP = names<Channel>(`setup:step channels:send window:fit ${SYNC} ${SYSTEM}`);
 const LINE = "[^\\p{Cc}\\u2028\\u2029]";
 /**
- * The words of a set-up (`BotSetupModel.run`), each the whole of a one line prompt: the folder, and what
+ * The words of a set-up, each the whole of a one line prompt: the folder, and what
  * new threads start with, with the lengths the contract gives a model and an effort.
  */
 const SETUP_WORD = new RegExp(
@@ -1168,7 +1167,7 @@ const ISSUE_FIELDS = ["title", "body", "by", "template", "answers"];
 const PANEL_FIELDS = Object.keys(panelFields);
 
 /**
- * Whether `argument` is a prompt the issue window's Swift sent (`PanelExchange.ask`): `/issue` or
+ * Whether `argument` is a prompt the issue window sends: `/issue` or
  * `/issue-templates` with the panel of the same name, no thread, no `control`, no attachment and no
  * field of another panel. A daemon word in any other text (`/bypass on`, `/bind`, `!ls`) would run
  * with no confirmation.

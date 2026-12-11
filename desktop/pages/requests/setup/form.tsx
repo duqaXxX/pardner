@@ -1,5 +1,5 @@
 /**
- * The set-up window of a bot in a channel (`BotSetupView.swift`): the folder the bot works in, what its new threads start with, and the
+ * The set-up window of a bot in a channel: the folder the bot works in, what its new threads start with, and the
  * button, which Return presses. It draws what `setupView` says and decides nothing.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -46,7 +46,7 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
     if (prefill !== "") field.current?.select();
   }, [prefill]);
   useEffect(() => {
-    // Return presses the button wherever the focus is, as Swift's default action; a field, a radio and a button act on their own.
+    // Return presses the button wherever the focus is, as a default action does; a field, a radio and a button act on their own.
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || event.repeat || event.isComposing) return;
       if (event.target instanceof Element && event.target.closest("input, select, button")) return;

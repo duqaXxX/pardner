@@ -1,5 +1,5 @@
 /**
- * The menu bar panel (`MenuBarPanel.swift`; P10 design 4.8): the header, the sessions board's rows that wait and run, the usage and a
+ * The menu bar panel (P10 design 4.8): the header, the sessions board's rows that wait and run, the usage and a
  * footer; outside the paired screen a status line and the footer alone. The window takes the page's height.
  */
 import { type RefObject, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";

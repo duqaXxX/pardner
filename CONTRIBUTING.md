@@ -179,9 +179,8 @@ Prose, comments and commit messages are English; `test/docs.test.ts` (markdown) 
 `test/english.test.ts` (source comments) fail on an Italian paragraph.
 
 CI runs the tests on macOS, the one system the daemon supports, and lint and types on Linux, which
-claims no support. The app's JavaScriptCore test (`test/protocol/jsc.test.ts`) has a macOS job of its
-own, `App tests (macOS)`, and `Tests (macOS)` skips it. `App on macOS 15` runs a chosen
-subset of the app's tests (the list is the job's `--filter`) on the app's floor, and `Sensitive-data scan` checks the pushed diff for secrets and private
+claims no support. `Tests (macOS)` runs `npm test` and then the app's two runs of tests ([Building the
+app](#building-the-app)), and `Sensitive-data scan` checks the pushed diff for secrets and private
 text (`.github/scripts/scan-sensitive-diff.sh`). CodeQL (`codeql.yml`) and `published-text-scan.yml`,
 which scans the text of issues, pull requests and comments, are workflows of their own. A pull
 request is ready once every job is green. `npm run test:linux` runs the suite in Docker (the Node of `.node-version` unless `PARDNER_LINUX_IMAGE` names another image, a clean copy, a user that is not
@@ -201,25 +200,7 @@ since the tests pass on whatever was written last.
 
 ### Building the app
 
-The macOS app is the Xcode project `app/Pardner.xcodeproj`; its Swift packages are in `app/`. A
-build phase joins the protocol package (`src/protocol/`) into the app's `protocol.js` with
-`.github/scripts/join-protocol.mjs`, so a build needs `npm ci` first and Node on the build's
-`PATH`. Xcode opened from the Dock does not see a shell's `PATH`: give it the binary as
-`NODE_BINARY` (a build setting, or `NODE_BINARY=$(command -v node)` on the `xcodebuild` line).
-
-```bash
-npm ci
-xcodebuild -project app/Pardner.xcodeproj -scheme Pardner -configuration Release build
-```
-
-`node --test test/protocol/jsc.test.ts` runs the app's Swift suites with the scripts they need.
-
-The app icon is rendered from `Screens/AppIcon.swift`, the mark on the macOS icon grid. After a change to the mark or the
-colours, run `swift run icon-render` from `app/` to rewrite the PNGs in `app/Shell/Assets.xcassets/AppIcon.appiconset`.
-
-### Building the Electron app
-
-The new app is in `desktop/`: `desktop/pages/` holds the screens (React and TypeScript, built by Vite
+The app is in `desktop/`: `desktop/pages/` holds the screens (React and TypeScript, built by Vite
 into `desktop/out/pages/`, which git ignores), `desktop/main/` the main process, `desktop/preload/` the
 sandboxed preload (built by Vite into `desktop/out/preload/index.cjs`), `desktop/link/` the link, a utility
 process that the main process forks (`main.ts`): its key store, stores and relay connection (`connection.ts`,
@@ -233,8 +214,7 @@ TypeScript", on by default and stable since 24.12.0, read 2026-12-07), so a main
 TypeScript with `.ts` imports. The packed app holds that code compiled by `tsc` (`desktop/main/tsconfig.json`,
 and `desktop/link/tsconfig.json` for the link and the folders of `src/` it imports, with
 `rewriteRelativeImportExtensions`) and no `.ts` file. `react`, `react-dom`, `vite` and `electron` are development
-dependencies: the npm package `pardner` ships none of them. The Swift app above stays until the
-Electron app replaces it.
+dependencies: the npm package `pardner` ships none of them.
 
 ```bash
 npm ci
@@ -243,7 +223,8 @@ npm run build:desktop
 ```
 
 `npm run build:desktop` builds the pages, the preload and the addon, which needs Apple's command line
-tools. `npm run menu-bar:images` redraws `desktop/build/menu-bar/`. `npx electron desktop` runs the app unpackaged, with the data folder of `Pardner Dev` (the identifier
+tools. The app icon is the committed `desktop/build/icon.icns`: it was drawn by `AppIcon.swift` of the Swift app,
+which is in the git history. `npm run menu-bar:images` redraws `desktop/build/menu-bar/`. `npx electron desktop` runs the app unpackaged, with the data folder of `Pardner Dev` (the identifier
 in `desktop/package.json`). Unpaired, it shows [these screens](docs/features/desktop-pairing.md).
 
 `npm ci` does not download the Electron binary, 253 MB. `npm run electron:fetch` runs the package's
@@ -269,7 +250,7 @@ Two runs of tests belong to the app:
 - `timeout -k 10 600 npm run test:electron-node` runs `test/protocol`, `test/platform-node`,
   `test/chat/relay`, `test/relay-link` and `test/desktop/link` a second time on Electron's own Node (24, with BoringSSL), the binary run as
   plain Node with `ELECTRON_RUN_AS_NODE=1`, since the app's link process runs there while the
-  repository's suite runs on Node 26 with OpenSSL. It takes about 190 s. Swift app tests are skipped. A test that cannot pass on that Node for a cause in the test says so with
+  repository's suite runs on Node 26 with OpenSSL. It takes about 190 s. A test that cannot pass on that Node for a cause in the test says so with
   `skipOnElectronNode(cause)` (`test/support/electron-node.ts`): four are marked, for an RSA-PSS
   certificate, a memory counter that does not see Electron's buffers (two tests) and `v8.queryObjects`,
   which ends the process. The point forms BoringSSL cannot build are written by hand in

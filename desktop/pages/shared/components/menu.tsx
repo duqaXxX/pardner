@@ -16,7 +16,7 @@ const entriesOf = (menu: HTMLElement | null) => [
 ];
 
 /**
- * A `…` button that opens a menu the page draws (EllipsisMenu); the system's menus stay the main
+ * A `…` button that opens a menu the page draws; the system's menus stay the main
  * process's. The arrow keys, Home and End move, Enter and Space choose, Escape closes and gives the focus
  * back to the button, and a click outside closes. A menu without an entry draws nothing. A menu is not
  * supported inside a dialog's body: the body scrolls, and clips what opens beyond it (accepted, B4a).

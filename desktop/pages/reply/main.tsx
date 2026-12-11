@@ -1,5 +1,5 @@
 /**
- * The reply window's page (`ReplyWindow.swift`): an agent's reply, or a message line's body, read whole as a bot's text is drawn, with
+ * The reply window's page: an agent's reply, or a message line's body, read whole as a bot's text is drawn, with
  * `Copy`. The title and the output are the bot's text: they reach the page as the window's title and through the Markdown view. A window
  * with nothing to draw closes.
  */

@@ -1,4 +1,4 @@
-/* The viewer's card (`MainWindow.viewer`: 32 under the title bar, 8 elsewhere, corners 10) and the viewer in it (`FileWindow.swift`). */
+/* The viewer's card (32 under the title bar, 8 elsewhere, corners 10) and the viewer in it. */
 .pd-viewer {
   position: fixed;
   z-index: 5;
@@ -9,7 +9,7 @@
   -webkit-app-region: drag;
 }
 
-/* A file's own window (`FileWindow.swift`): the viewer fills it, and a picture stands on the app's ground. */
+/* A file's own window: the viewer fills it, and a picture stands on the app's ground. */
 .pd-file-window {
   display: flex;
   height: 100vh;

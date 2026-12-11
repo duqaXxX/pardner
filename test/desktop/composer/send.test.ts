@@ -1,7 +1,7 @@
 /**
- * What a composer decides before a send (composer design 2): where the message goes and of which kind, the checks in Swift's order,
+ * What a composer decides before a send (composer design 2): where the message goes and of which kind, the checks in their order,
  * the message with its `[Image N]` words and `at` offsets, the size of its body, one send at a time, and what a failure gives back.
- * Cases of Swift's `ComposerModelTests` (the five cases, commands, size) and `ComposerImagesModelTests` (`outgoing`, names, limits).
+ * The five cases, commands and size, and the images' `outgoing`, names and limits.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -156,7 +156,7 @@ test("every composer waits for the device list, and a thread for its root", () =
   assert.deepEqual(plan(unknown, draft("hi")), { is: "nothing" });
 });
 
-// The checks, in Swift's order
+// The checks, in their order
 
 test("a command with no bot is refused, and a leading space sends it as text", () => {
   const ctx = context();

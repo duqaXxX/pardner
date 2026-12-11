@@ -1,6 +1,6 @@
 /**
  * The request cards in the app's own window: what each type draws, what its controls send, the states from a press to its end, what the
- * panel's closing keeps, and hostile text. With it the view cases of `RequestCardTests` of the Swift app. What a card says in each state is
+ * panel's closing keeps, and hostile text. What a card says in each state is
  * the model's (`card.test.ts`, `state.test.ts`); here it is drawn and pressed. Synthetic content.
  */
 import assert from "node:assert/strict";

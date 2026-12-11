@@ -1,5 +1,5 @@
 /**
- * What the main window's right column shows (`SidePanel` of the Swift app; P8 plan 4, "The side column"): the open thread's panel, the
+ * What the main window's right column shows (P8 plan 4, "The side column"): the open thread's panel, the
  * Files panel or the GitHub panel, with the moves between them as plain functions. Which one was asked for is a flag of the window, never
  * saved (`shell/state.ts` holds it).
  */
@@ -38,7 +38,7 @@ export function drawnSide(side: Side, hasThread: boolean, offered: Offered): Sid
 export const afterButton = (panel: Panel, shown: Side | undefined): Side =>
   shown === panel ? "thread" : panel;
 
-/** Whether the thread's panel is on screen, and so read: the column shows it and no card covers the window (Swift's `drawnThread`). */
+/** Whether the thread's panel is on screen, and so read: the column shows it and no card covers the window. */
 export const drawsThread = (shown: Side | undefined, covered: boolean): boolean =>
   shown === "thread" && !covered;
 
@@ -47,7 +47,7 @@ export const closesOnChange = (opened: Hex, at: Hex, thread: Hex | undefined): b
   opened !== at && thread !== at;
 
 /**
- * The bot a panel asks: the open thread's, else the first of the channel's set-up bots by name and then id, the order of Swift's channel
+ * The bot a panel asks: the open thread's, else the first of the channel's set-up bots by name and then id, the order of the channel
  * cards. None in a channel with no bot set up.
  */
 export function panelBot(

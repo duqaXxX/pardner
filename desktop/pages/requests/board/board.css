@@ -1,5 +1,5 @@
 /*
- * The sessions board (`SessionsBoardView.swift`, the sidebar's `SessionsEntry`): the header, the groups of rows 8 apart in a list at most
+ * The sessions board and the sidebar's entry: the header, the groups of rows 8 apart in a list at most
  * 960 wide, the entry above the sidebar's sections. The rows are `row.css`'s.
  */
 .pd-board-header {

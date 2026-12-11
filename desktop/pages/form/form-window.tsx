@@ -1,6 +1,6 @@
 /**
  * What every form of this window is: a title, its fields, the last answer's sentence and, in a form that has
- * one, the button, which Return presses. The window takes the page's height, and Escape closes it (`WindowRoot`).
+ * one, the button, which Return presses. The window takes the page's height, and Escape closes it.
  */
 import {
   type ReactNode,

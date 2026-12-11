@@ -1,5 +1,5 @@
 /**
- * The side column's rules (P8 plan 4, "The side column"), with the cases of `SidePanelTests` of the Swift app: what the column draws, the
+ * The side column's rules (P8 plan 4, "The side column"): what the column draws, the
  * selector's entries, the header's buttons, when a panel closes, which bot a panel asks and the thread read under a card. The column on
  * screen is `side.window.ts`'s.
  */

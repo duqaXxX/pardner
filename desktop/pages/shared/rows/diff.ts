@@ -1,5 +1,5 @@
 /**
- * A line of a diff's body split into its parts (`DiffLine` of the Swift app). The daemon writes `<sign><square> <number> <text>` (`+🟩  7 text`),
+ * A line of a diff's body split into its parts. The daemon writes `<sign><square> <number> <text>` (`+🟩  7 text`),
  * the square being its colour for a chat that draws none; the app tints the whole line instead and leaves the square out (#138).
  */
 

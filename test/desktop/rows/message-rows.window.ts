@@ -1,5 +1,5 @@
 /**
- * The message rows in a real window: the drawn cases of the Swift `MessageBlockTests` and `MentionLabelTests` as page
+ * The message rows in a real window: the drawn cases as page
  * tests, and the head, the body, the slot of a message's files, the unreadable row, an answer's segment and hostile
  * text. The messages are the reading model's, made from the link's views.
  */

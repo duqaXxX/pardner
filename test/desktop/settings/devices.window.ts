@@ -1,5 +1,5 @@
 /**
- * The Devices pane in a real window (P9 design 4.5; `DevicesPane` of `DevicesView.swift`): the list of
+ * The Devices pane in a real window (P9 design 4.5): the list of
  * Macs and what stands above it, the add page and the confirmation of a removal. Its rules without a
  * window are in `devices-model.test.ts`.
  */

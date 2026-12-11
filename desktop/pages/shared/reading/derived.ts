@@ -1,5 +1,5 @@
 /**
- * What the screens compute from the model (Swift's computed properties), memoised on the object each reads so that a part that renders them gets
+ * What the screens compute from the model, memoised on the object each reads so that a part that renders them gets
  * the same value for the same object (plan 2.3): a function of one object is keyed on it, `channelNames` on the names it reads.
  */
 import type { Channel } from "./channel.ts";

@@ -1,6 +1,6 @@
 /**
- * The commit card in the app's own window (P8 plan 4; `GithubCommit.swift` and `GithubViewer.swift`), with the cases of
- * `GithubCommitWindowTests`: the card over the `inert` window, its keys, arrows and closings, the message, the people and the files with
+ * The commit card in the app's own window (P8 plan 4):
+ * the card over the `inert` window, its keys, arrows and closings, the message, the people and the files with
  * their diffs, the words of each state, the link and hostile text. The rules are `commit.test.ts`'s. The list is the fixture the bot's code
  * writes. Synthetic content.
  */

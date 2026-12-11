@@ -168,10 +168,10 @@ test("on a Mac the answer is what scutil prints, or the host name when it prints
   } else assert.ok(printed.startsWith(answered) && bytesOf(answered) <= MAX_COMPUTER_NAME);
 });
 
-// The design's claim that this equals Swift's `Host.current().localizedName` (the join form's name in the
-// frozen app) is checked on a machine by `PARDNER_COMPARE_SWIFT_NAME=1 node --test test/desktop/computer-name.test.ts`:
+// The design's claim that this equals Foundation's `Host.current().localizedName` (the join form's name)
+// is checked on a machine by `PARDNER_COMPARE_SWIFT_NAME=1 node --test test/desktop/computer-name.test.ts`:
 // it asks `swift -e` (a second of the toolchain), so it stays off in CI, where a runner's names say nothing.
-test("the name is Host.current().localizedName of the frozen Swift app", {
+test("the name is Foundation's Host.current().localizedName", {
   skip: !mac || process.env.PARDNER_COMPARE_SWIFT_NAME !== "1",
 }, async () => {
   const swift = execFileSync(
@@ -180,7 +180,7 @@ test("the name is Host.current().localizedName of the frozen Swift app", {
     { encoding: "utf8", timeout: 300_000 },
   ).trim();
   const ours = await computerName();
-  // Swift's `fitName` cuts what the form proposes to 64 bytes; the lookup itself cuts nothing.
+  // The form cuts what it proposes to 64 bytes; the lookup itself cuts nothing.
   if (bytesOf(swift) <= MAX_COMPUTER_NAME) assert.equal(ours, swift);
   else assert.ok(swift.startsWith(ours));
 });

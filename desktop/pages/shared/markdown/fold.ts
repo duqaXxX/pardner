@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Which long blocks the owner has opened, in memory for the page's life (`OpenBlocks`, long block rule 2026-11-27):
+ * Which long blocks the owner has opened, in memory for the page's life (long block rule 2026-11-27):
  * a row drawn again as it scrolls into view finds its block as it was left. A key names a block by its message and
  * its place among the message's pieces, so the state outlives the element. For an image's key (`shared/files`) an open
  * block is one folded away.

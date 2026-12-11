@@ -39,7 +39,7 @@ const TEXT_INPUTS = new Set(["text", "search", "email", "url", "tel", "password"
 const CONTROLS = ".pd-dialog-body :is(input, textarea, select, button, a[href], [tabindex])";
 
 /**
- * A modal dialog (NameSheet, the deletion alerts) on the platform's `<dialog>`: the page behind it is
+ * A modal dialog (the deletion alerts among them) on the platform's `<dialog>`: the page behind it is
  * inert and the focus stays inside it, Escape cancels, Enter in a text field, or on a dialog that deletes
  * nothing, runs the default action, and the opener gets the focus back when it closes. The owner keeps
  * `open` and answers both callbacks.

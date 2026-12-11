@@ -1,5 +1,5 @@
 /**
- * The Files panel in the app's own window (P8 plan 4; `FilesPanelContent.swift`), with the window cases of `FilesPanelWindowTests`: the
+ * The Files panel in the app's own window (P8 plan 4): the
  * header, the filter and the tree over the bot's list, the words of each state, the ticks, the click that opens a file, hostile names, and
  * the 20,000 entries a list may hold. The rules are `files.test.ts`'s and the request's life `exchange.test.ts`'s. Synthetic content.
  */

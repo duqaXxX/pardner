@@ -1,7 +1,7 @@
 /**
- * The Markdown view in a real window (design 5.1, for P2b): what `MarkdownViewTests.swift` checks of what is drawn,
- * as page tests on the fake host. The cases that test SwiftUI's own layout (`ViewThatFits`, `TableFit`'s widths,
- * `NSHostingView` heights, AppKit's text view) are listed in the part's report with the reason each is not ported.
+ * The Markdown view in a real window (design 5.1, for P2b): what is drawn,
+ * as page tests on the fake host. The cases of the removed app's own layout (its table fit,
+ * its view heights, its text view) are listed in the part's report with the reason each is not ported.
  * Each case draws one text with the test page's `show` and reads the page back; nothing waits a fixed time.
  */
 import assert from "node:assert/strict";

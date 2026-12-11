@@ -1,6 +1,6 @@
 /**
- * The files of a message, of a bot's file body and of a call's result in a real window (P4 U4): what `MessageFilesTests`
- * and `ImageFileRowTests` of the Swift app check of what is drawn, and what only the engine can say (which bytes decode,
+ * The files of a message, of a bot's file body and of a call's result in a real window (P4 U4): what is drawn,
+ * and what only the engine can say (which bytes decode,
  * which object URLs are made, what the content policy lets through). The test page answers the fetches blob by blob, so
  * that every case waits for what it checks. The PNG is the 64x32 one of `test/fixtures/sdk/read-image.jsonl`.
  */
@@ -493,7 +493,7 @@ test("in a slot that gives its children no width, the files still take the colum
   assert.deepEqual(await size(".pd-thumb-box"), [160, 160]);
 });
 
-// MARK: a text file's first lines (the text cases of `FilePreviewTests`)
+// MARK: a text file's first lines
 
 const text = (blob: string, name = "notes.txt", length = 113) =>
   info(blob, name, "text/plain", length);

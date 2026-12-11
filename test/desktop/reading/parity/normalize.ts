@@ -1,7 +1,7 @@
 /**
- * The page's thread as the oracle's JSON (`record/Sources/record/Normalize.swift` writes the same for the Swift model): ids as hex, times as
- * milliseconds, a map as an object keyed by the hex of its reference, a set as a sorted list, an absent value left out. What one side writes
- * the other must, field for field.
+ * The page's thread as the oracle's JSON: ids as hex, times as
+ * milliseconds, a map as an object keyed by the hex of its reference, a set as a sorted list, an absent value left out. What the record holds
+ * the page's must, field for field.
  */
 
 import type { Channel, OpenRequest } from "../../../../desktop/pages/shared/reading/channel.ts";
@@ -45,7 +45,7 @@ type Json = Record<string, unknown>;
 const object = <V, O>(map: ReadonlyMap<string, V>, value: (v: V) => O): Record<string, O> =>
   Object.fromEntries([...map].map(([key, v]) => [key, value(v)]));
 
-/** A message as the oracle writes it: what the page holds beyond the Swift message (`item`, the answer name) left out. */
+/** A message as the oracle writes it: what the page holds beyond the record (`item`, the answer name) left out. */
 export function messageJson(m: Message): Json {
   const { item: _item, answerName: _answerName, ...rest } = m;
   return rest;

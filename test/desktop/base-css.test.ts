@@ -1,8 +1,7 @@
 /**
  * The pages' base stylesheet (`desktop/pages/shared/base.css`): its `@font-face` rules against the
- * font files, its page constants against the Swift code they were read from, and the pointing hand
- * rule as text. What a browser computes from it is a page test's (the real-window driver, a later
- * unit); the Swift-reading test can be dropped when the Swift app leaves.
+ * font files, and the pointing hand rule as text. What a browser computes from it is a page test's
+ * (the real-window driver).
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -13,7 +12,6 @@ import { WINDOWS } from "../../desktop/host-interface.ts";
 const ROOT = join(import.meta.dirname, "..", "..");
 const PAGES = join(ROOT, "desktop", "pages");
 const SHARED = join(PAGES, "shared");
-const SCREENS = join(ROOT, "app", "Sources", "Screens");
 const BASE = readFileSync(join(SHARED, "base.css"), "utf8");
 
 /** The `wght` axis of a font file's `fvar` table, as [least, most]: what the file really offers. */
@@ -69,52 +67,6 @@ test("the font stacks name the three families, each with a fallback", () => {
   assert.match(declaration(root, "--font-mono"), /^"JetBrains Mono", .*monospace$/);
 });
 
-test("each page constant carries the Swift code it was read from, and that code is in the file with its value", () => {
-  const swiftFiles = new Map(
-    readdirSync(SCREENS, { recursive: true, encoding: "utf8" })
-      .filter((name) => name.endsWith(".swift"))
-      .map((name) => [name.split("/").pop() as string, join(SCREENS, name)]),
-  );
-  const constants = [
-    // `/* File.swift `the code that holds the value`: what it is */`: a name where the Swift has one, and no line number to renumber.
-    ...BASE.matchAll(/^\s*(--[\w-]+):\s*([^;]+);\s*\/\*\s*(\w+\.swift)\s+`([^`]+)`/gm),
-  ];
-  assert.deepEqual(
-    constants.map((match) => match[1]),
-    [
-      "--cover-fade",
-      "--channel-hash-column",
-      "--channel-action-size",
-      "--pill-height",
-      "--badge-size",
-      "--icon-button-size",
-      "--sidebar-least",
-      "--sidebar-default",
-      "--sidebar-most",
-      "--conversation-least",
-      "--panel-least",
-      "--panel-default",
-      "--window-least-height",
-      "--divider",
-    ],
-  );
-  for (const [, property, value, file, code] of constants) {
-    const path = swiftFiles.get(file ?? "");
-    assert.ok(path !== undefined, `${property}: ${file} is in app/Sources/Screens`);
-    assert.ok(
-      readFileSync(path, "utf8").includes(code ?? ""),
-      `${property}: ${file} has \`${code}\``,
-    );
-    const number = /^[\d.]+/.exec(value ?? "")?.[0] ?? "";
-    assert.ok(number !== "", `${property} starts with a number`);
-    assert.match(
-      code ?? "",
-      new RegExp(`(?<![\\d.])${number.replace(".", "\\.")}(?![\\d.])`),
-      property,
-    );
-  }
-});
-
 test("the pointing hand: pointer on what is clicked, default when disabled, text on a field", () => {
   const rules = [...BASE.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((match) => ({
     selector: (match[1] ?? "")
@@ -154,11 +106,16 @@ test("the pointing hand: pointer on what is clicked, default when disabled, text
   assert.ok(text[0]?.selector.includes('[type="text"]'));
 });
 
-test("the page's ground and text come from the tokens, and the theme defaults to Light", () => {
+test("the page's ground and text come from the tokens, and no page names a theme before the Mac's", () => {
   assert.match(BASE, /background:\s*var\(--color-bg\)/);
   assert.match(BASE, /color:\s*var\(--color-text\)/);
-  const html = readFileSync(join(PAGES, "index.html"), "utf8");
-  assert.match(html, /<html\b[^>]*\sdata-theme="light"/);
+  // A page that names one flashes it, on a Mac of the other, until its script has read the setting.
+  const entries = readdirSync(PAGES, { recursive: true, encoding: "utf8" }).filter((name) =>
+    name.endsWith("index.html"),
+  );
+  assert.ok(entries.length >= 9, entries.join(" "));
+  for (const entry of entries)
+    assert.doesNotMatch(readFileSync(join(PAGES, entry), "utf8"), /data-theme/, entry);
   const main = readFileSync(join(PAGES, "main.tsx"), "utf8");
   assert.match(main, /^import "\.\/shared\/tokens\.css";$/m);
   assert.match(main, /^import "\.\/shared\/base\.css";$/m);

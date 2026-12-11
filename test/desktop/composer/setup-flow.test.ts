@@ -1,6 +1,6 @@
 /**
- * The first mention of a bot not set up, done by the main process (P7 plan 5.6; Swift's `ComposerModel.hold(for:)`, `putBack` and `sendHeld`
- * and the flow of `BotSetupModel`): the page asks `composer:setup`, the set-up window's steps arrive, and the message is held at `started`,
+ * The first mention of a bot not set up, done by the main process (P7 plan 5.6):
+ * the page asks `composer:setup`, the set-up window's steps arrive, and the message is held at `started`,
  * sent at `done` and put back at `failed` and `closed`. The store is the real one over a link whose answers the test gives; the windows are
  * a fake that answers what `window:open` of a set-up would.
  */
@@ -471,7 +471,7 @@ test("a thread's composer sets nothing up: the ask is refused and the steps hold
   r.drafts.hold(THREAD, BOT);
   assert.equal(stateOf(r.drafts, THREAD).held, undefined);
   assert.equal(stateOf(r.drafts, THREAD).text, "in the thread");
-  // The panel's own composer at the top level asks, as Swift's `thread == nil`, and its message goes as a prompt to the channel.
+  // The panel's own composer at the top level asks and its message goes as a prompt to the channel.
   typed(r.drafts, PANEL, "panel", BOT);
   assert.deepEqual(await ask(r, PANEL), { is: "opened" });
   step(r, "started");

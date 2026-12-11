@@ -1,5 +1,5 @@
 /**
- * Opens a place's composer in a window of its own (`openWindow(id: WindowID.composer, value:)` of the Swift app). The main process gives each
+ * Opens a place's composer in a window of its own. The main process gives each
  * place one window: a second open raises it.
  */
 import type { HostApi } from "../../../host-interface.ts";

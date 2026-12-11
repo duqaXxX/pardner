@@ -1,6 +1,6 @@
 /**
- * What the Files panel, the GitHub panel, a new issue and the file viewer have in common (`PanelExchange` and `FileOpener` of the Swift
- * app): a hidden prompt to a bot, its answer read from the reading, the blob fetched and decoded, and the request and the bot's messages
+ * What the Files panel, the GitHub panel, a new issue and the file viewer have in common:
+ * a hidden prompt to a bot, its answer read from the reading, the blob fetched and decoded, and the request and the bot's messages
  * deleted once read. One object for a window, made beside its reading and outside the React tree, so a hidden or closed panel leaks no
  * request. What is read is held in memory alone: a page that reloads asks again.
  */

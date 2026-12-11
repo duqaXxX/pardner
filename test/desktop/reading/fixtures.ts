@@ -1,6 +1,6 @@
 /**
  * What the reading model's tests build: a link's view of a message, typed as the protocol's `MessageView` so that a drift
- * of its shape fails `tsc` here, and the fixtures the Swift tests read, read where they are.
+ * of its shape fails `tsc` here, and the protocol's fixtures, read where they are.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -72,7 +72,7 @@ export const fileView = (blob: number, name: string, type = "image/png", size = 
   name,
 });
 
-/** The cases of a fixture of `test/protocol/<folder>/<name>.json`, which the Swift tests read as they are. */
+/** The cases of a fixture of `test/protocol/<folder>/<name>.json`, as they are. */
 export function fixture<T = Record<string, unknown>>(
   folder: "content-vectors" | "vectors",
   name: string,

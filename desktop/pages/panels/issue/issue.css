@@ -1,4 +1,4 @@
-/* The New issue window (`GithubIssue.swift`, `GithubIssueFields.swift`): the chooser's cards, a form's fields and the line under them. The
+/* The New issue window: the chooser's cards, a form's fields and the line under them. The
    rows and the fields are the form window's (`form.css`). */
 .pd-issue p {
   margin: 0;

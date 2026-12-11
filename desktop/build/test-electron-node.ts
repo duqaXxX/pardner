@@ -12,14 +12,6 @@ import { chownSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { electronBinaryOrExit } from "./electron-binary.ts";
 
-/** The tests that build and run the Swift app: Electron has no use for them. */
-const SWIFT_TESTS = [
-  "JavaScriptCore on CryptoKit",
-  "the app connects to a real relay",
-  "the app enrols on a fresh relay",
-  "a second device joins, the first adds it",
-];
-
 const FOLDERS = [
   "test/protocol",
   "test/platform-node",
@@ -43,7 +35,6 @@ const child = spawn(
     "--test",
     "--test-isolation=none",
     "--test-timeout=300000",
-    ...SWIFT_TESTS.map((name) => `--test-skip-pattern=${name}`),
     ...process.argv.slice(2),
     ...FOLDERS.map((name) => `${name}/*.test.ts`),
   ],

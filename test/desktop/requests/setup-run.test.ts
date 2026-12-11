@@ -1,7 +1,7 @@
 /**
- * The run of a bot's set-up (`BotSetupModelTests` of the Swift app, the flow's cases): `/bind`, then each value that differs, one after the
+ * The run of a bot's set-up (the flow's cases): `/bind`, then each value that differs, one after the
  * answer of the one before; what a refusal, a failed call or a closed window does; and the steps told to the composing windows, which hold the
- * message the Swift model held (`started` where it took it, `done` where it sent it, `failed` where it put it back).
+ * message of a first set-up (`started` where it is taken, `done` where it is sent, `failed` where it is put back).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

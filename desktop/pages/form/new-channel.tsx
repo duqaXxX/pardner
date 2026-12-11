@@ -1,4 +1,4 @@
-/** New channel (`ChannelSheet.swift`): the name, which is required. Bots are set up in the channel later. */
+/** New channel: the name, which is required. Bots are set up in the channel later. */
 import { useState } from "react";
 import { ChannelName } from "./channel-name.tsx";
 import { FormWindow, useAct } from "./form-window.tsx";

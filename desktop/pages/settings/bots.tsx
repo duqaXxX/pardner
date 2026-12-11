@@ -1,5 +1,5 @@
 /**
- * The Bots pane (`BotsPane` of `SettingsView.swift`; P9 design 4.5): each active bot with its light, its
+ * The Bots pane (P9 design 4.5): each active bot with its light, its
  * account and usage, `Edit…` and `Remove`; until the device list is read, the bots whose profile the
  * channels carry, with nothing to press.
  */

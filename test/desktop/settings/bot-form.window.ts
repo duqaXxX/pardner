@@ -1,5 +1,5 @@
 /**
- * The `Edit bot` form in a real window (`BotEditSheet`): what it is filled with, what commits its
+ * The `Edit bot` form in a real window: what it is filled with, what commits its
  * fields, and its picture. Its rules without a window are in `bot-model.test.ts`.
  */
 import assert from "node:assert/strict";

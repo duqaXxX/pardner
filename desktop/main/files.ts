@@ -93,7 +93,7 @@ export async function readChosenAll(
   return files;
 }
 
-/** A file of a pick for a composer: read, or refused with the words of the notice (the frozen app's `Attachment.read`), which name the file and no folder. */
+/** A file of a pick for a composer: read, or refused with the words of the notice, which name the file and no folder. */
 export type ChosenOrRefused =
   | ({ is: "read" } & Chosen)
   | { is: "refused"; name: string; line: string };

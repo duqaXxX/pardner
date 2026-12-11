@@ -1,7 +1,7 @@
 /**
  * What the link's three stores (`keys/`, `pairing/`, `link/`) share on
  * the disk: a folder only its owner can use, held by one process at a time, and excluded from backup
- * before anything is written in it (design 2.2 and 2.3; the Swift app's `StoreDisk` and `SecureEnclaveKeyStore`). A backup
+ * before anything is written in it (design 2.2 and 2.3). A backup
  * restored on another Mac would carry state bound to keys that are not there. The files of `link/`
  * and `pairing/` are read and written here too.
  *

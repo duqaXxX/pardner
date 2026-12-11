@@ -1,6 +1,6 @@
 // The Secure Enclave keys through CryptoKit, for the Node-API bridge (`bridge.mm`). A key is a blob only this
 // Mac's enclave can use; the bridge keeps none. The mechanism is the prototype's (`k-enclave/addon`, measured
-// 2026-12-06), with what the Swift app's `SecureEnclaveKeyStore` does and the prototype did not: the access
+// 2026-12-06), with what the prototype did not have: the access
 // control (usable after the first unlock since boot, only on this device, never a prompt: decision D1) and
 // the raw signature, r then s.
 import CryptoKit
@@ -75,7 +75,7 @@ import Security
         }
     }
 
-    /// The same call as the Swift app's: a restored backup must not carry state bound to keys that are not there.
+    /// Kept out of backups: a restored backup must not carry state bound to keys that are not there.
     @objc public static func excludeFromBackup(_ path: Data) throws -> NSNumber {
         try guarded {
             var url = URL(fileURLWithPath: String(decoding: path, as: UTF8.self))

@@ -1,4 +1,4 @@
-/* The divider is 1 px wide (`--divider`); its pointer area reaches 2 px past it each side, as the Swift split's does. */
+/* The divider is 1 px wide (`--divider`); its pointer area reaches 2 px past it each side. */
 .pd-divider {
   margin: 0;
   border: 0;

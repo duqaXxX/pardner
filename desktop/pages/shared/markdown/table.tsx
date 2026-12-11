@@ -1,10 +1,13 @@
 import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { WINDOWS } from "../../../host-interface.ts";
 import { Runs } from "./inline.tsx";
 import { type Fit, fitOf, previewLabel } from "./table-fit.ts";
+import { type Asked, measure } from "./table-measure.ts";
+import { passes } from "./table-passes.ts";
 import { isNumeric, type Table as TableData } from "./tree.ts";
 
-/** The room beside a cell's text at the card's two ends (`TableCard.pad`), as `view.css` pads it. */
+/** The room beside a cell's text at the card's two ends, as `view.css` pads it. */
 const END = 12;
 
 /** Whether this page's window may open another: where it may not, no preview stands for columns nothing could show. */
@@ -14,20 +17,8 @@ const opensWindows = (): boolean =>
       kind.origin === location.origin && (kind.may as readonly string[]).includes("window:open"),
   );
 
-/** Each column's text width unwrapped: the table is laid out so for the reading, then as it was. */
-function naturalWidths(table: HTMLTableElement): number[] {
-  table.classList.add("pd-md-measure");
-  const widths = [...(table.tHead?.rows[0]?.cells ?? [])].map((cell) => {
-    const { paddingLeft, paddingRight } = getComputedStyle(cell);
-    return (
-      cell.getBoundingClientRect().width -
-      Number.parseFloat(paddingLeft) -
-      Number.parseFloat(paddingRight)
-    );
-  });
-  table.classList.remove("pd-md-measure");
-  return widths;
-}
+/** The tables waiting to be measured: all in one pass (`table-passes.ts`), drawn before the paint that follows, not on a render of its own after it. */
+const waiting = passes<Asked>((all) => flushSync(() => measure(all)));
 
 const WHOLE: Fit = { is: "whole" };
 
@@ -40,35 +31,34 @@ function useFit(table: TableData, whole: boolean) {
     const element = card.current;
     if (whole || element === null || !opensWindows()) return;
     let read = 0;
-    let frame = 0;
-    const measure = () => {
-      const width = element.clientWidth;
-      const grid = element.querySelector("table");
-      // A card that is not displayed has no width to fit.
-      if (width === 0 || grid === null) return;
-      read = width;
-      setFit(fitOf(naturalWidths(grid), width - 2 * END));
+    const own: Asked = {
+      card: element,
+      measured(width, columns) {
+        read = width;
+        setFit(fitOf(columns, width - 2 * END));
+      },
     };
-    measure();
+    // Once the tables of this render have all asked, which is before it is painted.
+    waiting.ask(own, queueMicrotask);
+    // On the next frame: the layout it chooses changes the card's height, which an observer may not do in its own turn.
+    const again = () => waiting.ask(own, requestAnimationFrame);
     const observer = new ResizeObserver(() => {
-      // On the next frame: the layout it chooses changes the card's height, which an observer may not do in its own turn.
-      cancelAnimationFrame(frame);
-      if (element.clientWidth !== read) frame = requestAnimationFrame(measure);
+      if (element.clientWidth !== read) again();
     });
     observer.observe(element);
     // A face that arrives after the first reading widens the columns.
-    document.fonts.addEventListener("loadingdone", measure);
+    document.fonts.addEventListener("loadingdone", again);
     return () => {
-      cancelAnimationFrame(frame);
+      waiting.drop(own);
       observer.disconnect();
-      document.fonts.removeEventListener("loadingdone", measure);
+      document.fonts.removeEventListener("loadingdone", again);
     };
   }, [table, whole]);
   return { card, fit };
 }
 
 /**
- * A table as a card (`TableCard`): the header row on a faint ground across the card, a rule under each row but the
+ * A table as a card: the header row on a faint ground across the card, a rule under each row but the
  * last, a column of numbers aligned right with its digits at one width. It takes the column's width and its cells
  * wrap, no column under its floor. A table whose columns cannot all fit is a preview: the columns that fit, a fade
  * and a footer, and a click anywhere on it opens the whole table in a window of its own (`openWhole`). The columns

@@ -1,7 +1,7 @@
 /**
  * The names of channels, persons and devices (names design 2.1 and 3; security design 5.15): the
  * vectors of name.json, written apart from the package by a generator of their own, on Node. The
- * joined script and JavaScriptCore run the same file (joined.test.ts, jsc.test.ts).
+ * joined script runs the same file (joined.test.ts).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

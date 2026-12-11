@@ -1,4 +1,4 @@
-/** The usage line and the usage reader (`SessionTextContentTests`): every line of the shared fixture, written as the core writes it. */
+/** The usage line and the usage reader: every line of the shared fixture, written as the core writes it. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {

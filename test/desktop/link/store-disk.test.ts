@@ -1,6 +1,6 @@
 /**
- * The folder checks of the link's stores (design 2.2, 2.3): ported from the Swift app's
- * `StoreDisk` and `SecureEnclaveKeyStoreTests`, over scratch folders only.
+ * The folder checks of the link's stores (design 2.2, 2.3),
+ * over scratch folders only.
  */
 import assert from "node:assert/strict";
 import {

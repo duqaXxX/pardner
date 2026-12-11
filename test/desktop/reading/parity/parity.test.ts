@@ -1,10 +1,11 @@
 /**
- * The parity oracle (R2 trial plan, 1): `cases/` is what the scenarios make, `expected/` what the Swift app's `ReadingModel` held after folding
- * each case (`record/`, run by hand: `cd record && timeout -k 10 900 swift run record ../cases ../expected`). The recorded files stay after the
- * Swift app is removed. Each test folds the same cases with the page's thread and compares, field by field, with what Swift recorded after every step.
+ * The parity oracle (R2 trial plan, 1): `cases/` is what the scenarios make, `expected/` what the removed Swift app's
+ * reading model held after folding each case. The recorder left the repository with that app (it is in the git history),
+ * so a new case's record is written by hand.
+ * Each test folds the same cases with the page's thread and compares, field by field, with the record after every step.
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { answerName } from "../../../../desktop/pages/shared/reading/answer-name.ts";
@@ -19,16 +20,6 @@ import { fromJson, toJson } from "./world.ts";
 import { CASES, serialize } from "./write-cases.ts";
 
 const EXPECTED = join(import.meta.dirname, "expected");
-const SWIFT_TESTS = join(
-  import.meta.dirname,
-  "..",
-  "..",
-  "..",
-  "..",
-  "app",
-  "Tests",
-  "ConversationTests",
-);
 
 interface Recorded {
   case: string;
@@ -65,7 +56,11 @@ test("every scenario has its case on disk, as the scenario makes it, and no othe
 });
 
 test("every case has the Swift model's record, of the same name, and no other record is there", () => {
-  assert.deepEqual(names(EXPECTED), names(CASES), "run the recorder (see the header)");
+  assert.deepEqual(
+    names(EXPECTED),
+    names(CASES),
+    "the Swift app made the records in expected/: write a new case's record by hand",
+  );
   for (const scenario of scenarios) {
     const { made } = play(scenario);
     const swift = recorded(scenario.name);
@@ -96,23 +91,6 @@ test("the answer name the cases use is the one the page computes with Web Crypto
     for (const name of [10, 11, 12, 100, 255]) {
       const ref = { device: hexOf(sender, 32), name: hexOf(name, 16) };
       assert.equal(answerNameOf(ref), await answerName(ref));
-    }
-  }
-});
-
-test("every Swift test a case names is in the Swift app's tests (while the app is there)", {
-  skip: !existsSync(SWIFT_TESTS),
-}, () => {
-  const swift = readdirSync(SWIFT_TESTS)
-    .filter((file) => file.endsWith(".swift"))
-    .map((file) => ({ file, text: readFileSync(join(SWIFT_TESTS, file), "utf8") }));
-  for (const scenario of scenarios) {
-    for (const from of scenario.from) {
-      // A case with no Swift test of its own names the plan or the Swift lines it checks, which a test cannot look up.
-      if (!/^[A-Za-z]+Tests\.test/.test(from)) continue;
-      const [klass, test] = from.split(" ")[0]?.split(".") ?? [];
-      const file = swift.find((s) => s.file === `${klass}.swift`);
-      assert.ok(file?.text.includes(`func ${test}(`), `${scenario.name}: ${from}`);
     }
   }
 });

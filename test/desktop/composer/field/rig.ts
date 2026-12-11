@@ -1,5 +1,5 @@
 /**
- * What the field's tests share: models written as data, the helpers of Swift's `ComposerMarkdownTests` and `ComposerFieldTests`
+ * What the field's tests share: models written as data, the helpers
  * (`field`, `range`, `selecting`), the seeded generator of the writer oracle, and `wellFormed`, the invariant every step of the
  * fuzz holds (what the renderer of the next unit counts on).
  */
@@ -35,7 +35,7 @@ export const both = (...m: Marks[]): Marks => Object.assign({}, ...m);
 export type Piece = readonly [text: string, marks?: Marks];
 export type Paragraph = readonly [type: BlockType | null, runs: readonly Piece[]];
 
-/** `field(paragraphs)` of Swift's tests: each paragraph's block (null is plain) and its runs. */
+/** Each paragraph's block (null is plain) and its runs. */
 export function field(paragraphs: readonly Paragraph[]): Doc {
   return doc(
     paragraphs.map(([type, runs]) =>
@@ -80,7 +80,7 @@ export function endOf(st: FieldState): FieldState {
   return { ...st, sel: sel(pos(last, lengthOf(st.doc.blocks[last] as Block))), pending: null };
 }
 
-/** Swift's `LCG` of the writer oracle: 64-bit, taking the bits above the 33rd. */
+/** The generator of the writer oracle: 64-bit, taking the bits above the 33rd. */
 export function lcg(start: bigint): (count: number) => number {
   let seed = start;
   const MASK = (1n << 64n) - 1n;

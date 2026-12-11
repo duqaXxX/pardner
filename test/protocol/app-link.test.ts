@@ -1,5 +1,5 @@
 /**
- * The app's link (app data design, 3.3 to 5): the store's writes as `AppLink` hands them to Swift,
+ * The app's link (app data design, 3.3 to 5): the store's writes as `AppLink` hands them to the app,
  * the state it is given back, a message opened with its own epoch's key or delivered again once that
  * key arrives, and the shown profile of a bot. The relay is the frames of `reading-world.ts`.
  */

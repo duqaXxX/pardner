@@ -1,6 +1,6 @@
 /**
- * The composer field's document, as Swift's attributed text holds it (plan 12.6, port of probe C's `c-model`). A block is one
- * paragraph (what Swift reads between two line ends) with its block type; its text is runs that carry marks; a chip is a run of
+ * The composer field's document (plan 12.6, port of probe C's `c-model`). A block is one
+ * paragraph (what stands between two line ends) with its block type; its text is runs that carry marks; a chip is a run of
  * one U+FFFC with an opaque atom id. Everything is frozen and an edit makes new objects, so a snapshot for undo is the document
  * itself and the renderer tells a changed block by identity. Pure: no DOM, no Node API.
  */
@@ -46,7 +46,7 @@ export interface Selection {
 }
 
 /**
- * What an operation takes and gives. `pending` is Swift's typing attributes when a tool or a line end set them; null means
+ * What an operation takes and gives. `pending` is the typing attributes when a tool or a line end set them; null means
  * "read them at the caret".
  */
 export interface FieldState {

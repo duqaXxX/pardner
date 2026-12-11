@@ -1,11 +1,11 @@
 /**
- * The pairing's controller (P1 design 2.5; the frozen app's `PairingController`): the launch table,
+ * The pairing's controller (P1 design 2.5): the launch table,
  * the one connection and its events, the light, the relay's state, the retyped secret, Cancel, Pair
  * again, Retry, the relay's address, the erase, and the recovery key's sheet and entry (`sheet.ts`).
  * The two forms are `setup.ts`'s, and the stored recovery's resume is `recovery.ts`'s.
  *
- * There is no lock: the process is one thread, so what runs between two awaits is not interrupted,
- * as on the frozen app's actor. Four things order what does await: the events of a connection are
+ * There is no lock: the process is one thread, so what runs between two awaits is not interrupted.
+ * Four things order what does await: the events of a connection are
  * handled one after another and dropped once it is not the running one; `serially` is the one queue
  * of the acts that write the store around a wait; `Pair again`, `Retry` and a recovery's start run
  * one at a time; and a later stop waits for an earlier one.

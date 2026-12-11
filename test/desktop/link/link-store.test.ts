@@ -1,7 +1,7 @@
 /**
  * The link's store (P1 design 2.3): what a write leaves, what a load gives back, and the cases where
- * it starts again or refuses. `LinkStoreTests` of the Swift app, ported whole, with the two crash
- * cases the Swift side lacks. No relay: the writes are the shapes `AppLink` hands over.
+ * it starts again or refuses, two crash
+ * cases among them. No relay: the writes are the shapes `AppLink` hands over.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -92,7 +92,7 @@ const kept = (
   ids,
   head: n === undefined ? undefined : { n, chain: bytes(9, 32), sig: bytes(8, 64) },
   putBack: false,
-  // As a write of a link that has none: the Swift tests send no list, and the stored one stays.
+  // As a write of a link that has none: no list is sent, and the stored one stays.
   fed: undefined as unknown as AppPersist["kept"]["fed"],
   ...more,
 });
@@ -644,7 +644,7 @@ test("erase leaves no temporary file, and a folder that is absent is no failure"
   assert.deepEqual(readdirSync(place), []);
 });
 
-// The two cases the Swift side lacks (P1 design reference, L2).
+// Two crash cases (P1 design reference, L2).
 
 test("a process killed between the append of link-ids and the rename of link.json: cut at the stored count", () => {
   const place = folder();

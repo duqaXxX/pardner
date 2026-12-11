@@ -1,7 +1,7 @@
 /**
  * The person profile (kind 15, person profile design 2.2 to 2.4): the vectors of person.json,
  * written apart from the package by a generator of their own, on Node, and the checks only Node
- * can make. The joined script and JavaScriptCore run the same file (joined.test.ts, jsc.test.ts).
+ * can make. The joined script runs the same file (joined.test.ts).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

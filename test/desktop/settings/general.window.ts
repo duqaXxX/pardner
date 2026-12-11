@@ -1,6 +1,6 @@
 /**
- * The General and Notifications panes in a real window (P9 design 4.5; `GeneralPane` and
- * `NotificationsPane`, and `Start at login`, which Swift does not have): what each row shows, what a
+ * The General and Notifications panes in a real window (P9 design 4.5) and
+ * `Start at login`: what each row shows, what a
  * press asks, and that the answer, never the press, decides what is shown.
  */
 import assert from "node:assert/strict";
@@ -41,6 +41,7 @@ test("General has Appearance, the GitHub panel, the menu bar item and Start at l
     ["Start at login", "No", false],
   ]);
   assert.deepEqual(await texts(page, "[role=radiogroup] label"), [
+    "System",
     "Light",
     "Dark",
     "Yes",
@@ -64,7 +65,19 @@ test("the rows' controls are one width with equal segments, in one column", asyn
   const controls = await boxes("[role=radiogroup]");
   assert.equal(controls.length, 4);
   assert.equal(new Set(controls.map(String)).size, 1, JSON.stringify(controls));
-  assert.equal(new Set((await boxes("[role=radiogroup] label")).map(([, width]) => width)).size, 1);
+  // Equal within a control: Appearance has three segments and the others two.
+  for (const row of [1, 2, 3, 4]) {
+    const segments = await boxes(`.pd-settings-row:nth-child(${row}) [role=radiogroup] label`);
+    assert.equal(segments.length, row === 1 ? 3 : 2);
+    assert.equal(new Set(segments.map(([, width]) => width)).size, 1, JSON.stringify(segments));
+  }
+  // Each word fits its segment.
+  assert.equal(
+    await page.eval(
+      `[...document.querySelectorAll("[role=radiogroup] label span")].every((s) => s.scrollWidth <= s.parentElement.clientWidth)`,
+    ),
+    true,
+  );
   assert.equal(new Set((await boxes(".pd-settings-label")).map(([left]) => left)).size, 1);
 });
 
@@ -74,11 +87,13 @@ test("each row of General asks to store its own value alone", async () => {
   await page.click(segment("Appearance", "Dark"));
   await page.click(segment("GitHub panel", "No"));
   await page.click(segment("Menu bar item", "No"));
-  await called(page, "setPrefs", 3);
+  await page.click(segment("Appearance", "System"));
+  await called(page, "setPrefs", 4);
   assert.deepEqual(await asked(page, "setPrefs"), [
     { appearance: "Dark" },
     { githubPanel: false },
     { menuBarItem: false },
+    { appearance: "System" },
   ]);
 });
 

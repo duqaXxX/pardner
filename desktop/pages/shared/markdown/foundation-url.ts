@@ -1,6 +1,6 @@
 /**
  * What Foundation's Markdown reader makes of a link or image address: the `absoluteString` of `NSURL(string:)`,
- * or no URL. It is not Swift's `URL(string:)`, which rebuilds an address and drops an empty port: probed on
+ * or no URL. It is not Foundation's `URL(string:)`, which rebuilds an address and drops an empty port: probed on
  * macOS 27.2.1, `NSURL` gave the reader's address on 28,230 of 28,230 random strings. The inline parser draws an
  * image's address as text and keeps a link's address as Foundation spells it, so that one address is one entry
  * and the text has the same shape: a space is `%20`, a lone `%` is `%25`, a host with a non-ASCII letter after

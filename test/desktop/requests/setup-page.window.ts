@@ -1,5 +1,5 @@
 /**
- * The set-up window of a bot in a real window (P6, unit U5; `BotSetupView.swift`): what a window opened late draws once the link says the
+ * The set-up window of a bot in a real window (P6, unit U5): what a window opened late draws once the link says the
  * channel again, the filter field and the list of folders under real mouse and keys, Return as the button, hostile folder names, and a
  * window that closes halfway. The host is the product's router for a form window bound to the set-up, so a word it refuses fails here.
  */

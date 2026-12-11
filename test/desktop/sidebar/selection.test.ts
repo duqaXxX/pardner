@@ -1,4 +1,4 @@
-/** The channel on screen and where the choice goes when it leaves (Swift's `DeletionModelTests`, the selection's groups). */
+/** The channel on screen and where the choice goes when it leaves. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {

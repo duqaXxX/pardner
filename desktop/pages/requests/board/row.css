@@ -1,5 +1,5 @@
 /*
- * A session's row of the board (`SessionRowView.swift`): 48 high, the icon, the title block, the pill, the buttons and the time. Every text
+ * A session's row of the board: 48 high, the icon, the title block, the pill, the buttons and the time. Every text
  * of a row is one line, whatever it holds: a line break in a tool's name collapses to a space and takes nothing after it off the row.
  */
 /* A row: the room of its pill is judged by the width of the row, which the thread panel narrows. */

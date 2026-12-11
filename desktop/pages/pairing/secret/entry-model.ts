@@ -1,5 +1,5 @@
 /**
- * The recovery key typed to recover, apart from drawing (P9 design 4.3; the frozen app's `RecoveryEntryModel`): whether what is typed
+ * The recovery key typed to recover, apart from drawing (P9 design 4.3): whether what is typed
  * reads, the one answer and the wipe. A key the link cannot read counts there as a decline, so only one that reads is sent, and the
  * string of it is made at that press alone. A step that is left answers nothing: the link has ended it.
  */

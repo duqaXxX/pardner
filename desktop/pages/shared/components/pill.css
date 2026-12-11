@@ -1,4 +1,4 @@
-/* GithubPillView and WaitingBadge: a capsule of a state and the amber count. */
+/* A capsule of a state and the amber count. */
 .pd-pill {
   display: inline-block;
   height: var(--pill-height);

@@ -1,5 +1,5 @@
 /**
- * The viewer's opener (`FileOpener` and `FileStates` of the Swift app; P8 plan 4, "The viewer card") over the exchange, which makes the request
+ * The viewer's opener (P8 plan 4, "The viewer card") over the exchange, which makes the request
  * and holds the bytes: what is open, the thread's files that the arrows move through, and the words of the header and of each state. One for a
  * pairing. Names, paths and a bot's sentences are another device's text.
  */

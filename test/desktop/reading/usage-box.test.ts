@@ -1,4 +1,4 @@
-/** The sidebar's usage boxes (`UsageBoxTests`): the listed bots grouped by the login they run under, and the words of one box. */
+/** The sidebar's usage boxes: the listed bots grouped by the login they run under, and the words of one box. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionUsage } from "../../../desktop/pages/shared/reading/session-text.ts";

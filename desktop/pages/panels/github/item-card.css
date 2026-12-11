@@ -1,4 +1,4 @@
-/* The issue and pull request card's content (`GithubItem.swift`). */
+/* The issue and pull request card's content. */
 .pd-item-number {
   color: var(--color-muted);
 }
@@ -37,7 +37,7 @@
   margin-bottom: 12px;
 }
 
-/* The note can be selected, as Swift's, and a long sentence wraps. */
+/* The note can be selected, and a long sentence wraps. */
 .pd-item-note > .pd-item-muted {
   min-width: 0;
   overflow-wrap: anywhere;

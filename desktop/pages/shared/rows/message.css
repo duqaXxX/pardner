@@ -1,6 +1,6 @@
 /*
- * A message's row (`MessageRow`, `UnreadableRow` and `MentionedText` of the Swift app): a mark of 36, 12 to the column of the name, the
- * text and what stands under them, 4 apart; in a thread a mark of 32 and 10 to the column. The sizes are the Swift views' own; the text
+ * A message's row: a mark of 36, 12 to the column of the name, the
+ * text and what stands under them, 4 apart; in a thread a mark of 32 and 10 to the column. The text
  * is the page's 14 on 22.
  */
 .pd-msg {

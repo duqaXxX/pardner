@@ -1,5 +1,5 @@
 /**
- * The recovery key drawn on a canvas, never as text (P9 design 4.3; the frozen app's `SecretDrawView`): one `fillText` of one
+ * The recovery key drawn on a canvas, never as text (P9 design 4.3): one `fillText` of one
  * character for each symbol, groups of four, seven groups a row. So nothing of it can be selected or copied, and the
  * accessibility tree has the canvas's name and no value.
  */
@@ -8,7 +8,7 @@ import { RECOVERY_SYMBOLS } from "../../../recovery-text.ts";
 import type { Sheet } from "./sheet-model.ts";
 
 const FONT = '500 22px "JetBrains Mono"';
-/** `KeyLayout` of the frozen app's `SecretViews.swift`: its groups, the gap between two, a row's height and its baseline. */
+/** The key's layout: its groups, the gap between two, a row's height and its baseline. */
 const GROUP = 4;
 const GROUPS_PER_ROW = 7;
 const GROUP_GAP = 16;

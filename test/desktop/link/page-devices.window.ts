@@ -1,8 +1,7 @@
 /**
- * Two of the app's devices on a real relay, as their pages see them (P1 design 8; the scenarios of
- * `test/protocol/app-devices.test.ts`): the first sets up, the second joins with the three values
- * and is added from its pairing string, the first removes it, adds a bot, makes a channel, sends a
- * file and loses its disk. The relay is behind a TCP hop, so that the test can hold the channel's
+ * Two of the app's devices on a real relay, as their pages see them (P1 design 8): the first sets
+ * up, the second joins with the three values and is added from its pairing string, the first removes
+ * it, adds a bot, makes a channel, sends a file and loses its disk. The relay is behind a TCP hop, so that the test can hold the channel's
  * creation in the outbox. The keys are the Secure Enclave's, each app's in its own data folder.
  */
 import assert from "node:assert/strict";

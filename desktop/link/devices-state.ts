@@ -1,7 +1,6 @@
 /**
  * What `link:devices` carries (P1 design 3.2), built from what the link holds: the package's device
- * list, the pairing store's state and the names read. The `publish`, `publishNames` and `subject` of
- * the frozen app's `PairingController+Devices.swift`, over values.
+ * list, the pairing store's state and the names read.
  */
 import { toHex } from "../../src/protocol/bytes.ts";
 import type { AppEffect, NameShown } from "../../src/protocol/index.ts";

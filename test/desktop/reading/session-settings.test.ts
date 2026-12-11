@@ -1,4 +1,4 @@
-/** What the app reads of the session settings (`SessionSettingsTests`): the shared fixtures, the pickers' options and the terminal's words. */
+/** What the app reads of the session settings: the shared fixtures, the pickers' options and the terminal's words. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readMessage } from "../../../desktop/pages/shared/reading/message.ts";

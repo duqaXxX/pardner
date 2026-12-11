@@ -1,7 +1,8 @@
 /**
- * The app's joined-script entry (step 6.3 design, 6.4; app data design, 3.3 to 5): what Swift calls
- * through `ProtocolHost`. It holds one `AppLink`, the shared `Link` with what must not cross into
- * Swift taken out of its effects: no epoch key, file key or log ever leaves it.
+ * The app's entry to the package (step 6.3 design, 6.4; app data design, 3.3 to 5): what the app calls, and the
+ * entry of the joined script a future iPhone shell would run.
+ * It holds one `AppLink`, the shared `Link` with what must not cross into
+ * the app taken out of its effects: no epoch key, file key or log ever leaves it.
  */
 import { type AppOutbox, Boxes, type OutboxView, type PendingName } from "./app-outbox.ts";
 import { type ArrangeAct, applyAct } from "./arrangement-act.ts";
@@ -90,7 +91,7 @@ import { fail, type PlatformError, type Result } from "./result.ts";
 import { candidatesOf, type SearchCandidate, type SearchFilters } from "./search.ts";
 import { plausibleRange } from "./time-range.ts";
 
-// The first device's entry 0 (design 3.5): the app calls it through `ProtocolHost.callExported`, before any `AppLink` exists.
+// The first device's entry 0 (design 3.5): the app calls it before any `AppLink` exists.
 export { buildGenesis, buildReset, readDeviceEntry } from "./device-builders.ts";
 // What a pasted or a made pairing string says and the proof a joining device signs (design 3.4, 3.7): plain functions of the platform.
 export {
@@ -449,7 +450,7 @@ const isOpened = (e: AppEffect): boolean =>
   e.do === "deliver" && e.out.do === "message" && e.out.text !== undefined;
 
 /**
- * The device's connection to the relay for the app: `Link`'s calls, with effects a driver in Swift
+ * The device's connection to the relay for the app: `Link`'s calls, with effects the app's driver
  * can take. A `persist` ends its list, and the driver answers it with `persisted`.
  */
 export class AppLink {
@@ -458,7 +459,7 @@ export class AppLink {
   #person: Bytes;
   #self: Bytes;
   #rested = false; // a rest was delivered in this call
-  #listed = ""; // the device log last told to Swift, by length and last id
+  #listed = ""; // the device log last told to the app, by length and last id
   #saved: number; // the ids the store confirmed
   #held: AppPersist | undefined;
   // Delivered unopened, by channel and epoch, in position order: no key of their epoch yet (4.2).
@@ -466,15 +467,15 @@ export class AppLink {
   // The key and size of each file of a body this run opened, by channel and blob: memory alone, rebuilt as the history is read at each launch, and never across the bridge (crypto.md 8).
   #fileKeys = new Map<string, { key: Bytes; size: number }>();
   #profiles = new Profiles();
-  #shown = new Map<string, { bot: Bytes; profile: Profile }>(); // the profile last told to Swift
+  #shown = new Map<string, { bot: Bytes; profile: Profile }>(); // the profile last told to the app
   #touched = new Map<string, Bytes>(); // the bots whose profile a message of this call may have changed
   #recheck = new Map<string, Bytes>(); // bots shown before a rewind: checked again at the next rest
   #usages = new Usages();
-  #usageShown = new Map<string, { bot: Bytes; usage: Usage }>(); // the usage last told to Swift
+  #usageShown = new Map<string, { bot: Bytes; usage: Usage }>(); // the usage last told to the app
   #usageTouched = new Map<string, Bytes>(); // the bots whose usage a message of this call may have changed
   #usageRecheck = new Map<string, Bytes>(); // bots whose usage was shown before a rewind: checked again at the next rest
   #names = new Names();
-  #nameShown = new Map<string, NameShown>(); // the names last told to Swift, by kind and target
+  #nameShown = new Map<string, NameShown>(); // the names last told to the app, by kind and target
   #nameTouched = new Map<string, NameShown>(); // the targets whose name a message of this call may have changed
   #nameRecheck = new Map<string, NameShown>(); // names shown before a rewind: checked again at the next rest
   // The keeper (design 3.11): run once at each rest, and what it sent, so nothing is sent twice while its answer is pending.
@@ -538,8 +539,8 @@ export class AppLink {
     current: false,
     behind: false,
     notApplied: false,
-  }; // as last told to Swift
-  #profileWriteTold: ProfileWrite | null = null; // as last told to Swift; null until the first view after a link is made, which always tells (person profile design 4.1)
+  }; // as last told to the app
+  #profileWriteTold: ProfileWrite | null = null; // as last told to the app; null until the first view after a link is made, which always tells (person profile design 4.1)
   #rechecking = false; // a rewind began and the pass has not reached rest: the tree told stands until then (sections design 4.1)
   #arrangementRefused = false; // the relay refused an arrangement on this connection (sections design 5): none goes out until the next connection or incarnation, and no name is held by it
   #spaceAsked = false; // the space's entry 0 was made in this incarnation: not made again until the relay is another

@@ -1,4 +1,4 @@
-/* The GitHub panel's card (`GithubViewer.swift`), over the viewer's scrim: a title row, the body between the arrows, the bar. */
+/* The GitHub panel's card, over the viewer's scrim: a title row, the body between the arrows, the bar. */
 .pd-viewer-card.pd-github-card {
   flex-direction: column;
 }

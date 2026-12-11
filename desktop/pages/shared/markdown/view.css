@@ -1,8 +1,8 @@
 /*
- * The Markdown view (`MarkdownView.swift`, `CodeBlock`, `TableCard`, `InlineCodeText`): a flat column of rows, each
+ * The Markdown view: a flat column of rows, each
  * its quote bars, list indent and marker, and body. The colours are the design tokens'. The sizes (type sizes, line
- * heights, paddings, the radii of the blocks, the 28 high header, the 32 high rows) are the Swift views' own literals,
- * copied as numbers: a comment beside a rule names the Swift line it comes from where it has one, and the gaps between
+ * heights, paddings, the radii of the blocks, the 28 high header, the 32 high rows) are
+ * numbers of this sheet, and the gaps between
  * pieces are tokens.
  */
 
@@ -57,7 +57,7 @@
 }
 
 /* A list step: the bullet hangs at its left and the text starts one step in. A marker such as `100.` keeps its
-   width and pushes the text (MarkdownView.swift: `.fixedSize().padding(.trailing, 6).frame(minWidth: listStep)`). */
+   width and pushes the text. */
 .pd-md-indent {
   flex: none;
   width: var(--space-list-indent);
@@ -75,7 +75,7 @@
   min-width: 0;
 }
 
-/* Text keeps its line ends and wraps a word that does not fit, as SwiftUI's Text does. */
+/* Text keeps its line ends and wraps a word that does not fit. */
 .pd-md-body p,
 .pd-md-plain {
   margin: 0;
@@ -83,7 +83,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Headings: semibold, level 1 Inter 16 on 24 and the others 14 on 22 (`PardnerFont.headingSize1`). */
+/* Headings: semibold, level 1 Inter 16 on 24 and the others 14 on 22. */
 .pd-md-body :is(h1, h2, h3, h4, h5, h6) {
   margin: 0;
   font-size: 14px;
@@ -98,7 +98,7 @@
   line-height: 24px;
 }
 
-/* Strong is one step heavier than its base: semibold on a regular one, bold on a semibold one (`MarkdownFonts`). */
+/* Strong is one step heavier than its base: semibold on a regular one, bold on a semibold one. */
 .pd-md strong {
   font-weight: 600;
 }
@@ -225,7 +225,7 @@
   line-height: 16px;
 }
 
-/* A table: a card on the container ground (`TableCard`), cells 6 above and below in rows at least 32 high, 16 between
+/* A table: a card on the container ground, cells 6 above and below in rows at least 32 high, 16 between
    columns and 12 at the card's ends; the header 12 semibold muted, a body row one point under the text. */
 .pd-md-table {
   border: 1px solid var(--color-line);
@@ -306,7 +306,7 @@
   width: max-content;
 }
 
-/* A preview (`TableCard`, `.preview`): the card clips the table at its edge, which fades over 24. The columns left
+/* A preview: the card clips the table at its edge, which fades over 24. The columns left
    out stay in the table, where a copy finds them, and are not seen. */
 .pd-md-table-preview {
   position: relative;
@@ -321,7 +321,7 @@
   opacity: 0;
 }
 
-/* The footer is the button, and its box is stretched over the whole card (`MarkdownView.swift`: 2 above, 10 under). */
+/* The footer is the button, and its box is stretched over the whole card (2 above, 10 under). */
 .pd-md-table-open {
   display: block;
   margin: 0;

@@ -1,5 +1,5 @@
 /**
- * The Devices and Bots panes' model (`DevicesModel.swift`, with the cases of `DevicesModelTests`; P9
+ * The Devices and Bots panes' model (P9
  * design 4.5): which acts it offers, the add's states, the removal's choices, the words a row carries
  * and the answers it drops. Every call of the link waits for the test to answer it.
  */

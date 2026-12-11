@@ -1,14 +1,14 @@
 /**
- * Port of the inline reading of `MarkdownBlocks` (`Reader.inline`) over Foundation's `AttributedString(markdown:)`,
+ * The inline reading over Foundation's `AttributedString(markdown:)`,
  * which is swift-cmark's cmark-gfm (CommonMark 0.29 with GFM's strikethrough and autolinks). A block's raw text
  * is read the way cmark reads it, as a flat list of tokens with the nodes (emphasis, strong, strike, link,
  * image) as ranges over them, so that no depth of nesting costs a stack; the ranges are then walked the way
  * Foundation's reader sets attributes (an attribute is switched off when its node ends, whatever outer node
  * of the same kind is still open: `*a *b* c*` leaves ` c` plain), and the runs that come out are drawn as the
- * Swift view draws them. Checked against Foundation over `fixtures/inline-structure.json`.
+ * pages draw them. Checked against Foundation over `fixtures/inline-structure.json`.
  */
 
-import { autolinkAt } from "./autolinks.ts";
+import { autolinkReader } from "./autolinks.ts";
 import { labelWeight, normalizeLabel } from "./block-parser.ts";
 import { isPunctuation, isSpace } from "./char-classes.ts";
 import { entityText } from "./entities.ts";
@@ -47,7 +47,6 @@ interface Delim {
 interface Bracket {
   token: number;
   image: boolean;
-  active: boolean;
   /** Whether a bracket was opened after this one. */
   after: boolean;
   position: number;
@@ -94,6 +93,24 @@ function references(text: string): string {
   );
 }
 
+// Each definition's address as Foundation spells it, spelled once for all the references to it: the address may be
+// as long as the text, and so may the number of its references.
+const spellings = new WeakMap<ReadonlyMap<string, string>, Map<string, string | null>>();
+
+function spelledOnce(definitions: ReadonlyMap<string, string>, url: string): string | null {
+  let known = spellings.get(definitions);
+  if (!known) {
+    known = new Map();
+    spellings.set(definitions, known);
+  }
+  let spelled = known.get(url);
+  if (spelled === undefined) {
+    spelled = foundationUrl(url);
+    known.set(url, spelled);
+  }
+  return spelled;
+}
+
 interface Read {
   tokens: Leaf[];
   enters: Map<number, Node[]>;
@@ -116,6 +133,8 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
   const all: Delim[] = [];
   let lastBracket: Bracket | null = null;
   let brackets = 0;
+  // A link holds no link: a `[` opened before this token, where the last link opened, opens nothing.
+  let linked = -1;
 
   const push = (kind: Kind, text: string): number => tokens.push({ kind, text }) - 1;
   const put = (map: Map<number, Node[]>, key: number, node: Node) => {
@@ -250,6 +269,8 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
 
   /** Matches the closers above `bottom` with the openers before them; the delimiters left are text. */
   function processEmphasis(bottom: Delim | null) {
+    // No delimiter after `bottom`: the walk below would go through all those before it, once per link.
+    if (lastDelim === bottom) return;
     // A closer that found no opener sets, for the closers of its kind, the position below which none is looked for.
     const floors = new Map<string, number>();
     let at = lastDelim;
@@ -369,7 +390,8 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
     if (!opener) return void push("text", "]");
     let url: string | undefined;
     let title: string | undefined;
-    if (opener.active) {
+    let defined = false;
+    if (opener.image || opener.token > linked) {
       const link = s[pos] === "(" ? inlineLink(pos) : undefined;
       if (link) {
         url = link.url;
@@ -387,6 +409,7 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
           for (let at = 0; at < text.length && size <= 1000; at++)
             size += labelWeight(text.charCodeAt(at));
           if (size <= 1000) url = definitions.get(normalizeLabel(text));
+          defined = url !== undefined;
         }
         pos = found?.end ?? initial;
       }
@@ -400,21 +423,17 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
     (tokens[opener.token] as Leaf).text = "";
     processEmphasis(opener.delim);
     wrap(
-      { type: opener.image ? "image" : "link", url: foundationUrl(url), title },
+      {
+        type: opener.image ? "image" : "link",
+        url: defined ? spelledOnce(definitions, url) : foundationUrl(url),
+        title,
+      },
       opener.token,
       tokens.length,
     );
     lastBracket = opener.prev;
     brackets--;
-    // A link holds no link: the openers of the links before it are switched off.
-    if (!opener.image) {
-      for (let each = lastBracket; each; each = each.prev) {
-        if (!each.image) {
-          if (!each.active) break;
-          each.active = false;
-        }
-      }
-    }
+    if (!opener.image) linked = opener.token;
   }
 
   function backslash() {
@@ -459,6 +478,7 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
     pos = end;
   }
 
+  const autolinkAt = autolinkReader(s);
   const pointed = pointyReader(s);
   function pointy() {
     const found = pointed(pos);
@@ -515,7 +535,6 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
         lastBracket = {
           token: push("text", char === "!" ? "![" : "["),
           image: char === "!",
-          active: true,
           after: false,
           position: pos,
           delim: lastDelim,
@@ -528,8 +547,7 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
         break;
       default: {
         // An autolink is looked for where its text can begin, outside brackets.
-        const link =
-          brackets === 0 && (char === ":" || char === "w") ? autolinkAt(s, pos) : undefined;
+        const link = brackets === 0 && (char === ":" || char === "w") ? autolinkAt(pos) : undefined;
         if (link) {
           // The letters before `://` were read as text already.
           for (let drop = pos - link.start, at = tokens.length - 1; drop > 0 && at >= 0; at--) {
@@ -729,11 +747,31 @@ export function inlineWords(text: string, definitions: ReadonlyMap<string, strin
     .join("");
 }
 
+// Where each address of a `links` list stands, -1 for one its `keep` refused: a text of thousands of links neither
+// searches its list nor judges one long address once per run. The calls that share a list share their `keep`.
+const places = new WeakMap<readonly string[], Map<string, number>>();
+
+/** The index of `address` in `links`, adding it when `keep` accepts it; -1 when it does not. */
+function placeOf(links: string[], address: string, keep: (address: string) => boolean): number {
+  let known = places.get(links);
+  if (!known) {
+    known = new Map(links.map((each, at) => [each, at]));
+    places.set(links, known);
+  }
+  let index = known.get(address);
+  if (index === undefined) {
+    index = keep(address) ? links.push(address) - 1 : -1;
+    known.set(address, index);
+  }
+  return index;
+}
+
 /**
  * `text`, one block's raw inline source, as the view draws it: emphasis, strong and strikethrough kept, a code span
  * as `ground` (`muted` in a list item or a table cell, which is `data`), a soft break as a line break, an image as its
  * text and ` (address)` (without it when `addresses` is false), a link by `keep` (`isKept`, the message's rule, unless a reader gives its own); the addresses of the links it keeps are added to `links` and a link is an
- * index into it. A paragraph loses its last Character when that is a line end (`Reader.trimmed`).
+ * index into it. A paragraph loses its last Character when that is a line end (`Reader.trimmed`). `room` counts
+ * down the characters of image addresses still to draw; below zero none is drawn, and the caller refuses the text.
  */
 export function inlines(
   text: string,
@@ -743,6 +781,7 @@ export function inlines(
   paragraph = false,
   addresses = true,
   keep: (address: string) => boolean = isKept,
+  room?: { addresses: number },
 ): Inline[] {
   const out: Inline[] = [];
   const add = (piece: Inline) => {
@@ -758,7 +797,10 @@ export function inlines(
   };
   let image: string | null = null;
   const closeImage = () => {
-    if (image !== null && addresses) add({ text: ` (${image})` });
+    if (image !== null && addresses) {
+      if (room) room.addresses -= image.length;
+      if (!room || room.addresses >= 0) add({ text: ` (${image})` });
+    }
     image = null;
   };
   for (const run of aligned(
@@ -783,10 +825,9 @@ export function inlines(
       if (run.strong) piece.strong = true;
       if (run.strike) piece.strike = true;
     }
-    if (run.link !== null && keep(run.link)) {
-      let index = links.indexOf(run.link);
-      if (index < 0) index = links.push(run.link) - 1;
-      piece.link = index;
+    if (run.link !== null) {
+      const index = placeOf(links, run.link, keep);
+      if (index >= 0) piece.link = index;
     }
     if (piece.text !== "") add(piece);
   }

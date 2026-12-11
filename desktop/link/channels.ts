@@ -1,6 +1,6 @@
 /**
- * Channels, messages, the profile, the sections, files, history and search (P1 design 2.6, 2.7; the
- * frozen app's `PairingController`). Each request is a call of the running connection, its drafts made
+ * Channels, messages, the profile, the sections, files, history and search (P1 design 2.6, 2.7).
+ * Each request is a call of the running connection, its drafts made
  * by `writers.ts` and its values by `host-values.ts`, and the connection's channel effects become
  * `link:channels` (`channels-state.ts`). A handler waits for nothing before its call, so the
  * connection takes the calls in the order they were asked.

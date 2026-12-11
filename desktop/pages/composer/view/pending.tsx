@@ -1,5 +1,5 @@
 /**
- * The messages on their way (`PendingRows` of the Swift app), drawn in the list's own `pending` slot at the end of the conversation or of the
+ * The messages on their way, drawn in the list's own `pending` slot at the end of the conversation or of the
  * thread: the person's mark and `You`, the text as the thread reads it, the files by name, and the status. The text is the owner's own; the
  * bot's name and the failure lines reach the page as text nodes. `Dismiss` closes a failed or refused row.
  */

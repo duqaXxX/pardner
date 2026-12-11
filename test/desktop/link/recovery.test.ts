@@ -1,8 +1,8 @@
 /**
  * The recovery with the recovery key on the link's controller (recovery design 2.1 to 2.7): the key
  * typed, the reading connection, the two questions, the reset stored and sent, the past opened and
- * done, the refusals, a cancel and each way it stops. Ported from the frozen app's
- * `PairingControllerRecoveryTests`; the resume and the sheet and entry are `pairing-recovery`'s. The
+ * done, the refusals, a cancel and each way it stops.
+ * The resume and the sheet and entry are `pairing-recovery`'s. The
  * connection is a stand-in; the real relay is `recovery-relay`'s.
  */
 import assert from "node:assert/strict";

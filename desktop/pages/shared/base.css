@@ -1,11 +1,11 @@
 /*
  * The base of every page: the three fonts, a small reset, the root colours from the tokens, the constants the
- * Swift screens hard-code, and the pointing hand. `cursor` is set here and nowhere else (a source test of
+ * pages' views share, and the pointing hand. `cursor` is set here and nowhere else (a source test of
  * `test/desktop/sources.test.ts` fails on it), and no colour is written here: they come from `tokens.css`.
  */
 
 /* Variable fonts: the weight range of each is its `wght` axis (`base-css.test.ts` reads it off the file), so
-   a weight inside it is drawn by the font and never synthesised. The files are the Swift app's own. */
+   a weight inside it is drawn by the font and never synthesised. */
 @font-face {
   font-family: "Inter";
   font-style: normal;
@@ -40,30 +40,28 @@
 
 :root {
   /* Inter for the interface, Space Grotesk for names and figures, JetBrains Mono for paths and diffs
-     (Fonts.swift, `PardnerFont`). */
+     */
   --font-ui: "Inter", system-ui, sans-serif;
   --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-  /* Page constants: sizes and timings the Swift screens write into their views, not tokens (the Swift app is
-     frozen, so `tokens.json` gets nothing). Each names the Swift code it was read from, which
-     `base-css.test.ts` looks for in that file. They move into the token file when the Swift app leaves. */
-  --cover-fade: 0.2s ease-out; /* MainWindow.swift `.easeOut(duration: 0.2)`: the start cover's fade */
-  --channel-hash-column: 12px; /* MainWindow.swift `.frame(width: 12, alignment: .leading).accessibilityHidden(true)`: the `#` column of a channel row */
-  --channel-action-size: 22px; /* MainWindow.swift `static var buttonRoom: CGFloat { 22 }`: the room of a row's trailing action */
-  --pill-height: 20px; /* GithubPanelContent.swift `.lineLimit(1).padding(.horizontal, 8).frame(height: 20)`: a state pill */
-  --badge-size: 18px; /* SidebarSections.swift `.frame(minWidth: 18, minHeight: 18)`: the waiting count's least width and height */
-  --icon-button-size: 30px; /* MainWindow.swift `.frame(width: 30, height: 30).contentShape(Rectangle())`: an icon button */
+  /* Page constants: sizes and timings of single views, which the token file does not hold. */
+  --cover-fade: 0.2s ease-out; /* the start cover's fade */
+  --channel-hash-column: 12px; /* the `#` column of a channel row */
+  --channel-action-size: 22px; /* the room of a row's trailing action */
+  --pill-height: 20px; /* a state pill */
+  --badge-size: 18px; /* the waiting count's least width and height */
+  --icon-button-size: 30px; /* an icon button */
 
-  /* The columns' limits and first-launch widths (`Columns`), and the window's least height. */
-  --sidebar-least: 200px; /* PaneSplit.swift `sidebarLeast: CGFloat = 200` */
-  --sidebar-default: 248px; /* PaneSplit.swift `sidebarDefault: CGFloat = 248` */
-  --sidebar-most: 360px; /* PaneSplit.swift `sidebarMost: CGFloat = 360` */
-  --conversation-least: 420px; /* PaneSplit.swift `conversationLeast: CGFloat = 420` */
-  --panel-least: 320px; /* PaneSplit.swift `panelLeast: CGFloat = 320` */
-  --panel-default: 560px; /* PaneSplit.swift `panelDefault: CGFloat = 560` */
-  --window-least-height: 560px; /* PaneSplit.swift `leastHeight: CGFloat = 560` */
-  --divider: 1px; /* PaneSplit.swift `divider: CGFloat = 1`: the thin line between two columns */
+  /* The columns' limits and first-launch widths, and the window's least height. */
+  --sidebar-least: 200px;
+  --sidebar-default: 248px;
+  --sidebar-most: 360px;
+  --conversation-least: 420px;
+  --panel-least: 320px;
+  --panel-default: 640px;
+  --window-least-height: 560px;
+  --divider: 1px; /* the thin line between two columns */
 }
 
 *,
@@ -91,7 +89,7 @@
   overflow: auto;
 }
 
-/* Messages and lists are Inter 14 on 22 (Fonts.swift, `PardnerFont.text`). */
+/* Messages and lists are Inter 14 on 22. */
 body {
   margin: 0;
   background: var(--color-bg);
@@ -114,7 +112,7 @@ textarea {
 }
 
 /*
- * The pointing hand (#133, as `Clickable.swift` does in Swift). The three rules never match the same element,
+ * The pointing hand (#133). The three rules never match the same element,
  * so their order decides nothing: `:is()` and `:not()` take the most specific selector of their list, which
  * would let `a[href]` beat a disabled rule written alone. A disabled element keeps the arrow and a text field
  * the text cursor; anything else inherits the cursor of what holds it.

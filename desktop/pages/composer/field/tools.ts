@@ -1,8 +1,8 @@
 /**
- * What the composer's formatting tools do (plan 12.6, U6; Swift's `ComposerFormat`, `FormattingRow` and the field's
- * `performKeyEquivalent`): the row's tools in Swift's order and words, the operation each one runs on the field's state, which
- * ones the field reports as on, when the row is off, and which keys are shortcuts. Pure: no DOM. Swift has no per-selection rule
- * beyond these (a mark is allowed in a code block, where the Markdown has no sign for it), and binds Command-B and Command-I only.
+ * What the composer's formatting tools do (plan 12.6, U6):
+ * the row's tools in their order and words, the operation each one runs on the field's state, which
+ * ones the field reports as on, when the row is off, and which keys are shortcuts. Pure: no DOM. There is no per-selection rule
+ * beyond these (a mark is allowed in a code block, where the Markdown has no sign for it), and only Command-B and Command-I are bound.
  */
 import type { BlockType, FieldState } from "./model.ts";
 import * as ops from "./ops.ts";
@@ -85,7 +85,7 @@ function flagOf(id: ToolId): string {
 
 /**
  * The reason the row is off, in `Tool`'s terms: undefined while the composer takes edits, and an empty one (disabled, the arrow, no
- * words) otherwise. Swift turns the whole row off together and no tool alone.
+ * words) otherwise. The whole row goes off together and no tool alone.
  */
 export const toolOff = (ready: boolean): "" | undefined => (ready ? undefined : "");
 
@@ -99,8 +99,8 @@ export interface ShortcutKey {
 }
 
 /**
- * The tool a key is, if any: Command-B and Command-I with no other modifier (Swift's `flags == .command`: Shift, Control or Option
- * make it another key), whatever the case of the letter. Command-K is not bound in Swift and is not here.
+ * The tool a key is, if any: Command-B and Command-I with no other modifier (Shift, Control or Option
+ * make it another key), whatever the case of the letter. Command-K is not bound.
  */
 export function formatShortcut(e: ShortcutKey): "strong" | "em" | undefined {
   if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return undefined;

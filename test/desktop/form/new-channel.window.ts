@@ -1,5 +1,5 @@
 /**
- * The New channel form in a real window (P3, unit S4; `ChannelSheet.swift` and `ChannelsModel`): its words,
+ * The New channel form in a real window (P3, unit S4): its words,
  * when Create is on, the name rule on real keys, what each answer does, the duplicate-name warning from the
  * reading store, and what every form does (the window's height, Escape, the theme, no form to show).
  */
@@ -82,7 +82,7 @@ test("Create needs a name and a log that is read", async () => {
 
 test("what is typed becomes the name, and the line lasts until the next good key", async () => {
   await open(page, create);
-  // Two spaces typed one at a time are two `-`, as in Swift: the rule reads the first as the `-` it made.
+  // Two spaces typed one at a time are two `-`: the rule reads the first as the `-` it made.
   await page.type("My  Do");
   await holds(page, "my--do");
   await paste(page, "my  do");

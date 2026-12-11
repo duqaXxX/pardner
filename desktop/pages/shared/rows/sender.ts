@@ -1,5 +1,5 @@
 /**
- * What a column draws of who sent a message, and the line under a prompt whose bot is away (`ChannelView.swift`, `LinkModel.offlineLine`):
+ * What a column draws of who sent a message, and the line under a prompt whose bot is away:
  * the conversation's blocks and the thread's rows read the same.
  */
 import { botLight, type Presence } from "../presence.ts";

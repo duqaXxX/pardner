@@ -58,7 +58,7 @@ function builtPage(out: string, path: string): { html: string; script: string } 
   assert.equal(scripts.length, 1, path);
   assert.equal(scripts[0]?.[2], "", "a script written into the page is blocked by the policy");
   assert.ok(!/(?:src|href)="\//.test(html), "an address from the root is not the scheme's");
-  assert.match(html, /<html\b[^>]*\sdata-theme="light"/);
+  assert.doesNotMatch(html, /data-theme/, "the page is as the Mac until its script names a theme");
   return { html, script: /\bsrc="([^"]+)"/.exec(scripts[0]?.[1] ?? "")?.[1] ?? "" };
 }
 

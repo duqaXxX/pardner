@@ -1,5 +1,5 @@
 /**
- * A file's own window (`FileWindowContent`, `FileOpener.openInWindow` and the viewer's header of the Swift app; P8 plan 4, "What a file window is
+ * A file's own window (P8 plan 4, "What a file window is
  * given"): the content that tells one window from another, the bytes and header strings the card held, and the header read back from the two.
  */
 import { type Content, type Held, type HostApi, MAX_BOT_AVATAR } from "../../../host-interface.ts";
@@ -34,7 +34,7 @@ const isPicture = (bytes: Uint8Array, isBot: boolean): boolean => {
   return type === "image/png" || type === "image/jpeg";
 };
 
-/** The window's own value, as Swift's: one for each channel, thread, bot, source and subject. */
+/** The window's own value: one for each channel, thread, bot, source and subject. */
 function contentOf(target: ViewerTarget, size: number): FileContent {
   if (target.from === "sent") {
     const { channel, thread = "", sender, blob, name, type, at } = target;

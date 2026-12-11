@@ -1,6 +1,6 @@
 /**
- * What the Settings panes are made of: the header over each (`PaneHeader`), and a row of one setting
- * with its segmented choice (`GeneralRow`, `SegmentedPicker`).
+ * What the Settings panes are made of: the header over each, and a row of one setting
+ * with its segmented choice.
  */
 import { type ReactNode, useId } from "react";
 

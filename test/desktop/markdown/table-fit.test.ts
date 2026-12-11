@@ -1,5 +1,5 @@
 /**
- * Which way a table is drawn in its column (`TableFit`, `ViewThatFits` in `TableCard`): `TableWindowTests`'
+ * Which way a table is drawn in its column: the
  * rules for the columns a preview draws and its footer, and the widths of the fitted table. No DOM.
  */
 import assert from "node:assert/strict";

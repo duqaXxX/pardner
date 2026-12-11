@@ -1,7 +1,7 @@
 /**
  * The requests of `channels.ts` (P1 design 2.6, 2.7, 3.1) over the real driver and a link that says
- * what each test scripts: what each hands the link and what it answers. The frozen app's
- * `OutboxCallTests`, `SendHandOffTests` and `SearchBridgeTests`.
+ * what each test scripts: what each hands the link and what it answers: the outbox,
+ * the hand-off of a send and the search.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";

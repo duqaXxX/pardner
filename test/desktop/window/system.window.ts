@@ -120,7 +120,7 @@ test("the picture panel offers every picture the app takes, HEIC and TIFF among 
 test("the settings are read, changed, kept in the data folder's one file and announced", () => {
   const before = value<{ appearance: string }>("prefsBefore").appearance;
   const after = value<{ appearance: string; columns: object }>("prefsAfter");
-  assert.equal(before, "Light");
+  assert.equal(before, "System");
   assert.equal(after.appearance, "Dark");
   assert.deepEqual(after.columns, { sidebar: 200 });
   assert.deepEqual(live.prefsFile, after);

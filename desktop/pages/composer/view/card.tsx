@@ -1,5 +1,5 @@
 /**
- * The composer's card (`ComposerView.card` of the Swift app): the notice, the formatting row, the files, a panel's ticked items, the field's
+ * The composer's card: the notice, the formatting row, the files, a panel's ticked items, the field's
  * place, a rule and the button row, under the line that says why the composer takes no text and the bot list. React renders the card around an empty host element and never
  * writes its children: the field's own code does, through the place's `FieldPart` (plan 12.6), which also answers the tools that need the field.
  */
@@ -93,7 +93,7 @@ function Notice({ text, onClose }: { text: string; onClose(keyboard: boolean): v
   );
 }
 
-/** The files of the message that are no picture in the text, above the field: an icon, the name and a button that removes it (`AttachmentChips`). */
+/** The files of the message that are no picture in the text, above the field: an icon, the name and a button that removes it. */
 function FileChips({ controller }: { controller: Controller }) {
   const files = useComposer(controller).files.filter((file) => file.marker === undefined);
   if (files.length === 0) return null;
@@ -186,7 +186,7 @@ export function Composer({ controller, stores, field, expand, inWindow = false }
       },
       draftOf(state),
     );
-  // The window opens with the caret in the field, as Swift's `requestFocus()` on appear: the owner types at once. Once, when the place has
+  // The window opens with the caret in the field: the owner types at once. Once, when the place has
   // loaded and the composer is ready, since the field is not editable before (a later change of state moves no caret).
   const focused = useRef(false);
   useEffect(() => {

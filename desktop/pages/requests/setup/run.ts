@@ -1,7 +1,7 @@
 /**
- * What the person does in a set-up window and the run of its button (`BotSetupModel.submit` of the Swift app; plan P6, section 4): each
+ * What the person does in a set-up window and the run of its button (plan P6, section 4): each
  * word goes as a control prompt after the bot answered the one before, a refusal stops there and what was taken stays. The composing windows
- * hold the message of a first set-up: `started` is where the Swift model took it, `done` where it sent it, `failed` where it put it back,
+ * hold the message of a first set-up: `started` is where the message was taken, `done` where it sent it, `failed` where it put it back,
  * and a window closed halfway is told by the main process.
  */
 import type { HostApi, Sent } from "../../../host-interface.ts";

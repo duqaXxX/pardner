@@ -1,4 +1,4 @@
-/** A deletion that waits for the person's yes, and the words that ask it (`DeletionModel.Ask` of the Swift app; deletion design 3.8). */
+/** A deletion that waits for the person's yes, and the words that ask it (deletion design 3.8). */
 import type { Hex, Ref } from "../reading/ids.ts";
 
 export interface Ask {

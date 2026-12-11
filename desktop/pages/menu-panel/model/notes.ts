@@ -1,5 +1,5 @@
 /**
- * What a notification says and what it is named (`SessionNotifier`'s notes of the Swift app). A request's name is `note-id.ts`'s; each
+ * What a notification says and what it is named. A request's name is `note-id.ts`'s; each
  * `Work done` is its own. What an agent wrote comes out marked, as on the sessions board.
  */
 import type { ArgOf } from "../../../host-interface.ts";

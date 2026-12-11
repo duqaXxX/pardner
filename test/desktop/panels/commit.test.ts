@@ -1,5 +1,5 @@
 /**
- * The commit card's rules (`GithubCommit.swift`; P8 plan 4), with the cases of `GithubCommitTests`: the bot's answer decoded, what a file's
+ * The commit card's rules (P8 plan 4): the bot's answer decoded, what a file's
  * fold holds, git's lines kept whole, and the card's model over the exchange: its request, the answer matched to the hash shown, the cache
  * of 8, the arrows, the folds and every closing ending the request. Synthetic content.
  */
@@ -440,7 +440,7 @@ test("a bot without commit is asked nothing and the card says to update it", (t)
   assert.deepEqual(note(made), { is: "update" });
   assert.equal(made.r.sent.length, 0);
   assert.equal(COMMIT_WORDS.update, "Update the bot to read a commit here.");
-  // As the Swift app: the commit card does not ask by itself when the bot is updated.
+  // The commit card does not ask by itself when the bot is updated.
   made.r.profile(["files", "github", "commit"]);
   assert.equal(made.r.sent.length, 0);
   assert.equal(note(made), undefined);

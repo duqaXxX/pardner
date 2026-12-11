@@ -1,5 +1,5 @@
 /**
- * The conversation in the app's own window, on its `index.html`: the header and its `…` menu (`ChannelHeaderTests`), the column in the
+ * The conversation in the app's own window, on its `index.html`: the header and its `…` menu, the column in the
  * frame, the thread choice with the selected band and the history it tells, what the link says of the bots and the channel, the deletions
  * from a row, the header and the sidebar, Select All, the end of a pairing, and the first paint of a long channel. Synthetic content.
  */

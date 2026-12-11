@@ -1,5 +1,5 @@
 /**
- * What went wrong, in words a person reads (P1 design 2.5): the frozen app's `Problem.swift`. Every
+ * What went wrong, in words a person reads (P1 design 2.5). Every
  * error a screen can show goes through here, so that no screen shows a code, a stack or a system
  * error's message, which holds paths. A screen builds its sentence around the reason: what failed,
  * this reason, and the next step.

@@ -1,6 +1,6 @@
 /**
- * The channel name's typing rule (decided 2026-11-22), as `ChannelNameRule.swift` applies it: the rows of
- * `ChannelsModelTests.testTheChannelNameRuleChangesWhatIsTypedAsDecided`, then what that test does not hold.
+ * The channel name's typing rule (decided 2026-11-22): the rows of
+ * the decision, then what they do not hold.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -44,7 +44,7 @@ test("nothing, whitespace of every kind, and what only looks allowed", () => {
     [" ", "-"],
     ["a\t\r\n b", "a-b"],
     ["a\u{A0}\u{3000}b", "a-b"],
-    // U+0085 is whitespace to Swift and not to JavaScript's `\s`; U+FEFF the other way round.
+    // U+0085 is White_Space to Unicode and not to JavaScript's `\s`; U+FEFF the other way round.
     ["a\u{85}b", "a-b"],
     ["a\u{FEFF}b", "ab", NOT_ALLOWED],
     ["a\u{200B}b", "ab", NOT_ALLOWED],
@@ -57,7 +57,7 @@ test("nothing, whitespace of every kind, and what only looks allowed", () => {
     // A composed and a decomposed accent are one letter.
     ["e\u{301}", "e"],
     ["\u{130}", "i"],
-    // As Swift reads it, one character is a letter with what is joined to it: both go.
+    // One character is a letter with what is joined to it: both go.
     ["ab\u{200D}", "a", NOT_ALLOWED],
     ["\u{1F600}x\u{D800}", "x", NOT_ALLOWED],
   ]);

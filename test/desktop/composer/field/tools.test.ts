@@ -1,5 +1,5 @@
 /**
- * The tools' effect on the field (U6; `ComposerFormatting.swift`, `FormattingRow`, `performKeyEquivalent`): which operation each tool
+ * The tools' effect on the field (U6): which operation each tool
  * runs, which tools the row shows as on, when the row is off, and which keys are shortcuts. The operations themselves are `ops.test.ts`
  * and `literals.test.ts`; here is what the row decides about them.
  */
@@ -263,7 +263,7 @@ test("Command-B and Command-I are the shortcuts, in either case, and no other ke
     "Caps Lock changes the letter, not the shortcut",
   );
   assert.equal(formatShortcut(key("I")), "em");
-  // Swift binds no Command-K for the link, and Command-U is no underline.
+  // No Command-K is bound for the link, and Command-U is no underline.
   for (const other of ["k", "u", "z", "e", "x", "Enter", "1", "bb", ""])
     assert.equal(formatShortcut(key(other)), undefined, other);
 });

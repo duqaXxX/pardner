@@ -1,4 +1,4 @@
-/** The line of a send that queued nothing, in the words of the frozen app (`ComposerModel.line`); `notSentWords` is the one table of them. */
+/** The line of a send that queued nothing; `notSentWords` is the one table of them. */
 import type { Sent } from "../../../host-interface.ts";
 import { notSentWords, SEND_FAILED } from "../../requests/cards/not-sent.ts";
 

@@ -33,7 +33,7 @@ const OF_PAIRING: ReadonlySet<WindowKind> = new Set(["file", "table", "reply", "
 
 /**
  * Whether Settings ends at `phase`: at every phase but `paired` and a `starting`, which says nothing
- * yet. A failed fault ends it too, where the other kinds stay: the frozen app resets its window there.
+ * yet. A failed fault ends it too, where the other kinds stay: the window is reset there.
  */
 const endsSettings = (phase: Phase): boolean => phase.is !== "paired" && phase.is !== "starting";
 
@@ -44,8 +44,8 @@ const holds = (phase: Phase): "sheet" | "entry" | undefined => {
 };
 
 /**
- * What tells one window from another for the kinds that have one for each value they show, as
- * Swift's window values are `Hashable`: a reply's title and output, a table's text, piece and size,
+ * What tells one window from another for the kinds that have one for each value they show:
+ * a reply's title and output, a table's text, piece and size,
  * a file's channel, thread, bot, source and subject. A digest, since the main process keeps no
  * reply's or table's text (design 3.1). In JSON, which says where a string ends and keeps apart the
  * halves of a character that UTF-8 would read alike.
@@ -67,7 +67,7 @@ const digestOf = (content?: Content): string | undefined => {
     .digest("hex");
 };
 
-/** The place a New issue window writes for: its bot, and the channel and thread of the issue (Swift's `PanelPlace`). */
+/** The place a New issue window writes for: its bot, and the channel and thread of the issue. */
 const placeOfIssue = ({ channel, bot, about }: Extract<Content, { kind: "issue" }>): string =>
   JSON.stringify([channel, bot, about.channel, about.thread]);
 
@@ -85,7 +85,7 @@ export interface Watch {
 
 /**
  * The windows of the app (design 3.1), by kind: one window of a kind in `ONE`, one form window
- * whatever its form (as Swift's), one New issue window, one of a reply, a table or a file for each
+ * whatever its form, one New issue window, one of a reply, a table or a file for each
  * value it shows (`digestOf`), one of a composer for each place (centred over the main window).
  * The others open on the main window's screen (`placeOnScreen`). Each is made by `createWindow`, so
  * each has the same page process, lock-down and router registration. `showMain` also answers the
@@ -148,13 +148,13 @@ export function createWindows(options: {
   const sizeOf = (kind: WindowKind, content?: Content) => {
     const size = WINDOWS[kind].size;
     if (!("share" in size)) {
-      // The forms Swift draws at another width than its `ChannelSheet`: its `NameSheet`, its set-up and its channel panel.
+      // The forms of another width than the others: the name alone, the set-up and the channel's settings.
       const form = content?.kind === "form" ? content.form.is : undefined;
       const widths = { create: undefined, rename: 420, "edit-bot": 420, setup: 600, settings: 540 };
       const width = form && widths[form];
       return width === undefined ? size : { ...size, width };
     }
-    // A share of the main window's, as the Swift composer window was drawn.
+    // A share of the main window's size.
     const main = WINDOWS.main.size as { width: number; height: number }; // a fixed size
     const open = one.get("main")?.getContentSize();
     const width = open?.[0] ?? main.width;
@@ -165,12 +165,12 @@ export function createWindows(options: {
   /** The main window as the phase wants it; one made while the phase holds is given the same. */
   const protect = (window: BrowserWindow) => {
     window.setContentProtection(holding !== undefined);
-    // No close takes the sheet away, as the frozen app's window. `quitting` lets a quit through.
+    // No close takes the sheet away. `quitting` lets a quit through.
     window.setClosable(holding !== "sheet");
     secureInput(holding !== undefined && window.isFocused());
   };
 
-  /** The window is placed over the centre of the main window, as Swift's composer window is; with none open, the system places it. */
+  /** The window is placed over the centre of the main window; with none open, the system places it. */
   const centreOnMain = (window: BrowserWindow) => {
     const main = one.get("main");
     if (main === undefined || main.isDestroyed()) return;
@@ -183,7 +183,7 @@ export function createWindows(options: {
   };
 
   /**
-   * A window opens on the screen the main window is on, as Swift's (P10 design 4.10): centred, New
+   * A window opens on the screen the main window is on (P10 design 4.10): centred, New
    * issue under the top, and the next of a reply, a table or a file beside the newest one of its kind
    * on that screen. With the main window closed or minimised the system places it, unless there is one
    * to stand beside.
@@ -312,7 +312,7 @@ export function createWindows(options: {
   }
 
   /**
-   * A form asked while one is open raises it and is dropped. The one exception is Swift's: the
+   * A form asked while one is open raises it and is dropped. The one exception: the
    * set-up of the channel whose settings are open takes their place, the new window made before
    * the old one is closed.
    */
@@ -429,7 +429,7 @@ export function createWindows(options: {
       if (phase.is !== "starting") {
         const left = onPaired && phase.is !== "paired";
         onPaired = phase.is === "paired";
-        // As Swift's: the owner is shown why the paired screen is gone, also with the window closed.
+        // The owner is shown why the paired screen is gone, also with the window closed.
         if (left && !mainOnScreen()) reveal();
       }
     },

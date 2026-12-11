@@ -1,5 +1,5 @@
 /**
- * The pairing controller against a real relay, ported from the frozen app's `FirstDeviceRelayTests`:
+ * The pairing controller against a real relay:
  * a fresh relay is set up, the sheet confirmed, the first device enrolled, and a restart with no
  * secret stays paired. The relay is reached by name.
  */

@@ -1,5 +1,5 @@
 /**
- * The files a channel and a thread draw (the Swift `FileRow`, `MessageFiles`, `ImageFileRow` and `ThumbnailRow`): a
+ * The files a channel and a thread draw: a
  * card of a file's name and size, an image under a name line that folds it, and the row of a call's images. An image
  * is fetched when its row first comes into view; a card fetches nothing, but a text file's whose sender is a device of
  * the account, for its first lines. A file's name is a bot's or a person's: it is drawn as code, isolated, and its
@@ -22,7 +22,7 @@ import {
 import { type FileStore, fileStore, type Made } from "./store.ts";
 import "./files.css";
 
-/** The most an image under a name line and a call's thumbnail are high, in pixels (`ImageFileRow.maxHeight`, `ThumbnailRow.height`). */
+/** The most an image under a name line and a call's thumbnail are high, in pixels. */
 const IMAGE_HEIGHT = 360;
 const THUMBNAIL_HEIGHT = 160;
 /** A text file's preview: its page's width, the room inside it and a line of it, in the page's own units (`Thumbnail.pageWidth`). */
@@ -94,7 +94,7 @@ function useFile({ store, channel }: From, blob: Hex | undefined, at: RefObject<
 }
 
 /**
- * A text file's first lines as Swift draws them (`FilePreview`): black on a white page, which a narrower card scales down whole.
+ * A text file's first lines: black on a white page, which a narrower card scales down whole.
  */
 function FirstLines({ lines }: { lines: readonly string[] }) {
   const height = lines.length * PAGE_LINE + 2 * PAGE_INSET;
@@ -218,7 +218,7 @@ function Picture({
 function ImageRow({ title, file, ...from }: From & { title: string; file: FileInfo }) {
   const at = useRef<HTMLDivElement>(null);
   const made = useFile(from, file.blob, at);
-  // For an image, an open block of the page's set is one folded away (`OpenBlocks`).
+  // For an image, an open block of the page's set is one folded away.
   const key = `image ${file.blob}`;
   const folded = useOpen(key);
   const line = (

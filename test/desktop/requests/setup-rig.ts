@@ -1,5 +1,5 @@
 /**
- * The world a set-up window runs in, as the Swift tests' `world` makes it: alice's Mac, her bot mini with its profile (models, folders
+ * The world a set-up window runs in: alice's Mac, her bot mini with its profile (models, folders
  * under `/srv/code`), the bot pico and a removed one, one channel folded by the real reading, a stand-in `channels:send` and the answers a
  * test delivers back. Synthetic content.
  */

@@ -1,9 +1,9 @@
 /**
- * The notifier (`SessionNotifierTests` of the Swift app; menu bar item design 4 and 7): the gate that tells the start set from a live message,
+ * The notifier (menu bar item design 4 and 7): the gate that tells the start set from a live message,
  * adoption of what macOS still shows, the order of a raise and a `gone`, the requests answered whose bot has not settled them, the settings,
  * the gate of the paired screen, and a press on a button. Over the real reading store and answer store, with a stand-in for the host's
- * notification calls: no macOS, no window. The Swift tests of the notification centre's own side (permission, categories, a click on the
- * body) are the main process's.
+ * notification calls: no macOS, no window. The notification centre's own side (permission, categories, a click on the
+ * body) is the main process's.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

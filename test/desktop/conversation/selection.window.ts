@@ -1,7 +1,7 @@
 /**
- * The column's selection and copy in a real window: a selection stays inside one text (`MessageText.swift`), with real drags, presses and
- * the Edit menu's Select All, is kept while the answer under it streams, and a copy takes the text of what is selected as plain text (the
- * copy cases of `MessageTextTests`). The copy is a `copy` event of the test's own: the system's pasteboard is never touched. Synthetic
+ * The column's selection and copy in a real window: a selection stays inside one text, with real drags, presses and
+ * the Edit menu's Select All, is kept while the answer under it streams, and a copy takes the text of what is selected as plain text.
+ * The copy is a `copy` event of the test's own: the system's pasteboard is never touched. Synthetic
  * content.
  */
 import assert from "node:assert/strict";

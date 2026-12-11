@@ -1,6 +1,6 @@
 /**
  * The form window's page (P3, unit S4): it asks what the window was opened with and draws that form. A window
- * with nothing to draw closes, as the Swift form window does.
+ * with nothing to draw closes.
  */
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";

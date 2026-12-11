@@ -4,9 +4,7 @@ Back to [Features](../features.md).
 
 The cards that answer a bot's request in the Electron app (`desktop/pages/requests/cards/`), drawn in
 [the thread column](desktop-thread.md), and the sessions board (`desktop/pages/requests/board/`), which lists every
-session and answers the approvals from its rows. The words and behaviours follow the Swift app's cards, in
-[The app: the composer and requests](app-composer-and-requests.md), and its board, in
-[The app: panels](app-panels.md).
+session and answers the approvals from its rows.
 
 The Electron app is not shipped. What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link.
@@ -114,9 +112,14 @@ The functions of this page:
   `Go to #channel` leaves the board for that channel with the thread open. Leaving by a channel of the sidebar
   closes a panel whose thread is of another channel.
 - The up and down arrows move the selected row, Return opens it, and Escape closes the panel; the board stays. The
-  list has the keyboard when the board appears.
+  list has the keyboard when the board appears; a button of the thread's panel that holds it keeps it when the
+  rows appear.
 - With no session the board says `No sessions yet`, with a line on how to start one and a `Go to #channel` button for
   the first channel; a spinner stands in its place while the first pages are read.
+- The first time the board is opened its spinner stays until its first read ends, and the rows then appear at
+  once; the reads that follow show their spinner at the end of the list. While the link is not loaded, not
+  connected or stopped, the board draws the rows it holds instead, and after a restart of the relay during the
+  first read the spinner returns.
 - The board asks the older pages of every channel it lists, the one you just left included, when its end is on
   screen. It does not follow the channel choice while it is on, and leaving it asks the channel then shown again.
   A channel that arrives while the board is open is asked too, by the end of the list: the ended rows wait for its

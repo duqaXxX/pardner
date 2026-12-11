@@ -1,6 +1,6 @@
 /**
- * The name a viewed file is previewed and saved under (`desktop/viewer-name.ts`, the Swift app's
- * `ViewerFile.fileName`), and the names Quick Look is given.
+ * The name a viewed file is previewed and saved under (`desktop/viewer-name.ts`),
+ * and the names Quick Look is given.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

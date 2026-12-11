@@ -1,5 +1,5 @@
 /**
- * What the Files panel keeps while it is not drawn (`FilesPanelModel` of the Swift app): its one handle on the exchange, which holds the
+ * What the Files panel keeps while it is not drawn: its one handle on the exchange, which holds the
  * list, and the filter, the folders open and the pick of `Send to`. One for a pairing, outside the React tree: the panel unmounts when the
  * column goes back to the thread.
  */

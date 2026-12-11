@@ -1,6 +1,6 @@
 /**
  * What the owner chose on a card and how its answer is going, the entry the answer store keeps by channel and request; and the rules of the
- * choices (`SetupChoice` and `QuestionChoice` of the Swift app). All pure: each change makes a new value.
+ * choices (a set-up's and a question's). All pure: each change makes a new value.
  */
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import type { OwnerRequest, RequestQuestion } from "../../shared/reading/owner-request.ts";

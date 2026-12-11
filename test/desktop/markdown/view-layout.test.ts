@@ -1,7 +1,7 @@
 /**
  * The rules the drawing of the pieces applies, as plain functions: the space between two pieces (the cases of
- * `MarkdownViewTests.swift` "the gaps between an answer's blocks"), and the fold of a long code block
- * (`LongBlock.swift`). The page tests (`../window/markdown.window.ts`) draw them.
+ * "the gaps between an answer's blocks"), and the fold of a long code block.
+ * The page tests (`../window/markdown.window.ts`) draw them.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

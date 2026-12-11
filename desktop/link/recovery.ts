@@ -1,6 +1,6 @@
 /**
- * The recovery with the recovery key (recovery design 2; the frozen app's
- * `PairingController+Recovery` and `+RecoveryDone`). In order: the device keys, the key typed, a
+ * The recovery with the recovery key (recovery design 2).
+ * In order: the device keys, the key typed, a
  * connection that reads the device log with it, the two questions, the reset stored and sent until
  * the relay serves this device, then the past opened until done is declared. No secret is stored: a
  * restart asks for the key again.

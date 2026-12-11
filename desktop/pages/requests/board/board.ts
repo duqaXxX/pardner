@@ -1,5 +1,5 @@
 /**
- * The sessions board (`SessionsBoard` of the Swift app; sessions board design 3 and 4.2): every session of the listed channels as a row in one
+ * The sessions board (sessions board design 3 and 4.2): every session of the listed channels as a row in one
  * of four groups, waiting for the owner, running, recent and ended, with the order of each, the counts, the header's words and what the
  * history's board go reads. A pure value over the reading model and a clock.
  */
@@ -50,7 +50,7 @@ export interface Board {
 export const listedChannels = (reading: ReadingState): readonly Hex[] =>
   [...reading.channels.keys()].filter((id) => id !== reading.arrangement.panels).sort();
 
-/** What a row's line names (`SessionRowLook`): the `#channel`, the bot's name and the sections the channel sits in. */
+/** What a row's line names: the `#channel`, the bot's name and the sections the channel sits in. */
 export function rowLooks(reading: ReadingState) {
   const held = listedChannels(reading).map((id) => ({ id, waiting: 0 }));
   const tree = treeOf(held, reading.arrangement.sections);

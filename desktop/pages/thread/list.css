@@ -1,7 +1,7 @@
 /*
- * The thread column's list (`ThreadPanel.swift`), over what every list has (`shared/column/column.css`): the older row, the day words, the
+ * The thread column's list, over what every list has (`shared/column/column.css`): the older row, the day words, the
  * opening message and the count of replies 16 apart, each reply as far under the one above as its row model says. What has no head hangs
- * on the text's column, 42 in: the mark's 32 and its gap. The sizes are the tokens' and, where none holds them, the Swift views'.
+ * on the text's column, 42 in: the mark's 32 and its gap. The sizes are the tokens' and, where none holds them, this sheet's.
  */
 .pd-thread-rows {
   display: flex;

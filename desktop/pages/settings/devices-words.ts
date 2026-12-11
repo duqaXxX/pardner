@@ -1,5 +1,5 @@
 /**
- * What the Devices and Bots panes say of the device list (`DevicesModel.swift`, `DevicesView.swift`). A
+ * What the Devices and Bots panes say of the device list. A
  * label and the name of a pairing string are another device's text: they stay values, apart from the
  * app's words, for a page to draw in quotes with their hidden code points written as numbers.
  */

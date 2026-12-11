@@ -1,5 +1,5 @@
 /**
- * The name field of New Section… and Rename… (the Swift `SectionNameField`): Return sends, and so does a press anywhere else, left or
+ * The name field of New Section… and Rename…: Return sends, and so does a press anywhere else, left or
  * right, before it reaches what it landed on; Esc closes with no act; the field stays until its act is made, and under it the sentence of
  * a refusal. When it sends or closes is `model/menus.ts`'s to say. A focus lost with the window commits nothing, and neither does the
  * Return of a composition or a held one. While the device is not current the field is off, read only so that it keeps the focus and Esc.

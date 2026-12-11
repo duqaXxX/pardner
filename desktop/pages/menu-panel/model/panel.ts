@@ -1,5 +1,5 @@
 /**
- * What the menu bar panel and its icon say (`MenuBarPanel` and `MenuBarIcon.State` of the Swift app): the panel's rows, the words it holds
+ * What the menu bar panel and its icon say: the panel's rows, the words it holds
  * outside the paired screen and the icon's face and count. Pure over the reading model and what the link says.
  */
 import type { ArgOf, Events } from "../../../host-interface.ts";

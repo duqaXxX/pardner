@@ -1,4 +1,4 @@
-/* The activity row and its task list (`ActivityRow`, `TaskList` and `SessionStopButton` of the Swift app). */
+/* The activity row and its task list. */
 .pd-activity {
   display: flex;
   flex: none;

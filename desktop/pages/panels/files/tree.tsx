@@ -1,5 +1,5 @@
 /**
- * The tree's rows (`FilesRowView` of the Swift app). A list may hold 20,000 files and a filter opens every folder, so only the rows on
+ * The tree's rows. A list may hold 20,000 files and a filter opens every folder, so only the rows on
  * screen, and a few past each end, are in the page: every row is `PITCH` high, which gives each its place with no measuring.
  */
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";

@@ -1,5 +1,5 @@
 /**
- * What a card shows and what it sends: the model cases of Swift's `RequestCardTests`, under its names, and every case of
+ * What a card shows and what it sends: the model's cases, and every case of
  * `test/chat/relay/app-answers.json` through the app's writer.
  */
 import assert from "node:assert/strict";
@@ -126,7 +126,6 @@ test("every case of the fixtures is pressed here", () => {
   );
 });
 
-// testSetupAnswersWhatTheControlsHold, testPermissionShellHoldAndTerminalAnswerTheirTwoButtons, testAQuestionAnswersByItsTextAndSkips
 for (const { name, request, answer } of FIXTURES) {
   test(`the answer the bot takes: ${name}`, () => {
     const card = session(request);

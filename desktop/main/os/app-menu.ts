@@ -1,5 +1,5 @@
 /**
- * The application menu (P10 design 4.9, reference 4.1): Swift's items, and no Reload, page zoom or
+ * The application menu (P10 design 4.9, reference 4.1): no Reload, page zoom or
  * developer tools. It is built again when what turns an item on or off changes. Only types of
  * Electron's are imported: what draws the menu and what a press does are the caller's.
  */
@@ -38,7 +38,7 @@ export function createAppMenu(options: {
   actions: MenuActions;
 }): AppMenu {
   const { set, actions } = options;
-  const state: MenuState = { paired: false, canCreate: false, appearance: "Light" };
+  const state: MenuState = { paired: false, canCreate: false, appearance: "System" };
   const creating = () => state.paired && state.canCreate;
 
   /**
@@ -119,7 +119,7 @@ export function createAppMenu(options: {
         submenu: [
           {
             label: "Appearance",
-            submenu: (["Light", "Dark"] as const).map((value) => ({
+            submenu: (["System", "Light", "Dark"] as const).map((value) => ({
               label: value,
               type: "radio" as const,
               checked: state.appearance === value,

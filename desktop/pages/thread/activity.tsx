@@ -1,5 +1,5 @@
 /**
- * The session's activity above the composer while it runs or waits (`ActivityRow` and `TaskList` of the Swift app): the bot, what it does,
+ * The session's activity above the composer while it runs or waits: the bot, what it does,
  * the list of the tasks that run behind those words, and Stop, which the composer's part sends (`StopButton`). The names are the bot's text: they
  * reach the page as React children.
  */

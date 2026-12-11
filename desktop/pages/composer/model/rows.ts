@@ -1,7 +1,7 @@
 /**
- * The rows of the messages on their way (plan 5.4, `ComposerModel.rows` and `take(items:)`): one for each message not yet read back,
+ * The rows of the messages on their way (plan 5.4): one for each message not yet read back,
  * a pure function of the entries the store tells the page, the channel's outbox and refused items, and the names the reading holds.
- * Swift keeps state to join a call with its outbox item; here the join is by name and by content, so that the same inputs always
+ * The join of a call with its outbox item is by name and by content, so that the same inputs always
  * give the same rows and a restart rebuilds them from the outbox alone. What a panel's composer queued is drawn by that composer alone.
  */
 import type { Entry } from "../../../composer-rules.ts";
@@ -32,7 +32,7 @@ export interface Row {
   readonly dismiss?: { readonly entry?: string; readonly acknowledge?: string };
 }
 
-/** What the panel places of a channel queued, which no other composer of it draws (`Composers.items(for:)` of the Swift app). */
+/** What the panel places of a channel queued, which no other composer of it draws. */
 export interface Claims {
   /** The names of what they queued, kept after their entries went. */
   readonly names: ReadonlySet<string>;

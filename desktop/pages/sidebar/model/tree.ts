@@ -1,6 +1,6 @@
 /**
- * What the sidebar draws (sidebar sections design 7, nested sections design 5), ported from the Swift `SectionsModel`, `SectionsMenu` and
- * `Sidebar`: the tree of sections over the held channels, the folds, the rows' names and counts, and the lines.
+ * What the sidebar draws (sidebar sections design 7, nested sections design 5):
+ * the tree of sections over the held channels, the folds, the rows' names and counts, and the lines.
  */
 import type { ChannelsState } from "../../../host-interface.ts";
 import type { Hex } from "../../shared/reading/ids.ts";

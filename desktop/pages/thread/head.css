@@ -1,4 +1,4 @@
-/* The thread's head (`ThreadPanel.swift`): the title row, the session's data under it, one line below both. Nothing of it is selected: a
+/* The thread's head: the title row, the session's data under it, one line below both. Nothing of it is selected: a
    page's selection is the lists'. */
 .pd-thread-head {
   flex: none;

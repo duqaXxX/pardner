@@ -18,7 +18,7 @@ export interface RowProps {
   onChoose(): void;
 }
 
-/** A channel's row of the sidebar (ChannelRow): `#` and the name, the chosen one raised, the waiting count, and a trailing action on hover and on keyboard focus. */
+/** A channel's row of the sidebar: `#` and the name, the chosen one raised, the waiting count, and a trailing action on hover and on keyboard focus. */
 export function Row({ id, name, chosen = false, waiting, action, nav, onChoose }: RowProps) {
   const classes = [
     "pd-row",

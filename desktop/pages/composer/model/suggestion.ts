@@ -1,5 +1,5 @@
 /**
- * The bot's guess at the next prompt, drawn in the empty field of the owner's session thread (`ComposerModel.suggestion`, step E1 design 3.2).
+ * The bot's guess at the next prompt, drawn in the empty field of the owner's session thread (step E1 design 3.2).
  * A guess is a bot's text: this module gives it as a string only, for a text node, never markup.
  */
 import { exceedsLimit, shownInProse } from "../../shared/markdown/marks.ts";

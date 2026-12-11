@@ -1,5 +1,5 @@
 /**
- * The text of a card that is longer than what is drawn of it (`RequestCardModel` of the Swift app): a command's fold, the cut at `LIMIT`, the
+ * The text of a card that is longer than what is drawn of it: a command's fold, the cut at `LIMIT`, the
  * one line of a command or a file, which the board's rows draw too. Each is linear in the text, which an agent wrote.
  */
 
@@ -81,10 +81,10 @@ export function toolSubject(input: string, folder: string | undefined): string |
   return typeof fields?.file_path === "string" ? relativePath(fields.file_path, folder) : undefined;
 }
 
-// What Swift's `.whitespacesAndNewlines` holds: Unicode's White_Space and U+200B, never U+FEFF. All of it is in the first plane.
+// Blanks and line ends: Unicode's White_Space and U+200B, never U+FEFF. All of it is in the first plane.
 const BLANK = /[\p{White_Space}\u200b]/u;
 
-/** `text` without the blanks at its two ends, as the Swift app trims what the owner types. */
+/** `text` without the blanks at its two ends, for what the owner types. */
 export function trimmed(text: string): string {
   let from = 0;
   let to = text.length;

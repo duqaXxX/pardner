@@ -1,4 +1,4 @@
-/** The lines of a diff's body (the Swift `DiffTint` and `DiffLine`, with their `LineViewsTests` cases). */
+/** The lines of a diff's body. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { diffLine, diffLines } from "../../../desktop/pages/shared/rows/diff.ts";

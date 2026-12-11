@@ -1,4 +1,4 @@
-/** A call's path and title as a row draws them (`ToolPath` and `ToolTitle` of the Swift app). */
+/** A call's path and title as a row draws them. */
 
 /** `path` from the channel's bound `folder` when it lies inside it (the folder itself is `.`); any other path, or no bind known (the root of the disk is none), as written. */
 export function relativePath(path: string, folder: string | undefined): string {

@@ -1,5 +1,5 @@
 /**
- * The Rename form in a real window (P3, unit S4; `NameSheet.swift` and `ChannelsModel`): a channel's name
+ * The Rename form in a real window (P3, unit S4): a channel's name
  * and this Mac's, when Save is on, what it asks and what each answer does. The last case loads the app's own
  * built page, as the form window does.
  */

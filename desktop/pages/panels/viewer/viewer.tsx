@@ -1,9 +1,9 @@
 /**
- * The viewer (`FileViewer` of the Swift app; P8 plan 4, "The viewer card"): the header, the file on its ground and the bar, with Save (also
+ * The viewer (P8 plan 4, "The viewer card"): the header, the file on its ground and the bar, with Save (also
  * Cmd+S) and Quick Look. The card over the main window draws it, and a file's own window. Names, paths and a file's text are another
  * device's: they reach the page as React children and attribute values.
  */
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { HostApi } from "../../../host-interface.ts";
 import { viewerName } from "../../../viewer-name.ts";
 import { Avatar } from "../../shared/avatar.tsx";
@@ -59,6 +59,9 @@ function QuickLook({ host, file, onFail }: { host: ViewerHost; file: Held; onFai
     </Button>
   );
 }
+
+/** A file's Markdown, drawn again for another file alone: the card is drawn again as the relay's messages arrive. */
+const FileMarkdown = memo(Markdown);
 
 function Text({ text }: { text: string }) {
   const chunks = useMemo(() => textChunks(text), [text]);
@@ -180,7 +183,7 @@ export function FileViewer({
         )}
         {content?.is === "markdown" && (
           <div key={copy.count} className="pd-viewer-markdown scroll">
-            <Markdown text={content.text} />
+            <FileMarkdown text={content.text} decision={content.read} />
           </div>
         )}
         {content?.is === "text" && <Text key={copy.count} text={content.text} />}

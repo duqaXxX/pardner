@@ -1,6 +1,6 @@
 /**
- * The file viewer's pure parts (P8 plan 4, "The viewer card"): how a file's bytes are drawn (`FileContent` of the Swift app), the opener model over
- * the exchange, the thread's sequence of files and the words of the header and of each state (`FileOpenerTests`, `FileViewerTests`). Synthetic
+ * The file viewer's pure parts (P8 plan 4, "The viewer card"): how a file's bytes are drawn, the opener model over
+ * the exchange, the thread's sequence of files and the words of the header and of each state. Synthetic
  * content.
  */
 import assert from "node:assert/strict";
@@ -47,18 +47,48 @@ test("PNG, JPEG, GIF and WebP are images by their first bytes, whatever their na
   assert.deepEqual(contentOf(PNG, "a.png", false), { is: "other", quickLook: true });
 });
 
-test("UTF-8 with no NUL is Markdown by its name up to 16,000 bytes, else text, HTML and SVG too", () => {
-  for (const name of ["a.md", "A.MD", "notes.Markdown", "dir.v2/a b.md"])
-    assert.deepEqual(contentOf(bytes("# hi"), name), { is: "markdown", text: "# hi" });
-  assert.equal(contentOf(bytes("x".repeat(16_000)), "a.md").is, "markdown");
-  assert.equal(contentOf(bytes("x".repeat(16_001)), "a.md").is, "text");
+test("UTF-8 with no NUL is Markdown by its name up to 256,000 bytes, else text, HTML and SVG too", () => {
+  for (const name of ["a.md", "A.MD", "notes.Markdown", "dir.v2/a b.md"]) {
+    const content = contentOf(bytes("# hi"), name);
+    assert.ok(content.is === "markdown", name);
+    assert.equal(content.text, "# hi");
+    assert.equal(content.read.pieces.length, 1);
+  }
+  // Far past a message's bound, which stays what it is.
+  assert.equal(contentOf(bytes("x".repeat(100_000)), "a.md").is, "markdown");
+  assert.equal(contentOf(bytes("x".repeat(256_000)), "a.md").is, "markdown");
+  assert.equal(contentOf(bytes("x".repeat(256_001)), "a.md").is, "text");
   // The bound is in bytes, not in characters.
-  assert.equal(contentOf(bytes("é".repeat(8_001)), "a.md").is, "text");
+  assert.equal(contentOf(bytes("é".repeat(128_000)), "a.md").is, "markdown");
+  assert.equal(contentOf(bytes("é".repeat(128_001)), "a.md").is, "text");
   for (const name of ["a.mdx", "md", "a.md.txt", "page.html", "x.svg", "no-extension"])
     assert.deepEqual(contentOf(bytes("<svg></svg>"), name), { is: "text", text: "<svg></svg>" });
   assert.deepEqual(contentOf(bytes(""), "empty.txt"), { is: "text", text: "" });
   // A byte order mark is no part of the text.
   assert.deepEqual(contentOf(raw(0xef, 0xbb, 0xbf, 0x61), "a.txt"), { is: "text", text: "a" });
+});
+
+test("a parser that throws leaves the file readable as text", (t) => {
+  // The reading segments a paragraph's text by Character.
+  t.mock.method(Intl.Segmenter.prototype, "segment", () => {
+    throw new RangeError("boom");
+  });
+  assert.deepEqual(contentOf(bytes("hi"), "a.md"), { is: "text", text: "hi" });
+});
+
+test("a Markdown file of too many pieces, or with a table too wide, is drawn as text", () => {
+  const paragraphs = (n: number) => bytes("a\n\n".repeat(n));
+  assert.equal(contentOf(paragraphs(5_000), "a.md").is, "markdown");
+  assert.deepEqual(contentOf(paragraphs(5_001), "a.md"), {
+    is: "text",
+    text: "a\n\n".repeat(5_001),
+  });
+  const row = (columns: number, cell: string) => `|${`${cell}|`.repeat(columns)}\n`;
+  const table = (columns: number) => bytes(`${row(columns, "h")}${row(columns, "-")}`);
+  assert.equal(contentOf(table(20), "a.md").is, "markdown");
+  assert.equal(contentOf(table(21), "a.md").is, "text");
+  // A file that reads as no piece is still the Markdown view's, as before.
+  assert.equal(contentOf(bytes("[a]: http://a.com"), "a.md").is, "markdown");
 });
 
 test("other bytes are the name card, with Quick Look only for a listed extension", () => {

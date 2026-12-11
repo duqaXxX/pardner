@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * One icon button of the composer (`ComposerTool`): on with `onClick`; off for no reason the person can act on with an empty `off` (the
+ * One icon button of the composer: on with `onClick`; off for no reason the person can act on with an empty `off` (the
  * composer cannot take it: disabled, the arrow); or off with a reason, a tool that is not there yet, which says why as its title and
  * stays focusable. A press takes no focus from the field, so that the caret and the selection stay where they were.
  */

@@ -1,4 +1,4 @@
-/** The sidebar's menus, the name field's open edit and what the field does when it loses the focus (Swift's `SidebarSectionsTests`, and the menus of `ChannelsModelTests`). */
+/** The sidebar's menus, the name field's open edit and what the field does when it loses the focus. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type MenuItem, REQUESTS } from "../../../desktop/host-interface.ts";

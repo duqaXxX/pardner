@@ -1,7 +1,7 @@
 /**
  * The sidebar in a real window (plan 3.1 to 3.3 and 3.5): the header and its light, the list's order, rows and counts, the section headers
- * and their folds, the lines, and the foot, in both themes. The Swift cases it ports: the header at the sidebar's least and default width
- * (`LinkModelTests`), the names' fall back and the empty window (`ScreensTests`).
+ * and their folds, the lines, and the foot, in both themes. Also the header at the sidebar's least and default width,
+ * the names' fall back and the empty window.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

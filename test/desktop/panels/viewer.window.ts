@@ -1,6 +1,6 @@
 /**
- * The file viewer's card in the main window (P8 plan 4, "The viewer card"), with the window cases of `FileOverlayTests` and `FileViewerTests` of
- * the Swift app: real mouse and keys. A stand-in panel hands the test the viewer's opener (`window/pages/viewer.tsx`), which the file cards and
+ * The file viewer's card in the main window (P8 plan 4, "The viewer card"):
+ * real mouse and keys. A stand-in panel hands the test the viewer's opener (`window/pages/viewer.tsx`), which the file cards and
  * call paths of a later unit use; the words and the sequence are `viewer.test.ts`'s. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -189,7 +189,7 @@ test("the card covers the window, which is inert under it, and only Escape or it
   assert.equal(await within(CARD), true, "the card takes the keys as it appears");
   await page.until(`document.querySelector(${literal(BODY)}).textContent.includes("hello")`);
   assert.match(await read(LINE), /in #.* · report\.txt · Plain text$/);
-  // The viewer asks the file's blob once; the file's card in the thread beside it asks it once for its first lines, as Swift's two stores do.
+  // The viewer asks the file's blob once; the file's card in the thread beside it asks it once for its first lines.
   await page.until(has(`${COLUMN} .pd-file-preview`));
   const asked = (await calls(page, "fetchFile")) as { blob: string }[];
   assert.equal(asked.filter(({ blob }) => blob === hexOf(0x23, 32)).length, 2);
@@ -594,6 +594,55 @@ test("Markdown is rendered; other text, HTML and SVG are drawn as written, and a
   }
   assert.match(await read(LINE), /<img src=x>\[U\+202E\]\.svg/);
   assert.equal(await count(page, `${HEAD} img[src="x"]`), 0);
+});
+
+/** A document of about 100 KB, as a long README is: headings, prose, lists, code and a few tables. */
+const longDocument = () => {
+  const section = (n: number) =>
+    `## Part ${n}\n\nA paragraph with **bold**, *emphasis*, \`code\` and [a link](https://example.com/a), long enough to wrap in the card.\n\n- one\n- two\n\n\`\`\`ts\nconst a = ${n};\n\`\`\`\n\n${n % 20 === 0 ? "| a | b |\n|---|---|\n| 1 | 2 |\n\n" : ""}`;
+  return `# Title\n\n${Array.from({ length: 600 }, (_, n) => section(n)).join("")}`;
+};
+
+/** Opens `what` and answers the milliseconds until the page has drawn `selector`. */
+const drawTime = (what: ViewerTarget, selector: string) =>
+  page.eval<number>(
+    `new Promise((resolve) => { const start = performance.now(); void window.__open(${literal(what)});
+      const poll = () => { if (document.querySelector(${literal(selector)})) requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start))); else setTimeout(poll, 2); };
+      poll(); })`,
+  );
+
+test("a Markdown file of 100 KB is drawn as Markdown, and read once while messages arrive", async (t) => {
+  const { talk } = talkWithFiles();
+  const source = longDocument();
+  assert.ok(source.length > 95_000 && source.length < 130_000, String(source.length));
+  await open(talk, file(bytes(source)));
+  // The file's bytes are decoded and read as Markdown in one place: a decode counts a reading.
+  await page.eval(
+    `(() => { const decode = TextDecoder.prototype.decode; window.__readings = 0;
+      TextDecoder.prototype.decode = function (data, ...rest) { if (data?.byteLength === ${bytes(source).length}) window.__readings++; return decode.call(this, data, ...rest); }; return true; })()`,
+  );
+  const ms = await drawTime(alone("long.md"), `${CARD} .pd-md h2`);
+  t.diagnostic(`${source.length} bytes of Markdown drawn in ${Math.round(ms)} ms`);
+  assert.equal(await count(page, `${BODY} h2`), 600);
+  assert.equal(await count(page, `${BODY} table`), 30);
+  assert.equal(await count(page, ".pd-viewer-text"), 0);
+  const from = talk.views.length;
+  talk.said("a message while the file is open");
+  await tell(page, delivered(talk, from));
+  await page.until(`document.querySelector(".pd-window").textContent.includes("a message while")`);
+  await frames(page);
+  assert.equal(await page.eval("window.__readings"), 1);
+});
+
+test("a hostile Markdown file of 2,500 tables is drawn in good time", async (t) => {
+  const { talk } = talkWithFiles();
+  // 5,000 pieces, the viewer's bound, each table measuring its columns.
+  await open(talk, file(bytes("|a|\n|-|\n|1|\n\n".repeat(2_500))));
+  const ms = await drawTime(alone("many.md"), `${CARD} .pd-md table`);
+  t.diagnostic(`2,500 tables drawn in ${Math.round(ms)} ms`);
+  assert.equal(await count(page, `${BODY} table`), 2_500);
+  // A bound against a freeze, far over a slow runner's time: measured one at a time they took 27 s.
+  assert.ok(ms < 15_000, `${Math.round(ms)} ms`);
 });
 
 test("a long text is all there, laid out a piece at a time", async () => {

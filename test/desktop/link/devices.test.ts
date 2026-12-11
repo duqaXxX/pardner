@@ -1,7 +1,7 @@
 /**
  * The devices of a person and the bots' notes on the link's controller (device pairing design 3.3,
- * 3.4, 3.6, 3.9, 3.10): the list, the add with its pending entry and the removal act, ported from the
- * frozen app's `DevicesControllerTests`. The connection is a stand-in; the entries and the pairing
+ * 3.4, 3.6, 3.9, 3.10): the list, the add with its pending entry and the removal act.
+ * The connection is a stand-in; the entries and the pairing
  * strings are the package's own. The join's cases are `pairing-setup` and `pairing-launch`'s, the
  * list's mapping is `devices-state`'s, and the real relay is `relay-devices`'s.
  */

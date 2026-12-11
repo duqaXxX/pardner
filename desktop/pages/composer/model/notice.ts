@@ -1,4 +1,4 @@
-/** The notice of a text refused whole for its stack of combining marks (#307 of the frozen app, `ComposerModel.refuses`). */
+/** The notice of a text refused whole for its stack of combining marks (#307). */
 import { TOO_LONG } from "../../../composer-rules.ts";
 import { MAX_DRAFT } from "../../../host-interface.ts";
 import { exceedsLimit, STACK_LIMIT } from "../../shared/markdown/marks.ts";

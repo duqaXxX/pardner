@@ -203,7 +203,8 @@ export function buildDeletion(
   try {
     signed = encodeDeletion(deletion);
   } catch {
-    return fail("bad-input"); // a value outside its field: a refusal the caller handles, never a throw across JavaScriptCore
+    // A value outside its field: a refusal the caller handles, never a throw out of a JSContext (a future iPhone shell).
+    return fail("bad-input");
   }
   const sig = platform.sign(signName, signed);
   if (!sig.ok) return sig;

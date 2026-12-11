@@ -1,5 +1,5 @@
 /**
- * One message of the channel with what stands under it (`ChannelView.block` and `MessageBand` of the Swift app): a word's answer, or the
+ * One message of the channel with what stands under it: a word's answer, or the
  * note of an unsettled prompt and the thread's summary. A block is memoised on everything it draws, so that a streamed part renders its own
  * block alone: R keeps an unchanged message and thread the same object, and the senders, which are the reading's, are compared by value.
  */

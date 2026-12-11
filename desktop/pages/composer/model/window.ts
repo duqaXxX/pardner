@@ -1,5 +1,5 @@
 /**
- * The composer's own window and what points at it (`ComposerWindow.swift`, `WindowStub` and `sendHint` of the Swift app; P7 plan 5.5 and 5.6):
+ * The composer's own window and what points at it (P7 plan 5.5 and 5.6):
  * the content a window is opened with and the place it names, its title, the words of the stub the small composer shows while the window has the
  * draft, of the key that sends, and of a first mention held for its bot's set-up. Pure: the views draw these words as text.
  */
@@ -25,7 +25,7 @@ export function composerPlace(content: Content | undefined): Place | undefined {
   return { channel, ...(thread !== undefined && { thread }), ...(panel && { panel }) };
 }
 
-/** The window's title, as Swift's `windowTitle`: the panel's own composer, a thread's, or the channel's name. */
+/** The window's title: the panel's own composer, a thread's, or the channel's name. */
 export function windowTitle({ channel, thread, panel }: Place, reading: ReadingState): string {
   if (panel === true) return "Message from the panel";
   return thread === undefined ? `Message ${channelName(channel, reading)}` : "Message in thread";
@@ -42,7 +42,7 @@ export const STUB = {
 export const sendHint = (inWindow: boolean): string =>
   inWindow ? "⌘Return to send" : "Return to send";
 
-/** Said while a first mention waits for its bot's set-up: Swift draws nothing, and the field being empty would read as a lost message. */
+/** Said while a first mention waits for its bot's set-up: the field being empty would read as a lost message. */
 export const HELD_LINE = "Your message will be sent when the set-up is done.";
 
 /** The line for a held message, none when nothing is held. */

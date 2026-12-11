@@ -1,5 +1,5 @@
 /**
- * The New issue form (`IssueForm` of `GithubIssue.swift`): a title and a text, or a template's fields, sent as a hidden request through the
+ * The New issue form: a title and a text, or a template's fields, sent as a hidden request through the
  * Panels channel, and the answer that says the issue's number and address or why not. One for a window, over the window's own exchange: its
  * requests and what they read live in memory alone, so a page that reloads starts with nothing sent.
  */
@@ -101,7 +101,7 @@ interface Draft {
   readonly started: boolean;
 }
 
-/** The form for `place` (a channel and its bot), which asks for the templates at once, as the Swift window does when it opens. */
+/** The form for `place` (a channel and its bot), which asks for the templates at once. */
 export function createIssueForm({
   exchange,
   place,

@@ -1,5 +1,5 @@
 /**
- * A labelled text field with its hint (`Field` of `PairingScreens.swift`), or the line of the rule it breaks
+ * A labelled text field with its hint, or the line of the rule it breaks
  * in the hint's place. It is focused when the form opens, with the text it opens with selected, as an AppKit
  * field that takes the focus.
  */

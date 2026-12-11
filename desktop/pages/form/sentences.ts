@@ -1,4 +1,4 @@
-/** What each answer of a form's act says (`ChannelsModel.finishCreate` and `finishName`): nothing when it is done. */
+/** What each answer of a form's act says: nothing when it is done. */
 import type { Results } from "../../host-interface.ts";
 
 const CHANNEL_NAME_RULE = "Use only lowercase letters, digits, - and _, up to 80 characters.";

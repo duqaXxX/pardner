@@ -1,5 +1,5 @@
 /**
- * What the page makes of a pasted or dropped file (plan 5.7, `Attachment.read` and `ImageFile.make` of the frozen app): it is read
+ * What the page makes of a pasted or dropped file (plan 5.7): it is read
  * once, judged against the limits, made into what a bot reads, given a name and a thumbnail, and handed over to the store, which
  * keeps the bytes; the page holds none after. No DOM: the reading, the decoding and the encoding are ports, which `web.ts` fills.
  */
@@ -13,7 +13,7 @@ export interface Source {
   readonly size: number;
 }
 
-/** A file to attach: `nameless` says the clipboard gave it no name of its own (a copied picture, a PDF), so that it is named as Swift names it. */
+/** A file to attach: `nameless` says the clipboard gave it no name of its own (a copied picture, a PDF), so that it is given one. */
 export interface Incoming<F extends Source> {
   readonly file: F;
   readonly nameless?: boolean;
@@ -37,7 +37,7 @@ export interface Ports<F extends Source> {
   ready(): boolean;
   /** The files the message holds, and the one being added once `attach` has begun: the limits are judged on them. */
   held(): readonly Piece[];
-  /** The number of the next picture that came with no name: Swift's `unnamed`, which counts for the composer's life. */
+  /** The number of the next picture that came with no name: it counts for the composer's life. */
   number(): number;
   readBytes(file: F): Promise<Uint8Array>;
   /** The dimensions of the picture `bytes` are, or none when the page's engine cannot decode them. */
@@ -59,7 +59,7 @@ export interface Ports<F extends Source> {
 /** The chip's picture is 32 points high: twice that for a screen of two pixels a point. */
 export const THUMBNAIL_SIDE = 64;
 const THUMBNAIL_QUALITY = 0.8;
-/** A JPEG as Swift writes it, its side stepping down by three quarters to the least worth sending. */
+/** A JPEG to send, its side stepping down by three quarters to the least worth sending. */
 const JPEG_QUALITY = 0.85;
 const LEAST_SIDE = 256;
 
@@ -125,7 +125,7 @@ async function make<F extends Source>(
 ): Promise<Made> {
   const claimed = nameless ? file.type : (typeOfName(file.name) ?? UNTYPED);
   if (isPictureType(claimed)) return pictureOf(file, nameless, claimed, ports);
-  // Swift names only a PDF it was given as bytes; any other file of the clipboard has its own name.
+  // Only a PDF given as bytes is named here; any other file of the clipboard has its own name.
   const name = nameless && claimed === "application/pdf" ? "Pasted.pdf" : file.name;
   try {
     return chipOfFile(name, typeOfFile(name), await ports.readBytes(file));
@@ -136,7 +136,7 @@ async function make<F extends Source>(
 
 /**
  * Reads `incoming` one file at a time, in order, and hands each to `ports.attach`; returns the notices of the files it could not take,
- * in order (Swift shows the last). A file over 100 MiB is refused from its size, before it is read; one that cannot be read or would
+ * in order (the card shows the last). A file over 100 MiB is refused from its size, before it is read; one that cannot be read or would
  * pass a limit of the message is refused and the others stay; the read ends at the first file that finds the composer not ready, before
  * or after its own read (the file read when it stopped is dropped, with no notice).
  */

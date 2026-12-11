@@ -1,5 +1,5 @@
 /**
- * What the `Channel Settings…` window lists (`ChannelPanel` of the Swift app): the bots set up in a channel, each with its folder, what its
+ * What the `Channel Settings…` window lists: the bots set up in a channel, each with its folder, what its
  * new threads start with and whether `Change…` is on, read from the bots' states and their answers to `/bind`. The window asks the bot
  * nothing. Pure.
  */

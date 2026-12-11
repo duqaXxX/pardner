@@ -1,7 +1,7 @@
-# CodeQL in advanced setup, in place of default setup: default setup's Swift autobuild built both
-# architectures and took 18 to 21 min a pull request; a manual one-architecture build took about 10
-# (trials of 2026-11-20). Each category is the one default setup used; whether the alerts on main
-# keep their history across the switch is not documented and is checked on main after it.
+# CodeQL in advanced setup, in place of default setup: Swift's autobuild, which default setup runs,
+# builds Xcode projects alone, and the one Swift file the app ships is built by a script. Each category
+# is the one default setup used; whether the alerts on main keep their history across the switch is not
+# documented and is checked on main after it.
 name: CodeQL
 
 on:
@@ -47,34 +47,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The app's build joins the protocol script with Node and the package's TypeScript compiler.
+      # The key addon's build reads Node-API's headers from the Node it finds; it needs no package.
       # No npm cache: a restored cache is code the job runs that no commit reviewed.
       - if: matrix.language == 'swift'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - if: matrix.language == 'swift'
-        run: npm ci
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           # TRAP caching restores, on a pull request, a cache saved on the default branch's scope.
           trap-caching: false
-      # The app's scheme in Release, the code that ships (Debug compiles the `#if DEBUG` branches in
-      # its place), which builds the package's libraries with it; one architecture, as the CodeQL
-      # build docs recommend, since Release builds every architecture otherwise. The two settings
-      # are the ones CodeQL's own Swift autobuilder passes (github/codeql, swift/swift-autobuilder),
-      # with its two that turn compile caching off: a compile answered from a cache is one the
-      # extractor never sees (the project sets neither today).
-      # The package's two developer tools are not in the scheme and are not analysed.
+      # The Electron app's key addon (`desktop/native/keystore.swift`), the one Swift file the app ships (test
+      # fixtures hold probes): the script that builds the app builds it, for the runner's own architecture. The extractor reads what
+      # `swift-frontend` compiles (github/codeql, swift/tools/tracing-config.lua). The bridge beside it
+      # is Objective-C++, which CodeQL does not support (codeql.github.com, supported languages), so
+      # no other language is listed for it.
       - if: matrix.language == 'swift'
-        run: >-
-          xcodebuild -project app/Pardner.xcodeproj -scheme Pardner -configuration Release
-          -arch arm64 -derivedDataPath "$RUNNER_TEMP/derived"
-          CODE_SIGNING_ALLOWED=NO SWIFT_USE_INTEGRATED_DRIVER=NO
-          COMPILATION_CACHE_ENABLE_CACHING=NO SWIFT_ENABLE_COMPILE_CACHE=NO build
+        run: desktop/native/build.sh "$RUNNER_TEMP/addon"
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}

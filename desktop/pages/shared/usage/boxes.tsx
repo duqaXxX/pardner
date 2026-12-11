@@ -1,5 +1,5 @@
 /**
- * The usage boxes (`UsageBoxes.swift`), one for an account, on the sidebar's ground: at the sidebar's foot, and later in the menu bar
+ * The usage boxes, one for an account, on the sidebar's ground: at the sidebar's foot, and later in the menu bar
  * panel. The account and the plan are a bot's text: they reach the page as React children.
  */
 import { useEffect, useReducer, useSyncExternalStore } from "react";

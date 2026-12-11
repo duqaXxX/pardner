@@ -1,7 +1,7 @@
 /**
- * The writer: the model to Markdown, a line-by-line port of Swift's `ComposerMarkdown.markdown(from:)` and its `inline`
- * (`app/Sources/Screens/ComposerMarkdown.swift` of the frozen app; probe C's `c-serialize`). A Swift `Character` is a grapheme
- * cluster here (`Intl.Segmenter`), a `Unicode.Scalar` a code point. Swift is the reference wherever this differs.
+ * The writer: the model to Markdown (probe C's `c-serialize`).
+ * A character here is a grapheme
+ * cluster (`Intl.Segmenter`), a scalar a code point.
  */
 
 import type { Doc } from "./model.ts";
@@ -80,7 +80,7 @@ const close = (m: Mark): string =>
 const flanks = (m: Mark): boolean => m.k === "strike" || m.k === "strong" || m.k === "em";
 
 /**
- * A link's destination as Swift writes it, `url.absoluteString`: what `linkAddress` gives (percent-encoded, a host in punycode),
+ * A link's destination as written: what `linkAddress` gives (percent-encoded, a host in punycode),
  * which it leaves unchanged, so that an encoded address is not encoded twice. What is not a web address stays as it is.
  */
 const destination = (url: string): string =>
@@ -248,7 +248,7 @@ const PREFIX: Partial<Record<Block["type"], string>> = {
 
 /**
  * The Markdown of a model: consecutive paragraphs of one block are one group, groups are separated by a blank line. An empty last
- * paragraph is plain, as Swift reads a block past the text's end as none.
+ * paragraph is plain, as a block past the text's end reads as none.
  */
 export function serialize(d: Doc): string {
   const groups: { type: Block["type"]; blocks: Block[] }[] = [];

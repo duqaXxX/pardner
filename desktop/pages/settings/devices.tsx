@@ -1,5 +1,5 @@
 /**
- * The Devices pane (`DevicesPane` of `DevicesView.swift`; P9 design 4.5): the Macs that hold the person's
+ * The Devices pane (P9 design 4.5): the Macs that hold the person's
  * keys, and the pages that add one and remove some. The bots are the Bots pane's.
  */
 

@@ -1,5 +1,5 @@
 /**
- * What a bot's display name and description may hold (`BotNameRule.swift`; bot handle and display name
+ * What a bot's display name and description may hold (bot handle and display name
  * design, 3). The name follows the rule of the bot's own handle: 1 to 32 code points, no `@`, NFC, no
  * hidden, control, format or separator character, no space at either end, and no brand of the agent's
  * (invariant 6). The description is one line of 1 to 120 code points under the same character rule, with

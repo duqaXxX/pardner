@@ -1,5 +1,5 @@
 /**
- * The store of fetched files (P4 U4; the rules of the Swift `ThumbnailStore` and of `LineImagesViewTests`): one fetch
+ * The store of fetched files (P4 U4): one fetch
  * a blob, an image kept while a view holds it and within a budget after, a verdict that a blob cannot be drawn kept,
  * a fetch the connection could not make asked again while a view waits, and every object URL revoked when its image
  * is dropped. The decoder is a stand-in here (`files.window.ts` runs the engine's); the bytes are a signature and a

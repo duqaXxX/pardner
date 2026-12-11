@@ -1,6 +1,6 @@
 /**
  * The rows of the messages on their way (plan 5.4), a pure function of the entries the store tells, the channel's outbox and refused
- * items and the names the reading holds: the cases of Swift's `ComposerModelTests` under "rows", the three rules that join a call
+ * items and the names the reading holds: the rows' cases, the three rules that join a call
  * and its outbox item, and the restart.
  */
 import assert from "node:assert/strict";

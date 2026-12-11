@@ -1,4 +1,4 @@
-/* The reply window (`ReplyWindow.swift`): the text, which scrolls, over a rule and Copy at the right. */
+/* The reply window: the text, which scrolls, over a rule and Copy at the right. */
 .pd-reply {
   display: flex;
   flex-direction: column;

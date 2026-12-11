@@ -2,8 +2,8 @@
  * The main window's grid: sidebar | divider | conversation | divider | panel, the header over the last three
  * columns. The width of a column is its default or the one the person chose. A window too narrow for them takes
  * from the panel first, down to its least, then from the sidebar, and never from the conversation below its
- * least, as `PaneSplit.swift` does. With no panel there are three tracks and the conversation takes the rest.
- * The limits are `base.css`'s constants (from `PaneSplit.swift`).
+ * least. With no panel there are three tracks and the conversation takes the rest.
+ * The limits are `base.css`'s constants.
  */
 .pd-frame {
   display: grid;

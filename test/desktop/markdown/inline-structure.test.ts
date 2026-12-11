@@ -1,8 +1,8 @@
 /**
  * The inline parser against Foundation: for each input of `fixtures/inline-structure.json` (how it was made is
- * in the file), the blocks of the block parser are read as the Swift view reads them (a paragraph, a heading, a
- * table cell through `Reader.inline`) and the runs must be the ones Foundation gave: text, emphasis, strong,
- * strike, code and link, and the addresses kept. The tests read the fixture and never run Swift.
+ * in the file), the blocks of the block parser are read as the pages read them (a paragraph, a heading, a
+ * table cell through the inline parser) and the runs must be the ones Foundation gave: text, emphasis, strong,
+ * strike, code and link, and the addresses kept. The tests read the fixture alone.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

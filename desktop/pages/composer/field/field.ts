@@ -108,7 +108,7 @@ export function createField(host: HTMLElement, port: FieldPort): Field {
     return chip;
   });
 
-  /** The chips say their number in the text (the markers up to them, as Swift counts) and, once the card has the picture, show it; a number changes with an edit before the chip. */
+  /** The chips say their number in the text (the markers up to them) and, once the card has the picture, show it; a number changes with an edit before the chip. */
   const paintChips = () => {
     const chips = root.querySelectorAll<HTMLElement>(`[${CHIP_ATTRIBUTE}]`);
     const ids = Array.from(chips, (chip) => chip.getAttribute(CHIP_ATTRIBUTE) ?? "");

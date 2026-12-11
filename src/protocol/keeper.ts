@@ -142,7 +142,8 @@ export function soleHolders(
 
 /**
  * Makes and signs the history seal `owed` (design 6.3): the epoch key this device holds, sealed under the epoch's own `info`,
- * signed by this device `self` under `sign`. A value, never a throw: the package runs inside JavaScriptCore.
+ * signed by this device `self` under `sign`. A value, never a throw: a future iPhone shell runs the package in a
+ * JSContext.
  */
 export function makeSeal(
   platform: Platform,

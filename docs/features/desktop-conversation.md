@@ -3,9 +3,7 @@
 Back to [Features](../features.md).
 
 The centre column of the Electron app's main window (`desktop/pages/conversation/`): the chosen channel's header
-and its messages, the selection and the menus, and the deletion. The words, sizes and behaviours follow the Swift
-app's, in
-[The app: messages and threads](app-messages-and-threads.md).
+and its messages, the selection and the menus, and the deletion.
 
 The Electron app is not shipped. What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The open thread stands beside it in
@@ -17,6 +15,8 @@ The functions of this page:
 
 - [The Electron app shows a channel's messages by day, each thread with a summary under its message](#the-electron-app-shows-a-channels-messages-by-day-each-thread-with-a-summary-under-its-message)
 - [The Electron app opens a channel on its newest message and loads older ones at the top](#the-electron-app-opens-a-channel-on-its-newest-message-and-loads-older-ones-at-the-top)
+- [The Electron app draws a message's Markdown and asks before it opens a link](#the-electron-app-draws-a-messages-markdown-and-asks-before-it-opens-a-link)
+- [The Electron app heads a code block with its language and folds a long one](#the-electron-app-heads-a-code-block-with-its-language-and-folds-a-long-one)
 - [The Electron app marks the message whose thread is open and says what became of a prompt](#the-electron-app-marks-the-message-whose-thread-is-open-and-says-what-became-of-a-prompt)
 - [The Electron app shows what a typed word answered under it](#the-electron-app-shows-what-a-typed-word-answered-under-it)
 - [The Electron app shows a message's images and file cards](#the-electron-app-shows-a-messages-images-and-file-cards)
@@ -37,6 +37,7 @@ The functions of this page:
 
 - The channel's own messages stand oldest first, with `Today`, `Yesterday` or the date between two days. The day
   words are read again each minute and when the window is seen again.
+- A person's avatar is a circle and a bot's a rounded square. A prompt starts with the bot's `@name`.
 - A message under one of the same author and day has no avatar and no name, unless a summary or a typed word's
   answer stands between them, or one of the two is the open thread's.
 - A thread's summary says how many replies it has, the session's title, the time of the last reply, and `Running`
@@ -48,7 +49,7 @@ The functions of this page:
 
 ## The Electron app opens a channel on its newest message and loads older ones at the top
 
-- Test suite: `test/desktop/conversation/scroll.window.ts`, `test/desktop/conversation/app.window.ts`, `test/desktop/reading/history.test.ts`
+- Test suite: `test/desktop/conversation/scroll.window.ts`, `test/desktop/conversation/loader.window.ts`, `test/desktop/conversation/app.window.ts`, `test/desktop/reading/history.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -57,11 +58,45 @@ The functions of this page:
 
 - A channel opens on its newest message, also after a switch back to it and after a reconnection that reads it
   again: where it was scrolled is not kept. A channel shorter than the column starts under the header.
+- The first time a channel is opened, a spinner that a screen reader says as `Loading messages` stands for the
+  list until its first read ends (30 messages, the channel's first one, five pages, or a page the relay refuses),
+  and the list then appears at once. The rows of what is being sent to the channel, and of what was not sent or
+  delivered, show under the spinner. A channel read once shows no spinner again. While the link is not loaded,
+  not connected or stopped, the column draws what it holds instead. A restart of the relay during the first
+  read, or an emptied connection, brings the spinner back.
 - While the end is in view, the list stays there as messages arrive, an answer grows or the window gets shorter.
   A reader who scrolled up is not moved; scrolling back to the end follows again.
 - While older messages may exist, reaching the top asks for them, with a spinner that a screen reader says as
   `Loading older messages`. The message in view stays where it is as they appear above it. When the first message
   is held the row goes.
+
+## The Electron app draws a message's Markdown and asks before it opens a link
+
+- Test suite: `test/desktop/window/markdown.window.ts`, `test/desktop/window/markdown-hostile.window.ts`, `test/desktop/markdown/block-parser.test.ts`, `test/desktop/markdown/pieces.test.ts`, `test/desktop/markdown/links-and-bounds.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A bot's text, an answer while it is written and a person's message are drawn as Markdown: headings, emphasis,
+  lists, quotes, code blocks, tables, rules and code spans. An answer's text is at most 680 points wide.
+- A click on a link asks `Open this link?` with the address and, on a line of its own, its host. `Open` opens it;
+  `Cancel` and Esc open nothing.
+
+## The Electron app heads a code block with its language and folds a long one
+
+- Test suite: `test/desktop/window/markdown.window.ts`, `test/desktop/markdown/view-layout.test.ts`, `test/desktop/rows/call-rows.window.ts`, `test/desktop/rows/message-rows.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- A code block wraps its long lines under a header with its language and a `Copy code` button. A block with no
+  language has no header, and its button stands in its top right corner.
+- A code block of a message and a call's preview past 30 lines show their first 24 with `Show all N lines`, then
+  `Show less`. A preview of a file also offers `Open file` there.
 
 ## The Electron app marks the message whose thread is open and says what became of a prompt
 
@@ -94,6 +129,10 @@ A typed word or a refused prompt opens no session. Its answer stands under it: t
 their folds and previews, the images a call returned, the turn's length, and `Interrupted` or `Not run`. `Show` and
 `Agent replied` open [the reply's window](desktop-thread.md#the-electron-app-shows-a-reply-whole-in-a-window-of-its-own).
 
+A call's head, here and in a thread, is one line: a title too long for it is cut in the middle, and the head's
+tooltip holds the title whole, with what follows it (the path in the title's place where the title opens its file). A path inside the channel's bound folder is written from that
+folder (the folder itself is `.`), any other path as it is; the tooltip holds the path whole.
+
 ## The Electron app shows a message's images and file cards
 
 - Test suite: `test/desktop/files/rules.test.ts`, `test/desktop/files/store.test.ts`, `test/desktop/conversation/column.window.ts`, `test/desktop/conversation/app.window.ts`
@@ -103,7 +142,8 @@ their folds and previews, the images a call returned, the turn's length, and `In
 
 ### Details
 
-An image stands under its name, which folds it, and is fetched when it first comes into view. Any other file is a
+An image stands under its name, which folds it, and is fetched when it first comes into view; a GIF is animated.
+Any other file is a
 card with an icon, its name and its size. The card of a `.txt`, `.md` or `.csv` file of UTF-8 text, up to 20 MiB, sent by an
 active device of the person's own account, also shows up to 12 of its first lines above the name. A click on a card or an image opens the file in
 the viewer, described in [files](desktop-files.md). The fetched images are dropped when the Mac's pairing ends.
@@ -146,7 +186,7 @@ off in a channel the link stopped sending in.
 ### Details
 
 - A drag, a Shift-click, Shift with the arrows and Select All stay in one text: a message's, one segment of an
-  answer under a typed word, or one row of a call's preview. Select All takes the text last pressed, and nothing
+  answer under a typed word, one row of a call's preview, or the command or input of a request's card. Select All takes the text last pressed, and nothing
   after a press outside every text. Names, times, the header and a code block's own buttons are not selected.
 - A copy is plain text: a list item keeps its marker, a table's cells are tab separated.
 - A selection stays while the answer it is in grows. It is dropped by a press elsewhere, and when the new text
@@ -178,10 +218,13 @@ off in a channel the link stopped sending in.
 
 ### Details
 
-- `Delete Channel…` is in the header's menu and in the channel's menu of the sidebar. The question, its buttons
-  and what is deleted are those of
-  [the Swift app](app-messages-and-threads.md#the-app-deletes-what-your-devices-wrote-after-asking-delete-on-a-message-or-on-a-piece-of-a-bots-reply-the-whole-exchange-goes-delete-thread-on-a-root-or-in-the-panels--menu-delete-channel-in-a-channels-menu-at-delete-it-leaves-the-screen-before-the-relay-has-it),
-  and Return answers Cancel.
+- `Delete…` on a message your devices wrote deletes it, and a prompt's answer with it; on a piece of a bot's reply
+  to your prompt it deletes the whole exchange. `Delete Thread…` is on a thread's opening message that one of your
+  devices wrote, when it is a prompt or has replies, and in the thread panel's `…` menu. `Delete Channel…` is in the
+  header's menu and in the channel's menu of the sidebar.
+- The question says what goes, from all your devices and the relay with no way back, and that a session at work
+  there is stopped. Its buttons are `Cancel` and `Delete`, and Return answers Cancel. What is deleted leaves the
+  screen when the link reports it.
 - Before a thread is deleted the app loads it whole. A deletion the link does not take says `Could not delete`, or
   `Deletion not saved`.
 - A question or a failure still open when the Mac's pairing ends goes with it.

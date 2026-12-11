@@ -4,8 +4,7 @@ Back to [Features](../features.md).
 
 The column of one thread in the Electron app's main window (`desktop/pages/thread/`), with what it opens: the
 window of a whole reply (`desktop/pages/reply/`), and the usage boxes of the sidebar
-(`desktop/pages/shared/usage/`). The words, sizes and behaviours follow the Swift app's thread panel, in
-[The app: messages and threads](app-messages-and-threads.md).
+(`desktop/pages/shared/usage/`).
 
 The Electron app is not shipped. What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The cards that answer a request are described in
@@ -39,7 +38,9 @@ The functions of this page:
   task list take their own Esc first.
 - It also closes when another channel is chosen, when the thread is deleted and when it turns out to be a typed
   word's answer. A reconnection closes it, and what the link reads again brings it back, at its end.
-- The column is at least 320 wide and 560 until the person sizes it; a double click on its divider gives 560 again.
+- The column is at least 320 wide and 640 until the person sizes it; a double click on its divider gives 640 again.
+  A window too narrow for it gives the column what the conversation leaves, and the main window first opens at
+  1440 by 900 points.
 
 ## The Electron app's thread column shows the session's title and data at its head
 

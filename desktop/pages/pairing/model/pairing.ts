@@ -1,5 +1,5 @@
 /**
- * What the pairing screens keep between two phases of the link (the frozen app's `PairingModel`; P9 design 4.2): the open page of the
+ * What the pairing screens keep between two phases of the link (P9 design 4.2): the open page of the
  * first screen, the forms' text and their lines, and the acts. The link decides the phase and `screen.ts` draws it; no answer moves
  * a screen, it only sets a line. It lives as long as the screens do, so a Cancel or a refused value finds the form still filled.
  */

@@ -1,4 +1,4 @@
-/** The channel on screen (the Swift `MainWindow`'s `channel` state): what the person or the window's opening chose, moved by a deletion. */
+/** The channel on screen: what the person or the window's opening chose, moved by a deletion. */
 import { useCallback, useMemo, useState } from "react";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { SidebarSnapshot } from "../shared/reading/sidebar-types.ts";

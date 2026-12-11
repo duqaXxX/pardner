@@ -1,5 +1,5 @@
 /**
- * A recovery key as it is typed, one key at a time (P9 design 4.3; the frozen app's `KeyCaptureView` and `RecoveryEntry`): the
+ * A recovery key as it is typed, one key at a time (P9 design 4.3): the
  * symbols' values in one fixed array, and no string of them. The sheet's typed-back key and the key typed to recover are both
  * this, drawn by `typed-key-field.tsx`.
  */

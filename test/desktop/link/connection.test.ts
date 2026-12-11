@@ -1,6 +1,6 @@
 /**
- * The app's connection to the relay (P1 design 2.4): the driver's own rules, ported from the Swift
- * app's `RelayConnectionTests` and `RelayConnectionBatchTests`, with a link that says what each test
+ * The app's connection to the relay (P1 design 2.4): the driver's own rules,
+ * with a link that says what each test
  * scripts where a relay is not needed, and a TLS server of its own key for what a relay never does.
  * The scenarios against the real relay are in `relay-*.test.ts`.
  */

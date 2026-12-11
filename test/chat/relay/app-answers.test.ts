@@ -1,8 +1,8 @@
 /**
- * The bodies the app's cards send (requests design 4): each case of `app-answers.json`, whose `answer` the Swift tests build with the
- * cards' controls (`app/Tests/ScreensTests/RequestCardTests.swift`), is fed to the bot's inbound path as the kind 10 it would be, for a
+ * The bodies the app's cards send (requests design 4): each case of `app-answers.json`, whose `answer` is what the
+ * cards' controls give, is fed to the bot's inbound path as the kind 10 it would be, for a
  * request of its type, and must reach the core as the answer the fixture names. The `setup` cases are the exception: the bot no longer
- * asks that card, the app still draws it for one release (session settings design 3.6), and the cases stay for the Swift tests alone.
+ * asks that card, though the app still draws it for one release (session settings design 3.6).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -95,8 +95,8 @@ for (const c of cases.filter((c) => c.request.type === "setup")) {
 }
 
 /**
- * The prompts the app's Stop and session menu send (`control-content.json`, whose `appBuilt` bodies the Swift tests rebuild and
- * compare field by field): the bot reads `text` and `thread` alone, so each reaches the core as the same prompt without the `control` field.
+ * The prompts the app's Stop and session menu send (`control-content.json`, whose `appBuilt` bodies are what the app
+ * builds): the bot reads `text` and `thread` alone, so each reaches the core as the same prompt without the `control` field.
  */
 type Prompt = { name: string; content: Record<string, unknown> };
 const { cases: prompts } = JSON.parse(

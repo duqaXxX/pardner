@@ -1,4 +1,4 @@
-/* The Settings window (`SettingsView.swift`, `RelayPane.swift`, `NotificationsPane.swift`): the list of panes
+/* The Settings window: the list of panes
    on the side's ground, and the pane beside it. The window has no title bar: the list's head and the pane's
    header move it, and the traffic lights stand over the list. */
 .pd-settings {
@@ -146,7 +146,7 @@
 .pd-choice {
   display: flex;
   flex: none;
-  width: 110px;
+  width: 165px;
   padding: 2px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-control);

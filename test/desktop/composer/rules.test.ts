@@ -1,7 +1,7 @@
 /**
- * The rules main and the pages share (`desktop/composer-rules.ts`): the limits of a message's files with Swift's refusal words
- * (`ComposerAttachmentTests`, the limits of `ComposerImagesModelTests`), `uniqueNames`, the contract's check of an assembled message,
- * and the join of a put back (`ComposerImagesModelTests`, hold and put back).
+ * The rules main and the pages share (`desktop/composer-rules.ts`): the limits of a message's files with their refusal words
+ * (attachments and images), `uniqueNames`, the contract's check of an assembled message,
+ * and the join of a put back (hold and put back).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

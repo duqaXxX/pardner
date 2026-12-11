@@ -1,5 +1,5 @@
 /**
- * How the screens name what the model holds and word what it says (`Naming` of the Swift app, without what draws): senders, bots, channels and
+ * How the screens name what the model holds and word what it says: senders, bots, channels and
  * their pictures, a message and a thread, times and day separators. Names and titles are another device's text: they stay strings, and nothing
  * here logs or throws one. Times are milliseconds since the epoch.
  */
@@ -114,7 +114,7 @@ export function shownText({ body }: Message): string {
   }
 }
 
-/** A line feed alone: with a carriage return before it the two are one character, as Swift reads them, and end no line here. */
+/** A line feed alone: with a carriage return before it the two are one character, a grapheme cluster, and end no line here. */
 const LINE_FEED = /(?<!\r)\n/;
 
 /** The thread's title: the session's own, else the first line of its opening message that holds anything. */

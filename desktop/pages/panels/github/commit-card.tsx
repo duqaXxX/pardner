@@ -1,5 +1,5 @@
 /**
- * The commit card (`GithubCommitView` of the Swift app) in the GitHub card's frame: the header from the list's entry, then the message,
+ * The commit card in the GitHub card's frame: the header from the list's entry, then the message,
  * the people and the files with their diffs, as the bot reads them. What it keeps is `commit.ts`'s. A bot's name, a message, names, paths
  * and diff lines are another device's text: they are React children and attribute values, marked.
  */

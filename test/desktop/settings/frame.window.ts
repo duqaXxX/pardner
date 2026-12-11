@@ -1,5 +1,5 @@
 /**
- * The Settings window's frame in a real window (P9 design 4.5; `SettingsPanel` and `SettingsModel`):
+ * The Settings window's frame in a real window (P9 design 4.5):
  * its list of six panes, the pane it is opened and opened again on, the keys that close it and the
  * appearance. The last case loads the app's own built page, as the Settings window does.
  */

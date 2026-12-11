@@ -80,7 +80,7 @@ function container(
   return made;
 }
 
-// NUL and a lone surrogate are U+FFFD: a Swift String cannot hold the second, and the spec says the first.
+// NUL and a lone surrogate are U+FFFD: the spec says the first, and the second is no scalar value.
 const UNSAFE = /\0|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const BLOCK_TAGS = new Set(
   "address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param section summary table tbody td tfoot th thead title tr track ul".split(
@@ -261,7 +261,7 @@ export function parseBlocks(input: string): Blocks {
       }
       case "fence":
         if (lines.length > 0) {
-          // The first word, as Swift's `isWhitespace` cuts it: Unicode White_Space, a no-break space and an ideographic space included.
+          // The first word, cut at Unicode White_Space: a no-break space and an ideographic space included.
           const language =
             unescapeText(leaf.info)
               .split(/\p{White_Space}+/u)

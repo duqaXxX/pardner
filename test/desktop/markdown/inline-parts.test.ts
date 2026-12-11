@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { autolinkAt } from "../../../desktop/pages/shared/markdown/autolinks.ts";
+import { autolinkReader } from "../../../desktop/pages/shared/markdown/autolinks.ts";
 import { isPunctuation, isSpace } from "../../../desktop/pages/shared/markdown/char-classes.ts";
 import { entityText } from "../../../desktop/pages/shared/markdown/entities.ts";
 import { pointyReader } from "../../../desktop/pages/shared/markdown/raw-html.ts";
@@ -40,6 +40,8 @@ test("a character reference is its text, and a name that Foundation does not rea
   assert.equal(entityText(""), undefined);
   assert.equal(entityText("amp;"), undefined);
 });
+
+const autolinkAt = (text: string, at: number) => autolinkReader(text)(at);
 
 test("a bare URL ends before the punctuation, the unbalanced parenthesis and a trailing reference", () => {
   assert.deepEqual(autolinkAt("see http://x.com/a. ok", 8), {
@@ -81,6 +83,10 @@ test("www. gets http:// as its address, and only at a word start", () => {
     url: "http://www.x.com/a?b=c",
   });
   assert.equal(autolinkAt("awww.x.com", 1), undefined);
+  // One reader asked twice in one run: the underscore that refuses the first start is before the second.
+  const read = autolinkReader("_www._www.com");
+  assert.equal(read(1), undefined);
+  assert.deepEqual(read(6), { start: 6, end: 13, url: "http://www.com" });
 });
 
 test("a scheme is read back over its letters and must be http, https or ftp", () => {

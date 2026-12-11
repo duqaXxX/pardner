@@ -1,6 +1,6 @@
 /**
- * What `link:devices` carries (P1 design 3.2): the cases of the frozen app's
- * `DevicesControllerTests` that judge the published list, over values.
+ * What `link:devices` carries (P1 design 3.2): the cases
+ * that judge the published list, over values.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

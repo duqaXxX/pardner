@@ -1,7 +1,7 @@
 /**
- * One request's life (P8 design 4; `PanelExchange` and `FileOpener` of the Swift app): when it goes,
+ * One request's life (P8 design 4): when it goes,
  * what its answer comes to, the blob with its retry, and the request and the bot's messages deleted,
- * also those that come late (`PanelLateAnswerTests`).
+ * also those that come late.
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";

@@ -152,7 +152,7 @@ eachChat(
 );
 
 // A line the restart sweep closed reads `Stopped: the bot restarted`, which the app does not
-// word as a command's end: that is `LineViewsTests`, over the sweep's own output.
+// word as a command's end.
 
 const WITH_JOB = sdkJson("stop-hook-session-crons") as JsonObject;
 const JOB = { id: "a1b2c3d4", schedule: "*/1 * * * *", recurring: true, prompt: "check the build" };

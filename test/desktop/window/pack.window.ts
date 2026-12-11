@@ -107,6 +107,15 @@ for (const set of Object.keys(SETS) as SetName[]) {
     assert.equal(plist(app, "CFBundleExecutable"), name);
     // macOS marks every file the app creates as downloaded, a saved file among them.
     assert.equal(plist(app, "LSFileQuarantineEnabled"), "true");
+    // The app's icon is the committed one, and Electron's is gone.
+    assert.equal(plist(app, "CFBundleIconFile"), "icon.icns");
+    const resources = join(app, "Contents", "Resources");
+    assert.ok(
+      readFileSync(join(resources, "icon.icns")).equals(
+        readFileSync(join(import.meta.dirname, "../../../desktop/build/icon.icns")),
+      ),
+    );
+    assert.ok(!existsSync(join(resources, "electron.icns")));
     assert.ok(existsSync(join(app, "Contents", "MacOS", name)));
     assert.ok(!existsSync(join(app, "Contents", "MacOS", "Electron")));
     assert.ok(!existsSync(join(app, "Contents", "Resources", "default_app.asar")));

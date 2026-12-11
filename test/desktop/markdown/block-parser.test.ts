@@ -1,8 +1,8 @@
 /**
- * The block parser (`block-parser.ts`): the block-structure cases of `MarkdownBlocksTests.swift`, each test
- * named after its Swift counterpart, then the rules of CommonMark and GFM that Foundation's parser reads and
- * the Swift tests do not name, and hostile input. What the drawing tests need of inline syntax, depth caps,
- * the piece bound and the link filter is in `blocks.test.ts` (the whole parser). The comparison with
+ * The block parser (`block-parser.ts`): block-structure cases, then the
+ * rules of CommonMark and GFM that Foundation's parser reads and
+ * those cases do not name, and hostile input. What the drawing tests need of inline syntax, depth caps,
+ * the piece bound and the link filter is in `pieces.test.ts` (the whole parser). The comparison with
  * Foundation over a fixture is in `block-structure.test.ts`.
  */
 import assert from "node:assert/strict";
@@ -31,7 +31,7 @@ function show(text: string): string[] {
   });
 }
 
-// MARK: the cases of MarkdownBlocksTests.swift
+// MARK: the block-structure cases
 
 test("testParagraphsHeadingsAndRules", () => {
   assert.deepEqual(show("# One\n\nbody *it* **bo** ~~st~~\n\n---\n\n###### Six"), [
@@ -542,7 +542,7 @@ test("the first definition of a label wins, and the label is folded", () => {
 
 // Probed on macOS 27.2.1, Swift 6.4.2 (2026-12-07): `[<definition>]: /x`, then a paragraph `[<reference>]`, and whether
 // Foundation gave the reference a link. Only space, tab and a line end are blanks of a label, and only they are trimmed
-// and collapsed (the Swift `.trim()` of Unicode whitespace is not what cmark does); the case fold is the full one.
+// and collapsed (a trim of Unicode whitespace is not what cmark does); the case fold is the full one.
 test("a label is matched as Foundation matches it: only ASCII blanks collapse and trim", () => {
   const matches: [string, string][] = [
     ["a b", "a b"],
@@ -747,7 +747,7 @@ test("an info string reads every named entity and is cut at Unicode white space 
   assert.equal(language(" "), null);
   assert.equal(language("　"), null);
   assert.equal(language("js x"), "js");
-  // A byte-order mark is not white space for Swift.
+  // A byte-order mark is not white space for Foundation.
   assert.equal(language("js﻿x"), "js﻿x");
   // The same table reads an address.
   assert.equal(parseBlocks("[a]: /&eacute;\n\n[a]").definitions.get("A"), "/é");

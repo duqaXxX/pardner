@@ -1,5 +1,5 @@
 /**
- * The composer window's page (`ComposerWindowContent`): the place's card filling the window, with its title. The draft is the main process's, which
+ * The composer window's page: the place's card filling the window, with its title. The draft is the main process's, which
  * the card reads and sets as the small composer does; closing the window loses nothing, and a send ends it (the main process closes it).
  */
 import { useEffect, useSyncExternalStore } from "react";

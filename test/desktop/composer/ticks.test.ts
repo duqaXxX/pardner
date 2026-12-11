@@ -1,6 +1,6 @@
 /**
- * What a panel's ticks add to a composer and the panel's own composer (P8 plan 4, "Ticked items"; the frozen app's
- * `ComposerReferenceTests`): the items held beside the draft and written into the message, the `Send to` move, the bot a new thread is
+ * What a panel's ticks add to a composer and the panel's own composer (P8 plan 4, "Ticked items"):
+ * the items held beside the draft and written into the message, the `Send to` move, the bot a new thread is
  * addressed to, a command with ticks, and whose pending rows each composer draws. The store is the real one and so are the controllers;
  * the link's answers are the test's. Synthetic content.
  */

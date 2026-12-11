@@ -1,7 +1,7 @@
 /**
  * The column's scroll and paging in a real window: it opens on the newest and stays there, leaves a reader who scrolled up where they
- * are, holds the row in view when older rows arrive, asks the older history while its top row shows (`ChannelScrollTests` and the three
- * hosted tests of `HistoryModelTests`) and goes to a thread's message when asked. Scrolls are the list's real ones and wheels, keys and
+ * are, holds the row in view when older rows arrive, asks the older history while its top row shows
+ * and goes to a thread's message when asked. Scrolls are the list's real ones and wheels, keys and
  * presses are the system's. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -163,7 +163,7 @@ test("a reading that starts over opens the channel on its newest again", async (
   await page.until(AT_END);
 });
 
-/** `ChannelScrollTests`: rows are in view right after a message is added, and later. */
+/** Rows are in view right after a message is added, and later. */
 test("the visible area of a long conversation holds rows after a message is added", async () => {
   const talk = from(1);
   const asked = (n: number) => {
@@ -475,11 +475,19 @@ async function answer({
   await tell({ is: "page", value: { do: "page", channel: fromHex(CHANNEL_ID), done } });
 }
 
+/** Ends the channel's first go, with a page that moves nothing: the column is drawn, and its top row asks the next. */
+async function opened() {
+  await asked(1);
+  await answer({ moves: false });
+  await page.until(has(OLDER));
+}
+
 test("the top row says that older messages load, and goes once the first is held", async () => {
   const talk = from(100);
   const refs = fill(talk, 3);
   await paged(talk);
-  await asked(1);
+  await opened();
+  await asked(2);
   await page.until(has(SPINNER));
   assert.equal(
     await page.eval(`document.querySelector(".pd-list-rows").firstElementChild.className`),
@@ -494,8 +502,9 @@ test("a page that arrives under the reader at the top leaves the row in view whe
   const talk = from(100);
   const refs = fill(talk, 25);
   await paged(talk);
+  await opened();
   await scrollTo(0);
-  await asked(1);
+  await asked(2);
   await page.until(has(SPINNER));
   const first = refs[0] as Ref;
   const was = await offset(body(first));
@@ -509,7 +518,7 @@ test("a page that arrives under the reader at the top leaves the row in view whe
   assert.ok((await gap()) > 100);
 });
 
-/** `HistoryModelTests`, the hosted top row. */
+/** The hosted top row. */
 test("pages that add no row go on while the top row is on screen", async () => {
   const talk = from(100);
   fill(talk, 3);

@@ -1,5 +1,5 @@
 /**
- * One row of a thread's list (`entry`, `AnswerRow`, `HeadedLine`, `SystemEvent` and `RequestRow` of the Swift app): a message, a segment
+ * One row of a thread's list: a message, a segment
  * of an answer, a call, a fold or a row of a preview's body, a bot's notice or a request, under the head the row model gives it. A row
  * names what it draws (`data-message`, `data-answer`, `data-line`, `data-notice`, `data-request`) for its context menu, and carries its
  * id in `data-row` for the scroll; an open fold gives that to each of its calls. A row is memoised on everything it draws, so that a

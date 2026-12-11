@@ -1,6 +1,6 @@
 /**
- * Which thread the window has open (`shell/state.ts`; the Swift `MainWindow`'s `openThread`): what the person chose, held by its channel
- * and key, and shown only while that channel is shown and holds it (`SelectedMessageTests`).
+ * Which thread the window has open (`shell/state.ts`): what the person chose, held by its channel
+ * and key, and shown only while that channel is shown and holds it.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

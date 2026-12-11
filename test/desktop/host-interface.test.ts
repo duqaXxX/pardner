@@ -368,7 +368,7 @@ test("a menu may hold one level of submenu: each level has its own limit, a subm
   assert.equal(menu.is({ items: many(17) }), false);
   assert.equal(menu.is({ items: [...many(15), sub([item(0)])] }), true);
   assert.equal(menu.is({ items: [...many(16), sub([item(0)])] }), false);
-  // A submenu holds 64 sections, "Channels", a separator and "New Section…" (Swift's `ChannelSectionActions`): 67.
+  // A submenu holds 64 sections, "Channels", a separator and "New Section…": 67.
   assert.equal(menu.is({ items: [sub(many(67))] }), true);
   assert.equal(menu.is({ items: [sub(many(68))] }), false);
   assert.equal(
@@ -676,7 +676,7 @@ test("the sheet phase holds no key: the type refuses one", () => {
 
 // A daemon word in a prompt runs with no confirmation (`/bypass on` makes every tool run without
 // asking, and at a channel's top it is the channel's stored default): the bound page sends the one
-// form of text its Swift window sent, and nothing else.
+// form of text its window sends, and nothing else.
 test("an issue window sends only the text its page needs, with no thread", () => {
   const send = (over: Record<string, unknown>) => {
     const arg = { message: { ...FORM.issue, ...over } };

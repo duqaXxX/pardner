@@ -1,6 +1,6 @@
 /**
- * The Secure Enclave key store (`SecureEnclaveKeyStoreTests` of the Swift app, ported: 21 of its 29; the 8 on
- * the wording of an error go to the `Problem` port of L5) over scratch folders only: nothing here touches the
+ * The Secure Enclave key store (the wording of
+ * an error is `problem.test.ts`'s) over scratch folders only: nothing here touches the
  * keychain, and no key needs a prompt. Each test runs twice: over the fake addon (`test/support/fake-enclave.ts`,
  * which is `node:crypto`, so the folder, the names and the writes are tried on every machine) and over the
  * real addon, skipped where the machine has no Secure Enclave. What only the enclave answers is tried by the real addon's own file (`enclave-addon.test.ts`).

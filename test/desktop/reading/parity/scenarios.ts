@@ -1,7 +1,7 @@
 /**
- * The scenarios the parity oracle folds: each is a Swift test of the reading model that fits R2a (every view belongs to the one thread the
- * first message opens, see `reading-fold.ts`), written as the test writes it and with the test's own assertions where the page's thread can
- * answer them. The steps a scenario takes are its case (`cases/`); the Swift recorder folds them with `ReadingModel` (`expected/`) and
+ * The scenarios the parity oracle folds: each is a case of the reading model that fits R2a (every view belongs to the one thread the
+ * first message opens, see `reading-fold.ts`), with its own assertions where the page's thread can
+ * answer them. The steps a scenario takes are its case (`cases/`); `expected/` holds what the removed app's reading model held, and
  * `parity.test.ts` folds them with the page's model and compares. What does not fit waits for R2b (`PORTED.md` in the report).
  */
 import assert from "node:assert/strict";
@@ -31,7 +31,7 @@ import { ALICE, BOT, type Case, refOfBytes, World } from "./world.ts";
 export interface Scenario {
   /** The case's file name, without `.json`. */
   name: string;
-  /** The Swift tests it is made from, `Class.testName`; a part of one when the name of the scenario says so. */
+  /** The tests of the removed app it is made from, `Class.testName`; a part of one when the name of the scenario says so. */
   from: string[];
   run: (w: World) => void;
 }
@@ -124,7 +124,7 @@ export const diffPreview = (body = "+🟩 1 new\n-🟥 1 old") => ({
   record: false,
 });
 
-/** A running session of alice's bot with one prompt, and what it needs to write lines under it (`Turn` of LinesTests). */
+/** A running session of alice's bot with one prompt, and what it needs to write lines under it. */
 export function turn(w: World) {
   const root = prompt(w, "fix the tests");
   start(w, root);
@@ -158,7 +158,7 @@ export const scenarios: Scenario[] = [];
 export const scenario = (name: string, from: string[], run: (w: World) => void) =>
   scenarios.push({ name, from, run });
 
-// MARK: ConversationTests, a thread between a prompt and its bot
+// MARK: a thread between a prompt and its bot
 
 scenario(
   "a-prompt-opens-a-session-that-runs-then-is-answered",
@@ -697,7 +697,7 @@ scenario(
   },
 );
 
-// MARK: ConversationTests, what the bot says to the owner's reply
+// MARK: what the bot says to the owner's reply
 
 scenario(
   "a-reason-on-a-reply-is-drawn-on-its-request-and-makes-no-thread-item",
@@ -952,7 +952,7 @@ scenario(
   },
 );
 
-// MARK: ConversationTests, the owner's own words and what settles a prompt
+// MARK: the owner's own words and what settles a prompt
 
 scenario(
   "a-flag-that-is-not-a-boolean-is-no-control",
@@ -1174,7 +1174,7 @@ scenario(
   },
 );
 
-// MARK: LinesTests
+// MARK: lines
 
 scenario(
   "a-line-opens-under-its-prompt-and-its-edits-follow-its-status-output-and-preview",
@@ -1633,9 +1633,9 @@ scenario(
   },
 );
 
-// MARK: LineImagesTests
+// MARK: the images of a line
 
-/** The images of a call's result, and the line they belong to (`Scene` of LineImagesTests). */
+/** The images of a call's result, and the line they belong to. */
 export function scene(w: World) {
   const session = prompt(w, "take a screenshot");
   start(w, session);
@@ -2015,7 +2015,7 @@ scenario(
   },
 );
 
-// MARK: what the Swift tests of the thread leave to other classes (hint, title, work's end), recorded so that the oracle reaches them
+// MARK: what the thread's cases leave to others (hint, title, work's end), recorded so that the oracle reaches them
 
 const RUN_WORDS = "Running scheduled task";
 
@@ -2251,7 +2251,7 @@ scenario(
   },
 );
 
-// MARK: the branches the review of round 1 found no case reaching, recorded so that the oracle does (the Swift app has no test of them)
+// MARK: the branches the review of round 1 found no case reaching, recorded so that the oracle does (the cases had no test of them)
 
 const unreached = (what: string) => [
   `Conversation.swift: ${what}; no Swift test reaches it, the review of R2a (round 1) recorded it`,

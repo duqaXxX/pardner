@@ -1,5 +1,5 @@
 /**
- * The page of a file's own window in a real window (`FileWindow.swift`, the window cases of `FileViewerTests`): the viewer with what the card
+ * The page of a file's own window in a real window: the viewer with what the card
  * held, titled by the file's name, with Save, zoom and Quick Look, no arrows, thread or close button, Escape, and a window with nothing to show.
  * Synthetic content.
  */

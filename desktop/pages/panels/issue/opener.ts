@@ -1,5 +1,5 @@
 /**
- * The main window's side of New issue (`GithubPanelModel.newIssue` and `IssueForm.created` of the Swift app): it opens the window for a place
+ * The main window's side of New issue: it opens the window for a place
  * with the Panels channel it resolved, and reads the GitHub lists again once an issue request of this Mac is answered, or its bot restarted
  * before answering, since the issue may then exist. The window that asked works on its own: the main page reads its answer from its own
  * reading, before that window has fetched the blob and deleted the request. One for a pairing, outside the React tree.

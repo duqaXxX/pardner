@@ -1,4 +1,4 @@
-/* The table window (`TableWindow.swift`): the table, scrolling past the window, over `Copy` at the right. */
+/* The table window: the table, scrolling past the window, over `Copy` at the right. */
 
 .pd-table-window {
   display: flex;

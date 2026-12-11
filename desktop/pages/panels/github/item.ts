@@ -1,5 +1,5 @@
 /**
- * The issue and pull request card's rules (`GithubItem.swift` of the Swift app, with the item half of `GithubViewer.swift`): the bot's
+ * The issue and pull request card's rules: the bot's
  * answer to a `github-item` request, the lines of the header, the checks, where a reference opens, and what the card keeps while it is
  * open: the copy of the list it was opened from, the place in it, the items read and the wait before a pending check is asked again.
  * No DOM. Titles, names, labels, bodies and addresses are GitHub's text, as another device gives it.

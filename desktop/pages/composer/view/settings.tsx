@@ -1,5 +1,5 @@
 /**
- * The session settings of a thread's composer (`SessionSettingsView.swift`): the `Session settings` button and its popover with the model,
+ * The session settings of a thread's composer: the `Session settings` button and its popover with the model,
  * the effort and the mode. The pickers show what the bot reported, never the value just sent; a pick is one control prompt to the bot. The
  * bot's names are drawn as text.
  */

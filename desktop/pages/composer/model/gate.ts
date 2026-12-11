@@ -1,7 +1,7 @@
 /**
  * One send at a time (plan 5.3): the draft is marked sending before the page calls `composer:send`, and a second press, a held Return
  * (`event.repeat`) and the second click of a double click send nothing. The mark ends when the call has answered, with the entry made
- * and the draft emptied, not when the message is delivered: the next text sent meanwhile is a send of its own, as Swift's.
+ * and the draft emptied, not when the message is delivered: the next text sent meanwhile is a send of its own.
  */
 export interface Gate {
   readonly sending: boolean;

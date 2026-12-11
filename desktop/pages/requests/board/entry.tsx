@@ -1,5 +1,5 @@
 /**
- * The sidebar's `Sessions` entry (`SessionsEntry` of the Swift app), above the sections: the list icon, the word and the count of every
+ * The sidebar's `Sessions` entry, above the sections: the list icon, the word and the count of every
  * session waiting for the owner. It is an item of the sidebar's keys (`data-nav`), chosen while the board is in the centre.
  */
 import { useSyncExternalStore } from "react";

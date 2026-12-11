@@ -433,7 +433,7 @@ test("headings, strong and code are drawn as the message view draws them", async
     (await ground("#view .pd-md-code"))["background-color"],
     "the code block's ground",
   );
-  // The values themselves, so that two wrong ones do not pass: Swift's heading sizes, semibold, strong one step heavier.
+  // The values themselves, so that two wrong ones do not pass: the heading sizes, semibold, strong one step heavier.
   assert.deepEqual(await styles(".pd-field h1", ["font-size", "line-height", "font-weight"]), {
     "font-size": "16px",
     "line-height": "24px",

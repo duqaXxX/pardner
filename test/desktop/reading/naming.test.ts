@@ -1,7 +1,7 @@
 /**
- * How the screens name what the model holds (`naming.ts`; `Naming` of the Swift app): senders, bots, channels and their pictures, times, day
- * separators and the words of a session. Ported from `ScreensTests` (names, the summary's last time), `BotNamingTests` (the one function that
- * names a bot), `BotAvatarShownTests`, `PersonPictureShownTests` and `DayLabelTests`; where the Swift app draws an image, the page picks the
+ * How the screens name what the model holds (`naming.ts`): senders, bots, channels and their pictures, times, day
+ * separators and the words of a session. A bot is named by one function; where the app
+ * draws an image, the page picks the
  * bytes. Every date is formatted with a locale and a time zone of the test's own.
  */
 import assert from "node:assert/strict";
@@ -281,7 +281,7 @@ test("the store learns the avatars from the devices list and keeps them across a
 test("a thread's title is the session's, else the first line of its opening message", () => {
   assert.equal(threadTitle(rooted("fix the tests\nplease")), "fix the tests");
   assert.equal(threadTitle(rooted("\n\nfix it\nplease")), "fix it", "blank lines before it");
-  // Swift reads a carriage return and a line feed as one character, which is no line feed.
+  // A carriage return and a line feed are one grapheme cluster, which is no line feed.
   assert.equal(threadTitle(rooted("one\r\ntwo\nthree")), "one\r\ntwo");
   assert.equal(threadTitle(rooted("")), "");
   assert.equal(threadTitle(rooted("\n\n")), "");

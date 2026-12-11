@@ -1,4 +1,4 @@
-/* NameSheet's sheet: 420 wide on the page's ground, a 20 bold title, the buttons at the right. */
+/* The dialog: 420 wide on the page's ground, a 20 bold title, the buttons at the right. */
 .pd-dialog {
   width: 420px;
   max-width: calc(100vw - 2 * var(--space-margin));

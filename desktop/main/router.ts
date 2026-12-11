@@ -88,7 +88,7 @@ const KIND_OF = new Map(
   Object.entries(WINDOWS).map(([kind, window]) => [window.origin as string, kind as WindowKind]),
 );
 
-/** What the menu panel needs of a phase (design 3.5): the Swift panel followed the main window's gate the same way. */
+/** What the menu panel needs of a phase (design 3.5): the panel follows the main window's gate. */
 export function gateOf(phase: Phase): Events["link:gate"] {
   return phase.is === "paired" || phase.is === "starting" ? phase.is : "not-ready";
 }

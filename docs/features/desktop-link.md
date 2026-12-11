@@ -9,9 +9,7 @@ tells the pages the pairing's phase, the connection light and what it reads, ove
 
 Of this page the Electron app's window shows the light and `Pair again…` for another relay key on a paired Mac
 ([the sidebar and the window](desktop-sidebar.md)), and the phases with the faults' sentences before it is paired
-([pairing](desktop-pairing.md)). The Swift app is the app in use; its pairing screens and its light are in
-[The app: settings and the system](app-settings-and-system.md) and [The app: the window](app-window.md). The
-Electron app reads none of the Swift app's keys or pairing.
+([pairing](desktop-pairing.md)).
 
 The functions of this page:
 

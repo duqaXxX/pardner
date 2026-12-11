@@ -1,4 +1,4 @@
-/* The commit card's content (`GithubCommit.swift`). Its diff lines are the thread's (`call.css`). */
+/* The commit card's content. Its diff lines are the thread's (`call.css`). */
 .pd-commit-sha {
   flex: none;
   color: var(--color-brand-text);

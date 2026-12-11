@@ -1,5 +1,5 @@
 /**
- * The Profile pane in a real window (P9 design 4.5; `ProfilePane` and the triggers of `SettingsModel`):
+ * The Profile pane in a real window (P9 design 4.5):
  * what it shows of the link's profile, what commits the name, and the picture chosen, dropped and
  * removed. Its rules without a window are in `profile-model.test.ts`.
  */

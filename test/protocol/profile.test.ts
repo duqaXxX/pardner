@@ -1,7 +1,7 @@
 /**
  * A bot's profile (bot-profile design 3.1 and 3.3; security design 5.13; package design 6.8): the
  * vectors of profile.json, written apart from the package by a generator of their own, on Node.
- * The joined script and JavaScriptCore run the same file (joined.test.ts, jsc.test.ts).
+ * The joined script runs the same file (joined.test.ts).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

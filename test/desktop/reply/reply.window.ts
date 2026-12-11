@@ -1,5 +1,5 @@
 /**
- * The reply window's page in a real window (`ReplyWindow.swift`): the output drawn whole as a bot's text is, its title on the window,
+ * The reply window's page in a real window: the output drawn whole as a bot's text is, its title on the window,
  * `Copy`, Escape, this Mac's appearance, and hostile text. Synthetic content.
  */
 import assert from "node:assert/strict";

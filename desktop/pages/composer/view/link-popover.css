@@ -1,6 +1,6 @@
 /*
- * The link popover's content (`LinkPopover` of `ComposerView.swift`): a 240 point field with the two buttons under it, Remove at the start and
- * Add at the end. The popover's own frame is the card's. As Swift's text field it draws no ring: the caret says where the focus is.
+ * The link popover's content: a 240 point field with the two buttons under it, Remove at the start and
+ * Add at the end. The popover's own frame is the card's. The field draws no ring: the caret says where the focus is.
  */
 .pd-link-popover {
   display: flex;

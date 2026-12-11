@@ -1,5 +1,5 @@
 /**
- * The sessions board in the app's own window (`SessionsBoardViewTests`, `SessionsBoardWindowTests` of the Swift app), with real mouse and
+ * The sessions board in the app's own window, with real mouse and
  * keys: the sidebar's entry, the groups and `Show more`, the thread of any channel in the panel, `#channel` and `Go to`, the keys, the empty
  * board, what the history is told while the board is on and after it, the intervals it leaves, and the read marks. Synthetic content.
  */
@@ -274,6 +274,71 @@ test("with no session the board says so, and offers the first channel", async ()
   await page.click(".pd-board-go");
   await page.until(`document.querySelector(${literal(BOARD)}) === null`);
   assert.equal(await chosenChannel(), ONE_ID);
+});
+
+// MARK: the first go
+
+const LOADING = '.pd-board [aria-label="Loading sessions"]';
+const LISTENS = `document.activeElement === document.querySelector(".pd-board-list")`;
+
+/** The window loaded and on line with `alpha` whole: the board's go asks `beta`'s first page, which is not answered. */
+async function opening(before: () => Promise<void> = async () => {}): Promise<void> {
+  await open(page, { send: { is: "queued", name: QUEUED }, prefs: READ });
+  await paired(page);
+  await page.emit("link:light", "connected");
+  await tell(
+    page,
+    { is: "delivered", views: world().views as never },
+    names([
+      [ONE_ID, "alpha"],
+      [TWO_ID, "beta"],
+    ]),
+    { is: "loaded" },
+    answered(ONE_ID),
+  );
+  await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
+  await before();
+  await enter();
+}
+
+test("the board waits under its spinner until its first go ends, then shows every row at once", async () => {
+  await opening();
+  assert.equal(await page.eval<boolean>(has(LOADING)), true);
+  assert.deepEqual(await rowsOf(), [], "the held rows wait too");
+  await tell(page, answered(TWO_ID));
+  await page.until(`document.querySelector(${literal(LOADING)}) === null`);
+  assert.equal((await rowsOf()).length, 3);
+  await page.until(LISTENS);
+});
+
+test("a list that appears leaves the keyboard to a button of the thread panel", async () => {
+  await opening(async () => {
+    await page.click(".pd-summary");
+    await page.until(has(`${PANEL} .pd-thread-head`));
+  });
+  const held = `document.querySelector(${literal(`${PANEL} button`)})`;
+  await page.eval(`void ${held}.focus()`);
+  assert.equal(await page.eval<boolean>(`document.activeElement === ${held}`), true);
+  await tell(page, answered(TWO_ID));
+  await page.until(`document.querySelector(${literal(LOADING)}) === null`);
+  await frames(page);
+  assert.equal(await page.eval<boolean>(`document.activeElement === ${held}`), true);
+});
+
+test("a board whose first go cannot end draws what is held, and keeps it when the link returns", async () => {
+  // Two rows are held: `alpha`'s ended one waits for what `beta` has not read.
+  await opening();
+  await page.emit("link:light", "reconnecting");
+  await page.until(`document.querySelector(${literal(LOADING)}) === null`);
+  assert.equal((await rowsOf()).length, 2, "off line");
+  await page.emit("link:light", "connected");
+  await frames(page);
+  assert.equal((await rowsOf()).length, 2, "not taken back");
+
+  await opening();
+  await tell(page, { is: "unreached" });
+  await page.until(`document.querySelector(${literal(LOADING)}) === null`);
+  assert.equal((await rowsOf()).length, 2, "stopped");
 });
 
 // MARK: what the history is told

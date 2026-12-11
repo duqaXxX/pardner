@@ -1,5 +1,5 @@
 /**
- * The controllers of a window's places, one for each (Swift's `Composers`): the channel's, each thread's and the panels' own, made when
+ * The controllers of a window's places, one for each: the channel's, each thread's and the panels' own, made when
  * first asked and told what the main process says of their place. What a panel's composer queued is told to the channel's others, which
  * then draw none of it. `stop` is the one function the activity row and a board row call (plan 5.8).
  */
@@ -37,7 +37,7 @@ export interface Composers {
   /** The field's part of a place, made once and mounted on each field the card shows. */
   part(place: Place): FieldPart;
   readonly stop: Stopper;
-  /** The panel's `Send to` (`ComposerModel.hand(over:)`): what the draft of `from` holds goes to that of `to`, both panel places. */
+  /** The panel's `Send to`: what the draft of `from` holds goes to that of `to`, both panel places. */
   hand(from: Place, to: Place): void;
   /** Opens the place's window with the draft the page has typed set first, so that the window reads it; none where the page opens no window. */
   readonly expand: ((place: Place) => void) | undefined;

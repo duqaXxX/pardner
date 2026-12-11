@@ -3,11 +3,9 @@
 Back to [Features](../features.md).
 
 The main window of the Electron app (`desktop/`): its sidebar with the channels and sections, the New channel
-and Rename forms, the Channel Settings window, and what stands over the window (the start cover and the other-key bar). The words, sizes and
-behaviours follow the Swift app's, in [The app: the window](app-window.md).
+and Rename forms, the Channel Settings window, and what stands over the window (the start cover and the other-key bar).
 
-The Electron app is not shipped. The Swift app is the app in use. The Electron app reads none of the Swift app's
-keys or pairing, so a Mac that starts it shows [the pairing screens](desktop-pairing.md), and what this page
+The Electron app is not shipped. A Mac that starts it shows [the pairing screens](desktop-pairing.md), and what this page
 describes appears only once that Mac is paired by the Electron app's own link. A chosen channel shows its
 [conversation](desktop-conversation.md), and `Delete Channel…` asks before it deletes. A thread opens in
 [the thread column](desktop-thread.md), which also describes the usage boxes at the sidebar's foot. The `Sessions`
@@ -75,9 +73,10 @@ says `No channels yet` until the new connection has read the channels again.
 
 ### Details
 
-`New Channel…` under the `+` opens a window with the name alone, written as the Swift form writes it (lower
-case, `-` for spaces, at most 80 characters), with a warning when another channel has that name. `Rename…` on a
-channel opens the same kind of window with `Save`. The app has one such window at a time, as the Swift app:
+`New Channel…` under the `+` opens a window with the name alone, which is written as you type it (lower
+case, `-` for spaces, at most 80 characters), with a warning when another channel has that name. A new channel shows
+as `Creating…` in the sidebar until the app has read it back, then by its name. `Rename…` on a
+channel opens the same kind of window with `Save`. The app has one such window at a time:
 a form asked while one is open brings it forward and is dropped, except the set-up of a channel whose
 [Channel Settings](#the-electron-apps-channel-settings-window-lists-the-bots-set-up-in-a-channel) are open, which takes
 their place (`docs/features/desktop-requests.md`).
@@ -113,7 +112,7 @@ the app's one form window, so while another form is open that one comes forward 
 
 Once paired, the logo and a spinner cover the whole window until the first page of the channel shown is answered,
 or the start is read and there is no channel, or no read will end. It fades in 0.2 s and does not come back while
-the page lives; a page that is loaded again covers itself again, where the Swift app covers once for each launch.
+the page lives; a page that is loaded again covers itself again.
 
 ## The Electron app says when the relay answers with another key and offers to pair again
 
@@ -138,4 +137,8 @@ While the light is `Other relay key` and no dial has reached the relay, a bar ov
 ### Details
 
 The sidebar's width and the folded sections are kept on this Mac and never sent. The right column is closed
-while there is nothing in it.
+while there is nothing in it. A drag of the divider sizes the sidebar from 200 to 360 points, and a double click on
+it gives 248 again; the conversation keeps at least 420.
+
+The pointer is a hand over everything that can be clicked (buttons, links, rows, tabs, menu items, pickers and
+checkboxes). A disabled control keeps the arrow and a text field the text cursor.

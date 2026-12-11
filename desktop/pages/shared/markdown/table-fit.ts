@@ -1,11 +1,11 @@
 /**
- * Which way a table is drawn in its column (`TableFit`, and the `ViewThatFits` of `TableCard`), with no DOM and
+ * Which way a table is drawn in its column, with no DOM and
  * no React so that Node tests it. Every width is a column's text, without the room around it.
  */
 
-/** Between two columns' text (`TableFit.spacing`): the 8 at each side of a cell in `view.css`. */
+/** Between two columns' text: the 8 at each side of a cell in `view.css`. */
 const SPACING = 16;
-/** A column that wraps is not made narrower than this, about 12 characters (`TableFit.floorWidth`). */
+/** A column that wraps is not made narrower than this, about 12 characters. */
 const FLOOR = 90;
 /** A preview's last column stays clear of the fade (24) where it reaches past the card's padding (12). */
 const RESERVE = 12;

@@ -1,6 +1,6 @@
 /**
- * The errors a screen can show (P1 design 2.5): the frozen app's `ProblemTests`, and the cases on
- * error wording of its `SecureEnclaveKeyStoreTests`, against the errors Node and the link throw.
+ * The errors a screen can show (P1 design 2.5), the cases on the key
+ * store's error wording among them, against the errors Node and the link throw.
  * The system errors are made by the system, not by hand.
  */
 import assert from "node:assert/strict";

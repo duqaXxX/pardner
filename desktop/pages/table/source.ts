@@ -1,17 +1,21 @@
 /**
- * What the table window reads from its content (`TableContent`): the table that is piece `piece` of a text, its
+ * What the table window reads from its content: the table that is piece `piece` of a text, its
  * title, and the Markdown `Copy` rebuilds from its cells, since the reading keeps no range of the source. No DOM.
  */
-import { autolinkAt } from "../shared/markdown/autolinks.ts";
-import { read } from "../shared/markdown/read.ts";
-import { type Inline, type Table, textOf } from "../shared/markdown/tree.ts";
+import { autolinkReader } from "../shared/markdown/autolinks.ts";
+import { parse } from "../shared/markdown/parse.ts";
+import { FILE_BOUNDS, type Inline, type Table, textOf } from "../shared/markdown/tree.ts";
 
-/** The table and the addresses of its links, undefined where `piece` is no table of `text`. */
+/**
+ * The table and the addresses of its links, undefined where `piece` is no table of `text`. The window opens from a
+ * message or from a file in the viewer, so the text is read up to a file's bounds, which read a message the same.
+ */
 export function tableOf(
   text: string,
   piece: number,
 ): { table: Table; links: readonly string[] } | undefined {
-  const decision = read(text);
+  // A message is read whatever its images' addresses add; a file past that bound is drawn as text, with no table.
+  const decision = parse(text, { ...FILE_BOUNDS, addresses: Number.POSITIVE_INFINITY });
   if (decision.type !== "read") return undefined;
   const body = decision.pieces[piece]?.body;
   return body?.type === "table" ? { table: body.table, links: decision.links } : undefined;
@@ -37,11 +41,12 @@ const plain = (text: string): string =>
  * it stands (`localhost`, an IP), where nothing is read as Markdown and a backslash added would stay.
  */
 function escaped(text: string): string {
+  const autolinkAt = autolinkReader(text);
   let out = "";
   let done = 0;
   for (let pos = 0; pos < text.length; pos++) {
     if (text[pos] !== ":" && text[pos] !== "w") continue;
-    const found = autolinkAt(text, pos);
+    const found = autolinkAt(pos);
     if (!found || found.start < done) continue;
     let end = found.end;
     while (end < text.length && !/[ \t\v\f\r\n]/.test(text[end] ?? "")) end++;

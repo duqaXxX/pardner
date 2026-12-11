@@ -1,6 +1,6 @@
 /**
  * The rules of a composer's message that the main process and the pages share (P7 plan 5.5): the limits of the files and the words
- * of each refusal, as the frozen app's `Attachments.swift` says them, the names of a message's files, the lines a panel's ticked items
+ * of each refusal, the names of a message's files, the lines a panel's ticked items
  * add to it, the contract's own check of an assembled message, and the two joins of a draft with a message that comes back to it. Pure
  * data and functions: no DOM, no Electron, no Node, only the contract's shapes.
  */
@@ -14,7 +14,7 @@ import {
 
 const MIB = 1024 * 1024;
 
-/** The figures of the frozen app (`AttachmentLimits`): the bot judges the same ones again. */
+/** The limits of a message's files: the bot judges the same ones again. */
 export const LIMITS = {
   pictures: 10,
   picturesBytes: 15 * MIB,
@@ -40,7 +40,7 @@ const TOO_MANY_FILES = "A message can hold 256 files at most.";
 const MAX_FILES = 256;
 const MAX_NAME = 255;
 
-/** The type of a file whose own is empty, as Swift's `Attachment.typed` gives it. */
+/** The type of a file whose own is empty. */
 export const UNTYPED = "application/octet-stream";
 
 /**
@@ -163,7 +163,7 @@ interface Held<F> {
 
 const blank = (text: string) => /^\p{White_Space}*$/u.test(text);
 
-/** What tells a ticked item from another: all it says, as the frozen app's `Reference` compares. */
+/** What tells a ticked item from another: all it says. */
 const itemKey = (item: TickedItem): string => {
   if (item.is === "path") return JSON.stringify([item.is, item.path]);
   if (item.is === "commit") return JSON.stringify([item.is, item.sha, item.subject]);
@@ -231,7 +231,7 @@ export function referenceLines(items: readonly TickedItem[]): string | undefined
   return lines.length === 0 ? undefined : lines.map(flat).join("\n").replaceAll("\uFFFC", "");
 }
 
-/** The message as it is sent (`ComposerModel.composed`): the text, then the items' lines after a blank line. */
+/** The message as it is sent: the text, then the items' lines after a blank line. */
 export function composedWith(text: string, items: readonly TickedItem[]): string {
   const lines = referenceLines(items);
   if (lines === undefined) return text;
@@ -239,7 +239,7 @@ export function composedWith(text: string, items: readonly TickedItem[]): string
 }
 
 /**
- * A held message given back to the draft (`ComposerModel.putBack`): as it was into an empty draft, else in front of it with a blank
+ * A held message given back to the draft: as it was into an empty draft, else in front of it with a blank
  * line between and the files joined. The held label wins.
  */
 export function putBack<F>(
@@ -266,7 +266,7 @@ interface Drafted {
 }
 
 /**
- * A call that failed gives its text back (`ComposerModel.failed`): into an empty field with no label (the panel's own label being the
+ * A call that failed gives its text back: into an empty field with no label (the panel's own label being the
  * entry's, no later choice), with the label of a channel's composer and the picture markers gone. The files are the store's own: it keeps
  * the chips and the pictures pending (`restore` of `main/composer-drafts.ts`). A text typed since, a label chosen since, a command and a reply are never written over; the draft itself is then returned.
  */

@@ -91,7 +91,7 @@ test("an agent with no record of trust never gives a verdict", async () => {
   assert.equal(await verdictBy(none)("/work"), null);
 });
 
-// The New channel window (app/Sources/Screens/ChannelsModel.swift, `bindForm`) sends a listed folder whose
+// The app's set-up window (`bindForm`, `desktop/pages/requests/setup/model.ts`) sends a listed folder whose
 // name starts or ends with a space as `./<name>` or `<name>/`, since `/bind` strips the spaces around its
 // argument: these are the forms it relies on, and the plain form that shows why it needs them.
 test("/bind takes a folder with a space at an end in the `./` and `/` forms the app sends", (t) => {

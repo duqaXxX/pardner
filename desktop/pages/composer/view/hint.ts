@@ -1,5 +1,5 @@
 /**
- * What an empty field says (`ComposerModel.placeholder` and `suggestion` of the Swift app): the placeholder of the place, and the bot's guess at
+ * What an empty field says: the placeholder of the place, and the bot's guess at
  * the next prompt in a session's thread. Pure: the words are text for the field's attributes, never markup.
  */
 import { shownInProse } from "../../shared/markdown/marks.ts";

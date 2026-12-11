@@ -55,7 +55,7 @@
   min-width: 0;
 }
 
-/* A picture of a page: white with black text in both themes, as Swift draws it, so no token of the theme. */
+/* A picture of a page: white with black text in both themes, so no token of the theme. */
 .pd-file-preview {
   display: block;
   max-width: 100%;

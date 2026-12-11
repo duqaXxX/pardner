@@ -1,4 +1,4 @@
-// What the read marks decide (`ReadMarksTests` of the Swift app, sessions board read marks design): the floor set once, at the first use, a reply
+// What the read marks decide (sessions board read marks design): the floor set once, at the first use, a reply
 // after the floor and the mark is unread, marking reads it, a newer reply lights it again, the pruning by the marks' own times and by the cap, and
 // what is written to this Mac's settings and when (P6 plan 4, "Read marks, on disk").
 import assert from "node:assert/strict";

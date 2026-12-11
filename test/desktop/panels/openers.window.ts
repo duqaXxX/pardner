@@ -1,6 +1,6 @@
 /**
- * What opens the file viewer from the conversation and the thread (P8 plan 4, "The viewer card"; the openers of `LongBlockTests` and
- * `FilePreviewTests` of the Swift app): a message's file card and image, a call's image, a call's path and `Open file`, in the app's own shell
+ * What opens the file viewer from the conversation and the thread (P8 plan 4, "The viewer card"):
+ * a message's file card and image, a call's image, a call's path and `Open file`, in the app's own shell
  * with real mouse. Where a click does nothing the pointer is no hand. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -110,7 +110,7 @@ test("a channel's file card and the image under a name open the viewer on that f
   const card = `${block(said)} button.pd-file-card`;
   await clickOpens(card);
   assert.match(await read(LINE), /in #.* · two\.pdf · PDF document$/);
-  // A message of the channel is the opening message of its thread, as in Swift: the card has its column, and its files the arrows.
+  // A message of the channel is the opening message of its thread: the card has its column, and its files the arrows.
   assert.equal(await count(page, `${COLUMN} .pd-thread-head`), 1);
   assert.equal(await count(page, `${CARD} [aria-label="Previous file"]`), 1);
   await close();

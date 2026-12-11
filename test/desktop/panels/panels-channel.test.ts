@@ -1,5 +1,5 @@
 /**
- * The hidden Panels channel (`PanelsChannelTests` of the Swift app): which channel a request goes
+ * The hidden Panels channel: which channel a request goes
  * to, when one that exists is reused and when one is made, and the check before each request. The
  * reading is the real fold; the link's four answers are stand-ins that record their calls.
  */

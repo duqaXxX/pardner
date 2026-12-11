@@ -1,5 +1,5 @@
 /**
- * The activity row and its task list in a real window (`ActivityRow` and `TaskList` of the Swift app): what it says, the clock of the
+ * The activity row and its task list in a real window: what it says, the clock of the
  * list and when it stops, the Escape of the list under the frame's own listener, and text nobody trusted. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -72,7 +72,7 @@ test("the row says what the session does while it runs, with the bot and a live 
   assert.equal(await page.eval(`document.querySelector('${stop}').disabled`), false);
   assert.equal(await page.style(stop, "cursor"), "pointer");
   assert.equal((await rect(page, stop)).height, 28);
-  // One press, one word of the daemon to the session's bot, in its thread (`SessionStopButton` of the Swift app).
+  // One press, one word of the daemon to the session's bot, in its thread.
   await page.click(stop);
   const sent = (await calls(page, "send")) as { message: { text: string; control: boolean } }[];
   assert.deepEqual(

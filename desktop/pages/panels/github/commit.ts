@@ -1,5 +1,5 @@
 /**
- * The commit card's rules (`GithubCommit.swift` of the Swift app): the bot's answer to a `commit` request, what each file's fold holds, the
+ * The commit card's rules: the bot's answer to a `commit` request, what each file's fold holds, the
  * words, and what the card keeps while it is open: a copy of the list it was opened from, the place in it, the commit read and the folds.
  * No DOM. Names, paths, messages and diffs are git's text, as another device gives it.
  */

@@ -1,6 +1,6 @@
 /**
- * The 48 fixed strings of Swift's `ComposerMarkdownTests` and `ComposerFieldTests` that need the reader (`parse`, `restored`),
- * owed by U5a's ledger, and the rules of the reader and of the identity check that no Swift literal states: the markers of a chip
+ * 48 fixed strings that need the reader (`parse`, `restored`),
+ * owed by U5a's ledger, and the rules of the reader and of the identity check: the markers of a chip
  * go back on its U+FFFC, a draft over the bound comes back as typed, an unsafe link is never read as a link.
  */
 import assert from "node:assert/strict";
@@ -22,7 +22,7 @@ import {
 import { serialize } from "../../../../desktop/pages/composer/field/serialize.ts";
 import { CODE, EM, endOf, field, link, md, STRIKE, STRONG, string } from "./rig.ts";
 
-/** `shape(of:)` of Swift's tests: each paragraph's block and its runs' text and marks. */
+/** Each paragraph's block and its runs' text and marks. */
 function shape(d: Doc): string[] {
   return d.blocks.map((b) => {
     const runs = b.runs.map((r) => {
@@ -44,7 +44,7 @@ const state = (markdown: string) => ({
   pending: null,
 });
 
-// ComposerMarkdownTests
+// the writer
 
 test("every construct of the subset keeps its Markdown", () => {
   for (const markdown of [
@@ -158,7 +158,7 @@ test("a code span keeps a space at both ends: the text of the read", () => {
   }
 });
 
-// ComposerFieldTests
+// the field
 
 test("a text a failed send gives back reads as rich text", () => {
   const st = state("a **b**");
@@ -190,7 +190,7 @@ test("a text that does not read back as it was is given back as typed", () => {
   }
 });
 
-// What no Swift literal states
+// The rules of the reader and of the identity check
 
 test("the markers of a draft go back on its U+FFFC, in order", () => {
   const d = restored(`a${ATOM}b ${ATOM}`, ["x", "y"]);
@@ -272,7 +272,7 @@ test("a line end of every kind splits a paragraph, and no run holds one", () => 
 });
 
 test("a quote and a list item around one text read as the list item, and the draft is given back as typed", () => {
-  // Swift takes the innermost of the two; the reader does not say which is, so the item wins (accepted: neither writes back as it was).
+  // The innermost of the two would win; the reader does not say which is, so the item wins (accepted: neither writes back as it was).
   assert.deepEqual(shape(parse("- > a")), ["bullet: a[]"]);
   assert.deepEqual(shape(parse("> - a")), ["bullet: a[]"]);
   assert.equal(text(restored("> - a")), "> - a");

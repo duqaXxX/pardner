@@ -1,6 +1,6 @@
 /**
  * The composer's drafts (P7 plan 5.5 and 5.9): one for each place, kept by the main process in memory so that a closed window loses
- * none, as the frozen app's `Composers` keeps one model for each place. An exception to design 3.1, by the owner's decision of 2026-12-09:
+ * none. An exception to design 3.1, by the owner's decision of 2026-12-09:
  * the text, the label and the files of messages not yet sent stay here until they go, and nothing is written to disk or printed
  * (invariant 3). The keys stay in the link. A panel place's draft also holds the items its panel ticked, which are written into the
  * message it sends or holds.
@@ -12,7 +12,7 @@
  * trigger is that record leaving the store, so `stats` counts what is held and a test sees the trigger free it. The triggers are a
  * chip's removal, the send (the draft moves into the entry with the files the message names and the rest go), the call's answer, a
  * move (of the pictures a text it takes had lost), a drop. Typing never frees a picture: a marker the text lost comes back with an
- * undo (`ComposerModel` keeps the file too).
+ * undo.
  */
 import {
   composedWith,
@@ -65,7 +65,7 @@ interface Held extends Piece {
   readonly thumbnail?: Uint8Array;
   readonly marker?: string;
   /**
-   * For counting only: a picture attached that no `set` has yet answered, as Swift's `pendingMarkers`. The page may be about to show
+   * For counting only: a picture attached that no `set` has yet answered. The page may be about to show
    * its marker, so it counts toward the limits of the images whether or not the markers name it. The first accepted `set` clears it.
    */
   pending?: boolean;
@@ -128,19 +128,19 @@ export interface Drafts {
   send(from: Sender, arg: ArgOf<"composer:send">): Results["composer:send"];
   dismiss(from: Sender, arg: ArgOf<"composer:dismiss">): Results["composer:dismiss"];
   settled(from: Sender, arg: ArgOf<"composer:settled">): Results["composer:settled"];
-  /** The link's phase changed: the drafts are dropped where the frozen app drops its composers. */
+  /** The link's phase changed: the drafts are dropped where the pairing ends. */
   phase(phase: Phase, restart?: boolean): void;
   /** The place's window opened or closed: the pages that show the place are told its state again. A place no page asked for is no one's. */
   refresh(place: PlaceRef): void;
   /**
-   * `ComposerModel.hold(for:)`: takes the draft out of the place for the bot's first set-up, only if its label is that bot and it can be sent
+   * Takes the draft out of the place for the bot's first set-up, only if its label is that bot and it can be sent
    * (text beyond blanks, or a file the message carries, and a body within the frame). Nothing is held twice: a message already held stays,
-   * and a thread's composer holds none (Swift sets up only where `thread == nil`).
+   * and a thread's composer holds none (a set-up is asked at a channel's top level alone).
    */
   hold(place: PlaceRef, bot: string): void;
-  /** `ComposerModel.putBack`: the held message returns to the draft, as it was into an empty one, else in front of it; none held, no change. */
+  /** The held message returns to the draft, as it was into an empty one, else in front of it; none held, no change. */
   putBack(place: PlaceRef): void;
-  /** `ComposerModel.sendHeld`: the held message goes to its bot as the prompt it was, by the path of a send, with its own files and not the new draft's. */
+  /** The held message goes to its bot as the prompt it was, by the path of a send, with its own files and not the new draft's. */
   sendHeld(from: Sender, place: PlaceRef): void;
   /**
    * A pick of the file panel with a place: the files are read one at a time, each judged by its size from `stat` before its read, so a
@@ -153,7 +153,7 @@ export interface Drafts {
    */
   pick(from: Sender, arg: { place: PlaceRef; files: Offered[] }): Promise<PickedFile[]>;
   /**
-   * The Files panel's `Send to` (`ComposerModel.hand(over:)`), between two panel places of one channel: the text, with the pictures its
+   * The Files panel's `Send to`, between two panel places of one channel: the text, with the pictures its
    * markers name, goes into a draft with no text; the other files go into a draft that holds none; the ticked items always go, in place
    * of the target's of another bot or folder. Both get a new generation, so that a late `set` of either field writes nothing back, and
    * both are told. Labels, sends in flight and a held message stay.
@@ -161,7 +161,7 @@ export interface Drafts {
   move(from: Sender, arg: ArgOf<"composer:move">): Results["composer:move"];
   /** Ticks or unticks an item of a panel place's draft; one from another bot or folder takes the place of those held. */
   tick(from: Sender, arg: ArgOf<"composer:tick">): Results["composer:tick"];
-  /** The panel place is about `source`: items of another bot or folder go, and `label` becomes the draft's (`ComposerModel.address`). */
+  /** The panel place is about `source`: items of another bot or folder go, and `label` becomes the draft's. */
   address(from: Sender, arg: ArgOf<"composer:address">): Results["composer:address"];
   /** Drops one place, with its entries and its bytes. */
   forget(place: PlaceRef): void;
@@ -174,8 +174,8 @@ export interface Drafts {
 }
 
 /**
- * Whether the drafts go at `phase`: every phase but `paired` and a failed fault, as the frozen app's pairing resets its composers
- * (`PairingModel.swift:323-329`). `restart`: a `starting` that is the link's process coming back, which ends no pairing; the link
+ * Whether the drafts go at `phase`: every phase but `paired` and a failed fault.
+ * `restart`: a `starting` that is the link's process coming back, which ends no pairing; the link
  * client marks it (`main/link-client.ts`).
  */
 export function dropsDrafts(phase: Phase, restart = false): boolean {
@@ -222,7 +222,7 @@ export interface DraftsDeps {
   router: Pick<Router, "deliverTo">;
   /** Whether a window of the place is open: the stub of the small composer. None, when the windows are not there (a test). */
   windowOpen?(place: PlaceRef): boolean;
-  /** Closes the place's window, if it has one: at the call of a send, as the frozen app's `sentCount` does. */
+  /** Closes the place's window, if it has one: at the call of a send. */
   closeWindow?(place: PlaceRef): void;
 }
 
@@ -262,7 +262,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     return where;
   };
   /**
-   * Whether a file counts toward the limits of the images, as Swift's `counted`: a chip, a picture a marker of the text names and a
+   * Whether a file counts toward the limits of the images: a chip, a picture a marker of the text names and a
    * picture still pending. Any other picture is held for an undo and counts nowhere.
    */
   const counts = (draft: Slot, file: Held) =>
@@ -318,7 +318,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   };
 
   /**
-   * A call that queued nothing gives its text and label back as `ComposerModel.failed`: only into an empty draft with no label. The
+   * A call that queued nothing gives its text and label back: only into an empty draft with no label. The
    * markers go, and with them the pictures no marker names (`dropUnreferencedImages`): the draft's chips and the pictures still pending
    * stay, also one attached into the emptied field whose marker no `set` has shown yet.
    */
@@ -512,7 +512,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (!isSendable(assembled) || !images.every((image) => names.includes(image.name)))
         return refused();
 
-      // At the call, as `ComposerModel.queue`: the draft goes into the entry and is empty, so that the next text is a send of its own.
+      // At the call: the draft goes into the entry and is empty, so that the next text is a send of its own.
       where.draft = fresh();
       where.moves++;
       const kept = launch(
@@ -521,7 +521,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         assembled,
         files.map((file, i) => ({ ...file, name: names[i] as string })),
       );
-      // The window ends with the call, as the frozen app's `sentCount` ends it; the pages are told its state when it has closed.
+      // The window ends with the call; the pages are told its state when it has closed.
       deps.closeWindow?.(where.ref);
       return { is: "sent", entry: kept.entry.id, generation: where.draft.generation };
     },
@@ -561,7 +561,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (where === undefined || where.held !== undefined || where.ref.thread !== undefined) return;
       const { draft } = where;
       if (draft.label !== bot) return;
-      // The ticked items go with the message as its lines (`ComposerModel.hold`), so a message put back holds them in its text.
+      // The ticked items go with the message as its lines, so a message put back holds them in its text.
       const text = composedWith(draft.text, draft.refs?.items ?? []);
       const made = assemble(text, draft.markers, draft.files, true);
       // As `canSend`: a file the message carries, or text beyond blanks (the markers of pictures are no text).
@@ -731,7 +731,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         here.text = "";
         here.markers = [];
       }
-      // Swift's `add(reference:source:)` of each item into the target, in turn.
+      // Each item is added to the target, in turn.
       if (here.refs) {
         const { source, items } = here.refs;
         const kept = there.refs && sameSource(there.refs.source, source) ? there.refs.items : [];
@@ -813,8 +813,8 @@ export function createDrafts(deps: DraftsDeps): Drafts {
 
 /**
  * The link's removals, told to the store once the link has queued them: a channel deleted drops its places, and a message that
- * opened a thread deleted drops the places that answer in it. The frozen app keeps a removed channel's composer until the pairing
- * ends; here its files would stay in memory with nothing to show them.
+ * opened a thread deleted drops the places that answer in it. Kept until the pairing
+ * ends, its files would stay in memory with nothing to show them.
  */
 export function forgettingRemovals(
   link: {

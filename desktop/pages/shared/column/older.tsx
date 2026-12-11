@@ -1,5 +1,5 @@
 /**
- * The top of the list while older messages may exist (`OlderRow.swift`): a spinner while a page is unanswered, and the history is told
+ * The top of the list while older messages may exist: a spinner while a page is unanswered, and the history is told
  * while the row shows, which asks the next pages.
  */
 import { useEffect, useRef } from "react";
@@ -23,7 +23,7 @@ export function OlderRow({
   asking: boolean;
 }) {
   const row = useRef<HTMLDivElement>(null);
-  // Watched anew when the list grew, as Swift makes its row anew: one still on screen is then told again, and its first report
+  // Watched anew when the list grew, as a new row would be: one still on screen is then told again, and its first report
   // comes after the list has been put back under the reader. The history counts the two calls, so each `scrolledToTop` has its
   // `leftTop`, the one of the cleanup too: a disconnected observer says nothing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `rows` is when to watch anew

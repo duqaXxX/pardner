@@ -1,5 +1,5 @@
 /**
- * What the New issue window knows of the templates (`GithubIssueTemplatesTests` of the Swift app): the bot's answers decoded from the
+ * What the New issue window knows of the templates: the bot's answers decoded from the
  * fixture the bot's own code writes, a form's starting answers, when Create may be on, and the answers by index. Synthetic content.
  */
 import assert from "node:assert/strict";

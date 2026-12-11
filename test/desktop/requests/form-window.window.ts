@@ -1,5 +1,5 @@
 /**
- * The app's one form window (P6, unit U0; `desktop/main/windows.ts`), as the Swift app's: a form asked
+ * The app's one form window (P6, unit U0; `desktop/main/windows.ts`): a form asked
  * while one is open raises it and is dropped, but for a set-up of the channel whose settings are open,
  * which takes their place whoever asks; what `window:open` answers a set-up; and what the main and composer
  * windows hear of one, its closing included.

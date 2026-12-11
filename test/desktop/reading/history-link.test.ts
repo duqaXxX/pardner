@@ -1,5 +1,5 @@
 /**
- * What the page adds to the history of the Swift app: its requests are promises of the host, which can be refused, answer late, or answer
+ * What a page adds to the history: its requests are promises of the host, which can be refused, answer late, or answer
  * after the link started over or the store stopped (plan 2.2 and 3), and a window opened late hears the link's replay (plan 2.7).
  */
 import assert from "node:assert/strict";

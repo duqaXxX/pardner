@@ -1,7 +1,7 @@
 /**
- * The Files panel's rules (`FilesList`, `FileTree` and `FilesWords` of the Swift app; P8 plan 4): the bot's list, the tree built from its
- * paths, the filter and the words, with the cases of `FilesTreeTests` and `FilesPanelTests`; and what the panel keeps while it is not drawn
- * (`FilesPanelModel`), over the exchange, with the cases of `FilesPanelModelTests` that are not the exchange's own (`exchange.test.ts`).
+ * The Files panel's rules (P8 plan 4): the bot's list, the tree built from its
+ * paths, the filter and the words; and what the panel keeps while it is not drawn
+ * over the exchange, with the cases that are not the exchange's own (`exchange.test.ts`).
  * Synthetic content.
  */
 import assert from "node:assert/strict";

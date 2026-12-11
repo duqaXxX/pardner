@@ -1,7 +1,7 @@
 /**
- * The link filter, the delimiter-row pre-scan and the numeric columns of `MarkdownBlocksTests.swift`,
- * each test named after its Swift counterpart. The same cases through the whole parser are in
- * `blocks.test.ts`.
+ * The link filter, the delimiter-row pre-scan and the numeric columns.
+ * The same cases through the whole parser are in
+ * `pieces.test.ts`.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -51,9 +51,9 @@ test("testHostsThatAreDomainNamesAreKept", () => {
 });
 
 // Probed on macOS 27.2.1, Swift 6.4.2: Foundation's `URL(string:)` gives an IDN host as punycode, so its ASCII
-// host test keeps a CJK or Cyrillic host (the finding of P2a-1's review that Swift drew it as text is not
+// host test keeps a CJK or Cyrillic host (the finding of P2a-1's review that it was drawn as text is not
 // reproduced) and the test above has always required `http://bücher.de/`. The port keeps the host as written
-// in ASCII form, as Swift does.
+// in ASCII form.
 test("an IDN host is kept as its punycode, as Swift's host test does", () => {
   for (const url of [
     "http://пример.рф/",
@@ -66,7 +66,7 @@ test("an IDN host is kept as its punycode, as Swift's host test does", () => {
   assert.equal(new URL("http://例え.jp/").hostname, "xn--r8jz45g.jp");
 });
 
-// The same spellings through `URL(string:)` of Foundation give no host, no URL, or a user: Swift refused them.
+// The same spellings through `URL(string:)` of Foundation give no host, no URL, or a user: they are refused.
 // The URL standard reads each as a host, and a link list keeps the written address, so another reader of it
 // (the main process's check, the system's opener) could read a different host.
 test("an address the URL standard reads more kindly than Foundation is refused", () => {
@@ -91,8 +91,8 @@ test("an address the URL standard reads more kindly than Foundation is refused",
 });
 
 // Probed on macOS 27.2.1, Swift 6.4.2 (2026-12-07): Foundation's `URL(string:)` and a Markdown link both percent-encode each
-// of these in the path (`%01`, `%00`, `%7F`, `%C2%85`, `%E2%80%A8`, `%C2%A0`), keep the host `a.com` and no user, and Swift's
-// `isKept` kept them. They stay kept, in the middle of an address and last (the URL standard strips only a C0 control or a
+// of these in the path (`%01`, `%00`, `%7F`, `%C2%85`, `%E2%80%A8`, `%C2%A0`), keep the host `a.com` and no user, and the removed app's
+// filter kept them. They stay kept, in the middle of an address and last (the URL standard strips only a C0 control or a
 // space at the end, so no reader takes a different address).
 test("a control, a DEL, a next-line, a line separator or a no-break space in the path is kept as Foundation keeps it", () => {
   for (const code of [0x00, 0x01, 0x1f, 0x7f, 0x85, 0xa0, 0x2028, 0x2029, 0x3000, 0x200b]) {
@@ -103,7 +103,7 @@ test("a control, a DEL, a next-line, a line separator or a no-break space in the
   }
 });
 
-// Foundation gives the user `""` (not nil) to each of these, and Swift refused them as it refused any user;
+// Foundation gives the user `""` (not nil) to each of these, and they are refused as any user is;
 // the URL standard gives the user `""` too and has no way to tell it from none.
 test("an empty user part is refused, as Foundation's user is not nil", () => {
   for (const url of [

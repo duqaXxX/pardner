@@ -1,5 +1,5 @@
 /**
- * The GitHub panel (`GithubPanelHost` and `GithubContent` of the Swift app): the repository's header, the bot's lists of pull requests,
+ * The GitHub panel: the repository's header, the bot's lists of pull requests,
  * issues and commits, and the panel's composer at its foot, whose draft a row's box ticks into. What the panel keeps while it is not drawn
  * is `model.ts`'s. Titles, names and a bot's sentences are another device's text; a link asks before it opens.
  */

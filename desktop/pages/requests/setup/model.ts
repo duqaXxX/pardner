@@ -1,5 +1,5 @@
 /**
- * What the set-up window of a bot in a channel shows and what its button sends (`BotSetupModel` of the Swift app; plan P6, section 4,
+ * What the set-up window of a bot in a channel shows and what its button sends (plan P6, section 4,
  * "Set-up run"). Pure: the person's part is a `SetupState`, and the rest is read from the world each time.
  */
 import type { DevicesState } from "../../../host-interface.ts";
@@ -82,7 +82,7 @@ export function bindForm(path: string): string {
   return `${lead ? "./" : ""}${path}${BLANK.test(path.slice(-1)) ? "/" : ""}`;
 }
 
-// Swift's search ignores case and reads a composed letter as its decomposed form; upper case also folds the final sigma.
+// The search ignores case and reads a composed letter as its decomposed form; upper case also folds the final sigma.
 const folded = (text: string) => text.normalize("NFC").toUpperCase();
 
 /** The listed paths whose part under the root holds the text last typed, in the bot's order. */

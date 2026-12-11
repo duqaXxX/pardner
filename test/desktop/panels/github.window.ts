@@ -1,5 +1,5 @@
 /**
- * The GitHub panel in the app's own window (P8 plan 4; `GithubPanelContent.swift`), with the window cases of `GithubPanelWindowTests`: the
+ * The GitHub panel in the app's own window (P8 plan 4): the
  * header, the tabs, the rows of the three lists, the words of each state, the ticks, the links, hostile text, and no timer left behind; and,
  * on a page of the panel alone, what the cards and the New issue window are wired to. The rules are `github.test.ts`'s and the request's
  * life `exchange.test.ts`'s. The lists are the fixture the bot's code writes. Synthetic content.
@@ -233,7 +233,7 @@ const unlevel = () =>
     return Math.abs(box.top + box.height / 2 - (title.getBoundingClientRect().top + line / 2));
   })()`);
 
-/** Whether the link stands on one line beside the second fact, as the narrow header of `FilesPanel.swift` puts it. */
+/** Whether the link stands on one line beside the second fact, as the narrow header puts it. */
 const beside = () =>
   page.eval<[boolean, boolean]>(`(() => {
     const box = (s) => document.querySelector(s).getBoundingClientRect();

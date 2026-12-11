@@ -1,6 +1,6 @@
 /*
- * The conversation's column (`ChannelView.swift`): the list (`shared/column/column.css`) scrolls under the fault line; 4 stand
- * between joined blocks, and each block is its own band across the column. The sizes are the tokens' and, where none holds them, the Swift views'.
+ * The conversation's column: the list (`shared/column/column.css`) scrolls under the fault line; 4 stand
+ * between joined blocks, and each block is its own band across the column. The sizes are the tokens' and, where none holds them, this sheet's own.
  */
 .pd-fault {
   flex: none;
@@ -10,6 +10,24 @@
   font-size: 13px;
   line-height: 18px;
   user-select: none;
+}
+
+/* The column while the channel's first messages are read. */
+.pd-channel-loading {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  place-items: center;
+}
+
+/* The rows on their way under that spinner, at the column's foot: nothing where there are none. */
+.pd-channel-sending {
+  flex: none;
+  max-height: 50%;
+}
+
+.pd-channel-sending:empty {
+  display: none;
 }
 
 /* The band reaches 8 above and below the message, and its margin takes that room back, so that it moves nothing. */

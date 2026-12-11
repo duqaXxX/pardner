@@ -1,5 +1,5 @@
 /**
- * The types and names of a composer's files, with no DOM: a type is told by the name's extension as Swift's `UTType(filenameExtension:)`
+ * The types and names of a composer's files, with no DOM: a type is told by the name's extension as `UTType(filenameExtension:)`
  * does, the kind of a picture by its first bytes (Chromium's own sniff is not reachable from a page), and a picture's name takes the
  * extension of the type it ends as.
  */

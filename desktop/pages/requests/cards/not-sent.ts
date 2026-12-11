@@ -1,4 +1,4 @@
-/** Why a message of a card or of the set-up form was not queued (`ComposerModel.line` of the Swift app). */
+/** Why a message of a card or of the set-up form was not queued. */
 import type { Sent } from "../../../host-interface.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 

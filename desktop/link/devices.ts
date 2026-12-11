@@ -1,7 +1,7 @@
 /**
  * The devices of a person and the bots' notes (device pairing design 3.3, 3.4, 3.6, 3.9, 3.10; P1
- * design 2.5): the list, the add with its one pending entry and the removal act, as the frozen app's
- * `PairingController+Devices` has them. Every act that changes the pairing takes a turn on the
+ * design 2.5): the list, the add with its one pending entry and the removal act.
+ * Every act that changes the pairing takes a turn on the
  * core's one queue, and reads the pairing again after each wait. `recordDevice` alone writes outside
  * the queue: it reads and writes with no wait between. The recovery's requests, which the link's
  * table takes from here too, are `recovery.ts`'s.

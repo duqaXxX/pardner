@@ -1,6 +1,6 @@
 /**
- * `pairing:change-relay` (connection notices design 4.3), ported from the frozen app's
- * `RelayAddressControllerTests`, and the form's address and key checks.
+ * `pairing:change-relay` (connection notices design 4.3)
+ * and the form's address and key checks.
  */
 import assert from "node:assert/strict";
 import { chmodSync } from "node:fs";

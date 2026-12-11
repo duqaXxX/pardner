@@ -1,5 +1,5 @@
 /**
- * What the recovery key's sheet does, apart from drawing (P9 design 4.3; the frozen app's `RecoverySheetModel`): the key's bytes,
+ * What the recovery key's sheet does, apart from drawing (P9 design 4.3): the key's bytes,
  * the typed-back key, when `Confirm` is possible, the one answer, the print of the public part and the wipe. The key is lent as
  * symbol values, made for one call and zeroed after it; there is no string of it. The link ends the sheet by changing the phase,
  * so a sheet that goes away answers nothing: only `Cancel`, Escape and `Confirm` answer.

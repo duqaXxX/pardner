@@ -1,5 +1,5 @@
 /**
- * The bot list and the label of a channel's composer (`ComposerModel`'s `query`, `matches`, `edited`, `mention`, `pick` and the keys of the
+ * The bot list and the label of a channel's composer and the keys of the
  * list): a leading `@` opens the list, a typed name followed by a space becomes the label, and the label is the bot's id kept apart from the
  * text. Pure: the state in, the state out. In a thread `@` is plain text and no list exists.
  */
@@ -229,7 +229,7 @@ export interface Press {
 /**
  * What the open list does with a key: Return and Tab pick the highlighted bot, Escape closes it, Up and Down move; `taken` says the list used the key.
  * Shift-Return, Shift-Tab, Shift-Up and Shift-Down (which extend the selection) and anything while an input method holds text are the field's, and
- * so is every key with the list closed. Right arrow is not the list's (it takes the suggestion in an empty field), as Swift's.
+ * so is every key with the list closed. Right arrow is not the list's (it takes the suggestion in an empty field).
  */
 export function listKey(state: Typing, env: Env, press: Press): { taken: boolean; state: Typing } {
   const untouched = { taken: false, state };

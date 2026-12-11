@@ -1,6 +1,6 @@
-/* The GitHub panel (`GithubPanelContent.swift`): the tabs, the rows of the three lists and the alert. Its header is the Files panel's. */
+/* The GitHub panel: the tabs, the rows of the three lists and the alert. Its header is the Files panel's. */
 
-/* With the repository's link the header is the narrow arrangement of `FilesPanel.swift`: the name and the age, then whose credentials and the link. */
+/* With the repository's link the header is the narrow arrangement of the Files panel's: the name and the age, then whose credentials and the link. */
 .pd-files-meta:has(.pd-github-page) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

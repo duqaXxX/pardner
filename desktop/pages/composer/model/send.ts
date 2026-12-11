@@ -1,6 +1,6 @@
 /**
- * What a send does (composer design 2, `ComposerModel.submit`): which of the five cases a draft is in and the kind each gives, the checks
- * in Swift's order, and the message the page hands to `composer:send` (without its files: the main process adds them).
+ * What a send does (composer design 2): which of the five cases a draft is in and the kind each gives, the checks
+ * in their order, and the message the page hands to `composer:send` (without its files: the main process adds them).
  */
 import { composedWith, type Outgoing } from "../../../composer-rules.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
@@ -79,7 +79,7 @@ export function canSend(context: Context, draft: Draft): boolean {
   return files || (draft.refs?.length ?? 0) > 0 || !blank(draft.text.replaceAll("￼", ""));
 }
 
-/** The send the draft asks for, or why there is none: the checks in Swift's order (`submit`). */
+/** The send the draft asks for, or why there is none: the checks in their order. */
 export function plan(context: Context, draft: Draft): Plan {
   if (!canSend(context, draft)) return { is: "nothing" };
   const { place } = context;

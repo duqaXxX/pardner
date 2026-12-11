@@ -1,6 +1,6 @@
 /**
  * `npm run menu-bar:images`: draws the menu bar item's images (P10 design 4.7) from the shapes of
- * the Swift app's `MenuBarMascot` (`app/Sources/Screens/MenuBarIcon.swift`) on a canvas of
+ * the mascot on a canvas of
  * Electron's (`menu-bar-draw.js`, which runs in a page), and writes them in `menu-bar/`, 1x and
  * 2x. They are committed: run it when the drawing changes, and look at what it wrote.
  *

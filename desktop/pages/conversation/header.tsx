@@ -1,5 +1,5 @@
 /**
- * The channel's header (`ChannelHeader.swift`): `#name` on one line, the buttons of the right column's panels and the `…` menu of the
+ * The channel's header: `#name` on one line, the buttons of the right column's panels and the `…` menu of the
  * channel's acts, popped through the host. A panel has its button while the column offers it.
  */
 import { useSyncExternalStore } from "react";

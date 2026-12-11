@@ -1,5 +1,5 @@
 /**
- * The message a draft makes (`ComposerModel.outgoing`, images in place design 4.1 and 4.2): the text with each picture marker written
+ * The message a draft makes (images in place design 4.1 and 4.2): the text with each picture marker written
  * as `[Image N]`, where each picture sits in it, the files the message carries under names that tell them apart, and the size of
  * the body the link will write from it.
  */

@@ -1,7 +1,7 @@
 /**
- * The formatting row (`FormattingRow` of the Swift app): bold to code block, as the reference composer orders them (`ROW`). A tool runs on the field
+ * The formatting row: bold to code block, as the reference composer orders them (`ROW`). A tool runs on the field
  * through the part; the ones on at its caret are drawn chosen. Paragraph style is a menu, and a link asks its address in a popover that is a
- * sibling of the field, so that its keys never reach the field's listener. The row is off together, as Swift's, while the composer cannot take text
+ * sibling of the field, so that its keys never reach the field's listener. The row is off together while the composer cannot take text
  * and while an input method composes.
  */
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";

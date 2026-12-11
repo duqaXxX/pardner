@@ -2,7 +2,7 @@
  * The named character references of Foundation's Markdown reader (cmark's table, 2,125 names, case sensitive, each ending in `;`
  * in the text): the name, `=`, and the code points of its text in hex, joined by `+`. Made on macOS 27.2.1 by reading
  * `x&name;y` through `AttributedString(markdown:)` for every name of the HTML5 list (Python's `html.entities.html5`), with
- * `entities-probe.swift`; every name of the list is known to it. One line for each initial.
+ * `test/desktop/markdown/fixtures/entities-probe.swift`; every name of the list is known to it. One line for each initial.
  */
 const TABLE = [
   "AElig=c6 AMP=26 Aacute=c1 Abreve=102 Acirc=c2 Acy=410 Afr=1d504 Agrave=c0 Alpha=391 Amacr=100 And=2a53 Aogon=104 Aopf=1d538 ApplyFunction=2061 Aring=c5 Ascr=1d49c Assign=2254 Atilde=c3 Auml=c4",

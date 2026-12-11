@@ -1,5 +1,5 @@
 /**
- * What a menu offers to delete and what the question about it says (deletion design 3.8; `DeletionModelTests.swift`): which message offers
+ * What a menu offers to delete and what the question about it says (deletion design 3.8): which message offers
  * what, the five subjects with their words, the sentence of a turn at work, and what each deletion lists.
  */
 import assert from "node:assert/strict";

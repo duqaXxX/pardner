@@ -1,5 +1,5 @@
 /**
- * The table window's page in a real window (`TableWindow.swift`, `TableWindowTests`): the whole table at its
+ * The table window's page in a real window: the whole table at its
  * natural widths, its title, `Copy`, the height the window takes, Escape and hostile text. Synthetic content.
  */
 import assert from "node:assert/strict";

@@ -1,7 +1,7 @@
 /**
  * A recovery with the recovery key apart from its drawing (P9 design 4.3): the form and the block pasted into it, the screen of each
- * step with its words, the answers, the earlier keys given up and the key typed. The cases of the Swift `RecoveryModelTests`; its
- * words are Swift's. Synthetic content.
+ * step with its words, the answers, the earlier keys given up and the key typed.
+ * Synthetic content.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

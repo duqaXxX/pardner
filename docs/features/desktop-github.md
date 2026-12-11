@@ -2,8 +2,7 @@
 
 Back to [Features](../features.md).
 
-The GitHub panel in the right column of the Electron app's main window (`desktop/pages/panels/github/`). The words and
-behaviours follow the Swift app's, in [The app: panels](app-panels.md).
+The GitHub panel in the right column of the Electron app's main window (`desktop/pages/panels/github/`).
 
 The Electron app is not shipped. What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link.
@@ -39,7 +38,7 @@ The functions of this page:
   GitHub, then its labels. A commit shows its subject over its short hash, author and day.
 - Past the issues the bot sends, the list ends with `Showing the <n> newest of <total> open issues.`. An empty list says
   `No open pull requests.`, `No issues.` or `No commits.`. A list the bot could not read has its sentence above it.
-- Before anything is read the panel says `No files read yet.`, as the Swift app does. While a request waits it says
+- Before anything is read the panel says `No files read yet.`. While a request waits it says
   `Waiting for <bot>…`; a bot too old gets `Update the bot to see its GitHub pull requests and issues here.`; an answer
   that is no list says `The GitHub lists could not be read.` over the old lists. The bot's refusal takes the place of
   the tabs and lists.
@@ -55,8 +54,8 @@ The functions of this page:
 
 ### Details
 
-- The title of an issue or of a pull request opens a card over the main window, as in the
-  [Swift app](app-panels.md). A pull request's title is text for a bot too old to read the card.
+- The title of an issue or of a pull request opens a card over the main window. A pull request's title is text for
+  a bot too old to read the card.
 - The card opens at once on what the list holds: `#n` and the title, the pills and the line of who opened it and when it
   was updated, and an issue's text, or `This issue has no description.`. It says `Waiting for <bot>…` until the bot
   answers.
@@ -90,8 +89,7 @@ The functions of this page:
 
 ### Details
 
-- In the Electron app a commit's subject in the `Commits` tab opens a card over the main window, as in the
-  [Swift app](app-panels.md#in-the-app-a-commit-of-the-github-panel-opens-in-a-card-with-its-files-and-diff). The card
+- In the Electron app a commit's subject in the `Commits` tab opens a card over the main window. The card
   holds the commits the tab showed when it opened, so a newer list does not reorder them.
 - The header is the subject, then the short hash, the author and the day, from the list. Below, once the bot answers:
   the message, `Author`, `Committer` when the name or the time differs, `Hash`, `Parents`, the count of the files

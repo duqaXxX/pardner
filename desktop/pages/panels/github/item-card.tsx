@@ -1,5 +1,5 @@
 /**
- * The issue and pull request card (`GithubItemView` of the Swift app) in the GitHub card's frame: the title and the header's lines, from
+ * The issue and pull request card in the GitHub card's frame: the title and the header's lines, from
  * the list's copy until the bot answers, then a pull request's checks, the references, the body, its files and the comments. What it keeps
  * is `item.ts`'s. A bot's name and everything GitHub holds are another device's text: React children and attribute values, marked.
  */
