@@ -9,6 +9,15 @@ is a program of its own, with its own folder and its own process; the commands b
 the `pardner` command. This part has no numbered steps, so the steps of Parts 1 to 6 keep their
 numbers.
 
+The relay comes in the same package as the bot, and the two are installed separately.
+`npm install -g pardner` puts the code of both on disk but creates no relay and starts none: a relay
+exists only once `pardner relay init` below has made its folder, and serves only while
+`pardner relay serve` or its service runs. A bot does not need a relay of its own. One relay serves
+several bots, each with a pairing of its own (the instances of
+[Part 6](second-instance.md#part-6-a-second-instance), or the bots of other Macs), and a bot can
+pair with a relay that another copy of pardner runs, or that someone else runs. Which relays an
+update restarts is under [Which copy updates](updating.md#which-copy-updates).
+
 Make the relay's folder once:
 
 ```bash
