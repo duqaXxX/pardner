@@ -80,6 +80,13 @@ turns finish (up to 29 minutes), since all of them run the package folder the in
 offer names them (`Instance <name> runs the same copy and restarts too.`). An instance on another
 copy is not touched.
 
+An update restarts a relay service only when it is running from the copy the install replaced, at
+once and without waiting for turns (step 3 above). A relay whose service runs from another copy
+(the relay of a [development copy](second-instance.md#a-development-copy-beside-the-release), say)
+keeps its version. A relay service of the replaced copy that is not running at that moment gets no
+restart, and its next start runs the new version. A bot and a relay therefore update together only
+when their services run from the same copy, whichever relay the bot is paired with.
+
 ### When npm fails
 
 Nothing changes and the old version keeps running. The offer becomes the sentence of the failure
