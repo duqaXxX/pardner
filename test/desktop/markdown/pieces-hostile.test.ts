@@ -137,7 +137,7 @@ for (const [name, build] of Object.entries(FILE_GROWTH)) {
   });
 }
 
-test("a file whose image references draw more address than its bound is refused, a message is not", () => {
+test("a file or a message whose image references draw more address than its bound is refused", () => {
   const defined = `[a]: http://x.com/${"a".repeat(1_000)}\n\n`;
   const address = "http://x.com/".length + 1_000;
   const most = Math.floor((FILE_BOUNDS.addresses ?? 0) / address);
@@ -151,7 +151,19 @@ test("a file whose image references draw more address than its bound is refused,
   assert.equal(parse(cells, FILE_BOUNDS).type, "refused");
   const message = `${defined}${"![a] - ".repeat(most + 1)}`;
   assert.ok(message.length < 16_000);
-  assert.equal(parse(message).type, "read");
+  assert.equal(parse(message).type, "refused");
+  assert.equal(parse(`${defined}${"![a] - ".repeat(most)}`).type, "read");
+});
+
+test("a message of 16,000 characters that names one long address in each of its references is refused (issue #445)", () => {
+  // As measured on 2026-12-11: about 9.1 million characters of addresses asked by a message within its bound.
+  const definition = `[a]: http://x.com/${"a".repeat(9_000)}\n\n`;
+  const message = `${definition}${"![a] - ".repeat(Math.floor((16_000 - definition.length) / 7))}`;
+  assert.ok(message.length <= 16_000);
+  assert.equal(parse(message).type, "refused");
+  // An ordinary message with a few pictures is read: twenty images of two hundred characters.
+  const ordinary = `[a]: http://x.com/${"a".repeat(180)}\n\n${"![a] - ".repeat(20)}`;
+  assert.equal(parse(ordinary).type, "read");
 });
 
 test("a wide table of short rows is refused before its cells are all built", () => {

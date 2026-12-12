@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { RenamedOnly, writeFileAtomic } from "../../src/platform-node/key-file.ts";
+import { isRecord } from "../../src/values.ts";
 
 // `O_EXLOCK` of macOS's `open(2)`, as `src/core/lock.ts` takes it: `flock(LOCK_EX | LOCK_NB)` on the
 // descriptor, which the kernel drops when the process dies. Node has no `flock`.
@@ -186,10 +187,6 @@ export function jsonObject(data: Uint8Array): Record<string, unknown> | undefine
     return undefined;
   }
 }
-
-/** Whether `value` is a JSON object: not null, not an array. */
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Exactly `size` bytes written in lowercase hexadecimal, as bytes, or `undefined`. */
 export function bytesOfHex(value: unknown, size?: number): Uint8Array | undefined {

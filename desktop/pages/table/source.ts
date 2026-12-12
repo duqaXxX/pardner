@@ -14,8 +14,8 @@ export function tableOf(
   text: string,
   piece: number,
 ): { table: Table; links: readonly string[] } | undefined {
-  // A message is read whatever its images' addresses add; a file past that bound is drawn as text, with no table.
-  const decision = parse(text, { ...FILE_BOUNDS, addresses: Number.POSITIVE_INFINITY });
+  // A message and a file are both refused past the bound of addresses, so a text that opened this window is read again within it.
+  const decision = parse(text, FILE_BOUNDS);
   if (decision.type !== "read") return undefined;
   const body = decision.pieces[piece]?.body;
   return body?.type === "table" ? { table: body.table, links: decision.links } : undefined;

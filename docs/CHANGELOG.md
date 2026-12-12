@@ -7,10 +7,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A message whose image references draw more than 256,000 characters of addresses is drawn as written, as a file past that bound already was: a message of 16,000 characters could name one long address and reference it many times, and ask for about 9.1 million characters (#445).
 - The Electron app's link store (`desktop/link/link-store.ts`) no longer loses ids it had confirmed when a write of `link-ids` fails: the new ids are written at their place and flushed before the file is cut to its new length, so a write that fails before any byte lands leaves the file as it was. A write that fails part-way through, over ids already stored, can leave those half replaced, where it lost them all before (#423).
 
 ### Changed
 
+- The Electron app's link uses `isRecord` of `src/values.ts` and no longer keeps a copy of its own; its import rule lets `desktop/link/` import that file (#423).
 - The project's Node is 26.15.0 (`.node-version`), a security release of 2026-12-07 (issue #437).
 - `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.341, which bundles Claude Code 2.1.341 (issue #441). The
   release probe certified it on 2026-12-11 against 0.3.337: the SDK surface table holds, no claim is broken and the

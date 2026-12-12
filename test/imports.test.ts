@@ -142,9 +142,10 @@ export function refusal(file: string, specifier: string): string | null {
 }
 
 // What the link may import of the repository, beside its own files (P1 design 2.1): the contract with
-// the pages and the main process, and the three folders of `src/` the app shares with the bot.
+// the pages and the main process, the three folders of `src/` the app shares with the bot, and `src/values.ts`,
+// which imports nothing and which any layer may use.
 const LINK_MAY =
-  /^(desktop\/link\/|desktop\/(host-interface|link-wire|recovery-text)\.ts$|src\/(protocol|platform-node|relay-link)\/)/;
+  /^(desktop\/link\/|desktop\/(host-interface|link-wire|recovery-text)\.ts$|src\/(protocol|platform-node|relay-link)\/|src\/values\.ts$)/;
 
 /** `file`, a path under `desktop/link/` from the repository's root, may import `specifier`: null, or why not. */
 export function linkRefusal(file: string, specifier: string): string | null {
@@ -156,7 +157,7 @@ export function linkRefusal(file: string, specifier: string): string | null {
   const target = posix.normalize(posix.join(posix.dirname(file), specifier));
   return LINK_MAY.test(target)
     ? null
-    : "the link imports its own files, the contract and the shared folders of src alone";
+    : "the link imports its own files, the contract, the shared folders of src and src/values.ts alone";
 }
 
 test("the scan reads every form of import", () => {
@@ -365,7 +366,7 @@ test("the shared dial imports node:crypto, node:tls and the protocol; the relay 
   assert.ok(refusal("protocol/ids.ts", "../relay-link/tls.ts"));
 });
 
-test("the app's link imports its own files, the contract, the protocol, its platform and the dial alone", () => {
+test("the app's link imports its own files, the contract, the protocol, its platform, the dial and the shared values alone", () => {
   const link = (specifier: string) => linkRefusal("desktop/link/connection.ts", specifier);
   for (const allowed of [
     "node:tls",
@@ -376,6 +377,7 @@ test("the app's link imports its own files, the contract, the protocol, its plat
     "../../src/protocol/index.ts",
     "../../src/platform-node/platform.ts",
     "../../src/relay-link/tls.ts",
+    "../../src/values.ts",
   ])
     assert.equal(link(allowed), null, allowed);
   for (const refused of [
@@ -389,6 +391,7 @@ test("the app's link imports its own files, the contract, the protocol, its plat
     "../../src/chat/relay/connection.ts",
     "../../src/relay/journal.ts",
     "../../src/core/state.ts",
+    "../../src/values.ts.bak",
     "../../test/support/temp.ts",
   ])
     assert.ok(link(refused), refused);
