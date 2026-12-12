@@ -15,16 +15,29 @@
 // node_modules/.package-lock.json, or "none">`: the hook (git-hooks/pre-push, private) builds the
 // same line. A whole run that fails deletes it.
 //
+// With `PARDNER_TEST_SKIP_DIRS` set (directories directly under `test/`, comma-separated; see
+// test-files.mjs) the run leaves those directories out, is not a whole run and records no pass.
+//
 //   node .github/scripts/run-tests.mjs [more node --test arguments...]
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chownSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { SKIP_VARIABLE, testPatterns } from "./test-files.mjs";
 
 const PREFIX = "pardner-";
 /** The file in the git dir that holds the tree a whole run passed on. */
 const MARKER = "pardner-suite-passed";
+
+// Before the temp folder is made: a name that is no directory of `test/` ends the run with nothing to clean.
+let patterns;
+try {
+  patterns = testPatterns(process.env[SKIP_VARIABLE], "test");
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 const base = process.platform === "win32" ? join(tmpdir(), "pt-") : "/tmp/pt-";
 let folder;
@@ -76,12 +89,13 @@ function cleanKey() {
   return `${tree} ${process.version} ${installed}`;
 }
 
-// A whole run: the suite's own files and no other test selection. A test flag in NODE_OPTIONS
-// reaches the `node --test` started below, and NODE_TEST_CONTEXT makes it run no tests at all.
+// A whole run: the suite's own files and no other test selection (no directory left out either). A
+// test flag in NODE_OPTIONS reaches the `node --test` started below, and NODE_TEST_CONTEXT makes it run no tests at all.
 const wholeRun =
   process.argv.length === 2 &&
   !process.env.CI &&
   !process.env.NODE_TEST_CONTEXT &&
+  (process.env[SKIP_VARIABLE] ?? "") === "" &&
   !/--test/.test(process.env.NODE_OPTIONS ?? "");
 
 // Taken before the suite, and checked again after it: the tree that passed is the one recorded.
@@ -130,7 +144,7 @@ function finish(code) {
 // `--test-name-pattern`) that comes after them.
 const child = spawn(
   process.execPath,
-  ["--test", "--test-timeout=300000", ...process.argv.slice(2), "test/**/*.test.ts"],
+  ["--test", "--test-timeout=300000", ...process.argv.slice(2), ...patterns],
   {
     stdio: "inherit",
     env: { ...process.env, TMPDIR: folder, TMP: folder, TEMP: folder },

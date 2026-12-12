@@ -12,9 +12,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The `SDK release watch` runs the suite on a macOS runner with no container, as `ci.yml` does: in the Linux container 28 of 13,277 tests failed on 2026-12-12 for the platform alone, none under `test/agent`, `test/probe` or `test/fixtures.test.ts`, and the run was red every day since 2026-12-06. The job `test` has `cache-mode: none`, a 30 minute limit and a read-only token, and the release's code runs in one step, `npm test`, whose result the job reads as `steps.suite.outcome`. The run no longer fails when the latest release is the pinned one. `test/github/workflows.test.ts` guards these rules in place of the container rules of #211. CI gains a fourth macOS test job, `Node floor tests (macOS)`, that runs `npm test` on the Node of `.node-version-floor` (26.5.1, the floor `engines.node` names), since the container was the one run of the suite on that Node; `Tests (macOS)` waits for it. The job runs the suite without `test/desktop/`: the npm package ships `dist` only and the code of `desktop/` runs on Electron's own Node, and on 2026-12-12 the suite on 26.5.1 passed 13,213 tests and failed one, in `test/desktop/markdown/inline-structure.test.ts`. `.github/scripts/run-tests.mjs` reads `PARDNER_TEST_SKIP_DIRS`, a comma-separated list of directories directly under `test/` (Node has no flag that leaves a folder out), builds the file list itself, ends at once on a name that is no directory of `test/`, and records no pass for such a run; the floor job sets it to `desktop`, and `test/github/workflows.test.ts` holds that no other job sets it. The job runs the pinned SDK, so a new release together with the floor is first run in the pull request that moves the pin. Its time is read from the first runs: on four green pull request runs of 2026-12-11 and 12, `Node tests` took 525 to 704 s, `Desktop tests` 779 to 909 s and `Electron Node tests` 241 to 289 s (#459).
 - The Electron app's link uses `isRecord` of `src/values.ts` and no longer keeps a copy of its own; its import rule lets `desktop/link/` import that file (#423).
 - The project's Node is 26.15.0 (`.node-version`), a security release of 2026-12-07 (issue #437).
-- `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.341, which bundles Claude Code 2.1.341 (issue #441). The
+- `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.346, which bundles Claude Code 2.1.346 (issue #459). The
+  release probe certified it on 2026-12-12 against 0.3.341: the SDK surface table holds, no claim is broken, the
+  release offers the same commands and every stream shape the run produced is in the fixtures or accepted, so no
+  fixture was recorded again and `probe/accepted-shapes.json` is unchanged. `sdk.d.ts` gains
+  `BaseHookInput.context_window`, `BaseHookInput.model`, `Options.settingsDelivery`,
+  `ResolveSettingsOptions.readRegistryPolicy` and `SDKControlInitializeResponse.settings_applied`, which nothing
+  reads. Claim P47 was not proven, as it comes and goes. `npm test` passes on the Mac with it (13,198 passed, 0
+  failed, 2026-12-12), where the `SDK release watch` ran it in a Linux container and reported `fail`.
+- `@anthropic-ai/claude-agent-sdk` was moved to 0.3.341, which bundles Claude Code 2.1.341 (issue #441). The
   release probe certified it on 2026-12-11 against 0.3.337: the SDK surface table holds, no claim is broken and the
   release offers the same commands. Nine stream shapes the Claude back end does not read are accepted in
   `probe/accepted-shapes.json`: four on `rate_limit_event`, `tasks[].accepts_messages` and `waiting_task_ids` on a
@@ -25,7 +34,7 @@ All notable changes to this project are documented here. The format follows
   and a short reference instead of its folder's name, so the probe's `L10` scene starts its receiver with `--name` and
   the claim holds. Claim P47 (a `prompt_suggestion` after a second turn) was not proven, as it comes and goes.
 - The CI job `Desktop tests (macOS)` runs only the real-window files of `test/desktop/` (`npm run test:desktop -- --windows-only`): its `.test.ts` files are the ones `npm test` already runs in `Node tests (macOS)`, and ran twice. They were 71% of the tests and 12% of the time (measured on the Mac mini, 2026-12-11; about 70 s of the hosted runner's job is an estimate). `npm run test:desktop` without the flag runs both, as before.
-- CI runs the macOS tests as three jobs at once (`npm test`, `npm run test:desktop`, `npm run test:electron-node`) and a fourth job, `Tests (macOS)`, that reports their result under the name the main ruleset requires, so a pull request waits for the slowest of them. In series they took 28 min 49 s on pull request #446.
+- CI runs the macOS tests as four jobs at once (`npm test`, `npm run test:desktop`, `npm run test:electron-node` and `npm test` again on the Node floor) and a fifth job, `Tests (macOS)`, that reports their result under the name the main ruleset requires, so a pull request waits for the slowest of them. In series they took 28 min 49 s on pull request #446.
 
 ### Removed
 

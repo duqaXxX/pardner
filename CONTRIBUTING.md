@@ -161,7 +161,8 @@ npm run check
 `npm run check` runs Biome (`biome check .`), `tsc --noEmit` and `tsc -p src/protocol/tsconfig.json
 --noEmit` (the protocol package, apart), and the tests. They need Node 26.5.1 or
 later, the `engines` of `package.json` that the installed package needs too; CI runs the exact
-version in `.node-version`, and a test holds it at or above that floor. Node runs the tests
+version in `.node-version`, and a test holds it at or above that floor. One job, `Node floor tests (macOS)`,
+runs `npm test` again on the floor itself, the version in `.node-version-floor`, which a test holds equal to it, and skips `test/desktop/`, whose code runs on Electron's Node. Node runs the tests
 from the sources, with the types stripped, so they need no build; they start no Claude Code process
 and open no connection. One file: `node --test test/config.test.ts`. `npm run format` applies
 Biome's fixes, and `npm run build` compiles `src/` to `dist/`.
@@ -173,15 +174,16 @@ two suites on one machine do not see each other's files. The run fails when a te
 with no `--test` flag in `NODE_OPTIONS`, that passes on a clean git tree writes the tree's hash, the
 Node version and a hash of `node_modules/.package-lock.json` to `pardner-suite-passed` in the
 checkout's git dir, for a hook that wants to skip a second run of the same tree. A whole run that
-fails deletes that file.
+fails deletes that file. `PARDNER_TEST_SKIP_DIRS=desktop npm test` leaves the named directories of
+`test/` out (the floor job's run); such a run records no pass, and a name that is no directory ends it.
 
 Prose, comments and commit messages are English; `test/docs.test.ts` (markdown) and
 `test/english.test.ts` (source comments) fail on an Italian paragraph.
 
 CI runs the tests on macOS, the one system the daemon supports, and lint and types on Linux, which
-claims no support. `Tests (macOS)` reports three jobs that run at once: `npm test`, the app's windows and packed sets
+claims no support. `Tests (macOS)` reports four jobs that run at once: `npm test`, `npm test` again on the Node floor, the app's windows and packed sets
 (`npm run test:desktop`) and the protocol, platform and relay tests on Electron's Node (`npm run
-test:electron-node`; [Building the app](#building-the-app)). It fails when any of the three does, and it is
+test:electron-node`; [Building the app](#building-the-app)). It fails when any of the four does, and it is
 the check the main ruleset requires by that name. `Sensitive-data scan` checks the pushed diff for secrets and private
 text (`.github/scripts/scan-sensitive-diff.sh`). CodeQL (`codeql.yml`) and `published-text-scan.yml`,
 which scans the text of issues, pull requests and comments, are workflows of their own. A pull
@@ -473,7 +475,7 @@ message another session sends to a receiver that asks. A FELL claim means
 the row leaves the page or changes, in the pull request that moves the pin.
 
 The **SDK release watch** workflow (`.github/workflows/sdk-release-watch.yml`) reads, every day,
-the latest `@anthropic-ai/claude-agent-sdk` release from the npm registry, runs `npm test` on it,
+the latest `@anthropic-ai/claude-agent-sdk` release from the npm registry, runs `npm test` on it on a macOS runner,
 and keeps one issue labelled `sdk release` and `priority: high` with the versions, the outcome and
 the checks left to do by hand (`.github/scripts/watch-sdk-release.sh`,
 `.github/scripts/sdk-release-report.mjs`). The body is rewritten on each run; a comment is added

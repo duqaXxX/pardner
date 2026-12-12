@@ -65,28 +65,27 @@ export default async function (running: Running) {
   await waitFor("the new content", async () => (await run(settings, "window.told")) === 1);
   const general = await run(settings, "host.windowContent()");
 
-  // The appearance is the stored setting, whoever writes it, and a page hears it as its colour scheme.
+  // The appearance is the stored setting, whoever writes it, and a page follows it as its colour scheme. The page's own state is
+  // what is waited on and read: a `change` event of the colour scheme was lost on the hosted runner and once in six runs on a Mac
+  // (`[true]`: Dark heard, Light never, not even after 60 s), and Chromium decides that, not the app (#458).
   const prefersDark = `matchMedia("(prefers-color-scheme: dark)")`;
-  await run(
-    main,
-    `window.schemes = []; ${prefersDark}.addEventListener("change", (e) => window.schemes.push(e.matches)); true`,
-  );
+  const pageIsDark = async (dark: boolean) => (await run(main, `${prefersDark}.matches`)) === dark;
   press("Dark", main);
   await waitFor(
     "the stored Dark",
     async () => (await run(main, "host.prefs()")).appearance === "Dark",
   );
+  await waitFor("the page in the dark scheme", () => pageIsDark(true));
   const dark = marks();
   await run(settings, `host.setPrefs({ appearance: "Light" }).then(() => 1)`);
+  await waitFor("the page in the light scheme", () => pageIsDark(false));
   const light = marks();
   // And back to the Mac's own, which the page then follows.
   press("System", main);
   await waitFor("the Mac's appearance", () => nativeTheme.themeSource === "system");
-  await waitFor(
-    "the page in the Mac's appearance",
-    async () => (await run(main, `${prefersDark}.matches`)) === nativeTheme.shouldUseDarkColors,
+  await waitFor("the page in the Mac's appearance", () =>
+    pageIsDark(nativeTheme.shouldUseDarkColors),
   );
-  const schemes = await run(main, "window.schemes");
 
   // Undo and Redo: the native field's history in the window in front, and `window:edit` to it alone.
   await run(main, opening(CONTENT.composer));
@@ -146,7 +145,6 @@ export default async function (running: Running) {
     started,
     dark,
     light,
-    schemes,
     typed,
     edits,
     sent,

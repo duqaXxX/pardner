@@ -15,6 +15,7 @@ test("the main window has no title bar, and a late page shows the states told be
     first: string | null;
     bar: { position: { x: number; y: number } | null; frame: number };
     late: { dot: string } | null;
+    lateState?: unknown;
     form?: { position: unknown; frame: number };
     settings?: Record<string, unknown>;
     place: {
@@ -27,7 +28,11 @@ test("the main window has no title bar, and a late page shows the states told be
   };
   assert.equal(live.first, "unpaired");
   assert.deepEqual(live.bar, { position: { x: 9, y: 9 }, frame: 0 });
-  assert.deepEqual(live.late, { dot: "Other relay key" });
+  assert.deepEqual(
+    live.late,
+    { dot: "Other relay key" },
+    `the page then: ${JSON.stringify(live.lateState)}`,
+  );
   assert.ok(live.form, "the form window opened");
   assert.equal(live.form.position, null);
   assert.ok(live.form.frame > 0, "the form keeps its title bar");

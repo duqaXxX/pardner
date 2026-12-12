@@ -24,13 +24,16 @@ interface Run {
 /**
  * The environment of a run the way a contributor's terminal has it, whatever starts this suite: a
  * hook hands every git an absolute `GIT_DIR`, CI sets `CI`, and a test file started by
- * `node --test` carries `NODE_TEST_CONTEXT`, which makes a nested `node --test` run no tests.
+ * `node --test` carries `NODE_TEST_CONTEXT`, which makes a nested `node --test` run no tests; the
+ * floor job's `PARDNER_TEST_SKIP_DIRS` would make a scratch suite refuse a directory it has not.
  */
 function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const name of Object.keys(env)) if (name.startsWith("GIT_")) delete env[name];
   delete env.NODE_TEST_CONTEXT;
   delete env.CI;
+  // The floor job sets it for its own run, and a scratch suite has no `desktop` directory.
+  delete env.PARDNER_TEST_SKIP_DIRS;
   return Object.assign(env, extra);
 }
 
@@ -522,4 +525,47 @@ test("fails on request", () => { if (process.env.FAIL) throw new Error("red"); }
 
   assert.equal((await start(flaky, [], { FAIL: "1" }).done).code, 1);
   assert.ok(!existsSync(markerPath(flaky)), "a failing whole run left the record");
+});
+
+const unsetOrEmpty: Record<string, string>[] = [{}, { PARDNER_TEST_SKIP_DIRS: "" }];
+
+const RED = `import { test } from "node:test";\ntest("x", () => { throw new Error("red"); });\n`;
+
+test("PARDNER_TEST_SKIP_DIRS leaves a directory of test/ out, and the run records no pass", async () => {
+  const files = { ok: PASSING };
+  const raw = { "test/skipped/red.test.ts": RED, "test/kept/ok.test.ts": PASSING };
+  // The directory is run when the variable is unset or empty.
+  for (const env of unsetOrEmpty) {
+    const root = repository(files, raw);
+    assert.equal((await start(root, [], env).done).code, 1, JSON.stringify(env));
+  }
+  const skipping = repository(files, raw);
+  assert.equal((await start(skipping, [], { PARDNER_TEST_SKIP_DIRS: "skipped" }).done).code, 0);
+  assert.ok(!existsSync(markerPath(skipping)), "a run that skipped a directory was recorded");
+
+  // Unset or empty is a whole run as before: its pass is recorded.
+  for (const env of unsetOrEmpty) {
+    const whole = repository(files, { "test/kept/ok.test.ts": PASSING });
+    assert.equal((await start(whole, [], env).done).code, 0);
+    assert.ok(
+      existsSync(markerPath(whole)),
+      `a whole run with ${JSON.stringify(env)} left no record`,
+    );
+  }
+});
+
+test("a run that skipped a directory leaves the record of an earlier whole run alone", async () => {
+  const root = repository({ ok: PASSING }, { "test/skipped/ok.test.ts": PASSING });
+  assert.equal((await start(root).done).code, 0);
+  assert.ok(existsSync(markerPath(root)));
+  assert.equal((await start(root, [], { PARDNER_TEST_SKIP_DIRS: "skipped" }).done).code, 0);
+  assert.ok(existsSync(markerPath(root)), "a partial run deleted the record");
+});
+
+test("PARDNER_TEST_SKIP_DIRS naming no directory of test/ ends the run at once, naming it", async () => {
+  const root = repository({ ok: PASSING }, { "test/skipped/red.test.ts": RED });
+  const { code, stderr } = await start(root, [], { PARDNER_TEST_SKIP_DIRS: "skiped" }).done;
+  assert.equal(code, 1);
+  assert.match(stderr, /"skiped"/);
+  assert.ok(!existsSync(markerPath(root)), "a refused run was recorded");
 });

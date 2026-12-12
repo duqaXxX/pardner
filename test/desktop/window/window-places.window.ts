@@ -17,7 +17,11 @@ const MOVE: Rectangle = { x: 37, y: 61, width: 987, height: 603 };
 let outcome: Outcome;
 let restarted: Outcome;
 let live: {
+  /** What the scenario saw of each window and of the area, for a failure's message. */
+  detail: { windows: Record<string, unknown> };
   area: Rectangle;
+  /** The work area read before and after each window opened, by the window's name. */
+  areas: Record<string, Rectangle[]>;
   main: Rectangle;
   again: Rectangle;
   form: Rectangle;
@@ -46,6 +50,19 @@ const centred = (area: Rectangle, { width, height }: Rectangle) => ({
   y: Math.max(area.y, Math.round(area.y + (area.height - height) / 2)),
 });
 const at = ({ x, y }: Rectangle) => ({ x, y });
+/**
+ * The place a window opened at is the one centred in the area as it was when it opened: the area read before and
+ * after the open both count, the first that matches is the expected one (the other when none does, for the message).
+ */
+type Place = { x: number; y: number };
+const expectedPlace = (
+  name: string,
+  bounds: Rectangle,
+  place: (area: Rectangle) => Place,
+): Place => {
+  const wanted = (live.areas[name] ?? [live.area]).map(place);
+  return wanted.find((one) => one.x === bounds.x && one.y === bounds.y) ?? (wanted[0] as Place);
+};
 const beside = ({ x, y }: Rectangle) => ({ x: x + 20, y: y + 20 });
 
 test("the scenario ran to its end", () => {
@@ -64,11 +81,21 @@ test("a window opens centred on the main window's screen", () => {
     table: live.tables[0] as Rectangle,
     file: live.file,
   }))
-    assert.deepEqual(at(bounds), centred(live.area, bounds), name);
+    assert.deepEqual(
+      at(bounds),
+      expectedPlace(name, bounds, (area) => centred(area, bounds)),
+      `${name} ${JSON.stringify({ ...live.detail, windows: undefined, window: live.detail.windows[name] })}`,
+    );
 });
 
 test("New issue opens 40 points under the top, centred across", () => {
-  assert.deepEqual(at(live.issue), { x: centred(live.area, live.issue).x, y: live.area.y + 40 });
+  assert.deepEqual(
+    at(live.issue),
+    expectedPlace("issue", live.issue, (area) => ({
+      x: centred(area, live.issue).x,
+      y: area.y + 40,
+    })),
+  );
 });
 
 test("the next reply or table opens 20 points from the one before it", () => {

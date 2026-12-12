@@ -44,8 +44,7 @@ test("the Appearance mark follows the stored setting, written by the menu or by 
   assert.equal(live.started, "system", "the default follows the Mac");
   assert.deepEqual(live.dark, [false, false, true]);
   assert.deepEqual(live.light, [false, true, false]);
-  // Dark then Light, each heard by a page as a change of its colour scheme; `System` adds one on a dark Mac.
-  assert.ok((live.schemes as boolean[]).includes(false), JSON.stringify(live.schemes));
+  // The scenario waited for the page to be in the dark scheme after Dark, the light one after Light, and the Mac's after System.
 });
 
 test("Undo and Redo move a native field's history, and are told to the window in front alone", () => {
