@@ -1,7 +1,7 @@
 # Runs on every pull request, and on main for the commits a release can be tagged on (see `on`
 # below). The jobs are kept separate: a leak is not a reason to stop reporting a broken test, nor the
 # reverse, so a red check names what broke. The tests run on macOS alone, the one system the daemon
-# supports, as three jobs at once and a fourth, `Tests (macOS)`, that reports their result; lint and
+# supports, as four jobs at once and a fifth, `Tests (macOS)`, that reports their result; lint and
 # types run on Linux, which claims no support. The main ruleset requires three checks by name:
 # `Sensitive-data scan`, `Types and lint` and `Tests (macOS)`.
 name: CI
@@ -75,9 +75,10 @@ jobs:
       # suite (the macOS test jobs below).
       - run: npm run typecheck
 
-  # The unit tests, on macOS alone. They start no Claude Code process and open no connection. They run as three jobs
+  # The unit tests, on macOS alone. They start no Claude Code process and open no connection. They run as four jobs
   # at once, so that a pull request waits for the slowest of them and not for their sum (28 min 49 s in
-  # series, 2026-12-11: 10 min, 13.5 min and 4 min). Each installs and fetches Electron for itself.
+  # series, 2026-12-11: 10 min, 13.5 min and 4 min, before the run on the Node floor was added). Each installs
+  # and fetches Electron for itself.
   node-tests:
     name: Node tests (macOS)
     runs-on: macos-latest
@@ -131,13 +132,37 @@ jobs:
       - run: npm run test:electron-node
         timeout-minutes: 15
 
+  # The unit tests a second time, on the floor `engines.node` names (`.node-version-floor`): the project's Node is
+  # `.node-version`, and nothing else runs the suite on the oldest Node the package says it supports.
+  node-floor-tests:
+    name: Node floor tests (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No npm cache: a restored cache is code the job runs that no commit reviewed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version-floor
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run electron:fetch
+      # Without `test/desktop/`: the npm package ships `dist` only and the code of `desktop/` runs on Electron's own
+      # Node, so the floor is no claim about it (one test of `test/desktop/markdown/` failed on 26.5.1 on 2026-12-12).
+      # `node-tests` still runs every file.
+      - run: npm test
+        timeout-minutes: 30
+        env:
+          PARDNER_TEST_SKIP_DIRS: desktop
+
   # The required check of the main ruleset keeps its name, `Tests (macOS)`, so that the ruleset needs no change; this job
-  # runs nothing and is the one place that says whether the three above passed. `if: always()` is what keeps it
+  # runs nothing and is the one place that says whether the four above passed. `if: always()` is what keeps it
   # from being skipped when one of them fails: a skipped required check counts as passing. Anything but `success`
   # (failed, cancelled, skipped) fails it.
   tests-result:
     name: Tests (macOS)
-    needs: [node-tests, desktop-tests, electron-node-tests]
+    needs: [node-tests, desktop-tests, electron-node-tests, node-floor-tests]
     if: always()
     runs-on: ubuntu-latest
     steps:

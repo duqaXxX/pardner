@@ -16,8 +16,8 @@ from. A new SDK release is checked against this table before it is pinned.
 Read against `@anthropic-ai/claude-agent-sdk` 0.3.296 (bundled Claude Code 2.1.296), its
 declarations in `sdk.d.ts` and the
 [Agent SDK reference for TypeScript](https://code.claude.com/docs/en/agent-sdk/typescript) on
-2026-10-10. The release probe found every row in 0.3.341 (bundled Claude Code 2.1.341) on
-2026-12-11.
+2026-10-10. The release probe found every row in 0.3.346 (bundled Claude Code 2.1.346) on
+2026-12-12.
 
 ## How to read it
 

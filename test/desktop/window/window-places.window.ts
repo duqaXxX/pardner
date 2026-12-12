@@ -17,6 +17,8 @@ const MOVE: Rectangle = { x: 37, y: 61, width: 987, height: 603 };
 let outcome: Outcome;
 let restarted: Outcome;
 let live: {
+  /** What the scenario saw of each window and of the area, for a failure's message. */
+  detail: { windows: Record<string, unknown> };
   area: Rectangle;
   main: Rectangle;
   again: Rectangle;
@@ -64,7 +66,11 @@ test("a window opens centred on the main window's screen", () => {
     table: live.tables[0] as Rectangle,
     file: live.file,
   }))
-    assert.deepEqual(at(bounds), centred(live.area, bounds), name);
+    assert.deepEqual(
+      at(bounds),
+      centred(live.area, bounds),
+      `${name} ${JSON.stringify({ ...live.detail, windows: undefined, window: live.detail.windows[name] })}`,
+    );
 });
 
 test("New issue opens 40 points under the top, centred across", () => {

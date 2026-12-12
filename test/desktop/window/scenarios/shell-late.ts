@@ -47,6 +47,15 @@ export default async function (running: Running) {
   const late = await seen(
     `document.querySelector(".pd-otherkey") && { dot: document.querySelector(".pd-side-dot").ariaLabel }`,
   );
+  // For a red run's message (issue #458): what the page showed when it never showed the element.
+  const lateState =
+    late === null
+      ? await window.webContents.executeJavaScript(
+          `({ href: location.href, readyState: document.readyState,
+            phase: document.querySelector(".pd-gate")?.dataset.phase,
+            body: (document.body?.innerText ?? "").slice(0, 300) })`,
+        )
+      : undefined;
   await windows.open({ kind: "form", form: { is: "create" } });
   const form = appWindows(running).find((other) => other !== window);
   // The main window's screen is stood in by an area of the run's own: with one display, where the system puts a window
@@ -104,6 +113,7 @@ export default async function (running: Running) {
     first,
     bar,
     late,
+    lateState,
     form: form && {
       position: form.getWindowButtonPosition(),
       frame: titleBar(form),

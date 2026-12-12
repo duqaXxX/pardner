@@ -205,7 +205,16 @@ export async function openPage(
             if (ok || Date.now() > end) resolve(ok); else setTimeout(poll, 2); };
           poll(); })`,
       );
-      if (!holds) throw new Error(`still not true after ${ms} ms: ${expression}`);
+      if (holds) return;
+      // A red run in CI says what the page showed then; a snapshot that fails is said too, and the error stays the original.
+      const snapshot = await evaluate<unknown>(
+        `({ href: location.href, readyState: document.readyState,
+          body: (document.body?.innerText ?? "").slice(0, 300) })`,
+      ).then(
+        (page) => JSON.stringify(page),
+        (error: unknown) => `not taken: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new Error(`still not true after ${ms} ms: ${expression}\npage then: ${snapshot}`);
     },
     text: (selector) => evaluate(`${first(selector)}?.textContent ?? null`),
     style: (selector, property) =>

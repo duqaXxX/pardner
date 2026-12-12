@@ -5,9 +5,12 @@
 # Dependabot's weekly pull request still moves the pin; this is the checklist beside it.
 #
 # Two jobs, because the release under test is code nobody here has reviewed: `test` installs and
-# runs it inside a container that holds a copy of the checkout and no Actions variable, and
-# `report`, the one job that can write an issue, starts on a runner of its own where that release
-# was never installed.
+# runs it on a macOS runner (the suite is for macOS: in a Linux container 28 of 13,277 tests failed
+# for that alone, 2026-12-12), and `report`, the one job that can write an issue, starts on a runner
+# of its own where that release was never installed. The release's code runs as a user with
+# passwordless sudo on a VM that is thrown away; what it can reach there is a read-only token
+# (`contents: read`), no cache (`cache-mode: none`) and nothing of the issue's token. Decision
+# of 2026-12-12, which undoes the container of #211. The guards are in test/github/workflows.test.ts.
 name: SDK release watch
 
 on:
@@ -26,23 +29,27 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    # The job neither restores nor saves a cache (docs.github.com, workflow syntax, `jobs.<job_id>.cache-mode`,
+    # read 2026-12-12): a cache this job saved would be on the scope the other workflows read.
+    cache-mode: none
+    # A release that hangs would run to the 360 minutes of the default.
+    timeout-minutes: 30
     outputs:
       pinned: ${{ steps.versions.outputs.pinned }}
       latest: ${{ steps.versions.outputs.latest }}
       fixture_cli: ${{ steps.versions.outputs.fixture_cli }}
-      cli: ${{ steps.tests.outputs.cli }}
-      outcome: ${{ steps.tests.outputs.outcome }}
+      cli: ${{ steps.install.outputs.cli || steps.cli.outputs.cli }}
+      # The outcome comes from the runner's own result of the `suite` step, never from an output the
+      # release's code could have written (`steps.<id>.outcome` is the result before `continue-on-error`
+      # is applied: docs.github.com, contexts, read 2026-12-12).
+      outcome: ${{ steps.install.outputs.outcome == 'install failed' && 'install failed' || (steps.suite.outcome == 'success' && 'pass' || 'fail') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The runner's Node here is the project's (`.node-version`); the container below runs the floor.
-      # No npm cache here: a cache this job saved would be on the scope the other workflows read.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
 
       # `npm view <package> version` prints the release the registry tags `latest`
       # (docs.npmjs.com/cli/commands/npm-view).
@@ -60,11 +67,10 @@ jobs:
           { echo "latest=$latest"; echo "pinned=$pinned"; echo "fixture_cli=$fixture_cli"; } \
             >> "$GITHUB_OUTPUT"
 
-      # The checkout without its `.git`, in a folder of its own. Git and the other steps of this
-      # job read and run the checkout itself (its `.git` configuration, the post step of
-      # `actions/checkout`), so the container never gets it. The copy has a new `.git` made here,
-      # before any release code runs, because `test/english.test.ts` lists the sources with
-      # `git ls-files`.
+      # The checkout without its `.git`, in a folder of its own, with a new `.git` made here, before
+      # any release code runs, because `test/english.test.ts` lists the sources with `git ls-files`.
+      # The copy is no security boundary: the release's code runs as a user with passwordless sudo,
+      # and every npm step below names this folder so that none runs in the checkout.
       - name: Copy the checkout for the release under test
         env:
           COPY: ${{ runner.temp }}/release-under-test
@@ -75,42 +81,64 @@ jobs:
           git -C "$COPY" init -q
           git -C "$COPY" add -A
 
-      - name: Run the suite on the latest SDK
-        id: tests
+      # The runner's Node here is the project's (`.node-version`), as in `ci.yml`.
+      # No npm cache: `cache-mode: none` above, and `package-manager-cache: false` here.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      # `--ignore-scripts` skips the install scripts of the lockfile and of the release.
+      - name: Install the lockfile
+        working-directory: ${{ runner.temp }}/release-under-test
+        run: npm ci --silent --ignore-scripts
+
+      # Electron's own installer, pinned by the lockfile and checked against its checksums, as in
+      # the jobs of `ci.yml`. No release code has run yet.
+      - name: Fetch Electron
+        working-directory: ${{ runner.temp }}/release-under-test
+        run: npm run electron:fetch
+
+      # `--no-save` puts the release in node_modules and leaves package.json on the pin. A failure
+      # is the answer `install failed`, and the job goes on to its end with the suite skipped.
+      - name: Install the latest SDK release
+        id: install
+        working-directory: ${{ runner.temp }}/release-under-test
         env:
           LATEST: ${{ steps.versions.outputs.latest }}
-          COPY: ${{ runner.temp }}/release-under-test
-        # The release's code runs only in the container: it sees the copy and none of the runner's
-        # `ACTIONS_*` variables, token or `_actions` folder, which a step run directly would. After
-        # the container exits, the only thing read from the copy is one JSON field, read by `jq` as
-        # text; no step runs a file from it. `--ignore-scripts` skips the install scripts of the
-        # lockfile and of the release. `--no-save` puts the release in node_modules and leaves
-        # package.json on the pin. The suite asks for the pinned release's probe observations,
-        # which only the certifying run on the owner's machine writes: with the pin moved here,
-        # every new release failed on that alone, and a real failure read the same. The image is
-        # the Node release `engines` in package.json names, the floor on purpose, where every other job
-        # runs the version of `.node-version`. `--init` puts at PID 1 a process that
-        # reaps the ones a test leaves behind: without it `npm` is PID 1, an ended test process
-        # stays a zombie, and a check that a stopped run left no process alive counts it (#284).
         run: |
           set -uo pipefail
-          if ! docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp -e LATEST \
-            -v "$COPY:/w" -w /w node:26.5.1 \
-            sh -c 'npm ci --silent --ignore-scripts && npm install --silent --ignore-scripts --no-save "@anthropic-ai/claude-agent-sdk@$LATEST"'; then
-            echo "outcome=install failed" >> "$GITHUB_OUTPUT"; echo "cli=0.0.0" >> "$GITHUB_OUTPUT"
-            exit 0
+          if ! npm install --silent --ignore-scripts --no-save "@anthropic-ai/claude-agent-sdk@$LATEST"; then
+            { echo "outcome=install failed"; echo "cli=0.0.0"; } >> "$GITHUB_OUTPUT"
           fi
-          # The SDK's package.json names the Claude Code CLI it bundles. The value comes from the
-          # release, so it is kept only when it is a version.
-          cli="$(jq -r .claudeCodeVersion "$COPY/node_modules/@anthropic-ai/claude-agent-sdk/package.json")"
+
+      # The SDK's package.json names the Claude Code CLI it bundles. The value comes from the
+      # release, read by `jq` as text, and kept only when it is a version.
+      - name: Read the Claude Code version the release bundles
+        id: cli
+        if: steps.install.outputs.outcome != 'install failed'
+        env:
+          COPY: ${{ runner.temp }}/release-under-test
+        run: |
+          set -uo pipefail
+          cli="$(jq -r .claudeCodeVersion "$COPY/node_modules/@anthropic-ai/claude-agent-sdk/package.json" || true)"
           [[ "$cli" =~ ^[0-9]+(\.[0-9]+)+$ ]] || cli=0.0.0
           echo "cli=$cli" >> "$GITHUB_OUTPUT"
-          if docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "$COPY:/w" -w /w node:26.5.1 npm test; then
-            echo "outcome=pass" >> "$GITHUB_OUTPUT"
-          else
-            echo "outcome=fail" >> "$GITHUB_OUTPUT"
-          fi
+
+      # The one step in which the release's code runs. The suite asks for the pinned release's
+      # probe observations, which only the certifying run on the owner's machine writes: with the
+      # pin moved here, every new release failed on that alone, and a real failure read the same.
+      # `continue-on-error` keeps the job green when the suite fails, so that `report` runs and
+      # writes the issue; a failure of any other step leaves the run red and `report` skipped.
+      # The limit is under the job's, so that a suite that hangs fails this step and `report` still
+      # runs: the job's own limit would cancel the whole job and skip it.
+      - name: Run the suite on the latest SDK
+        id: suite
+        if: steps.install.outputs.outcome != 'install failed'
+        continue-on-error: true
+        timeout-minutes: 20
+        working-directory: ${{ runner.temp }}/release-under-test
+        run: npm test
 
   report:
     needs: test
@@ -138,8 +166,10 @@ jobs:
           OUTCOME: ${{ needs.test.outputs.outcome }}
         run: bash .github/scripts/watch-sdk-release.sh
 
+      # Red only for a release that is not the pinned one: on the pinned release a failure shows in the
+      # next pull request's run (`ci.yml`), and the issue has nothing to say about it.
       - name: Fail the run when the suite failed
-        if: needs.test.outputs.outcome != 'pass'
+        if: needs.test.outputs.outcome != 'pass' && needs.test.outputs.latest != needs.test.outputs.pinned
         env:
           LATEST: ${{ needs.test.outputs.latest }}
           OUTCOME: ${{ needs.test.outputs.outcome }}
