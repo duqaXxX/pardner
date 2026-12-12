@@ -7,9 +7,9 @@
 import { toHex } from "../../src/protocol/bytes.ts";
 import type { Draft } from "../../src/protocol/outbox.ts";
 import type { Platform } from "../../src/protocol/platform.ts";
+import { isRecord } from "../../src/values.ts";
 import type { ArgOf } from "../host-interface.ts";
 import { bytesOf, referenceOf } from "./host-values.ts";
-import { isRecord } from "./store-disk.ts";
 
 /**
  * The most bytes a content takes: the relay's frame is 1,048,576 bytes with

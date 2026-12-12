@@ -10,9 +10,9 @@ import { join } from "node:path";
 import { isBytes, toHex } from "../../src/protocol/bytes.ts";
 import type { SignedEntry } from "../../src/protocol/device-builders.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import { isRecord } from "../../src/values.ts";
 import {
   bytesOfHex,
-  isRecord,
   jsonObject,
   prepareStore,
   readStoreFile,

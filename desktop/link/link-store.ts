@@ -20,9 +20,9 @@ import { RenamedOnly } from "../../src/platform-node/key-file.ts";
 import { isBytes, toHex } from "../../src/protocol/bytes.ts";
 import type { AppOutbox, AppPersist, Stored } from "../../src/protocol/index.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import { isRecord } from "../../src/values.ts";
 import {
   bytesOfHex,
-  isRecord,
   jsonObject,
   prepareStore,
   readStoreFile,

@@ -49,6 +49,8 @@ export const MOST = 1_000;
 export const WIDEST = 20;
 /** The longest message or column text read for blocks or spans, in Characters; a longer one is drawn as written. */
 export const MOST_CHARACTERS = 16_000;
+/** The most characters of image addresses a text draws, a message or a file: one address written once can be drawn at every reference to it. */
+export const MOST_ADDRESSES = 256_000;
 
 /** What a reading of Markdown takes: the longest text in Characters, and the most drawn pieces. */
 export interface Bounds {
@@ -58,12 +60,20 @@ export interface Bounds {
   addresses?: number;
 }
 /** A message's text, and every other text drawn in a column. */
-export const TEXT_BOUNDS: Bounds = { characters: MOST_CHARACTERS, pieces: MOST };
+export const TEXT_BOUNDS: Bounds = {
+  characters: MOST_CHARACTERS,
+  pieces: MOST,
+  addresses: MOST_ADDRESSES,
+};
 /**
  * A file in the viewer, read once and drawn alone. `characters` is also the viewer's bound in bytes:
  * a text has no more Characters than bytes.
  */
-export const FILE_BOUNDS: Bounds = { characters: 256_000, pieces: 5_000, addresses: 256_000 };
+export const FILE_BOUNDS: Bounds = {
+  characters: 256_000,
+  pieces: 5_000,
+  addresses: MOST_ADDRESSES,
+};
 
 /** The text of a cell, a paragraph or a heading. */
 export function textOf(inlines: readonly Inline[]): string {
