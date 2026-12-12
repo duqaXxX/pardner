@@ -18,7 +18,10 @@ function linearly(text: string): number {
 }
 
 test("a path whose cost grows with the square of the input fails the growth check", () => {
-  assert.throws(() => linear((size) => "ab".repeat(size / 2), quadratic, 10_000), /not linear/);
+  // 16_000 characters: the 1x run takes about 200 ms on the dev Mac, well over the noise floor, where 10_000 took about
+  // 70 ms. At 10_000 this test did not throw once on a hosted runner (CI of 2026-12-12; not reproduced here, so the cause
+  // is not proven: a cold first run or a noisy CPU is what the numbers allow).
+  assert.throws(() => linear((size) => "ab".repeat(size / 2), quadratic, 16_000), /not linear/);
 });
 
 test("a linear path passes, and its result is the 1x run's", () => {

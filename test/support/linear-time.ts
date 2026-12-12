@@ -6,8 +6,11 @@
  */
 import assert from "node:assert/strict";
 
-/** The most one run may take: a bound against a hang, never a measure of speed. */
-export const LIMIT_MS = 10_000;
+/**
+ * The most one run may take: a bound against a hang, never a measure of speed. 30 s since a hosted macOS runner
+ * took 11.6 s for a run that takes 4.9 s on the dev Mac (CI of 2026-12-12): the limit is sized from the runner's worst figure.
+ */
+export const LIMIT_MS = 30_000;
 /** The input a growth check adds to the 1x one: 4x. */
 const GROWTH = 4;
 /** What the 4x input may cost over the 1x one: a linear path gives about 4, a quadratic one about 16. */
