@@ -73,7 +73,13 @@ export function createAppMenu(options: {
       {
         label: "Pardner",
         submenu: [
-          { role: "about" },
+          // Settings, About while Settings opens; the system's panel before this Mac is paired.
+          state.paired
+            ? {
+                label: "About Pardner",
+                click: () => actions.open({ kind: "settings", pane: "About" }),
+              }
+            : { role: "about" },
           line,
           opens("Settings…", "Command+,", () => state.paired, {
             kind: "settings",

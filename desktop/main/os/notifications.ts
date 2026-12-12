@@ -11,6 +11,7 @@
 import type { NotificationConstructorOptions } from "electron";
 import type { ArgOf, Events, Results } from "../../host-interface.ts";
 import { readNoteId } from "../../note-id.ts";
+import { UPDATES_NOTICE } from "../versions.ts";
 
 export type PostedOptions = NotificationConstructorOptions & { id: string };
 
@@ -123,7 +124,7 @@ export function createNotifications(deps: {
     for (const object of await maker.history()) {
       const { id } = object;
       // What is not ours is left, and one shown while the history was read is the newer.
-      if (!readNoteId(id)) continue;
+      if (!readNoteId(id) && id !== UPDATES_NOTICE) continue;
       if (held.has(id)) object.close();
       else hold(id, object, false);
     }

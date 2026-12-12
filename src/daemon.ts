@@ -96,7 +96,7 @@ import { getLogger } from "./log.ts";
 import { REGISTRY, type Registry } from "./registry.ts";
 import { realMachine, type UpdateMachine, updatesHost } from "./updates-host.ts";
 import { errorName } from "./values.ts";
-import { installedVersion } from "./version.ts";
+import { installedBuild, installedVersion } from "./version.ts";
 
 export const logger = getLogger("pardner.main");
 
@@ -465,7 +465,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
     );
     // Aborted once the chat has stopped: a flow still in flight then does nothing more.
     const stopping = new AbortController();
-    const updates = new Updates(host, { now: () => wall.time() });
+    const updates = new Updates(host, { now: () => wall.time(), build: installedBuild() });
     const { inbound } = buildFlows({
       chat,
       agent: backend,

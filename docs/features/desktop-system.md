@@ -14,6 +14,7 @@ The functions of this page:
 - [The Electron app's menu bar item shows whether a session waits or runs](#the-electron-apps-menu-bar-item-shows-whether-a-session-waits-or-runs)
 - [The Electron app's menu bar panel lists the sessions that wait and run](#the-electron-apps-menu-bar-panel-lists-the-sessions-that-wait-and-run)
 - [The Electron app notifies a request that waits and work that has ended](#the-electron-app-notifies-a-request-that-waits-and-work-that-has-ended)
+- [The Electron app notifies a newer version once for each new one](#the-electron-app-notifies-a-newer-version-once-for-each-new-one)
 - [The Electron app has an application menu of its own](#the-electron-app-has-an-application-menu-of-its-own)
 - [The Electron app's windows open on the main window's screen](#the-electron-apps-windows-open-on-the-main-windows-screen)
 
@@ -88,11 +89,34 @@ The functions of this page:
   is unlocked and the link is connected. At any other time it opens the thread and sends nothing. The app knows the Mac
   is unlocked after an unlock, or after a click or a key in one of its windows.
 - An answer that is not sent or not delivered, and a reply the bot refuses, raise the notification again.
-- `Notifications`, `Waiting for you` and `Work done` in [Settings](desktop-settings.md), Notifications, say what is
+- `Notifications`, `Waiting for you`, `Work done` and `Updates` in [Settings](desktop-settings.md), Notifications, say what is
   notified. With `Notifications` on, macOS is asked for the permission when the app starts; with it off, at the first
   notification after you turn it on.
 - A request's notification that an app which crashed left behind is taken up at the start with `Notifications` on, and
   else at the first notification, so that unpairing removes it.
+
+## The Electron app notifies a newer version once for each new one
+
+- Test suite: `test/desktop/versions.test.ts`, `test/desktop/prefs.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: the banner as macOS draws it, and a press on it opening Settings, About; neither has been tried yet
+
+### Details
+
+- When a bot has a newer version it can be updated to, one notification says `Update available`, with
+  `A newer version is out: <version>. Open About in Settings to update.` (`Newer versions are out: <a>, <b>.` for
+  more than one). A press on it brings the app forward on [About](desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot).
+- The notification is given at most once for each launch of the app, at the first state that holds a newer version: a
+  version that a later check finds in the same launch raises nothing until the next launch. The Mac keeps one string,
+  the newer versions it last notified, and notifies only when one is not in it: a version is notified once, also after a
+  restart of the app. A bot that is not connected counts with the last version it said; one that is installing or
+  restarting, that runs a development pack, that cannot be updated from the app or that runs a copy that updates outside
+  the chat raises nothing.
+  A notification that a crashed run left on screen is replaced by the next one.
+- `Updates` in [Settings](desktop-settings.md#the-electron-apps-notifications-pane-keeps-which-notifications-this-mac-wants),
+  Notifications, is `Yes` by default and is off while `Notifications` is `No`. With `No` no update notification is shown,
+  and the dot and `Update` at the sidebar's foot remain.
 
 ## The Electron app has an application menu of its own
 
@@ -105,7 +129,7 @@ The functions of this page:
 
 | Menu | Items |
 |---|---|
-| `Pardner` | About, `Settings…` (Command-comma), Services, Hide, Hide Others, Show All, Quit |
+| `Pardner` | `About Pardner` (opens Settings, About; the system's panel before the Mac is paired), `Settings…` (Command-comma), Services, Hide, Hide Others, Show All, Quit |
 | `File` | `New Channel…` (Command-N), `Devices…` (Shift-Command-D), `Close` (Command-W) |
 | `Edit` | Undo, Redo, Cut, Copy, Paste, Select All |
 | `View` | `Appearance` with `System`, `Light` and `Dark`, Enter Full Screen |

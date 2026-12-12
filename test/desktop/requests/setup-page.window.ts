@@ -35,6 +35,7 @@ const PREFS: Prefs = {
   notifications: true,
   notifyWaiting: true,
   notifyDone: true,
+  notifyUpdates: true,
   folded: [],
   columns: {},
 };

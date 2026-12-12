@@ -131,6 +131,7 @@ const panelFields = {
   body: maybe(text(MAX_TEXT)),
   by: maybe(text(256, 1)),
   template: maybe(object({ file: text(255, 1), oid: text(64, 1) })),
+  expect: maybe(text(64, 1)), // `update`: the newer version the owner was shown, which the bot installs only when it is still its newest
   // By the index of a form's elements (`IssueAnswers`). A template is at most 64 KiB, so no list is longer.
   answers: maybe(
     record(union(text(MAX_TEXT), list(text(MAX_TEXT), 65_536), list(flag, 65_536)), 256),
@@ -208,7 +209,7 @@ export type Held = Of<typeof held>;
 const plainContent = union(
   object({
     kind: word("settings"),
-    pane: maybe(word("General", "Profile", "Devices", "Relay", "Bots", "Notifications")),
+    pane: maybe(word("General", "Profile", "Devices", "Relay", "Bots", "Notifications", "About")),
   }),
   object({
     kind: word("form"),
@@ -246,6 +247,46 @@ const plainContent = union(
   // `inChannel`: leave the board and scroll the channel to the thread's message; absent, the thread opens beside
   object({ kind: word("main"), channel: id, thread: maybe(text(200)), inChannel: maybe(flag) }),
 );
+
+// What the app knows of the versions it runs and could install (versions and updates design, unit 2): the main window asks each bot's
+// `updates` panel and tells the main process what it read, which keeps it for Settings and the sidebar's foot. A version is the text a
+// bot gave: its own codec judged it, and the page shows it as text.
+const versionText = text(64, 1);
+const versionsBot = object({
+  bot: id,
+  /** The bot's profile names `updates`: one that does not is asked nothing and cannot be updated from the app. */
+  served: flag,
+  /** The bot's profile has not arrived, so what it serves is not known: `served` is false for want of a profile, not of a panel. */
+  unread: maybe(flag),
+  /** The version it runs, from its answer or its profile; none while neither says. */
+  version: maybe(versionText),
+  /** The commit of a development pack, which a release never carries. */
+  build: maybe(text(40, 7)),
+  /** The newer version the last check found. */
+  newer: maybe(versionText),
+  /** Why the last check could not say, as a clause. */
+  checkFailure: maybe(text(500)),
+  phase: union(
+    object({ kind: word("idle") }),
+    object({ kind: word("installing"), version: versionText }),
+    object({ kind: word("restarting"), version: versionText, note: maybe(text(2000)) }),
+    object({ kind: word("failed"), version: versionText, text: text(2000) }),
+  ),
+  /** Why this bot cannot be updated from the app, as its own sentence. */
+  blocked: maybe(text(2000)),
+  /** The relay services that run from the bot's copy. */
+  relays: list(object({ name: text(256, 1), version: versionText }), 64),
+  /** What is shown is the last known: the bot is offline, or the link is not connected. */
+  old: flag,
+  /** What the last ask to update came to, when the bot did not start it. */
+  refusal: maybe(text(2000)),
+  /** An ask to update is on its way. */
+  asking: flag,
+});
+const versions = object({ app: maybe(versionText), bots: list(versionsBot, 256) });
+export type Versions = Of<typeof versions>;
+export type BotVersion = Of<typeof versionsBot>;
+const versionsAct = object({ is: word("update"), bot: id });
 
 /**
  * What a window is opened with, by value: the page of that kind asks for it with `window:content`,
@@ -472,6 +513,7 @@ export const REQUESTS = {
       notifications: maybe(flag),
       notifyWaiting: maybe(flag),
       notifyDone: maybe(flag),
+      notifyUpdates: maybe(flag),
       folded: maybe(list(section, 1024)),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
       read: maybe(read), // replaced whole
@@ -504,6 +546,12 @@ export const REQUESTS = {
   "notify:remove": toMain("removeNotifications", object({ ids: list(noticeId, 4096) })),
   // The ids the main process holds as delivered
   "notify:delivered": toMain("deliveredNotifications", null),
+
+  // The versions the main window read from the bots, for Settings and the sidebar; an update the owner asks in Settings goes to the main
+  // window, which asks the bot. The composer asks for the notice of a bot's first message once for each launch.
+  "versions:tell": toMain("tellVersions", versions),
+  "versions:act": toMain("actVersions", versionsAct),
+  "versions:banner": toMain("versionsBanner", object({ bot: id })),
 
   // The composer's drafts, kept by the main process (P7 plan 5.5): the page's text and label, the files it read, and the sends in flight
   "composer:draft": toMain("draft", object({ place })),
@@ -605,6 +653,9 @@ export interface Prefs {
   notifications: boolean;
   notifyWaiting: boolean;
   notifyDone: boolean;
+  notifyUpdates: boolean;
+  /** The newer versions the last update notification named, as the main process wrote them: none until one was sent. */
+  updateNotified?: string;
   folded: string[];
   columns: { sidebar?: number; panel?: number };
   /** Absent until the main window first writes it: thread keys and times, no text. */
@@ -704,6 +755,10 @@ export interface Results {
   "notify:show": undefined;
   "notify:remove": undefined;
   "notify:delivered": string[];
+  "versions:tell": undefined;
+  "versions:act": undefined;
+  /** The notice of the bot's first message of this launch, when it or the relay has an update; none otherwise. */
+  "versions:banner": string | undefined;
   "composer:draft": DraftState;
   "composer:set": { kept: boolean; generation: number };
   "composer:attach": { is: "attached"; file: DraftFile } | { is: "refused"; line: string };
@@ -907,6 +962,10 @@ export interface Events {
   "notify:press": { id: string; button: "first" | "second" };
   // The Edit menu's Undo and Redo, for a composer's field, which keeps its own history
   "window:edit": "undo" | "redo";
+  // What the main window read of the versions, for Settings
+  "versions:changed": Versions;
+  // The owner's press on an Update button of Settings, for the main window, which asks the bot
+  "versions:ask": ArgOf<"versions:act">;
 }
 /** The method of `window.host` that listens to each event; it returns the call that stops listening. */
 export const EVENT_METHODS = {
@@ -924,6 +983,8 @@ export const EVENT_METHODS = {
   "composer:changed": "onComposerChanged",
   "notify:press": "onNotificationPress",
   "window:edit": "onEdit",
+  "versions:changed": "onVersions",
+  "versions:ask": "onVersionsAsk",
 } as const satisfies Record<keyof Events, string>;
 
 /**
@@ -952,6 +1013,9 @@ export const EVENT_STATE = {
   "composer:changed": false,
   "notify:press": false,
   "window:edit": false,
+  "versions:changed": true,
+  // An act of the owner, done once
+  "versions:ask": false,
 } as const satisfies Record<keyof Events, boolean>;
 
 /** What `window.host` is: one method for each request and one for each event, and nothing else. */
@@ -1014,10 +1078,10 @@ export const WINDOWS = {
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff channels:create channels:alone",
       "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
       "search:candidates search:open search:stop window:open window:show-main dialog:open dialog:save",
-      `emoji:show prefs:set composer:move file:preview file:preview-close window:print ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
+      `emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
     hears: names<keyof Events>(
-      `link:phase window:content-changed setup:changed composer:changed window:edit ${LIVE}`,
+      `link:phase window:content-changed setup:changed composer:changed window:edit versions:ask ${LIVE}`,
     ),
   },
   settings: {
@@ -1025,9 +1089,9 @@ export const WINDOWS = {
     may: names<Channel>(
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff pairing:change-relay profile:set",
       "pairing:pair-again channels:person-name-fits bots:set-note window:open dialog:open picture:convert prefs:set login-item:get",
-      `login-item:set notifications:access ${SYNC} ${SYSTEM}`,
+      `login-item:set notifications:access versions:act ${SYNC} ${SYSTEM}`,
     ),
-    hears: names<keyof Events>(`window:content-changed ${LIVE}`),
+    hears: names<keyof Events>(`window:content-changed versions:changed ${LIVE}`),
   },
   form: {
     ...kind("app://form", "form", { width: 480, height: 400 }, true),
@@ -1065,7 +1129,9 @@ export const WINDOWS = {
   composer: {
     ...kind("app://composer", "composer", { share: 0.6 }, false),
     // It opens no window itself: a set-up goes through `composer:setup`, which the main process records
-    may: names<Channel>(`dialog:open emoji:show ${DRAFTS} ${SYNC} ${SYSTEM} ${MESSAGES}`),
+    may: names<Channel>(
+      `dialog:open emoji:show versions:banner ${DRAFTS} ${SYNC} ${SYSTEM} ${MESSAGES}`,
+    ),
     hears: names<keyof Events>(`setup:changed composer:changed window:edit ${LIVE}`),
   },
   "menu-panel": {

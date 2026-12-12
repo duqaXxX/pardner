@@ -267,18 +267,36 @@ export class RelayLaunchd implements RelayManager {
   }
 }
 
+/** How the owner reads a relay instance: the title of the update's own sentences. */
+const titleOf = (instance: string | null): string =>
+  instance === null ? "the default relay" : `relay \`${instance}\``;
+
 /** The relay jobs as an update sees them: the running ones on a copy, restarted by `SIGTERM`. */
 export function relayJobs(options: Omit<RelayLaunchdOptions, "instance">): CopyJobs {
+  const listing = () => new RelayLaunchd({ ...options, instance: null }).instances();
   return {
+    // A relay serves several people: only the machine's owner updates it, in a terminal.
+    byHand: {
+      held: "This copy also runs a relay, and a relay is updated by hand. Run `pardner update` on this machine.",
+      unlisted: "The relay services could not be listed, so nothing was installed.",
+    },
     runningOn(copy) {
-      const listing = new RelayLaunchd({ ...options, instance: null }).instances();
-      if ("failure" in listing) return listing;
-      return loadedOn(listing.rows, copy)
+      const listed = listing();
+      if ("failure" in listed) return listed;
+      return loadedOn(listed.rows, copy)
         .filter((row) => row.pid !== null)
         .map((row) => ({
-          title: row.instance === null ? "the default relay" : `relay \`${row.instance}\``,
+          title: titleOf(row.instance),
           restart: () => new RelayLaunchd({ ...options, instance: row.instance }).restart(),
         }));
+    },
+    listedOn(copy) {
+      const listed = listing();
+      if ("failure" in listed) return listed;
+      return loadedOn(listed.rows, copy).map((row) => ({
+        title: titleOf(row.instance),
+        version: typeof row.entry === "object" ? row.entry.version : null,
+      }));
     },
   };
 }

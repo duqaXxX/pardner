@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { type ArgOf, type Prefs, REQUESTS } from "../host-interface.ts";
+import { text } from "../shape.ts";
 import { writeAtomic } from "./files.ts";
 
 /** What a Mac with no file has: the defaults, and the appearance of the Mac. */
@@ -10,20 +11,29 @@ export const DEFAULT_PREFS: Prefs = {
   notifications: true,
   notifyWaiting: true,
   notifyDone: true,
+  notifyUpdates: true,
   folded: [],
   columns: {},
 };
 
+/**
+ * What the store takes: a page's change, and `updateNotified`, the versions the last update notification named, which the main process
+ * writes and no page may (`main/versions.ts`).
+ */
+export type PrefsChange = ArgOf<"prefs:set"> & { updateNotified?: string };
+
+const notified = text(1024);
+
 export interface PrefsStore {
   get(): Promise<Prefs>;
   /** Merges the change into the settings (the columns one width at a time, the read marks whole), writes the file and answers the result. */
-  set(change: ArgOf<"prefs:set">): Promise<Prefs>;
+  set(change: PrefsChange): Promise<Prefs>;
 }
 
 const defined = <T extends object>(value: T | undefined): Partial<T> =>
   Object.fromEntries(Object.entries(value ?? {}).filter(([, v]) => v !== undefined)) as Partial<T>;
 
-const merge = (base: Prefs, change: ArgOf<"prefs:set">): Prefs => ({
+const merge = (base: Prefs, change: PrefsChange): Prefs => ({
   ...base,
   ...defined(change),
   columns: { ...base.columns, ...defined(change.columns) },
@@ -40,7 +50,19 @@ export function createPrefs(file: string): PrefsStore {
   const read = async (): Promise<Prefs> => {
     try {
       const stored: unknown = JSON.parse(await readFile(file, "utf8"));
-      return REQUESTS["prefs:set"].arg.is(stored) ? merge(DEFAULT_PREFS, stored) : DEFAULT_PREFS;
+      if (typeof stored !== "object" || stored === null || Array.isArray(stored))
+        return DEFAULT_PREFS;
+      // The page's fields are judged by the contract, the main process's own one by its own.
+      const { updateNotified, ...page } = stored as Record<string, unknown>;
+      if (
+        !REQUESTS["prefs:set"].arg.is(page) ||
+        (updateNotified !== undefined && !notified.is(updateNotified))
+      )
+        return DEFAULT_PREFS;
+      return merge(DEFAULT_PREFS, {
+        ...page,
+        ...(updateNotified !== undefined && { updateNotified }),
+      });
     } catch {
       return DEFAULT_PREFS;
     }

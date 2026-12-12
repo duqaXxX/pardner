@@ -203,6 +203,15 @@ export const GITHUB_ITEM_ANSWER_LOST =
 export const GITHUB_LIST_REFUSED = "The GitHub lists could not be shared: {error}.";
 export const GITHUB_LIST_LOST =
   "The GitHub lists could not be sent: the bot lost its copy when it stopped.";
+// The Updates panel's state (`panelUpdates`): a read of memory, so nothing was changed.
+export const UPDATES_ANSWER_REFUSED = "The state of the update could not be shared: {error}.";
+export const UPDATES_ANSWER_LOST =
+  "The state of the update could not be sent: the bot lost its copy when it stopped.";
+// The answer to the owner's ask to install: the update may have started whatever became of the answer.
+export const UPDATE_ANSWER_REFUSED =
+  "The answer to the update could not be shared: {error}. The update may have started.";
+export const UPDATE_ANSWER_LOST =
+  "The answer to the update could not be sent: the bot lost its copy when it stopped. The update may have started.";
 export const ISSUE_BAD_TITLE = "An issue needs a title of 1 to {limit} characters.";
 export const ISSUE_FAILED = "The issue was not created. gh failed (exit {code}): {line}";
 export const ISSUE_NOT_STARTED =
@@ -350,8 +359,7 @@ export const UPDATE_SHARED_MANY = "Instances {names} run the same copy and resta
 export const UPDATE_DEFAULT_INSTANCE = "the default instance";
 export const UPDATE_BUTTON = "Update to {latest}";
 export const UPDATE_LATEST = "pardner {installed} is already the latest version.";
-export const UPDATE_UNKNOWN =
-  "The latest version is unknown: {reason}. `/pardner update` tries again.";
+export const UPDATE_UNKNOWN = "The latest version is unknown: {reason}. Try the update again.";
 export const UPDATE_NOTICE =
   "pardner {latest} is available (this copy runs {installed}) · `/pardner update` installs it";
 export const UPDATE_NOTICE_NO_LIST =
@@ -380,13 +388,13 @@ export const UPDATE_COPY_HOLDS =
 // `pardner update`): whose it is and which version are not known.
 export const UPDATE_ELSEWHERE = "An update of pardner is already under way.";
 export const UPDATE_DRAINING =
-  "pardner is stopping or restarting: if it is restarting, send `/pardner update` again once it is back.";
+  "pardner is stopping or restarting: if it is restarting, try the update again once it is back.";
 export const UPDATE_FAILED_PERMISSION =
   "The update failed: npm may not write to {folder}. pardner keeps running {installed}. npm's " +
   "message is in the log, {log}.";
 export const UPDATE_FAILED_NETWORK =
   "The update failed: npm could not reach the registry. pardner keeps running {installed}; " +
-  "`/pardner update` tries again.";
+  "try the update again.";
 export const UPDATE_FAILED_OTHER =
   "The update failed: npm ended with status {status}. pardner keeps running {installed}. npm's " +
   "message is in the log, {log}.";
@@ -405,8 +413,6 @@ export const UPDATE_OTHER_FAILED =
 export const UPDATE_OTHER_FAILED_DEFAULT =
   "The default instance did not restart: {reason}. `pardner service restart` in a terminal " +
   "restarts it.";
-export const UPDATE_JOB_FAILED =
-  "Not restarted: {job} ({reason}). It runs the version before the update until it restarts.";
 export const UPDATE_OTHER_STATUS = "the service manager ended with status {status}";
 export const UPDATE_OTHER_NO_MANAGER = "it has no service manager";
 export const UPDATE_RESTART = "Restarting pardner once running turns finish.";

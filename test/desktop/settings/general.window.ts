@@ -19,6 +19,7 @@ after(() => page.close());
 
 const APPROVAL =
   "macOS waits for your approval before it starts Pardner at login: System Settings, General, Login Items & Extensions.";
+const UPDATES = "When a newer version of a bot is out, once for each new version.";
 const ON: Prefs = { ...PREFS, githubPanel: true };
 const details = () => texts(page, ".pd-settings-detail");
 const labels = () => texts(page, ".pd-settings-label");
@@ -114,7 +115,7 @@ test("with the settings not read, no segment of theirs is chosen", async () => {
   await open(page, "Notifications", { prefs: undefined as unknown as Prefs });
   assert.deepEqual(
     (await choices(page)).map(([, chosen]) => chosen),
-    [null, null, null],
+    [null, null, null, null],
   );
 });
 
@@ -145,17 +146,19 @@ test("a login item that waits for approval is on, with where to allow it, until 
   assert.deepEqual((await choices(page))[3], ["Start at login", "Yes", false]);
 });
 
-test("Notifications has three rows, all on by default, with their details and no refusal line", async () => {
+test("Notifications has four rows, all on by default, with their details and no refusal line", async () => {
   await open(page, "Notifications");
   await becomes("Notifications", "Yes");
   assert.deepEqual(await choices(page), [
     ["Notifications", "Yes", false],
     ["Waiting for you", "Yes", false],
     ["Work done", "Yes", false],
+    ["Updates", "Yes", false],
   ]);
   assert.deepEqual(await details(), [
     "A request that needs you, with its command and Allow or Deny.",
     "When the work a prompt started has ended.",
+    UPDATES,
   ]);
   assert.deepEqual(await problems(page), []);
 });
@@ -169,6 +172,7 @@ test("a refusal of macOS is said under Notifications, read when the pane shows a
     "macOS does not allow notifications from Pardner: System Settings, Notifications.",
     "A request that needs you, with its command and Allow or Deny.",
     "When the work a prompt started has ended.",
+    UPDATES,
   ]);
   // The owner allows them in System Settings and comes back: the next delivery was met.
   await page.set({ notificationAccess: "allowed" });
@@ -176,10 +180,10 @@ test("a refusal of macOS is said under Notifications, read when the pane shows a
   await page.until(
     "!document.querySelector('.pd-settings-detail').textContent.startsWith('macOS')",
   );
-  assert.equal((await details()).length, 2);
+  assert.equal((await details()).length, 3);
 });
 
-test("the two kinds are off while Notifications is No", async () => {
+test("the three kinds are off while Notifications is No", async () => {
   await open(page, "Notifications");
   await becomes("Notifications", "Yes");
   await page.emit("prefs:changed", { ...PREFS, notifications: false });
@@ -188,6 +192,7 @@ test("the two kinds are off while Notifications is No", async () => {
     ["Notifications", "No", false],
     ["Waiting for you", "Yes", true],
     ["Work done", "Yes", true],
+    ["Updates", "Yes", true],
   ]);
   await page.click(segment("Waiting for you", "No"));
   await page.emit("prefs:changed", PREFS);
@@ -200,11 +205,13 @@ test("each row of Notifications writes its own value", async () => {
   await becomes("Notifications", "Yes");
   await page.click(segment("Waiting for you", "No"));
   await page.click(segment("Work done", "No"));
+  await page.click(segment("Updates", "No"));
   await page.click(segment("Notifications", "No"));
-  await called(page, "setPrefs", 3);
+  await called(page, "setPrefs", 4);
   assert.deepEqual(await asked(page, "setPrefs"), [
     { notifyWaiting: false },
     { notifyDone: false },
+    { notifyUpdates: false },
     { notifications: false },
   ]);
 });

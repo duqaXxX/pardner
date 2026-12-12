@@ -15,6 +15,7 @@ export default async function ({ router, window }: Running) {
     notifications: true,
     notifyWaiting: true,
     notifyDone: false,
+    notifyUpdates: true,
     folded: [],
     columns: {},
   };

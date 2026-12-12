@@ -25,6 +25,7 @@ test("with no file the settings are the Swift app's defaults, and a read writes 
     notifications: true,
     notifyWaiting: true,
     notifyDone: true,
+    notifyUpdates: true,
     folded: [],
     columns: {},
   });
@@ -95,6 +96,22 @@ test("a stored Light or Dark stays as it is, and System is stored like them", as
   await createPrefs(file).set({ appearance: "Light" });
   await createPrefs(file).set({ appearance: "System" });
   assert.equal((await createPrefs(file).get()).appearance, "System");
+});
+
+test("the versions of the last update notification are the store's own: written and read back, kept by other changes, and a bad one gives the defaults", async () => {
+  const folder = fresh();
+  const file = join(folder, "prefs.json");
+  const prefs = createPrefs(file);
+  const after = await prefs.set({ updateNotified: "0.18.0 0.19.0" });
+  assert.equal(after.updateNotified, "0.18.0 0.19.0");
+  assert.equal((await createPrefs(file).get()).updateNotified, "0.18.0 0.19.0", "a restart");
+  assert.equal((await prefs.set({ appearance: "Dark" })).updateNotified, "0.18.0 0.19.0");
+  writeFileSync(file, JSON.stringify({ ...DEFAULT_PREFS, updateNotified: "x".repeat(1024) }));
+  assert.equal((await createPrefs(file).get()).updateNotified?.length, 1024);
+  for (const updateNotified of ["x".repeat(1025), 3, null, ["0.18.0"]]) {
+    writeFileSync(file, JSON.stringify({ ...DEFAULT_PREFS, updateNotified }));
+    assert.deepEqual(await createPrefs(file).get(), DEFAULT_PREFS, JSON.stringify(updateNotified));
+  }
 });
 
 test("a file that is empty, cut, not JSON, not an object or of the wrong shape gives the defaults", async () => {

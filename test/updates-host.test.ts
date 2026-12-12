@@ -13,9 +13,9 @@ import { relayJobs } from "../src/host/service/relay.ts";
 import { logger, updatesHost } from "../src/updates-host.ts";
 import { changelogOf } from "../src/version.ts";
 import { machineOf } from "./support/relay-machine.ts";
-import { FakeJobs, FakeMachine, FakeService } from "./support/updates.ts";
+import { FAKE_BY_HAND, FakeJobs, FakeMachine, FakeService } from "./support/updates.ts";
 
-function setup(t: TestContext, name: string | null = null, service = true) {
+function setup(t: TestContext, name: string | null = null, service = true, now = () => 0) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "awd-updates-host-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const machine = new FakeMachine(base, "0.3.0");
@@ -28,6 +28,7 @@ function setup(t: TestContext, name: string | null = null, service = true) {
     home: join(base, "home"),
     installed: "0.3.0",
     restart: () => restarts.push("restart"),
+    now,
   });
   return { base, machine, host, own, restarts };
 }
@@ -132,15 +133,17 @@ test("an instance with no service manager to restart it is reported with no stat
   assert.deepEqual(await host.restartOthers(machine.copy), [{ instance: "gone", status: null }]);
 });
 
-test("jobs that cannot be read leave the instances' failures told", async (t) => {
+test("the restart goes to the other bot instances only: a relay job of the copy is not restarted, nor listed for it", async (t) => {
   const { host, machine, own } = setup(t);
-  own.rows = [{ instance: "gone", loaded: true, pid: 3, entry: entry(machine.copy) }];
-  machine.copyJobs = {
-    runningOn: () => {
-      throw new Error("EACCES: the agents folder cannot be read");
-    },
-  };
-  assert.deepEqual(await host.restartOthers(machine.copy), [{ instance: "gone", status: null }]);
+  const work2 = new FakeService();
+  machine.services.set("work2", work2);
+  own.rows = [{ instance: "work2", loaded: true, pid: 9, entry: entry(machine.copy) }];
+  const jobs = new FakeJobs(["the default relay"]);
+  machine.copyJobs = jobs;
+  assert.deepEqual(await host.restartOthers(machine.copy), []);
+  assert.equal(work2.restarts, 1);
+  assert.deepEqual(jobs.restarted, []);
+  assert.deepEqual(jobs.asked, []);
 });
 
 test("every restart that went through reports nothing", async (t) => {
@@ -148,68 +151,6 @@ test("every restart that went through reports nothing", async (t) => {
   machine.services.set("work2", new FakeService());
   own.rows = [{ instance: "work2", loaded: true, pid: 9, entry: entry(machine.copy) }];
   assert.deepEqual(await host.restartOthers(machine.copy), []);
-});
-
-test("the restart goes to each running job of the copy, and the ones it did not reach are named by title", async (t) => {
-  const { host, machine } = setup(t);
-  const jobs = new FakeJobs({
-    [machine.copy]: ["job-1", "job-2", "job-3"],
-    "/elsewhere": ["job-9"],
-  });
-  jobs.codes.set("job-2", 1);
-  machine.copyJobs = jobs;
-  assert.deepEqual(await host.restartOthers(machine.copy), [
-    { job: "job-2", reason: "restart refused" },
-  ]);
-  assert.deepEqual(jobs.restarted, ["job-1", "job-2", "job-3"], "a refusal does not stop the rest");
-  assert.deepEqual(jobs.asked, [machine.copy]);
-});
-
-test("a job listing that cannot be read is logged, and the daemons' restarts stand", async (t) => {
-  const { host, machine, own } = setup(t);
-  const work2 = new FakeService();
-  machine.services.set("work2", work2);
-  own.rows = [{ instance: "work2", loaded: true, pid: 9, entry: entry(machine.copy) }];
-  const jobs = new FakeJobs({});
-  jobs.failure = "launchctl list failed";
-  machine.copyJobs = jobs;
-  const warned = t.mock.method(logger, "warning", () => {});
-  assert.deepEqual(await host.restartOthers(machine.copy), []);
-  assert.equal(work2.restarts, 1);
-  assert.match(
-    String(warned.mock.calls[0]?.arguments[0]),
-    /could not list the jobs on the copy: launchctl list failed/,
-  );
-});
-
-test("the relay jobs of the copy are restarted through the host's jobs, three folders above their entry", async (t) => {
-  const { host, machine, base } = setup(t);
-  const home = join(base, "home");
-  const run = machineOf(
-    home,
-    [
-      {
-        kind: "relay",
-        instance: null,
-        entry: join(machine.copy, "dist", "relay", "main.js"),
-        pid: 5,
-      },
-      {
-        kind: "relay",
-        instance: "mini",
-        entry: join(machine.copy, "dist", "relay", "main.js"),
-        pid: 6,
-      },
-      { kind: "relay", instance: "else", entry: "/elsewhere/pardner/dist/relay/main.js", pid: 7 },
-    ],
-    ["launchctl kill"],
-  );
-  machine.copyJobs = relayJobs({ home, uid: 501, run });
-  assert.deepEqual(await host.restartOthers(machine.copy), [
-    { job: "the default relay", reason: "launchctl kill failed: refused" },
-    { job: "relay `mini`", reason: "launchctl kill failed: refused" },
-  ]);
-  assert.equal(run.calls.filter((call) => call.args[0] === "kill").length, 2);
 });
 
 test("an update under way is asked of the machine's lock, this daemon's own take included", async (t) => {
@@ -311,4 +252,171 @@ test("restart asks this daemon's own stop; the log and the changelog are the ins
   assert.deepEqual(restarts, ["restart"]);
   assert.equal(host.logFile, logPath(join(base, "home"), "work2"));
   assert.equal(host.changelog("0.3.1"), changelogOf("0.3.1"));
+});
+
+// ---- the jobs of the copy (`jobs`), asked on every read of the Updates panel
+
+test("the relays are the jobs loaded from the copy this daemon runs from", (t) => {
+  const { host, machine } = setup(t);
+  const jobs = new FakeJobs({
+    [machine.copy]: ["the default relay", "relay `mini`"],
+    "/elsewhere": ["relay `else`"],
+  });
+  machine.copyJobs = jobs;
+  assert.deepEqual(host.jobs(), [
+    { title: "the default relay", version: "0.3.0" },
+    { title: "relay `mini`", version: "0.3.0" },
+  ]);
+  assert.deepEqual(jobs.listed, [machine.copy], "the copy of its own entry, asked of no npm");
+  assert.deepEqual(machine.npm, []);
+});
+
+test("a system with no jobs, or a copy with none, has no relays", (t) => {
+  const { host, machine } = setup(t);
+  assert.deepEqual(host.jobs(), [], "no job manager");
+  machine.copyJobs = new FakeJobs({});
+  assert.deepEqual(host.jobs(), []);
+});
+
+test("the service manager is asked once in the freshness of the answer, and again after it", (t) => {
+  let now = 1000;
+  const { host, machine } = setup(t, null, true, () => now);
+  const jobs = new FakeJobs(["the default relay"]);
+  machine.copyJobs = jobs;
+  for (let read = 0; read < 5; read += 1) host.jobs();
+  assert.equal(jobs.listed.length, 1, "the pages ask on every redraw: one blocking listing");
+  now += 29;
+  host.jobs();
+  assert.equal(jobs.listed.length, 1, "still fresh");
+  now += 2;
+  host.jobs();
+  assert.equal(jobs.listed.length, 2, "a relay installed since is found within the minute");
+});
+
+test("a fresh read asks the service manager inside the freshness of the answer, and keeps what it found", (t) => {
+  let now = 1000;
+  const { host, machine } = setup(t, null, true, () => now);
+  const jobs = new FakeJobs([]);
+  machine.copyJobs = jobs;
+  assert.deepEqual(host.jobs(), []);
+  (jobs.running as string[]).push("the default relay");
+  now += 5;
+  assert.deepEqual(host.jobs(), [], "the panel's read keeps the answer it has");
+  assert.deepEqual(host.jobs(true), [{ title: "the default relay", version: "0.3.0" }]);
+  assert.equal(jobs.listed.length, 2, "the decision asked the machine");
+  assert.deepEqual(
+    host.jobs(),
+    [{ title: "the default relay", version: "0.3.0" }],
+    "and the panel's next read shows it",
+  );
+  assert.equal(jobs.listed.length, 2, "with no listing of its own");
+});
+
+test("a fresh read that fails is answered as a failure and drops the answer it replaces", (t) => {
+  const { host, machine } = setup(t);
+  t.mock.method(logger, "warning", () => {});
+  const jobs = new FakeJobs(["the default relay"]);
+  machine.copyJobs = jobs;
+  assert.deepEqual(host.jobs(), [{ title: "the default relay", version: "0.3.0" }]);
+  jobs.failure = "launchctl list failed";
+  assert.deepEqual(host.jobs(true), { failure: "launchctl list failed" });
+  assert.deepEqual(
+    host.jobs(),
+    { failure: "launchctl list failed" },
+    "the panel does not show a success the decision could not repeat",
+  );
+  assert.equal(jobs.listed.length, 3);
+});
+
+test("a listing that fails or throws is logged and answered as a failure, never as no relay", (t) => {
+  const { host, machine } = setup(t);
+  const warned = t.mock.method(logger, "warning", () => {});
+  const jobs = new FakeJobs(["the default relay"]);
+  jobs.failure = "launchctl list failed";
+  machine.copyJobs = jobs;
+  assert.deepEqual(host.jobs(), { failure: "launchctl list failed" });
+  assert.match(
+    String(warned.mock.calls[0]?.arguments[0]),
+    /could not list the jobs of the copy: launchctl list failed/,
+  );
+  const { host: other, machine: elsewhere } = setup(t);
+  const broken = new FakeJobs([]);
+  broken.throws = new Error("EACCES: the agents folder cannot be read");
+  elsewhere.copyJobs = broken;
+  assert.deepEqual(other.jobs(), { failure: "Error" });
+  assert.match(
+    String(warned.mock.calls[1]?.arguments[0]),
+    /could not list the jobs of the copy: Error/,
+  );
+});
+
+test("a read that failed is not kept: the next read asks the service manager again", (t) => {
+  const { host, machine } = setup(t);
+  t.mock.method(logger, "warning", () => {});
+  const jobs = new FakeJobs(["the default relay"]);
+  machine.copyJobs = jobs;
+  jobs.failure = "launchctl list failed";
+  assert.deepEqual(host.jobs(), { failure: "launchctl list failed" });
+  jobs.failure = null;
+  assert.deepEqual(host.jobs(), [{ title: "the default relay", version: "0.3.0" }]);
+  jobs.throws = new Error("EACCES: the agents folder cannot be read");
+  host.jobs(); // kept: the one before it succeeded
+  assert.equal(jobs.listed.length, 2, "the answer that succeeded is kept for its half minute");
+});
+
+test("a read that threw is not kept either", (t) => {
+  const { host, machine } = setup(t);
+  t.mock.method(logger, "warning", () => {});
+  const jobs = new FakeJobs(["the default relay"]);
+  machine.copyJobs = jobs;
+  jobs.throws = new Error("EACCES: the agents folder cannot be read");
+  assert.ok("failure" in host.jobs());
+  jobs.throws = null;
+  assert.deepEqual(host.jobs(), [{ title: "the default relay", version: "0.3.0" }]);
+});
+
+test("a copy being replaced (its entry gone) cannot be listed: a failure, and the service manager is not asked", (t) => {
+  const { host, machine } = setup(t);
+  const jobs = new FakeJobs(["the default relay"]);
+  machine.copyJobs = jobs;
+  t.mock.method(logger, "warning", () => {});
+  machine.entry = () => {
+    throw Object.assign(new Error("gone"), { code: "ENOENT" });
+  };
+  assert.ok("failure" in host.jobs());
+  assert.deepEqual(jobs.listed, []);
+});
+
+test("the relays of a daemon with no service manager of its own are still those of its copy", (t) => {
+  const { host, machine } = setup(t, null, false);
+  machine.copyJobs = new FakeJobs(["the default relay"]);
+  assert.deepEqual(host.jobs(), [{ title: "the default relay", version: "0.3.0" }]);
+});
+
+test("the sentences of a refusal are those of the machine's jobs, and none where the system has no jobs", (t) => {
+  const { host, machine } = setup(t);
+  assert.equal(host.byHand, null, "no job manager: nothing to refuse for");
+  machine.copyJobs = new FakeJobs(["the default relay"]);
+  assert.deepEqual(host.byHand, FAKE_BY_HAND);
+});
+
+test("a relay that runs from the copy is listed through the real jobs, and the copy of another is not", (t) => {
+  const { host, machine, base } = setup(t);
+  const home = join(base, "home");
+  const run = machineOf(home, [
+    {
+      kind: "relay",
+      instance: null,
+      entry: join(machine.copy, "dist", "relay", "main.js"),
+      pid: 5,
+    },
+    { kind: "relay", instance: "else", entry: "/elsewhere/pardner/dist/relay/main.js", pid: 7 },
+  ]);
+  machine.copyJobs = relayJobs({ home, uid: 501, run });
+  const listed = host.jobs();
+  assert.ok(!("failure" in listed));
+  assert.deepEqual(
+    listed.map((job) => job.title),
+    ["the default relay"],
+  );
 });

@@ -21,7 +21,15 @@ export interface PanelPlace {
 }
 
 /** The panel word of a request, which its text `/word` repeats. */
-export type PanelWord = "files" | "github" | "commit" | "github-item" | "issue-templates" | "issue";
+export type PanelWord =
+  | "files"
+  | "github"
+  | "commit"
+  | "github-item"
+  | "issue-templates"
+  | "issue"
+  | "updates"
+  | "update";
 
 /** The sentences a view shows for what its request came to when the bot gave none. */
 export interface PanelWords {
@@ -61,7 +69,10 @@ type Prompt = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
 
 /** A request's own fields beside its word. */
 export type PanelFields = Partial<
-  Pick<Prompt, "sha" | "item" | "number" | "title" | "body" | "by" | "template" | "answers">
+  Pick<
+    Prompt,
+    "sha" | "item" | "number" | "title" | "body" | "by" | "template" | "answers" | "expect"
+  >
 >;
 
 interface View<V> {
@@ -141,14 +152,20 @@ export interface Exchange {
   stop(): void;
 }
 
-/** The profile's word each request needs, and whether the `GitHub panel` setting must be on. A bot lists no `issue`: `github` says it. */
-const WORDS: Record<PanelWord, { serves: string; github: boolean }> = {
-  files: { serves: "files", github: false },
-  github: { serves: "github", github: true },
-  commit: { serves: "commit", github: true },
-  "github-item": { serves: "github-item", github: true },
-  "issue-templates": { serves: "issue-templates", github: true },
-  issue: { serves: "github", github: true },
+/**
+ * The profile's word each request needs, whether the `GitHub panel` setting must be on, and whether the request is about a channel
+ * (`about`). A bot lists no `issue`: `github` says it, and `update` rides on `updates`. The two words of the bot's own state are about
+ * no channel: their place's channel is never sent.
+ */
+const WORDS: Record<PanelWord, { serves: string; github: boolean; about: boolean }> = {
+  files: { serves: "files", github: false, about: true },
+  github: { serves: "github", github: true, about: true },
+  commit: { serves: "commit", github: true, about: true },
+  "github-item": { serves: "github-item", github: true, about: true },
+  "issue-templates": { serves: "issue-templates", github: true, about: true },
+  issue: { serves: "github", github: true, about: true },
+  updates: { serves: "updates", github: false, about: false },
+  update: { serves: "updates", github: false, about: false },
 };
 
 /** The most requests kept once deleted: a bot answers in order, so the newest are the ones still waited for. */
@@ -541,7 +558,7 @@ export function createExchange({
   // MARK: what the views ask
 
   function panel<V>({ word, words, read: decode }: PanelSpec<V>): Panel<V> {
-    const { serves, github } = WORDS[word];
+    const { serves, github, about } = WORDS[word];
     const held = slot<V>(serves);
 
     const view: Panel<V> = {
@@ -581,7 +598,7 @@ export function createExchange({
             files: [],
             open: true,
             panel: word,
-            about: { channel, ...(thread !== undefined && { thread }) },
+            ...(about && { about: { channel, ...(thread !== undefined && { thread }) } }),
           }),
         });
       },

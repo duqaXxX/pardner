@@ -127,6 +127,7 @@ test("a page is held to its window kind: the fake host refuses what the router r
       notifications: true,
       notifyWaiting: true,
       notifyDone: false,
+      notifyUpdates: true,
       folded: [],
       columns: {},
     });

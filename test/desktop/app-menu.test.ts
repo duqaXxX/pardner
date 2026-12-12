@@ -174,3 +174,14 @@ test("an appearance chosen is written, and one that is not written is drawn back
     [true, false, false],
   );
 });
+
+test("About opens Settings on its About pane while paired, and is the system's panel before", () => {
+  const { menu, done, item, press } = harness();
+  assert.equal(item("about").role, "about", "no Settings yet: the system's own panel");
+  menu.paired(true);
+  assert.equal(item("About Pardner").role, undefined);
+  press("About Pardner");
+  assert.deepEqual(done, [["open", { kind: "settings", pane: "About" }]]);
+  menu.paired(false);
+  assert.equal(item("about").role, "about");
+});

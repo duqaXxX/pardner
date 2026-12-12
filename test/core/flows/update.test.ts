@@ -13,7 +13,7 @@ import { StateStore } from "../../../src/core/state.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { OWNER, SOMEONE } from "../../support/memory-chat.ts";
 import type { PlainAgent } from "../../support/plain-agent.ts";
-import { COPY, FakeUpdatesHost } from "../../support/updates.ts";
+import { COPY, FAKE_BY_HAND, FakeUpdatesHost } from "../../support/updates.ts";
 import { MessagesWorld, PLAIN_NAMES } from "./messages-world.ts";
 
 const { fill, named } = texts;
@@ -252,7 +252,7 @@ test("`/pardner update` says when the registry could not be reached, and tries a
   await world.says("/pardner update");
   assert.equal(
     world.inChannel().at(-1),
-    "The latest version is unknown: npm could not reach the registry. `/pardner update` tries again.",
+    "The latest version is unknown: npm could not reach the registry. Try the update again.",
   );
   host.newest = { version: VERSION };
   await world.says("/pardner update");
@@ -272,6 +272,7 @@ test("the click installs, restarts the others, then asks this daemon to stop", a
     "lock",
     "updatable",
     "supervised",
+    "jobs",
     "copyVersion",
     "install 0.3.1",
     "restartOthers",
@@ -374,7 +375,7 @@ test("a click on a daemon that is already stopping installs nothing", async (t) 
   await world.chat.as(OWNER).picks(list.message, VERSION);
   assert.equal(
     world.inChannel().at(-1),
-    "pardner is stopping or restarting: if it is restarting, send `/pardner update` again once it is back.",
+    "pardner is stopping or restarting: if it is restarting, try the update again once it is back.",
   );
   assert.deepEqual(host.installs, []);
   assert.ok(!host.calls.includes("lock"));
@@ -394,7 +395,7 @@ test("a stop that cancels the install before npm starts leaves a click installin
   assert.deepEqual(host.installs, [], "npm was not started");
   assert.equal(
     world.inChannel().at(-1),
-    "pardner is stopping or restarting: if it is restarting, send `/pardner update` again once it is back.",
+    "pardner is stopping or restarting: if it is restarting, try the update again once it is back.",
   );
   assert.equal(updates.phase.kind, "idle", "the claim is let go");
   assert.equal(world.sessions.startsBlocked, false);
@@ -426,7 +427,7 @@ test("a drain does not wait for a click that is still asking whether the copy up
   assert.deepEqual(host.installs, []);
   assert.equal(
     world.inChannel().at(-1),
-    "pardner is stopping or restarting: if it is restarting, send `/pardner update` again once it is back.",
+    "pardner is stopping or restarting: if it is restarting, try the update again once it is back.",
   );
   assert.equal(updates.phase.kind, "idle");
   assert.equal(
@@ -502,7 +503,7 @@ test("a click when npm cannot prove the copy says the latest version is unknown"
   await world.chat.as(OWNER).picks(list.message, VERSION);
   assert.equal(
     world.inChannel().at(-1),
-    "The latest version is unknown: npm could not reach the registry. `/pardner update` tries again.",
+    "The latest version is unknown: npm could not reach the registry. Try the update again.",
   );
   assert.deepEqual(host.installs, []);
 });
@@ -513,6 +514,70 @@ test("a click when no service runs the daemon says so, with no controls", async 
   host.service = false;
   await world.chat.as(OWNER).picks(list.message, VERSION);
   assert.equal(world.inChannel().at(-1), named(texts.UPDATE_NOT_A_SERVICE, PLAIN_NAMES));
+  assert.deepEqual(host.installs, []);
+});
+
+test("`/pardner update` on a copy that runs a relay says it is updated by hand, with no controls, and `/pardner` says it too", async (t) => {
+  const host = new FakeUpdatesHost();
+  host.loadedJobs = [{ title: "the default relay", version: "0.3.0" }];
+  const { world } = await updating(t, host);
+  await world.says("/pardner");
+  assert.ok((world.inChannel().at(-1) ?? "").endsWith(`\n${FAKE_BY_HAND.held}`));
+  await world.says("/pardner update");
+  assert.equal(world.chat.lists().length, 0, "no offer a click could not honour");
+  assert.equal(world.inChannel().at(-1), FAKE_BY_HAND.held);
+});
+
+test("`/pardner update` that cannot list the relay services says nothing can be installed", async (t) => {
+  const host = new FakeUpdatesHost();
+  host.jobsFailure = "launchctl list failed";
+  const { world } = await updating(t, host);
+  await world.says("/pardner");
+  assert.ok((world.inChannel().at(-1) ?? "").endsWith(`\n${FAKE_BY_HAND.unlisted}`));
+  await world.says("/pardner update");
+  assert.equal(world.chat.lists().length, 0);
+  assert.equal(world.inChannel().at(-1), FAKE_BY_HAND.unlisted);
+});
+
+test("`/pardner` while the install runs does not say a listing failed, which cannot be read mid-swap", async (t) => {
+  const { world, host } = await updating(t);
+  const list = await offered(world);
+  let release: () => void = () => {};
+  host.hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const clicking = world.chat.as(OWNER).picks(list.message, VERSION);
+  host.jobsFailure = "launchctl list failed";
+  await world.says("/pardner");
+  assert.ok(!(world.inChannel().at(-1) ?? "").includes(FAKE_BY_HAND.unlisted));
+  release();
+  await clicking;
+});
+
+test("a system with no relay services offers the update as before", async (t) => {
+  const host = new FakeUpdatesHost();
+  host.byHand = null;
+  host.jobsFailure = "launchctl list failed";
+  const { world } = await updating(t, host);
+  await world.says("/pardner update");
+  assert.equal(world.chat.lists().length, 1);
+});
+
+test("a click on a copy that runs a relay says it is updated by hand, and installs nothing", async (t) => {
+  const { world, host } = await updating(t);
+  const list = await offered(world);
+  host.loadedJobs = [{ title: "the default relay", version: "0.3.0" }];
+  await world.chat.as(OWNER).picks(list.message, VERSION);
+  assert.equal(world.inChannel().at(-1), FAKE_BY_HAND.held);
+  assert.deepEqual(host.installs, []);
+});
+
+test("a click that cannot list the relay services says nothing was installed", async (t) => {
+  const { world, host } = await updating(t);
+  const list = await offered(world);
+  host.jobsFailure = "launchctl list failed";
+  await world.chat.as(OWNER).picks(list.message, VERSION);
+  assert.equal(world.inChannel().at(-1), FAKE_BY_HAND.unlisted);
   assert.deepEqual(host.installs, []);
 });
 
@@ -563,7 +628,7 @@ const FAILURES = [
   [
     "a registry that cannot be reached",
     { kind: "failed", failure: { kind: "network" } },
-    "The update failed: npm could not reach the registry. pardner keeps running 0.3.0; `/pardner update` tries again.",
+    "The update failed: npm could not reach the registry. pardner keeps running 0.3.0; try the update again.",
   ],
   [
     "another npm failure",
@@ -659,7 +724,7 @@ test("a failed click on the page leaves the sentence on the line and writes nowh
   assert.equal(updates.line()?.phase, "failed");
   assert.equal(
     updates.line()?.failure,
-    "The update failed: npm could not reach the registry. pardner keeps running 0.3.0; `/pardner update` tries again.",
+    "The update failed: npm could not reach the registry. pardner keeps running 0.3.0; try the update again.",
   );
   assert.equal(world.inChannel().length, 0);
 });
@@ -1067,25 +1132,6 @@ test("a click from a channel's offer records the offer's message and the version
   const expected = { channel: world.channel, message: list.message, version: VERSION };
   assert.deepEqual(seen, [expected]);
   assert.deepEqual(world.state.restartNotice, expected);
-});
-
-test("a job that did not restart is told by its title and the host's reason", async (t) => {
-  const host = new FakeUpdatesHost();
-  host.restartFailures = [
-    { job: "job-1", reason: "restart refused" },
-    { job: "job-2", reason: "no manager" },
-  ];
-  const { world } = await updating(t, host);
-  const list = await offered(world);
-  await world.chat.as(OWNER).picks(list.message, VERSION);
-  assert.equal(
-    world.inChannel().at(-1),
-    [
-      "Installed pardner 0.3.1. Restarting once running turns finish.",
-      "Not restarted: job-1 (restart refused). It runs the version before the update until it restarts.",
-      "Not restarted: job-2 (no manager). It runs the version before the update until it restarts.",
-    ].join("\n"),
-  );
 });
 
 test("an offer that tells of an instance that did not restart is kept as it is: nothing recorded", async (t) => {

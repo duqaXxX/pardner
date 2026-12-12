@@ -5,11 +5,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Entered } from "../../host-interface.ts";
 import { Button } from "../shared/components/button.tsx";
+import { useReading } from "../shared/reading/use-reading.ts";
 import { PairAgainQuestion } from "../shell/other-key.tsx";
 import { asksPairAgain, lightColour, lightWord } from "../sidebar/model/light.ts";
 import { host } from "./host.ts";
 import { Pane } from "./pane.tsx";
-import { useLink } from "./source.ts";
+import { reading, useLink, useVersions } from "./source.ts";
+import { RelayRow, relaysOf } from "./updates.tsx";
 
 const ADDRESS_PROBLEM = "Enter host:port, with a port from 1 to 65535. No scheme, no path.";
 const CANNOT_CHANGE = "Pardner cannot change the address now.";
@@ -135,6 +137,27 @@ function PairAgain({ onConfirm }: { onConfirm(): void }) {
   );
 }
 
+/** The relay services that run from a bot's copy, with the version each runs and where a newer one is updated: by hand. */
+function RelayVersions() {
+  const bots = useVersions()?.bots ?? [];
+  const known = useReading(reading, (snapshot) => snapshot.reading);
+  const relays = relaysOf(bots);
+  return (
+    <div className="pd-settings-field">
+      <h3>Version</h3>
+      {relays.length === 0 && (
+        <p className="pd-devices-muted">
+          No bot reports a relay that runs from its copy, so the version of the relay is not known
+          here.
+        </p>
+      )}
+      {relays.map(({ bot, relay }) => (
+        <RelayRow key={`${bot.bot} ${relay.name}`} bot={bot} relay={relay} known={known} />
+      ))}
+    </div>
+  );
+}
+
 export function RelayPane() {
   const { light, reachable, relay } = useLink();
   const [notPaired, setNotPaired] = useState(false);
@@ -176,6 +199,7 @@ export function RelayPane() {
           </div>
         </div>
       )}
+      <RelayVersions />
       <p className="pd-settings-note">{NOTE}</p>
     </Pane>
   );

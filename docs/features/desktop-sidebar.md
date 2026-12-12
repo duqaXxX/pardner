@@ -41,6 +41,8 @@ The functions of this page:
   and no channel is being made.
 - The row at the foot shows the person's picture and name, or `Set your name`. A picture is drawn only when it is
   a PNG or a JPEG, and every name reaches the page as text.
+- The bottom right of the foot shows the app's version. When a bot has an update, a dot with `Update` stands beside it
+  and opens [Settings, About](desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot).
 - A test draws 1,000 channels in 64 sections in under 3 s, a limit with room for a slow CI runner (61 to 158 ms on an Apple silicon Mac with Electron 45.6.1, 2026-12-08).
 
 ## The Electron app's sidebar shows the connection light
@@ -52,7 +54,7 @@ The functions of this page:
 
 ### Details
 
-The dot beside `Pardner` takes its word from `link:light`: `Connected`, `Reconnecting…` (also before the first
+The dot beside `Pardner` takes its word from `link:light` (with a sentence after it when the app and the relay cannot work together, which no rule says today): `Connected`, `Reconnecting…` (also before the first
 event), `Not connected` or `Other relay key`. When the link's process ends and is started again, a paired
 window keeps its frame, with no cover, and the dot at `Reconnecting…`; the channel list empties and the window
 says `No channels yet` until the new connection has read the channels again.

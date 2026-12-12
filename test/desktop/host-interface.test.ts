@@ -466,7 +466,7 @@ test("the events that carry state are marked, the reading, the channels and the 
       .sort(),
     [
       ...["link:devices", "link:gate", "link:light", "link:phase"],
-      ...["link:present", "link:relay", "prefs:changed"],
+      ...["link:present", "link:relay", "prefs:changed", "versions:changed"],
     ],
   );
   // Message text is not kept by the main process (design 3.1): the channels' state carries the
@@ -877,6 +877,9 @@ test("a panel's fields are channels:send's alone, each of its shape: composer:se
     { template: { file: "bug.yml" } },
     { template: { file: "", oid: "a" } },
     { template: { file: "a".repeat(256), oid: "a" } },
+    { expect: "" },
+    { expect: "1".repeat(65) },
+    { expect: 18 },
     { answers: { "1": 1 } },
     { answers: { "1": ["a", true] } },
     { answers: { "1": [1] } },
@@ -1149,4 +1152,55 @@ test("settings may ask to pair again, print is the main window's alone, and a pi
     senderMayCall("form", setup, "picture:convert", { bytes: new Uint8Array(1) }),
     false,
   );
+});
+
+test("the versions have their own windows: the main window tells them, Settings presses Update and hears them, the composer asks the notice", () => {
+  const kinds = Object.keys(WINDOWS) as (keyof typeof WINDOWS)[];
+  const may = (channel: string) =>
+    kinds.filter((kind) => (WINDOWS[kind].may as readonly string[]).includes(channel));
+  const hears = (event: string) =>
+    kinds.filter((kind) => (WINDOWS[kind].hears as readonly string[]).includes(event));
+  assert.deepEqual(may("versions:tell"), ["main"]);
+  assert.deepEqual(may("versions:act"), ["settings"]);
+  assert.deepEqual(may("versions:banner"), ["composer"]);
+  assert.deepEqual(hears("versions:changed"), ["settings"]);
+  assert.deepEqual(hears("versions:ask"), ["main"]);
+});
+
+test("the versions' state has limits: a version is 1 to 64 units, a list of bots 256, of relays 64, and a bot's own sentences are bounded", () => {
+  const tell = REQUESTS["versions:tell"].arg;
+  const [good] = GOOD["versions:tell"] as { bots: Record<string, unknown>[] }[];
+  const bot = (more: Record<string, unknown>) => ({ ...good?.bots[0], ...more });
+  const told = (...bots: Record<string, unknown>[]) => ({ bots });
+  assert.equal(tell.is(told(bot({}))), true);
+  assert.equal(tell.is({ app: "1".repeat(64), bots: [] }), true);
+  assert.equal(tell.is({ app: "1".repeat(65), bots: [] }), false);
+  assert.equal(tell.is({ app: "", bots: [] }), false);
+  assert.equal(tell.is(told(...Array.from({ length: 256 }, () => bot({})))), true);
+  assert.equal(tell.is(told(...Array.from({ length: 257 }, () => bot({})))), false);
+  const relays = (count: number) =>
+    Array.from({ length: count }, () => ({ name: "r", version: "0.1.0" }));
+  assert.equal(tell.is(told(bot({ relays: relays(64) }))), true);
+  assert.equal(tell.is(told(bot({ relays: relays(65) }))), false);
+  for (const over of [
+    { build: "abc123" },
+    { build: "a".repeat(41) },
+    { newer: "1".repeat(65) },
+    { checkFailure: "a".repeat(501) },
+    { blocked: "a".repeat(2001) },
+    { refusal: "a".repeat(2001) },
+    { phase: { kind: "paused" } },
+    { phase: { kind: "failed", version: "0.1.0" } },
+    { served: "yes" },
+    { unread: "yes" },
+    // A relay is `{ name, version }`: the bot's own `stale` is gone from the contract.
+    { relays: [{ name: "r", version: "0.1.0", stale: false }] },
+  ])
+    assert.equal(tell.is(told(bot(over))), false, JSON.stringify(over));
+});
+
+test("a page may not write the main process's own string of the last update notification", () => {
+  const prefs = REQUESTS["prefs:set"].arg;
+  assert.equal(prefs.is({ notifyUpdates: true }), true);
+  assert.equal(prefs.is({ updateNotified: "0.18.0" }), false);
 });

@@ -82,10 +82,29 @@ export interface CopyJob {
   restart(): Report;
 }
 
+/** A job loaded from a copy, as the Updates panel shows it: the title the owner reads and the version the copy holds. */
+export interface CopyListed {
+  readonly title: string;
+  /** The version in the copy's `package.json` now; null when unreadable. */
+  readonly version: string | null;
+}
+
 /** The jobs of one kind on the machine, as an update asks of them. */
 export interface CopyJobs {
+  /**
+   * What an update from a chat or an app says while a job of this kind runs from the copy
+   * (`held`: such jobs are updated by hand, never by an update that restarts them) or while the
+   * list of them is unknown (`unlisted`: nothing was installed).
+   */
+  readonly byHand: { readonly held: string; readonly unlisted: string };
   /** The jobs that run now from the package folder `copy`, or the sentence that says why the machine could not be read. */
   runningOn(copy: string): CopyJob[] | { failure: string };
+  /**
+   * The jobs loaded from the package folder `copy`, running or not (one a restart just stopped is
+   * still there), or the sentence that says why the machine could not be read. It reads the
+   * service manager: a caller that answers often keeps what it gets.
+   */
+  listedOn(copy: string): CopyListed[] | { failure: string };
 }
 
 /** How a manager runs a system command: its exit status (null when killed) and its output. */

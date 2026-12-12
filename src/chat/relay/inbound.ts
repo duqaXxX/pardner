@@ -33,6 +33,8 @@ import type {
   IssueTemplates,
   OwnerAnswer,
   ThreadRef,
+  UpdateAnswer,
+  UpdatesPanel,
 } from "../seam.ts";
 import { attach, imagePositions } from "./attachments.ts";
 import { type Owner, ownerAlone } from "./footer.ts";
@@ -133,6 +135,11 @@ const answersOf = (value: unknown): IssueAnswers | undefined => {
     ? (given as IssueAnswers)
     : undefined;
 };
+
+/** The app's names for the Updates panel's answer: the core's `jobs` beside the daemon are the relays. */
+function relaysOf({ jobs, ...rest }: UpdatesPanel | UpdateAnswer) {
+  return { ...rest, relays: jobs };
+}
 
 /**
  * The `issue` request's fields as the core takes them, or undefined when one has another shape: a
@@ -780,9 +787,21 @@ export class Inbound {
       | GithubItemDetail
       | IssueTemplates
       | CreatedIssue
+      | UpdatesPanel
+      | UpdateAnswer
       | undefined;
     try {
-      if (!asked || (named?.thread !== undefined && asked.thread === undefined)) {
+      if (panel === "updates") {
+        // The bot's own state, not a channel's: it takes no `about`, so it is served before that test.
+        if (target?.panelUpdates) answer = await target.panelUpdates();
+      } else if (panel === "update") {
+        // Installing is the bot's too. `expect` is the version the app showed: a request without a text one is asked as none.
+        if (target?.panelUpdate) {
+          answer = await target.panelUpdate(
+            typeof fields.expect === "string" ? fields.expect : null,
+          );
+        }
+      } else if (!asked || (named?.thread !== undefined && asked.thread === undefined)) {
         answer = { refusal: texts.PANEL_NO_FOLDER };
       } else if (panel === "files" && target?.panelFiles) {
         answer = await target.panelFiles(asked);
@@ -820,7 +839,13 @@ export class Inbound {
           : {
               name: `${String(panel)}.json`,
               title: String(panel),
-              content: Buffer.from(JSON.stringify(answer)),
+              content: Buffer.from(
+                JSON.stringify(
+                  (panel === "updates" || panel === "update") && "jobs" in answer
+                    ? relaysOf(answer)
+                    : answer,
+                ),
+              ),
             };
       // The Panels channel holds no session, whatever the answer: the app draws a message.
       await this.#finish(run, channel, thread, "", undefined, false, blob, String(panel));

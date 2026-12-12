@@ -48,6 +48,7 @@ export type ComposerHost = Pick<
   | "dismiss"
   | "settled"
   | "askSetup"
+  | "versionsBanner"
   | "acknowledgeUndelivered"
   | "showEmoji"
 >;
@@ -483,6 +484,15 @@ export function createController(deps: ControllerDeps): Controller {
       generation: answer.generation,
       files: state.files.filter((file) => !sentFiles.has(file.id)),
     });
+    // The first message to a bot in this launch carries the notice of an update, when it has one. It is asked once the message is out, never
+    // awaited by the send, and never a message on the relay.
+    if (message.is === "prompt")
+      void host
+        .versionsBanner({ bot: message.bot })
+        .then((banner) => {
+          if (banner !== undefined && !closed) notify(banner);
+        })
+        .catch(() => {});
   }
 
   /** Reads the main process's draft once; a read in flight is shared and one that failed is made again by the next call. */

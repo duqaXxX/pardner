@@ -628,6 +628,22 @@ test("a window that was closed is no sender any more", async () => {
   assert.deepEqual(h.sent, [], "a closed window hears nothing");
 });
 
+test("the router says whether a window of a kind is open, and tells the kind of each that ends", () => {
+  const h = harness();
+  const ended: string[] = [];
+  h.router.onEnd((kind) => void ended.push(kind));
+  assert.equal(h.router.has("main"), false);
+  const main = h.open("main");
+  const settings = h.open("settings");
+  assert.equal(h.router.has("main"), true);
+  h.close(settings.id);
+  assert.deepEqual(ended, ["settings"]);
+  assert.equal(h.router.has("settings"), false, "no longer registered when the listener hears");
+  h.close(main.id);
+  assert.deepEqual(ended, ["settings", "main"]);
+  assert.equal(h.router.has("main"), false);
+});
+
 // The recovery key
 
 test("the recovery key is answered by the link only while a sheet is showing, null otherwise", async () => {

@@ -67,6 +67,7 @@ interface Rig {
     sendDraft: Answer<Results["composer:send"]>;
     send: Answer<Results["channels:send"]>;
     askSetup: Answer<Results["composer:setup"]>;
+    versionsBanner: Answer<Results["versions:banner"]>;
     removeFile: Answer<boolean>;
     settled: Answer<undefined>;
     showEmoji: Answer<undefined>;
@@ -92,6 +93,7 @@ function rig(): Rig {
     sendDraft: { is: "sent", entry: "e1", generation: 2 },
     send: { is: "queued", name: "ab".repeat(16) },
     askSetup: { is: "opened" },
+    versionsBanner: undefined,
     removeFile: true,
     settled: undefined,
     showEmoji: undefined,
@@ -115,6 +117,7 @@ function rig(): Rig {
     sendDraft: record("sendDraft"),
     send: record("send"),
     askSetup: record("askSetup"),
+    versionsBanner: record("versionsBanner"),
     removeFile: record("removeFile"),
     dismiss: quiet("dismiss"),
     settled: record("settled"),
@@ -382,6 +385,43 @@ test("a draft with nothing to send, or refused by the checks, sends nothing and 
   controller.edit(say("hello"));
   await controller.send();
   assert.equal(r.called("sendDraft").length, 1);
+});
+
+test("a message sent to a bot asks main for the notice of its first message, and shows it after the send", async () => {
+  const r = rig();
+  const controller = await r.of();
+  controller.edit(say("hello", id(MINI)));
+  r.answers.versionsBanner = "This bot runs pardner 0.17.0, and 0.18.0 is out.";
+  await controller.send();
+  await settle();
+  assert.deepEqual(r.called("versionsBanner"), [{ bot: id(MINI) }]);
+  assert.equal(r.called("sendDraft").length, 1, "the send was not held for it");
+  assert.equal(controller.get().notice?.text, "This bot runs pardner 0.17.0, and 0.18.0 is out.");
+});
+
+test("no notice, a notice that cannot be asked, and a message that went nowhere leave the send as it is", async () => {
+  const r = rig();
+  const controller = await r.of();
+  controller.edit(say("hello", id(MINI)));
+  await controller.send();
+  await settle();
+  assert.equal(controller.get().notice, undefined, "main had none");
+  r.answers.versionsBanner = () => {
+    throw new Error("host gone");
+  };
+  controller.edit(say("again", id(MINI)));
+  await controller.send();
+  await settle();
+  assert.equal(controller.get().notice, undefined, "a failed ask says nothing");
+  assert.equal(r.called("sendDraft").length, 2);
+  // A refused send is not a first message: main is not asked, and the notice stays for the one that goes.
+  r.answers.versionsBanner = "notice";
+  r.answers.sendDraft = { is: "refused", line: "This message cannot be sent." };
+  controller.edit(say("third", id(MINI)));
+  await controller.send();
+  await settle();
+  assert.equal(r.called("versionsBanner").length, 2);
+  assert.equal(controller.get().notice?.text, "This message cannot be sent.");
 });
 
 test("the stale answer takes main's draft, says nothing and frees the gate", async () => {

@@ -8,6 +8,8 @@ import type {
   MessageId,
   OwnerAnswer,
   ThreadRef,
+  UpdateAnswer,
+  UpdatesPanel,
 } from "../../chat/seam.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import type { Ticket } from "./in-flight.ts";
@@ -152,6 +154,30 @@ export interface BindFlow {
   unbind(channel: string, answers?: MessageId): Promise<void>;
 }
 
+/**
+ * Why an update was not started, as a word: another is under way, the daemon is stopping,
+ * another process holds the machine's update lock or replaces the copy, the version asked is not
+ * newer than the one that runs, the copy updates outside the chat, npm could not say whether it
+ * does, no service runs the daemon, the copy already holds the version, a relay runs from the
+ * copy (a relay is updated by hand), the services beside the daemon could not be listed.
+ */
+export type UpdateRefusal =
+  | "under-way"
+  | "draining"
+  | "elsewhere"
+  | "already-runs"
+  | "outside"
+  | "unknown"
+  | "not-a-service"
+  | "copy-holds"
+  | "by-hand"
+  | "by-hand-unlisted";
+
+/** What the decision of an update came to: started (`text` is the sentence of the install under way), or refused with the sentence the owner reads. */
+export type UpdateDecision =
+  | { readonly kind: "started"; readonly version: string; readonly text: string }
+  | { readonly kind: "refused"; readonly why: UpdateRefusal; readonly text: string };
+
 /** `/pardner`, the update from the chat, and the line told once per version. */
 export interface PardnerFlow {
   /** `/pardner`: the version that runs and the latest, as a reference. */
@@ -162,6 +188,20 @@ export interface PardnerFlow {
   restart(channel: string, answers?: MessageId): Promise<void>;
   /** The owner pressed the control that installs a version, on an offer or on the chat's own page. */
   picked(pick: Extract<ListPick, { type: "update" }>): Promise<void>;
+  /**
+   * The update to `version`, asked for with no offer to write on: resolves with the decision, as
+   * soon as it is made; once started, the install goes on after it, tracked as a click is.
+   * Rejects when the decision itself threw.
+   */
+  start(version: string): Promise<UpdateDecision>;
+  /** The Updates panel's read: the state of the update from memory; asks npm for nothing. */
+  panelUpdates(): Promise<UpdatesPanel>;
+  /**
+   * The Updates panel's install: starts the update to the newer version the bot knows when it is
+   * `expect` (what the owner was shown; null when none was named), else installs nothing. Answers
+   * with the outcome and the state once the decision is made; the install goes on after it.
+   */
+  panelUpdate(expect: string | null): Promise<UpdateAnswer>;
   /**
    * An owner's message arrived: when a newer version is known and he was not told of it, tells
    * him for his eyes alone, once per version. Decides and records before its first await; never

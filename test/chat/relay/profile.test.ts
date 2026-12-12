@@ -10,10 +10,11 @@ import { relayChat } from "../../../src/chat/relay/module.ts";
 import type { ChatInbound, ModelInfo } from "../../../src/chat/seam.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
 import { decodeMessage, KIND_PROFILE } from "../../../src/protocol/messages.ts";
+import { installedVersion } from "../../../src/version.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
 
-const PANELS = ["files", "github", "issue-templates", "commit", "github-item"];
+const PANELS = ["files", "github", "issue-templates", "commit", "github-item", "updates"];
 const ACCOUNT = { name: "alice@example.com", plan: "Max" };
 
 /** What a profile's content holds that the tests read beyond its name. */
@@ -22,6 +23,8 @@ interface Body {
   panels?: string[];
   models?: { value: string }[];
   folders?: string[];
+  version?: string;
+  build?: string;
 }
 
 /** The profiles the relay holds, in its order, each with its epoch and the content a device opens. */
@@ -601,6 +604,7 @@ test(
         models: WIRE,
         folders: ["app", "app/api"],
         root: "/work",
+        version: installedVersion(),
       });
     } finally {
       await provider.stop();
@@ -822,3 +826,85 @@ for (const order of ["account first", "models first"] as const) {
     },
   );
 }
+
+test(
+  "the version and the build ride the profile; a new version is written over the old one, an unchanged pair is not written again",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    let b = botOn(r, {
+      profile: { name: "mini", version: "0.17.0", build: "abcdef0" },
+      profileClock: time.clock,
+    });
+    try {
+      b.connection.start();
+      await b.rested();
+      await b.until(async () => (await profiles(r)).length === 1);
+      assert.deepEqual((await profiles(r))[0]?.body, {
+        name: "mini",
+        panels: PANELS,
+        version: "0.17.0",
+        build: "abcdef0",
+      });
+      await b.stop();
+
+      b = botOn(r, {
+        profile: { name: "mini", version: "0.17.0", build: "abcdef0" },
+        profileClock: time.clock,
+      });
+      b.connection.start();
+      await b.rested();
+      await waiting();
+      assert.equal((await profiles(r)).length, 1, "the same pair, nothing to write");
+      await b.stop();
+
+      time.advance(INTERVAL);
+      b = botOn(r, { profile: { name: "mini", version: "0.18.0" }, profileClock: time.clock });
+      b.connection.start();
+      await b.until(async () => (await profiles(r)).length === 2);
+      assert.deepEqual(
+        (await profiles(r))[1]?.body,
+        { name: "mini", panels: PANELS, version: "0.18.0" },
+        "a release carries no build",
+      );
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a version or a build the codec refuses is left out, and the bot keeps its name, models and panels",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const b = botOn(r, {
+      profile: { name: "mini", version: "not a version", build: "ABCDEF0" },
+      profileClock: time.clock,
+    });
+    try {
+      b.connection.start();
+      await b.rested();
+      b.profile?.models(LIST);
+      await b.until(async () => (await profiles(r)).length >= 1);
+      time.advance(INTERVAL);
+      await b.until(async () => (await profiles(r)).some((p) => p.body.models !== undefined));
+      for (const { body } of await profiles(r)) {
+        assert.equal(body.version, undefined);
+        assert.equal(body.build, undefined);
+        assert.deepEqual(body.panels, PANELS, "the panels went");
+      }
+      assert.deepEqual(
+        (await profiles(r)).at(-1)?.body.models,
+        WIRE,
+        "the models went with the bad version left out",
+      );
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);

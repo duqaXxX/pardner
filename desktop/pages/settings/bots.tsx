@@ -14,6 +14,7 @@ import type { ReadingState } from "../shared/reading/reading.ts";
 import { usageLine } from "../shared/reading/session-text.ts";
 import type { UsageBot } from "../shared/reading/usage-box.ts";
 import { usageBots } from "../shared/usage/bots.ts";
+import { botLine, versionWord } from "../updates/view.ts";
 import { BotMark } from "./bot-mark.tsx";
 import { PagedPane } from "./device-pages.tsx";
 import { DeviceFacts, Name, Status } from "./device-parts.tsx";
@@ -21,7 +22,8 @@ import { canRemove, type DevicesPaneState, ready } from "./devices-model.ts";
 import { model, presence } from "./devices-source.ts";
 import { titleOf } from "./devices-words.ts";
 import { host } from "./host.ts";
-import { useLink } from "./source.ts";
+import { useLink, useVersions } from "./source.ts";
+import { BotNotes, UpdateButton } from "./updates.tsx";
 
 const LIGHTS = { online: "Online", offline: "Offline", unknown: "Unknown" };
 
@@ -49,6 +51,7 @@ function Bot(props: {
 }) {
   const { bot, row, state, known } = props;
   const { id, name, profile } = bot;
+  const version = useVersions()?.bots.find((entry) => entry.bot === id);
   const devices: DevicesState = state.devices;
   const light = botLight(id, props.presence);
   // The handle, under the display name that hides it.
@@ -92,11 +95,18 @@ function Bot(props: {
           )
         )}
         {usage !== undefined && <p className="pd-devices-muted">{shownInProse(usage)}</p>}
+        {version && (
+          <p className="pd-devices-muted">
+            {botLine(version) ?? `Version ${versionWord(version)}`}
+          </p>
+        )}
+        {version && <BotNotes bot={version} />}
         {description !== undefined && <p className="pd-devices-description">{description}</p>}
         {row && <DeviceFacts devices={devices} row={row} reading={known} />}
       </div>
       {row && (
         <div className="pd-devices-acts">
+          {version && <UpdateButton bot={version} name={name} />}
           <Button aria-label={`Edit ${shownInProse(name)}`} onClick={() => edit(id)}>
             Edit…
           </Button>

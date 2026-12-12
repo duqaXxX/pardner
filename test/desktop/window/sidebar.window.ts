@@ -290,6 +290,36 @@ test("the foot names the person, or asks for a name, and opens Settings on its p
   );
 });
 
+test("the foot's bottom right always shows the app's version, and the dot with Update appears with an update and opens About", async () => {
+  await show(page, FILLED, { version: { app: "0.9.0", update: false } });
+  assert.equal(await page.text("[data-value=app-version]"), "0.9.0");
+  assert.equal(await count(page, ".pd-side-update"), 0, "no update, no button");
+  const foot = await box(".pd-side-foot");
+  const version = await box(".pd-side-version");
+  assert.ok(version.bottom <= foot.bottom && version.right <= foot.right);
+  assert.ok(version.top >= (await box(".pd-side-user")).bottom - 1, "below the person's row");
+  await change(page, { version: { app: "0.9.0", update: true } });
+  assert.equal(await page.text(".pd-side-update"), "Update");
+  assert.equal(await count(page, ".pd-side-update-dot"), 1);
+  assert.equal(await page.text("[data-value=app-version]"), "0.9.0", "the version stays");
+  await styleIs(page, ".pd-side-update", "cursor", "pointer");
+  await page.click(".pd-side-update");
+  assert.deepEqual(await called(page, "openWindow"), [
+    { content: { kind: "settings", pane: "About" } },
+  ]);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a warning about the link is said with the light's word, and no warning leaves the word alone", async () => {
+  await show(page, FILLED, {});
+  assert.equal(await attribute(page, ".pd-side-dot", "aria-label"), "Connected");
+  await change(page, { warning: "This app needs a newer relay." });
+  assert.equal(
+    await attribute(page, ".pd-side-dot", "aria-label"),
+    "Connected. This app needs a newer relay.",
+  );
+});
+
 test("the empty window says there are no channels, and the next step once the devices are read", async () => {
   await show(page);
   assert.equal(await page.text(".pd-empty h2"), "No channels yet");

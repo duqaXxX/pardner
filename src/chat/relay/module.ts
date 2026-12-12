@@ -22,6 +22,7 @@ import {
   refusedInName,
 } from "../../protocol/profile.ts";
 import { errorName } from "../../values.ts";
+import { installedBuild, installedVersion } from "../../version.ts";
 import type { ChatProvider } from "../seam.ts";
 import { prepareUploads, sweepEvery } from "./attachments.ts";
 import { BotStateWriters } from "./bot-state.ts";
@@ -299,6 +300,7 @@ export function relayChat(): ChatEntry {
       }
       const pairing = loadPairing(context.configDir);
       const configured = configuredProfile(context); // before the store opens: a start it stops changes nothing
+      const build = installedBuild();
       for (const [variable, held] of [
         ["RELAY_OWNER", toHex(pairing.person)],
         ["RELAY_KEY", toHex(pairing.relay)],
@@ -384,7 +386,8 @@ export function relayChat(): ChatEntry {
           reading: connection.reading,
           outbox,
           store,
-          configured,
+          // The version and the commit this package runs, read at the start; the writer drops one the codec refuses.
+          configured: { ...configured, version: installedVersion(), ...(build ? { build } : {}) },
           scansFolders: true,
           clock,
           log,

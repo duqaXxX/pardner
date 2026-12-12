@@ -21,6 +21,7 @@ import type { createPictures } from "./pictures.ts";
 import type { PrefsStore } from "./prefs.ts";
 import type { Previews } from "./previews.ts";
 import { type MainHandlers, Refusal, type Router } from "./router.ts";
+import type { VersionsStore } from "./versions.ts";
 
 /** What the main window is opened with: the thread it shows. */
 export type MainTarget = Extract<Content, { kind: "main" }>;
@@ -131,11 +132,13 @@ export function createMainHandlers(deps: {
   appMenu: Pick<AppMenu, "canCreate" | "appearance">;
   /** The notifications the menu panel's page asks for. */
   notifications: Pick<Notifications, "show" | "remove" | "delivered" | "access">;
+  /** The versions the main window read, told to Settings, and the notice of a bot's first message. */
+  versions: Pick<VersionsStore, "tell" | "act" | "banner">;
   /** The name of a save's stage; tests pin it to make two saves meet. */
   stageName?: () => string;
 }): Omit<MainHandlers, "appInfo"> {
   const { windows, system, previews, pictures, prefs, router, drafts, setups } = deps;
-  const { menuBar, appMenu, notifications } = deps;
+  const { menuBar, appMenu, notifications, versions } = deps;
   const storePrefs = prefsWriter(deps);
   const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
   const deliver = <E extends Parameters<Router["deliver"]>[0]>(event: E, payload: Events[E]) =>
@@ -284,6 +287,13 @@ export function createMainHandlers(deps: {
       notifications.remove(ids);
     },
     deliveredNotifications: () => notifications.delivered(),
+    tellVersions: (_from, state) => {
+      versions.tell(state);
+    },
+    actVersions: (_from, asked) => {
+      versions.act(asked);
+    },
+    versionsBanner: (_from, { bot }) => versions.banner(bot),
     draft: (from, argument) => drafts.draft(from, argument),
     setDraft: (from, argument) => drafts.set(from, argument),
     attach: (from, argument) => drafts.attach(from, argument),

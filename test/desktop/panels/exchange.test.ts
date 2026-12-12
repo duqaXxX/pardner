@@ -95,6 +95,41 @@ test("a thread of the place is in `about`, and a request's own fields beside its
   assert.equal(r.sent[0]?.text, "/commit");
 });
 
+test("the bot's own state is asked about no channel: `updates` carries no `about`, and `update` the version it expects", async (t) => {
+  const r = exchangeRig(t);
+  r.profile([...SERVED, "updates"]);
+  const read = panel(r, "updates");
+  read.follow(PLACE);
+  await r.requests(1);
+  assert.equal("about" in (r.sent[0] as object), false);
+  assert.equal(r.sent[0]?.panel, "updates");
+  assert.equal(r.sent[0]?.text, "/updates");
+  const act = panel(r, "update");
+  act.use(PLACE);
+  act.refresh({ expect: "0.18.0" });
+  await r.requests(2);
+  assert.equal("about" in (r.sent[1] as object), false);
+  assert.equal(r.sent[1]?.expect, "0.18.0");
+  // The written content, the one the bot reads, holds the word, the version and no subject.
+  const content = JSON.parse(r.requestOf(1).content) as Record<string, unknown>;
+  assert.deepEqual(
+    { panel: content.panel, expect: content.expect, about: content.about },
+    { panel: "update", expect: "0.18.0", about: undefined },
+  );
+});
+
+test("a bot whose profile does not name `updates` is never asked for them or told to update", async (t) => {
+  const r = exchangeRig(t);
+  const read = panel(r, "updates");
+  const act = panel(r, "update");
+  read.follow(PLACE);
+  act.use(PLACE);
+  act.refresh({ expect: "0.18.0" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(read.snapshot().served, false);
+  assert.equal(r.sent.length, 0);
+});
+
 test("an empty `by` is left out, as the contract takes no empty one", async (t) => {
   const r = exchangeRig(t);
   const issue = panel(r, "issue");

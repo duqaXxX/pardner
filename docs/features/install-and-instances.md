@@ -24,6 +24,9 @@ The functions of this page:
 - [One daemon per chat identity: a second daemon on the same chat identity (for the relay chat, the same bot device), whatever its instance, refuses to start before it connects](#one-daemon-per-chat-identity-a-second-daemon-on-the-same-chat-identity-for-the-relay-chat-the-same-bot-device-whatever-its-instance-refuses-to-start-before-it-connects)
 - [The bot's profile: its handle (`PARDNER_BOT_HANDLE`, host name by default), its icon (`PARDNER_BOT_ICON`), its agent's account, models and effort levels, written encrypted in the person's space at the start, in each new epoch and on a change (at most once a minute); a refusing relay stops nothing](#the-bots-profile-its-handle-pardner_bot_handle-host-name-by-default-its-icon-pardner_bot_icon-its-agents-account-models-and-effort-levels-written-encrypted-in-the-persons-space-at-the-start-in-each-new-epoch-and-on-a-change-at-most-once-a-minute-a-refusing-relay-stops-nothing)
 - [The bot's profile lists the folders a channel can be bound to: trusted, under the allowed root, three levels, 500 at most, in case-insensitive alphabetical order, kept current by a watch with no restart](#the-bots-profile-lists-the-folders-a-channel-can-be-bound-to-trusted-under-the-allowed-root-three-levels-500-at-most-in-case-insensitive-alphabetical-order-kept-current-by-a-watch-with-no-restart)
+- [The bot's profile carries the version it runs and, for a pack from a checkout, the commit: `version` and `build`, each left out when the codec refuses it](#the-bots-profile-carries-the-version-it-runs-and-for-a-pack-from-a-checkout-the-commit-version-and-build-each-left-out-when-the-codec-refuses-it)
+- [The bot serves the `updates` panel: a read of the version it runs, the newest its last check found, the phase of an update and why it cannot install, answered from memory with no npm and no `about`](#the-bot-serves-the-updates-panel-a-read-of-the-version-it-runs-the-newest-its-last-check-found-the-phase-of-an-update-and-why-it-cannot-install-answered-from-memory-with-no-npm-and-no-about)
+- [The bot installs the update an app asks for: the word `update` carries `expect`, the newer version shown, and installs only that one; nothing else names a version](#the-bot-installs-the-update-an-app-asks-for-the-word-update-carries-expect-the-newer-version-shown-and-installs-only-that-one-nothing-else-names-a-version)
 - [The agent keeps a session's tag: `AgentBackend.tagSession` sets it or clears it, and Claude Code writes it into the session's transcript](#the-agent-keeps-a-sessions-tag-agentbackendtagsession-sets-it-or-clears-it-and-claude-code-writes-it-into-the-sessions-transcript)
 
 ## The bot reads its models and its account at its start, before any thread connects, and tells the profile
@@ -56,7 +59,7 @@ The functions of this page:
 
 ## Install from npm: `npm install -g pardner` installs the package `npm run build:npm` assembles, with its own README
 
-- Test suite: `test/github/npm-package.test.ts`
+- Test suite: `test/github/npm-package.test.ts`, `test/github/build-mark.test.ts`
 - Probe: n/a: npm package
 - Rests on:
 - By hand: Seen with 0.3.0 of `allaboard`, the package's name before pardner (2026-10-18): installed from the registry over 0.1.1 on a default instance, `--version` answers 0.3.0, the service restarted on the new copy
@@ -165,6 +168,27 @@ The functions of this page:
 - Probe: n/a: the relay chat
 - Rests on:
 - By hand: Not run by hand yet: with the bot running, make a folder under the root, trust it in Claude Code, and see the profile change within a minute
+
+## The bot's profile carries the version it runs and, for a pack from a checkout, the commit: `version` and `build`, each left out when the codec refuses it
+
+- Test suite: `test/protocol/profile.test.ts`, `test/chat/relay/profile.test.ts`, `test/version.test.ts`, `test/github/build-mark.test.ts`
+- Probe: n/a: the relay chat
+- Rests on:
+- By hand: Not run by hand yet: with the bot running from an install of the registry, its profile holds `version` and no `build`; from `npm install -g "./$(npm pack --silent)"` in a clone, it holds both
+
+## The bot serves the `updates` panel: a read of the version it runs, the newest its last check found, the phase of an update and why it cannot install, answered from memory with no npm and no `about`
+
+- Test suite: `test/core/flows/updates-panel.test.ts`, `test/chat/relay/panel-updates.test.ts`, `test/chat/relay/outbox-files.test.ts`
+- Probe: n/a: the relay chat
+- Rests on:
+- By hand: Not run by hand yet: the app's About pane shows it, to try after the merge
+
+## The bot installs the update an app asks for: the word `update` carries `expect`, the newer version shown, and installs only that one; nothing else names a version
+
+- Test suite: `test/core/flows/update-panel.test.ts`, `test/core/flows/update-start.test.ts`, `test/chat/relay/panel-update.test.ts`, `test/chat/relay/outbox-files.test.ts`
+- Probe: n/a: the relay chat
+- Rests on:
+- By hand: Not run by hand yet: the app's About pane shows it, to try after the merge
 
 ## The agent keeps a session's tag: `AgentBackend.tagSession` sets it or clears it, and Claude Code writes it into the session's transcript
 

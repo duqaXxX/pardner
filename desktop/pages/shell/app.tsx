@@ -73,6 +73,8 @@ import { shownChannel } from "../sidebar/model/selection.ts";
 import { channelOrder, creatingLine, treeOf } from "../sidebar/model/tree.ts";
 import { Sidebar } from "../sidebar/sidebar.tsx";
 import { ThreadPanel } from "../thread/panel.tsx";
+import { createUpdates } from "../updates/model.ts";
+import { anyUpdate, updateBlock } from "../updates/view.ts";
 import { useChannelReveal } from "./channel-reveal.ts";
 import { useChoice } from "./choice.ts";
 import { StartCover } from "./cover.tsx";
@@ -117,8 +119,16 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     const githubPanel = () => layout.get().githubPanel;
     const exchange = mainExchange({ host, reading, link: shell.link, githubPanel });
     const github = createGithubModel(exchange);
+    // The bots' versions, asked through the same exchange; what is read is told to the main process, for Settings and the notification.
+    const updates = createUpdates({
+      exchange,
+      reading,
+      link: shell.link,
+      publish: (state) => void host.tellVersions(state).catch(() => {}),
+    });
     return {
       exchange,
+      updates,
       viewer: createViewer(exchange),
       files: createFilesModel(exchange),
       github,
@@ -157,9 +167,24 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   // The channel the column is on: the shown one, or on the board the chosen thread's own.
   const at = onBoard ? held?.channel : shown;
   const { viewer } = panels;
+  const versions = useSyncExternalStore(panels.updates.subscribe, panels.updates.get);
+  // The app's own version, read once a Mac is paired: nothing is read of the Mac before then.
+  useEffect(() => {
+    if (!paired) return;
+    void host
+      .appInfo()
+      .then(({ version }) => panels.updates.setApp(version))
+      .catch(() => {});
+  }, [paired, host, panels]);
+  // An Update pressed in Settings is asked here, where the Panels channel is.
+  useEffect(
+    () => host.onVersionsAsk(({ bot }) => panels.updates.update(bot)),
+    [host, panels.updates],
+  );
   useEffect(
     () => () => {
       viewer.stop();
+      panels.updates.stop();
       panels.exchange.stop();
       panels.issue.stop();
     },
@@ -359,6 +384,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const ready = rows.length > 0;
   const faulted = shown !== undefined && (link.channels?.faulted.includes(shown) ?? false);
   const presence = { light: link.light, present: link.present, activeBots };
+  // Null until unit 3 writes the rule of what the app and the relay need of each other's version.
+  const linkBlock = updateBlock({ is: "link" });
   return (
     <>
       <div className="pd-window" inert={!uncovered || covered}>
@@ -391,6 +418,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               source={source}
               host={host}
               light={link.light}
+              {...(linkBlock !== null && { warning: linkBlock })}
               ready={ready}
               {...(link.channels && { channels: link.channels })}
               folded={folded}
@@ -412,6 +440,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 choose(id);
               }}
               onDelete={deleteChannel}
+              version={{
+                ...(versions.app !== undefined && { app: versions.app }),
+                update: anyUpdate(versions),
+              }}
               foot={<UsageBoxes store={reading} devices={link.devices} />}
             />
           }

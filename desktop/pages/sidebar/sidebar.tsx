@@ -64,19 +64,24 @@ export interface SidebarProps {
   board?: ReactNode;
   /** The usage boxes, above the person's row. */
   foot?: ReactNode;
+  /** The app's version, always at the foot's bottom right, and whether some part has an update, which Settings, About starts. */
+  version?: { app?: string; update: boolean };
+  /** Why the app and the relay cannot work together (`updateBlock({ is: "link" })`), said with the light's word. */
+  warning?: string;
 }
 
-function Header({ light }: { light: Light }) {
+function Header({ light, warning }: { light: Light; warning: string | undefined }) {
   const word = lightWord(light);
+  const said = warning === undefined ? word : `${word}. ${warning}`;
   return (
     <header className="pd-side-header">
       <Logo size={32} bubble="var(--color-side-brand)" cut="var(--color-side)" />
       <span className="pd-side-title">Pardner</span>
-      <Tooltip text={word}>
+      <Tooltip text={said}>
         <span
           className="pd-side-dot"
           role="img"
-          aria-label={word}
+          aria-label={said}
           style={{ background: `var(${lightColour(light)})` }}
         />
       </Tooltip>
@@ -86,7 +91,8 @@ function Header({ light }: { light: Light }) {
 
 /** The sidebar, as high and as wide as what holds it. */
 export function Sidebar(props: SidebarProps) {
-  const { source, host, light, ready, channels, folded, chosen, board, foot } = props;
+  const { source, host, light, ready, channels, folded, chosen, board, foot, version, warning } =
+    props;
   // Called on the source, never detached: a class source reads `this`.
   const subscribe = useCallback((listener: () => void) => source.subscribe(listener), [source]);
   const snapshot = useSyncExternalStore(subscribe, () => source.get());
@@ -195,7 +201,7 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <div className="pd-side" data-ground="side">
-      <Header light={light} />
+      <Header light={light} warning={warning} />
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the list's keys move among its buttons, and its press starts their drag */}
       <div
         className="pd-side-list scroll"
@@ -293,6 +299,24 @@ export function Sidebar(props: SidebarProps) {
             </Button>
           </Tooltip>
         </div>
+        {version && (
+          <div className="pd-side-version">
+            {version.update && (
+              <button
+                type="button"
+                className="pd-side-update"
+                aria-label="Update: open About in Settings"
+                onClick={() =>
+                  void host.openWindow({ content: { kind: "settings", pane: "About" } })
+                }
+              >
+                <span className="pd-side-update-dot" aria-hidden="true" />
+                Update
+              </button>
+            )}
+            <span data-value="app-version">{version.app ?? ""}</span>
+          </div>
+        )}
       </div>
       <Dialog
         open={removed !== undefined}

@@ -2,13 +2,13 @@
 
 Back to [Features](../features.md).
 
-The Settings window of the Electron app (`desktop/pages/settings/`), with its six panes listed at the left.
+The Settings window of the Electron app (`desktop/pages/settings/`), with its seven panes listed at the left.
 
 The Electron app is not shipped. This window opens only on a Mac paired by the Electron app's own link.
 
 The functions of this page:
 
-- [The Electron app's Settings window lists its six panes at the left](#the-electron-apps-settings-window-lists-its-six-panes-at-the-left)
+- [The Electron app's Settings window lists its seven panes at the left](#the-electron-apps-settings-window-lists-its-seven-panes-at-the-left)
 - [The Electron app's General pane sets how the app looks and whether it starts at login](#the-electron-apps-general-pane-sets-how-the-app-looks-and-whether-it-starts-at-login)
 - [The Electron app's Notifications pane keeps which notifications this Mac wants](#the-electron-apps-notifications-pane-keeps-which-notifications-this-mac-wants)
 - [The Electron app's Relay pane shows the relay, changes its address and offers to pair again](#the-electron-apps-relay-pane-shows-the-relay-changes-its-address-and-offers-to-pair-again)
@@ -16,8 +16,9 @@ The functions of this page:
 - [The Electron app's Edit bot form sets a bot's picture, name and description on this Mac](#the-electron-apps-edit-bot-form-sets-a-bots-picture-name-and-description-on-this-mac)
 - [The Electron app's Devices pane lists your Macs, adds one by its pairing string and removes devices](#the-electron-apps-devices-pane-lists-your-macs-adds-one-by-its-pairing-string-and-removes-devices)
 - [The Electron app's Bots pane lists your bots, adds one, edits one and removes one](#the-electron-apps-bots-pane-lists-your-bots-adds-one-edits-one-and-removes-one)
+- [The Electron app's About pane shows the versions of the app, the bots and the relays and updates a bot](#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot)
 
-## The Electron app's Settings window lists its six panes at the left
+## The Electron app's Settings window lists its seven panes at the left
 
 - Test suite: `test/desktop/settings/frame.window.ts`, `test/desktop/window/shell-late.window.ts`, `test/desktop/build.test.ts`
 - Probe: n/a: the app does not use the SDK
@@ -27,8 +28,8 @@ The functions of this page:
 ### Details
 
 `Settings…` at the sidebar's foot opens `General`, and the person's row opens `Profile`. In the application menu,
-`Settings…` opens `General` and `Devices…` opens `Devices`. The panes are `General`,
-`Profile`, `Devices`, `Relay`, `Bots` and `Notifications`. The app has one such window: asked again while it is
+`Settings…` opens `General`, `Devices…` opens `Devices` and `About Pardner` opens `About`. The panes are `General`,
+`Profile`, `Devices`, `Relay`, `Bots`, `Notifications` and `About`. The app has one such window: asked again while it is
 open, it comes forward and shows the pane asked for. It is 760 by 560 points, has no title bar and cannot be
 minimised. Escape closes it, unless it ends a composition, answers an open question, leaves the relay address's
 edit or goes back from an add or remove page of `Devices` or `Bots`. It takes the app's appearance, and it closes
@@ -62,15 +63,15 @@ under it. The row is read again when the window takes the focus.
 
 ## The Electron app's Notifications pane keeps which notifications this Mac wants
 
-- Test suite: `test/desktop/settings/general.window.ts`, `test/desktop/prefs.test.ts`
+- Test suite: `test/desktop/settings/general.window.ts`, `test/desktop/settings/about.window.ts`, `test/desktop/prefs.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
 
 ### Details
 
-`Notifications`, `Waiting for you` and `Work done` are each `Yes` or `No`, `Yes` by default, stored on this Mac.
-The last two are off while `Notifications` is `No`. They say which
+`Notifications`, `Waiting for you`, `Work done` and `Updates` are each `Yes` or `No`, `Yes` by default, stored on this Mac.
+The last three are off while `Notifications` is `No`. `Updates` says whether the [notification of a newer version](desktop-system.md#the-electron-app-notifies-a-newer-version-once-for-each-new-one) is shown. They say which
 [notifications](desktop-system.md#the-electron-app-notifies-a-request-that-waits-and-work-that-has-ended) are
 shown. When macOS refused the last one, a line under `Notifications` says
 `macOS does not allow notifications from Pardner: System Settings, Notifications.`; the pane reads this when it shows
@@ -78,7 +79,7 @@ and when its window takes the focus again, so no line shows before a first notif
 
 ## The Electron app's Relay pane shows the relay, changes its address and offers to pair again
 
-- Test suite: `test/desktop/settings/relay.window.ts`, `test/desktop/link/pairing-address.test.ts`, `test/desktop/link/pairing-light.test.ts`
+- Test suite: `test/desktop/settings/relay.window.ts`, `test/desktop/settings/about.window.ts`, `test/desktop/link/pairing-address.test.ts`, `test/desktop/link/pairing-light.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -95,6 +96,7 @@ and when its window takes the focus again, so no line shows before a first notif
   [the main window's bar](desktop-sidebar.md#the-electron-app-says-when-the-relay-answers-with-another-key-and-offers-to-pair-again).
   If the Mac cannot be paired again then, the pane says `Pardner could not pair this Mac again. Try again.`
 - `Relay key` is shown whole, with `Copy`. It cannot be changed here.
+- `Version` lists the relay services that run from a bot's copy, as that bot reports them: the version each runs and, when a newer one is out, which, with ``A newer version is out. A relay is updated by hand, on the machine that runs it, with `pardner update`.`` A relay row has no `Update` button here or in About: no app and no bot updates a relay. With no such report the line says the version is not known here.
 - The address and the key can be selected.
 
 ## The Electron app's Profile pane keeps your picture, your name and your id
@@ -180,3 +182,50 @@ and when its window takes the focus again, so no line shows before a first notif
 - `Add a bot` and `Remove` open the pages of the `Devices` pane in the bot's words. A half made add of one pane does
   not show in the other.
 - Until the device list is read, the rows are the bots whose profile was read, with no dot, facts or buttons.
+
+- A bot that names the `updates` panel in its profile shows `Update <installed> to <newer>` under its facts when a newer
+  version is known, and an `Update` button (see [About](#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot)).
+  A bot with no such panel shows `Version unknown`, or the version its profile states.
+  A dev pack (a bot with a commit mark) shows `Version <installed> (dev <commit>)` and has neither the line nor the button.
+
+## The Electron app's About pane shows the versions of the app, the bots and the relays and updates a bot
+
+- Test suite: `test/desktop/settings/about.window.ts`, `test/desktop/updates/answer.test.ts`, `test/desktop/updates/model.test.ts`, `test/desktop/updates/view.test.ts`, `test/desktop/versions.test.ts`, `test/desktop/panels/exchange.test.ts`, `test/desktop/handlers.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: `Update` against a real bot on an older version, through its install, restart and the light turning green again; none has been tried yet
+
+### Details
+
+- `About` lists `This app` with its version, `Bots` with one row for each bot (its version and, when a newer one is
+  out, `, <newer> is out`) and `Relays` with each relay service that runs from a bot's copy, as that bot reports it (its
+  version, and the sentence above when a newer one is out; never an `Update` button).
+  With no report the pane says `No bot reports a relay that runs from its copy, so the version of the relay is not known here.`
+- A part with no known version shows `unknown`. A development build shows its commit, `0.18.0 (dev abc1234)`, and has no
+  `Update`. An update that is outside the chat for the bot's copy shows the bot's sentence and no `Update`.
+- `Update` is the only place an update starts. It asks the bot to install the newer version the pane shows; the bot
+  installs it only when that is still its newer one, else the pane says `The version shown is out of date, so nothing was installed. Look at About again: if a newer version is listed, press Update again.`
+  A refusal shows the bot's sentence, whether it came as an answer to `update` or as the bot's own refusal of the request,
+  cut to 2,000 characters.
+- While an update runs the button reads `Updating…` and is off, and a line says `Installing <version>…`,
+  `Restarting on <version>…` or `The update to <version> failed.` with the bot's text. The app reads the bot again when its
+  light turns green again, when a new profile with another version arrives and, while an update is followed, every
+  minute for up to 35 minutes; it stops at a failure.
+- A bot that is not connected keeps the last state it gave, with `This bot is not connected now.` and `What is shown is what it last said.`;
+  its `Update` is off. The same holds for every bot once the main window is closed, since that window is what reads the bots:
+  an `Update` pressed in Settings meanwhile shows `Pardner cannot ask this bot now: the main window is closed. Open it, then press Update again.`
+  Ending a pairing forgets what was read.
+- A bot whose copy also runs a relay shows the bot's own sentence (``This copy also runs a relay, and a relay is updated by hand. Run `pardner update` on this machine.``, or the one about relay services that could not be listed) and has no `Update`, as for any other
+  reason a bot cannot be updated from the app.
+- A bot whose profile does not name `updates` is never asked. Its row says
+  `` `pardner update` runs in a terminal on the bot's machine; this bot cannot be updated from here. ``
+  A bot whose profile has not arrived yet says nothing of the kind.
+- A version the bot gives that is not three numbers and an optional pre-release (at most 64 characters) makes the app
+  refuse the whole answer, as for any other field that does not read.
+- The app's own row shows the version only: the app does not update itself.
+- The bottom right of the sidebar always shows the app's version. When some bot can be updated from the app (a newer
+  version, idle or its last update failed, no development pack and nothing keeping it outside the chat), a dot with `Update`
+  stands beside it and opens this pane. The application menu's `About Pardner` opens it too.
+- The first message sent to a bot in a launch shows, over the composer, `This bot runs pardner <version>, and <newer> is out. Update it in Settings, About.`
+  when that bot can be updated. The send is not delayed and nothing goes on the relay.
+- `Notifications` has an `Updates` row for the [notification of a newer version](desktop-system.md#the-electron-app-notifies-a-newer-version-once-for-each-new-one).

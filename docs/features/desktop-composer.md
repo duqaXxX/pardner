@@ -164,7 +164,7 @@ The functions of this page:
 
 ## The Electron app's composer shows what stops a message and where its send stands
 
-- Test suite: `test/desktop/composer/card.window.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/composer/rows.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/pipe.test.ts`
+- Test suite: `test/desktop/composer/card.window.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/versions.test.ts`, `test/desktop/composer/rows.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/pipe.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -179,6 +179,8 @@ The functions of this page:
   `Dismiss`; one the relay refused says `Not delivered.`. The text and the label of a failed message come back into an
   empty field, and never over what you typed meanwhile.
 - A press on `Send` or Return sends once, also when the key is held or the button is pressed twice.
+- The first message sent to a bot in a launch, when that bot can be updated, shows a notice over the field once the send is
+  out: `This bot runs pardner <version>, and <newer> is out. Update it in Settings, About.` It never delays or stops the send.
 - A message from a typed word, a reply and a command do not come back to the field when they fail: a failed command
   is a row with `Dismiss`.
 

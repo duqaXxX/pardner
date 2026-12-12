@@ -79,7 +79,7 @@ message is appended; a refusal rejects with a `ChatError` whose name is the sent
 
 ## A panel request
 
-A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"` or `"issue"`, with `about: {channel, thread?}` as hex ids) is
+A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"` or `"update"`, with `about: {channel, thread?}` as hex ids) is
 routed before the `open` branch, so a `/files` prompt that also carries `open: true` never reaches the
 click's `/open ` parsing, and it never reaches `message` or a session. It is handed to
 `ChatInbound.panelFiles`, `panelOpen`, `panelGithub`, `panelIssueTemplates`, `panelCommit`, `panelGithubItem` or `panelIssue` beside the inbound's chain, for the channel and thread `about` names:
@@ -90,6 +90,14 @@ round trip): the app writes panel requests in a channel of its own that no other
 is the bot's second line of defence for a request in any other channel. Another person in the channel, or a
 channel not read yet, gets `PANEL_NOT_ALONE` (`Panels are served only in a channel where you are the one
 member.`), with `"session": false`, no `panel` and no blob, for every `panel` word, and the core is not asked.
+The `updates` read is the exception to `about`: it is the bot's own state, so its branch sits after the owner check and
+before the `about` test, whatever `about` holds, and goes to `ChatInbound.panelUpdates`, which the core serves from the memory of
+`Updates` and never from npm. Its answer is `updates.json` (its fields, the `relays` of the copy included, are in [Updating](setup/updating.md#the-updates-panel)). The profile always names `updates`, whatever the
+daemon can serve; a daemon built with no updater has no flow for it, and the request gets `The bot did not run this prompt.`, as for any panel the core has no flow for. The word `update` installs, is served the same way
+(to `ChatInbound.panelUpdate`) and carries `expect`, the newer version the app showed: a request whose `expect` is not text is asked as none,
+and the core installs the newer version it knows only when it is `expect`, otherwise nothing, so no request names a version to install and a prompt
+that waited while the bot was down installs nothing it was not shown. Its answer is `update.json`, the state with an `outcome` (`started`, `stale` or
+`refused` with a `why` and the sentence the owner reads, among them `by-hand` and `by-hand-unlisted` when a relay runs from the bot's copy or the services could not be listed: a relay is updated by hand); the install goes on after the answer.
 A malformed
 `about` (a channel that is not lowercase hex in whole bytes, a thread that is no message id) gets
 `PANEL_NO_FOLDER` without asking the core, and a panel the bot does not serve, a `panel` that is no known
@@ -182,10 +190,20 @@ agent's default entry, at most 64 entries in the agent's order; an entry the cod
 or a name over 128 code points, a hidden character, more than 16 levels) is left out, so one bad entry
 never makes the profile unreadable. Nothing is stored.
 
-The panels the bot serves are the profile's `panels` field, written last: `["files", "github", "issue-templates", "commit", "github-item"]` (`PROFILE_PANELS` in
-`profile.ts`; `github` covers `/issue` too, which ships with it and has no name of its own; `issue-templates` is the New issue window's read of the repository's templates; `commit` is a commit opened from the panel's list, a value of `panel` that a bot without it never gets asked; `github-item` is an issue or a pull request opened from the panel's lists or from a reference), 8 names at most of 1 to 32 code points, which the app checks before it sends a panel request. A
+The panels the bot serves are the profile's `panels` field, written last: `["files", "github", "issue-templates", "commit", "github-item", "updates"]` (`PROFILE_PANELS` in
+`profile.ts`; `github` covers `/issue` too, which ships with it and has no name of its own; `issue-templates` is the New issue window's read of the repository's templates; `commit` is a commit opened from the panel's list, a value of `panel` that a bot without it never gets asked; `github-item` is an issue or a pull request opened from the panel's lists or from a reference; `updates` is the bot's update state and, with the word `update`, installing the latest, neither taking `about`), 8 names at most of 1 to 32 code points, which the app checks before it sends a panel request. A
 reader skips a field it does not know, so an older app reads the profile as before, and a bot that learns a
 panel writes a new profile, since the newest one differs from what it would write.
+
+The version is the profile's `version` field (`0.17.0` or `1.0.0-rc.1`, 3 numbers and an optional pre-release, at most 64
+characters) and the build its `build` field (7 to 40 lowercase hex digits). The module takes the version from the package's
+`package.json` and the build from `dist/build.json`, read once at the start: `prepack` writes that file, `{"commit": "<short
+commit>"}`, the commit at HEAD when the pack runs in a git checkout (edits not yet committed are not shown, and a folder inside another repository is none), and
+`.github/scripts/npm-package.mjs` leaves it out of the release package, so a bot that sends a `build` runs a pack from a
+checkout and one from the registry sends none; a run from the sources has no `dist` and sends none. The codec has its own rule
+for each, so the protocol package imports nothing outside itself; a reader refuses a profile whose `version` or `build` it
+refuses, and the writer leaves out one the codec refuses (`readableVersion`, `readableBuild`), so a bad one never costs the bot
+its models, folders and panels. A bot older than the fields sends neither. A new version is a new profile.
 
 The folders are the profile's `folders` field, with `root` beside it (the resolved `ALLOWED_ROOT` the paths are relative to, 1 to 1,024 code points, written exactly when `folders` is, so a list carried over a failed scan keeps the root it was listed under; a bot older than the field writes none, and a reader refuses a `root` that comes without `folders`), for the app's folder list: the folders under
 `ALLOWED_ROOT` that Claude Code trusts, to three levels, never inside a git repository, as paths

@@ -19,9 +19,11 @@ import {
   type Profile,
   type ProfileModel,
   Profiles,
+  readableBuild,
   readableFolders,
   readableModels,
   readableRoot,
+  readableVersion,
   readProfile,
 } from "../../protocol/profile.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
@@ -37,7 +39,10 @@ export interface ProfileOptions {
   reading: Reading;
   outbox: Outbox;
   store: Store;
-  /** The name and the icon of the configuration (4.1), already checked by `encodeProfile`. */
+  /**
+   * The name and the icon of the configuration (4.1), already checked by `encodeProfile`, and the
+   * version and the build the bot runs: one the codec refuses is left out of what is written.
+   */
   configured: Omit<Profile, "account" | "models" | "folders" | "root">;
   /** The daemon scans the folders: the run's first decision waits for `folders()`, at most `PROFILE_SCAN_WAIT_MS` (design 3.8). */
   scansFolders?: boolean;
@@ -52,8 +57,16 @@ export interface ProfileOptions {
  * `issue-templates` is the New issue window's read of the repository's templates (#356): an app asks for it only when it is named here.
  * `commit` is a commit opened from the GitHub panel's list: a bot without it is never asked.
  * `github-item` is an issue or a pull request opened from the panel (`item` and `number`): a bot without it is never asked.
+ * `updates` stands for the bot's update state (the read `updates`) and for installing one (the word `update`): neither takes `about`.
  */
-export const PROFILE_PANELS = ["files", "github", "issue-templates", "commit", "github-item"];
+export const PROFILE_PANELS = [
+  "files",
+  "github",
+  "issue-templates",
+  "commit",
+  "github-item",
+  "updates",
+];
 
 /** The most often a run writes a profile into one epoch (session settings design 3.9). */
 export const PROFILE_INTERVAL_MS = 60_000;
@@ -253,9 +266,16 @@ export class ProfileWriter {
     const root = scanned ? this.#root : newest?.root;
     // A carried list of models is never empty in what is written: `[]` is no list (design 3.5).
     // An empty list of folders is one: the root holds none (design 3.8).
+    // A version or a build the codec refuses is left out: it never costs the bot its models, folders and panels.
+    const { version, build, ...configured } = this.#o.configured;
+    const marks = {
+      ...(readableVersion(version) ? { version } : {}),
+      ...(readableBuild(build) ? { build } : {}),
+    };
     const named = {
-      ...this.#o.configured,
+      ...configured,
       panels: PROFILE_PANELS,
+      ...marks,
       ...(models?.length ? { models } : {}),
       ...(folders ? { folders, ...(root === undefined ? {} : { root }) } : {}),
     };
@@ -267,7 +287,7 @@ export class ProfileWriter {
         return p;
       } catch {}
     }
-    return this.#o.configured;
+    return { ...configured, ...marks };
   }
 
   async #decide(channel: Bytes): Promise<void> {

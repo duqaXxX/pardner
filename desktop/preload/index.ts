@@ -72,6 +72,9 @@ const host: HostApi = {
   convertPicture: (argument) => ipcRenderer.invoke("picture:convert", argument),
   showEmoji: () => ipcRenderer.invoke("emoji:show"),
   openLink: (argument) => ipcRenderer.invoke("link:open", argument),
+  tellVersions: (argument) => ipcRenderer.invoke("versions:tell", argument),
+  actVersions: (argument) => ipcRenderer.invoke("versions:act", argument),
+  versionsBanner: (argument) => ipcRenderer.invoke("versions:banner", argument),
   prefs: () => ipcRenderer.invoke("prefs:get"),
   setPrefs: (argument) => ipcRenderer.invoke("prefs:set", argument),
   loginItem: () => ipcRenderer.invoke("login-item:get"),
@@ -161,6 +164,16 @@ const host: HostApi = {
     const heard = hearing(listener);
     ipcRenderer.on("window:edit", heard);
     return () => void ipcRenderer.off("window:edit", heard);
+  },
+  onVersions: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("versions:changed", heard);
+    return () => void ipcRenderer.off("versions:changed", heard);
+  },
+  onVersionsAsk: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("versions:ask", heard);
+    return () => void ipcRenderer.off("versions:ask", heard);
   },
 };
 
