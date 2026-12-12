@@ -63,6 +63,12 @@ export type Fetch = (id: Bytes, size: number) => Promise<Bytes | undefined>;
 export let counter = 0;
 export let sent = 0;
 /**
+ * How long alice's link waits for the relay's hello and for each answer. It ends at the answer, so a passing test never
+ * waits it out: the link's own 5 s ran out on a put of a 1.4 MB blob while two full suites loaded the Mac (2026-12-12),
+ * where the same put answers in under 50 ms on a quiet one.
+ */
+const PATIENCE_MS = 60_000;
+/**
  * A relay, alice with the bot added and a channel with its first epoch sealed to both. With
  * `space`, that channel is alice's space (personal space design 2.1) and `talk` is a conversation
  * channel beside it, which `send` writes into: a space holds no text. A rig has a space unless
@@ -81,7 +87,7 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
   const everyKey: Bytes[] = []; // the key of every epoch of every channel, for `body`
   let relayIncarnation: Bytes = new Uint8Array(16);
   const as = async <T>(use: (link: Awaited<ReturnType<typeof dial>>) => Promise<T>) => {
-    const link = await dial(platform, target.port, target.relay);
+    const link = await dial(platform, target.port, target.relay, PATIENCE_MS);
     link.enrol(target.secret as Bytes, alice.genesis);
     const served = await link.proveActive(alice.id, alice.first.id, alice.first.sign);
     assert.equal(served.type, "served");
