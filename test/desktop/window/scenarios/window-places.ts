@@ -19,10 +19,13 @@ export default async function (running: Running, params?: { move: Rectangle }) {
   await pairWindows(running);
   main.setBounds(params.move);
   const placed = main.getBounds();
-  const area = screen.getDisplayMatching(placed).workArea;
+  const workArea = () => screen.getDisplayMatching(placed).workArea;
+  const area = workArea();
   // For a red run's message (issue #458): each window's size and bounds as `open` answered and again at the end, with the area
   // read at both times, so that a place one point off says whether the size, the area or the position moved.
-  const kept: Array<{ name: string; window: BrowserWindow; atOpen: Look }> = [];
+  // The app places a window in the area as it is when the window opens, and a hosted runner's area moved by 2 points during
+  // a run (681 to 679 points high, CI of 2026-12-12), so the area is read before and after each open too.
+  const kept: Array<{ name: string; window: BrowserWindow; atOpen: Look; areas: Rectangle[] }> = [];
   type Look = { size: number[] | null; bounds: Rectangle | null };
   const look = (window: BrowserWindow): Look =>
     window.isDestroyed()
@@ -31,10 +34,12 @@ export default async function (running: Running, params?: { move: Rectangle }) {
   /** Opens the content's window and answers its bounds, once its page is in. */
   const open = async (name: string, content: Content) => {
     const before = new Set(appWindows(running));
+    const areaBefore = workArea();
     await windows.open(content);
+    const areaAfter = workArea();
     const made = appWindows(running).find((window) => !before.has(window)) as BrowserWindow;
     const atOpen = look(made);
-    kept.push({ name, window: made, atOpen });
+    kept.push({ name, window: made, atOpen, areas: [areaBefore, areaAfter] });
     return { window: made, bounds: made.getBounds() };
   };
   const reply = (title: string): Content => ({ kind: "reply", title, output: "output" });
@@ -69,7 +74,7 @@ export default async function (running: Running, params?: { move: Rectangle }) {
 
   const detail = {
     area,
-    areaAtEnd: screen.getDisplayMatching(placed).workArea,
+    areaAtEnd: workArea(),
     windows: Object.fromEntries(
       kept.map(({ name, window, atOpen }) => [name, { atOpen, atEnd: look(window) }]),
     ),
@@ -77,6 +82,7 @@ export default async function (running: Running, params?: { move: Rectangle }) {
   return {
     detail,
     area,
+    areas: Object.fromEntries(kept.map(({ name, areas }) => [name, areas])),
     main: params.move,
     again: again.getBounds(),
     form,
