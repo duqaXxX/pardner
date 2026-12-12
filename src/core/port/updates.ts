@@ -42,17 +42,29 @@ export type InstallOutcome =
   | { readonly kind: "mismatch"; readonly found: string | null }
   | { readonly kind: "failed"; readonly failure: UpdateFailure };
 
-/**
- * What the restart did not reach: an instance, whose `status` is the service manager's (null when
- * it has none), or another job that runs the copy, by the title and the reason the host gives.
- */
-export type RestartFailure =
-  | {
-      /** The instance's name; null for the default instance. */
-      readonly instance: string | null;
-      readonly status: number | null;
-    }
-  | { readonly job: string; readonly reason: string };
+/** An instance the restart did not reach: its `status` is the service manager's (null when it has none). */
+export interface RestartFailure {
+  /** The instance's name; null for the default instance. */
+  readonly instance: string | null;
+  readonly status: number | null;
+}
+
+/** A service loaded from this daemon's copy: the title the owner reads, and the version the copy holds (null when unreadable). */
+export interface ListedJob {
+  readonly title: string;
+  readonly version: string | null;
+}
+
+/** The sentences of an update refused because of the services beside the daemon: they are updated by hand. */
+export interface ByHand {
+  /** A service runs from the copy. */
+  readonly held: string;
+  /** The services could not be listed, so none can be ruled out. */
+  readonly unlisted: string;
+}
+
+/** What `UpdatesHost.jobs` answers: the services, or the sentence that says why the machine could not be read. */
+export type ListedJobs = readonly ListedJob[] | { readonly failure: string };
 
 /** The machine's update lock, held: one update at a time on the machine, whichever instance. */
 export interface UpdateLockHeld {
@@ -89,6 +101,16 @@ export interface UpdatesHost {
   supervised(): boolean;
   /** The other loaded instances on `copy`: their names, null for the default instance. */
   sharing(copy: string): readonly (string | null)[];
+  /** The sentences that refuse an update because of `jobs`; null where the system has no such service. */
+  readonly byHand: ByHand | null;
+  /**
+   * The services (relays) loaded from the copy this daemon runs from, running or not: empty where
+   * the machine has no service manager, `failure` when it could not be read. An update is refused
+   * while one is listed, or while the list is unknown. It asks no npm and keeps a successful
+   * listing for a short while unless `fresh` asks the machine again (the decision to install
+   * does: a service loaded since the last read must not be missed). Never throws.
+   */
+  jobs(fresh?: boolean): ListedJobs;
   /** Takes the machine's update lock; null while another process holds it. */
   lock(): Promise<UpdateLockHeld | null>;
   /**
@@ -104,8 +126,8 @@ export interface UpdatesHost {
    */
   install(copy: string, version: string, signal: AbortSignal): Promise<InstallOutcome>;
   /**
-   * Sends the restart to the other instances and the other jobs on the copy the install replaced;
-   * the ones it did not reach.
+   * Sends the restart to the other instances on the copy the install replaced (a relay is updated
+   * by hand, never here); the ones it did not reach.
    */
   restartOthers(copy: string): Promise<readonly RestartFailure[]>;
   /** Asks this daemon's own drained stop (`StopSignals.request`); the service starts it again. */

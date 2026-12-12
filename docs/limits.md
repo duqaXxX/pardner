@@ -147,6 +147,7 @@ it they cannot be done.
 | Configuring Claude Code: adding an MCP server or signing in to one, turning a plugin on, changing its settings | Done in the terminal, with `claude mcp`, `claude plugin`, `/mcp` or `/config`; pardner offers no way of its own. A session started from the chat loads the result from your Claude Code settings. Signing in from the chat would carry an authorization code through a chat message | none |
 | Trusting a folder or a repository you have not used before | Claude Code shows its trust dialog in the terminal only. A session starts only in a trusted folder, and the footer, `/status` and `/open` read git only in a repository trusted by itself, one inside a trusted folder too | none |
 | Updating pardner when it is a checkout, a link, a build in another prefix, or a daemon no service runs | `/pardner` says why. The update from the chat replaces the copy `npm install -g` replaces, with a version npm publishes, and the daemon stops to do it, which only a service starts again (`pardner service install`). A copy of any other kind is updated in the terminal | none |
+| Updating pardner from the chat or the app when a relay service is loaded from the copy | Refused: a relay serves several people, so it is updated by hand with `pardner update` in a terminal on that machine, which also restarts it. The terminal's update does not refuse | none |
 
 ## Choices of pardner
 
@@ -187,7 +188,7 @@ The column shows the columns that fit whole, from the left, with a fade at the r
 
 ### Being told when a session waits or ends
 
-The app raises a notification for a request that reaches it live, with the session's title and its command (macOS keeps the text, the title and the command included, in its notification centre until the notification is removed, as an answer or an unpairing does for a request; a `Work done` stays until you clear it), and for the end of the work a prompt started. Only while Pardner runs, on each Mac that runs it: two Macs paired to the same person raise their own, and an answer from one reaches the other as the bot's verdict, which removes the other's. A command may be cut by macOS (the thread and the menu bar panel show it whole). Allow, Deny, Run, Don't run, Send anyway and Don't send need the Mac unlocked. A request that reaches the app before the thread's first message is not raised (the board and the menu bar item show it)
+The app raises a notification for a request that reaches it live, with the session's title and its command (macOS keeps the text, the title and the command included, in its notification centre until the notification is removed, as an answer or an unpairing does for a request; a `Work done` and an `Update available` (the newer versions it names) stay until you clear them), and for the end of the work a prompt started. Only while Pardner runs, on each Mac that runs it: two Macs paired to the same person raise their own, and an answer from one reaches the other as the bot's verdict, which removes the other's. A command may be cut by macOS (the thread and the menu bar panel show it whole). Allow, Deny, Run, Don't run, Send anyway and Don't send need the Mac unlocked. A request that reaches the app before the thread's first message is not raised (the board and the menu bar item show it)
 
 ### Selecting text in a formatted answer
 

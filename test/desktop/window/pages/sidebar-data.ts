@@ -26,5 +26,9 @@ export interface Shell {
   width?: number;
   board?: boolean;
   foot?: boolean;
+  /** The app's version at the foot, and whether some part has an update. */
+  version?: { app?: string; update: boolean };
+  /** The warning beside the light's word. */
+  warning?: string;
   mounted?: boolean;
 }

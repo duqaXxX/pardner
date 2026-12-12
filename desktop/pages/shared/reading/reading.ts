@@ -27,6 +27,10 @@ export interface BotProfile {
   readonly root?: string;
   /** The panels the bot serves; absent from a bot older than the field. */
   readonly panels?: readonly string[];
+  /** The version of pardner the bot runs; absent from a bot older than the field. */
+  readonly version?: string;
+  /** The commit of the development pack the bot runs from; absent for a release. */
+  readonly build?: string;
 }
 
 /** The `profile-write` effect (person profile design 4.1): the flags and this device's pending entry, none with an absent one. */
@@ -433,6 +437,8 @@ export function takeProfile(state: ReadingState, effect: unknown): ReadingState 
       ...(folders && { folders }),
       ...(folders && root !== undefined && { root }),
       ...(Array.isArray(p.panels) && { panels: p.panels.filter((x) => typeof x === "string") }),
+      ...(typeof p.version === "string" && { version: p.version }),
+      ...(typeof p.build === "string" && { build: p.build }),
     };
   }
   const profiles = entry(state.profiles, bot, profile);

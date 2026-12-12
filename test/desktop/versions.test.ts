@@ -1,0 +1,306 @@
+/**
+ * The main process's side of the versions (`desktop/main/versions.ts`): what the main window tells is kept and told to Settings, an
+ * update asked in Settings goes back to the main window, a notification names each new version once, and a bot's first message of a
+ * launch carries a notice when it has an update.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type {
+  ArgOf,
+  BotVersion,
+  Prefs,
+  Versions,
+  WindowKind,
+} from "../../desktop/host-interface.ts";
+import { endsPairing, followingPhases } from "../../desktop/main/composer-drafts.ts";
+import { DEFAULT_PREFS, type PrefsChange } from "../../desktop/main/prefs.ts";
+import { createVersions, UPDATES_NOTICE } from "../../desktop/main/versions.ts";
+
+const BOT = "ab".repeat(32);
+const OTHER = "cd".repeat(32);
+
+const bot = (id: string, more: Partial<BotVersion> = {}): BotVersion => ({
+  bot: id,
+  served: true,
+  version: "0.17.0",
+  phase: { kind: "idle" },
+  relays: [],
+  old: false,
+  asking: false,
+  ...more,
+});
+
+function harness(prefs: Partial<Prefs> = {}) {
+  let stored: Prefs = { ...DEFAULT_PREFS, ...prefs };
+  const open = new Set<WindowKind>(["main", "settings"]);
+  const ended: ((kind: WindowKind) => void)[] = [];
+  const delivered: [string, unknown][] = [];
+  const notes: ArgOf<"notify:show">[] = [];
+  const writes: unknown[] = [];
+  const versions = createVersions({
+    router: {
+      deliver: (event: string, payload: unknown) => void delivered.push([event, payload]),
+      has: (kind: WindowKind) => open.has(kind),
+      onEnd: (listener: (kind: WindowKind) => void) => void ended.push(listener),
+    },
+    prefs: { get: async () => stored },
+    storePrefs: async (change: PrefsChange) => {
+      writes.push(change);
+      stored = { ...stored, ...change } as Prefs;
+    },
+    notify: (note) => void notes.push(note),
+  });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  /** A window of `kind` ends, as the router tells. */
+  const end = (kind: WindowKind) => {
+    open.delete(kind);
+    for (const listener of ended) listener(kind);
+  };
+  return { versions, delivered, notes, writes, settle, end, stored: () => stored };
+}
+
+const state = (...bots: BotVersion[]): Versions => ({ app: "0.9.0", bots });
+
+test("the state the main window tells is told to Settings as it is", async () => {
+  const h = harness();
+  const told = state(bot(BOT, { newer: "0.18.0" }));
+  h.versions.tell(told);
+  assert.deepEqual(h.delivered, [["versions:changed", told]]);
+});
+
+test("an Update pressed in Settings goes to the main window, which asks the bot", () => {
+  const h = harness();
+  h.versions.act({ is: "update", bot: BOT });
+  assert.deepEqual(h.delivered, [["versions:ask", { is: "update", bot: BOT }]]);
+});
+
+test("a newer version is notified once: the same set again, or a smaller one, says nothing more", async () => {
+  const h = harness();
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  await h.settle();
+  assert.equal(h.notes.length, 1);
+  assert.equal(h.notes[0]?.id, UPDATES_NOTICE);
+  assert.match(h.notes[0]?.body ?? "", /0\.18\.0/);
+  assert.deepEqual(h.writes, [{ updateNotified: "0.18.0" }]);
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" }), bot(OTHER, { newer: "0.18.0" })));
+  h.versions.tell(state(bot(BOT)));
+  await h.settle();
+  assert.equal(h.notes.length, 1);
+});
+
+test("a version that is new is notified, with the set of them all, as one string", async () => {
+  const h = harness({ updateNotified: "0.18.0" });
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" }), bot(OTHER, { newer: "0.19.0" })));
+  await h.settle();
+  assert.equal(h.notes.length, 1);
+  assert.match(h.notes[0]?.body ?? "", /0\.18\.0.*0\.19\.0/);
+  assert.deepEqual(h.writes, [{ updateNotified: "0.18.0 0.19.0" }]);
+});
+
+test("nothing is notified with no newer version, with Notifications off, or with the Updates kind off", async () => {
+  const none = harness();
+  none.versions.tell(state(bot(BOT)));
+  const all = harness({ notifications: false });
+  all.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  const kind = harness({ notifyUpdates: false });
+  kind.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  await none.settle();
+  for (const h of [none, all, kind]) {
+    assert.equal(h.notes.length, 0);
+    assert.deepEqual(h.writes, []);
+  }
+});
+
+test("two states told at once notify once", async () => {
+  const h = harness();
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" }), bot(OTHER, { newer: "0.18.0" })));
+  await h.settle();
+  assert.equal(h.notes.length, 1);
+});
+
+test("a bot's first message of a launch has a notice when it has an update, and the second has none", () => {
+  const h = harness();
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0", relays: [{ name: "r", version: "0.17.0" }] })));
+  const first = h.versions.banner(BOT);
+  assert.match(first ?? "", /0\.17\.0/);
+  assert.match(first ?? "", /0\.18\.0/);
+  assert.match(first ?? "", /Settings, About/);
+  assert.equal(h.versions.banner(BOT), undefined);
+});
+
+test("a bot with no update, or one not known, has no notice, and it is kept for when one comes", () => {
+  const h = harness();
+  h.versions.tell(state(bot(BOT)));
+  assert.equal(h.versions.banner(BOT), undefined);
+  assert.equal(h.versions.banner(OTHER), undefined);
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  assert.notEqual(h.versions.banner(BOT), undefined);
+});
+
+test("each bot has its own notice, and a bot with no version known says so", () => {
+  const h = harness();
+  const { version: _, ...unknown } = bot(OTHER, { newer: "0.18.0" });
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" }), unknown));
+  assert.notEqual(h.versions.banner(BOT), undefined);
+  const other = h.versions.banner(OTHER);
+  assert.notEqual(other, undefined);
+  assert.doesNotMatch(other ?? "", /undefined/);
+});
+
+test("a bot that cannot be updated from the app (a dev copy, no service) has no notice and no notification", async () => {
+  const h = harness();
+  h.versions.tell(
+    state(bot(BOT, { newer: "0.18.0", blocked: "This copy updates outside the chat." })),
+  );
+  await h.settle();
+  assert.equal(h.versions.banner(BOT), undefined);
+  assert.equal(h.notes.length, 0);
+});
+
+test("a bot running a dev pack has no notice and no notification: it is updated by hand", async () => {
+  const h = harness();
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0", build: "abc1234" })));
+  await h.settle();
+  assert.equal(h.versions.banner(BOT), undefined);
+  assert.equal(h.notes.length, 0);
+  assert.deepEqual(h.writes, []);
+});
+
+test("a notification is given once for a launch, at the first state that holds an update: a new version at a later check says nothing", async () => {
+  const h = harness();
+  h.versions.tell(state(bot(BOT)));
+  await h.settle();
+  assert.equal(h.notes.length, 0, "no update yet");
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  await h.settle();
+  assert.equal(h.notes.length, 1);
+  // The 6-hour check finds a newer one, and another bot comes with its own.
+  h.versions.tell(state(bot(BOT, { newer: "0.19.0" }), bot(OTHER, { newer: "0.20.0" })));
+  await h.settle();
+  assert.equal(h.notes.length, 1, "no second one in this launch");
+  assert.deepEqual(h.writes, [{ updateNotified: "0.18.0" }]);
+});
+
+test("the first state that holds an update ends the launch's turn, also when it is not notified", async () => {
+  const known = harness({ updateNotified: "0.18.0" });
+  known.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  await known.settle();
+  known.versions.tell(state(bot(BOT, { newer: "0.19.0" })));
+  await known.settle();
+  assert.equal(known.notes.length, 0, "the launch's turn was the first state");
+});
+
+test("a new launch notifies a version that is new, and a version already notified says nothing again", async () => {
+  const first = harness();
+  first.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  await first.settle();
+  const next = harness({ updateNotified: first.stored().updateNotified });
+  next.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  await next.settle();
+  assert.equal(next.notes.length, 0, "the same version across launches");
+  const later = harness({ updateNotified: first.stored().updateNotified });
+  later.versions.tell(state(bot(BOT, { newer: "0.19.0" })));
+  await later.settle();
+  assert.equal(later.notes.length, 1);
+});
+
+test("a bot that is installing or restarting is not one to update, and one whose update failed is, since it may be tried again", async () => {
+  const going = harness();
+  going.versions.tell(
+    state(
+      bot(BOT, { newer: "0.18.0", phase: { kind: "installing", version: "0.18.0" } }),
+      bot(OTHER, { newer: "0.18.0", phase: { kind: "restarting", version: "0.18.0" } }),
+    ),
+  );
+  await going.settle();
+  assert.equal(going.notes.length, 0);
+  assert.equal(going.versions.banner(BOT), undefined);
+  assert.equal(going.versions.banner(OTHER), undefined);
+  const failed = harness();
+  failed.versions.tell(
+    state(bot(BOT, { newer: "0.18.0", phase: { kind: "failed", version: "0.18.0", text: "no" } })),
+  );
+  await failed.settle();
+  assert.equal(failed.notes.length, 1);
+  assert.notEqual(failed.versions.banner(BOT), undefined);
+});
+
+test("when the main window ends, every bot is marked old and not asking, and Settings is told", () => {
+  const h = harness();
+  h.versions.tell(
+    state(bot(BOT, { newer: "0.18.0", asking: true }), bot(OTHER, { newer: "0.18.0" })),
+  );
+  h.delivered.length = 0;
+  h.end("settings");
+  assert.deepEqual(h.delivered, [], "another window's end says nothing");
+  h.end("main");
+  assert.equal(h.delivered.length, 1);
+  const [event, told] = h.delivered.at(-1) as unknown as [string, Versions];
+  assert.equal(event, "versions:changed");
+  assert.deepEqual(
+    told.bots.map(({ old, asking }) => ({ old, asking })),
+    [
+      { old: true, asking: false },
+      { old: true, asking: false },
+    ],
+  );
+  assert.equal(told.app, "0.9.0");
+});
+
+test("an Update pressed with no main window is answered with a sentence on the bot, and asks nothing", () => {
+  const h = harness();
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  h.end("main");
+  h.delivered.length = 0;
+  h.versions.act({ is: "update", bot: BOT });
+  assert.equal(
+    h.delivered.some(([event]) => event === "versions:ask"),
+    false,
+  );
+  const [event, told] = h.delivered.at(-1) as unknown as [string, Versions];
+  assert.equal(event, "versions:changed");
+  assert.match(told.bots[0]?.refusal ?? "", /main window/i);
+  assert.equal(told.bots[0]?.asking, false);
+});
+
+test("an Update pressed for a bot that is not listed, with no main window, says nothing more", () => {
+  const h = harness();
+  h.end("main");
+  h.delivered.length = 0;
+  h.versions.act({ is: "update", bot: BOT });
+  assert.deepEqual(h.delivered, []);
+});
+
+test("the state is cleared when the pairing ends, and the notices of a bot start again", () => {
+  const h = harness();
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  assert.notEqual(h.versions.banner(BOT), undefined);
+  h.delivered.length = 0;
+  h.versions.clear();
+  assert.deepEqual(h.delivered, [["versions:changed", { app: "0.9.0", bots: [] }]]);
+  assert.equal(h.versions.banner(BOT), undefined, "no bot is known");
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  assert.notEqual(
+    h.versions.banner(BOT),
+    undefined,
+    "a new pairing's first message has its notice",
+  );
+});
+
+test("the phases of the link clear the versions when a pairing ends, and a link that restarts ends none", () => {
+  const cleared: string[] = [];
+  const follow = followingPhases(
+    { publishPhase: () => {} },
+    { phase: () => {} },
+    { phase: () => {} },
+    { clear: () => void cleared.push("cleared") },
+  );
+  follow({ is: "starting" });
+  follow({ is: "starting" }, true);
+  assert.deepEqual(cleared, []);
+  const ending = { is: "unpaired" } as const;
+  assert.equal(endsPairing(ending), true);
+  follow(ending);
+  assert.deepEqual(cleared, ["cleared"]);
+});

@@ -48,6 +48,10 @@ export interface Profile {
    * for a panel only when its name is here. A name this version does not know reads and is carried.
    */
   panels?: string[] | undefined;
+  /** The version of pardner the bot runs: `0.17.0` or `1.0.0-rc.1`, at most 64 characters. A bot older than this field has none. */
+  version?: string | undefined;
+  /** The short commit a package was packed from (`npm pack` in a checkout), 7 to 40 lowercase hex digits. A released package has none. */
+  build?: string | undefined;
 }
 
 const MAX_MODELS = 64;
@@ -236,6 +240,24 @@ export function readableRoot(v: unknown): v is string {
   return folderText(v);
 }
 
+// Semantic Versioning's three numbers and an optional pre-release (a numeric part has no leading
+// zero), no build metadata: the package imports nothing outside itself, so the grammar of
+// `src/semver.ts` is copied here, and a test holds the two to the same answers.
+const VERSION =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/;
+const MAX_VERSION = 64;
+const BUILD = /^[0-9a-f]{7,40}$/;
+
+/** Whether `v` is the version of a profile: three numbers and an optional pre-release, at most 64 characters. What a writer checks before it sends one. */
+export function readableVersion(v: unknown): v is string {
+  return typeof v === "string" && v.length <= MAX_VERSION && VERSION.test(v);
+}
+
+/** Whether `v` is the build of a profile: 7 to 40 lowercase hex digits, a commit's short name. What a writer checks before it sends one. */
+export function readableBuild(v: unknown): v is string {
+  return typeof v === "string" && BUILD.test(v);
+}
+
 /** The entries of `folders` that read, the first 500: what a bot writes, so that one bad path never makes the whole profile unreadable. */
 export function readableFolders(folders: readonly string[]): string[] {
   return folders.filter(readableFolder).slice(0, MAX_FOLDERS);
@@ -296,6 +318,14 @@ export function readProfile(content: string): Result<Profile> {
       return fail("bad-input");
     profile.panels = list;
   }
+  if ("version" in json) {
+    if (!readableVersion(json.version)) return fail("bad-input");
+    profile.version = json.version;
+  }
+  if ("build" in json) {
+    if (!readableBuild(json.build)) return fail("bad-input");
+    profile.build = json.build;
+  }
   return ok(profile);
 }
 
@@ -316,6 +346,8 @@ export function encodeProfile(p: Profile): string {
     ...(p.folders && { folders: p.folders }),
     ...(p.root !== undefined && { root: p.root }),
     ...(p.panels && { panels: p.panels }),
+    ...(p.version !== undefined && { version: p.version }),
+    ...(p.build !== undefined && { build: p.build }),
   });
   if (!readProfile(content).ok) throw new RangeError("a profile readProfile refuses");
   return content;

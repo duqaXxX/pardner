@@ -1,0 +1,550 @@
+/**
+ * The versions the main window reads from its bots (versions and updates design, unit 2): which bots are asked and when, how an
+ * update is asked and followed, and what is told of it. Over the exchange's rig: the fake host's router refuses what the real one
+ * refuses, and the answers are the bot's `updates.json` and `update.json` as the daemon writes them.
+ */
+import assert from "node:assert/strict";
+import { type TestContext, test } from "node:test";
+import type { BotVersion, Events, Json, Versions } from "../../../desktop/host-interface.ts";
+import { fromHex } from "../../../desktop/pages/shared/reading/ids.ts";
+import {
+  createUpdates,
+  FOLLOW_EVERY_MS,
+  FOLLOW_MS,
+  STALE_SENTENCE,
+} from "../../../desktop/pages/updates/model.ts";
+import { answerFile, BOT, exchangeRig, fileBytes, PANELS, until } from "../panels/rig.ts";
+
+const SERVED = ["files", "updates"];
+
+/** A bot's `updates.json`, synthetic. */
+const state = (more: Record<string, unknown> = {}) => ({
+  installed: "0.17.0",
+  newer: "0.18.0",
+  checkedAt: 1_800_000_000,
+  checkFailure: null,
+  phase: { kind: "idle" },
+  blocked: null,
+  build: null,
+  relays: [{ name: "relay-a", version: "0.17.0" }],
+  ...more,
+});
+
+function rig(t: TestContext, options: { light?: Events["link:light"]; online?: boolean } = {}) {
+  const r = exchangeRig(t);
+  let light: Events["link:light"] = options.light ?? "connected";
+  let present: string[] | null = options.online === false ? [] : [BOT];
+  const listeners = new Set<() => void>();
+  const world = () => ({ light, present, devices: r.link.get().devices });
+  r.link.subscribe(() => {
+    for (const listener of listeners) listener();
+  });
+  const told: Versions[] = [];
+  let clock = 0;
+  const timers: { fn: () => void; at: number }[] = [];
+  const model = createUpdates({
+    exchange: r.exchange,
+    reading: r.reading,
+    link: {
+      get: world,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    },
+    publish: (next) => told.push(next),
+    timers: {
+      set: (fn, ms) => {
+        const entry = { fn, at: clock + ms };
+        timers.push(entry);
+        return entry;
+      },
+      clear: (handle) => {
+        const at = timers.indexOf(handle as (typeof timers)[number]);
+        if (at >= 0) timers.splice(at, 1);
+      },
+    },
+    now: () => clock,
+  });
+  t.after(() => model.stop());
+  const profile = (panels: string[] | undefined, version?: string, build?: string) =>
+    r.fake.emit("link:reading", {
+      is: "profile",
+      value: {
+        bot: fromHex(BOT),
+        profile: {
+          name: "Mini",
+          ...(panels && { panels }),
+          ...(version && { version }),
+          ...(build && { build }),
+        },
+      } as unknown as Json,
+    });
+  const change = () => {
+    for (const listener of listeners) listener();
+  };
+  const bot = (): BotVersion => {
+    const found = model.get().bots.find((entry) => entry.bot === BOT);
+    assert.ok(found, "the bot is listed");
+    return found;
+  };
+  /** Request `n` answered with `body` as the file `name`. */
+  async function answer(n: number, body: unknown, name = "updates.json"): Promise<void> {
+    r.answers.fetch = [fileBytes(typeof body === "string" ? body : JSON.stringify(body))];
+    await r.echo(n);
+    r.reply(n, { files: [answerFile(0xb1 + n, name)] });
+  }
+  return {
+    r,
+    model,
+    told,
+    profile,
+    bot,
+    answer,
+    setLight(next: Events["link:light"]) {
+      light = next;
+      change();
+    },
+    setPresent(next: string[] | null) {
+      present = next;
+      change();
+    },
+    /** Moves the clock, running each timer that falls due. */
+    advance(ms: number) {
+      clock += ms;
+      for (const entry of [...timers]) {
+        if (entry.at <= clock) {
+          timers.splice(timers.indexOf(entry), 1);
+          entry.fn();
+        }
+      }
+    },
+    timers: () => timers.length,
+  };
+}
+
+test("an online bot that names `updates` is asked once, about no channel, and its answer is the state told", async (t) => {
+  const m = rig(t);
+  m.profile(SERVED, "0.17.0");
+  await m.r.requests(1);
+  assert.equal(m.r.sent[0]?.panel, "updates");
+  assert.equal("about" in (m.r.sent[0] as object), false);
+  await m.answer(0, state({ build: "abc1234" }));
+  await until(() => m.bot().newer === "0.18.0", "the answer is read");
+  assert.deepEqual(
+    { ...m.bot(), bot: undefined },
+    {
+      bot: undefined,
+      served: true,
+      version: "0.17.0",
+      build: "abc1234",
+      newer: "0.18.0",
+      phase: { kind: "idle" },
+      relays: [{ name: "relay-a", version: "0.17.0" }],
+      old: false,
+      asking: false,
+    },
+  );
+  assert.deepEqual(m.told.at(-1), m.model.get());
+});
+
+test("a bot listed before its profile arrived is marked unread: not served for want of a profile, not of a panel", (t) => {
+  const r = exchangeRig(t);
+  const model = createUpdates({
+    exchange: r.exchange,
+    // No profile is read: the rig's own reading holds one for its bot.
+    reading: {
+      subscribe: () => () => {},
+      snapshot: () => ({ reading: { profiles: new Map() } }),
+    } as never,
+    link: {
+      get: () => ({
+        light: "connected",
+        devices: { rows: [{ kind: "bot", active: true, id: BOT }] } as never,
+      }),
+      subscribe: () => () => {},
+    },
+    publish: () => {},
+  });
+  t.after(() => model.stop());
+  const [bot] = model.get().bots;
+  assert.deepEqual({ served: bot?.served, unread: bot?.unread }, { served: false, unread: true });
+  assert.equal(r.sent.length, 0);
+});
+
+test("a bot whose profile does not name `updates` is never asked: its version is its profile's, or none", async (t) => {
+  const m = rig(t);
+  m.profile(["files"], "0.16.0");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 0);
+  assert.equal(m.bot().unread, undefined, "its profile was read");
+  assert.deepEqual(
+    { served: m.bot().served, version: m.bot().version },
+    { served: false, version: "0.16.0" },
+  );
+  m.profile(["files"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.bot().version, undefined);
+  assert.equal(m.r.sent.length, 0);
+});
+
+test("a bot that is offline is not asked until it turns online, and again each time it does", async (t) => {
+  const m = rig(t, { online: false });
+  m.profile(SERVED, "0.17.0");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 0);
+  m.setPresent([BOT]);
+  await m.r.requests(1);
+  await m.answer(0, state());
+  await until(() => m.bot().newer === "0.18.0", "read");
+  // Offline: what was read stays, marked old.
+  m.setPresent([]);
+  await until(() => m.bot().old, "marked old");
+  assert.equal(m.bot().newer, "0.18.0");
+  m.setPresent([BOT]);
+  await m.r.requests(2);
+  assert.equal(m.bot().old, false);
+});
+
+test("a link that is not connected says nothing of a bot: what was read is old, and nothing is asked", async (t) => {
+  const m = rig(t);
+  m.profile(SERVED, "0.17.0");
+  await m.r.requests(1);
+  await m.answer(0, state());
+  await until(() => m.bot().newer === "0.18.0", "read");
+  m.setLight("reconnecting");
+  await until(() => m.bot().old, "marked old");
+  assert.equal(m.r.sent.length, 1);
+});
+
+test("a profile that comes with another version asks again", async (t) => {
+  const m = rig(t);
+  m.profile(SERVED, "0.17.0");
+  await m.r.requests(1);
+  m.profile(SERVED, "0.17.0");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 1, "the same version asks nothing");
+  m.profile(SERVED, "0.18.0");
+  await m.r.requests(2);
+});
+
+test("an answer that does not read is not a state: the bot shows what its profile says", async (t) => {
+  const m = rig(t);
+  m.profile(SERVED, "0.17.0");
+  await m.r.requests(1);
+  await m.answer(0, "not json");
+  await until(() => m.r.calls("deleteMessages").length > 0, "the request is read and deleted");
+  assert.deepEqual(
+    { version: m.bot().version, newer: m.bot().newer, old: m.bot().old },
+    { version: "0.17.0", newer: undefined, old: false },
+  );
+});
+
+test("an ask that came to nothing because the channels were not read is made again when the reading changes", async (t) => {
+  const m = rig(t);
+  m.r.arrangement(null, false);
+  m.profile(SERVED, "0.17.0");
+  await until(() => m.r.sent.length === 0 && m.model.get().bots.length === 1, "the bot is listed");
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(m.r.sent.length, 0, "nothing could be sent");
+  m.r.arrangement(PANELS);
+  await m.r.requests(1);
+  assert.equal(m.r.sent[0]?.panel, "updates");
+});
+
+test("a bot's own refusal of `updates`, or an answer that does not read, is not asked again at each change of the reading", async (t) => {
+  const refused = rig(t);
+  refused.profile(SERVED, "0.17.0");
+  await refused.r.requests(1);
+  await refused.r.echo(0);
+  refused.r.reply(0, { content: { markdown: "The bot did not run this prompt.", session: false } });
+  await until(() => refused.r.calls("deleteMessages").length > 0, "the refusal is read");
+  const unreadable = rig(t);
+  unreadable.profile(SERVED, "0.17.0");
+  await unreadable.r.requests(1);
+  await unreadable.answer(0, "not json");
+  await until(() => unreadable.r.calls("deleteMessages").length > 0, "the answer is read");
+  for (const m of [refused, unreadable]) {
+    // The reading changes (a message of another place) and the link too: nothing was lost, so nothing is asked.
+    m.r.deliver(m.r.view("aa".repeat(32), "bb".repeat(16), 1, "cc".repeat(32), "{}"));
+    m.setLight("connected");
+    m.setPresent([BOT]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(m.r.sent.length, 1, "asked once, whatever the reading does");
+    assert.equal(m.timers(), 0);
+  }
+});
+
+test("a request the relay refuses after queueing it is not asked again until the bot turns online again", async (t) => {
+  const m = rig(t);
+  m.profile(SERVED, "0.17.0");
+  await m.r.requests(1);
+  const names: string[] = [];
+  for (let n = 0; n < 6; n += 1) {
+    if (m.r.sent.length <= n) break;
+    names.push(m.r.ref(n).name);
+    // The relay refuses what it queued: that is a link event, with no timer, light or profile change beside it.
+    m.r.undelivered(PANELS, ...names);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(m.r.sent.length, 1, `asked ${m.r.sent.length} times by the relay's own refusals`);
+  assert.equal(m.timers(), 0, "no follow runs");
+  // The next ask is the turn of the light's.
+  m.setPresent([]);
+  m.setPresent([BOT]);
+  await m.r.requests(2);
+  assert.equal(m.r.sent[1]?.panel, "updates");
+});
+
+test("the app's version is told with the bots", async (t) => {
+  const m = rig(t);
+  m.model.setApp("0.9.0");
+  assert.equal(m.model.get().app, "0.9.0");
+  assert.equal(m.told.at(-1)?.app, "0.9.0");
+});
+
+/** A bot that was read and has a newer version, ready to be told to update. */
+async function readied(t: TestContext, more: Record<string, unknown> = {}) {
+  const m = rig(t);
+  m.profile(SERVED, "0.17.0");
+  await m.r.requests(1);
+  const before = m.told.length;
+  await m.answer(0, state(more));
+  await until(() => m.told.length > before, "read");
+  return m;
+}
+
+test("Update sends `update` with the newer version it showed, and a started install is followed", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  assert.equal(m.r.sent[1]?.panel, "update");
+  assert.equal(m.r.sent[1]?.expect, "0.18.0");
+  assert.equal("about" in (m.r.sent[1] as object), false);
+  assert.equal(m.bot().asking, true);
+  await m.answer(
+    1,
+    state({ phase: { kind: "installing", version: "0.18.0" }, outcome: { kind: "started" } }),
+    "update.json",
+  );
+  await until(() => m.bot().phase.kind === "installing", "the phase is shown");
+  assert.equal(m.bot().asking, false);
+  assert.equal(m.timers(), 1, "the follow-up is on its timer");
+});
+
+test("a follow asks about every 60 seconds and stops when the new version runs", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.answer(
+    1,
+    state({ phase: { kind: "installing", version: "0.18.0" }, outcome: { kind: "started" } }),
+    "update.json",
+  );
+  await until(() => m.bot().phase.kind === "installing", "following");
+  m.advance(FOLLOW_EVERY_MS);
+  await m.r.requests(3);
+  await m.answer(2, state({ phase: { kind: "restarting", version: "0.18.0", note: null } }));
+  await until(() => m.bot().phase.kind === "restarting", "restarting");
+  assert.equal(m.timers(), 1);
+  m.advance(FOLLOW_EVERY_MS);
+  await m.r.requests(4);
+  await m.answer(3, state({ installed: "0.18.0", newer: null }));
+  await until(() => m.bot().version === "0.18.0", "the new version runs");
+  assert.equal(m.timers(), 0, "idle on the version asked for ends the follow");
+});
+
+test("a follow stops at `failed`, and after about 35 minutes", async (t) => {
+  const failed = await readied(t);
+  failed.model.update(BOT);
+  await failed.r.requests(2);
+  await failed.answer(
+    1,
+    state({ phase: { kind: "installing", version: "0.18.0" }, outcome: { kind: "started" } }),
+    "update.json",
+  );
+  await until(() => failed.bot().phase.kind === "installing", "following");
+  failed.advance(FOLLOW_EVERY_MS);
+  await failed.r.requests(3);
+  await failed.answer(
+    2,
+    state({ phase: { kind: "failed", version: "0.18.0", text: "npm failed" } }),
+  );
+  await until(() => failed.bot().phase.kind === "failed", "failed");
+  assert.equal(failed.timers(), 0);
+});
+
+test("a follow that gets no news ends at its limit", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.answer(
+    1,
+    state({ phase: { kind: "installing", version: "0.18.0" }, outcome: { kind: "started" } }),
+    "update.json",
+  );
+  await until(() => m.bot().phase.kind === "installing", "following");
+  // The bot never answers again: each minute asks, and the limit ends it.
+  let asks = 2;
+  for (let spent = 0; spent + FOLLOW_EVERY_MS <= FOLLOW_MS; spent += FOLLOW_EVERY_MS) {
+    m.advance(FOLLOW_EVERY_MS);
+    asks += 1;
+    await m.r.requests(asks);
+  }
+  m.advance(FOLLOW_EVERY_MS);
+  assert.equal(m.timers(), 0);
+  assert.ok(asks >= 30 && asks <= 40, `about 30 asks, not ${asks}`);
+});
+
+test("an update another app or a terminal started is followed as well", async (t) => {
+  const m = rig(t);
+  m.profile(SERVED, "0.17.0");
+  await m.r.requests(1);
+  await m.answer(0, state({ phase: { kind: "restarting", version: "0.18.0", note: null } }));
+  await until(() => m.bot().phase.kind === "restarting", "restarting");
+  assert.equal(m.timers(), 1);
+});
+
+test("a bot that is no longer there after an update comes back: its light turns green and it is asked at once", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.answer(
+    1,
+    state({ phase: { kind: "installing", version: "0.18.0" }, outcome: { kind: "started" } }),
+    "update.json",
+  );
+  await until(() => m.bot().phase.kind === "installing", "following");
+  m.setPresent([]);
+  m.setPresent([BOT]);
+  await m.r.requests(3);
+});
+
+test("an update that is stale or refused says why, and starts no follow", async (t) => {
+  const stale = await readied(t);
+  stale.model.update(BOT);
+  await stale.r.requests(2);
+  await stale.answer(1, state({ newer: "0.19.0", outcome: { kind: "stale" } }), "update.json");
+  await until(() => stale.bot().refusal !== undefined, "the sentence");
+  assert.equal(stale.bot().refusal, STALE_SENTENCE);
+  assert.equal(stale.bot().newer, "0.19.0");
+  assert.equal(stale.timers(), 0);
+});
+
+test("a refusal of the bot is its own sentence", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.answer(
+    1,
+    state({ outcome: { kind: "refused", why: "under-way", text: "An update is under way." } }),
+    "update.json",
+  );
+  await until(() => m.bot().refusal !== undefined, "the sentence");
+  assert.equal(m.bot().refusal, "An update is under way.");
+  assert.equal(m.timers(), 0);
+  // Asked again, the sentence goes.
+  m.model.update(BOT);
+  assert.equal(m.bot().refusal, undefined);
+});
+
+test("the bot's own refusal of `update` (it did not run the prompt) reaches the owner, cut to the contract's limit", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.r.echo(1);
+  m.r.reply(1, { content: { markdown: "The bot did not run this prompt.", session: false } });
+  await until(() => m.bot().refusal !== undefined, "the sentence");
+  assert.equal(m.bot().refusal, "The bot did not run this prompt.");
+  assert.equal(m.bot().asking, false);
+  const long = await readied(t);
+  long.model.update(BOT);
+  await long.r.requests(2);
+  await long.r.echo(1);
+  long.r.reply(1, { content: { markdown: "x".repeat(5000), session: false } });
+  await until(() => long.bot().refusal !== undefined, "the long sentence");
+  assert.equal(long.bot().refusal?.length, 2000);
+});
+
+test("a failure sentence is taken once: the state of an update that runs, read later, does not bring it back", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.answer(1, "not json", "update.json");
+  await until(() => m.bot().refusal !== undefined, "the sentence");
+  // A terminal starts an update: the next read shows it, which clears the sentence of the press that failed.
+  m.profile(SERVED, "0.17.1");
+  await m.r.requests(3);
+  await m.answer(2, state({ phase: { kind: "installing", version: "0.18.0" } }));
+  await until(() => m.bot().phase.kind === "installing", "installing");
+  assert.equal(m.bot().refusal, undefined);
+  // And the follow's next read, with the failed press still the act panel's last word, does not set it again.
+  m.advance(FOLLOW_EVERY_MS);
+  await m.r.requests(4);
+  await m.answer(3, state({ phase: { kind: "installing", version: "0.18.0" } }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.bot().refusal, undefined);
+});
+
+test("Update asks nothing when there is no newer version, the copy cannot be updated from the chat, or an update is under way", async (t) => {
+  const none = await readied(t, { newer: null });
+  none.model.update(BOT);
+  const blocked = await readied(t, {
+    blocked: { kind: "outside", text: "This copy updates outside the chat." },
+  });
+  blocked.model.update(BOT);
+  const going = await readied(t, { phase: { kind: "installing", version: "0.18.0" } });
+  going.model.update(BOT);
+  // A dev pack is updated by hand: the button is not drawn for it, and a press that reached the model asks nothing.
+  const dev = await readied(t, { build: "abc1234" });
+  dev.model.update(BOT);
+  await new Promise((resolve) => setImmediate(resolve));
+  for (const m of [none, blocked, going, dev]) assert.equal(m.r.sent.length, 1);
+  assert.equal(blocked.bot().blocked, "This copy updates outside the chat.");
+});
+
+test("a bot whose copy runs a relay is told with its own sentence and asks nothing when Update is pressed", async (t) => {
+  const text =
+    "This copy also runs a relay, and a relay is updated by hand. Run `pardner update` on this machine.";
+  for (const kind of ["by-hand", "by-hand-unlisted"]) {
+    const m = await readied(t, { blocked: { kind, text } });
+    assert.equal(m.bot().blocked, text, kind);
+    m.model.update(BOT);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(m.r.sent.length, 1, "nothing but the read");
+    assert.equal(m.bot().asking, false);
+  }
+});
+
+test("a second press while the first is on its way sends nothing more", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 2);
+});
+
+test("a bot that is not listed, or has no answer yet, is not updated", async (t) => {
+  const m = rig(t);
+  m.profile(SERVED, "0.17.0");
+  await m.r.requests(1);
+  m.model.update(BOT);
+  m.model.update("ff".repeat(32));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 1);
+});
+
+test("a stopped model asks nothing and tells nothing more", async (t) => {
+  const m = rig(t);
+  m.profile(SERVED, "0.17.0");
+  await m.r.requests(1);
+  m.model.stop();
+  const told = m.told.length;
+  m.setPresent([]);
+  m.setPresent([BOT]);
+  m.model.setApp("1.0.0");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 1);
+  assert.equal(m.told.length, told);
+});

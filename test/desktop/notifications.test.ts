@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createNotifications } from "../../desktop/main/os/notifications.ts";
+import { UPDATES_NOTICE } from "../../desktop/main/versions.ts";
 import { requestNoteId } from "../../desktop/note-id.ts";
 import { fake, fakeNotifications, log, made } from "./window/notification.ts";
 
@@ -72,4 +73,18 @@ test("a history refused at the first show leaves the app's own delivered", async
   });
   notifications.show({ id: ID, group: "g", title: "t", subtitle: "s", body: "b" });
   assert.deepEqual(await notifications.delivered(), [ID]);
+});
+
+test("the notification of an update that a crashed run left is adopted, and shown again it replaces the old one", async () => {
+  const notifications = createNotifications({
+    maker: fakeNotifications({ history: ["another-app", UPDATES_NOTICE] }),
+    enabled: Promise.resolve(true),
+    open: () => {},
+    press: () => {},
+  });
+  assert.deepEqual(await notifications.delivered(), [UPDATES_NOTICE]);
+  const left = made.find((one) => one.id === UPDATES_NOTICE);
+  notifications.show({ id: UPDATES_NOTICE, group: "updates", title: "t", subtitle: "", body: "b" });
+  assert.equal(left?.closed, true, "the old one is closed, so that its end cannot remove the new");
+  assert.deepEqual(await notifications.delivered(), [UPDATES_NOTICE]);
 });

@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
+  ByHand,
   InstallOutcome,
+  ListedJobs,
   NotUpdatable,
   RestartFailure,
   UpdateFailure,
@@ -18,6 +20,7 @@ import type { CommandResult, RunAsync } from "../../src/host/run.ts";
 import type {
   CopyJob,
   CopyJobs,
+  CopyListed,
   InstanceListing,
   InstanceRow,
   Report,
@@ -25,6 +28,12 @@ import type {
 } from "../../src/host/service/seam.ts";
 import type { UpdateMachine } from "../../src/updates-host.ts";
 import { packageVersion } from "../../src/version.ts";
+
+/** The sentences the services' own module words (`CopyJobs.byHand`), as a test that fakes it holds them. */
+export const FAKE_BY_HAND: ByHand = {
+  held: "The services run from this copy, and they are updated by hand.",
+  unlisted: "The services could not be listed, so nothing was installed.",
+};
 
 export const COPY = "/fake/lib/node_modules/pardner";
 
@@ -117,6 +126,20 @@ export class FakeUpdatesHost implements UpdatesHost {
   async restartOthers(): Promise<readonly RestartFailure[]> {
     this.calls.push("restartOthers");
     return this.restartFailures;
+  }
+
+  /** What `jobs()` answers: the jobs loaded from the copy. */
+  loadedJobs: Array<{ title: string; version: string | null }> = [];
+
+  /** `byHand` answers this: the sentences of a system that has relay services. */
+  byHand: ByHand | null = FAKE_BY_HAND;
+
+  /** `jobs()` answers a failure with this sentence while it is set: the service manager could not be read. */
+  jobsFailure: string | null = null;
+
+  jobs(): ListedJobs {
+    this.calls.push("jobs");
+    return this.jobsFailure === null ? this.loadedJobs : { failure: this.jobsFailure };
   }
 
   restart(): void {
@@ -272,10 +295,17 @@ export class FakeMachine implements UpdateMachine {
 
 /** Jobs beside the daemons, by neutral titles; `restart` is recorded and answers `code`. */
 export class FakeJobs implements CopyJobs {
+  readonly byHand = FAKE_BY_HAND;
   /** The copies asked about, in order. */
   readonly asked: string[] = [];
-  /** `runningOn` answers a failure with this sentence while it is set. */
+  /** `runningOn` and `listedOn` answer a failure with this sentence while it is set. */
   failure: string | null = null;
+  /** `listedOn` throws this while it is set. */
+  throws: Error | null = null;
+  /** The copies `listedOn` was asked about, in order. */
+  readonly listed: string[] = [];
+  /** The version each job of `listedOn` holds. */
+  version: string | null = "0.3.0";
   readonly restarted: string[] = [];
   /** The exit code of `restart` per title; absent: 0. */
   readonly codes = new Map<string, number>();
@@ -299,5 +329,13 @@ export class FakeJobs implements CopyJobs {
         return { code, out: [], err: code === 0 ? [] : ["restart refused"] };
       },
     }));
+  }
+
+  listedOn(copy: string): CopyListed[] | { failure: string } {
+    this.listed.push(copy);
+    if (this.throws !== null) throw this.throws;
+    if (this.failure !== null) return { failure: this.failure };
+    const titles = Array.isArray(this.running) ? this.running : (this.running[copy] ?? []);
+    return titles.map((title) => ({ title, version: this.version }));
   }
 }

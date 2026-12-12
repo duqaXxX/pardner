@@ -264,6 +264,8 @@ for (const [panel, lost, refused] of [
   // Never the issue's texts: nothing was created.
   ["issue-templates", texts.GITHUB_LIST_LOST, texts.GITHUB_LIST_REFUSED],
   ["github-item", texts.GITHUB_ITEM_ANSWER_LOST, texts.GITHUB_ITEM_ANSWER_REFUSED],
+  ["updates", texts.UPDATES_ANSWER_LOST, texts.UPDATES_ANSWER_REFUSED],
+  ["update", texts.UPDATE_ANSWER_LOST, texts.UPDATE_ANSWER_REFUSED],
 ] as const) {
   const answer = JSON.stringify({ markdown: "", panel });
   test(

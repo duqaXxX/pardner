@@ -148,8 +148,8 @@ anything but the entry file with an optional `--instance <name>`, whose name bre
 with `.plist`. `service install`, `uninstall`, `status`, `restart`, `stop` and `start` could not find such a file by
 an instance name. Instances installed from one copy run it
 together: `npm install -g pardner@latest` replaces that copy, and each of them needs its own
-`pardner service restart --instance <name>` to run the new one. The update from the chat and
-`pardner update` restart every instance on the copy, and the relay services that run it, see [Updating pardner](updating.md#updating-pardner).
+`pardner service restart --instance <name>` to run the new one. The update from the chat or the app restarts every other instance on the copy and is refused while a relay is loaded from it;
+`pardner update` in a terminal also restarts the relay services that run it, see [Updating pardner](updating.md#updating-pardner).
 
 ### One daemon per chat identity
 

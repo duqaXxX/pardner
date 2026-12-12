@@ -173,6 +173,10 @@ export interface Router {
   publishPhase(phase: Phase): void;
   /** The last payload of a state event, for what the main process itself reads of the link; undefined before the first. */
   latest<E extends keyof Events>(event: E): Events[E] | undefined;
+  /** Whether a window of `kind` is registered: one that ended is not. */
+  has(kind: WindowKind): boolean;
+  /** Told of the kind of each window that ends, after it is no longer registered. */
+  onEnd(listener: (kind: WindowKind) => void): void;
 }
 
 /** The router (design 3.5, 4.1): sender, shape, kind and binding are checked before a handler hears of a message. */
@@ -180,6 +184,7 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
   const windows = new Map<number, Sender & { target: Target }>();
   // The last payload of each state event, replaced by the next, for the windows opened later.
   const last = new Map<keyof Events, unknown>();
+  const endings: ((kind: WindowKind) => void)[] = [];
 
   const route: Router["route"] = async (from, name, args) => {
     // The name is the sender's: only an own property of the table is a channel.
@@ -236,6 +241,7 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
         windows.delete(target.id);
         const setup = setupOf(kind, binding);
         if (setup) send("setup:changed", { ...setup, step: "closed" });
+        for (const listener of endings) listener(kind);
       });
       target.on("did-finish-load", () => {
         for (const [event, payload] of last) tell(window, event, payload);
@@ -258,5 +264,7 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
       send("link:gate", gateOf(phase));
     },
     latest: <E extends keyof Events>(event: E) => last.get(event) as Events[E] | undefined,
+    has: (kind) => [...windows.values()].some((window) => window.kind === kind),
+    onEnd: (listener) => void endings.push(listener),
   };
 }

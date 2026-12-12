@@ -19,7 +19,12 @@ pardner asks your npm (`npm view`, so your registry, proxy and credentials apply
 version when it starts and every 6 hours. `/pardner` names the version that runs, the latest one
 and the time of the check.
 
-`/pardner update`, typed in a channel, offers the update: `Update pardner <installed> →
+The offer below exists in a chat that draws lists. The relay chat does not draw them, so there
+`/pardner update` answers `pardner <latest> is available (this copy runs <installed>). Run `pardner update` in a
+terminal on the bot's machine to install it.` and `/pardner` ends with the same command. The bot also
+answers the app's Updates panel (see [The Updates panel](#the-updates-panel)), which reads this state.
+
+`/pardner update`, typed in a channel of a chat that draws lists, offers the update: `Update pardner <installed> →
 <latest>`, with the wait for running turns and the other instances that restart with this one. Once
 you accept, it installs exactly the version the offer shows, even if a newer one came out since,
 and then:
@@ -42,11 +47,9 @@ and then:
    package; the offer then adds one sentence for it, ``Instance `<name>` did
    not restart: <reason>. `pardner service restart --instance <name>` in a terminal restarts
    it.`` (``The default instance did not restart: <reason>. `pardner service restart` in a
-   terminal restarts it.`` for the default one). The relay services whose entry is in that copy
-   get a `SIGTERM` in the same step, and `launchd` starts them again on the new copy at once,
-   without waiting for turns; one the restart did not reach adds ``Not restarted: <the default
-   relay | relay `<name>`> (<reason>). It runs the version before the update until it
-   restarts.``
+   terminal restarts it.`` for the default one). A relay service is never restarted by this update:
+   a relay is updated by hand, so a copy that also runs a relay is refused before anything is
+   installed (see [Which copy updates](#which-copy-updates)).
 
 Once the new daemon is connected it rewrites the offer in place when the chat can edit a message:
 `Updated to pardner <latest>.` when the version that runs is the one asked, and `pardner
@@ -58,6 +61,63 @@ asked from a terminal, a `SIGTERM` from the service manager and the other instan
 restarts leave nothing to rewrite. `/pardner update` and `/pardner restart` typed inside a
 thread are refused (`/pardner update works in the channel, not inside a thread.`); `/pardner`
 alone answers there.
+
+### The Updates panel
+
+The bot serves the panel `updates` to an app, in the channel the app asks panels through and never
+elsewhere. It is about the bot and not a channel, so its requests carry no `about`. The read, `updates`,
+answers `updates.json` from what the daemon holds in memory, and asks npm for nothing:
+
+| Field | What it holds |
+|---|---|
+| `installed` | The version this process runs |
+| `newer` | The latest version the last check found, when it is newer than `installed`; else `null` |
+| `checkedAt` | Wall-clock seconds of the last check, whether it succeeded or not; `null` before one |
+| `checkFailure` | Why the last check could not say, as the clause `/pardner` uses (`npm could not reach the registry`); `null` when it could |
+| `phase` | `idle`, `installing` (with `version`), `restarting` (with `version` and `note`, the sentence of an instance that did not restart, or `null`) or `failed` (with `version` and `text`) |
+| `blocked` | `{kind, text}`: `outside` when the copy updates outside the chat, `not-a-service` when no service runs this daemon, `by-hand` when a relay runs from the copy, `by-hand-unlisted` when the relay services could not be listed (sentences below); `null` otherwise |
+| `build` | The commit at HEAD of a pack made from a git checkout (`npm pack` in a clone), uncommitted edits not shown; `null` for a release |
+| `relays` | The relay services whose entry file is in the same copy as this bot's, running or not, each `{name, version}`; `[]` when none is, and absent from the answer of a bot that predates it |
+
+The check is the one at start and every 6 hours, so `newer` can be hours old.
+
+`relays` has one entry for each relay service loaded from the bot's copy, for the app to show beside the bot: a relay is
+updated by hand and the app never restarts it. `name` is the instance as the update's own sentences name it:
+`the default relay` or ``relay `<name>` ``. `version` is the version in the copy's `package.json` now. The list is
+read from the service manager, which the answer does not ask on every read: the bot keeps what it listed for 30
+seconds, so a relay installed since appears within the half minute. A machine whose service manager cannot be read
+gives `[]` and `blocked` `by-hand-unlisted`, and the reason goes to the log; a read that failed is not kept, so the
+next one asks again. A system with no service manager gives `[]` and no block. A relay no bot runs beside is not listed.
+
+`blocked` says the same as a refusal would, before any press: ``This copy also runs a relay, and a relay is updated by hand.
+Run `pardner update` on this machine.`` (`by-hand`) or ``The relay services could not be listed, so nothing was installed.``
+(`by-hand-unlisted`). While the bot's own install runs (`phase` `installing` or `restarting`) `blocked` shows neither, and a
+refused press returns `phase` to `idle` (a `failed` phase left by an earlier install goes with it): nothing was started, and `blocked` carries the sentence.
+
+The word `update` installs. It carries `expect`, the `newer` the app showed, and the bot installs the newer
+version it knows only when that is `expect`; with no `expect`, a different one or no newer version known it
+installs nothing and answers the state with `outcome` `stale`. No field of the request names a version, so a
+request that waited while the bot was down cannot install a version the owner did not see. Otherwise it makes
+the checks a click on the offer makes (an update under way, a stop under way, the machine's update lock, the
+copy, a service, a relay on the copy, a copy that already holds the version) and answers with the state and an `outcome`: `started`,
+or `refused` with a `why` (`under-way`, `draining`, `elsewhere`, `already-runs`, `outside`, `unknown`,
+`not-a-service`, `by-hand`, `by-hand-unlisted`, `copy-holds`) and the sentence of that refusal as `/pardner update` words it. After `started` the install goes on
+as steps 1 to 3 above describe, with no offer to rewrite and no restart notice recorded, so the app is left to
+read the state again: the link may drop before the bot's own restart.
+
+#### What the app does with it
+
+The Electron app asks the panel of each bot whose profile names `updates` (a bot that does not is never asked, and
+shows its profile's `version`, else `unknown`). It asks once the bot's light turns green, when a new profile with
+another `version` arrives and when the owner presses `Update` in Settings, About; after an `update` it asks
+again every minute for up to 35 minutes, and stops at `failed` or when the bot is idle on the version it was sent.
+`update` carries the `newer` the app showed as `expect`. A bot that is not connected keeps its last answer in the
+app, marked as old, with no `Update`. An ask that was never queued (the Panels channel or this Mac's device were not read
+yet) is made again as the reading changes; one that was queued and ended (the bot's refusal, an answer that does not
+read, a request the relay refused) is not, until the bot's light turns green again or the follow asks. A bot with `blocked` set (`outside`, `not-a-service`, `by-hand` or `by-hand-unlisted`)
+gets no button and the app shows the bot's sentence; a bot with `build` set gets none and the app shows `dev <commit>`.
+The relay services listed in `relays` are shown in Settings, Relay and About with their version and, when `newer` is
+set, that a relay is updated by hand; the app has no button for a relay. The app's own version shows at the sidebar's foot and in About, and it does not update itself.
 
 ### Which copy updates
 
@@ -80,12 +140,18 @@ turns finish (up to 29 minutes), since all of them run the package folder the in
 offer names them (`Instance <name> runs the same copy and restarts too.`). An instance on another
 copy is not touched.
 
-An update restarts a relay service only when it is running from the copy the install replaced, at
-once and without waiting for turns (step 3 above). A relay whose service runs from another copy
-(the relay of a [development copy](second-instance.md#a-development-copy-beside-the-release), say)
-keeps its version. A relay service of the replaced copy that is not running at that moment gets no
-restart, and its next start runs the new version. A bot and a relay therefore update together only
-when their services run from the same copy, whichever relay the bot is paired with.
+A relay is updated by hand, because one relay is shared by several people: an update from the chat or an
+app never restarts it. When a relay service (running or not) is loaded from the copy, the app's update and the click of a chat's offer refuse with ``This copy also runs a relay, and a relay is updated by hand. Run
+`pardner update` on this machine.``; when the service manager cannot be read, they refuse with ``The relay
+services could not be listed, so nothing was installed.`` In a chat that draws lists, `/pardner update` draws no offer and says the same sentence; the relay chat
+draws no lists, so there it answers that `pardner update` in a terminal installs it (`UPDATE_NO_LIST`). The decision reads the service manager at the moment
+of the press, never the listing the panel keeps, so a relay loaded a few seconds before is seen. A system with no
+service manager is not refused.
+`pardner update` in a terminal is that update by hand: it restarts the relay services of the copy with the
+daemons (see below). A relay whose service runs from another copy (the relay of a
+[development copy](second-instance.md#a-development-copy-beside-the-release), say) does not stop a bot's update and keeps
+its version. A bot and a relay therefore update together only when their services run from the same
+copy and the owner runs `pardner update` there.
 
 ### When npm fails
 
@@ -94,7 +160,7 @@ Nothing changes and the old version keeps running. The offer becomes the sentenc
 
 | What happened | What it says |
 |---|---|
-| npm could not reach the registry | ``The update failed: npm could not reach the registry. pardner keeps running <installed>; `/pardner update` tries again.`` |
+| npm could not reach the registry | ``The update failed: npm could not reach the registry. pardner keeps running <installed>; try the update again.`` |
 | npm may not write to the prefix | `The update failed: npm may not write to <folder>. pardner keeps running <installed>. npm's message is in the log, <log>.` |
 | npm ended with another status | `The update failed: npm ended with status <code>. pardner keeps running <installed>. npm's message is in the log, <log>.` |
 | npm ended well but the copy holds another version, or none that can be read | pardner does not restart and names the command that puts back the version that runs, `npm install -g pardner@<installed>` |

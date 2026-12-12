@@ -19,3 +19,10 @@ export const Bell = () => (
     <path d="M3 11.5c1.2-1.1 1.4-2.6 1.4-4.5a3.6 3.6 0 0 1 7.2 0c0 1.9.2 3.4 1.4 4.5zM6.7 14h2.6" />
   </Glyph>
 );
+
+export const Info = () => (
+  <Glyph side={16}>
+    <circle cx="8" cy="8" r="6.2" />
+    <path d="M8 7.2v4M8 4.9v.1" />
+  </Glyph>
+);

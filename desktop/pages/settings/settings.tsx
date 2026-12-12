@@ -1,15 +1,16 @@
 /**
- * The Settings window: the six panes listed at the left and the
+ * The Settings window: the seven panes listed at the left and the
  * chosen one beside the list. Escape closes the window, unless something in it takes the key first.
  */
 import { type ReactNode, useEffect } from "react";
 import { Avatar } from "../shared/avatar.tsx";
 import { Gear, Person } from "../sidebar/icons.tsx";
+import { AboutPane } from "./about.tsx";
 import { BotsPane } from "./bots.tsx";
 import { DevicesPane } from "./devices.tsx";
 import { GeneralPane } from "./general.tsx";
 import { host } from "./host.ts";
-import { Bell, Laptop, Network } from "./icons.tsx";
+import { Bell, Info, Laptop, Network } from "./icons.tsx";
 import { NotificationsPane } from "./notifications.tsx";
 import { ProfilePane } from "./profile.tsx";
 import { RelayPane } from "./relay.tsx";
@@ -25,6 +26,7 @@ const PANES: Record<PaneName, { mark: ReactNode; Content: () => ReactNode }> = {
   // The mark a bot has in the conversation.
   Bots: { mark: <Avatar name="Bots" bot size={16} />, Content: BotsPane },
   Notifications: { mark: <Bell />, Content: NotificationsPane },
+  About: { mark: <Info />, Content: AboutPane },
 };
 
 /**

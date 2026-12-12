@@ -632,6 +632,11 @@ export class MessagesWorld {
     this.inbound = buildFlows(this.#deps).inbound;
   }
 
+  /** What the flows were built over, for a test that builds one flow of its own. */
+  get deps(): FlowDeps {
+    return this.#deps;
+  }
+
   /** The flows over the same record with `clock` as theirs, for a wait a test cuts short. */
   inboundWith(clock: Clock): ChatInbound {
     return buildFlows({ ...this.#deps, clock }).inbound;

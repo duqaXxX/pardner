@@ -176,6 +176,14 @@ function harness(stageName?: () => string) {
     delivered: async () => [NOTICE],
     access: () => answers.access,
   };
+  const versions = {
+    tell: (state: unknown) => void calls.push(["versions.tell", state]),
+    act: (asked: unknown) => void calls.push(["versions.act", asked]),
+    banner: (bot: string) => {
+      calls.push(["versions.banner", bot]);
+      return "a notice";
+    },
+  };
   const handlers = createMainHandlers({
     windows,
     system,
@@ -188,6 +196,7 @@ function harness(stageName?: () => string) {
     menuBar,
     appMenu,
     notifications,
+    versions,
     stageName,
   });
   return { handlers, calls, delivered, answers, folder, endPrint };
@@ -218,6 +227,19 @@ test("the notifications' messages go to the notifications, whose delivered ids a
     ["remove", [NOTICE]],
   ]);
   assert.deepEqual(delivered, []);
+});
+
+test("the versions' messages go to the versions store, whose notice is the answer", async () => {
+  const { handlers, calls } = harness();
+  const state = { app: "0.9.0", bots: [] };
+  handlers.tellVersions(from, state);
+  handlers.actVersions(from, { is: "update", bot: ID });
+  assert.equal(await handlers.versionsBanner(from, { bot: ID }), "a notice");
+  assert.deepEqual(calls, [
+    ["versions.tell", state],
+    ["versions.act", { is: "update", bot: ID }],
+    ["versions.banner", ID],
+  ]);
 });
 
 test("the panel's state goes to the menu bar and the application menu, and a stored setting is followed", async () => {

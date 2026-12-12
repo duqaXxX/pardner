@@ -15,8 +15,9 @@
  * Plain JavaScript importing Node's standard library only, like the other scripts here.
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BUILD_MARK } from "./build-mark.mjs";
 
 /** The fields of the repository's package.json that the published one keeps. */
 export const KEPT_FIELDS = [
@@ -34,6 +35,12 @@ export const KEPT_FIELDS = [
 
 /** Besides package.json, README.md and LICENSE, which npm always packs. */
 export const PACKED = ["dist"];
+
+/**
+ * What a checkout's `prepack` writes into `dist` and the release must not carry: a released bot
+ * sends no `build`, so the app knows a bot that sends one runs a pack from a checkout.
+ */
+export const LEFT_OUT = [join("dist", BUILD_MARK)];
 
 /**
  * The published package.json: the kept fields of `manifest`, in that order, and `files`. No
@@ -75,7 +82,12 @@ export function assemble({ root, out }) {
   writeFileSync(join(out, "package.json"), `${JSON.stringify(published, null, 2)}\n`);
   writeFileSync(join(out, "README.md"), readme);
   cpSync(join(root, "LICENSE"), join(out, "LICENSE"));
-  for (const path of PACKED) cpSync(join(root, path), join(out, path), { recursive: true });
+  for (const path of PACKED) {
+    cpSync(join(root, path), join(out, path), {
+      recursive: true,
+      filter: (source) => !LEFT_OUT.includes(relative(root, source)),
+    });
+  }
 }
 
 const entry = process.argv[1];

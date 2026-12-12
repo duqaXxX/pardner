@@ -165,6 +165,7 @@ export const GOOD: Record<string, unknown[]> = {
       notifications: true,
       notifyWaiting: true,
       notifyDone: false,
+      notifyUpdates: true,
       folded: [SECTION],
       columns: { sidebar: 240, panel: 360 },
       read: { floor: 1_795_000_000_000, marks: { [MARKED]: 1_795_000_000_001 } },
@@ -172,6 +173,31 @@ export const GOOD: Record<string, unknown[]> = {
     {},
   ],
   "login-item:set": [{ on: true }],
+  "versions:tell": [
+    {
+      app: "0.9.0",
+      bots: [
+        {
+          bot: ID,
+          served: true,
+          unread: false,
+          version: "0.17.0",
+          build: "abc1234",
+          newer: "0.18.0",
+          checkFailure: "npm could not reach the registry",
+          phase: { kind: "restarting", version: "0.18.0", note: "one did not restart" },
+          blocked: "This copy updates outside the chat.",
+          relays: [{ name: "relay-a", version: "0.17.0" }],
+          old: true,
+          refusal: "An update is under way.",
+          asking: false,
+        },
+      ],
+    },
+    { bots: [] },
+  ],
+  "versions:act": [{ is: "update", bot: ID }],
+  "versions:banner": [{ bot: ID }],
   "panel:state": [{ face: "waiting", waiting: 2, canCreate: true }],
   "notify:show": [
     { id: NOTICE, group: THREAD, title: "t", subtitle: "s", body: "b", buttons: "permission" },
@@ -381,6 +407,7 @@ export const PANEL_FIELDS = {
   body: "",
   by: "Ana",
   template: { file: "bug.yml", oid: "ab".repeat(20) },
+  expect: "0.18.0",
   answers: { "1": "x", "2": ["a", "b"], "3": [true, false] },
 };
 

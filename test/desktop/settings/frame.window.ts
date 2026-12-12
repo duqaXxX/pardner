@@ -1,6 +1,6 @@
 /**
  * The Settings window's frame in a real window (P9 design 4.5):
- * its list of six panes, the pane it is opened and opened again on, the keys that close it and the
+ * its list of seven panes, the pane it is opened and opened again on, the keys that close it and the
  * appearance. The last case loads the app's own built page, as the Settings window does.
  */
 import assert from "node:assert/strict";
@@ -24,6 +24,7 @@ const PANES: [PaneName, string][] = [
   ["Relay", "The relay this Mac talks to."],
   ["Bots", "Every bot that holds your keys."],
   ["Notifications", "What Pardner tells you while you are in another app."],
+  ["About", "The versions of Pardner on this Mac, your bots and their relays."],
 ];
 
 const chosen = () => texts(page, "nav button[aria-current=page] > span:not(.pd-settings-mark)");
@@ -37,7 +38,7 @@ const pressEscape = async () => {
   return (await asked(page, "closeWindow")).length;
 };
 
-test("the window is headed Settings and lists six panes in order, the opened one chosen", async () => {
+test("the window is headed Settings and lists seven panes in order, the opened one chosen", async () => {
   await open(page);
   assert.deepEqual(await texts(page, "nav h1"), ["Settings"]);
   assert.deepEqual(

@@ -72,7 +72,7 @@ const questionGone = () => page.until("!document.querySelector('dialog:modal')")
 
 test("the pane shows the address, the state, the relay key and what each Mac keeps", async () => {
   await paired();
-  assert.deepEqual(await texts(page, ".pd-pane h3"), ["Address", "State", "Relay key"]);
+  assert.deepEqual(await texts(page, ".pd-pane h3"), ["Address", "State", "Relay key", "Version"]);
   assert.deepEqual(await texts(page, ".pd-settings-value"), [RELAY.address, KEY]);
   await says(".pd-settings-state", "Connected");
   await says(".pd-settings-note", NOTE);
@@ -108,7 +108,7 @@ test("before the link has said the relay there is no address and no key", async 
   await open(page, "Relay");
   await light("connected");
   await says(".pd-settings-state", "Connected");
-  assert.deepEqual(await texts(page, ".pd-pane h3"), ["State"]);
+  assert.deepEqual(await texts(page, ".pd-pane h3"), ["State", "Version"]);
   assert.deepEqual(await buttons(), []);
 });
 

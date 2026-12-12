@@ -1389,6 +1389,71 @@ export interface CreatedIssue {
   readonly url: string;
 }
 
+/** Where an update of pardner is, as the Updates panel shows it. */
+export type UpdatesPhase =
+  | { readonly kind: "idle" }
+  | { readonly kind: "installing"; readonly version: string }
+  /** `note` is the sentence of the instances that did not restart, or null. */
+  | { readonly kind: "restarting"; readonly version: string; readonly note: string | null }
+  /** `text` is the sentence of the failure. */
+  | { readonly kind: "failed"; readonly version: string; readonly text: string };
+
+/**
+ * A service that runs from the daemon's copy beside it (a relay, today), as the Updates panel
+ * lists it. The relay chat's wire calls the list `relays`.
+ */
+export interface UpdatesJob {
+  /** The service as the update's own sentences name it (`the default relay`, ``relay `mini` ``). */
+  readonly name: string;
+  /** The version its copy holds. A relay is updated by hand, so the app only shows it. */
+  readonly version: string;
+}
+
+/**
+ * What the Updates panel reads (`ChatInbound.panelUpdates`), from the daemon's memory alone: no
+ * npm runs for it, so `newer` and `checkedAt` are those of the last check (null before one).
+ */
+export interface UpdatesPanel {
+  /** The version this process runs. */
+  readonly installed: string;
+  /** The latest version when it is newer than `installed`, else null. */
+  readonly newer: string | null;
+  /** Wall-clock seconds of the last check, successful or not; null before one. */
+  readonly checkedAt: number | null;
+  /** Why the last check could not say, as a clause (`npm could not reach the registry`); null when it could. */
+  readonly checkFailure: string | null;
+  readonly phase: UpdatesPhase;
+  /**
+   * Why this daemon cannot install an update, as a sentence: the copy updates outside the chat, no
+   * service runs it, or a relay runs from the copy (`by-hand`: a relay is updated by hand) or the
+   * services beside the daemon could not be listed (`by-hand-unlisted`); null when nothing is known against it.
+   */
+  readonly blocked: {
+    readonly kind: "outside" | "not-a-service" | "by-hand" | "by-hand-unlisted";
+    readonly text: string;
+  } | null;
+  /** The commit of the pack this daemon runs from, when it runs a dev pack (`dist/build.json`); null for a release. */
+  readonly build: string | null;
+  /** The services loaded from this daemon's copy, running or not; empty when none is. */
+  readonly jobs: readonly UpdatesJob[];
+}
+
+/**
+ * What the owner's ask to install came to (`ChatInbound.panelUpdate`): `started` (the install
+ * goes on after the answer), `stale` (what the owner was shown is no longer the newest the bot
+ * knows, or nothing was shown: nothing was installed), or `refused` with a reason as a word and
+ * the sentence the owner reads.
+ */
+export type UpdateOutcome =
+  | { readonly kind: "started" }
+  | { readonly kind: "stale" }
+  | { readonly kind: "refused"; readonly why: string; readonly text: string };
+
+/** The answer to an ask to install: the outcome, and the state of the update as the panel reads it after the decision. */
+export interface UpdateAnswer extends UpdatesPanel {
+  readonly outcome: UpdateOutcome;
+}
+
 /** What a deletion the owner made leaves the core to stop and forget (`ChatInbound.deleted`). */
 export interface Gone {
   /** Threads whose session works on what was deleted: closed, the turn in progress with it. */
@@ -1526,6 +1591,19 @@ export interface ChatInbound {
     item: "issue" | "pull",
     number: number,
   ): Promise<GithubItemDetail | { readonly refusal: string }>;
+  /**
+   * The owner opened the Updates panel: what this daemon runs, the newest version its last check
+   * found and where an update stands, read from memory with no npm run. It is about the bot, not
+   * a channel, so it takes no `about`.
+   */
+  panelUpdates?(): Promise<UpdatesPanel | { readonly refusal: string }>;
+  /**
+   * The owner asked to install the update the Updates panel showed: `expect` is the newer version
+   * it showed, `null` when the request named none. The core installs the newer version it knows
+   * and only when it is `expect`; no request names a version to install. The answer comes once
+   * the decision is made and the install goes on after it. It takes no `about`.
+   */
+  panelUpdate?(expect: string | null): Promise<UpdateAnswer | { readonly refusal: string }>;
 }
 
 /**

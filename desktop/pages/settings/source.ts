@@ -5,7 +5,7 @@
  * outside its component.
  */
 import { useSyncExternalStore } from "react";
-import type { ArgOf, Content, Events, Prefs } from "../../host-interface.ts";
+import type { ArgOf, Content, Events, Prefs, Versions } from "../../host-interface.ts";
 import { startReading } from "../shared/reading/store.ts";
 import { showAppearance } from "../shared/theme.ts";
 import { FIRST_LIGHT, type Light } from "../sidebar/model/light.ts";
@@ -67,6 +67,15 @@ void host
   .prefs()
   .then(heard)
   .catch(() => {});
+
+// What the main window read of the versions: told once to a window opened late, then at each change.
+const versions = held<Versions | undefined>(undefined);
+export const useVersions = versions.use;
+host.onVersions((next) => versions.put(next));
+
+/** The owner's Update of a bot: the main window asks it, and what comes of it is told back in the versions. */
+export const updateBot = (bot: string): void =>
+  void host.actVersions({ is: "update", bot }).catch(() => {});
 
 /** Stores one of this Mac's settings; what is shown follows `prefs:changed`, so a refused write leaves the old value. */
 export const storePref = (change: ArgOf<"prefs:set">): void =>

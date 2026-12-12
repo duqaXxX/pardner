@@ -48,6 +48,34 @@ export function installedVersion(): string {
   return version;
 }
 
+/**
+ * The `commit` of a `build.json` (what `prepack` writes in a checkout), or null when the file is
+ * absent, unreadable or holds anything but 7 to 40 lowercase hex digits: the rule of
+ * `Profile.build`, so that what is read is what a profile may carry.
+ */
+export function packageBuild(mark: string | URL): string | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(mark, "utf8"));
+    const commit =
+      typeof parsed === "object" && parsed !== null && "commit" in parsed ? parsed.commit : null;
+    return typeof commit === "string" && /^[0-9a-f]{7,40}$/.test(commit) ? commit : null;
+  } catch {
+    return null;
+  }
+}
+
+let build: string | null | undefined;
+
+/**
+ * The commit the running package was packed from, read once at the first call (the start): the
+ * `dist/build.json` beside this file. Null for a release, which carries none, and for a run from
+ * a checkout, whose `src/` holds none.
+ */
+export function installedBuild(): string | null {
+  if (build === undefined) build = packageBuild(new URL("./build.json", import.meta.url));
+  return build;
+}
+
 /** The address of the changelog as published with `version`: what that version changed. */
 export function changelogOf(version: string): string {
   return `${REPOSITORY}/blob/v${version}/docs/CHANGELOG.md`;

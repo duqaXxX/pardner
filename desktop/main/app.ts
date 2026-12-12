@@ -32,6 +32,7 @@ import { createPreviews } from "./previews.ts";
 import { createRouter, type Router, unbuilt } from "./router.ts";
 import { type PolicyName, pagesHandler } from "./scheme.ts";
 import { electronSystem } from "./system.ts";
+import { createVersions, UPDATES_NOTICE } from "./versions.ts";
 import { logNotLoaded } from "./window.ts";
 import { createWindows } from "./windows.ts";
 
@@ -203,8 +204,13 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   });
   powerMonitor.on("lock-screen", lock.locked);
   powerMonitor.on("unlock-screen", lock.unlocked);
-  /** What a press on a notification opens: the app comes forward on the thread its id names. */
+  /** What a press on a notification opens: the app comes forward on the thread its id names, or on Settings, About for an update's. */
   const openThread = (id: string) => {
+    if (id === UPDATES_NOTICE) {
+      app.focus({ steal: true });
+      windows.open({ kind: "settings", pane: "About" }).catch(logNotLoaded("the settings window"));
+      return;
+    }
     const place = readNoteId(id)?.place;
     if (!place) return;
     app.focus({ steal: true });
@@ -221,6 +227,12 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       else openThread(id);
     },
   });
+  const versions = createVersions({
+    router,
+    prefs,
+    storePrefs,
+    notify: (note) => notifications.show(note),
+  });
   Object.assign(
     main,
     createMainHandlers({
@@ -235,6 +247,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       menuBar,
       appMenu,
       notifications,
+      versions,
     }),
     {
       appInfo: async () => ({
@@ -269,7 +282,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     router: {
       deliver: router.deliver,
       deliverTo: router.deliverTo,
-      publishPhase: followingPhases(router, drafts, windows),
+      publishPhase: followingPhases(router, drafts, windows, versions),
     },
   });
   // A channel or a thread the link queued the removal of takes its drafts with it.

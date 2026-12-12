@@ -6,11 +6,18 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { machineHost, machineJobs } from "./cli.ts";
+import { systemClock } from "./clock.ts";
 import type { Instance } from "./core/instance.ts";
 import { UpdateUnderWay, updateHeld, updateLock } from "./core/lock.ts";
-import type { RestartFailure, UpdatableAnswer, UpdatesHost } from "./core/port/updates.ts";
+import type {
+  ListedJob,
+  ListedJobs,
+  RestartFailure,
+  UpdatableAnswer,
+  UpdatesHost,
+} from "./core/port/updates.ts";
 import { installVersion, latestVersion, updatableCopy } from "./host/npm.ts";
-import { programOf } from "./host/program.ts";
+import { copyOf, programOf } from "./host/program.ts";
 import { type RunAsync, runAsync } from "./host/run.ts";
 import { logPath } from "./host/service/launchd.ts";
 import { loadedOn } from "./host/service/listing.ts";
@@ -43,6 +50,12 @@ export function realMachine(): UpdateMachine {
   };
 }
 
+/**
+ * How long a listing of the services beside the daemon is kept: a page asks on every redraw and
+ * the listing is a blocking `launchctl list`, while a relay installed since shows within the half minute.
+ */
+export const JOBS_FRESH_SECONDS = 30;
+
 export interface UpdatesHostOptions {
   readonly machine: UpdateMachine;
   /** The instance this daemon is. */
@@ -53,19 +66,39 @@ export interface UpdatesHostOptions {
   readonly installed: string;
   /** Asks this daemon's own drained stop (`StopSignals.request`). */
   readonly restart: () => void;
+  /** Wall-clock seconds; the listing's age is read on it. */
+  readonly now?: () => number;
 }
 
 /** `UpdatesHost` over `options.machine`. */
 export function updatesHost(options: UpdatesHostOptions): UpdatesHost {
   const { machine, instance, home, installed } = options;
   const manager = machine.service(instance.name);
+  const now = options.now ?? systemClock.time;
   let supervisor: boolean | null = null;
+  let listed: { readonly at: number; readonly jobs: readonly ListedJob[] } | null = null;
 
   /** The other loaded instances on `copy`. */
   const othersOn = (copy: string): InstanceRow[] => {
     const listing = manager?.instances();
     if (listing === undefined || "failure" in listing) return [];
     return loadedOn(listing.rows, copy).filter((row) => row.instance !== instance.name);
+  };
+
+  /** The services loaded from this daemon's own copy, read from the machine, or why it could not be read. */
+  const readJobs = (): ListedJobs => {
+    try {
+      const found = machine.jobs()?.listedOn(copyOf(machine.entry()));
+      if (found === undefined) return [];
+      if ("failure" in found) {
+        logger.warning(`could not list the jobs of the copy: ${found.failure}`);
+        return { failure: found.failure };
+      }
+      return found;
+    } catch (error) {
+      logger.warning(`could not list the jobs of the copy: ${errorName(error)}`);
+      return { failure: errorName(error) };
+    }
   };
 
   return {
@@ -100,6 +133,23 @@ export function updatesHost(options: UpdatesHostOptions): UpdatesHost {
       }
       return supervisor;
     },
+    get byHand() {
+      return machine.jobs()?.byHand ?? null;
+    },
+    jobs(fresh = false) {
+      const at = now();
+      if (fresh || listed === null || at - listed.at >= JOBS_FRESH_SECONDS || at < listed.at) {
+        // A read that failed is not kept (an npm swap, a transient `launchctl` error): the next
+        // one asks again, and no earlier success is shown in its place.
+        const read = readJobs();
+        if ("failure" in read) {
+          listed = null;
+          return read;
+        }
+        listed = { at, jobs: read };
+      }
+      return listed.jobs;
+    },
     sharing: (copy) => othersOn(copy).map((row) => row.instance),
     async lock() {
       try {
@@ -130,24 +180,6 @@ export function updatesHost(options: UpdatesHostOptions): UpdatesHost {
           );
           failed.push({ instance: row.instance, status: report?.code ?? null });
         }
-      }
-      // The instances' failures are told whatever the jobs do.
-      try {
-        const jobs = machine.jobs()?.runningOn(copy);
-        if (jobs !== undefined && "failure" in jobs) {
-          logger.warning(`could not list the jobs on the copy: ${jobs.failure}`);
-        } else {
-          for (const job of jobs ?? []) {
-            const report = job.restart();
-            if (report.code !== 0) {
-              const reason = report.err.join(" ") || `status ${report.code}`;
-              logger.warning(`could not restart ${job.title}: ${reason}`);
-              failed.push({ job: job.title, reason });
-            }
-          }
-        }
-      } catch (error) {
-        logger.warning(`could not restart the jobs on the copy: ${errorName(error)}`);
       }
       return failed;
     },

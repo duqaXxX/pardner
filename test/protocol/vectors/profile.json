@@ -3117,6 +3117,272 @@
     "root": "/work/👨‍💻 lab"
    },
    "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work/👨‍💻 lab\"}"
+  },
+  {
+   "name": "a version",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"0.17.0\"}",
+   "output": "{\"name\":\"mini\",\"version\":\"0.17.0\"}"
+  },
+  {
+   "name": "a version written before the name is written back after the panels",
+   "op": "profile-read",
+   "text": "{\"version\":\"0.17.0\",\"panels\":[\"updates\"],\"root\":\"/work\",\"folders\":[\"a\"],\"name\":\"mini\"}",
+   "output": "{\"name\":\"mini\",\"folders\":[\"a\"],\"root\":\"/work\",\"panels\":[\"updates\"],\"version\":\"0.17.0\"}"
+  },
+  {
+   "name": "a pre-release version",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0-rc.1\"}",
+   "output": "{\"name\":\"mini\",\"version\":\"1.0.0-rc.1\"}"
+  },
+  {
+   "name": "a version with a zero part",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"0.0.0\"}",
+   "output": "{\"name\":\"mini\",\"version\":\"0.0.0\"}"
+  },
+  {
+   "name": "a version of 64 characters",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+   "output": "{\"name\":\"mini\",\"version\":\"1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+  },
+  {
+   "name": "a version of 65 characters",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an empty version",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version of two parts",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version of four parts",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0.0\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version with a v in front",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"v1.0.0\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version with a leading zero",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"01.0.0\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version with a space after it",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0 \"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version with build metadata",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0+5\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version with an empty pre-release",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0-\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version with an empty pre-release part",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0-rc..1\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version with a leading zero in a numeric pre-release part",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0-01\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version with a leading zero in a later pre-release part",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0-rc.01\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a pre-release part of 0 alone",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0-0\"}",
+   "output": "{\"name\":\"mini\",\"version\":\"1.0.0-0\"}"
+  },
+  {
+   "name": "a pre-release part that begins with 0 and holds a letter",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.0-0a\"}",
+   "output": "{\"name\":\"mini\",\"version\":\"1.0.0-0a\"}"
+  },
+  {
+   "name": "a version with a non-ASCII digit",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":\"1.0.٣\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version that is a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":1}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version that is a list",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"version\":[\"1.0.0\"]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a build of 7 digits",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"build\":\"0123456\"}",
+   "output": "{\"name\":\"mini\",\"build\":\"0123456\"}"
+  },
+  {
+   "name": "a build of 40 digits",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"build\":\"0123456789abcdef0123456789abcdef01234567\"}",
+   "output": "{\"name\":\"mini\",\"build\":\"0123456789abcdef0123456789abcdef01234567\"}"
+  },
+  {
+   "name": "a version and a build, the build last",
+   "op": "profile-read",
+   "text": "{\"build\":\"012345678\",\"version\":\"0.17.0\",\"name\":\"mini\"}",
+   "output": "{\"name\":\"mini\",\"version\":\"0.17.0\",\"build\":\"012345678\"}"
+  },
+  {
+   "name": "a build of 6 digits",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"build\":\"012345\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a build of 41 digits",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"build\":\"0123456789abcdef0123456789abcdef01234567a\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a build in capitals",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"build\":\"ABCDEF012\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a build with a digit outside hex",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"build\":\"012345g\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an empty build",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"build\":\"\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a build with a space",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"build\":\"0123456 \"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a build that is a number",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"build\":1234567}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a build that is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"build\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "a version",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "version": "0.17.0"
+   },
+   "output": "{\"name\":\"mini\",\"version\":\"0.17.0\"}"
+  },
+  {
+   "name": "a version and a build after the panels",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "panels": [
+     "updates"
+    ],
+    "build": "0123456",
+    "version": "0.17.0"
+   },
+   "output": "{\"name\":\"mini\",\"panels\":[\"updates\"],\"version\":\"0.17.0\",\"build\":\"0123456\"}"
+  },
+  {
+   "name": "a version of two parts throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "version": "1.0"
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a version of 65 characters throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "version": "1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a build of 6 digits throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "build": "012345"
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a build in capitals throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "build": "ABCDEF0"
+   },
+   "fails": "throws",
+   "error": "RangeError"
   }
  ]
 }

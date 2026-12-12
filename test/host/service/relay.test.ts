@@ -5,7 +5,7 @@
  * temporary home, and the real `plutil` lints it where it exists.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -337,5 +337,57 @@ test("a listing that fails is the sentence the update reports", (t) => {
   const run = machineOf(path, [], ["launchctl list"]);
   assert.deepEqual(relayJobs({ home: path, uid: UID, run }).runningOn(COPY), {
     failure: "launchctl list failed: refused",
+  });
+});
+
+test("the jobs the Updates panel lists are the relay jobs loaded from the copy, running or not, with the version it holds", (t) => {
+  const path = home(t);
+  const copy = join(path, "lib", "pardner");
+  mkdirSync(join(copy, "dist", "relay"), { recursive: true });
+  writeFileSync(join(copy, "package.json"), JSON.stringify({ name: "pardner", version: "0.4.2" }));
+  const entry = join(copy, "dist", "relay", "main.js");
+  const other = "/Us" + "ers/alice/other/pardner";
+  const run = machineOf(path, [
+    { kind: "daemon", instance: null, entry: join(copy, "dist", "main.js"), pid: 11 },
+    { kind: "relay", instance: null, entry, pid: 21 },
+    { kind: "relay", instance: "mini", entry, pid: 22 },
+    // A relay a restart just stopped: launchd has it loaded and starts it again.
+    { kind: "relay", instance: "idle", entry, pid: null },
+    { kind: "relay", instance: "off", entry, pid: 23, loaded: false },
+    { kind: "relay", instance: "else", entry: `${other}/dist/relay/main.js`, pid: 24 },
+  ]);
+  const listed = relayJobs({ home: path, uid: UID, run }).listedOn(copy);
+  assert.deepEqual(listed, [
+    { title: "the default relay", version: "0.4.2" },
+    { title: "relay `idle`", version: "0.4.2" },
+    { title: "relay `mini`", version: "0.4.2" },
+  ]);
+  assert.deepEqual(relayJobs({ home: path, uid: UID, run }).listedOn(`${copy}/dist`), []);
+});
+
+test("a copy whose package.json cannot be read lists its relay with no version", (t) => {
+  const path = home(t);
+  const run = machineOf(path, [
+    { kind: "relay", instance: null, entry: `${COPY}/dist/relay/main.js`, pid: 21 },
+  ]);
+  assert.deepEqual(relayJobs({ home: path, uid: UID, run }).listedOn(COPY), [
+    { title: "the default relay", version: null },
+  ]);
+});
+
+test("a listing that fails is the sentence the Updates panel logs, not an empty list", (t) => {
+  const path = home(t);
+  const run = machineOf(path, [], ["launchctl list"]);
+  assert.deepEqual(relayJobs({ home: path, uid: UID, run }).listedOn(COPY), {
+    failure: "launchctl list failed: refused",
+  });
+});
+
+test("the sentences an update says of the relays are the owner's words, with the command to run by hand", (t) => {
+  const path = home(t);
+  const run = machineOf(path, []);
+  assert.deepEqual(relayJobs({ home: path, uid: UID, run }).byHand, {
+    held: "This copy also runs a relay, and a relay is updated by hand. Run `pardner update` on this machine.",
+    unlisted: "The relay services could not be listed, so nothing was installed.",
   });
 });

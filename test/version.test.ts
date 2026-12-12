@@ -3,7 +3,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { installedVersion, packageVersion, SETUP_SECTIONS, setupGuide } from "../src/version.ts";
+import {
+  installedBuild,
+  installedVersion,
+  packageBuild,
+  packageVersion,
+  SETUP_SECTIONS,
+  setupGuide,
+} from "../src/version.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -25,6 +32,38 @@ test("a package's version is the version of its package.json, null when it canno
   assert.equal(packageVersion(manifest), null);
   writeFileSync(manifest, JSON.stringify({ version: "0.2.0" }));
   assert.equal(packageVersion(manifest), "0.2.0");
+});
+
+test("a package's build is the commit of its build.json, null unless that is 7 to 40 lowercase hex digits", (t) => {
+  const copy = mkdtempSync(join(tmpdir(), "pardner-build-"));
+  t.after(() => rmSync(copy, { recursive: true, force: true }));
+  const mark = join(copy, "build.json");
+  assert.equal(packageBuild(mark), null, "no file: a release, or a run from a checkout");
+  writeFileSync(mark, "not json");
+  assert.equal(packageBuild(mark), null);
+  for (const commit of [
+    undefined,
+    null,
+    1234567,
+    "",
+    "abcdef",
+    "ABCDEF0",
+    "g".repeat(7),
+    "a".repeat(41),
+  ]) {
+    writeFileSync(mark, JSON.stringify({ commit }));
+    assert.equal(packageBuild(mark), null, String(commit));
+  }
+  writeFileSync(mark, JSON.stringify([]));
+  assert.equal(packageBuild(mark), null);
+  writeFileSync(mark, JSON.stringify({ commit: "abcdef0" }));
+  assert.equal(packageBuild(mark), "abcdef0");
+  writeFileSync(mark, JSON.stringify({ commit: "a".repeat(40) }));
+  assert.equal(packageBuild(mark), "a".repeat(40));
+});
+
+test("a run from the checkout has no build: src/ holds no build.json", () => {
+  assert.equal(installedBuild(), null);
 });
 
 test("the guide's address names the setup page at the version's tag", () => {

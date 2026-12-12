@@ -192,18 +192,20 @@ export function endsPairing(phase: Phase): boolean {
 }
 
 /**
- * What the link client hands the router, with the drafts and the windows following the phase: the client's own `starting` after its
- * process ends is told as a restart.
+ * What the link client hands the router, with the drafts, the windows and the versions following the phase: the client's own `starting`
+ * after its process ends is told as a restart, and the versions go with a pairing that ended.
  */
 export function followingPhases(
   router: Pick<Router, "publishPhase">,
   drafts: Pick<Drafts, "phase">,
   windows: { phase(phase: Phase): void },
+  versions?: { clear(): void },
 ): (phase: Phase, restart?: boolean) => void {
   return (phase, restart) => {
     router.publishPhase(phase);
     drafts.phase(phase, restart);
     windows.phase(phase);
+    if (endsPairing(phase)) versions?.clear();
   };
 }
 

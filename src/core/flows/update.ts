@@ -9,12 +9,13 @@
  * once the new version is in place does the daemon ask for the stop it makes on a SIGTERM, so a
  * failed install has no drain to cancel. A click that finds a reason to refuse changes nothing.
  */
-import type { InboundMessage, ListPick } from "../../chat/seam.ts";
+import type { InboundMessage, ListPick, UpdatesPanel } from "../../chat/seam.ts";
 import { isNewer, isVersion } from "../../semver.ts";
 import { errorName } from "../../values.ts";
 import { parseCommand } from "../commands.ts";
 import type {
   InstallOutcome,
+  ListedJobs,
   NotUpdatable,
   RestartFailure,
   UpdateLockHeld,
@@ -23,7 +24,7 @@ import type { RestartNotice } from "../state.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
 import { type Outside, type Updates, whyUnknown } from "../updates.ts";
-import type { PardnerFlow } from "./contract.ts";
+import type { PardnerFlow, UpdateDecision, UpdateRefusal } from "./contract.ts";
 import { type FlowDeps, isCancelled, logger, type Talk } from "./talk.ts";
 
 /** Wall-clock seconds as `HH:MM` on the daemon's clock, for "checked 14:05". */
@@ -32,6 +33,37 @@ export function clockTime(seconds: number): string {
   const pad = (value: number): string => String(value).padStart(2, "0");
   return `${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
+
+/** The offer a click came from: where its text is rewritten. */
+interface Offer {
+  readonly channel: string;
+  readonly list: string;
+}
+
+/**
+ * What `decide` came to: a refusal, with where a click writes its sentence (`on`: the offer
+ * itself, or aside for the owner alone, leaving the offer as it is), or the install that
+ * follows, which ends what the decision took (the lock, the block on starts, the claim).
+ */
+type Decided =
+  | {
+      readonly outcome: Extract<UpdateDecision, { kind: "refused" }>;
+      readonly on: "offer" | "aside";
+    }
+  | {
+      readonly outcome: Extract<UpdateDecision, { kind: "started" }>;
+      /** Installs, restarts and ends the update; with an `offer` its words are written there. */
+      readonly install: (offer: Offer | null) => Promise<void>;
+    };
+
+const refused = (
+  why: UpdateRefusal,
+  text: string,
+  on: "offer" | "aside",
+): Extract<Decided, { outcome: { kind: "refused" } }> => ({
+  outcome: { kind: "refused", why, text },
+  on,
+});
 
 export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerFlow {
   const { chat, sessions, state, names } = deps;
@@ -79,11 +111,7 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
   const notRestarted = (failures: readonly RestartFailure[]): string | null => {
     if (failures.length === 0) return null;
     return failures
-      .map((failure) => {
-        if ("job" in failure) {
-          return fill(texts.UPDATE_JOB_FAILED, { job: failure.job, reason: failure.reason });
-        }
-        const { instance, status } = failure;
+      .map(({ instance, status }) => {
         const reason =
           status === null
             ? texts.UPDATE_OTHER_NO_MANAGER
@@ -94,6 +122,25 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
       })
       .join("\n");
   };
+
+  /**
+   * Why a service beside the daemon keeps this copy from updating from the app or the chat: a
+   * relay serves several people and is updated by hand (`pardner update` in a terminal). A listing
+   * that failed is refused on the safe side. Null when the copy runs none, or the machine has no
+   * service manager.
+   */
+  const byHand = (
+    listed: ListedJobs = host.jobs(),
+  ): { kind: "by-hand" | "by-hand-unlisted"; text: string } | null => {
+    const { byHand: sentences } = host;
+    if (sentences === null) return null;
+    if ("failure" in listed) return { kind: "by-hand-unlisted", text: sentences.unlisted };
+    return listed.length > 0 ? { kind: "by-hand", text: sentences.held } : null;
+  };
+
+  /** An install of this daemon's own is running, or waits for the restart. */
+  const underWay = (): boolean =>
+    updates.phase.kind === "installing" || updates.phase.kind === "restarting";
 
   /** What `NotUpdatable` says to the owner when a click could not prove the copy. */
   const unproven = (refusal: NotUpdatable): { text: string; failed: boolean } =>
@@ -137,6 +184,134 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
     }
   };
 
+  /**
+   * The decision of an update to `version`: the checks of a click, in their order, up to the
+   * install. Everything up to the first await runs before this returns a promise, so a second call
+   * finds the claim. A refusal has changed nothing but the claim's end (the page keeps the
+   * sentence of a failure); the lock and the block on starts are taken here and let go by the
+   * install, or here when the decision is a refusal or throws.
+   */
+  async function decide(version: string): Promise<Decided> {
+    const running = updates.phase;
+    if (running.kind === "installing" || running.kind === "restarting") {
+      return refused(
+        "under-way",
+        fill(texts.UPDATE_UNDER_WAY, { version: running.version }),
+        "aside",
+      );
+    }
+    if (sessions.draining) return refused("draining", texts.UPDATE_DRAINING, "aside");
+    // (sync) Claimed with the checks above, before the first await: a second call finds it. A
+    // stop that already cancelled the install refuses the claim.
+    if (!updates.begin(version)) return refused("draining", texts.UPDATE_DRAINING, "aside");
+    let settled = false;
+    let lock: UpdateLockHeld | null = null;
+    let unblock: (() => void) | null = null;
+    let restarting = false;
+    /** What the update took, let go: the claim unless it ended, the block unless it stays, the lock. */
+    const end = async (): Promise<void> => {
+      if (!settled) updates.abandon();
+      if (!restarting) unblock?.();
+      await lock?.release();
+    };
+    /** The update ended with nothing installed: the claim is let go, the page keeping `text` when it `failed`. */
+    const stopped = (
+      why: UpdateRefusal,
+      text: string,
+      on: "offer" | "aside",
+      failed: boolean,
+    ): Decided => {
+      settled = true;
+      if (failed) updates.fail(version, text);
+      else updates.abandon();
+      return refused(why, text, on);
+    };
+    let handedOn = false;
+    try {
+      lock = await host.lock();
+      if (lock === null) return stopped("elsewhere", texts.UPDATE_ELSEWHERE, "aside", false);
+      if (sessions.draining) return stopped("draining", texts.UPDATE_DRAINING, "aside", false);
+      const installed = updates.installed;
+      if (!isNewer(version, installed)) {
+        const text = fill(texts.UPDATE_ALREADY_RUNS, { latest: installed });
+        return stopped("already-runs", text, "offer", false);
+      }
+      const found = await updates.validate();
+      // A stop came while npm was asked (a drain, or one with none that cancelled the install):
+      // nothing is installed, and no sentence about npm is made of its answer to the stop.
+      if (found === null || updates.installing.aborted) {
+        return stopped("draining", texts.UPDATE_DRAINING, "aside", false);
+      }
+      if ("swapping" in found) {
+        // Another process (a terminal's `npm install -g`) is replacing the copy this very moment.
+        return stopped("elsewhere", texts.UPDATE_ELSEWHERE, "aside", false);
+      }
+      if ("refusal" in found) {
+        const { text, failed } = unproven(found.refusal);
+        return stopped(failed ? "unknown" : "outside", text, "offer", failed);
+      }
+      if (!host.supervised()) return stopped("not-a-service", notAService(), "offer", true);
+      // Read from the machine, never from the listing the pages keep: a service loaded since
+      // their last read would be installed over.
+      const hand = byHand(host.jobs(true));
+      if (hand !== null) return stopped(hand.kind, hand.text, "offer", false);
+      if (host.copyVersion(found.copy) === version) {
+        const text = fill(texts.UPDATE_COPY_HOLDS, { latest: version, installed });
+        return stopped("copy-holds", text, "offer", true);
+      }
+      unblock = sessions.blockStarts();
+      const newer = updates.newer;
+      const text =
+        newer !== null && isNewer(newer, version)
+          ? fill(texts.UPDATE_NEWER_SINCE, { latest: version, newer })
+          : fill(texts.UPDATE_INSTALLING, { latest: version });
+      handedOn = true;
+      return {
+        outcome: { kind: "started", version, text },
+        install: async (offer) => {
+          try {
+            if (offer !== null) await rewrite(offer.channel, offer.list, text);
+            const outcome = await install(found.copy, version);
+            if (outcome.kind !== "installed") {
+              const failure = notInstalled(outcome, version);
+              settled = true;
+              updates.fail(version, failure);
+              if (offer !== null) await rewrite(offer.channel, offer.list, failure);
+              return;
+            }
+            let failures: readonly RestartFailure[] = [];
+            try {
+              failures = await host.restartOthers(found.copy);
+            } catch (error) {
+              logger.error(`could not restart the other instances: ${errorName(error)}`);
+            }
+            // The block stays up until the process ends: no agent starts between the swap and the exit.
+            restarting = true;
+            settled = true;
+            const note = notRestarted(failures);
+            updates.restarting(version, note);
+            if (offer !== null) {
+              const installedText = fill(texts.UPDATE_INSTALLED, { latest: version });
+              await rewrite(
+                offer.channel,
+                offer.list,
+                note === null ? installedText : `${installedText}\n${note}`,
+              );
+              // An offer that names an instance still to restart by hand keeps that line: the next
+              // start's rewrite would replace it with `Updated to…`.
+              if (note === null) remember({ channel: offer.channel, message: offer.list, version });
+            }
+            host.restart();
+          } finally {
+            await end();
+          }
+        },
+      };
+    } finally {
+      if (!handedOn) await end();
+    }
+  }
+
   async function click(pick: Extract<ListPick, { type: "update" }>): Promise<void> {
     const { channel, list, version } = pick;
     // The value of a control the chat drew from a version; anything else is not ours to install.
@@ -145,126 +320,65 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
       return;
     }
     const offer = channel !== null && list !== null ? { channel, list } : null;
-    // For the owner alone, leaving the offer as it is: another click is already at work on it. A
-    // click on the chat's own page has no message to answer on; that page shows the state.
-    const aside = async (text: string): Promise<void> => {
-      if (offer !== null && !talk.stopped) await chat.channel(offer.channel).tell(text);
-    };
-    const running = updates.phase;
-    if (running.kind === "installing" || running.kind === "restarting") {
-      await aside(fill(texts.UPDATE_UNDER_WAY, { version: running.version }));
+    const decided = await decide(version);
+    if ("install" in decided) {
+      await decided.install(offer);
       return;
     }
-    if (sessions.draining) {
-      await aside(texts.UPDATE_DRAINING);
-      return;
-    }
-    // (sync) Claimed with the checks above, before the first await: a second click finds it. A
-    // stop that already cancelled the install refuses the claim.
-    if (!updates.begin(version)) {
-      await aside(texts.UPDATE_DRAINING);
-      return;
-    }
-    let settled = false;
-    let lock: UpdateLockHeld | null = null;
-    let unblock: (() => void) | null = null;
-    let restarting = false;
-    /** The click ended with `text`: on the offer, and on the page when it `failed`. */
-    const settle = async (text: string, failed: boolean): Promise<void> => {
-      settled = true;
-      if (failed) updates.fail(version, text);
-      else updates.abandon();
-      if (offer !== null) await rewrite(offer.channel, offer.list, text);
-    };
-    try {
-      lock = await host.lock();
-      if (lock === null) {
-        settled = true;
-        updates.abandon();
-        await aside(texts.UPDATE_ELSEWHERE);
-        return;
-      }
-      if (sessions.draining) {
-        settled = true;
-        updates.abandon();
-        await aside(texts.UPDATE_DRAINING);
-        return;
-      }
-      const installed = updates.installed;
-      if (!isNewer(version, installed)) {
-        await settle(fill(texts.UPDATE_ALREADY_RUNS, { latest: installed }), false);
-        return;
-      }
-      const found = await updates.validate();
-      // A stop came while npm was asked (a drain, or one with none that cancelled the install):
-      // nothing is installed, and no sentence about npm is made of its answer to the stop.
-      if (found === null || updates.installing.aborted) {
-        settled = true;
-        updates.abandon();
-        await aside(texts.UPDATE_DRAINING);
-        return;
-      }
-      if ("swapping" in found) {
-        // Another process (a terminal's `npm install -g`) is replacing the copy this very moment.
-        settled = true;
-        updates.abandon();
-        await aside(texts.UPDATE_ELSEWHERE);
-        return;
-      }
-      if ("refusal" in found) {
-        const { text, failed } = unproven(found.refusal);
-        await settle(text, failed);
-        return;
-      }
-      if (!host.supervised()) {
-        await settle(notAService(), true);
-        return;
-      }
-      if (host.copyVersion(found.copy) === version) {
-        await settle(fill(texts.UPDATE_COPY_HOLDS, { latest: version, installed }), true);
-        return;
-      }
-      unblock = sessions.blockStarts();
-      const newer = updates.newer;
-      const underWay =
-        newer !== null && isNewer(newer, version)
-          ? fill(texts.UPDATE_NEWER_SINCE, { latest: version, newer })
-          : fill(texts.UPDATE_INSTALLING, { latest: version });
-      if (offer !== null) await rewrite(offer.channel, offer.list, underWay);
-      const outcome = await install(found.copy, version);
-      if (outcome.kind !== "installed") {
-        await settle(notInstalled(outcome, version), true);
-        return;
-      }
-      let failures: readonly RestartFailure[] = [];
-      try {
-        failures = await host.restartOthers(found.copy);
-      } catch (error) {
-        logger.error(`could not restart the other instances: ${errorName(error)}`);
-      }
-      // The block stays up until the process ends: no agent starts between the swap and the exit.
-      restarting = true;
-      settled = true;
-      const note = notRestarted(failures);
-      updates.restarting(version, note);
-      if (offer !== null) {
-        const installedText = fill(texts.UPDATE_INSTALLED, { latest: version });
-        await rewrite(
-          offer.channel,
-          offer.list,
-          note === null ? installedText : `${installedText}\n${note}`,
-        );
-        // An offer that names an instance still to restart by hand keeps that line: the next
-        // start's rewrite would replace it with `Updated to…`.
-        if (note === null) remember({ channel: offer.channel, message: offer.list, version });
-      }
-      host.restart();
-    } finally {
-      if (!settled) updates.abandon();
-      if (!restarting) unblock?.();
-      await lock?.release();
-    }
+    // A click on the chat's own page has no message to answer on; that page shows the state.
+    if (offer === null) return;
+    // On the offer, or for the owner alone leaving the offer as it is: another click is already at work on it.
+    if (decided.on === "offer") await rewrite(offer.channel, offer.list, decided.outcome.text);
+    else if (!talk.stopped) await chat.channel(offer.channel).tell(decided.outcome.text);
   }
+
+  /** The Updates panel's state, read from memory: no npm, and the service manager only for its cached answers. */
+  const panelState = (): UpdatesPanel => {
+    const failure = updates.checkFailure;
+    const outsideChat = updates.refusal;
+    const listed = host.jobs();
+    // While this bot's own install swaps the copy the listing cannot be read, and "nothing was
+    // installed" would be false: a block is shown only while nothing is under way.
+    const hand = underWay() ? null : byHand(listed);
+    return {
+      installed: updates.installed,
+      newer: updates.newer,
+      checkedAt: updates.checkedAt,
+      checkFailure: failure === null ? null : whyUnknown(failure),
+      phase: updates.phase,
+      // The copy first: a copy that updates outside the chat is no better for a service.
+      blocked:
+        outsideChat !== null
+          ? { kind: "outside", text: outside(outsideChat, "reference") }
+          : !host.supervised()
+            ? { kind: "not-a-service", text: notAService() }
+            : hand,
+      build: updates.build,
+      // The relays are shown for their version only: the app never restarts one.
+      jobs:
+        "failure" in listed
+          ? []
+          : listed.map(({ title, version }) => ({
+              name: title,
+              version: version ?? updates.installed,
+            })),
+    };
+  };
+
+  /** The update to `version` with no offer to write on: the decision as soon as it is made, the install after it, tracked as a click is. */
+  const start = (version: string): Promise<UpdateDecision> =>
+    new Promise((resolve, reject) => {
+      void updates
+        .track(async () => {
+          const decided = await decide(version);
+          resolve(decided.outcome);
+          if ("install" in decided) await decided.install(null);
+        })
+        .catch((error: unknown) => {
+          logger.error(`an update asked for by the app failed: ${errorName(error)}`);
+          reject(error);
+        });
+    });
 
   return {
     async show() {
@@ -291,9 +405,14 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
       ];
       const refusal = updates.refusal;
       if (refusal !== null) lines.push(outside(refusal, "reference"));
-      else if (updates.canUpdate && chat.capabilities.channelLists && !host.supervised()) {
+      else if (updates.canUpdate && chat.capabilities.channelLists) {
         // Without lists the update is not made from the chat: the line would promise it.
-        lines.push(notAService());
+        const blocked = !host.supervised()
+          ? notAService()
+          : underWay()
+            ? null
+            : (byHand()?.text ?? null);
+        if (blocked !== null) lines.push(blocked);
       }
       return lines.join("\n");
     },
@@ -346,16 +465,22 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
       } else if (!host.supervised()) {
         await talk.inChannel(channel, notAService(), answers);
       } else {
-        await picker.offer?.(
-          {
-            type: "update",
-            from: updates.installed,
-            to: newer,
-            changelog: host.changelog(newer),
-            sharing: host.sharing(copy),
-          },
-          fill(texts.UPDATE_OFFER, { installed: updates.installed, latest: newer }),
-        );
+        // A copy a click would only refuse gets the reason, not a button.
+        const hand = byHand();
+        if (hand !== null) {
+          await talk.inChannel(channel, hand.text, answers);
+        } else {
+          await picker.offer?.(
+            {
+              type: "update",
+              from: updates.installed,
+              to: newer,
+              changelog: host.changelog(newer),
+              sharing: host.sharing(copy),
+            },
+            fill(texts.UPDATE_OFFER, { installed: updates.installed, latest: newer }),
+          );
+        }
       }
     },
 
@@ -397,6 +522,26 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
 
     // The drain waits for a click, and a stop with no drain ends its install (`Updates.track`).
     picked: (pick) => updates.track(() => click(pick)),
+
+    panelUpdates: async () => panelState(),
+
+    async panelUpdate(expect) {
+      // Only the newer version this bot knows, and only the one the owner was shown: a prompt that
+      // waited while the bot was down, or a `latest` that moved, installs nothing. No request
+      // names a version to install.
+      const newer = updates.newer;
+      if (expect === null || newer === null || expect !== newer) {
+        return { ...panelState(), outcome: { kind: "stale" } };
+      }
+      const decision = await start(newer);
+      const outcome =
+        decision.kind === "started"
+          ? ({ kind: "started" } as const)
+          : ({ kind: "refused", why: decision.why, text: decision.text } as const);
+      return { ...panelState(), outcome };
+    },
+
+    start,
 
     async notice(message: InboundMessage) {
       // (sync) Decided and recorded before anything is awaited: the caller starts the message's

@@ -1,0 +1,147 @@
+/**
+ * What the app reads of the bot's `updates.json` and `update.json` (docs/setup/updating.md, "The Updates panel"; the shapes are
+ * `UpdatesPanel` and `UpdateAnswer` of `src/chat/seam.ts`): what is read, and what is refused whole.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readUpdate, readUpdates } from "../../../desktop/pages/updates/answer.ts";
+
+const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+
+/** A bot's `updates.json`, synthetic, with the fields of the contract. */
+const STATE = {
+  installed: "0.17.0",
+  newer: "0.18.0",
+  checkedAt: 1_800_000_000,
+  checkFailure: null,
+  phase: { kind: "idle" },
+  blocked: null,
+  build: null,
+  relays: [{ name: "relay-a", version: "0.17.0" }],
+};
+
+test("a state is read whole, with its relays", () => {
+  assert.deepEqual(readUpdates(bytes(STATE)), STATE);
+});
+
+test("a relay a bot of an earlier version marks `stale` reads, and the mark is dropped", () => {
+  const relays = [
+    { name: "relay-a", version: "0.17.0", stale: true },
+    { name: "relay-b", version: "0.17.0", stale: "yes" },
+  ];
+  assert.deepEqual(readUpdates(bytes({ ...STATE, relays }))?.relays, [
+    { name: "relay-a", version: "0.17.0" },
+    { name: "relay-b", version: "0.17.0" },
+  ]);
+});
+
+test("a state with no `relays` (a bot older than the list) has none", () => {
+  const { relays: _, ...older } = STATE;
+  assert.deepEqual(readUpdates(bytes(older)), { ...older, relays: [] });
+});
+
+test("each phase of the bot reads, and a phase it does not know refuses the state", () => {
+  for (const phase of [
+    { kind: "installing", version: "0.18.0" },
+    { kind: "restarting", version: "0.18.0", note: null },
+    { kind: "restarting", version: "0.18.0", note: "one did not restart" },
+    { kind: "failed", version: "0.18.0", text: "npm failed" },
+  ])
+    assert.deepEqual(readUpdates(bytes({ ...STATE, phase }))?.phase, phase);
+  assert.equal(readUpdates(bytes({ ...STATE, phase: { kind: "paused" } })), undefined);
+});
+
+test("a copy that runs a relay is blocked with the bot's own sentence, whether or not its services could be listed", () => {
+  for (const kind of ["by-hand", "by-hand-unlisted"]) {
+    const blocked = { kind, text: "A sentence the bot gave." };
+    assert.deepEqual(readUpdates(bytes({ ...STATE, blocked }))?.blocked, blocked, kind);
+  }
+});
+
+test("a dev pack and a copy that updates outside the chat read as they are", () => {
+  const blocked = { kind: "outside", text: "This copy updates outside the chat." };
+  const read = readUpdates(bytes({ ...STATE, build: "abc1234", blocked, newer: null }));
+  assert.equal(read?.build, "abc1234");
+  assert.deepEqual(read?.blocked, blocked);
+  assert.equal(read?.newer, null);
+});
+
+test("a version no page may show, or a field of the wrong type, refuses the state", () => {
+  for (const bad of [
+    { installed: "" },
+    { installed: "1".repeat(65) },
+    { installed: 17 },
+    { newer: "" },
+    { newer: 18 },
+    // Not the project's version grammar: a direction mark, a space, a newline, a leading zero, a word, a missing part.
+    { newer: "0.18.0\u202e1.0.0" },
+    { newer: "0.18.0 now" },
+    { installed: "0.17.0\n" },
+    { installed: "01.2.3" },
+    { installed: "latest" },
+    { installed: "1.2" },
+    { phase: { kind: "installing", version: "0.18.0\u202e1.0.0" } },
+    { checkedAt: "now" },
+    { checkFailure: 3 },
+    { blocked: { kind: "outside" } },
+    { blocked: { kind: "other", text: "t" } },
+    { build: 4 },
+  ])
+    assert.equal(readUpdates(bytes({ ...STATE, ...bad })), undefined, JSON.stringify(bad));
+  assert.equal(readUpdates(new TextEncoder().encode("not json")), undefined);
+  assert.equal(readUpdates(bytes([STATE])), undefined);
+});
+
+test("a pre-release version reads, and a version of 64 characters is the longest", () => {
+  const longest = `1.0.0-${"a".repeat(58)}`;
+  assert.equal(longest.length, 64);
+  for (const good of ["0.18.0-beta.1", "10.20.30-rc-1", longest])
+    assert.equal(readUpdates(bytes({ ...STATE, newer: good }))?.newer, good);
+  assert.equal(readUpdates(bytes({ ...STATE, newer: `${longest}a` })), undefined);
+});
+
+test("a relay that does not read is left out of the list, and the list is cut to the contract's own limit", () => {
+  const relays = [
+    { name: "ok", version: "0.17.0" },
+    { name: "", version: "0.17.0" },
+    { name: "no version" },
+    { name: "marked", version: "0.17.0\u202e1.0.0" },
+    "not an object",
+    ...Array.from({ length: 80 }, (_, i) => ({ name: `r${i}`, version: "0.17.0" })),
+  ];
+  const read = readUpdates(bytes({ ...STATE, relays }));
+  assert.equal(read?.relays.length, 64);
+  assert.deepEqual(read?.relays[0], { name: "ok", version: "0.17.0" });
+  assert.equal(
+    read?.relays.some((relay) => relay.name === "marked"),
+    false,
+  );
+});
+
+test("a sentence longer than the contract takes is cut, not refused", () => {
+  const long = "x".repeat(5000);
+  const read = readUpdates(
+    bytes({
+      ...STATE,
+      checkFailure: long,
+      phase: { kind: "failed", version: "0.18.0", text: long },
+    }),
+  );
+  assert.equal(read?.checkFailure?.length, 500);
+  assert.equal(read?.phase.kind === "failed" && read.phase.text.length, 2000);
+});
+
+test("an answer to `update` is the state with its outcome", () => {
+  for (const outcome of [
+    { kind: "started" },
+    { kind: "stale" },
+    { kind: "refused", why: "under-way", text: "An update is under way." },
+  ])
+    assert.deepEqual(readUpdate(bytes({ ...STATE, outcome }))?.outcome, outcome);
+});
+
+test("an answer to `update` with no outcome, or one that does not read, is refused", () => {
+  assert.equal(readUpdate(bytes(STATE)), undefined);
+  for (const outcome of [{ kind: "done" }, { kind: "refused", why: "x" }, "started", null])
+    assert.equal(readUpdate(bytes({ ...STATE, outcome })), undefined, JSON.stringify(outcome));
+});

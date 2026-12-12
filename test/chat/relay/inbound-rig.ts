@@ -151,6 +151,14 @@ export function rig() {
       panels.asked.push(["commit", about, sha]);
       return panels.run(about, sha);
     },
+    panelUpdates: () => {
+      panels.asked.push(["updates", undefined]);
+      return panels.run();
+    },
+    panelUpdate: (expect: unknown) => {
+      panels.asked.push(["update", undefined, expect]);
+      return panels.run(expect);
+    },
     panelGithubItem: (about: unknown, item: string, number: number) => {
       panels.asked.push(["github-item", about, [item, number]]);
       return panels.run(about, item, number);

@@ -268,6 +268,42 @@
   font-weight: 400;
 }
 
+/* The app's version at the bottom right, and the dot with `Update` when some part has one (versions design, unit 2). */
+.pd-side-version {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-gap);
+  margin-top: -4px;
+  padding: 0 4px;
+  color: var(--color-side-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-side-update {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-side-brand-text);
+  font: inherit;
+}
+
+.pd-side-update:focus-visible {
+  outline: 2px solid var(--color-side-brand);
+  outline-offset: 2px;
+}
+
+.pd-side-update-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-side-brand);
+}
+
 /* The foot is at the window's bottom: its tooltip stands above the button. */
 .pd-side-user .pd-tooltip {
   top: auto;

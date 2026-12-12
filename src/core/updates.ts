@@ -60,6 +60,7 @@ export class Updates {
    */
   onChange: (() => void) | null = null;
   readonly #now: () => number;
+  readonly #build: string | null;
   #latest: string | null = null;
   #checkedAt: number | null = null;
   #failure: UpdateFailure | null = null;
@@ -77,14 +78,23 @@ export class Updates {
   // The clicks under way (`track`): the drain waits for them.
   readonly #clicks = new Set<Promise<void>>();
 
-  constructor(host: UpdatesHost, options: { readonly now: () => number }) {
+  constructor(
+    host: UpdatesHost,
+    options: { readonly now: () => number; readonly build?: string | null },
+  ) {
     this.host = host;
     this.#now = options.now;
+    this.#build = options.build ?? null;
   }
 
   /** The version this process runs. */
   get installed(): string {
     return this.host.installed;
+  }
+
+  /** The commit of the pack this process runs from, when it is a dev pack; null for a release. */
+  get build(): string | null {
+    return this.#build;
   }
 
   /** The newest version the last successful check found; null before one. */

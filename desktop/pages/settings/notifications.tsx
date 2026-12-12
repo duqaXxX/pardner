@@ -51,6 +51,13 @@ export function NotificationsPane() {
         disabled={off}
         onChoose={(notifyDone) => storePref({ notifyDone })}
       />
+      <YesNoRow
+        label="Updates"
+        detail="When a newer version of a bot is out, once for each new version."
+        value={prefs?.notifyUpdates}
+        disabled={off}
+        onChoose={(notifyUpdates) => storePref({ notifyUpdates })}
+      />
     </Pane>
   );
 }

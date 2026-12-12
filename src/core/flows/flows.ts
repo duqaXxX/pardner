@@ -91,6 +91,13 @@ export function buildFlows(deps: FlowDeps): Built {
       panelIssue: panelIssue(deps),
       panelCommit: panelCommit(deps),
       panelGithubItem: panelGithubItem(deps),
+      // Served only by a daemon that can update itself, as `/pardner` is offered.
+      ...(pardner
+        ? {
+            panelUpdates: () => pardner.panelUpdates(),
+            panelUpdate: (expect: string | null) => pardner.panelUpdate(expect),
+          }
+        : {}),
     }),
   };
 }

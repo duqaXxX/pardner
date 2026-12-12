@@ -16,6 +16,7 @@ it does is on [The Electron app: the system](../features/desktop-system.md).
 | The panel's buttons while the menu bar icon says the app is not connected | Not a terminal feature | They stay live, and an answer waits until the link sends it | none |
 | A held message on the panel | Not a terminal feature | `Send anyway` and `Don’t send` are on its notification and not on the panel's row | none |
 | A `Work done` notification | Not a terminal feature | The app never removes it while it runs, also when the Mac stops being paired: you clear it | none |
+| An `Update available` notification | Not a terminal feature | The app never removes it, also once the update is done: you clear it. A newer version is notified once, and at most one notification is given for each launch | none |
 | Quitting, restarting, logging out or updating the app | Not a terminal feature | The notifications the app posted leave Notification Center, `Work done` too. What still waits is in the menu bar's number and the panel, with no new notification | none |
 | Dragging the item out of the menu bar | Not a terminal feature | The app is not told, so `Menu bar item` in Settings stays `Yes` | none |
 | VoiceOver on the menu bar item | Not a terminal feature | It reads the number and not whether a session waits or runs | none |
