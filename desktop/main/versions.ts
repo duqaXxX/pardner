@@ -1,6 +1,6 @@
 /**
  * The versions the main window reads from the bots, as the main process keeps them (versions and updates design, unit 2): told to
- * Settings, an Update pressed there sent back to the main window (the page that holds the panels' channel), the notification of a
+ * Settings (and the app's own update to the sidebar's dot), an Update pressed there sent back to the main window (the page that holds the panels' channel), the notification of a
  * newer version and the notice of a bot's first message. Nothing here is written to disk but the one string of the last notification.
  */
 import type { AppUpdate, ArgOf, BotVersion, Prefs, Versions } from "../host-interface.ts";

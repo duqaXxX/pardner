@@ -995,7 +995,7 @@ export interface Events {
   "notify:press": { id: string; button: "first" | "second" };
   // The Edit menu's Undo and Redo, for a composer's field, which keeps its own history
   "window:edit": "undo" | "redo";
-  // What the main window read of the versions, for Settings
+  // What the main window read of the versions, and the app's own update, for Settings and the sidebar's dot
   "versions:changed": Versions;
   // The owner's press on an Update button of Settings, for the main window, which asks the bot
   "versions:ask": Of<typeof versionsAsk>;
@@ -1114,7 +1114,7 @@ export const WINDOWS = {
       `emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
     hears: names<keyof Events>(
-      `link:phase window:content-changed setup:changed composer:changed window:edit versions:ask ${LIVE}`,
+      `link:phase window:content-changed setup:changed composer:changed window:edit versions:ask versions:changed ${LIVE}`,
     ),
   },
   settings: {

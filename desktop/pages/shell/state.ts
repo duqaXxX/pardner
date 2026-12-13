@@ -4,6 +4,7 @@
  * would miss them. No DOM here: the appearance is shown by what the owner gives.
  */
 import type {
+  AppUpdate,
   ChannelsState,
   DevicesState,
   Events,
@@ -32,6 +33,8 @@ export interface LinkState {
   readonly channels?: ChannelsState;
   /** The bots the relay says are connected; none before the link has said, null when it does not know. */
   readonly present?: Events["link:present"];
+  /** The app's own update, which the main process alone holds and tells in `versions:changed`: heard here, before the first draw, for the sidebar's dot. */
+  readonly appUpdate?: AppUpdate;
   /** What the window was opened with, or opened again with: a new object each time. `inChannel` is the menu bar panel's `#channel`. */
   readonly target?: {
     readonly channel: Hex;
@@ -117,6 +120,7 @@ function startLink(host: HostApi, choose: (thread: ThreadChoice) => void) {
   host.onDevices((devices) => state.put({ devices }));
   host.onChannels((channels) => state.put({ channels }));
   host.onPresent((present) => state.put({ present }));
+  host.onVersions(({ appUpdate }) => state.put({ ...(appUpdate && { appUpdate }) }));
   const opened = () =>
     void host
       .windowContent()

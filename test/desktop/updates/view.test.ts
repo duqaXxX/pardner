@@ -196,6 +196,29 @@ test("the dot of the sidebar shows while some bot can be updated from the app, a
   assert.equal(anyUpdate(undefined), false);
 });
 
+test("the dot also shows while the app's own update can be started, and not while its button is off", () => {
+  const withApp = (update: AppUpdate, ...bots: BotVersion[]): Versions => ({
+    bots,
+    appUpdate: update,
+  });
+  assert.equal(anyUpdate(withApp(own({ offer: offer() }))), true);
+  assert.equal(anyUpdate(withApp(own({ offer: offer() }), bot({ newer: undefined }))), true);
+  // Nothing offered: a failure, a finished update or no key says its words in About and lights nothing.
+  assert.equal(anyUpdate(withApp(own())), false);
+  assert.equal(anyUpdate(withApp(own({ failure: "download" }))), false);
+  assert.equal(anyUpdate(withApp(own({ done: "0.19.0" }))), false);
+  // The same states that turn the button off in About: installing, and an app that a bot or the relay cannot work with.
+  assert.equal(anyUpdate(withApp(own({ offer: offer(), working: true }))), false);
+  assert.equal(
+    anyUpdate(withApp(own({ offer: offer({ botMin: "99.0.0" }) }), bot({ newer: undefined }))),
+    false,
+  );
+  assert.equal(anyUpdate(withApp(own({ offer: offer({ relayMin: "99.0.0" }) })), "0.17.0"), false);
+  assert.equal(anyUpdate(withApp(own({ offer: offer({ relayMin: "0.17.0" }) })), "0.17.0"), true);
+  // A development build has no updater, so there is no app update to count.
+  assert.equal(anyUpdate({ bots: [] }), false);
+});
+
 test("a refusal that the bot also gives as `blocked` is one note", () => {
   const same = "This copy also runs a relay, and a relay is updated by hand.";
   assert.deepEqual(botNotes(bot({ refusal: same, blocked: same })), [same]);

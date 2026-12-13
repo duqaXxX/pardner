@@ -41,7 +41,7 @@ The functions of this page:
   and no channel is being made.
 - The row at the foot shows the person's picture and name, or `Set your name`. A picture is drawn only when it is
   a PNG or a JPEG, and every name reaches the page as text.
-- The bottom right of the foot shows the app's version. When a bot can be updated from the app, a dot with `Update` stands beside it
+- The bottom right of the foot shows the app's version. When a bot, or the app itself, can be updated from the app, a dot with `Update` stands beside it
   and opens [Settings, About](desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot).
 - A test draws 1,000 channels in 64 sections in under 3 s, a limit with room for a slow CI runner (61 to 158 ms on an Apple silicon Mac with Electron 45.6.1, 2026-12-08).
 
