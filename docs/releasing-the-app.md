@@ -18,7 +18,7 @@ makes a key: a passphrase-encrypted PKCS#8 file in `~/.config/pardner-release/` 
 and never overwrites a key. It then offers to store that passphrase in the macOS Keychain item
 `pardner-release-passphrase`, through `security -i` with the command on stdin so that the passphrase is in no command line; a passphrase with a character
 that command cannot carry safely is refused, and the message says how to store it by hand. The item holds one passphrase, the one of the key that signs (the
-first key of `update-keys.ts`), and the offer replaces its value: it is answered yes for that key alone. The list ships empty until the first signed release; an app with no key makes no request.
+first key of `update-keys.ts`), and the offer replaces its value: it is answered yes for that key alone. `node desktop/build/app-signing-key.ts show <current|next> [folder]` asks the passphrase of a key that exists and prints its line again. The app carries both keys; an app whose list is empty (a test run) makes no request.
 
 ## What a release does
 

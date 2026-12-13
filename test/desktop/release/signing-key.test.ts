@@ -3,6 +3,7 @@
  * passphrase is the test's own; no real key or folder under `~/.config` is touched.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createPublicKey } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
@@ -20,6 +21,7 @@ import {
   KEYCHAIN_ITEM,
   loadSigningKey,
   makeSigningKey,
+  publicLineOf,
   storeInKeychain,
 } from "../../../desktop/build/app-signing-key.ts";
 import { promptHidden } from "../../../desktop/build/passphrase.ts";
@@ -233,4 +235,40 @@ test("a `security` that fails is an error without the passphrase in it", () => {
     () => storeInKeychain(PASSPHRASE, () => 45),
     (error: Error) => /exit 45/.test(error.message) && !error.message.includes(PASSPHRASE),
   );
+});
+
+test("exit 36 says the session cannot reach the Keychain and what to do, without the passphrase", () => {
+  assert.throws(
+    () => storeInKeychain(PASSPHRASE, () => 36),
+    (error: Error) =>
+      /exit 36/.test(error.message) &&
+      /unlock-keychain/.test(error.message) &&
+      /by hand, with .*add-generic-password/.test(error.message) &&
+      !error.message.includes(PASSPHRASE),
+  );
+});
+
+test("the public line of a key made earlier is the one it printed, and a wrong passphrase gives none", () => {
+  const made = makeSigningKey(tempDirSync("pardner-key-"), "shown", PASSPHRASE);
+  const pem = readFileSync(made.path, "utf8");
+  assert.equal(publicLineOf(pem, PASSPHRASE), made.publicKey);
+  assert.throws(() => publicLineOf(pem, `${PASSPHRASE}x`));
+});
+
+test("show names a key that does not exist or a name it cannot read, before it asks for any passphrase", () => {
+  const script = new URL("../../../desktop/build/app-signing-key.ts", import.meta.url).pathname;
+  const folder = tempDirSync("pardner-key-");
+  for (const [name, said] of [
+    ["nxt", /does not exist/],
+    ["../x", /lowercase words/],
+  ] as const) {
+    const run = spawnSync(process.execPath, [script, "show", name, folder], {
+      encoding: "utf8",
+      timeout: 20_000,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, said);
+    assert.equal(run.stdout, "");
+  }
 });
