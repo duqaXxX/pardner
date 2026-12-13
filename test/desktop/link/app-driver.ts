@@ -89,6 +89,8 @@ export function openApp(t: TestContext, userData?: string) {
     inSettings: <T>(expression: string) => send<T>("settings", expression),
     /** The app's notifications, as its fake maker holds them (`link-drive.ts`). */
     notices: () => send<Notices>("notices"),
+    /** The text of the menu bar's hidden panel, empty until its page has loaded. */
+    panel: () => send<string>("panel"),
     /** Unlocks the Mac and presses the button `button` of the notification `id`. */
     press: (id: string, button: number) => send<undefined>("press", { id, button }),
     /** Kills the link's process; resolves once the app forked the next one. */

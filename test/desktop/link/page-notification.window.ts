@@ -60,6 +60,12 @@ test("a bot's permission request is notified, `Allow` reaches the bot and the no
   await b.rested();
   await talk.send({ to: r.botId, incarnation: incarnation(b) }, { text: "list the files" });
   await b.until(() => b.messages.length === 1);
+  // The panel raises only what comes after its own start: a request it reads at its start, or before the thread's root, counts as
+  // seen (notifier.ts: `seen`). It lists the thread once it has read the opening message, which comes after the history it read at
+  // its start, so the bot asks only then (issue #458).
+  await waitFor("the panel to list the thread", async () =>
+    (await app.panel()).includes("list the files"),
+  );
   const thread = new RelayProvider(r.botId, b.outbox, b.inbound, platform, b.order).thread(
     (b.messages[0] as (typeof b.messages)[number]).ref,
   );
@@ -78,14 +84,22 @@ test("a bot's permission request is notified, `Allow` reaches the bot and the no
   );
 
   let notices: Notices | undefined;
-  await waitFor(
-    "the request's notification",
-    async () => {
-      notices = await app.notices();
-      return notices.made.length > 0;
-    },
-    60_000,
-  );
+  try {
+    await waitFor(
+      "the request's notification",
+      async () => {
+        notices = await app.notices();
+        return notices.made.length > 0;
+      },
+      60_000,
+    );
+  } catch (error) {
+    // For a red run's message (issue #458): what the panel showed and what the maker was asked.
+    await app.mark();
+    throw new Error(
+      `${(error as Error).message}; the panel showed ${JSON.stringify(await app.panel())}; the maker's log ${JSON.stringify(notices?.log)}; the app last heard ${JSON.stringify(app.heard.slice(-6)).slice(-1500)}`,
+    );
+  }
   const [raised] = notices?.made ?? [];
   assert.ok(raised);
   assert.deepEqual(raised.buttons, ["Allow", "Deny"]);

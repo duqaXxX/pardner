@@ -1,6 +1,7 @@
 import { type BrowserWindow, type Display, type Rectangle, screen } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows } from "../app-windows.ts";
+import { waitFor } from "../wait.ts";
 
 /**
  * The real app's main window: its title bar, and its page loaded again after the main process told the four state events. The main
@@ -19,9 +20,15 @@ export default async function (running: Running) {
           value || Date.now() > end ? resolve(value || null) : setTimeout(poll, 5); };
         poll(); })`,
     );
-  // The link says its own phase first (a Mac that is not paired), so that nothing of it comes after what is told below.
+  // The link says its own phase first (a Mac that is not paired), then, when its launch ends, the light, the relay and the devices,
+  // of which the devices come last. The router keeps the last value of each event, so those tells must be in before what is told below
+  // (issue #458).
   const first = await seen(
     `document.querySelector('.pd-gate[data-phase="unpaired"]') && "unpaired"`,
+  );
+  await waitFor(
+    "the end of the link's start-up",
+    () => router.latest("link:devices") !== undefined,
   );
   const bar = {
     position: window.getWindowButtonPosition(),
@@ -50,11 +57,17 @@ export default async function (running: Running) {
   // For a red run's message (issue #458): what the page showed when it never showed the element.
   const lateState =
     late === null
-      ? await window.webContents.executeJavaScript(
-          `({ href: location.href, readyState: document.readyState,
+      ? await window.webContents
+          .executeJavaScript(
+            `({ href: location.href, readyState: document.readyState,
             phase: document.querySelector(".pd-gate")?.dataset.phase,
             body: (document.body?.innerText ?? "").slice(0, 300) })`,
-        )
+          )
+          .then((page) => ({
+            ...page,
+            light: router.latest("link:light"),
+            relay: router.latest("link:relay"),
+          }))
       : undefined;
   await windows.open({ kind: "form", form: { is: "create" } });
   const form = appWindows(running).find((other) => other !== window);

@@ -68,6 +68,15 @@ export default async function (running: Running, params: { record: string; print
       await waitFor("the Settings window", () => page()?.isLoading() === false, 30_000);
       return evaluate(page() as WebContents, expression);
     },
+    // What the menu bar's hidden panel shows: it has read what its page lists.
+    panel: () => {
+      const page = BrowserWindow.getAllWindows().find(
+        (window) => window.webContents.getURL() === "app://menu-panel/",
+      )?.webContents;
+      return page === undefined || page.isLoading()
+        ? ""
+        : evaluate(page, "document.body.innerText");
+    },
     crash: async () => {
       const link = running.linkProcess();
       if (link?.pid === undefined) throw new Error("no link runs");
