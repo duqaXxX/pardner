@@ -1,0 +1,184 @@
+/**
+ * The update signing key's script and the passphrase prompt (self-update design, section 6). Every folder is a scratch one and the
+ * passphrase is the test's own; no real key or folder under `~/.config` is touched.
+ */
+import assert from "node:assert/strict";
+import { createPublicKey } from "node:crypto";
+import { EventEmitter } from "node:events";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { loadSigningKey, makeSigningKey } from "../../../desktop/build/app-signing-key.ts";
+import { promptHidden } from "../../../desktop/build/passphrase.ts";
+import { keyIdOf } from "../../../desktop/main/app-manifest.ts";
+import { tempDirSync } from "../../support/temp.ts";
+
+const PASSPHRASE = ["scratch", "passphrase", "of", "the", "test"].join("-");
+
+test("the key is an encrypted PKCS#8 file of mode 600 in a folder of mode 700, and the public line is its own", () => {
+  const folder = join(tempDirSync("pardner-key-"), "release");
+  const made = makeSigningKey(folder, "current", PASSPHRASE);
+  assert.equal(made.path, join(folder, "current.pem"));
+  assert.equal(statSync(made.path).mode & 0o777, 0o600);
+  assert.equal(statSync(folder).mode & 0o777, 0o700);
+  const pem = readFileSync(made.path, "utf8");
+  assert.ok(pem.includes("ENCRYPTED PRIVATE KEY"), "the PEM is encrypted");
+  const key = loadSigningKey(pem, PASSPHRASE);
+  const spki = createPublicKey(key).export({ type: "spki", format: "der" });
+  assert.equal(made.publicKey, spki.toString("base64"));
+  assert.equal(made.keyId, keyIdOf(spki).toString("hex"));
+  assert.equal(key.asymmetricKeyDetails?.namedCurve, "prime256v1");
+});
+
+test("a wrong passphrase, an empty one and none are refused when the key is read", () => {
+  const made = makeSigningKey(tempDirSync("pardner-key-"), "current", PASSPHRASE);
+  const pem = readFileSync(made.path, "utf8");
+  assert.throws(() => loadSigningKey(pem, `${PASSPHRASE}x`));
+  assert.throws(() => loadSigningKey(pem, ""));
+  assert.throws(() => loadSigningKey(pem, undefined as unknown as string));
+});
+
+test("a second run refuses to overwrite a key, whatever its passphrase, and leaves it as it was", () => {
+  const folder = tempDirSync("pardner-key-");
+  const first = makeSigningKey(folder, "current", PASSPHRASE);
+  const before = readFileSync(first.path);
+  assert.throws(
+    () => makeSigningKey(folder, "current", `${PASSPHRASE} another`),
+    /never overwrites/,
+  );
+  assert.deepEqual(readFileSync(first.path), before);
+  // `next` is its own file.
+  makeSigningKey(folder, "next", PASSPHRASE);
+  assert.deepEqual(readdirSync(folder).sort(), ["current.pem", "next.pem"]);
+});
+
+test("a link at the path is refused too, and nothing is written through it", () => {
+  const folder = tempDirSync("pardner-key-");
+  const target = join(folder, "elsewhere.pem");
+  symlinkSync(target, join(folder, "current.pem"));
+  assert.throws(() => makeSigningKey(folder, "current", PASSPHRASE), /never overwrites/);
+  assert.equal(existsSync(target), false);
+});
+
+test("an empty passphrase and a name that is not lowercase words are refused before a file is made", () => {
+  const folder = tempDirSync("pardner-key-");
+  assert.throws(() => makeSigningKey(folder, "current", ""), /empty/);
+  for (const name of ["", "../current", "Current", "a/b", ".pem", "current.pem", "x".repeat(33)])
+    assert.throws(() => makeSigningKey(folder, name, PASSPHRASE), /lowercase words/, name);
+  assert.deepEqual(readdirSync(folder), []);
+});
+
+test("a passphrase under 20 characters is refused before a file is made, 20 is not; the message says they are generated", () => {
+  const folder = tempDirSync("pardner-key-");
+  for (const short of ["x", "a".repeat(19), "é".repeat(19), "😀".repeat(19)])
+    assert.throws(
+      () => makeSigningKey(folder, "current", short),
+      /at least 20 characters.*generated/s,
+      short,
+    );
+  assert.deepEqual(readdirSync(folder), []);
+  assert.ok(makeSigningKey(folder, "current", "a".repeat(20)).path.endsWith("current.pem"));
+  // Twenty characters, not twenty bytes: a passphrase of 20 multi-byte characters is fine.
+  assert.ok(makeSigningKey(folder, "next", "é".repeat(20)).path.endsWith("next.pem"));
+});
+
+test("a folder that exists with any group or other permission is refused, and nothing is written", () => {
+  for (const mode of [0o750, 0o705, 0o755, 0o770, 0o777, 0o701]) {
+    const folder = join(tempDirSync("pardner-key-"), "release");
+    mkdirSync(folder, { mode: 0o700 });
+    chmodSync(folder, mode);
+    assert.throws(
+      () => makeSigningKey(folder, "current", PASSPHRASE),
+      /mode.*700/,
+      mode.toString(8),
+    );
+    assert.deepEqual(readdirSync(folder), [], mode.toString(8));
+  }
+  // A folder that is already 700 (or tighter) is fine.
+  const tight = join(tempDirSync("pardner-key-"), "release");
+  mkdirSync(tight, { mode: 0o700 });
+  assert.ok(makeSigningKey(tight, "current", PASSPHRASE).path.startsWith(tight));
+});
+
+/** A terminal that is fed bytes by the test and records what was written to the screen and the raw mode. */
+function terminal() {
+  const input = Object.assign(new EventEmitter(), {
+    isTTY: true,
+    raw: [] as boolean[],
+    setRawMode(on: boolean) {
+      this.raw.push(on);
+    },
+    pause() {},
+    resume() {},
+  });
+  const screen: string[] = [];
+  return {
+    input,
+    screen,
+    io: { input: input as never, output: { write: (text: string) => screen.push(text) } },
+  };
+}
+
+test("the prompt echoes nothing, honours the backspace and restores the terminal", async () => {
+  const { input, screen, io } = terminal();
+  const asked = promptHidden("Passphrase: ", io);
+  input.emit("data", "ab");
+  input.emit("data", "\u007fc");
+  input.emit("data", "dè\r");
+  assert.equal(await asked, "acdè");
+  assert.deepEqual(
+    screen,
+    ["Passphrase: ", "\n"],
+    "only the question and the end of the line reach the screen",
+  );
+  assert.deepEqual(input.raw, [true, false]);
+  assert.equal(input.listenerCount("data"), 0);
+});
+
+test("an arrow, a delete key and a lone escape store nothing, also when a sequence is split across chunks", async () => {
+  const { input, io } = terminal();
+  const asked = promptHidden("? ", io);
+  input.emit("data", "a\u001b[Db\u001b[1;5Cc\u001b[3~");
+  input.emit("data", "d\u001b");
+  input.emit("data", "[");
+  input.emit("data", "A");
+  input.emit("data", "e\u001bf");
+  input.emit("data", "\u001b\r");
+  // `ESC` alone is dropped and the key after it is typed; a sequence ends at its final byte, whatever follows.
+  assert.equal(await asked, "abcdef");
+});
+
+test("a multi-byte character split across two chunks is one character", async () => {
+  const { input, io } = terminal();
+  const asked = promptHidden("? ", io);
+  const bytes = Buffer.from("aè😀\r", "utf8");
+  for (let at = 0; at < bytes.length; at += 1) input.emit("data", bytes.subarray(at, at + 1));
+  assert.equal(await asked, "aè😀");
+});
+
+test("Ctrl-C ends the prompt, Ctrl-D too when nothing is typed, and the terminal is restored", async () => {
+  for (const [typed, ending] of [
+    ["ab\u0003", "cancelled"],
+    ["\u0004", "cancelled"],
+  ] as const) {
+    const { input, io } = terminal();
+    const asked = promptHidden("? ", io);
+    input.emit("data", typed);
+    await assert.rejects(asked, new RegExp(ending));
+    assert.deepEqual(input.raw, [true, false]);
+  }
+});
+
+test("the prompt refuses when the input is not a terminal", async () => {
+  const { input, io } = terminal();
+  input.isTTY = false;
+  await assert.rejects(promptHidden("? ", io), /no terminal/);
+});

@@ -288,10 +288,34 @@ const versionsBot = object({
   /** An ask to update is on its way. */
   asking: flag,
 });
-const versions = object({ app: maybe(versionText), bots: list(versionsBot, 256) });
+/**
+ * The app's own update as the main process holds it (self-update design, section 7): the first 8 hex digits of each carried key id, the
+ * update the signature check offered, whether a press is on its way, the state a failure of the updater ended in, the word of a swap that
+ * did not install, and the version a finished swap came to. Absent in a development build, which has no updater.
+ */
+const appUpdate = object({
+  keys: list(text(8, 8), 2),
+  offer: maybe(
+    object({ version: versionText, botMin: maybe(versionText), relayMin: maybe(versionText) }),
+  ),
+  working: flag,
+  failure: maybe(word("manifest", "signature", "version", "download", "folder", "bundle")),
+  swap: maybe(word("blocked", "permission", "restored", "lost")),
+  done: maybe(versionText),
+});
+export type AppUpdate = Of<typeof appUpdate>;
+const versions = object({
+  app: maybe(versionText),
+  appUpdate: maybe(appUpdate),
+  /** Set by the main process alone, while the main window has not told what it read: `bots` is then empty for want of a reading. */
+  unread: maybe(flag),
+  bots: list(versionsBot, 256),
+});
 export type Versions = Of<typeof versions>;
 export type BotVersion = Of<typeof versionsBot>;
-const versionsAct = object({ is: word("update"), bot: id });
+// The owner's press on an Update of a bot, which the main window asks of the bot, or on the app's own, which the main process runs.
+const versionsAsk = object({ is: word("update"), bot: id });
+const versionsAct = union(versionsAsk, object({ is: word("update-app") }));
 
 /**
  * What a window is opened with, by value: the page of that kind asks for it with `window:content`,
@@ -974,7 +998,7 @@ export interface Events {
   // What the main window read of the versions, for Settings
   "versions:changed": Versions;
   // The owner's press on an Update button of Settings, for the main window, which asks the bot
-  "versions:ask": ArgOf<"versions:act">;
+  "versions:ask": Of<typeof versionsAsk>;
 }
 /** The method of `window.host` that listens to each event; it returns the call that stops listening. */
 export const EVENT_METHODS = {

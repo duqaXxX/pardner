@@ -38,6 +38,7 @@ Back to [Limits](../limits.md).
 | The recovery key and a screen capture | Not a terminal feature | The window that shows the recovery key, or takes it, is protected from capture as far as macOS allows: a capture made through ScreenCaptureKit still records it. [More](#the-recovery-key-and-a-screen-capture) | none |
 | Following the end while text arrives | The terminal follows when it is scrolled to the bottom | After one large scroll back to the end, the channel or the thread now and then does not follow again until the next scroll | none |
 | An update to a version that needs a newer app, bot or relay | `pardner update` installs the newest version npm has and compares nothing | The app turns a bot's `Update` off while a part is older than the minimum the new version declares, and warns, button on, when a version is not known (a relay that reports none). A release that declares nothing, a bot of an older release and `pardner update` in a terminal are not caught. [More](../setup/updating.md#what-a-release-declares) | none |
+| Updating the app itself | Not a terminal feature (`pardner update` updates the bot) | Only the release app on an Apple silicon Mac, from a GitHub Release signed with a key the app carries, by a press in About. It restarts the app and loses unsent drafts and failed sends. A shutdown between the two moves of the swap, or a swap that cannot put the old version back, needs a reinstall by hand; an Intel Mac and `Pardner Dev` update by the copy script. | none |
 
 ### What a chat capability the relay chat declares false would offer
 

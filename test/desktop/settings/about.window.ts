@@ -122,6 +122,56 @@ test("while an update runs the button is off and the phase says where it stands;
   );
 });
 
+test("until the main window has told its versions About says it has not read them, even with the app's own update known; then, with no bot, it says so", async () => {
+  await open(page, "About", { openWindow: undefined, actVersions: undefined });
+  await page.emit("link:devices", devices({ rows: [THIS] }));
+  const appUpdate = { keys: ["1a2b3c4d"], working: false };
+  await page.emit("versions:changed", { bots: [], appUpdate, unread: true });
+  await page.until("document.querySelector('[data-value=app-update]')");
+  const body = async () => (await lines(".pd-pane-body"))[0] ?? "";
+  assert.ok((await body()).includes("Pardner has not read the versions yet."));
+  assert.ok(!(await body()).includes("No bots yet."));
+  await page.emit("versions:changed", { ...told(), appUpdate });
+  await page.until("document.querySelector('.pd-pane-body').textContent.includes('No bots yet.')");
+  assert.ok(!(await body()).includes("has not read"));
+  assert.deepEqual(await problems(page), []);
+});
+
+test("the app's own update: its keys, the signed version, the sentence beside the button, and a press that asks the main process", async () => {
+  await open(page, "About", { openWindow: undefined, actVersions: undefined });
+  const appUpdate = {
+    keys: ["1a2b3c4d", "5e6f7a8b"],
+    offer: { version: "0.19.0" },
+    working: false,
+  };
+  await page.emit("versions:changed", { ...told(), appUpdate });
+  await page.until("document.querySelector('[data-value=app-update]')");
+  assert.deepEqual(await lines("[data-value=app-update]"), [
+    "Version 0.19.0 is out. Signature verified.",
+    "The app restarts; unsent drafts and failed sends are lost.",
+    "Update keys: 1a2b3c4d, 5e6f7a8b.",
+  ]);
+  const [update] = (await buttons()).filter(([, label]) => label === "Update Pardner");
+  assert.deepEqual([update?.[0], update?.[2]], ["Update", false]);
+  await press(page, "Update");
+  await called(page, "actVersions");
+  assert.deepEqual(await asked(page, "actVersions"), [{ is: "update-app" }]);
+  // A press on its way turns the button off.
+  await page.emit("versions:changed", { ...told(), appUpdate: { ...appUpdate, working: true } });
+  await page.until(
+    "[...document.querySelectorAll('button')].some((b) => b.textContent === 'Updating…' && b.disabled)",
+  );
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a development build has no update line and no button for the app", async () => {
+  await open(page, "About");
+  await page.emit("versions:changed", told());
+  await page.until("document.querySelector('[data-value=app-version]').textContent === '0.9.0'");
+  assert.deepEqual(await lines("[data-value=app-update]"), []);
+  assert.ok(!(await buttons()).some(([, label]) => label === "Update Pardner"));
+});
+
 test("the bot's row in Bots says what it updates from and to, and has the button", async () => {
   await shown(page, "Bots", devices({ rows: [BOT, STUDIO, THIS] }));
   await tell(bot());

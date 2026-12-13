@@ -195,10 +195,10 @@ and when its window takes the focus again, so no line shows before a first notif
 
 ## The Electron app's About pane shows the versions of the app, the bots and the relays and updates a bot
 
-- Test suite: `test/desktop/settings/about.window.ts`, `test/desktop/updates/answer.test.ts`, `test/desktop/updates/compat.test.ts`, `test/desktop/updates/model.test.ts`, `test/desktop/updates/view.test.ts`, `test/desktop/versions.test.ts`, `test/desktop/panels/exchange.test.ts`, `test/desktop/handlers.test.ts`
+- Test suite: `test/desktop/settings/about.window.ts`, `test/desktop/updates/answer.test.ts`, `test/desktop/updates/compat.test.ts`, `test/desktop/updates/model.test.ts`, `test/desktop/updates/view.test.ts`, `test/desktop/versions.test.ts`, `test/desktop/panels/exchange.test.ts`, `test/desktop/handlers.test.ts`, `test/desktop/update/updater.test.ts`, `test/desktop/update/swap.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: `Update` against a real bot on an older version, through its install, restart and the light turning green again; none has been tried yet
+- By hand: `Update` against a real bot on an older version, through its install, restart and the light turning green again, and `Update` of the app itself from a signed release, through its swap and launch; none has been tried yet
 
 ### Details
 
@@ -235,7 +235,23 @@ and when its window takes the focus again, so no line shows before a first notif
   A bot whose profile has not arrived yet says nothing of the kind.
 - A version the bot gives that is not three numbers and an optional pre-release (at most 64 characters) makes the app
   refuse the whole answer, as for any other field that does not read, except the declaration of the newer version, which then reads as `unknown`.
-- The app's own row shows the version only: the app does not update itself.
+- The release app (identifier `io.github.duqaxxx.pardner.desktop`) updates itself from a signed GitHub Release; `Pardner Dev` has no updater,
+  deletes nothing at launch and shows no `Update` for the app. The Intel Mac has none either: the release is arm64 only, and its manifest
+  ends as `No newer version of Pardner is available for this Mac.`
+  The app reads the manifest of the latest release (`app-manifest-arm64.bin`) once, at launch, but only when it carries an update key (a Mac that was offline then looks again at the next launch):
+  with none it makes no request and About says `This app carries no update key, so it cannot update itself.` A request follows at most 3 redirects, each to https,
+  reads at most 1 MiB and is dropped after 30 s. The manifest is opened with the carried keys before any field is read; the release
+  must be for arm64 and its version above the one in the app's own `Info.plist` (compared as numbers).
+- Under the app's version About says, in order: what the last try came to, `Version <N> is out. Signature verified.` (only after the signature check),
+  a line from the same compatibility check as a bot's (the release declares the oldest bot and relay it works with: one that is too old turns `Update` off and the line says which part to update first; a version not known only warns),
+  `The app restarts; unsent drafts and failed sends are lost.`, and one line with the first 8 digits of the id of each carried key: `Update key: <8 hex digits>.` for one, `Update keys: <8 hex digits>, <8 hex digits>.` for several, joined in one line.
+  `Update` downloads the zip of that signed version (cut at the signed size, hashed as it comes, 15 minutes at most), extracts it beside the app, checks that it holds one app with the release identifier, the signed version and a signature that verifies, and
+  only then removes the quarantine mark. A detached helper then waits for the app to quit, moves the running app to `.pardner-old`, moves the new one in, runs `codesign -v` on it and opens it. The old copy stays until the new app has launched once; the launch deletes it, the staging folder and the downloads.
+- A try that fails ends in one line and nothing is retried by itself: `manifest` (`Pardner could not read the release information from GitHub.`), `signature`
+  (`The release information is not signed by a key this app carries, so it was not trusted.`), `version`, `download` (the download did not finish or is not the signed release),
+  `folder` (`Pardner cannot write next to itself in the folder it is installed in. Nothing was installed.`) and `bundle` (the downloaded app did not pass its checks); the sentences of `download`, `folder` and `bundle` end `Nothing was installed.`, those of `manifest` and `signature` do not, since a check at launch starts no update. The helper's own words are
+  `blocked` (a copy left by an earlier update could not be removed), `permission` (Pardner may not replace itself in its folder) and `restored` (`The update did not install; the old version is running.`): each says the old version is running; `lost` (`The update did not install and the old version could not be put back. Install Pardner again with the copy script.`) says the contrary: the old version is not running, and the owner installs Pardner again. After a good swap
+  the new app says `Updated to <version>.` once, in the launch that follows. `Update` stays on after a failure for the owner to press again.
 - The bottom right of the sidebar always shows the app's version. When some bot can be updated from the app (a newer
   version, idle or its last update failed, no development pack, nothing keeping it outside the chat and no other part too old for
   it), a dot with `Update`

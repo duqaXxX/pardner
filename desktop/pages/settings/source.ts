@@ -77,6 +77,9 @@ host.onVersions((next) => versions.put(next));
 export const updateBot = (bot: string): void =>
   void host.actVersions({ is: "update", bot }).catch(() => {});
 
+/** The owner's Update of the app itself: the main process downloads, checks and swaps it, and tells the state back in the versions. */
+export const updateApp = (): void => void host.actVersions({ is: "update-app" }).catch(() => {});
+
 /** Stores one of this Mac's settings; what is shown follows `prefs:changed`, so a refused write leaves the old value. */
 export const storePref = (change: ArgOf<"prefs:set">): void =>
   void host.setPrefs(change).catch(() => {});

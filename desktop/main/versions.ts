@@ -3,7 +3,7 @@
  * Settings, an Update pressed there sent back to the main window (the page that holds the panels' channel), the notification of a
  * newer version and the notice of a bot's first message. Nothing here is written to disk but the one string of the last notification.
  */
-import type { ArgOf, BotVersion, Events, Prefs, Versions } from "../host-interface.ts";
+import type { AppUpdate, ArgOf, BotVersion, Prefs, Versions } from "../host-interface.ts";
 import type { PrefsChange } from "./prefs.ts";
 import type { Router } from "./router.ts";
 
@@ -30,10 +30,15 @@ export interface VersionsDeps {
   readonly prefs: { get(): Promise<Prefs> };
   readonly storePrefs: (change: PrefsChange) => Promise<undefined>;
   readonly notify: (note: ArgOf<"notify:show">) => void;
+  /** The owner's Update of the app itself: the updater's press. */
+  readonly pressApp: () => void;
 }
 
-export function createVersions({ router, prefs, storePrefs, notify }: VersionsDeps) {
+export function createVersions({ router, prefs, storePrefs, notify, pressApp }: VersionsDeps) {
   let current: Versions = { bots: [] };
+  // Whether the main window has told its state: the app's own update is known from the launch, before the bots are read, and a
+  // state with no bot must not pass for a reading that found none.
+  let read = false;
   // The bots whose notice was given in this launch.
   const noticed = new Set<string>();
   // Whether this launch has had its turn: the owner asked for one notification when the app opens, not one at each later check.
@@ -41,8 +46,16 @@ export function createVersions({ router, prefs, storePrefs, notify }: VersionsDe
   // One judgement at a time: two states told together would both find the set new.
   let judging: Promise<void> = Promise.resolve();
 
+  // The app's own update, held here: the main process owns it, so what a page tells never carries it.
+  let appUpdate: AppUpdate | undefined;
+
   /** Tells Settings the state as it stands. */
-  const deliver = () => router.deliver("versions:changed", current);
+  const deliver = () =>
+    router.deliver("versions:changed", {
+      ...current,
+      ...(appUpdate && { appUpdate }),
+      ...(!read && { unread: true }),
+    });
 
   async function judge(): Promise<void> {
     if (launched) return;
@@ -79,13 +92,18 @@ export function createVersions({ router, prefs, storePrefs, notify }: VersionsDe
 
   return {
     /** What the main window read: kept, told to Settings, and judged for a notification. */
-    tell(next: Versions): void {
+    tell({ appUpdate: _ignored, unread: _unread, ...next }: Versions): void {
       current = next;
+      read = true;
       deliver();
       judging = judging.then(judge).catch(() => {});
     },
     /** The owner's Update in Settings: the main window asks the bot, or the bot's row says there is none to ask. */
-    act(asked: Events["versions:ask"]): void {
+    act(asked: ArgOf<"versions:act">): void {
+      if (asked.is === "update-app") {
+        pressApp();
+        return;
+      }
       if (router.has("main")) {
         router.deliver("versions:ask", asked);
         return;
@@ -97,6 +115,11 @@ export function createVersions({ router, prefs, storePrefs, notify }: VersionsDe
           bot.bot === asked.bot ? { ...bot, asking: false, refusal: NO_MAIN_WINDOW } : bot,
         ),
       };
+      deliver();
+    },
+    /** The app's own update as the updater says it, told to Settings. */
+    setAppUpdate(state: AppUpdate): void {
+      appUpdate = state;
       deliver();
     },
     /** The pairing ended: no bot is known, and the next pairing's first message of a bot has its notice. */

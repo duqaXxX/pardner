@@ -1,11 +1,13 @@
 /** The words and the button of the versions the pages show (`desktop/pages/updates/view.ts`): every state of a bot has its line. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { BotVersion, Versions } from "../../../desktop/host-interface.ts";
+import type { AppUpdate, BotVersion, Versions } from "../../../desktop/host-interface.ts";
 import {
   anyUpdate,
+  appUpdateView,
   botLine,
   botNotes,
+  DRAFTS_SENTENCE,
   phaseLine,
   RELAY_BY_HAND,
   relayBehind,
@@ -259,4 +261,133 @@ test("no relay version, no bot or no version that reads is no notice, and the ju
 test("a bot's newer version wins over its own when both are there, and the notice is about the highest", () => {
   const list = bots({ version: "0.18.0", newer: "0.19.0" });
   assert.equal(relayBehind(list, "0.18.0"), BEHIND("0.19.0", "0.18.0"));
+});
+
+const KEY = "1a2b3c4d";
+const own = (more: Partial<AppUpdate> = {}): AppUpdate => ({
+  keys: [KEY],
+  working: false,
+  ...more,
+});
+const offer = (more: Partial<NonNullable<AppUpdate["offer"]>> = {}) => ({
+  version: "0.19.0",
+  ...more,
+});
+
+test("a build with no updater says nothing of the app's update, and no button", () => {
+  assert.equal(appUpdateView(undefined, [bot()], "0.17.0"), undefined);
+});
+
+test("the first 8 digits of each carried key are shown, and an app with none says it cannot update itself", () => {
+  assert.deepEqual(appUpdateView(own({ keys: [KEY, "5e6f7a8b"] }), [], undefined)?.notes, [
+    `Update keys: ${KEY}, 5e6f7a8b.`,
+  ]);
+  assert.deepEqual(appUpdateView(own(), [], undefined)?.notes, [`Update key: ${KEY}.`]);
+  const none = appUpdateView(own({ keys: [] }), [], undefined);
+  assert.deepEqual(none?.notes, ["This app carries no update key, so it cannot update itself."]);
+  assert.equal(none?.button, undefined);
+});
+
+test("an offer says its version and that the signature was verified, with the drafts sentence beside the button", () => {
+  const view = appUpdateView(own({ offer: offer() }), [bot()], "0.17.0");
+  assert.deepEqual(view?.notes, [
+    "Version 0.19.0 is out. Signature verified.",
+    DRAFTS_SENTENCE,
+    `Update key: ${KEY}.`,
+  ]);
+  assert.deepEqual(view?.button, { label: "Update", disabled: false });
+  assert.equal(DRAFTS_SENTENCE, "The app restarts; unsent drafts and failed sends are lost.");
+});
+
+test("no offer, no `Signature verified` and no button: a failed check never says the signature held", () => {
+  for (const failure of ["manifest", "signature", "version"] as const) {
+    const view = appUpdateView(own({ failure }), [bot()], undefined);
+    assert.equal(view?.button, undefined, failure);
+    assert.ok(!view?.notes.some((note) => note.includes("Signature verified")), failure);
+    assert.ok(!view?.notes.includes(DRAFTS_SENTENCE), failure);
+  }
+});
+
+test("every state the update can end in has its own sentence, and each says whether anything was installed", () => {
+  const states = [
+    ...(["manifest", "signature", "version", "download", "folder", "bundle"] as const).map(
+      (failure) => own({ failure, offer: offer() }),
+    ),
+    ...(["blocked", "permission", "restored", "lost"] as const).map((swap) => own({ swap })),
+  ];
+  const sentences = states.map((state) => appUpdateView(state, [], undefined)?.notes[0]);
+  assert.equal(new Set(sentences).size, 10);
+  for (const sentence of sentences) assert.ok(sentence && sentence.length > 20, sentence);
+});
+
+test("`Nothing was installed.` ends the sentences of a started update that failed, not those of a check: no update was started at launch", () => {
+  const said = (failure: "manifest" | "signature" | "download" | "folder" | "bundle") =>
+    appUpdateView(own({ failure }), [], undefined)?.notes[0];
+  for (const failure of ["manifest", "signature"] as const)
+    assert.ok(!said(failure)?.includes("Nothing was installed"), failure);
+  for (const failure of ["download", "folder", "bundle"] as const)
+    assert.ok(said(failure)?.endsWith(" Nothing was installed."), failure);
+});
+
+test("a finished update says `Updated to` the version, and a failed offer keeps its button for the owner to press again", () => {
+  assert.equal(
+    appUpdateView(own({ done: "0.19.0" }), [], undefined)?.notes[0],
+    "Updated to 0.19.0.",
+  );
+  const failed = appUpdateView(own({ offer: offer(), failure: "download" }), [], undefined);
+  assert.deepEqual(failed?.button, { label: "Update", disabled: false });
+});
+
+test("a press on its way: the button is off, and says what is happening", () => {
+  const view = appUpdateView(own({ offer: offer(), working: true }), [], undefined);
+  assert.deepEqual(view?.button, { label: "Updating…", disabled: true });
+  assert.ok(view?.notes.some((note) => note.startsWith("Downloading and installing 0.19.0")));
+});
+
+test("a bot older than the release's minimum blocks the button and says which part to update first", () => {
+  const view = appUpdateView(
+    own({ offer: offer({ botMin: "0.18.0" }) }),
+    [bot({ version: "0.17.0" })],
+    "0.18.0",
+  );
+  assert.equal(view?.button?.disabled, true);
+  const note = view?.notes.find((line) =>
+    line.startsWith("Version 0.19.0 of the app needs the bot"),
+  );
+  assert.equal(
+    note,
+    "Version 0.19.0 of the app needs the bot at 0.18.0 or later, and the bot is 0.17.0. Update the bot first: run `pardner update` on the machine that runs it.",
+  );
+  assert.equal(view?.button?.reason, note);
+});
+
+test("the relay older than the minimum blocks it, and the way out is by hand", () => {
+  const view = appUpdateView(own({ offer: offer({ relayMin: "0.18.0" }) }), [bot()], "0.17.0");
+  assert.equal(view?.button?.disabled, true);
+  assert.match(view?.button?.reason ?? "", /Update the relay first, by whoever runs it, by hand/);
+});
+
+test("with several bots one that is too old blocks, though the others pass", () => {
+  const bots = [bot({ version: "0.18.0" }), bot({ bot: "cd".repeat(32), version: "0.16.0" })];
+  const view = appUpdateView(own({ offer: offer({ botMin: "0.18.0" }) }), bots, undefined);
+  assert.equal(view?.button?.disabled, true);
+});
+
+test("a relay or a bot whose version is not known warns and keeps the button", () => {
+  const view = appUpdateView(own({ offer: offer({ relayMin: "0.18.0" }) }), [bot()], undefined);
+  assert.equal(view?.button?.disabled, false);
+  assert.ok(view?.notes.some((note) => note.includes("The update is not blocked")));
+  const noBots = appUpdateView(own({ offer: offer({ botMin: "0.18.0" }) }), [], undefined);
+  assert.equal(noBots?.button?.disabled, false);
+  assert.ok(noBots?.notes.some((note) => note.includes("The update is not blocked")));
+});
+
+test("minimums that are met, or none, add no sentence", () => {
+  const met = appUpdateView(
+    own({ offer: offer({ botMin: "0.17.0", relayMin: "0.17.0" }) }),
+    [bot({ version: "0.17.0" })],
+    "0.17.0",
+  );
+  assert.deepEqual(met?.button, { label: "Update", disabled: false });
+  assert.equal(met?.notes.length, 3);
 });
