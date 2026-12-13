@@ -319,7 +319,7 @@ export function relayChat(): ChatEntry {
           context.configDir,
           identityOf(platform, pairing.device, pairing.relay),
         );
-        const uploads = context.scratchDir; // the instance's own folder, as allaboard's uploads folder was
+        const uploads = context.scratchDir; // the instance's own folder, as the earlier product's uploads folder was
         // A folder that cannot be prepared costs the files only: each is refused as unsaved, and the prompts without files run.
         await prepareUploads(uploads).catch((error) =>
           logger.warning(

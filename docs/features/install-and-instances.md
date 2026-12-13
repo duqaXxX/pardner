@@ -62,7 +62,7 @@ The functions of this page:
 - Test suite: `test/github/npm-package.test.ts`, `test/github/build-mark.test.ts`
 - Probe: n/a: npm package
 - Rests on:
-- By hand: Seen with 0.3.0 of `allaboard`, the package's name before pardner (2026-10-18): installed from the registry over 0.1.1 on a default instance, `--version` answers 0.3.0, the service restarted on the new copy
+- By hand: Seen with release 0.3.0, published under the package's earlier name (2026-10-18): installed from the registry over 0.1.1 on a default instance, `--version` answers 0.3.0, the service restarted on the new copy
 
 ## `pardner --version` prints the installed version and starts nothing; an unknown argument is refused
 
@@ -76,49 +76,49 @@ The functions of this page:
 - Test suite: `test/node-version.test.ts`
 - Probe: n/a: Node version check
 - Rests on:
-- By hand: Run the built `dist/main.js` with `--version` on Node 18 and on the minimum: the refusal line, then the version. Run on 2026-10-17 with official Node 18.19.0 and 22.19.0 binaries (the minimum then); at the minimum 26.5.1, run on 2026-11-18 on Node 26.5.1 (the version printed, status 0) and as 26.5.0 through `--import` (the refusal, status 1); and a second Mac installed `allaboard` 0.2.0 from npm with `nvm exec 22` beside its Node 18, as "A Node of its own" said then. Through the alias of that section: `allaboard --help` printed its help, with no `Running node` line (run on 2026-11-01 with nvm v0.40.3, the dev copy of `allaboard` 0.12.0, the name before pardner and Node 26.5.1, in zsh and bash, in a scratch `NVM_DIR`; not on the Mac that reported it)
+- By hand: Run the built `dist/main.js` with `--version` on Node 18 and on the minimum: the refusal line, then the version. Run on 2026-10-17 with official Node 18.19.0 and 22.19.0 binaries (the minimum then); at the minimum 26.5.1, run on 2026-11-18 on Node 26.5.1 (the version printed, status 0) and as 26.5.0 through `--import` (the refusal, status 1); and a second Mac installed release 0.2.0, published under the package's earlier name, from npm with `nvm exec 22` beside its Node 18, as "A Node of its own" said then. Through the alias of that section: the command printed its help for `--help`, with no `Running node` line (run on 2026-11-01 with nvm v0.40.3, the dev copy of release 0.12.0 under the package's earlier name and Node 26.5.1, in zsh and bash, in a scratch `NVM_DIR`; not on the Mac that reported it)
 
 ## `pardner setup` writes an instance's `.env`: the agent picked from a list, the relay's address, key and owner id, the bot's handle and icon, `ALLOWED_ROOT`, the command timeout, mode 600, never over an existing file; then the bot is paired (string, name, short form) and the service offered
 
 - Test suite: `test/core/wizard.test.ts`, `test/chat/relay/module.test.ts`, `test/chat/relay/profile-config.test.ts`, `test/agent/claude/setup.test.ts`, `test/setup-coverage.test.ts`, `test/cli.test.ts`, `test/config.test.ts`, `test/imports.test.ts`
 - Probe: n/a: setup command
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat. The text after the pairing says where the string goes: copied and pasted into the app, under Settings, Bots, Add a bot, and that its name and device are checked there before confirming (`test/chat/relay/module.test.ts`)
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat. The text after the pairing says where the string goes: copied and pasted into the app, under Settings, Bots, Add a bot, and that its name and device are checked there before confirming (`test/chat/relay/module.test.ts`)
 
 ## `pardner service install`, `uninstall`, `status`, `restart`, `stop` and `start` manage the LaunchAgent: install writes and loads the plist, refuses to replace a loaded one that differs and names the copy it starts, restart sends `SIGTERM`, stop unloads it and keeps the plist until start
 
 - Test suite: `test/host/service/launchd.test.ts`, `test/host/program.test.ts`, `test/cli.test.ts`
 - Probe: n/a: LaunchAgent
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## `/pardner`: the version that runs, the latest npm publishes and when npm was asked; for a copy that updates outside the chat or a daemon no service runs, the reason
 
 - Test suite: `test/core/flows/update.test.ts`, `test/core/updates.test.ts`, `test/core/commands.test.ts`, `test/core/guide.test.ts`, `test/host/npm.test.ts`, `test/scenario/step-9-update-from-chat.test.ts`
 - Probe: n/a: npm registry
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## `/pardner restart`: restarts once running turns finish, with no install; its line is rewritten into `pardner restarted at <HH:MM>.` when the daemon is back
 
 - Test suite: `test/core/flows/update.test.ts`, `test/core/flows/restart-notice.test.ts`, `test/core/state.test.ts`, `test/conformance/chat.test.ts`, `test/scenario/step-9-update-from-chat.test.ts`
 - Probe: n/a: daemon restart
 - Rests on:
-- By hand: Seen on a development instance of `allaboard`, the name before pardner (2026-10-18, desktop): with a turn running in a thread the daemon waited for it, then started again; with none running, the `Restarting allaboard once running turns finish.` line became `allaboard restarted at <HH:MM>.` in place, with no new message. Not run yet: on iOS, and the rewrite after a restart that waited for a turn
+- By hand: Seen on a development instance under the package's earlier name (2026-10-18, desktop): with a turn running in a thread the daemon waited for it, then started again; with none running, the restart line became the restarted-at line in place, both carrying the earlier name, with no new message. Not run yet: on iOS, and the rewrite after a restart that waited for a turn
 
 ## `pardner update [--check] [--yes]`: the versions, or the install of the latest with a question, the machine's update lock and the restart of every running service of the copy
 
 - Test suite: `test/cli-update.test.ts`, `test/cli.test.ts`, `test/host/npm.test.ts`, `test/host/run.test.ts`, `test/core/lock.test.ts`
 - Probe: n/a: npm and LaunchAgent
 - Rests on:
-- By hand: Seen on a default instance of `allaboard`, the name before pardner, installed from npmjs (2026-10-18): `update --check` answered `0.3.0 · latest 0.3.0`. Not run yet: `pardner update` with a newer version published, answering n and then y; a second `pardner update` while one runs is refused
+- By hand: Seen on a default instance of the package under its earlier name, installed from npmjs (2026-10-18): `update --check` answered `0.3.0 · latest 0.3.0`. Not run yet: `pardner update` with a newer version published, answering n and then y; a second `pardner update` while one runs is refused
 
 ## Several instances: `--instance <name>` or `PARDNER_INSTANCE` gives a daemon its own configuration folder, scratch folder, LaunchAgent and log; `pardner service list` shows every instance, the copy it runs and that copy's version
 
 - Test suite: `test/core/instance.test.ts`, `test/cli.test.ts`, `test/host/service/launchd.test.ts`, `test/host/program.test.ts`, `test/daemon.test.ts`
 - Probe: n/a: instance folders
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## An instance with its own Claude Code login: `CLAUDE_CONFIG_DIR` in its `.env`
 

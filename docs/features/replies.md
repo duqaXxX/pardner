@@ -28,7 +28,7 @@ The functions of this page:
 - Test suite: `test/agent/claude/sessions/sessions.test.ts`, `test/agent/claude/sessions/stream.test.ts`, `test/agent/claude/reply/renderer.test.ts`
 - Probe: P1, P3, P20
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ### Details
 
@@ -46,7 +46,7 @@ The functions of this page:
 - Test suite: `test/agent/claude/reply/renderer.test.ts`, `test/agent/claude/sessions/report-turn.test.ts`
 - Probe: P35
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## A refusal and the model that answers instead: Claude Code's sentence as a quoted warning, the footer on the new model, the refused text kept and marked
 
@@ -81,14 +81,14 @@ The functions of this page:
 - Test suite: `test/agent/claude/sessions/thread-line.test.ts` (`an owner turn shows Working from the prompt to the end of its reply`, `a task that outlives its turn leaves the line empty, with no count`, `an owner prompt sent while a background task runs shows Working`, `a report turn shows Working from the task's end, before its first event`, `a subagent left in the background keeps Working until its report has ended`, `a process lost while the agent says it works clears the line`, `a report turn that compacts shows the compacting text, not Working`), `test/agent/claude/sessions/stream.test.ts` (`a task that outlives its turn is not counted by the thread status`), `test/agent/claude/sessions/footer-at-the-end.test.ts` (`case 1: Working stays until the footer is drawn, so the thread's bottom never goes blank`), `test/agent/claude/sessions/compaction.test.ts`
 - Probe: P22
 - Rests on: `SDKSessionStateChangedMessage`
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## Reply footer: one line, once, under the reply of the session's latest work when the session has ended everything, and at a forced end (a text of the bot on the relay chat); the usage boxes at the foot of the app's sidebar (one per account) and the account's line in Settings, Bots
 
 - Test suite: `test/core/footer.test.ts`, `test/chat/relay/footer-out.test.ts`, `test/core/flows/messages-status.test.ts` (`the footer and /status say git is not trusted for a repository the agent does not cover`, `a folder that is no repository, and an agent with no record of trust, show no git mark`), `test/agent/claude/translate.test.ts`, `test/agent/claude/info.test.ts`, `test/agent/claude/footer-git.test.ts`, `test/core/footer-git.test.ts`, `test/agent/claude/sessions/footer-at-the-end.test.ts`, `test/core/flows/footer-forced-end.test.ts`, `test/agent/claude/sessions/work-duration.test.ts`, `test/core/models.test.ts`, `test/agent/claude/sessions/capabilities.test.ts`, `test/conformance/chat.ts`, `test/agent/claude/hooks.test.ts`
 - Probe: P2, P3, P14, P15, P16
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## The advisor while one is set: `advisor Opus` in the footer after the model, `Advisor:` in `/status`
 
@@ -109,7 +109,7 @@ The functions of this page:
 - Test suite: `test/core/requests.test.ts`, `test/agent/claude/requests.test.ts`, `test/agent/claude/reply/previews.test.ts`, `test/agent/claude/sessions/sessions.test.ts`, `test/core/flows/asking.test.ts`
 - Probe: P36
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## A compaction is a line of the reply: `Compacting conversation` with its running time, then `Conversation compacted` and `20.7k → 5.0k tokens`, on `/compact` and when Claude Code compacts on its own
 

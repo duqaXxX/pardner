@@ -184,15 +184,15 @@ npm 11.17.0, Claude Code 2.1.301 of SDK 0.3.301, macOS 27.0 on APFS, in a throwa
 npmjs, never the owner's. The behaviour of npm was read first in its source (`@npmcli/arborist`,
 `lib/arborist/reify.js` and `retire-path.js`).
 
-`npm install -g allaboard@0.2.0` over 0.1.1 (the package's name before pardner) does not replace
-the package folder in one step. It renames the folder aside to `.allaboard-<hash>` (385 ms),
-creates a new `allaboard` beside it (391 ms), fills it for about 2.4 seconds, then deletes the old
+`npm install -g` of release 0.2.0, published under the package's earlier name, over 0.1.1 does not
+replace the package folder in one step. It renames the folder aside to a hidden `.<name>-<hash>`
+folder (385 ms), creates a new one beside it (391 ms), fills it for about 2.4 seconds, then deletes the old
 one (2,753 ms). For those 2.4 seconds the folder exists and is incomplete.
 
 | Failure during the install | What is left | npm's exit |
 |---|---|---|
 | SIGTERM to npm while unpacking | npm finishes the unpack step, then renames the old folder back (same inode): the copy is as before | 1 |
-| SIGKILL to npm while unpacking | the new folder half written (376 of 10,471 files, no `package.json`, the 239 MB binary at 32 KB) and the old one kept as `.pardner-<hash>`; the next `npm install -g` repairs it | 137 |
+| SIGKILL to npm while unpacking | the new folder half written (376 of 10,471 files, no `package.json`, the 239 MB binary at 32 KB) and the old one kept as `.<name>-<hash>`; the next `npm install -g` repairs it | 137 |
 | registry unreachable (`--registry http://127.0.0.1:9/`) | nothing touched, `npm error code ECONNREFUSED` | 1 |
 | `lib/node_modules` not writable | nothing touched, `npm error code EACCES` and `npm error path <folder>` on the first rename | 243 |
 
