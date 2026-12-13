@@ -490,8 +490,9 @@ the tag does not name the version, the version is a prerelease (not published by
 the changelog has no `## [<version>] - <date>` section, the commit is not on `main`, or CI has not
 succeeded on it. The repository's rulesets let only the owner create a `v*` tag and nobody move or
 delete one; a run that failed for a cause outside the tagged commit is re-run, and one that failed
-for a defect in it abandons that version for the next patch. No GitHub Release is created by this
-workflow; the app's is made apart ([steps](docs/releasing-the-app.md)).
+for a defect in it abandons that version for the next patch. The same tag runs
+`release-app.yml`, which builds and attests the app's zip; the owner's Mac signs and publishes the app's
+GitHub Release ([steps](docs/releasing-the-app.md)).
 
 `npm run build:npm` still assembles the package in `build/npm/pardner`
 (`.github/scripts/npm-package.mjs`): the built `dist`, a `package.json` with what an install needs

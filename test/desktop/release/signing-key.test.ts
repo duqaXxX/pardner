@@ -16,7 +16,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadSigningKey, makeSigningKey } from "../../../desktop/build/app-signing-key.ts";
+import {
+  KEYCHAIN_ITEM,
+  loadSigningKey,
+  makeSigningKey,
+  storeInKeychain,
+} from "../../../desktop/build/app-signing-key.ts";
 import { promptHidden } from "../../../desktop/build/passphrase.ts";
 import { keyIdOf } from "../../../desktop/main/app-manifest.ts";
 import { tempDirSync } from "../../support/temp.ts";
@@ -181,4 +186,51 @@ test("the prompt refuses when the input is not a terminal", async () => {
   const { input, io } = terminal();
   input.isTTY = false;
   await assert.rejects(promptHidden("? ", io), /no terminal/);
+});
+
+test("the Keychain save runs `security -i` with the add command on stdin: the passphrase is in no argument", () => {
+  const seen: { file: string; args: readonly string[]; input: string }[] = [];
+  storeInKeychain(PASSPHRASE, (file, args, input) => {
+    seen.push({ file, args, input });
+    return 0;
+  });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]?.file, "/usr/bin/security");
+  assert.deepEqual(seen[0]?.args, ["-i"]);
+  assert.equal(
+    seen[0]?.input,
+    `add-generic-password -a pardner-release -s ${KEYCHAIN_ITEM} -w ${PASSPHRASE} -U\n`,
+  );
+  assert.equal(KEYCHAIN_ITEM, "pardner-release-passphrase");
+  assert.ok(!(seen[0]?.args ?? []).join(" ").includes(PASSPHRASE));
+});
+
+test("a passphrase with a character that `security -i` could read differently is not stored, and nothing runs", () => {
+  for (const passphrase of [
+    "",
+    "has a space inside it",
+    'quote"inside-the-passphrase',
+    "quote'inside-the-passphrase",
+    "back\\slash-in-the-passphrase",
+    "line\nbreak-in-the-passphrase",
+    "semi;colon-in-the-passphrase",
+    "hash#sign-in-the-passphrase",
+    "accent-è-in-the-passphrase",
+  ])
+    assert.throws(
+      () =>
+        storeInKeychain(passphrase, () => {
+          throw new Error("security ran");
+        }),
+      (error: Error) =>
+        /by hand/.test(error.message) && !error.message.includes(passphrase || "\0"),
+      JSON.stringify(passphrase),
+    );
+});
+
+test("a `security` that fails is an error without the passphrase in it", () => {
+  assert.throws(
+    () => storeInKeychain(PASSPHRASE, () => 45),
+    (error: Error) => /exit 45/.test(error.message) && !error.message.includes(PASSPHRASE),
+  );
 });
