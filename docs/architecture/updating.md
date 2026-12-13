@@ -184,7 +184,7 @@ npm 11.17.0, Claude Code 2.1.301 of SDK 0.3.301, macOS 27.0 on APFS, in a throwa
 npmjs, never the owner's. The behaviour of npm was read first in its source (`@npmcli/arborist`,
 `lib/arborist/reify.js` and `retire-path.js`).
 
-`npm install -g` of release 0.2.0, published under the package's earlier name (the last section of the changelog names it), over 0.1.1 does not
+`npm install -g` of release 0.2.0, published under the package's earlier name, over 0.1.1 does not
 replace the package folder in one step. It renames the folder aside to a hidden `.<name>-<hash>`
 folder (385 ms), creates a new one beside it (391 ms), fills it for about 2.4 seconds, then deletes the old
 one (2,753 ms). For those 2.4 seconds the folder exists and is incomplete.
