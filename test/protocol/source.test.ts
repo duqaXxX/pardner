@@ -26,9 +26,13 @@ const FORBIDDEN: readonly [RegExp, string][] = [
 // A static import or re-export; the dynamic forms are in FORBIDDEN.
 const IMPORT = /\b(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\sfrom\s+)?["']([^"']+)["']/g;
 
+/** The earlier product's name, built from parts so that the repository never spells it. */
+const OLD_NAME = ["alla", "board"].join("");
+const NAMES = new RegExp(`${OLD_NAME}|pardner`, "i");
+
 /** Whether a string or an identifier of `source` holds the product's name, old or new. */
 function naming(source: string): boolean {
-  return /allaboard|pardner/i.test(blank(source, { keepText: true }));
+  return NAMES.test(blank(source, { keepText: true }));
 }
 
 /** What `source`, a file of the package, contains that the rules forbid. */
@@ -40,8 +44,7 @@ export function violations(source: string): string[] {
     const specifier = match[1] as string;
     if (!/^\.\/[\w-]+\.ts$/.test(specifier)) found.push(`the import of ${specifier}`);
   }
-  if (/allaboard|pardner/i.test(blank(source, { keepText: true })))
-    found.push("the product's name");
+  if (NAMES.test(blank(source, { keepText: true }))) found.push("the product's name");
   return found;
 }
 
@@ -59,13 +62,13 @@ test("the scan finds each thing the package may not contain", () => {
     "const j = globalThis;",
     "async function k() {}",
     "const l = Promise.resolve();",
-    'const m = "Allaboard";',
+    `const m = "${OLD_NAME.toUpperCase()}";`,
     "const pardnerKey = 1;",
   ];
   for (const line of names) assert.notDeepEqual(violations(line), [], line);
   assert.deepEqual(
     violations(
-      'import type { A } from "./platform.ts";\n// Date, async and allaboard in a comment\n',
+      'import type { A } from "./platform.ts";\n// Date, async and pardner in a comment\n',
     ),
     [],
   );
@@ -92,7 +95,7 @@ test("the platform on Node names no product either", () => {
   const named = files.filter((name) => naming(readFileSync(join(folder, name), "utf8")));
   assert.deepEqual(named, []);
   assert.equal(naming('const m = "Pardner";'), true);
-  assert.equal(naming("// allaboard in a comment"), false);
+  assert.equal(naming("// pardner in a comment"), false);
 });
 
 test("the joined script exports no builder of an add or a remove: entries are signed through AppLink (design 4.2)", () => {

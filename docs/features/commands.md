@@ -69,14 +69,14 @@ The functions of this page:
 - Test suite: `test/core/sessions/prompt-during-turn.test.ts`, `test/core/flows/messages-fork-naming.test.ts`, `test/agent/claude/sessions/prompt-replay.test.ts`, `test/agent/claude/sessions/sessions.test.ts`
 - Probe: P19
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## `/stop`: at the top level every session of the channel, inside a thread that session alone; its reply ends like any other and the answer stays in the thread; with no turn running and a background task alive or just ended it closes the agent's process, and the next message resumes the session
 
 - Test suite: `test/agent/claude/sessions/sessions.test.ts`, `test/agent/claude/sessions/stream.test.ts`, `test/agent/claude/translate.test.ts`, `test/core/flows/messages-words.test.ts`, `test/core/flows/stop-in-flight.test.ts`, `test/core/sessions/stop-unsent.test.ts`
 - Probe: P8, P12, P48
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## A goal set with `/goal`: each check that fails adds `◯ Goal not yet met… continuing` to its reply and the end adds `✔ Goal achieved (46s · 2 turns · 3.3k tokens)`; `/stop` on a goal answers `Stopped.` with `◎ Goal still active: <condition>`; `/stop` in the channel drops the goals
 
@@ -108,7 +108,7 @@ The functions of this page:
 - Test suite: `test/agent/claude/sessions/sessions.test.ts`, `test/core/flows/lists-resume.test.ts`, `test/core/flows/lists-matching.test.ts`
 - Probe: P6, P7
 - Rests on:
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ### Details
 
@@ -126,7 +126,7 @@ The functions of this page:
 - Test suite: `test/core/flows/messages-fork.test.ts`, `test/core/flows/messages-fork-naming.test.ts`, `test/core/flows/messages-fork-last-turn.test.ts`, `test/agent/claude/handoff.test.ts`, `test/agent/claude/session.test.ts`, `test/core/state.test.ts`, `test/core/guide.test.ts`, `test/conformance/agent.ts`, `test/conformance/chat.ts`, `test/docs.test.ts`
 - Probe: P43, P46
 - Rests on: `forkSession`
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## `/diff` per turn: once the session has edited files, a selector adds `T1`, `T2`, ... and a view lists what that turn edited, with a **Diff** that shares only that turn's hunks
 
@@ -140,7 +140,7 @@ The functions of this page:
 - Test suite: `test/agent/claude/rewind.test.ts`, `test/support/plain-agent.test.ts`, `test/conformance/agent.ts`, `test/core/flows/messages-rewind.test.ts`, `test/core/sessions/rewind-memory.test.ts`, `test/scenario/step-12-rewind.test.ts`, `test/conformance/chat.ts`, `test/agent/claude/real-query-options.test.ts`
 - Probe: P44, P45
 - Rests on: `Query.rewindFiles`, `Options.enableFileCheckpointing`, `Options.resumeSessionAt`, `Options.resumeDropsTurn`
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ## `/next`: the agent's suggested next prompt, with Send and Cancel; Send sends it as a typed prompt
 

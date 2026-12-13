@@ -99,7 +99,7 @@ The functions of this page:
 - Test suite: `test/agent/claude/reply/renderer.test.ts`, `test/agent/claude/sessions/background-forms.test.ts`, `test/agent/claude/sessions/command-end-line.test.ts`, `test/agent/claude/sessions/sessions.test.ts`, `test/agent/claude/sessions/stream.test.ts`, `test/agent/claude/sessions/report-turn.test.ts`, `test/agent/claude/sessions/prompt-replay.test.ts`, `test/agent/claude/sessions/handback.test.ts`, `test/agent/claude/sessions/report-after-turn-end.test.ts`, `test/agent/claude/sessions/running-list.test.ts` (`a reply that waits on a command shows the list and no footer, and the end removes it; the end of the session draws the footer`, `a reply written below takes the list once it rests, and the first loses it`, `while the reply written below is still a stream, no reply shows the list`, `a subagent left in the background shows its start, its count of calls and its step`, `a call of an agent nested in the subagent is not its step`, `a command's line has no step`), `test/agent/claude/sessions/report-at-bottom.test.ts` (`a command typed under the waiting reply sends the report to a reply at the bottom (R1)`, `an overtaken reply whose task ends with no turn is logged, and posts nothing`, `a reply with a command of the owner's below it ends where it is when the notification never comes`)
 - Probe: P19, P25, P41
 - Rests on: `SDKTaskStartedMessage`, `SDKTaskUpdatedMessage`, `SDKTaskNotificationMessage`, `SDKBackgroundTasksChangedMessage`
-- By hand: Checked by hand in the chat client of an `allaboard` release, before pardner; not run on the relay chat
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
 
 ### Details
 

@@ -1,5 +1,5 @@
 /**
- * The files of a prompt, once the bot holds them (attachments design 3.4), with allaboard's rules: an image goes into
+ * The files of a prompt, once the bot holds them (attachments design 3.4), with the earlier Slack product's rules: an image goes into
  * the prompt as an image part, any other file is saved to a private folder and its path joins the prompt. One file
  * refused stops the whole message: a prompt without its attachment would mislead the agent.
  */
@@ -29,7 +29,7 @@ const FORMATS: Record<string, { name: string; signature: string }> = {
 };
 const OCTET_STREAM = "application/octet-stream";
 export const FILE_LIMIT = 100 * 1024 * 1024;
-// The files that are not images the agent receives: any text/* type, plus these (allaboard, 2026-09-25).
+// The files that are not images the agent receives: any text/* type, plus these (the earlier Slack product, 2026-09-25).
 const FILE_TYPES = new Set([
   "application/pdf",
   "application/json",
@@ -52,7 +52,7 @@ export const KEEP_SECONDS = 3 * 24 * 3600;
 export const SWEEP_EVERY_SECONDS = 6 * 3600; // the cadence of the core's cleanup (`CLEAN_EVERY_SECONDS`)
 const NAME_LIMIT = 255; // bytes in a file name on APFS
 
-// What the owner reads in the thread: allaboard's `UPLOAD_*` texts, the bot where allaboard named itself.
+// What the owner reads in the thread: the earlier product's `UPLOAD_*` texts, the bot where it named itself.
 const NOT_SENT = "Nothing was sent to the bot: {name} {reason}. Send the message again without it.";
 const IMAGE_TYPE = "is an image of type `{mimetype}`, and the bot reads {readable}";
 const IMAGE_SIZE = "is {size}, over the {limit} the bot accepts for an image";
@@ -185,7 +185,7 @@ export function refusal(
   } else if (!(type.startsWith("text/") || FILE_TYPES.has(type) || type === OCTET_STREAM)) {
     return fill(FILE_TYPE, { mimetype: forRefusal(type) || "unknown" });
   } else if (type === OCTET_STREAM && !(isUtf8(bytes) && !bytes.includes(0))) {
-    // A large text file may come labelled octet-stream (allaboard, Slack, 2026-11-07, #183): the bytes decide.
+    // A large text file may come labelled octet-stream (the earlier Slack product, 2026-11-07, #183): the bytes decide.
     return fill(FILE_TYPE, { mimetype: forRefusal(type) });
   } else if (size > FILE_LIMIT) {
     return fill(FILE_SIZE, overLimit(size, FILE_LIMIT));
