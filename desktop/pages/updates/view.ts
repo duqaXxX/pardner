@@ -114,16 +114,19 @@ export function updateCall(
 }
 
 /**
- * Whether some bot has an update the owner can start from the app: the sidebar's dot, for the bots the notification counts. A bot whose
- * update the check finds too old is left out: its button is off and its sentence says why, in About and Bots.
+ * Whether the owner can start an update from the app: the sidebar's dot. A bot counts as the notification counts it, and the app's own
+ * update counts while its button in About is on. A bot whose update the check finds too old, or an app update that is installing, is
+ * left out: its button is off and its sentence says why. A relay has no button (it is updated by hand), so it never counts.
  */
-export const anyUpdate = (versions: Versions | undefined): boolean =>
-  versions?.bots.some(
+export const anyUpdate = (versions: Versions | undefined, relay?: string): boolean =>
+  (versions?.bots.some(
     (bot) =>
       offered(bot) &&
       bot.compat?.kind !== "too-old" &&
       (bot.phase.kind === "idle" || bot.phase.kind === "failed"),
-  ) ?? false;
+  ) ??
+    false) ||
+  appUpdateView(versions?.appUpdate, versions?.bots ?? [], relay)?.button?.disabled === false;
 
 /** The sentences under a bot's version, each once: a refusal the bot repeats from `blocked` is one note, so the page's keys are unique. */
 export function botNotes(bot: BotVersion): readonly string[] {

@@ -1154,7 +1154,7 @@ test("settings may ask to pair again, print is the main window's alone, and a pi
   );
 });
 
-test("the versions have their own windows: the main window tells them, Settings presses Update and hears them, the composer asks the notice", () => {
+test("the versions have their own windows: the main window tells them, Settings presses Update and hears them, the main window hears them for the app's own update, the composer asks the notice", () => {
   const kinds = Object.keys(WINDOWS) as (keyof typeof WINDOWS)[];
   const may = (channel: string) =>
     kinds.filter((kind) => (WINDOWS[kind].may as readonly string[]).includes(channel));
@@ -1163,7 +1163,8 @@ test("the versions have their own windows: the main window tells them, Settings 
   assert.deepEqual(may("versions:tell"), ["main"]);
   assert.deepEqual(may("versions:act"), ["settings"]);
   assert.deepEqual(may("versions:banner"), ["composer"]);
-  assert.deepEqual(hears("versions:changed"), ["settings"]);
+  // The main window hears them to know the app's own update, which only the main process holds, for the sidebar's dot.
+  assert.deepEqual(hears("versions:changed"), ["main", "settings"]);
   assert.deepEqual(hears("versions:ask"), ["main"]);
 });
 

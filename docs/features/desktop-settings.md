@@ -254,8 +254,8 @@ and when its window takes the focus again, so no line shows before a first notif
   the new app says `Updated to <version>.` once, in the launch that follows. `Update` stays on after a failure for the owner to press again.
 - The bottom right of the sidebar always shows the app's version. When some bot can be updated from the app (a newer
   version, idle or its last update failed, no development pack, nothing keeping it outside the chat and no other part too old for
-  it), a dot with `Update`
-  stands beside it and opens this pane. The application menu's `About Pardner` opens it too.
+  it), or the app itself (a signed release is offered, its button is on and it is not installing), a dot with `Update`
+  stands beside it and opens this pane. A relay never lights it: it is updated by hand. The application menu's `About Pardner` opens it too.
 - The first message sent to a bot in a launch shows, over the composer, `This bot runs pardner <version>, and <newer> is out. Update it in Settings, About.`
   when that bot can be updated. An update the check finds too old has no dot, no notification and no banner, and its sentence in About
   and Bots says why. The send is not delayed and nothing goes on the relay.

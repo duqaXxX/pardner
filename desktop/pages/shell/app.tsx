@@ -442,7 +442,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               onDelete={deleteChannel}
               version={{
                 ...(versions.app !== undefined && { app: versions.app }),
-                update: anyUpdate(versions),
+                update: anyUpdate(
+                  { ...versions, ...(link.appUpdate && { appUpdate: link.appUpdate }) },
+                  link.relay?.version,
+                ),
               }}
               foot={<UsageBoxes store={reading} devices={link.devices} />}
             />
