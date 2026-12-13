@@ -235,6 +235,14 @@ test("a release: checks, download, attestation, bundle, signature; the draft is 
   assert.equal(calls.filter((call) => call.startsWith("gh release edit")).length, 1);
   assert.match(calls[at("gh release create")] as string, /--draft/);
   assert.match(calls[at("gh release edit")] as string, /--draft=false --latest/);
+  // The publication carries the draft's own title: a `gh` wrapper that reads the text a command publishes refuses an edit with none.
+  const titleOf = (head: string) => {
+    const argv = done.argvs.find((each) => each.slice(0, 3).join(" ") === head);
+    const at = argv?.indexOf("--title") ?? -1;
+    return at < 0 ? undefined : argv?.[at + 1];
+  };
+  assert.equal(titleOf("gh release create"), `v${w.version}`);
+  assert.equal(titleOf("gh release edit"), `v${w.version}`);
   // The download is named by the run and the tag, into a folder under the temp directory.
   const download = done.argvs.find((argv) => argv.slice(0, 3).join(" ") === "gh run download");
   assert.deepEqual(download?.slice(0, 6), [

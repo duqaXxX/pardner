@@ -415,8 +415,9 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
         `${closed("while the draft was filled").message}\nA draft for ${tag} exists: delete it with gh release delete ${tag} --repo ${REPO} before a rerun`,
       );
     try {
-      // The last act: a draft is never the latest release, so no app sees a release without its assets.
-      gh("release", "edit", tag, "--draft=false", "--latest");
+      // The last act: a draft is never the latest release, so no app sees a release without its assets. The title is the one the draft
+      // already has, passed again on purpose: a `gh` wrapper that reads the text a command publishes refuses an edit with none on its command line.
+      gh("release", "edit", tag, "--draft=false", "--latest", "--title", tag);
     } catch (error) {
       throw new Error(
         `${(error as Error).message}\nA draft for ${tag} may exist: delete it with gh release delete ${tag} --repo ${REPO} before a rerun`,

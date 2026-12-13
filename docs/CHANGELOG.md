@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- The last step of `desktop/build/release-app.ts`, which publishes the draft release, passes the draft's own title to `gh release edit`. A `gh` wrapper that reads the text a command publishes refused the call, which carried none, and left the draft unpublished at the first real release (0.19.0).
+
 ## [0.19.0] - 2026-12-13
 
 ### Added

@@ -13,6 +13,12 @@ Back to [Contributing](../CONTRIBUTING.md#releases).
   a test fails unless `.github/workflows/release-app.yml` keeps its four permissions (`contents: read`, `actions: read`, `id-token: write`,
   `attestations: write`) and holds no `secrets.`, and another does the same for `release.yml`.
 
+Why the manifest is signed: the zip is built and kept on GitHub, so whoever could change a release there could change the app a Mac installs. The app therefore
+installs nothing it cannot match to the manifest. It opens the manifest with the public keys it carries, downloads the zip only up to the signed size and compares its
+SHA-256 with the signed one, and only the key on the owner's Mac can make a manifest the app accepts. Installing by hand (downloading the zip from the release page,
+opening it and moving the app to Applications) never reads the manifest: the trust there is in the release page. `gh attestation verify <zip> --repo duqaXxX/pardner` shows that
+the zip was built by `release-app.yml` from the tag, and the SHA-256 GitHub shows beside the file is the one the manifest signs.
+
 The app carries at most two public keys (`desktop/main/update-keys.ts`, the older first). `node desktop/build/app-signing-key.ts <current|next>`
 makes a key: a passphrase-encrypted PKCS#8 file in `~/.config/pardner-release/` and the line to paste into `update-keys.ts`. It asks for a passphrase of at least 20 characters, typed twice,
 and never overwrites a key. It then offers to store that passphrase in the macOS Keychain item
