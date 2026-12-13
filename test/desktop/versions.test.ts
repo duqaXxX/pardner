@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type {
+  AppUpdate,
   ArgOf,
   BotVersion,
   Prefs,
@@ -37,6 +38,7 @@ function harness(prefs: Partial<Prefs> = {}) {
   const delivered: [string, unknown][] = [];
   const notes: ArgOf<"notify:show">[] = [];
   const writes: unknown[] = [];
+  let pressed = 0;
   const versions = createVersions({
     router: {
       deliver: (event: string, payload: unknown) => void delivered.push([event, payload]),
@@ -49,6 +51,9 @@ function harness(prefs: Partial<Prefs> = {}) {
       stored = { ...stored, ...change } as Prefs;
     },
     notify: (note) => void notes.push(note),
+    pressApp: () => {
+      pressed++;
+    },
   });
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   /** A window of `kind` ends, as the router tells. */
@@ -56,7 +61,16 @@ function harness(prefs: Partial<Prefs> = {}) {
     open.delete(kind);
     for (const listener of ended) listener(kind);
   };
-  return { versions, delivered, notes, writes, settle, end, stored: () => stored };
+  return {
+    versions,
+    delivered,
+    notes,
+    writes,
+    settle,
+    end,
+    pressed: () => pressed,
+    stored: () => stored,
+  };
 }
 
 const state = (...bots: BotVersion[]): Versions => ({ app: "0.9.0", bots });
@@ -66,6 +80,65 @@ test("the state the main window tells is told to Settings as it is", async () =>
   const told = state(bot(BOT, { newer: "0.18.0" }));
   h.versions.tell(told);
   assert.deepEqual(h.delivered, [["versions:changed", told]]);
+});
+
+test("the app's own update is told with the bots' state, and what a page tells never carries one", () => {
+  const h = harness();
+  const update: AppUpdate = { keys: ["1a2b3c4d"], working: false };
+  h.versions.setAppUpdate(update);
+  h.versions.tell(state(bot(BOT)));
+  assert.deepEqual(h.delivered.at(-1), [
+    "versions:changed",
+    { ...state(bot(BOT)), appUpdate: update },
+  ]);
+  // A state told by the main window with an update of its own: the main process's is the one shown.
+  const forged = { keys: ["deadbeef"], working: true };
+  h.versions.tell({ ...state(bot(BOT)), appUpdate: forged });
+  assert.deepEqual(h.delivered.at(-1), [
+    "versions:changed",
+    { ...state(bot(BOT)), appUpdate: update },
+  ]);
+  const bare = harness();
+  bare.versions.tell({ ...state(), appUpdate: forged });
+  assert.deepEqual(bare.delivered, [["versions:changed", state()]], "a development build has none");
+});
+
+test("a page cannot tell that the versions are unread: its own mark is dropped", () => {
+  const h = harness();
+  h.versions.setAppUpdate({ keys: ["1a2b3c4d"], working: false });
+  h.versions.tell({ ...state(), unread: true });
+  const told = h.delivered.at(-1)?.[1] as Versions | undefined;
+  assert.equal(told?.unread, undefined);
+  assert.ok(!("unread" in (told ?? {})));
+});
+
+test("the app's own update told before the main window has read the versions says they are unread, and the first state it tells ends that", () => {
+  const h = harness();
+  const update: AppUpdate = { keys: ["1a2b3c4d"], working: false };
+  h.versions.setAppUpdate(update);
+  assert.deepEqual(h.delivered, [
+    ["versions:changed", { bots: [], appUpdate: update, unread: true }],
+  ]);
+  h.versions.tell(state());
+  assert.deepEqual(h.delivered.at(-1), ["versions:changed", { ...state(), appUpdate: update }]);
+  const unreadOfLast = () => (h.delivered.at(-1)?.[1] as Versions | undefined)?.unread;
+  h.versions.setAppUpdate({ ...update, working: true });
+  assert.equal(
+    unreadOfLast(),
+    undefined,
+    "a later change of the update does not unread what was read",
+  );
+  h.end("main");
+  assert.equal(unreadOfLast(), undefined, "what was last said stays read");
+});
+
+test("the app's Update press goes to the updater and not to the main window", () => {
+  const h = harness();
+  h.versions.act({ is: "update-app" });
+  assert.equal(h.pressed(), 1);
+  assert.deepEqual(h.delivered, []);
+  h.versions.act({ is: "update", bot: BOT });
+  assert.equal(h.pressed(), 1, "a bot's press is not the app's");
 });
 
 test("an Update pressed in Settings goes to the main window, which asks the bot", () => {

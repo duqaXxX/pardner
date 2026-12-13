@@ -3,7 +3,8 @@
  * draws what these say and holds no rule of its own about when an update is offered.
  */
 import { isNewer, isVersion } from "../../../src/semver.ts";
-import type { BotVersion, Versions } from "../../host-interface.ts";
+import type { AppUpdate, BotVersion, Versions } from "../../host-interface.ts";
+import { checkUpdate, type Verdict, wordsOf } from "./compat.ts";
 
 /** What a bot that does not name `updates` is told: the sentence the bot itself gives. */
 export const TERMINAL_SENTENCE =
@@ -141,4 +142,99 @@ export function botNotes(bot: BotVersion): readonly string[] {
     bot.old ? "What is shown is what it last said." : undefined,
   ].filter((note): note is string => note !== undefined);
   return [...new Set(notes)];
+}
+
+/** What is said beside the app's Update button: the restart takes what no one has saved. */
+export const DRAFTS_SENTENCE = "The app restarts; unsent drafts and failed sends are lost.";
+
+/** The sentence of each state an update of the app can end in. */
+const APP_STATES = {
+  manifest: "Pardner could not read the release information from GitHub.",
+  signature:
+    "The release information is not signed by a key this app carries, so it was not trusted.",
+  version: "No newer version of Pardner is available for this Mac.",
+  download:
+    "The download did not finish, or is not the release that was signed. Nothing was installed.",
+  folder:
+    "Pardner cannot write next to itself in the folder it is installed in. Nothing was installed.",
+  bundle: "The downloaded app did not pass its checks. Nothing was installed.",
+  blocked:
+    "The update did not install: a copy left by an earlier update could not be removed. The old version is running.",
+  permission:
+    "The update did not install: Pardner is not allowed to replace itself in its folder. The old version is running.",
+  restored: "The update did not install; the old version is running.",
+  lost: "The update did not install and the old version could not be put back. Install Pardner again with the copy script.",
+} as const;
+
+export interface AppUpdateView {
+  /** The sentences under the app's version, in order. */
+  readonly notes: readonly string[];
+  /** The Update button, when an update is offered. */
+  readonly button?: UpdateCall;
+}
+
+/**
+ * Whether the app's update, with the minimums its release signs, works with the bots and the relay as they are known now: a bot or
+ * the relay older than a minimum blocks it, one whose version is not known warns. Several bots are each judged, and a block wins.
+ */
+function appVerdict(
+  offer: NonNullable<AppUpdate["offer"]>,
+  bots: readonly BotVersion[],
+  relay: string | undefined,
+): ReturnType<typeof wordsOf> {
+  const requires = {
+    app: {
+      ...(offer.botMin && { bot: offer.botMin }),
+      ...(offer.relayMin && { relay: offer.relayMin }),
+    },
+  };
+  const declared = { version: offer.version, kind: "declared", requires } as const;
+  const verdicts: Verdict[] = (bots.length === 0 ? [undefined] : bots).map((bot) =>
+    checkUpdate("app", declared, { app: null, bot: bot?.version ?? null, relay: relay ?? null }),
+  );
+  const chosen =
+    verdicts.find((verdict) => verdict.kind === "too-old") ??
+    verdicts.find((verdict) => verdict.kind === "unknown") ??
+    verdicts[0];
+  return chosen && wordsOf("app", offer.version, chosen);
+}
+
+/**
+ * What About says of the app's own update, and its button; none for a build that has no updater (the development app). Everything
+ * said is the main process's: "signature verified" appears only with an offer, which exists only after the signature check.
+ */
+export function appUpdateView(
+  update: AppUpdate | undefined,
+  bots: readonly BotVersion[],
+  relay: string | undefined,
+): AppUpdateView | undefined {
+  if (update === undefined) return undefined;
+  const notes: string[] = [];
+  if (update.done !== undefined) notes.push(`Updated to ${update.done}.`);
+  if (update.swap !== undefined) notes.push(APP_STATES[update.swap]);
+  if (update.failure !== undefined) notes.push(APP_STATES[update.failure]);
+  let button: UpdateCall | undefined;
+  if (update.offer !== undefined) {
+    notes.push(`Version ${update.offer.version} is out. Signature verified.`);
+    const words = appVerdict(update.offer, bots, relay);
+    if (words) notes.push(words.text);
+    if (update.working) {
+      notes.push(
+        `Downloading and installing ${update.offer.version}. Pardner restarts when it is ready.`,
+      );
+      button = { label: "Updating…", disabled: true };
+    } else {
+      button =
+        words?.kind === "too-old"
+          ? { label: "Update", disabled: true, reason: words.text }
+          : { label: "Update", disabled: false };
+    }
+    notes.push(DRAFTS_SENTENCE);
+  }
+  notes.push(
+    update.keys.length === 0
+      ? "This app carries no update key, so it cannot update itself."
+      : `Update ${update.keys.length === 1 ? "key" : "keys"}: ${update.keys.join(", ")}.`,
+  );
+  return { notes, ...(button && { button }) };
 }

@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   app,
   type BrowserWindow,
@@ -16,6 +16,7 @@ import {
 import { WINDOWS } from "../host-interface.ts";
 import { readNoteId } from "../note-id.ts";
 import manifest from "../package.json" with { type: "json" };
+import { spawnSwap, startAppUpdate } from "./app-swap.ts";
 import { createDrafts, followingPhases, forgettingRemovals } from "./composer-drafts.ts";
 import { createSetups } from "./composer-setup.ts";
 import { computerNameOnce, userNameOnce } from "./computer-name.ts";
@@ -32,6 +33,7 @@ import { createPreviews } from "./previews.ts";
 import { createRouter, type Router, unbuilt } from "./router.ts";
 import { type PolicyName, pagesHandler } from "./scheme.ts";
 import { electronSystem } from "./system.ts";
+import { UPDATE_KEYS } from "./update-keys.ts";
 import { createVersions, UPDATES_NOTICE } from "./versions.ts";
 import { logNotLoaded } from "./window.ts";
 import { createWindows } from "./windows.ts";
@@ -227,12 +229,32 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       else openThread(id);
     },
   });
+  // The app's own update: the release app alone has one, and it is told to Settings through the versions.
+  let appUpdate: Awaited<ReturnType<typeof startAppUpdate>>;
   const versions = createVersions({
     router,
     prefs,
     storePrefs,
     notify: (note) => notifications.show(note),
+    pressApp: () => void appUpdate?.press(),
   });
+  appUpdate = await startAppUpdate({
+    identifier: manifest.identifier,
+    // `Pardner.app/Contents/MacOS/Pardner`: the bundle is three folders up.
+    bundle: dirname(dirname(dirname(app.getPath("exe")))),
+    userData: app.getPath("userData"),
+    keys: UPDATE_KEYS,
+    fetch,
+    arch: process.arch,
+    // The app quits only once the helper has started: a helper that could not start leaves the old version running.
+    swap: async (paths) => {
+      await spawnSwap(paths, process.pid);
+      app.quit();
+    },
+    publish: (state) => versions.setAppUpdate(state),
+  });
+  // With no key carried there is nothing to verify a release with, so no request is made: the release app of today.
+  if (UPDATE_KEYS.length > 0) void appUpdate?.check();
   Object.assign(
     main,
     createMainHandlers({

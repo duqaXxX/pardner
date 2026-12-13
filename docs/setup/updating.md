@@ -124,7 +124,7 @@ read, a request the relay refused) is not, until the bot's light turns green aga
 gets no button and the app shows the bot's sentence; a bot with `build` set gets none and the app shows `dev <commit>`.
 Before the button is drawn the app judges `declaration` against the versions it knows (see [What a release declares](#what-a-release-declares)): a part that is too old turns `Update` off and the sentence says which part to update first, and a version that is not known leaves the button on with a warning.
 The relay services listed in `relays` are shown in Settings, Relay and About with their version and, when `newer` is
-set, that a relay is updated by hand; the app has no button for a relay. The app's own version shows at the sidebar's foot and in About, and it does not update itself.
+set, that a relay is updated by hand; the app has no button for a relay. The app's own version shows at the sidebar's foot and in About; the release app updates itself from a signed GitHub Release (see About in [Settings](../features/desktop-settings.md)), and `Pardner Dev` does not.
 
 ### What a release declares
 

@@ -1,6 +1,6 @@
 /**
- * `npm run test:electron-node`: the protocol, the Node platform and the relay client's tests, a
- * second time, on the Node that ships inside the app. The repository's tests run on Node 26 with
+ * `npm run test:electron-node`: the protocol, the Node platform, the relay client's and the
+ * app's signed manifest tests, a second time, on the Node that ships inside the app. The repository's tests run on Node 26 with
  * OpenSSL; the app's link process runs on Electron's Node 24 with BoringSSL, so what the app runs is
  * tried here. The development binary runs as plain Node (`ELECTRON_RUN_AS_NODE`). A test that cannot
  * pass there for a cause in the test is marked where it is written (`test/support/electron-node.ts`).
@@ -18,6 +18,7 @@ const FOLDERS = [
   "test/chat/relay",
   "test/relay-link",
   "test/desktop/link",
+  "test/desktop/update",
 ];
 
 const binary = electronBinaryOrExit();

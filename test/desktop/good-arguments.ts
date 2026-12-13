@@ -195,8 +195,20 @@ export const GOOD: Record<string, unknown[]> = {
       ],
     },
     { bots: [] },
+    {
+      app: "0.9.0",
+      appUpdate: {
+        keys: ["1a2b3c4d", "5e6f7a8b"],
+        offer: { version: "0.10.0", botMin: "0.17.0", relayMin: "0.17.0" },
+        working: false,
+        failure: "download",
+        swap: "restored",
+        done: "0.9.0",
+      },
+      bots: [],
+    },
   ],
-  "versions:act": [{ is: "update", bot: ID }],
+  "versions:act": [{ is: "update", bot: ID }, { is: "update-app" }],
   "versions:banner": [{ bot: ID }],
   "panel:state": [{ face: "waiting", waiting: 2, canCreate: true }],
   "notify:show": [

@@ -254,9 +254,9 @@ Two runs of tests belong to the app:
   (`desktop/main/index.ts`) starts the app with no option and reads no variable or argument, so a
   release build cannot be pointed elsewhere. The suite takes about 100 s on an idle Mac, over 10 minutes on a slow hosted runner.
 - `timeout -k 10 600 npm run test:electron-node` runs `test/protocol`, `test/platform-node`,
-  `test/chat/relay`, `test/relay-link` and `test/desktop/link` a second time on Electron's own Node (24, with BoringSSL), the binary run as
+  `test/chat/relay`, `test/relay-link`, `test/desktop/link` and `test/desktop/update` a second time on Electron's own Node (24, with BoringSSL), the binary run as
   plain Node with `ELECTRON_RUN_AS_NODE=1`, since the app's link process runs there while the
-  repository's suite runs on Node 26 with OpenSSL. It takes about 190 s. A test that cannot pass on that Node for a cause in the test says so with
+  repository's suite runs on Node 26 with OpenSSL. It takes about 200 s (207.9 s on 2026-12-13, with `test/desktop/update`). A test that cannot pass on that Node for a cause in the test says so with
   `skipOnElectronNode(cause)` (`test/support/electron-node.ts`): four are marked, for an RSA-PSS
   certificate, a memory counter that does not see Electron's buffers (two tests) and `v8.queryObjects`,
   which ends the process. The point forms BoringSSL cannot build are written by hand in
@@ -286,19 +286,8 @@ the policy.
 
 ### Running your own build
 
-To run the daemon from a clone instead of the version on the npm registry:
-
-```bash
-npm ci
-npm install -g "./$(npm pack --silent)"
-pardner service restart
-```
-
-`npm pack` builds the package (its `prepack` script runs the TypeScript compiler) into a tarball in
-the clone, from whatever the working tree holds, committed or not, and `npm install -g` installs it
-in npm's global prefix in place of any copy installed from the registry. The restart makes the
-service run it. A pack from a checkout also holds `dist/build.json`, the commit at HEAD its bot tells the app
-(edits not committed are not shown); the release package has none.
+To run the daemon from a clone instead of the version on the npm registry, pack it and install the tarball
+([the commands](docs/running-your-own-build.md)).
 
 ## SDK releases
 
@@ -501,7 +490,8 @@ the tag does not name the version, the version is a prerelease (not published by
 the changelog has no `## [<version>] - <date>` section, the commit is not on `main`, or CI has not
 succeeded on it. The repository's rulesets let only the owner create a `v*` tag and nobody move or
 delete one; a run that failed for a cause outside the tagged commit is re-run, and one that failed
-for a defect in it abandons that version for the next patch. No GitHub Release is created.
+for a defect in it abandons that version for the next patch. No GitHub Release is created by this
+workflow; the app's is made apart ([steps](docs/releasing-the-app.md)).
 
 `npm run build:npm` still assembles the package in `build/npm/pardner`
 (`.github/scripts/npm-package.mjs`): the built `dist`, a `package.json` with what an install needs

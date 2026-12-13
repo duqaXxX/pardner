@@ -1,13 +1,16 @@
 /**
  * The About pane (versions and updates design, unit 2): the app, each bot and each relay with its version, a development build marked
- * with its commit, the Update button of each part that has one, and where an update that runs stands. The app does not update itself yet.
- * It is the one place an update starts from, so the one place its blocks are shown.
+ * with its commit, the Update button of each part that has one, and where an update that runs stands. The release app's own update is here
+ * too: the keys it carries, the version its signature check offered, and the state the last try ended in. It is the one place an update
+ * starts from, so the one place its blocks are shown.
  */
+import { Button } from "../shared/components/button.tsx";
 import { shownInProse } from "../shared/markdown/marks.ts";
 import { botName } from "../shared/reading/naming.ts";
 import { useReading } from "../shared/reading/use-reading.ts";
+import { appUpdateView } from "../updates/view.ts";
 import { Pane } from "./pane.tsx";
-import { reading, useVersions } from "./source.ts";
+import { reading, updateApp, useLink, useVersions } from "./source.ts";
 import { BotNotes, RelayRow, relaysOf, UpdateButton, versionWord } from "./updates.tsx";
 
 const NO_RELAY =
@@ -18,7 +21,11 @@ export function AboutPane() {
   const versions = useVersions();
   const known = useReading(reading, (snapshot) => snapshot.reading);
   const bots = versions?.bots ?? [];
+  // The app's own update is told from the launch, before the main window has read the bots: a state with no reading is not "no bots".
+  const read = versions !== undefined && versions.unread !== true;
   const relays = relaysOf(bots);
+  const { relay } = useLink();
+  const own = appUpdateView(versions?.appUpdate, bots, relay?.version);
   return (
     <Pane title="About" subtitle="The versions of Pardner on this Mac, your bots and their relays.">
       <div className="pd-settings-field">
@@ -29,13 +36,32 @@ export function AboutPane() {
             {versions === undefined ? "unknown" : versionWord({ version: versions.app })}
           </span>
         </div>
+        {own !== undefined && (
+          <div className="pd-settings-card">
+            <div className="pd-devices-info">
+              {own.notes.map((note) => (
+                <p key={note} className="pd-devices-muted" data-value="app-update">
+                  {note}
+                </p>
+              ))}
+            </div>
+            {own.button !== undefined && (
+              <Button
+                aria-label="Update Pardner"
+                disabled={own.button.disabled}
+                title={own.button.reason}
+                onClick={updateApp}
+              >
+                {own.button.label}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
       <div className="pd-settings-field">
         <h3>Bots</h3>
-        {versions === undefined && <p className="pd-settings-note">{NOT_READ}</p>}
-        {versions !== undefined && bots.length === 0 && (
-          <p className="pd-settings-note">No bots yet.</p>
-        )}
+        {!read && <p className="pd-settings-note">{NOT_READ}</p>}
+        {read && bots.length === 0 && <p className="pd-settings-note">No bots yet.</p>}
         {bots.map((bot) => (
           <div className="pd-settings-card" key={bot.bot}>
             <div className="pd-devices-info">
