@@ -7,10 +7,11 @@
  * own generated passphrase, kept apart in a password manager. Then it offers to store the passphrase in the Keychain item that
  * `release-app.ts` reads (app release in CI design, section 3), through `security -i` with the command on stdin: the passphrase
  * is then in no argument list, where `ps` shows it to other accounts, and the prompt never echoes it.
+ * `node desktop/build/app-signing-key.ts show <name> [folder]` asks the passphrase of a key that exists and prints its public line again.
  */
 import { spawnSync } from "node:child_process";
-import { createPrivateKey, generateKeyPairSync } from "node:crypto";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -70,6 +71,15 @@ export function makeSigningKey(folder: string, name: string, passphrase: string)
   return { path, publicKey: spki.toString("base64"), keyId: keyIdOf(spki).toString("hex") };
 }
 
+/** The public line of a key `makeSigningKey` wrote, as `update-keys.ts` holds it; throws for a wrong or empty passphrase. */
+export function publicLineOf(pem: string, passphrase: string): string {
+  const spki = createPublicKey(loadSigningKey(pem, passphrase)).export({
+    type: "spki",
+    format: "der",
+  });
+  return spki.toString("base64");
+}
+
 /** Reads a key `makeSigningKey` wrote; throws for a wrong or empty passphrase. */
 export function loadSigningKey(pem: string, passphrase: string) {
   return createPrivateKey({ key: pem, format: "pem", passphrase });
@@ -80,6 +90,10 @@ export type RunWithInput = (file: string, args: readonly string[], input: string
 
 // `security -i` splits its stdin by quoting rules that this project has not read: only characters that need no quoting are
 // stored, since a passphrase quoted wrongly would be stored as another one.
+// `security -i` exits with the low byte of the inner command's status: -25308, errSecInteractionNotAllowed, is 36 (`security error -25308`, 2026-12-13).
+const INTERACTION_NOT_ALLOWED = 36;
+// The command that stores the passphrase by hand: it asks for the value, which stays out of the command line.
+const BY_HAND = `\`security add-generic-password -a pardner-release -s ${KEYCHAIN_ITEM} -U -w\` (it asks for the value, which stays out of the command line)`;
 const KEYCHAIN_SAFE = /^[A-Za-z0-9._~+/=:@%^,-]+$/;
 
 /**
@@ -93,24 +107,40 @@ export function storeInKeychain(
 ): void {
   if (!KEYCHAIN_SAFE.test(passphrase))
     throw new Error(
-      "the passphrase has a character the Keychain command cannot carry safely: store it by hand, with " +
-        `\`security add-generic-password -a pardner-release -s ${KEYCHAIN_ITEM} -U -w\` (it asks for the value, which stays out of the command line)`,
+      `the passphrase has a character the Keychain command cannot carry safely: store it by hand, with ${BY_HAND}`,
     );
   const code = run(
     "/usr/bin/security",
     ["-i"],
     `add-generic-password -a pardner-release -s ${KEYCHAIN_ITEM} -w ${passphrase} -U\n`,
   );
+  if (code === INTERACTION_NOT_ALLOWED)
+    throw new Error(
+      `security could not store the Keychain item (exit ${code}: errSecInteractionNotAllowed): this session cannot show or unlock the Keychain, as an SSH session cannot; unlock it with \`security unlock-keychain\` or run this in Terminal on the Mac's own screen, then store the passphrase by hand, with ${BY_HAND}`,
+    );
   if (code !== 0) throw new Error(`security could not store the Keychain item (exit ${code})`);
 }
 
 if (import.meta.main) {
-  const [name, folder = DEFAULT_FOLDER] = process.argv.slice(2);
+  const [first, second, third] = process.argv.slice(2);
+  const show = first === "show";
+  const name = show ? second : first;
+  const folder = (show ? third : second) ?? DEFAULT_FOLDER;
   if (name === undefined) {
-    console.error("usage: node desktop/build/app-signing-key.ts <current|next> [folder]");
+    console.error("usage: node desktop/build/app-signing-key.ts [show] <current|next> [folder]");
     process.exit(2);
   }
   try {
+    if (show) {
+      if (!NAME.test(name))
+        throw new Error(`the key's name is lowercase words: ${JSON.stringify(name)}`);
+      const path = join(folder, `${name}.pem`);
+      if (!existsSync(path))
+        throw new Error(`${path} does not exist: make the key first, without \`show\``);
+      const pem = readFileSync(path, "utf8");
+      console.log(`  "${publicLineOf(pem, await promptHidden(`Passphrase for ${name}: `))}",`);
+      process.exit(0);
+    }
     const passphrase = await promptHidden(`Passphrase for ${name}: `);
     if ((await promptHidden("Again: ")) !== passphrase)
       throw new Error("the two passphrases differ");

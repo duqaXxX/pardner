@@ -203,6 +203,20 @@ test("the settings that must come before ready come before it", () => {
   );
 });
 
+test("a test run carries no update keys, so no run asks GitHub for an update", () => {
+  const app = MAIN.get("main/app.ts") ?? "";
+  assert.match(app, /const updateKeys = options\.updateKeys \?\? UPDATE_KEYS;/);
+  assert.match(app, /keys: updateKeys,/);
+  assert.equal(
+    app.split("UPDATE_KEYS").length - 1,
+    2,
+    "the carried list is named at its import and at the fallback only",
+  );
+  assert.match(app, /if \(updateKeys\.length > 0\) void appUpdate\?\.check\(\);/);
+  const entry = readFileSync(join(import.meta.dirname, "window", "entry.ts"), "utf8");
+  assert.match(entry, /updateKeys: \[\],\n\s*\.\.\.run\.options/);
+});
+
 test("the data folder is named by the identifier, which the manifest holds", () => {
   const app = MAIN.get("main/app.ts") ?? "";
   assert.match(app, /join\(app\.getPath\("appData"\), manifest\.identifier\)/);

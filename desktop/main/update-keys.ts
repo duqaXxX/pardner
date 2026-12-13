@@ -3,7 +3,11 @@
  * base64 of the key's SPKI DER on a line of its own (desktop/build/release-app.ts reads this file out of a tag by those lines,
  * so each stays a plain string literal, and the file holds no backslash and no backtick).
  *
- * The list is empty on purpose: no real key exists until the maintainer runs desktop/build/app-signing-key.ts twice (current,
- * then next) and pastes the two lines here. An app with no key verifies nothing and installs nothing.
+ * The first key signs the manifests of today's releases; the second is the next one, carried ahead so that a release can later
+ * be signed with it while apps still on this list accept it. Both came from desktop/build/app-signing-key.ts (`current`, then
+ * `next`), whose `show` mode prints a key's line again.
  */
-export const UPDATE_KEYS: readonly string[] = [];
+export const UPDATE_KEYS: readonly string[] = [
+  "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEcXxQlngQPhBj8NUFSQQrNPcte/rJ4yO6iWaZxsG7QfmCEiIjpyuYFUX75ZVGqANOdvM0cI6Ki4TsmKjjxD+tQg==",
+  "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEg90ULoYiziXwM/Ui3ENkhJVgBf3w7bCqw2bPUDucnP7tNsVpeEKbS01tF7BSk1bYu8cd80dMmqa9zQPVFgJ53A==",
+];

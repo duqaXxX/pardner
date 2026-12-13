@@ -76,6 +76,8 @@ start({
   tray: fakeTray,
   macAppearance: fakeAppearance,
   notifications: fakeNotifications(seed),
+  // A run asks GitHub for no update, whatever keys the app carries.
+  updateKeys: [],
   ...run.options,
 })
   .then(async (started) => {

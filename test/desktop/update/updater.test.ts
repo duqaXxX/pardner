@@ -34,7 +34,6 @@ import {
   STAGING,
   type SwapPaths,
 } from "../../../desktop/main/app-updater.ts";
-import { UPDATE_KEYS } from "../../../desktop/main/update-keys.ts";
 import { tempDir } from "../../support/temp.ts";
 
 const mac = process.platform === "darwin";
@@ -265,9 +264,8 @@ describe("the check", { skip: !mac }, () => {
     assert.deepEqual(state.keys, [keyIdOf(key.spki).toString("hex").slice(0, 8)]);
   });
 
-  test("an empty carried list, as the app ships it today, ends as signature: nothing is offered", async () => {
-    assert.equal(UPDATE_KEYS.length, 0);
-    const r = await rig({ deps: { keys: UPDATE_KEYS } });
+  test("an empty carried list ends as signature: nothing is offered", async () => {
+    const r = await rig({ deps: { keys: [] } });
     await r.updater.check();
     assert.equal(last(r).failure, "signature");
     noOffer(r);

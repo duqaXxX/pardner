@@ -64,6 +64,8 @@ export interface Options {
   macAppearance?: MacAppearance;
   /** The notifications, in place of Electron's: a test shows none and asks macOS for nothing. */
   notifications?: NotificationMaker;
+  /** The keys an update's manifest may be signed by, in place of the carried ones: a test carries none, so it asks GitHub for nothing. */
+  updateKeys?: readonly string[];
 }
 
 /** Electron's notifications. The first use of any of the three asks macOS for the permission to show them. */
@@ -238,12 +240,13 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     notify: (note) => notifications.show(note),
     pressApp: () => void appUpdate?.press(),
   });
+  const updateKeys = options.updateKeys ?? UPDATE_KEYS;
   appUpdate = await startAppUpdate({
     identifier: manifest.identifier,
     // `Pardner.app/Contents/MacOS/Pardner`: the bundle is three folders up.
     bundle: dirname(dirname(dirname(app.getPath("exe")))),
     userData: app.getPath("userData"),
-    keys: UPDATE_KEYS,
+    keys: updateKeys,
     fetch,
     arch: process.arch,
     // The app quits only once the helper has started: a helper that could not start leaves the old version running.
@@ -253,8 +256,8 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     },
     publish: (state) => versions.setAppUpdate(state),
   });
-  // With no key carried there is nothing to verify a release with, so no request is made: the release app of today.
-  if (UPDATE_KEYS.length > 0) void appUpdate?.check();
+  // With no key carried there is nothing to verify a release with, so no request is made (a test run carries none).
+  if (updateKeys.length > 0) void appUpdate?.check();
   Object.assign(
     main,
     createMainHandlers({
