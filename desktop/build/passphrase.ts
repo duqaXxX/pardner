@@ -1,6 +1,6 @@
 /**
- * A passphrase typed at the terminal with no echo, for the two scripts that hold the update signing key
- * (`app-signing-key.ts`, `release-app.ts`). It is never taken from an argument or the environment, which a process list or a
+ * A passphrase typed at the terminal with no echo, for the script that makes the update signing key
+ * (`app-signing-key.ts`). It is never taken from an argument or the environment, which a process list or a
  * child process would show.
  */
 import type { Readable } from "node:stream";

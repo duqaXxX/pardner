@@ -1,25 +1,32 @@
 /**
- * `node desktop/build/release-app.ts v<version> [--key <file>]`: publishes the signed app release of a tag (self-update design,
- * section 7), on the maintainer's Mac after the tag. Every step fails closed, and nothing reaches GitHub until the zip is packed,
- * signed and verified with the app's own function: the draft is made, filled, and published as the last act. The private key is
- * read here only, from a passphrase-encrypted file (`app-signing-key.ts`); no CI job holds it.
+ * `node desktop/build/release-app.ts v<version> [--key <file>]`: signs and publishes the app release of a tag (app release in CI
+ * design, sections 2, 3 and 7), on the key holder's Mac after the tag. CI builds and attests the zip (`release-app.yml`); this
+ * script downloads it, checks that the attestation names this repository's workflow, the tag and its commit, checks the bundle,
+ * signs the manifest with the key and publishes the GitHub Release. Every step fails closed, and nothing reaches GitHub until the
+ * manifest is signed and opened with the app's own function: the draft is made, filled, and published as the last act. The
+ * private key is read here only, from a passphrase-encrypted file (`app-signing-key.ts`) whose passphrase is the Keychain item
+ * `pardner-release-passphrase`; no CI job holds either.
  *
  * The publish window is checked by a wrapper outside the repository, which sets `PARDNER_RELEASE_WINDOW_OPEN=1`; the script
- * refuses to run without it. Every `gh`, `git`, `npm`, `ditto` and `codesign` call goes through one injectable runner.
+ * refuses to run without it, and asks the program named by `PARDNER_RELEASE_WINDOW_CHECK` (exit 0: open, with the wrapper's
+ * margin) before the draft and before the publication. Every `gh`, `git`, `ditto`, `plutil`, `codesign` and `security` call goes
+ * through one injectable runner.
  */
 import { spawnSync } from "node:child_process";
 import { createHash, createPublicKey } from "node:crypto";
 import {
   createReadStream,
-  existsSync,
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { readDeclaration } from "../../src/requires.ts";
 import {
   encodeSigned,
@@ -28,8 +35,8 @@ import {
   openManifest,
   signManifest,
 } from "../main/app-manifest.ts";
-import { DEFAULT_FOLDER, loadSigningKey } from "./app-signing-key.ts";
-import { promptHidden } from "./passphrase.ts";
+import { RELEASE_IDENTIFIER } from "../main/app-updater.ts";
+import { DEFAULT_FOLDER, KEYCHAIN_ITEM, loadSigningKey } from "./app-signing-key.ts";
 
 const REPO = "duqaXxX/pardner";
 const TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -49,14 +56,13 @@ export type Run = (file: string, args: readonly string[], cwd?: string) => Outpu
 
 export interface ReleaseDeps {
   readonly run: Run;
-  readonly askPassphrase: () => Promise<string>;
-  /** The main checkout: where the tag's worktree goes, and where `git` reads the tag. */
+  /** The main checkout: where `git` reads the tag. */
   readonly root: string;
   readonly keyPath: string;
   /** The wrapper's word that the publish window is open. */
   readonly windowOpen: boolean;
-  /** Whether stdin is a terminal: the passphrase is asked there and nowhere else. */
-  readonly interactive: boolean;
+  /** Asks again, with the wrapper's margin: the wait and the upload can pass the start of the closed hours. */
+  readonly windowStillOpen: () => boolean;
   readonly platform: string;
   readonly arch: string;
   readonly log: (line: string) => void;
@@ -130,7 +136,7 @@ async function sha256(path: string): Promise<Buffer> {
   return hash.digest();
 }
 
-/** Makes the signed release of `tag`; throws, leaving at most a draft (named in the message), for any refusal or failure. */
+/** Signs and publishes the release of `tag`; throws, leaving at most a draft (named in the message), for any refusal or failure. */
 export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> {
   const { root, log } = deps;
   if (!deps.windowOpen)
@@ -140,7 +146,7 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
     throw new Error(`${JSON.stringify(tag)} is not a tag of the form v<major>.<minor>.<patch>`);
   const version = tag.slice(1);
   if (deps.platform !== "darwin" || deps.arch !== "arm64")
-    throw new Error("only an arm64 Mac packs this release (x64 is not built)");
+    throw new Error("only an arm64 Mac signs this release (x64 is not built)");
 
   const must = (file: string, args: string[], cwd = root): string => {
     const done = deps.run(file, args, cwd);
@@ -152,10 +158,9 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
   };
   const gh = (...args: string[]) => must("gh", [...args, "--repo", REPO]);
 
-  // Everything that needs no packing and no passphrase comes first: the key file, and a terminal to ask its passphrase on.
+  // Everything that needs no download and no passphrase comes first: the key file.
   if (!(statSync(deps.keyPath, { throwIfNoEntry: false })?.isFile() ?? false))
     throw new Error(`the signing key ${deps.keyPath} does not exist or is not a file`);
-  if (!deps.interactive) throw new Error("no terminal to ask the signing key's passphrase on");
   const sha = must("git", ["rev-parse", "--verify", "--quiet", `${tag}^{commit}`]).trim();
   must("git", ["fetch", "--no-tags", "origin", "main"]);
   const ancestry = deps.run("git", ["merge-base", "--is-ancestor", sha, "origin/main"], root);
@@ -214,7 +219,7 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
   if (declaration.kind === "unknown")
     throw new Error(`${tag}'s pardner.requires declaration does not read`);
   const minimums = declaration.kind === "declared" ? declaration.requires.app : undefined;
-  // The declaration reads a pre-release minimum that the signed manifest cannot hold: found here, not after the pack and the passphrase.
+  // The declaration reads a pre-release minimum that the signed manifest cannot hold: found here, not after the download and the passphrase.
   for (const [field, value] of [
     ["bot", minimums?.bot],
     ["relay", minimums?.relay],
@@ -267,42 +272,104 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
       );
   }
 
-  const worktree = join(root, ".claude", "worktrees", `release-${tag}`);
-  if (existsSync(worktree))
-    throw new Error(`${worktree} exists from an earlier run: remove it first`);
-  must("git", ["worktree", "add", "--detach", worktree, tag]);
-  let out: string | undefined;
-  try {
-    out = mkdtempSync(join(tmpdir(), "pardner-release-"));
-    log(`packing ${tag} in ${worktree}`);
-    must("npm", ["ci"], worktree);
-    must("npm", ["run", "electron:fetch"], worktree);
-    if (must("git", ["status", "--porcelain"], worktree).trim() !== "")
-      throw new Error(`the tree of ${tag} is not clean after npm ci`);
-    must(
-      process.execPath,
-      [join(worktree, "desktop", "build", "pack.ts"), "release", out],
-      worktree,
+  // Step 4: the zip CI built, from the one successful run of the tag's commit, into a folder no one else has written to.
+  const appRuns = json(
+    gh(
+      "run",
+      "list",
+      "--workflow",
+      "release-app.yml",
+      "--commit",
+      sha,
+      "--json",
+      "databaseId,status,conclusion",
+    ),
+    "gh run list",
+  );
+  if (!Array.isArray(appRuns) || appRuns.length !== 1 || !success(appRuns[0]))
+    throw new Error(
+      `there is not exactly one Release app run on ${tag} (${sha.slice(0, 8)}), and a successful one`,
     );
-    const app = join(out, APP);
-    must("/usr/bin/codesign", ["--verify", "--strict", app]);
-    const zip = join(out, `Pardner-${version}-arm64.zip`);
-    must("/usr/bin/ditto", ["-c", "-k", "--keepParent", app, zip]);
+  const runId = (appRuns[0] as { databaseId?: unknown }).databaseId;
+  if (typeof runId !== "number" || !Number.isSafeInteger(runId) || runId <= 0)
+    throw new Error("gh run list gave a Release app run with no readable id");
+
+  const scratch = mkdtempSync(join(tmpdir(), "pardner-release-"));
+  try {
+    const downloads = join(scratch, "download");
+    mkdirSync(downloads);
+    log(`downloading the zip of ${tag} from run ${runId}`);
+    gh("run", "download", String(runId), "--name", `pardner-app-${tag}`, "--dir", downloads);
+    const zipName = `Pardner-${version}-arm64.zip`;
+    const files = readdirSync(downloads, { recursive: true }).filter(
+      (entry) => !lstatSync(join(downloads, String(entry))).isDirectory(),
+    );
+    const zip = join(downloads, String(files[0]));
+    if (files.length !== 1 || basename(zip) !== zipName || !lstatSync(zip).isFile())
+      throw new Error(`the run's artifact is not exactly one file ${zipName}`);
     const size = statSync(zip).size;
     if (size === 0 || size > MAX_SIZE)
       throw new Error(`the zip is ${size} bytes: the app accepts 1 byte to 1 GiB`);
+
+    // Step 5: the zip is what this workflow built from this tag's commit (gh pins what it checks; it is in "public preview"),
+    // and only then is it opened, and the bundle read the way the app reads it.
+    must("gh", [
+      "attestation",
+      "verify",
+      zip,
+      "--repo",
+      REPO,
+      "--signer-workflow",
+      `${REPO}/.github/workflows/release-app.yml`,
+      "--source-ref",
+      `refs/tags/${tag}`,
+      "--source-digest",
+      sha,
+      "--deny-self-hosted-runners",
+    ]);
+    // A new empty folder, so that the zip is the whole of what is in it.
+    const opened = join(scratch, "bundle");
+    mkdirSync(opened);
+    must("/usr/bin/ditto", ["-x", "-k", zip, opened]);
+    const bundles = readdirSync(opened);
+    if (bundles.length !== 1 || bundles[0] !== APP)
+      throw new Error(`the zip does not hold ${APP} alone`);
+    const app = join(opened, APP);
+    const plist = (key: string) =>
+      must("/usr/bin/plutil", [
+        "-extract",
+        key,
+        "raw",
+        "-o",
+        "-",
+        join(app, "Contents", "Info.plist"),
+      ]).trim();
+    if (plist("CFBundleIdentifier") !== RELEASE_IDENTIFIER)
+      throw new Error(`the bundle's identifier is not ${RELEASE_IDENTIFIER}`);
+    if (plist("CFBundleShortVersionString") !== version)
+      throw new Error(`the bundle's version is not ${version}`);
+    must("/usr/bin/codesign", ["--verify", "--strict", app]);
     const digest = await sha256(zip);
 
-    // The passphrase is asked as late as it can be: after everything that can fail without it.
-    // A failure of the file or the prompt keeps its own message; only the key's decryption is called a wrong passphrase.
+    // Step 6: the passphrase comes from the Keychain, as late as it can: after everything that can fail without it. It is
+    // never an argument, never logged and never in a message (an error here is worded without the tool's own text).
     const pem = readFileSync(deps.keyPath, "utf8");
-    const passphrase = await deps.askPassphrase();
+    const read = deps.run(
+      "/usr/bin/security",
+      ["find-generic-password", "-s", KEYCHAIN_ITEM, "-w"],
+      root,
+    );
+    const passphrase = read.stdout.replace(/\n$/, "");
+    if (read.code !== 0 || passphrase === "")
+      throw new Error(
+        `cannot read the passphrase from the Keychain item ${KEYCHAIN_ITEM} (security exited ${read.code}): is the Keychain locked, or the item missing?`,
+      );
     let privateKey: ReturnType<typeof loadSigningKey>;
     try {
       privateKey = loadSigningKey(pem, passphrase);
     } catch {
       throw new Error(
-        `cannot open the signing key ${deps.keyPath}: a wrong passphrase, or the file is not a key`,
+        `cannot open the signing key ${deps.keyPath}: the Keychain item ${KEYCHAIN_ITEM} holds a wrong passphrase, or the file is not a key`,
       );
     }
     const spki = createPublicKey(privateKey).export({ type: "spki", format: "der" });
@@ -321,16 +388,33 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
     } as const;
     const bytes = signManifest(manifest, privateKey);
     // The app's own function, under the keys the tag carries: what an app would do with it.
-    const opened = openManifest(bytes, keys);
-    if (!opened.ok || !encodeSigned(opened.manifest).equals(encodeSigned(manifest)))
+    const decoded = openManifest(bytes, keys);
+    if (!decoded.ok || !encodeSigned(decoded.manifest).equals(encodeSigned(manifest)))
       throw new Error("the signed manifest does not open as the app would open it");
-    const manifestFile = join(out, MANIFEST_ASSET);
+    const manifestFile = join(scratch, MANIFEST_ASSET);
     writeFileSync(manifestFile, bytes);
 
+    // Step 7. The wait and the build can pass 09:00, and so can an upload: the window is read again before the first write
+    // and before the call that publishes. A rerun signs again; the first signature was never public.
+    const closed = (where: string) =>
+      new Error(
+        `the publish window closed ${where}: nothing was published, run again when it is open`,
+      );
+    if (!deps.windowStillOpen()) throw closed("before the draft");
     log(`signed ${tag}: ${size} bytes; making the draft`);
     try {
       gh("release", "create", tag, "--draft", "--verify-tag", "--title", tag, "--generate-notes");
       gh("release", "upload", tag, zip, manifestFile);
+    } catch (error) {
+      throw new Error(
+        `${(error as Error).message}\nA draft for ${tag} may exist: delete it with gh release delete ${tag} --repo ${REPO} before a rerun`,
+      );
+    }
+    if (!deps.windowStillOpen())
+      throw new Error(
+        `${closed("while the draft was filled").message}\nA draft for ${tag} exists: delete it with gh release delete ${tag} --repo ${REPO} before a rerun`,
+      );
+    try {
       // The last act: a draft is never the latest release, so no app sees a release without its assets.
       gh("release", "edit", tag, "--draft=false", "--latest");
     } catch (error) {
@@ -340,10 +424,22 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
     }
     log(`published ${tag}`);
   } finally {
-    const removed = deps.run("git", ["worktree", "remove", "--force", worktree], root);
-    if (removed.code !== 0) log(`could not remove ${worktree}: remove it by hand`);
-    if (out !== undefined) rmSync(out, { recursive: true, force: true });
+    rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+/**
+ * The recheck of the publish window: runs the wrapper's program `check` (exit 0 means open, with the wrapper's margin). The rule
+ * itself is private and stays outside the repository; with no program named the recheck throws, saying so, since "closed" would be false.
+ */
+export function windowRecheck(check: string | undefined, run: Run): () => boolean {
+  return () => {
+    if (check === undefined || check === "")
+      throw new Error(
+        "no program checks the publish window again: the wrapper must set PARDNER_RELEASE_WINDOW_CHECK (exit 0 when open)",
+      );
+    return run(check, []).code === 0;
+  };
 }
 
 /** The real runner: no shell, large output allowed. */
@@ -368,11 +464,11 @@ if (import.meta.main) {
   try {
     await releaseApp(tag, {
       run: realRun,
-      askPassphrase: () => promptHidden("Passphrase of the signing key: "),
       root: join(import.meta.dirname, "..", ".."),
       keyPath,
       windowOpen: process.env.PARDNER_RELEASE_WINDOW_OPEN === "1",
-      interactive: process.stdin.isTTY === true,
+      // The wrapper's own program, so that the private rule stays outside the repository; with none named, nothing may publish.
+      windowStillOpen: windowRecheck(process.env.PARDNER_RELEASE_WINDOW_CHECK, realRun),
       platform: process.platform,
       arch: process.arch,
       log: (line) => console.log(line),

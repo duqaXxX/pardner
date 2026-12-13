@@ -4,16 +4,22 @@
  * (`~/.config/pardner-release/` by default, outside every repository), and is never printed. The script prints the public key's
  * base64 SPKI line for `desktop/main/update-keys.ts` and the first 8 hex digits of its id. It refuses to overwrite a key: a
  * lost key is a rotation, and a replaced one would be a lost key. Run it once for `current` and once for `next`, each with its
- * own generated passphrase, kept apart in a password manager.
+ * own generated passphrase, kept apart in a password manager. Then it offers to store the passphrase in the Keychain item that
+ * `release-app.ts` reads (app release in CI design, section 3), through `security -i` with the command on stdin: the passphrase
+ * is then in no argument list, where `ps` shows it to other accounts, and the prompt never echoes it.
  */
+import { spawnSync } from "node:child_process";
 import { createPrivateKey, generateKeyPairSync } from "node:crypto";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { keyIdOf } from "../main/app-manifest.ts";
 import { promptHidden } from "./passphrase.ts";
 
 export const DEFAULT_FOLDER = join(homedir(), ".config", "pardner-release");
+/** The Keychain item that holds the passphrase of the signing key. */
+export const KEYCHAIN_ITEM = "pardner-release-passphrase";
 const NAME = /^[a-z][a-z0-9-]{0,31}$/;
 // The passphrase is generated (design, section 1), and the file's key derivation is PBKDF2 with few rounds: a short one is the weak link.
 const MIN_PASSPHRASE = 20;
@@ -69,6 +75,35 @@ export function loadSigningKey(pem: string, passphrase: string) {
   return createPrivateKey({ key: pem, format: "pem", passphrase });
 }
 
+/** Runs `file` with `args` and `input` on stdin; returns the exit code. */
+export type RunWithInput = (file: string, args: readonly string[], input: string) => number;
+
+// `security -i` splits its stdin by quoting rules that this project has not read: only characters that need no quoting are
+// stored, since a passphrase quoted wrongly would be stored as another one.
+const KEYCHAIN_SAFE = /^[A-Za-z0-9._~+/=:@%^,-]+$/;
+
+/**
+ * Stores `passphrase` in the Keychain item `KEYCHAIN_ITEM`, replacing a value there, through `security -i` with the command on
+ * stdin. Throws, never naming the passphrase, for one with a character `security -i` could read differently, or when `security` fails.
+ */
+export function storeInKeychain(
+  passphrase: string,
+  run: RunWithInput = (file, args, input) =>
+    spawnSync(file, args, { input, stdio: ["pipe", "ignore", "ignore"] }).status ?? 1,
+): void {
+  if (!KEYCHAIN_SAFE.test(passphrase))
+    throw new Error(
+      "the passphrase has a character the Keychain command cannot carry safely: store it by hand, with " +
+        `\`security add-generic-password -a pardner-release -s ${KEYCHAIN_ITEM} -U -w\` (it asks for the value, which stays out of the command line)`,
+    );
+  const code = run(
+    "/usr/bin/security",
+    ["-i"],
+    `add-generic-password -a pardner-release -s ${KEYCHAIN_ITEM} -w ${passphrase} -U\n`,
+  );
+  if (code !== 0) throw new Error(`security could not store the Keychain item (exit ${code})`);
+}
+
 if (import.meta.main) {
   const [name, folder = DEFAULT_FOLDER] = process.argv.slice(2);
   if (name === undefined) {
@@ -84,6 +119,17 @@ if (import.meta.main) {
     console.log(`key id ${made.keyId.slice(0, 8)}`);
     console.log("the line for desktop/main/update-keys.ts:");
     console.log(`  "${made.publicKey}",`);
+    // The release signs with the first key of `update-keys.ts`, so the item must hold that key's passphrase: the answer is asked
+    // for every key, defaults to no, and says that a value there is replaced.
+    const ask = createInterface({ input: process.stdin, output: process.stderr });
+    const answer = await ask.question(
+      `Store this passphrase in the Keychain item ${KEYCHAIN_ITEM} (replaces its value; release-app.ts reads it)? [y/N] `,
+    );
+    ask.close();
+    if (answer.trim().toLowerCase() === "y") {
+      storeInKeychain(passphrase);
+      console.log(`stored in the Keychain item ${KEYCHAIN_ITEM}`);
+    }
   } catch (error) {
     console.error(`pardner: ${(error as Error).message}`);
     process.exit(1);
