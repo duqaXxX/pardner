@@ -1,0 +1,246 @@
+/**
+ * The relay tells an app the version it runs (relay version design 4, security design 5.15): `about` from an
+ * active app is answered with an `about-is`, and nothing else is ever answered or sent unasked. The rules
+ * are the model's A1 to A5 (`relay version (4)` in `model.test.mjs`); the version's own reading is `version.test.ts`.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { Frame } from "../../src/protocol/frames.ts";
+import { FIGURES, Limits } from "../../src/relay/limits.ts";
+import { Proofs } from "../../src/relay/proofs.ts";
+import type { Peer } from "../../src/relay/server.ts";
+import { dial } from "../support/scripted-device/link.ts";
+import { RelayProcess } from "../support/scripted-device/relay-process.ts";
+import { type Device, hold, relayOver, settle } from "./session.ts";
+import { platform } from "./support.ts";
+import { enrolled, fill, type Keyed, keyed, person } from "./world.ts";
+
+const VERSION = "0.17.0";
+type AboutIs = Extract<Frame, { type: "about-is" }>;
+const answers = (d: Device) => d.sent.filter((f): f is AboutIs => f.type === "about-is");
+
+/** A relay with alice, whose first device is an app served as `me`; `version` is what its start read. */
+async function relayWith(version: string | null = VERSION) {
+  const w = await enrolled();
+  await w.flush();
+  const relay = await relayOver(w, {}, undefined, version);
+  const me = await relay.connect().prove(w.alice.first, w.alice);
+  const join = async (kind: "app" | "bot") => {
+    const key = keyed(kind);
+    w.join(key);
+    await w.flush();
+    return key;
+  };
+  const dial = (key: Keyed) => relay.connect().prove(key, w.alice);
+  return { ...w, ...relay, me, join, dial };
+}
+
+test("A2 about: an active app is answered with the relay's version and nothing else, and a second about is answered again", async () => {
+  const w = await relayWith();
+  const seen = w.me.sent.length;
+  assert.equal(w.me.frame({ type: "about" }), true);
+  await settle();
+  assert.deepEqual(w.me.sent.slice(seen), [{ type: "about-is", version: VERSION }]);
+  assert.equal(w.me.frame({ type: "about" }), true);
+  await settle();
+  assert.deepEqual(w.me.sent.slice(seen), [
+    { type: "about-is", version: VERSION },
+    { type: "about-is", version: VERSION },
+  ]);
+  assert.equal(w.me.calls.closed, false);
+});
+
+test("A2 about: the answer is the same for two apps and holds no field of the device", async () => {
+  const w = await relayWith();
+  const other = await w.dial(await w.join("app"));
+  for (const d of [w.me, other]) d.frame({ type: "about" });
+  await settle();
+  assert.deepEqual(answers(w.me), answers(other));
+  assert.deepEqual(answers(w.me), [{ type: "about-is", version: VERSION }]);
+});
+
+test("A5 about: a served connection is sent no about-is until it asks, a watch is answered with a set alone", async () => {
+  const w = await relayWith();
+  const bot = await w.join("bot");
+  const botConn = await w.dial(bot);
+  w.me.frame({ type: "watch" });
+  await settle();
+  assert.deepEqual(answers(w.me), []);
+  assert.deepEqual(answers(botConn), []);
+  assert.deepEqual(
+    w.me.types().filter((t) => t !== "served"),
+    ["present"],
+  );
+});
+
+test("A1 about: the answer goes out through the outbox, behind a full socket, and in order with the connection's other answers", async () => {
+  const w = await relayWith();
+  w.me.block();
+  w.me.frame({ type: "about" });
+  await settle();
+  w.me.frame({ type: "about" });
+  await settle();
+  assert.equal(answers(w.me).length, 1, "the socket took one and is full: the next one waits");
+  await w.me.flush();
+  assert.equal(answers(w.me).length, 2, "answered when the socket drains");
+});
+
+test("A1 about: a bot's about closes the connection with no answer", async () => {
+  const w = await relayWith();
+  const d = await w.dial(await w.join("bot"));
+  const seen = d.sent.length;
+  assert.equal(d.frame({ type: "about" }), false);
+  await settle();
+  assert.equal(d.calls.closed, true);
+  assert.deepEqual(d.sent.slice(seen), [], "no answer and no refusal");
+  assert.deepEqual(w.s.stops, [], "no fault of the relay");
+});
+
+test("A1 about: any frame on a recovery connection closes it, an about included, with no answer", async () => {
+  const w = await relayWith();
+  const rec = await w.connect().recover(keyed(), w.alice);
+  assert.equal(rec.frame({ type: "about" }), false);
+  assert.equal(rec.calls.closed, true);
+  assert.deepEqual(answers(rec), []);
+});
+
+test("A1 about: a connection that proved nothing is closed on an about", async () => {
+  const w = await relayWith();
+  const d = w.connect();
+  assert.equal(d.frame({ type: "about" }), false);
+  assert.equal(d.calls.closed, true);
+  assert.deepEqual(d.sent, []);
+});
+
+test("A1 about: a device removed in memory gets no answer and no refusal of its own, and at its removal's round it is told it is removed", async () => {
+  const w = await relayWith();
+  const gone = await w.join("app");
+  const goneConn = await w.dial(gone);
+  const seen = goneConn.sent.length;
+  const release = hold(w);
+  w.me.frame({ type: "submit", request: 1, kind: 1, ...w.alice.remove(w.log(), gone) });
+  await settle();
+  assert.equal(goneConn.frame({ type: "about" }), true, "no refusal of its own");
+  await settle();
+  assert.deepEqual(goneConn.sent.slice(seen), [], "no answer");
+  assert.equal(goneConn.calls.closed, false);
+  await release();
+  assert.deepEqual(
+    goneConn.sent.slice(seen),
+    [{ type: "refused", reason: 1 }],
+    "told at the round",
+  );
+  assert.deepEqual(answers(goneConn), []);
+});
+
+test("A1 about: a bot removed in memory is ignored, as a device removed is: the connection stays open until the round tells it", async () => {
+  const w = await relayWith();
+  const gone = await w.join("bot");
+  const goneConn = await w.dial(gone);
+  const seen = goneConn.sent.length;
+  const release = hold(w);
+  w.me.frame({ type: "submit", request: 1, kind: 1, ...w.alice.remove(w.log(), gone) });
+  await settle();
+  assert.equal(goneConn.frame({ type: "about" }), true, "no close of its own");
+  await settle();
+  assert.equal(goneConn.calls.closed, false);
+  await release();
+  assert.deepEqual(goneConn.sent.slice(seen), [{ type: "refused", reason: 1 }]);
+});
+
+test("A1 about: an answer queued behind a full socket is dropped when its device is removed in memory before the drain", async () => {
+  const w = await relayWith();
+  const gone = await w.join("app");
+  const goneConn = await w.dial(gone);
+  goneConn.block();
+  goneConn.frame({ type: "about" }); // written: the socket is full from here on
+  goneConn.frame({ type: "about" }); // held by the server
+  await settle();
+  const seen = goneConn.sent.length;
+  const release = hold(w);
+  w.me.frame({ type: "submit", request: 1, kind: 1, ...w.alice.remove(w.log(), gone) });
+  await goneConn.flush();
+  assert.deepEqual(goneConn.sent.slice(seen), [], "no version for a device removed in memory");
+  await release();
+  assert.deepEqual(goneConn.sent.slice(seen), [{ type: "refused", reason: 1 }]);
+});
+
+test("A3 about: a relay with no readable version serves, and an about closes the connection with no answer, as a bot's does", async () => {
+  const w = await relayWith(null);
+  const seen = w.me.sent.length;
+  assert.equal(w.me.frame({ type: "about" }), false);
+  await settle();
+  assert.equal(w.me.calls.closed, true);
+  assert.deepEqual(w.me.sent.slice(seen), []);
+  assert.deepEqual(w.s.stops, [], "the relay does not stop for a display value");
+  const other = await w.dial(await w.join("app"));
+  assert.equal(other.frame({ type: "watch" }), true, "the other frames still work");
+  await settle();
+  assert.deepEqual(
+    other.types().filter((t) => t === "present"),
+    ["present"],
+  );
+});
+
+test("A4 about: a relay that failed closed proves no connection, so it answers no about", async () => {
+  const limits = new Limits(Date.now, FIGURES);
+  const sent: Frame[] = [];
+  let closed = false;
+  const held = limits.open("127.0.0.1", () => {});
+  assert.ok(held);
+  const peer: Peer = {
+    remote: "127.0.0.1",
+    held,
+    nonce: fill(1, 32),
+    binding: fill(2, 32),
+    allow: () => {},
+    send: (f) => {
+      sent.push(f);
+      return true;
+    },
+    end: (f) => {
+      sent.push(f);
+      closed = true;
+    },
+    close: () => {
+      closed = true;
+    },
+    pause: () => {},
+    resume: () => {},
+    drain: () => {},
+  };
+  const proofs = new Proofs({
+    platform,
+    relayPublic: fill(3, 65),
+    limits,
+    log: { info: () => {}, warning: () => {}, error: () => {} },
+    version: VERSION,
+    serving: null,
+  });
+  const session = proofs.session(peer);
+  assert.equal(session.frame({ type: "about" }), false);
+  assert.equal(closed, true);
+  assert.deepEqual(sent, [], "nothing is sent");
+});
+
+test("A3 about: a relay process answers with the version of the package it runs, read from its package.json", async () => {
+  const relay = new RelayProcess();
+  try {
+    const target = await relay.open();
+    const alice = person(keyed("app", "about-app"), keyed("app", "about-sheet"));
+    const link = await dial(platform, target.port, target.relay);
+    link.enrol(target.secret as Uint8Array, alice.genesis);
+    const served = await link.proveActive(alice.id, alice.first.id, alice.first.sign);
+    assert.equal(served.type, "served");
+    link.send({ type: "about" });
+    const manifest = JSON.parse(
+      readFileSync(join(import.meta.dirname, "..", "..", "package.json"), "utf8"),
+    ) as { version: string };
+    assert.deepEqual(await link.next(), { type: "about-is", version: manifest.version });
+    link.close();
+  } finally {
+    await relay.close();
+  }
+});

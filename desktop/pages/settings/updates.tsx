@@ -17,7 +17,7 @@ import {
 import { updateBot } from "./source.ts";
 
 /** A sentence of ours with one command in backticks, drawn with the command as code. */
-function WithCommand({ sentence }: { sentence: string }) {
+export function WithCommand({ sentence }: { sentence: string }) {
   const [before, command, after] = sentence.split("`");
   return (
     <>

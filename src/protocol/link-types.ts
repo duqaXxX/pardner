@@ -27,6 +27,7 @@ export type Effect =
   | { do: "enrolled" } // the first `served` of a link given an `enrol`: entry 0 was placed, the app stops passing the secret
   | { do: "enrol-refused" } // refusal 2 on a connection that carried `enrol`: the link dropped it, `enrol` hands it a retyped one
   | { do: "recovery"; outcome: RecoveryOutcome } // a recovery connection ended with an answer; the link then stops (the log of a reading, a refusal 2 or 3, a fault), marks put-back (6), or tries `prove-active` again (a reset's result, or a refusal 5 after `ask`)
+  | { do: "silent"; silent: boolean } // the relay is marked as not reporting its version, or the mark is cleared (relay version design 7); told when the value changes
   | { do: "recovered" } // the first `served` of a link given a `recover` reset: the reset is in the log, the link is an ordinary one
   | { do: "blob"; request: number; size: number; offset: number; chunk: Bytes } // a frame of a get, in order; the get's `answer` (code 0) follows its last
   | { do: "answer"; request: number; code: number | "unanswered" };

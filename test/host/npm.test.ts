@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   classifyFailure,
+  declaredRequires,
   installVersion,
   isNewer,
   isVersion,
@@ -188,6 +189,97 @@ test("a version that is not a version is not asked about", async () => {
   const run = fakeNpm({});
   assert.deepEqual(await publishedVersion(run, "1.0.0 --global"), { published: false });
   assert.deepEqual(run.calls, []);
+});
+
+// `npm view pardner@<version> pardner --json` was measured on 2026-12-12 (npm 11.21.3): a field the
+// release does not have exits 0 and prints nothing; an unknown version exits 1 and prints E404 as
+// JSON on stdout; a range answers an array of the matching versions' fields.
+const DECLARE = "npm view pardner@0.18.0 pardner --json";
+const DECLARED = '{\n  "requires": {\n    "bot": {\n      "app": "0.17.0"\n    }\n  }\n}\n';
+
+test("the declaration of a release is what npm prints for its `pardner` field", async () => {
+  const run = fakeNpm({ [DECLARE]: ok(DECLARED) });
+  assert.deepEqual(await declaredRequires(run, "0.18.0"), {
+    kind: "declared",
+    requires: { bot: { app: "0.17.0" } },
+  });
+});
+
+test("a release with no `pardner` field is none declared: npm exits 0 and prints nothing", async () => {
+  assert.deepEqual(await declaredRequires(fakeNpm({ [DECLARE]: ok("") }), "0.18.0"), {
+    kind: "none",
+  });
+  assert.deepEqual(await declaredRequires(fakeNpm({ [DECLARE]: ok("\n  \n") }), "0.18.0"), {
+    kind: "none",
+  });
+});
+
+test("a declaration that does not read is unknown, never none and never a block", async () => {
+  for (const stdout of [
+    "not json",
+    "[",
+    '"0.17.0"',
+    "null",
+    "[]",
+    // What a range answers: one field for each version it matches.
+    `[${DECLARED.trim()},${DECLARED.trim()}]`,
+    "{}",
+    '{"requires":{"bot":{"app":"^0.17.0"}}}',
+    // A minimum above the release's own version.
+    '{"requires":{"bot":{"app":"0.18.1"}}}',
+  ]) {
+    assert.deepEqual(
+      await declaredRequires(fakeNpm({ [DECLARE]: ok(stdout) }), "0.18.0"),
+      {
+        kind: "unknown",
+      },
+      stdout,
+    );
+  }
+});
+
+test("a version npm does not have (E404, with JSON on stdout) and any other failure is unknown, and stdout is not read", async () => {
+  // The stdout of a failure holds a well-formed declaration here: reading it would be a mistake.
+  const answers = [
+    { ...NOT_FOUND, stdout: DECLARED },
+    { ...REFUSED, stdout: DECLARED },
+    { status: 137, stdout: DECLARED, stderr: "" },
+    { status: 1, stdout: DECLARED, stderr: "npm error code E404\n" },
+  ];
+  for (const answer of answers) {
+    assert.deepEqual(await declaredRequires(fakeNpm({ [DECLARE]: answer }), "0.18.0"), {
+      kind: "unknown",
+    });
+  }
+  assert.deepEqual(await declaredRequires(fakeNpm({ [DECLARE]: NOT_FOUND }), "0.18.0"), {
+    kind: "unknown",
+  });
+});
+
+test("only an exact version is asked about: a range, a tag or a string with an option runs nothing", async () => {
+  const run = fakeNpm({});
+  for (const asked of [
+    "^0.18.0",
+    "~0.18",
+    "latest",
+    "0.18",
+    ">=0.1.0",
+    "",
+    "0.18.0 --global",
+    "-g",
+  ]) {
+    assert.deepEqual(await declaredRequires(run, asked), { kind: "unknown" }, asked);
+  }
+  assert.deepEqual(run.calls, []);
+});
+
+test("the question carries the signal that ends it, and names the one version", async () => {
+  const run = fakeNpm({ [DECLARE]: ok(DECLARED) });
+  const { signal } = new AbortController();
+  await declaredRequires(run, "0.18.0", signal);
+  assert.equal(run.calls.length, 1);
+  assert.deepEqual(run.calls[0]?.args, ["view", "pardner@0.18.0", "pardner", "--json"]);
+  assert.equal(run.calls[0]?.signal, signal);
 });
 
 test("the signal reaches every npm command a question or an install runs", async (t) => {

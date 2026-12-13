@@ -146,6 +146,75 @@ test("Relay shows the relay's version from the bot that lists it and where it is
   assert.ok(!((await lines(".pd-pane-body"))[0] ?? "").includes(BY_HAND_WORDS));
 });
 
+const RELAY_KEY = `04${"ab".repeat(64)}`;
+const relayTold = (shown: { version?: string; silent?: true }) =>
+  page.emit("link:relay", {
+    reachable: true,
+    relay: { address: "relay.example:8443", key: RELAY_KEY, ...shown },
+  });
+const BEHIND_WORDS = (newest: string, relay: string) =>
+  `A bot is on or can update to ${newest}, and the relay is on ${relay}. A relay is updated by hand, on the machine that runs it, with pardner update.`;
+
+test("Relay shows the version the relay reported, and the notice of a relay behind the bots, with no Update button", async () => {
+  await open(page, "Relay");
+  await tell(bot({ version: "0.18.0", newer: undefined, relays: [] }));
+  await relayTold({ version: "0.17.0" });
+  await page.until("document.querySelector('[data-value=relay-version]')");
+  assert.deepEqual(await lines("[data-value=relay-version]"), ["Version 0.17.0"]);
+  assert.deepEqual(await lines("[data-value=relay-behind]"), [BEHIND_WORDS("0.18.0", "0.17.0")]);
+  assert.deepEqual(await lines("[data-value=relay-behind] code"), ["pardner update"]);
+  assert.equal(await page.eval("!!document.querySelector('[data-value=relay-silent]')"), false);
+  assert.ok(!(await buttons()).some(([text]) => text === "Update"));
+  // A relay at the bots' version has its version and no notice.
+  await relayTold({ version: "0.18.0" });
+  await page.until(
+    "document.querySelector('[data-value=relay-version]').textContent === 'Version 0.18.0'",
+  );
+  assert.equal(await page.eval("!!document.querySelector('[data-value=relay-behind]')"), false);
+  // A bot that carries a build is left out of the comparison.
+  await tell(bot({ version: "0.19.0", build: "abc1234", newer: undefined, relays: [] }));
+  await relayTold({ version: "0.17.0" });
+  await page.until(
+    "document.querySelector('[data-value=relay-version]').textContent === 'Version 0.17.0'",
+  );
+  assert.equal(await page.eval("!!document.querySelector('[data-value=relay-behind]')"), false);
+});
+
+test("Relay says once that a relay is updated by hand: the notice is left out when a relay row of a bot says it", async () => {
+  await open(page, "Relay");
+  await tell(
+    bot({ version: "0.17.0", newer: "0.18.0", relays: [{ name: "relay", version: "0.17.0" }] }),
+  );
+  await relayTold({ version: "0.17.0" });
+  await page.until("document.querySelector('[data-value=relay-version]')");
+  assert.equal(await page.eval("!!document.querySelector('[data-value=relay-behind]')"), false);
+  assert.ok(
+    (await lines(".pd-devices-muted")).some((line) => line.includes("A relay is updated by hand")),
+  );
+  // A relay row on another version may be another relay: the notice stays for the relay this app talks to.
+  await tell(
+    bot({ version: "0.17.0", newer: "0.18.0", relays: [{ name: "relay", version: "0.15.0" }] }),
+  );
+  await page.until("document.querySelector('[data-value=relay-behind]')");
+  assert.deepEqual(await lines("[data-value=relay-behind]"), [BEHIND_WORDS("0.18.0", "0.17.0")]);
+});
+
+test("Relay says a relay that reports no version does not, and shows no version and no notice then", async () => {
+  await open(page, "Relay");
+  await tell(bot({ version: "0.18.0", newer: undefined, relays: [] }));
+  await relayTold({ silent: true });
+  await page.until("document.querySelector('[data-value=relay-silent]')");
+  assert.deepEqual(await lines("[data-value=relay-silent]"), [
+    "The relay does not report its version.",
+  ]);
+  assert.equal(await page.eval("!!document.querySelector('[data-value=relay-version]')"), false);
+  assert.equal(await page.eval("!!document.querySelector('[data-value=relay-behind]')"), false);
+  // The mark cleared and the version not yet reported: neither line.
+  await relayTold({});
+  await page.until("!document.querySelector('[data-value=relay-silent]')");
+  assert.equal(await page.eval("!!document.querySelector('[data-value=relay-version]')"), false);
+});
+
 test("a bot whose copy runs a relay shows its own sentence, with no button, as for any reason it cannot be updated", async () => {
   await open(page, "About");
   const blocked =
@@ -166,6 +235,50 @@ test("a bot whose copy runs a relay shows its own sentence, with no button, as f
     "document.querySelector('.pd-pane-body').textContent.includes('also runs a relay')",
   );
   assert.ok(!(await buttons()).some(([text]) => text === "Update"));
+});
+
+test("an update the app's check finds too old has its button off and its sentence in About and in Bots; one it cannot check keeps the button and warns", async () => {
+  const tooOld = {
+    kind: "too-old",
+    text: "Version 0.18.0 of the bot needs the app at 0.18.0 or later, and the app is 0.9.0. Update the app first.",
+  } as const;
+  const unknown = {
+    kind: "unknown",
+    text: "Pardner cannot check that version 0.18.0 of the bot works with the relay: its version is not known here. The update is not blocked.",
+  } as const;
+  const about = async (compat: NonNullable<BotVersion["compat"]>) => {
+    await open(page, "About");
+    await tell(bot({ compat }));
+    await page.until(
+      `document.querySelector('.pd-pane-body').textContent.includes(${JSON.stringify(compat.text)})`,
+    );
+  };
+  await about(tooOld);
+  assert.deepEqual(
+    (await buttons()).map(([text, , disabled, title]) => [text, disabled, title]),
+    [["Update", true, tooOld.text]],
+    "a block turns the button off, with its reason as a tooltip too",
+  );
+  await shown(page, "Bots", devices({ rows: [BOT, STUDIO, THIS] }));
+  await tell(bot({ compat: tooOld }));
+  await page.until(
+    `document.querySelector('.pd-pane-body').textContent.includes(${JSON.stringify(tooOld.text)})`,
+  );
+  const bots = (await buttons()).find(([text]) => text === "Update");
+  assert.equal(bots?.[2], true);
+  await about(unknown);
+  assert.deepEqual(
+    (await buttons()).map(([text, , disabled]) => [text, disabled]),
+    [["Update", false]],
+    "a warning keeps the button on",
+  );
+  await shown(page, "Bots", devices({ rows: [BOT, STUDIO, THIS] }));
+  await tell(bot({ compat: unknown }));
+  await page.until(
+    `document.querySelector('.pd-pane-body').textContent.includes(${JSON.stringify(unknown.text)})`,
+  );
+  assert.equal((await buttons()).find(([text]) => text === "Update")?.[2], false);
+  assert.deepEqual(await problems(page), []);
 });
 
 test("General says nothing of versions", async () => {

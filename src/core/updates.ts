@@ -6,6 +6,7 @@
  */
 import type { Clock } from "../clock.ts";
 import { getLogger } from "../log.ts";
+import type { Declaration } from "../requires.ts";
 import { isNewer } from "../semver.ts";
 import { errorName } from "../values.ts";
 import type { NotUpdatable, UpdatableAnswer, UpdateFailure, UpdatesHost } from "./port/updates.ts";
@@ -52,6 +53,9 @@ export interface UpdateLine {
   readonly note: string | null;
 }
 
+/** What a version declares it needs of the other parts, with the version it was read for. */
+export type Declared = Declaration & { readonly version: string };
+
 export class Updates {
   readonly host: UpdatesHost;
   /**
@@ -64,6 +68,7 @@ export class Updates {
   #latest: string | null = null;
   #checkedAt: number | null = null;
   #failure: UpdateFailure | null = null;
+  #declared: Declared | null = null;
   #updatable: { copy: string } | { refusal: NotUpdatable } | null = null;
   #phase: UpdatePhase = { kind: "idle" };
   #checking: Promise<boolean> | null = null;
@@ -138,6 +143,16 @@ export class Updates {
     return this.#latest !== null && isNewer(this.#latest, this.installed) ? this.#latest : null;
   }
 
+  /**
+   * What `newer` declares it needs of the other parts, as the last check read it; null when no
+   * version is newer or none was read for it. A declaration is kept with the version it belongs
+   * to, so the one of an older latest is never shown for a newer one.
+   */
+  get declaration(): Declared | null {
+    const declared = this.#declared;
+    return declared !== null && declared.version === this.newer ? declared : null;
+  }
+
   /** The signal that cancels the install of the click (`cancelInstall`). */
   get installing(): AbortSignal {
     return this.#installEnd.signal;
@@ -207,10 +222,17 @@ export class Updates {
     let complete = true;
     try {
       const signal = this.#checkEnd.signal;
+      let declared: Declared | null = null;
       const [latest, updatable] = await Promise.all([
         this.host.latest(signal),
         this.host.updatable(signal),
       ]);
+      // Read before anything of this check is kept, and kept in the same step as the version it belongs to:
+      // a page asked in between would otherwise see a newer version with no declaration, which an app
+      // reads as a bot that predates the field.
+      if ("version" in latest && isNewer(latest.version, this.installed)) {
+        declared = await this.#declare(latest.version, signal);
+      }
       if ("swapping" in updatable) {
         this.#swaps += 1;
         if (this.#swaps < UPDATE_RETRY_LIMIT) complete = false;
@@ -222,6 +244,7 @@ export class Updates {
         this.#updatable = updatable;
       }
       if ("version" in latest) {
+        if (declared !== null) this.#declared = declared;
         this.#latest = latest.version;
         this.#failure = null;
         // A version newer than the one that failed is a new offer, not the old failure.
@@ -242,6 +265,22 @@ export class Updates {
     this.#checkedAt = this.#now();
     this.#changed();
     return complete;
+  }
+
+  /**
+   * Reads what `version` declares, unless it was read already: a published version never changes,
+   * so only an answer that was `unknown` is asked again. Not knowing it is no failure of the check
+   * (the update is only warned about), so nothing here rejects or sets `checkFailure`. Returns the
+   * declaration to keep with `version`, or null when the one kept already holds.
+   */
+  async #declare(version: string, signal: AbortSignal): Promise<Declared | null> {
+    if (this.#declared?.version === version && this.#declared.kind !== "unknown") return null;
+    try {
+      return { ...(await this.host.declaration(version, signal)), version };
+    } catch (error) {
+      logger.warning(`the declaration of ${version} was not read: ${errorName(error)}`);
+      return { kind: "unknown", version };
+    }
   }
 
   /** The state of a check, made once if none has run yet. */

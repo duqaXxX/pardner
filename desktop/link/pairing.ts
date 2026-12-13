@@ -223,6 +223,9 @@ export function createPairing(env: LinkEnvironment): Pairing {
   let reachable = true;
   let light: Events["link:light"] = "reconnecting";
   let present: string[] | null = null;
+  /** What the relay reported of its version, and whether the link marked it as not reporting one: both in memory, never stored. */
+  let relayVersion: string | null = null;
+  let relaySilent = false;
 
   const now = () => phase;
   const setPhase = (next: Phase) => {
@@ -254,9 +257,19 @@ export function createPairing(env: LinkEnvironment): Pairing {
     tell("link:relay", {
       reachable,
       ...(state && {
-        relay: { address: relayAddress(state.relay), key: toHex(state.relay.key) },
+        relay: {
+          address: relayAddress(state.relay),
+          key: toHex(state.relay.key),
+          ...(relayVersion !== null && { version: relayVersion }),
+          ...(relaySilent && { silent: true as const }),
+        },
       }),
     });
+  /** A relay that did not answer `about` is unknown, whatever an earlier connection said of it. */
+  function setRelayVersion(next: string | null, silent = false): void {
+    [relayVersion, relaySilent] = [silent ? null : next, silent];
+    tellRelay();
+  }
   function setReachable(next: boolean): void {
     reachable = next;
     tellRelay();
@@ -361,6 +374,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
     const mine = run;
     run = undefined;
     setPresent(null);
+    setRelayVersion(null);
     setLight("ended");
     for (const hook of hooks) hook.stopped?.();
     if (mine) ending = Promise.all([ending, mine.connection.stop()]).then(() => {});
@@ -408,6 +422,10 @@ export function createPairing(env: LinkEnvironment): Pairing {
         setReachable(false);
         setLight(event.otherKey ? "other-key" : "unreached");
         break;
+      case "silent":
+        // Cleared, the version is not known until the relay reports it on a later connection.
+        setRelayVersion(relayVersion, event.silent);
+        break;
       case "enrolled":
         becomePaired();
         break;
@@ -444,6 +462,9 @@ export function createPairing(env: LinkEnvironment): Pairing {
         break;
       case "present":
         setPresent(view.bots.map(toHex).sort());
+        break;
+      case "about":
+        setRelayVersion(view.version);
         break;
       case "refused":
         setLight("unreached");

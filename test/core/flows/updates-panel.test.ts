@@ -13,7 +13,15 @@ import { FAKE_BY_HAND, FakeUpdatesHost } from "../../support/updates.ts";
 import { MessagesWorld, PLAIN_NAMES } from "./messages-world.ts";
 
 const { fill, named } = texts;
-const SLOW = ["latest", "updatable", "install", "lock", "copyVersion", "restartOthers"];
+const SLOW = [
+  "latest",
+  "declaration",
+  "updatable",
+  "install",
+  "lock",
+  "copyVersion",
+  "restartOthers",
+];
 
 /** A world whose flows read an `Updates` of the test's own, so that it can carry a build. */
 async function reading(
@@ -29,7 +37,7 @@ async function reading(
     assert.ok(answer !== undefined && !("refusal" in answer));
     return answer as UpdatesPanel;
   };
-  return { world, host, updates, read };
+  return { world, host, updates, read, inbound };
 }
 
 test("before any check it says what runs and nothing else, and asks npm for nothing", async (t) => {
@@ -206,4 +214,68 @@ test("a listing that fails is named in `blocked`, with no relay listed; one that
   assert.deepEqual(state.jobs, []);
   host.jobsFailure = null;
   assert.equal((await read()).blocked, null, "a copy with no relay is not blocked");
+});
+
+test("a newer version brings what it declares it needs of the other parts, with the version it belongs to", async (t) => {
+  const host = new FakeUpdatesHost();
+  host.declared = { kind: "declared", requires: { bot: { app: "0.3.0" } } };
+  const { updates, read } = await reading(t, host);
+  assert.equal((await read()).declaration, undefined, "before a check there is none");
+  await updates.check();
+  assert.deepEqual((await read()).declaration, {
+    version: "0.3.1",
+    kind: "declared",
+    requires: { bot: { app: "0.3.0" } },
+  });
+  host.declared = { kind: "none" };
+  host.newest = { version: "0.3.2" };
+  await updates.check();
+  assert.deepEqual((await read()).declaration, { version: "0.3.2", kind: "none" });
+});
+
+test("a release that declares nothing, and one whose declaration was not read, are told apart", async (t) => {
+  const host = new FakeUpdatesHost();
+  host.declared = { kind: "unknown" };
+  const { updates, read } = await reading(t, host);
+  await updates.check();
+  assert.deepEqual((await read()).declaration, { version: "0.3.1", kind: "unknown" });
+});
+
+test("with no newer version the answer has no declaration, and a read asks npm for nothing", async (t) => {
+  const host = new FakeUpdatesHost();
+  host.newest = { version: "0.3.0" };
+  const { updates, read } = await reading(t, host);
+  await updates.check();
+  const state = await read();
+  assert.equal("declaration" in state, false);
+  const mark = host.calls.length;
+  await read();
+  assert.ok(!host.calls.slice(mark).some((call) => call.startsWith("declaration")));
+});
+
+test("a read while the declaration is being read shows no newer version, and an install asked then installs nothing", async (t) => {
+  const host = new FakeUpdatesHost();
+  host.declared = { kind: "none" };
+  let release: () => void = () => {};
+  host.declarationHold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { updates, read, inbound } = await reading(t, host);
+  const checking = updates.check();
+  for (let turn = 0; turn < 100 && !host.calls.includes("declaration 0.3.1"); turn += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(host.calls.includes("declaration 0.3.1"), "the read is under way");
+  const during = await read();
+  assert.equal(during.newer, null);
+  assert.equal("declaration" in during, false);
+  const answer = await inbound.panelUpdate?.("0.3.1");
+  assert.ok(answer !== undefined && "outcome" in answer);
+  assert.deepEqual(answer.outcome, { kind: "stale" });
+  assert.deepEqual(host.installs, []);
+  release();
+  await checking;
+  const after = await read();
+  assert.equal(after.newer, "0.3.1");
+  assert.deepEqual(after.declaration, { version: "0.3.1", kind: "none" });
 });

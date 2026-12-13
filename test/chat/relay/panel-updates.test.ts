@@ -75,6 +75,22 @@ test("a state that is blocked is a state, not the core's refusal sentence", asyn
   );
 });
 
+test("the declaration of the newer version goes out with the state, as the core gave it", async () => {
+  for (const declaration of [
+    { version: "0.3.1", kind: "declared", requires: { bot: { app: "0.3.0" } } },
+    { version: "0.3.1", kind: "none" },
+    { version: "0.3.1", kind: "unknown" },
+  ] as const) {
+    const state: UpdatesPanel = { ...STATE, declaration };
+    const r = await asked({ text: "/updates", panel: "updates" }, (r) => {
+      r.panels.run = async () => state;
+    });
+    const sent = JSON.parse(Buffer.from(answers(r)[0]?.draft.files?.[0]?.bytes ?? []).toString());
+    assert.deepEqual(sent, wire(state));
+    assert.deepEqual(sent.declaration, declaration);
+  }
+});
+
 test("whatever about the request carries, the read is the bot's: a bad one is no refusal", async () => {
   for (const about of [undefined, null, "x", {}, { channel: 5 }, { channel: "abc" }]) {
     const r = await asked({ text: "/updates", panel: "updates", about }, (r) => {

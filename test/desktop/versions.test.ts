@@ -148,6 +148,21 @@ test("each bot has its own notice, and a bot with no version known says so", () 
   assert.doesNotMatch(other ?? "", /undefined/);
 });
 
+test("a bot whose update the check finds too old has no notice and no notification, and one with a warning has both", async () => {
+  const text =
+    "Version 0.18.0 of the bot needs the app at 0.19.0 or later, and the app is 0.17.0. Update the app first.";
+  const blocked = harness();
+  blocked.versions.tell(state(bot(BOT, { newer: "0.18.0", compat: { kind: "too-old", text } })));
+  await blocked.settle();
+  assert.equal(blocked.versions.banner(BOT), undefined);
+  assert.equal(blocked.notes.length, 0);
+  const warned = harness();
+  warned.versions.tell(state(bot(BOT, { newer: "0.18.0", compat: { kind: "unknown", text } })));
+  await warned.settle();
+  assert.notEqual(warned.versions.banner(BOT), undefined);
+  assert.equal(warned.notes.length, 1);
+});
+
 test("a bot that cannot be updated from the app (a dev copy, no service) has no notice and no notification", async () => {
   const h = harness();
   h.versions.tell(

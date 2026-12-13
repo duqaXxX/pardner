@@ -44,7 +44,7 @@ import {
   openHistorySeal,
 } from "./epochs.ts";
 import { openBlob, sealBlobUnderKey } from "./files.ts";
-import { decodeFrame, encodeFrame, frameLength, type Side } from "./frames.ts";
+import { decodeFrame, encodeFrame, type Frame, frameLength, type Side } from "./frames.ts";
 import { deviceId, recoveryKeyId, relayKeyId, signedId } from "./ids.ts";
 import { EXPORTER_LABEL, type LabelName, labelBytes, labelText } from "./labels.ts";
 import {
@@ -863,10 +863,10 @@ function messageCase(p: Platform, file: VectorFile, c: Case): string {
   }
 }
 
-/** A proof, head or frame as a vector writes it: bytes in hex, so every string but a `kind` or a `type` is bytes. */
+/** A proof, head or frame as a vector writes it: bytes in hex, so every string but a `kind`, a `type`, a `scope` or a `version` is bytes. */
 const fromJson = (value: unknown): unknown =>
   JSON.parse(JSON.stringify(value), (k, v) =>
-    typeof v === "string" && !["kind", "type", "scope"].includes(k) ? fromHex(v) : v,
+    typeof v === "string" && !["kind", "type", "scope", "version"].includes(k) ? fromHex(v) : v,
   );
 const toJson = (value: unknown): string =>
   JSON.stringify(value, (_k, v) => (isBytes(v) ? toHex(v) : v));
@@ -1194,6 +1194,8 @@ function outcome(
         (_f, bytes) => bytes,
       );
     }
+    case "frame-encode": // an encode that must throw is a case with `fails: "throws"`
+      return toHex(encodeFrame(fromJson(c.inputs) as Frame, c.proven ?? true));
     case "frame-length": {
       const length = frameLength(fromHex(c.bytes), c.proven ?? true);
       return length.ok ? String(length.value) : "error:decode";

@@ -26,11 +26,12 @@ export const settle = async () => {
   for (let i = 0; i < 4; i++) await tick();
 };
 
-/** The relay of `r` as `serve` builds it, without a socket. */
+/** The relay of `r` as `serve` builds it, without a socket; `version` is what its start read (null: nothing readable). */
 export async function relayOver<R extends Rig>(
   r: R,
   figures: Partial<typeof FIGURES> = {},
   given?: Blobs,
+  version: string | null = "0.17.0",
 ) {
   const blobs = given ?? new Blobs(platform, r.s.rounds, r.s.seam, join(r.dir, "blobs"));
   blobs.start(r.seq);
@@ -48,6 +49,7 @@ export async function relayOver<R extends Rig>(
     relayPublic: r.publicKey,
     limits,
     log: r.s.log,
+    version,
     serving: {
       seq: r.seq,
       journal: r.journal,

@@ -79,7 +79,7 @@ and when its window takes the focus again, so no line shows before a first notif
 
 ## The Electron app's Relay pane shows the relay, changes its address and offers to pair again
 
-- Test suite: `test/desktop/settings/relay.window.ts`, `test/desktop/settings/about.window.ts`, `test/desktop/link/pairing-address.test.ts`, `test/desktop/link/pairing-light.test.ts`
+- Test suite: `test/desktop/settings/relay.window.ts`, `test/desktop/settings/about.window.ts`, `test/desktop/link/pairing-address.test.ts`, `test/desktop/link/pairing-light.test.ts`, `test/desktop/updates/view.test.ts`, `test/protocol/link.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -96,7 +96,12 @@ and when its window takes the focus again, so no line shows before a first notif
   [the main window's bar](desktop-sidebar.md#the-electron-app-says-when-the-relay-answers-with-another-key-and-offers-to-pair-again).
   If the Mac cannot be paired again then, the pane says `Pardner could not pair this Mac again. Try again.`
 - `Relay key` is shown whole, with `Copy`. It cannot be changed here.
-- `Version` lists the relay services that run from a bot's copy, as that bot reports them: the version each runs and, when a newer one is out, which, with ``A newer version is out. A relay is updated by hand, on the machine that runs it, with `pardner update`.`` A relay row has no `Update` button here or in About: no app and no bot updates a relay. With no such report the line says the version is not known here.
+- `Version` shows `Version <v>`, the version the relay reported when the app asked, and nothing stored: the app asks at the first rest of each
+  connection. A relay that did not answer shows `The relay does not report its version.` until a connection of the app ends outside that
+  wait; an older relay closes the connection on the question, so the mark comes back with each reconnection to it.
+  When a bot that carries no commit mark is on a version above the relay's, or knows of one (the highest of its newer version, else its own),
+  the line ``A bot is on or can update to <version>, and the relay is on <version>. A relay is updated by hand, on the machine that runs it, with `pardner update`.`` follows, unless a relay row below, on the relay's version, already says a relay is updated by hand. No such bot, no line.
+- Under it, `Version` lists the relay services that run from a bot's copy, as that bot reports them: the version each runs and, when a newer one is out, which, with ``A newer version is out. A relay is updated by hand, on the machine that runs it, with `pardner update`.`` A relay row has no `Update` button here or in About: no app and no bot updates a relay. With no report from the relay and none from a bot the line says the version is not known here.
 - The address and the key can be selected.
 
 ## The Electron app's Profile pane keeps your picture, your name and your id
@@ -190,7 +195,7 @@ and when its window takes the focus again, so no line shows before a first notif
 
 ## The Electron app's About pane shows the versions of the app, the bots and the relays and updates a bot
 
-- Test suite: `test/desktop/settings/about.window.ts`, `test/desktop/updates/answer.test.ts`, `test/desktop/updates/model.test.ts`, `test/desktop/updates/view.test.ts`, `test/desktop/versions.test.ts`, `test/desktop/panels/exchange.test.ts`, `test/desktop/handlers.test.ts`
+- Test suite: `test/desktop/settings/about.window.ts`, `test/desktop/updates/answer.test.ts`, `test/desktop/updates/compat.test.ts`, `test/desktop/updates/model.test.ts`, `test/desktop/updates/view.test.ts`, `test/desktop/versions.test.ts`, `test/desktop/panels/exchange.test.ts`, `test/desktop/handlers.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: `Update` against a real bot on an older version, through its install, restart and the light turning green again; none has been tried yet
@@ -203,6 +208,14 @@ and when its window takes the focus again, so no line shows before a first notif
   With no report the pane says `No bot reports a relay that runs from its copy, so the version of the relay is not known here.`
 - A part with no known version shows `unknown`. A development build shows its commit, `0.18.0 (dev abc1234)`, and has no
   `Update`. An update that is outside the chat for the bot's copy shows the bot's sentence and no `Update`.
+- Before `Update` is drawn, the app judges what the newer version [declares it needs](../setup/updating.md#what-a-release-declares) of the
+  other parts against the versions it knows. A part that is too old turns `Update` off (the sentence is also its tooltip) and a line
+  under the bot says which part to update first: ``Version <N> of the bot needs the app at <need> or later, and the app is <have>. Update the app first.``,
+  or for a relay ``Version <N> of the bot needs the relay at <need> or later, and the relay is <have>. Update the relay first, by whoever runs it, by hand: `pardner update` on its machine.``
+  A version the app cannot check leaves `Update` on and says ``Pardner cannot check that version <N> of the bot works with the relay: its version is not known here. The update is not blocked.``
+  (or, when the declaration did not read, ``Pardner could not read what version <N> of the bot needs of the other parts. The update is not blocked.``).
+  The relay's version is the one the relay reported to the app: a release that asks something of a relay that has not reported, or reports none, shows the warning and never blocks. The same lines show
+  in About and in Bots.
 - `Update` is the only place an update starts. It asks the bot to install the newer version the pane shows; the bot
   installs it only when that is still its newer one, else the pane says `The version shown is out of date, so nothing was installed. Look at About again: if a newer version is listed, press Update again.`
   A refusal shows the bot's sentence, whether it came as an answer to `update` or as the bot's own refusal of the request,
@@ -221,11 +234,13 @@ and when its window takes the focus again, so no line shows before a first notif
   `` `pardner update` runs in a terminal on the bot's machine; this bot cannot be updated from here. ``
   A bot whose profile has not arrived yet says nothing of the kind.
 - A version the bot gives that is not three numbers and an optional pre-release (at most 64 characters) makes the app
-  refuse the whole answer, as for any other field that does not read.
+  refuse the whole answer, as for any other field that does not read, except the declaration of the newer version, which then reads as `unknown`.
 - The app's own row shows the version only: the app does not update itself.
 - The bottom right of the sidebar always shows the app's version. When some bot can be updated from the app (a newer
-  version, idle or its last update failed, no development pack and nothing keeping it outside the chat), a dot with `Update`
+  version, idle or its last update failed, no development pack, nothing keeping it outside the chat and no other part too old for
+  it), a dot with `Update`
   stands beside it and opens this pane. The application menu's `About Pardner` opens it too.
 - The first message sent to a bot in a launch shows, over the composer, `This bot runs pardner <version>, and <newer> is out. Update it in Settings, About.`
-  when that bot can be updated. The send is not delayed and nothing goes on the relay.
+  when that bot can be updated. An update the check finds too old has no dot, no notification and no banner, and its sentence in About
+  and Bots says why. The send is not delayed and nothing goes on the relay.
 - `Notifications` has an `Updates` row for the [notification of a newer version](desktop-system.md#the-electron-app-notifies-a-newer-version-once-for-each-new-one).

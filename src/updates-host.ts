@@ -16,7 +16,7 @@ import type {
   UpdatableAnswer,
   UpdatesHost,
 } from "./core/port/updates.ts";
-import { installVersion, latestVersion, updatableCopy } from "./host/npm.ts";
+import { declaredRequires, installVersion, latestVersion, updatableCopy } from "./host/npm.ts";
 import { copyOf, programOf } from "./host/program.ts";
 import { type RunAsync, runAsync } from "./host/run.ts";
 import { logPath } from "./host/service/launchd.ts";
@@ -105,6 +105,7 @@ export function updatesHost(options: UpdatesHostOptions): UpdatesHost {
     installed,
     logFile: logPath(home, instance.name),
     latest: (signal) => latestVersion(machine.run, signal),
+    declaration: (version, signal) => declaredRequires(machine.run, version, signal),
     async updatable(signal): Promise<UpdatableAnswer> {
       // While another process's `npm install -g` replaces the folder, the entry file is not
       // there (npm moves the old folder away and fills a new one): that is no answer about the

@@ -9,10 +9,15 @@
  * writable prints `npm error code EACCES`, `npm error path <folder>` and ends with 243; a killed
  * npm ends with 137 and says nothing. An unknown version under `--json` prints `npm error code
  * E404` and ends with 1.
+ *
+ * `npm view pardner@<version> pardner --json` was measured on npm 11.21.3 (2026-12-12): a release
+ * with no `pardner` field exits 0 and prints nothing; an unknown version exits 1 and prints its
+ * E404 as JSON on stdout; a range prints an array of the fields of the versions it matches.
  */
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { getLogger } from "../log.ts";
+import { type Declaration, readDeclaration } from "../requires.ts";
 import { isVersion } from "../semver.ts";
 import { packageVersion } from "../version.ts";
 import { copyOf } from "./program.ts";
@@ -97,6 +102,29 @@ export async function publishedVersion(
   return /^npm error code E404\s*$/m.test(found.result.stderr)
     ? { published: false }
     : { failure: found.failure };
+}
+
+/**
+ * What the release `version` declares it needs of the other parts: the `pardner` field of its
+ * manifest on npm. Every way of not knowing is `unknown` (the release is gone, npm cannot answer,
+ * the field does not read), and none declared is `none`. Stdout is read only when npm exits 0,
+ * since a failure prints its error as JSON there; a version that is no exact version is not asked
+ * about, since a range answers an array.
+ */
+export async function declaredRequires(
+  run: RunAsync,
+  version: string,
+  signal?: AbortSignal,
+): Promise<Declaration> {
+  if (!isVersion(version)) return { kind: "unknown" };
+  const result = await run("npm", ["view", `pardner@${version}`, "pardner", "--json"], signal);
+  if (result.status !== 0) return { kind: "unknown" };
+  if (result.stdout.trim() === "") return readDeclaration(undefined, version);
+  try {
+    return readDeclaration(JSON.parse(result.stdout), version);
+  } catch {
+    return { kind: "unknown" };
+  }
 }
 
 /** Why the running copy is not one an update can replace. */

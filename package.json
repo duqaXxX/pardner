@@ -1,6 +1,6 @@
 {
   "name": "pardner",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "A daemon that runs coding-agent sessions on your own Mac and is driven from a chat.",
   "keywords": [
     "coding-agent",
@@ -28,6 +28,13 @@
   ],
   "engines": {
     "node": ">=26.5.1"
+  },
+  "pardner": {
+    "requires": {
+      "app": {},
+      "bot": {},
+      "relay": {}
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

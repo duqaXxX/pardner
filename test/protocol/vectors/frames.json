@@ -1,7 +1,7 @@
 {
   "structure": "frames",
   "version": 1,
-  "source": "protocol-package design 6.7, 2026-11-15, and the bot lights frames of the connection lights design 3.2, 2026-12-04, ECDSA signatures made once with keys made for this file; synthetic nonces, ids and items; written again in gen-proofs-frames.mjs on node:crypto",
+  "source": "protocol-package design 6.7, 2026-11-15, the bot lights frames of the connection lights design 3.2, 2026-12-04, and the relay's version frames of the relay version design 3, 2026-12-12, ECDSA signatures made once with keys made for this file; synthetic nonces, ids and items; written again in gen-proofs-frames.mjs on node:crypto",
   "cases": [
     {
       "name": "a hello frame",
@@ -2234,6 +2234,345 @@
       "bytes": "0000000110",
       "proven": true,
       "fails": "decode"
+    },
+    {
+      "name": "a about frame",
+      "op": "frame",
+      "reader": "relay",
+      "bytes": "0000000111",
+      "inputs": {
+        "type": "about"
+      },
+      "output": "0000000111"
+    },
+    {
+      "name": "an about-is frame",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4d00000006302e31372e30",
+      "inputs": {
+        "type": "about-is",
+        "version": "0.17.0"
+      },
+      "output": "0000000b4d00000006302e31372e30"
+    },
+    {
+      "name": "an about-is frame with a pre-release",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000f4d0000000a312e302e302d72632e31",
+      "inputs": {
+        "type": "about-is",
+        "version": "1.0.0-rc.1"
+      },
+      "output": "0000000f4d0000000a312e302e302d72632e31"
+    },
+    {
+      "name": "an about-is frame of three long numbers",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000d4d0000000831302e32302e3330",
+      "inputs": {
+        "type": "about-is",
+        "version": "10.20.30"
+      },
+      "output": "0000000d4d0000000831302e32302e3330"
+    },
+    {
+      "name": "an about-is frame of 64 bytes",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000454d00000040312e302e302d61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "inputs": {
+        "type": "about-is",
+        "version": "1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "output": "000000454d00000040312e302e302d61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161"
+    },
+    {
+      "name": "an about with a byte left in its body",
+      "op": "frame",
+      "reader": "relay",
+      "bytes": "000000021100",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about frame before a proof",
+      "op": "frame",
+      "reader": "relay",
+      "bytes": "0000000111",
+      "proven": false,
+      "fails": "decode"
+    },
+    {
+      "name": "an about frame read by a device",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000111",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is frame before a proof",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4d00000006302e31372e30",
+      "proven": false,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is frame read by the relay",
+      "op": "frame",
+      "reader": "relay",
+      "bytes": "0000000b4d00000006302e31372e30",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with a byte left in its body",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000c4d00000006302e31372e3000",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is whose length runs past the bytes",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4d00000007302e31372e30",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is whose length is 2^32 - 1",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4dffffffff302e31372e30",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with no length",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000014d",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with an empty version",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000054d00000000",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is of 65 bytes",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000464d00000041312e302e302d6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with a byte past 0x7f",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000c4d00000007312e302e302d80",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with an accented letter",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000d4d00000008312e302e302dc3a9",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is of two numbers",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "000000084d00000003312e32",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with a leading zero",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4d0000000630312e322e33",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with build metadata",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000c4d00000007312e322e332b62",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with a trailing space",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4d00000006312e322e3320",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with a line feed",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4d00000006312e322e330a",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with a zero byte",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4d00000006312e322e3300",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with a v in front",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4d0000000676312e322e33",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with an empty pre-release",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000b4d00000006312e322e332d",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "an about-is with a numeric pre-release that has a leading zero",
+      "op": "frame",
+      "reader": "device",
+      "bytes": "0000000d4d00000008312e322e332d3031",
+      "proven": true,
+      "fails": "decode"
+    },
+    {
+      "name": "encoding an about-is with an empty version throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about-is",
+        "version": ""
+      },
+      "proven": true,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding an about-is with a version of 65 bytes throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about-is",
+        "version": "1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "proven": true,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding an about-is with a version with a byte past 0x7f throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about-is",
+        "version": "1.0.0-é"
+      },
+      "proven": true,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding an about-is with a version of two numbers throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about-is",
+        "version": "1.2"
+      },
+      "proven": true,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding an about-is with a version with a leading zero throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about-is",
+        "version": "01.2.3"
+      },
+      "proven": true,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding an about-is with a version with build metadata throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about-is",
+        "version": "1.2.3+b"
+      },
+      "proven": true,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding an about-is with a version with a space throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about-is",
+        "version": "1.2.3 "
+      },
+      "proven": true,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding an about-is with a version with a line feed throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about-is",
+        "version": "1.2.3\n"
+      },
+      "proven": true,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding an about-is with a version with a v in front throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about-is",
+        "version": "v1.2.3"
+      },
+      "proven": true,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding an about before a proof throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about"
+      },
+      "proven": false,
+      "fails": "throws"
+    },
+    {
+      "name": "encoding an about-is before a proof throws",
+      "op": "frame-encode",
+      "inputs": {
+        "type": "about-is",
+        "version": "0.17.0"
+      },
+      "proven": false,
+      "fails": "throws"
     },
     {
       "name": "a frame length of 4096 bytes before a proof",

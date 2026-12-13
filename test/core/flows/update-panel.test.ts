@@ -325,3 +325,17 @@ test("a stale answer and a refusal carry the relays as well", async (t) => {
   assert.deepEqual((await ask("0.0.1")).jobs, expected);
   assert.deepEqual((await ask(NEWER)).jobs, expected);
 });
+
+test("the answer to an ask carries the declaration of the version shown, as the read does", async (t) => {
+  const host = new FakeUpdatesHost();
+  host.declared = { kind: "declared", requires: { bot: { app: "0.3.0" } } };
+  const { ask, settled } = await panel(t, host);
+  for (const answer of [await ask("0.2.9"), await ask(NEWER)]) {
+    assert.deepEqual(answer.declaration, {
+      version: NEWER,
+      kind: "declared",
+      requires: { bot: { app: "0.3.0" } },
+    });
+  }
+  await settled();
+});

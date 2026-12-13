@@ -2,6 +2,7 @@ import { decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
 import { readTombstone, type Tombstone, writeTombstone } from "./deletion.ts";
 import { type HistorySeal, readHistorySeal, writeHistorySeal } from "./epochs.ts";
 import type { Bytes } from "./platform.ts";
+import { readableVersion } from "./profile.ts";
 import {
   type Proof,
   type ProofKind,
@@ -26,7 +27,7 @@ const codesOf = (type: string): readonly number[] | undefined =>
 /**
  * Every frame of design 6.7 by name: its code, then its fields after the type byte as `name:type`.
  * `name[]` opens a list, whose row is the fields after it; `ids` is a set of 32-byte ids, ascending, none twice;
- * an empty string is a frame with no field.
+ * `version` is a `var` of ASCII that `readableVersion` reads, as text; an empty string is a frame with no field.
  */
 const SPEC = {
   hello: [0x40, "relayNonce:b32"],
@@ -57,6 +58,8 @@ const SPEC = {
   enrol: [0x0d, "secret:b32 signed:var sig:sig"],
   watch: [0x10, ""],
   present: [0x4c, "bots:ids"],
+  about: [0x11, ""],
+  "about-is": [0x4d, "version:version"],
 } as const;
 type Name = keyof typeof SPEC;
 
@@ -66,6 +69,7 @@ type Values = Record<"u32" | "u64", number> & {
     seal: HistorySeal;
     head: RelayHead;
     ids: Bytes[];
+    version: string;
   } & {
     [K in ProofKind as `proof-${K}`]: Extract<Proof, { kind: K }>;
   };
@@ -92,6 +96,7 @@ const ATOMS = ["u8", "u32", "u64", "b16", "b32", "var", "sig", "seal", "head"];
 const known = (type: string) =>
   ATOMS.includes(type) ||
   type === "ids" ||
+  type === "version" ||
   Object.hasOwn(ALLOWED, type) ||
   /^proof-(active|recovery|upload)$/.test(type);
 const parse = (tokens: string[]): Field[] => {
@@ -141,6 +146,21 @@ const crosses = (name: string, proven: boolean) =>
 const limit = (proven: boolean) => (proven ? 1_048_576 : 4096); // after a proof: a proposal
 type Atom = "u8" | "u32" | "u64" | "b16" | "b32" | "var" | "sig";
 
+/** A `version` field's bytes: `var` of the ASCII text, which `readableVersion` holds to 1 to 64 characters of the grammar of `src/semver.ts`. */
+function writeVersion(w: Writer, v: unknown): void {
+  if (!readableVersion(v)) throw new RangeError("not a version of the protocol");
+  w.var(Uint8Array.from(v, (c) => c.charCodeAt(0)));
+}
+
+/** A `version` field: a length over 64 refuses before any text is built; a byte past 0x7f is no character of the grammar, so `readableVersion` refuses it. */
+function readVersion(r: Reader): string {
+  const bytes = r.var();
+  if (bytes.length > 64) refuse();
+  const text = String.fromCharCode(...bytes);
+  if (!readableVersion(text)) refuse();
+  return text;
+}
+
 const putAll = (w: Writer, fields: readonly Field[], row: Row): Writer => {
   for (const [name, type] of fields) {
     const v = row[name];
@@ -154,6 +174,7 @@ const putAll = (w: Writer, fields: readonly Field[], row: Row): Writer => {
         (id) => id,
         (x, id) => x.b32(id),
       );
+    else if (type === "version") writeVersion(w, v);
     else if (type === "head") writeHead(w, v as RelayHead);
     else if (type.startsWith("proof-")) {
       if ((v as Proof).kind !== type.slice(6)) throw new RangeError("a proof of another kind");
@@ -173,6 +194,7 @@ function takeAll(r: Reader, fields: readonly Field[]): Row {
         (x) => x.b32(),
         (id) => id,
       );
+    else if (type === "version") row[name] = readVersion(r);
     else if (type === "head") row[name] = readHead(r);
     else if (type.startsWith("proof-")) row[name] = readProof(r, type.slice(6) as ProofKind);
     else {

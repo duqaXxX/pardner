@@ -145,3 +145,73 @@ test("an answer to `update` with no outcome, or one that does not read, is refus
   for (const outcome of [{ kind: "done" }, { kind: "refused", why: "x" }, "started", null])
     assert.equal(readUpdate(bytes({ ...STATE, outcome })), undefined, JSON.stringify(outcome));
 });
+
+// ---- what the newer version declares it needs of the other parts
+
+const DECLARATION = {
+  version: "0.18.0",
+  kind: "declared",
+  requires: { bot: { app: "0.17.0", relay: "0.18.0" }, app: { bot: "0.16.0" } },
+};
+
+test("a state with no declaration (a bot older than the field) has none, and is not changed by it", () => {
+  assert.equal("declaration" in (readUpdates(bytes(STATE)) ?? {}), false);
+  assert.deepEqual(
+    readUpdates(bytes({ ...STATE, declaration: DECLARATION }))?.declaration,
+    DECLARATION,
+  );
+  // The answer to an ask carries it the same way.
+  const outcome = { kind: "started" };
+  assert.deepEqual(
+    readUpdate(bytes({ ...STATE, outcome, declaration: DECLARATION }))?.declaration,
+    DECLARATION,
+  );
+});
+
+test("a release that declares nothing, and one whose declaration the bot could not read, read as they are", () => {
+  for (const kind of ["none", "unknown"]) {
+    const declaration = { version: "0.18.0", kind };
+    assert.deepEqual(readUpdates(bytes({ ...STATE, declaration }))?.declaration, declaration);
+  }
+  const empty = { version: "0.18.0", kind: "declared", requires: { app: {}, bot: {}, relay: {} } };
+  assert.deepEqual(readUpdates(bytes({ ...STATE, declaration: empty }))?.declaration, empty);
+});
+
+test("a declaration that does not read is unknown and refuses nothing else: the state still reads", () => {
+  for (const declaration of [
+    null,
+    "declared",
+    [],
+    {},
+    { kind: "declared", requires: {} },
+    { version: "0.18.0" },
+    { version: "latest", kind: "none" },
+    { version: "0.18.0", kind: "maybe" },
+    { version: "0.18.0", kind: "declared" },
+    { version: "0.18.0", kind: "declared", requires: null },
+    { version: "0.18.0", kind: "declared", requires: [] },
+    { version: "0.18.0", kind: "declared", requires: { bot: "0.17.0" } },
+    { version: "0.18.0", kind: "declared", requires: { bot: { app: 17 } } },
+    { version: "0.18.0", kind: "declared", requires: { bot: { app: "^0.17.0" } } },
+    { version: "0.18.0", kind: "declared", requires: { bot: { app: "0.17.0\u202e1.0.0" } } },
+    { version: "0.18.0", kind: "declared", requires: { bot: { app: "1".repeat(65) } } },
+    { version: "0.18.0", kind: "declared", requires: { app: {}, bot: null } },
+  ]) {
+    const read = readUpdates(bytes({ ...STATE, declaration }));
+    assert.equal(read?.installed, "0.17.0", JSON.stringify(declaration));
+    assert.equal(read?.declaration?.kind, "unknown", JSON.stringify(declaration));
+  }
+});
+
+test("a part the app has no name for is not read, and one that is the app's own is", () => {
+  const declaration = {
+    version: "0.18.0",
+    kind: "declared",
+    requires: { cli: { app: "0.1.0" }, bot: { cli: "0.1.0", app: "0.17.0" } },
+  };
+  assert.deepEqual(readUpdates(bytes({ ...STATE, declaration }))?.declaration, {
+    version: "0.18.0",
+    kind: "declared",
+    requires: { bot: { app: "0.17.0" } },
+  });
+});

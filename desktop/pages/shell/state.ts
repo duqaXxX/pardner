@@ -27,7 +27,7 @@ export interface LinkState {
   /** A dial reached the relay with the pinned key. */
   readonly reachable: boolean;
   /** The relay the link last named, kept when it names none: a cancelled setup's form is filled from it. */
-  readonly relay?: { readonly address: string; readonly key: string };
+  readonly relay?: NonNullable<Events["link:relay"]["relay"]>;
   readonly devices?: DevicesState;
   readonly channels?: ChannelsState;
   /** The bots the relay says are connected; none before the link has said, null when it does not know. */

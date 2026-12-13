@@ -699,6 +699,26 @@ test("bot lights 3.4: a present of a served reading is the set as the relay gave
   assert.equal(r.state, state, "still at rest");
 });
 
+test("relay version 6: an about-is of a served reading is the version as the relay gave it, and changes nothing the reading holds", () => {
+  const { r } = read();
+  const [cursor, head, state] = [r.cursor, r.kept.head, r.state];
+  assert.deepEqual(r.take({ type: "about-is", version: "0.17.0" }), [
+    { do: "about", version: "0.17.0" },
+  ]);
+  assert.equal(r.cursor, cursor);
+  assert.equal(r.kept.head, head);
+  assert.equal(r.state, state, "still at rest");
+});
+
+test("relay version 6: an about-is before the relay served the connection, or after a fault, is no output", () => {
+  const s = scene();
+  assert.deepEqual(new Reading(s.who).take({ type: "about-is", version: "0.17.0" }), []);
+  const t = scene();
+  const faulted = new Reading(t.who);
+  play(faulted, [t.wire.served(), { type: "head", n: 1, chain: fill(1), sig: fill(1, 64) }]);
+  assert.deepEqual(faulted.take({ type: "about-is", version: "0.17.0" }), []);
+});
+
 test("bot lights 3.4: a present before the relay served the connection, or after a fault, is no output", () => {
   const s = scene();
   const r = new Reading(s.who);

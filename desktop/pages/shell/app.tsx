@@ -384,7 +384,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const ready = rows.length > 0;
   const faulted = shown !== undefined && (link.channels?.faulted.includes(shown) ?? false);
   const presence = { light: link.light, present: link.present, activeBots };
-  // Null until unit 3 writes the rule of what the app and the relay need of each other's version.
+  // Null: the app and the relay are not judged against each other yet.
   const linkBlock = updateBlock({ is: "link" });
   return (
     <>
