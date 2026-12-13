@@ -477,9 +477,16 @@ test(
         release = resolve;
       });
       o.channels.set(talk, { ...STATE, folder: "/work/other" });
+      // The bind's check is asked when the bot has processed the change, which the acknowledgement of the first write may precede.
+      const asked = o.checks.length;
       b.botState?.channelChanged(talk, true);
-      await waiting();
-      assert.deepEqual(o.checks.at(-1), [talk, true], "a bind asks for the check");
+      await b
+        .until(() => o.checks.slice(asked).some(([channel, check]) => channel === talk && check))
+        .catch((error: Error) => {
+          throw new Error(
+            `a bind asks for the check; the checks since were ${JSON.stringify(o.checks.slice(asked))}: ${error.message}`,
+          );
+        });
       const inOutbox = () =>
         (b.store.saved.outboxes.get(toHex(r.talk.channel)) ?? []).filter(
           (i) => i.kind === KIND_STATE,

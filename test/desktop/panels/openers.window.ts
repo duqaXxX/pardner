@@ -75,15 +75,61 @@ async function openThread(talk: Talk) {
   await frames(page);
 }
 
-/** Clicks `selector` once it is there and in view, and waits for the viewer's card. */
+/** The card's box and what is under its centre, for a red run's message (issue #458). */
+const boxOf = (selector: string) =>
+  page.eval<string>(
+    `(() => { const el = document.querySelector(${literal(selector)}); if (!el) return "gone";
+      const r = el.getBoundingClientRect();
+      const under = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return JSON.stringify({ top: r.top, left: r.left, width: r.width, height: r.height,
+        under: under?.outerHTML.slice(0, 200) }); })()`,
+  );
+
+/** The centre of `selector`, where a click lands. */
+const centreOf = (selector: string) =>
+  page.eval<{ x: number; y: number }>(
+    `(() => { const r = document.querySelector(${literal(selector)}).getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
+  );
+
+/** Waits until `selector` is there and has the same box over two frames, so that a click at its centre lands on it. */
+async function still(selector: string) {
+  await waitFor(`${selector} to stop moving`, async () => {
+    const before = await boxOf(selector);
+    await frames(page);
+    return before !== "gone" && before === (await boxOf(selector));
+  });
+}
+
+/**
+ * Clicks `selector` once it is there, in view and still, and waits for the viewer's card. The page driver's own `click` sends the
+ * move, the press and the release one after another without waiting for the page, and a hover or a thumbnail that changes the
+ * layout between them can take them for no click (issue #458, not reproduced locally). Here each event is awaited until the page
+ * has heard it, and the page gets frames after the move to apply its hover first. The click is made once: a click that opens
+ * nothing fails, with the card's box and what was under its centre.
+ */
 async function clickOpens(selector: string) {
   await page.until(has(selector));
   await page.eval(
     `void document.querySelector(${literal(selector)}).scrollIntoView({ block: "center" })`,
   );
   await frames(page);
-  await page.click(selector);
-  await page.until(has(CARD));
+  await still(selector);
+  const before = await boxOf(selector);
+  const hover = await centreOf(selector);
+  await page.mouse("move", hover.x, hover.y);
+  await frames(page);
+  await still(selector);
+  const { x, y } = await centreOf(selector);
+  await page.mouse("down", x, y);
+  await page.mouse("up", x, y);
+  try {
+    await page.until(has(CARD));
+  } catch (error) {
+    throw new Error(
+      `the click on ${selector} opened nothing: box before ${before}, after ${await boxOf(selector)}\n${error instanceof Error ? error.message : error}`,
+    );
+  }
   await frames(page);
 }
 
