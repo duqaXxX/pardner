@@ -35,6 +35,7 @@ const u = (value: number, size: number): Bytes => {
   b.writeBigUInt64BE(BigInt(value));
   return new Uint8Array(b.subarray(8 - size));
 };
+const ascii = (text: string): Bytes => new Uint8Array(Buffer.from(text, "latin1"));
 const pk = Uint8Array.of(4, ...fill(9, 64));
 const session = { relay: fill(1), deviceNonce: fill(2), relayNonce: fill(3), binding: fill(4) };
 const device = { kind: "app" as const, signing: pk, receiving: pk };
@@ -215,6 +216,8 @@ const TYPES: [string, number, Frame, Bytes][] = [
   ],
   ["watch", 0x10, { type: "watch" }, new Uint8Array()],
   ["present", 0x4c, { type: "present", bots: [fill(3), fill(5)] }, cat(u(2, 4), fill(3), fill(5))],
+  ["about", 0x11, { type: "about" }, new Uint8Array()],
+  ["about-is", 0x4d, { type: "about-is", version: "0.17.0" }, cat(u(6, 4), ascii("0.17.0"))],
   [
     "enrol",
     0x0d,
@@ -322,6 +325,92 @@ test("a present is a set of device ids: ascending as unsigned bytes, none twice,
 test("a watch has no field: a byte after its type is refused (6.7)", () => {
   assert.equal(readFrame(framed(0x10, Uint8Array.of(0)), true).ok, false);
   assert.deepEqual(encodeFrame({ type: "watch" }, true), framed(0x10, new Uint8Array()));
+});
+
+test("an about has no field: a byte after its type is refused, and the encoder writes the bare type (6.7)", () => {
+  assert.equal(readFrame(framed(0x11, Uint8Array.of(0)), true).ok, false);
+  assert.deepEqual(encodeFrame({ type: "about" }, true), framed(0x11, new Uint8Array()));
+  assert.deepEqual(readFrame(framed(0x11, new Uint8Array()), true), {
+    ok: true,
+    value: { type: "about" },
+  });
+});
+
+/** An `about-is` as bytes: the version's length, then `text`; `declared` says another length. */
+const isFrame = (text: Bytes | string, declared?: number): Bytes => {
+  const body = typeof text === "string" ? ascii(text) : text;
+  return framed(0x4d, cat(u(declared ?? body.length, 4), body));
+};
+
+test("an about-is holds the relay's version as ASCII, 1 to 64 bytes in the grammar of readableVersion, and the encoder writes what the decoder reads (6.7, crypto 3)", () => {
+  const long = `1.0.0-${"a".repeat(58)}`; // 64 bytes
+  for (const version of ["0.17.0", "1.0.0-rc.1", "10.20.30", "0.0.0", "1.0.0-0A-b.9", long]) {
+    const bytes = isFrame(version);
+    assert.deepEqual(encodeFrame({ type: "about-is", version }, true), bytes, version);
+    assert.deepEqual(readFrame(bytes, true), { ok: true, value: { type: "about-is", version } });
+  }
+  assert.equal(long.length, 64);
+});
+
+const REFUSED_VERSIONS: [string, Bytes][] = [
+  ["a byte left over", framed(0x4d, cat(u(6, 4), ascii("0.17.0"), Uint8Array.of(0)))],
+  ["a length past the end", isFrame("0.17.0", 7)],
+  ["a length of 2^32 - 1", isFrame("0.17.0", 0xffffffff)],
+  ["no length", framed(0x4d, new Uint8Array())],
+  ["an empty string", isFrame("")],
+  ["65 bytes", isFrame(`1.0.0-${"a".repeat(59)}`)],
+  ["200,000 bytes", isFrame(`1.0.0-${"a".repeat(200_000)}`)],
+  ["a byte past 0x7f", isFrame(Uint8Array.of(...ascii("1.0.0-"), 0x80))],
+  ["a letter with an accent (UTF-8)", isFrame(new Uint8Array(Buffer.from("1.0.0-é")))],
+  ["only two numbers", isFrame("1.2")],
+  ["a leading zero", isFrame("01.2.3")],
+  ["build metadata", isFrame("1.2.3+b")],
+  ["a space", isFrame("1.2.3 ")],
+  ["a space inside", isFrame("1.2. 3")],
+  ["a line feed", isFrame("1.2.3\n")],
+  ["a zero byte", isFrame(Uint8Array.of(...ascii("1.2.3"), 0))],
+  ["a v in front", isFrame("v1.2.3")],
+  ["an empty pre-release", isFrame("1.2.3-")],
+  ["a pre-release with a leading zero number", isFrame("1.2.3-01")],
+];
+
+test("an about-is the grammar or the length does not read is refused: bytes left over, a length past the end, empty, over 64, a byte past 0x7f, any text readableVersion refuses (6.7)", () => {
+  for (const [what, bytes] of REFUSED_VERSIONS)
+    assert.equal(readFrame(bytes, true).ok, false, what);
+});
+
+test("the encoder of an about-is throws on what the decoder refuses (6.7)", () => {
+  for (const version of [
+    "",
+    `1.0.0-${"a".repeat(59)}`,
+    "1.0.0-é",
+    "1.2",
+    "01.2.3",
+    "1.2.3+b",
+    "1.2.3 ",
+    "1.2.3\n",
+    "v1.2.3",
+  ])
+    assert.throws(() => encodeFrame({ type: "about-is", version }, true), RangeError, version);
+  assert.throws(
+    () => encodeFrame({ type: "about-is", version: 1 } as unknown as Frame, true),
+    RangeError,
+  );
+  assert.throws(
+    () => encodeFrame({ type: "about-is", version: ascii("0.17.0") } as unknown as Frame, true),
+    RangeError,
+  );
+});
+
+test("neither frame crosses before a proof, and each is read by one side alone (6.7, crypto 3)", () => {
+  const about = framed(0x11, new Uint8Array());
+  const aboutIs = isFrame("0.17.0");
+  assert.equal(readFrame(about, false).ok, false, "an about before a proof");
+  assert.equal(readFrame(aboutIs, false).ok, false, "an about-is before a proof");
+  assert.equal(decodeFrame(about, true, "device").ok, false, "an about read by a device");
+  assert.equal(decodeFrame(aboutIs, true, "relay").ok, false, "an about-is read by the relay");
+  assert.throws(() => encodeFrame({ type: "about" }, false), RangeError);
+  assert.throws(() => encodeFrame({ type: "about-is", version: "0.17.0" }, false), RangeError);
 });
 
 test("the type 0x0b stays unused and 0x09 retired", () => {

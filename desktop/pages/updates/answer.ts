@@ -1,6 +1,6 @@
 /**
  * What the app reads of the bot's two answers: `updates.json` and `update.json` (`UpdatesPanel` and `UpdateAnswer` of
- * `src/chat/seam.ts`, `docs/setup/updating.md`, "The Updates panel"). A field that does not read refuses the whole answer, a sentence
+ * `src/chat/seam.ts`, `docs/setup/updating.md`, "The Updates panel"). A field that does not read refuses the whole answer (but `declaration`, which reads as `unknown`), a sentence
  * longer than the host contract takes is cut, and a relay that does not read is left out of the list.
  */
 import { isRecord } from "../shared/reading/ids.ts";
@@ -24,6 +24,23 @@ export type UpdatesPhase =
   | { readonly kind: "restarting"; readonly version: string; readonly note: string | null }
   | { readonly kind: "failed"; readonly version: string; readonly text: string };
 
+/** The parts of Pardner that work together: this app, a bot and the relay between them. */
+export const PART_NAMES = ["app", "bot", "relay"] as const;
+export type PartName = (typeof PART_NAMES)[number];
+
+/** For each part, the oldest version of each other part that it works with; what is not there has no minimum. */
+export type Requires = { readonly [part in PartName]?: { readonly [other in PartName]?: string } };
+
+/**
+ * What the newer version declares it needs of the other parts (`Declaration` of `src/requires.ts`), with the version it was read for: `none`
+ * declared, `declared` with minimums, or `unknown` when the bot could not read it or the answer's field does not read.
+ */
+export type Declared = { readonly version: string } & (
+  | { readonly kind: "declared"; readonly requires: Requires }
+  | { readonly kind: "none" }
+  | { readonly kind: "unknown" }
+);
+
 export interface UpdatesState {
   readonly installed: string;
   readonly newer: string | null;
@@ -33,6 +50,8 @@ export interface UpdatesState {
   readonly blocked: { readonly kind: BlockedKind; readonly text: string } | null;
   readonly build: string | null;
   readonly relays: readonly { name: string; version: string }[];
+  /** None for a bot older than the field. */
+  readonly declaration?: Declared;
 }
 
 export type UpdateOutcome =
@@ -70,6 +89,36 @@ function phaseOf(value: unknown): UpdatesPhase | undefined {
   }
   const text = value.kind === "failed" ? sentence(value.text, MOST_SENTENCE) : undefined;
   return text === undefined ? undefined : { kind: "failed", version: at, text };
+}
+
+const UNREAD: Declared = { version: "", kind: "unknown" };
+
+/**
+ * The declaration of the newer version. One that does not read is `unknown`, not a refusal of the answer: it only means the update cannot be
+ * checked. A part the app has no name for is left out, so a later release may name another.
+ */
+function declarationOf(value: unknown): Declared {
+  if (!isRecord(value)) return UNREAD;
+  const at = version(value.version);
+  if (at === undefined) return UNREAD;
+  if (value.kind === "none" || value.kind === "unknown") return { version: at, kind: value.kind };
+  if (value.kind !== "declared" || !isRecord(value.requires)) return UNREAD;
+  const requires: { [part in PartName]?: { [other in PartName]?: string } } = {};
+  for (const part of PART_NAMES) {
+    const minimums = value.requires[part];
+    if (minimums === undefined) continue;
+    if (!isRecord(minimums)) return UNREAD;
+    const read: { [other in PartName]?: string } = {};
+    for (const other of PART_NAMES) {
+      const minimum = minimums[other];
+      if (minimum === undefined) continue;
+      const at = version(minimum);
+      if (at === undefined) return UNREAD;
+      read[other] = at;
+    }
+    requires[part] = read;
+  }
+  return { version: at, kind: "declared", requires };
 }
 
 function relaysOf(value: unknown): UpdatesState["relays"] {
@@ -121,6 +170,7 @@ function stateOf(value: unknown): UpdatesState | undefined {
     blocked,
     build,
     relays: relaysOf(value.relays),
+    ...(value.declaration !== undefined && { declaration: declarationOf(value.declaration) }),
   };
 }
 

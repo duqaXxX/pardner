@@ -1180,6 +1180,8 @@ test("the versions' state has limits: a version is 1 to 64 units, a list of bots
   assert.equal(tell.is(told(...Array.from({ length: 257 }, () => bot({})))), false);
   const relays = (count: number) =>
     Array.from({ length: count }, () => ({ name: "r", version: "0.1.0" }));
+  for (const kind of ["too-old", "unknown"])
+    assert.equal(tell.is(told(bot({ compat: { kind, text: "a".repeat(2000) } }))), true, kind);
   assert.equal(tell.is(told(bot({ relays: relays(64) }))), true);
   assert.equal(tell.is(told(bot({ relays: relays(65) }))), false);
   for (const over of [
@@ -1188,6 +1190,10 @@ test("the versions' state has limits: a version is 1 to 64 units, a list of bots
     { newer: "1".repeat(65) },
     { checkFailure: "a".repeat(501) },
     { blocked: "a".repeat(2001) },
+    { compat: { kind: "too-old", text: "a".repeat(2001) } },
+    { compat: { kind: "fine", text: "a" } },
+    { compat: { kind: "unknown" } },
+    { compat: "blocked" },
     { refusal: "a".repeat(2001) },
     { phase: { kind: "paused" } },
     { phase: { kind: "failed", version: "0.1.0" } },

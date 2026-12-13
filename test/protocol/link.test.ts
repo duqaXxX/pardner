@@ -2158,3 +2158,203 @@ test("bot lights 3.4: a bot's link sends no watch at rest, after a network chang
   assert.deepEqual(watches(a.link.networkUp(5)), []);
   assert.deepEqual(watches(a.link.tick(600_000)), []);
 });
+
+// Relay version design 6 and 7 (unit 4, step 4): an app's link asks the relay's version beside `watch`.
+const about = (fx: Effect[]) => sends(fx).filter((f) => f.type === "about");
+const marks = (fx: Effect[]) => fx.filter((e) => e.do === "silent");
+const told = (fx: Effect[]) => fx.filter((e) => e.do === "deliver" && e.out.do === "about");
+const IS: Frame = { type: "about-is", version: "0.17.0" };
+
+/** The connection `conn` of an app's link dialled again after the last one ended, and brought to rest. */
+function restAgain(a: ReturnType<typeof appRig>, conn: number, now: number): Effect[] {
+  a.link.tick(now);
+  a.hello(now, conn);
+  return a.give(conn, [a.s.wire.served(), ...a.read()], now + 1);
+}
+
+test("relay version 6: an app's link sends about beside watch at its first rest of the connection, and watch stays the last frame", () => {
+  const a = appRig();
+  a.link.start(0);
+  a.hello(0);
+  const served = a.give(1, [a.s.wire.served()], 1);
+  assert.deepEqual(about(served), [], "not before the read is answered");
+  const rested = a.give(1, a.read(), 2);
+  assert.deepEqual(
+    sends(rested).filter((f) => f.type === "about" || f.type === "watch"),
+    [{ type: "about" }, { type: "watch" }],
+  );
+  assert.deepEqual(sends(rested).at(-1), { type: "watch" });
+});
+
+test("relay version 6: about goes once on a connection, not at a later rest, a network change or a probe", () => {
+  const a = appRig();
+  a.toRest(0);
+  a.give(1, [IS], 2);
+  const from = a.s.wire.items.length;
+  a.s.wire.put(4, prompt(a.s, a.epoch, fill(30, 16), 1));
+  assert.deepEqual(about(a.give(1, a.s.wire.push(from), 100)), []);
+  assert.deepEqual(about(a.link.networkUp(200)), []);
+  assert.deepEqual(about(a.link.tick(600_000)), []);
+});
+
+test("relay version 6: a bot's link sends no about", () => {
+  const a = rig();
+  assert.deepEqual(about(a.toRest(0)), []);
+});
+
+test("relay version 6: an about-is the link asked for is delivered as the version, and the connection stays", () => {
+  const a = appRig();
+  a.toRest(0);
+  const fx = a.give(1, [IS], 5);
+  assert.deepEqual(told(fx), [{ do: "deliver", out: { do: "about", version: "0.17.0" } }]);
+  assert.equal(a.link.state, "rest");
+  assert.deepEqual(marks(fx), []);
+  assert.equal(
+    fx.some((e) => e.do === "close"),
+    false,
+  );
+});
+
+test("relay version 6: a second about-is on a connection that asked is taken as the model takes it, and the connection stays", () => {
+  const a = appRig();
+  a.toRest(0);
+  a.give(1, [IS], 5);
+  const fx = a.give(1, [{ type: "about-is", version: "0.18.0" }], 6);
+  assert.deepEqual(told(fx), [{ do: "deliver", out: { do: "about", version: "0.18.0" } }]);
+  assert.equal(a.link.state, "rest");
+  assert.equal(
+    fx.some((e) => e.do === "close"),
+    false,
+  );
+});
+
+test("relay version 6 (A5): an about-is on a connection that sent no about drops it, delivers nothing and dials again", () => {
+  // A bot's link never sends about.
+  const bot = rig();
+  bot.toRest(0);
+  const fx = bot.give(1, [IS], 50);
+  assert.deepEqual(
+    fx.filter((e) => e.do !== "wake"),
+    [{ do: "close", conn: 1 }],
+  );
+  assert.equal(bot.link.state, "waiting", "not the final fault");
+  assert.notEqual(bot.link.reading.state, "fault");
+  assert.deepEqual(dials(bot.link.tick(50 + 1000)), [{ do: "dial", conn: 2, purpose: "active" }]);
+  // An app's link before its first rest has not sent it either.
+  const app = appRig();
+  app.link.start(0);
+  app.hello(0);
+  const early = app.give(1, [app.s.wire.served(), IS], 1);
+  assert.deepEqual(told(early), []);
+  assert.equal(
+    early.some((e) => e.do === "close"),
+    true,
+  );
+  assert.equal(app.link.state, "waiting");
+});
+
+test("relay version 6 (A5): an about-is after the proof but before served is dropped with the connection", () => {
+  const a = appRig();
+  a.link.start(0);
+  a.hello(0);
+  const fx = a.give(1, [IS], 1);
+  assert.deepEqual(told(fx), []);
+  assert.equal(a.link.state, "waiting");
+});
+
+test("relay version 7: an about the relay answers with a close gives one drop, then the mark, and the next connection sends no about", () => {
+  const a = appRig();
+  const rested = a.toRest(0);
+  assert.equal(about(rested).length, 1);
+  const closed = a.link.closed(1, 10);
+  assert.deepEqual(marks(closed), [{ do: "silent", silent: true }]);
+  assert.equal(a.link.state, "waiting", "one drop");
+  const next = restAgain(a, 2, 1010);
+  assert.deepEqual(about(next), [], "a relay marked silent is not asked");
+  assert.deepEqual(
+    sends(next).filter((f) => f.type === "watch"),
+    [{ type: "watch" }],
+    "watch still goes",
+  );
+});
+
+test("relay version 7: the next end outside the window clears the mark, and the connection after it asks again", () => {
+  const a = appRig();
+  a.toRest(0);
+  a.link.closed(1, 10);
+  restAgain(a, 2, 1010);
+  const cleared = a.link.closed(2, 2000);
+  assert.deepEqual(marks(cleared), [{ do: "silent", silent: false }]);
+  assert.deepEqual(about(restAgain(a, 3, 4000)), [{ type: "about" }]);
+});
+
+test("relay version 7: a close after the answer is outside the window and sets no mark", () => {
+  const a = appRig();
+  a.toRest(0);
+  a.give(1, [IS], 5);
+  const closed = a.link.closed(1, 10);
+  assert.deepEqual(marks(closed), []);
+  assert.deepEqual(about(restAgain(a, 2, 1010)), [{ type: "about" }]);
+});
+
+test("relay version 7: a mark is told when it changes, not at each end", () => {
+  const a = appRig();
+  a.toRest(0);
+  a.link.closed(1, 10);
+  restAgain(a, 2, 1010);
+  a.link.closed(2, 2000); // clears
+  restAgain(a, 3, 4000);
+  a.give(3, [IS], 4002);
+  assert.deepEqual(marks(a.link.closed(3, 4010)), [], "answered, never set: nothing to tell");
+});
+
+test("relay version 7: every kind of end between the ask and the answer sets the mark: a deadline and a frame that does not decode", () => {
+  const late = appRig();
+  late.toRest(0);
+  late.link.tick(600_000); // the probe is sent: nothing answers it
+  assert.deepEqual(marks(late.link.tick(630_000)), [{ do: "silent", silent: true }]);
+  const bad = appRig();
+  bad.toRest(0);
+  const fx = bad.link.received(1, new Uint8Array([0, 0, 0, 1, 0xff]), 5);
+  assert.deepEqual(marks(fx), [{ do: "silent", silent: true }]);
+});
+
+test("relay version 7: a persist that fails inside the window drops the connection and sets the mark, though no end ran", () => {
+  const a = appRig();
+  a.toRest(0);
+  const from = a.s.wire.items.length;
+  a.s.wire.put(4, prompt(a.s, a.epoch, fill(30, 16), 1));
+  const held = a.chunk(1, a.s.wire.push(from), 100);
+  assert.equal(
+    held.some((e) => e.do === "persist"),
+    true,
+  );
+  const failed = a.link.persisted(false, 101);
+  assert.deepEqual(dos(failed).slice(0, 1), ["close"]);
+  assert.deepEqual(marks(failed), [{ do: "silent", silent: true }]);
+  assert.equal(a.link.state, "waiting");
+});
+
+test("relay version 7: a persist that fails after the answer sets no mark", () => {
+  const a = appRig();
+  a.toRest(0);
+  a.give(1, [IS], 5);
+  const from = a.s.wire.items.length;
+  a.s.wire.put(4, prompt(a.s, a.epoch, fill(30, 16), 1));
+  a.chunk(1, a.s.wire.push(from), 100);
+  assert.deepEqual(marks(a.link.persisted(false, 101)), []);
+});
+
+test("relay version 7: a drop before the first rest, with about never sent, sets no mark", () => {
+  const a = appRig();
+  a.link.start(0);
+  a.hello(0);
+  a.give(1, [a.s.wire.served()], 1);
+  assert.deepEqual(marks(a.link.closed(1, 2)), []);
+});
+
+test("relay version 7: a stop is no end the mark follows", () => {
+  const a = appRig();
+  a.toRest(0);
+  assert.deepEqual(marks(a.link.stop(5)), []);
+});

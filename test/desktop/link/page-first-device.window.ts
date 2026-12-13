@@ -277,10 +277,16 @@ test("a page sets up a first device on a fresh relay, and a restarted app stays 
     first.heard.slice(0, paired).some((h) => h.event === "phase" && h.value.is === "enrolling"),
     "enrolling comes before paired",
   );
+  // The relay answers the app's `about` at about this time: the version is waited for, and the rest is what the owner set up.
+  await first.until(
+    "the relay's version",
+    (h) => h.event === "relay" && typeof h.value.relay?.version === "string",
+  );
   const relayNow = first.heard.findLast((h) => h.event === "relay")?.value;
+  assert.equal(typeof relayNow?.relay?.version, "string");
   assert.deepEqual(relayNow, {
     reachable: true,
-    relay: { address: form.address, key: form.relayKey },
+    relay: { address: form.address, key: form.relayKey, version: relayNow?.relay?.version },
   });
   assert.equal(await first.call("recoveryKey"), null, "no sheet shows: the key is given no more");
   await first.close();

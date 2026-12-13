@@ -23,6 +23,7 @@ import type {
   QuestionRequest,
   UsageLimit,
 } from "../agent/seam.ts";
+import type { Declaration } from "../requires.ts";
 
 export type { AgentAccount, ModelInfo, UsageLimit } from "../agent/seam.ts";
 
@@ -1436,6 +1437,12 @@ export interface UpdatesPanel {
   readonly build: string | null;
   /** The services loaded from this daemon's copy, running or not; empty when none is. */
   readonly jobs: readonly UpdatesJob[];
+  /**
+   * What `newer` declares it needs of the other parts, read from npm with the last check and kept
+   * for the version it belongs to; absent when no version is newer or none was read for it. An
+   * app that does not know the field skips it.
+   */
+  readonly declaration?: Declaration & { readonly version: string };
 }
 
 /**

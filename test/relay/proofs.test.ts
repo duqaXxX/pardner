@@ -49,6 +49,7 @@ async function relayOf(r: Rig, figures: Partial<typeof FIGURES> = {}, serving = 
     relayPublic: r.publicKey,
     limits,
     log: r.s.log,
+    version: "0.17.0",
     serving: serving
       ? {
           seq: r.seq,

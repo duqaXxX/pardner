@@ -85,6 +85,8 @@ export type Out =
   | { do: "rest"; first: boolean }
   /** The bots of the person the relay says are connected, as it says it (bot lights design 3.4): an app's alone, a bot's link never reaches it. */
   | { do: "present"; bots: Bytes[] }
+  /** The version the relay reported (relay version design 6): an app's alone, taken only on a connection that asked for it. */
+  | { do: "about"; version: string }
   | { do: "give-back"; head: RelayHead; sig: Bytes }
   | { do: "refused"; reason: 1 | 2 | 3 | 5 }
   | { do: "put-back" }
@@ -333,7 +335,8 @@ export class Reading {
   take(f: Frame): Out[] {
     if (["put-back", "fault", "giving-back"].includes(this.#state)) return [];
     // Like an item, what answers a read is taken once the relay has answered the proof: a `head` (and `seals`, `position`) before `served` is dropped with no output, its signature unchecked, and a relay at fault is faulted on its first head after `served`.
-    if (!this.#served && ["position", "seals", "head", "present"].includes(f.type)) return [];
+    if (!this.#served && ["position", "seals", "head", "present", "about-is"].includes(f.type))
+      return [];
     switch (f.type) {
       case "served":
         return this.#serve(f.incarnation);
@@ -372,6 +375,8 @@ export class Reading {
         return this.#head(f.n, f.chain, f.sig);
       case "present":
         return [{ do: "present", bots: f.bots }];
+      case "about-is":
+        return [{ do: "about", version: f.version }];
       default:
         return [];
     }

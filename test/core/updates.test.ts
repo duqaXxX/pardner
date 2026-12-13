@@ -13,6 +13,7 @@ import {
   Updates,
   whyUnknown,
 } from "../../src/core/updates.ts";
+import type { Declaration } from "../../src/requires.ts";
 import { AsyncEvent, FakeClock } from "../support/fake-clock.ts";
 import { COPY, FakeUpdatesHost } from "../support/updates.ts";
 
@@ -429,4 +430,166 @@ test("why npm could not say is worded as the terminal words it", () => {
   assert.equal(whyUnknown({ kind: "permission", path: null }), "npm may not read what it needs");
   assert.equal(whyUnknown({ kind: "other", status: 3 }), "npm ended with status 3");
   assert.equal(whyUnknown({ kind: "other", status: null }), "npm ended with status unknown");
+});
+
+// ---- what the newer version declares it needs of the other parts
+
+const DECLARED: Declaration = { kind: "declared", requires: { bot: { app: "0.3.0" } } };
+
+test("a check that finds a newer version reads what it declares, once its version is known", async () => {
+  const { host, updates } = build();
+  host.declared = DECLARED;
+  assert.equal(updates.declaration, null, "nothing before a check");
+  await updates.check();
+  assert.deepEqual(updates.declaration, { version: "0.3.1", ...DECLARED });
+  assert.deepEqual(
+    host.calls.filter((call) => /^(latest|declaration)/.test(call)),
+    ["latest", "declaration 0.3.1"],
+  );
+  assert.ok(host.signals.some(({ call }) => call === "declaration"));
+});
+
+test("no newer version, no read: the declaration of a version the daemon already runs is not asked", async () => {
+  const { host, updates } = build();
+  host.newest = { version: "0.3.0" };
+  await updates.check();
+  assert.equal(updates.declaration, null);
+  assert.ok(!host.calls.some((call) => call.startsWith("declaration")));
+});
+
+test("a published version never changes, so a declaration read is kept and not asked again", async () => {
+  const { host, updates } = build();
+  host.declared = DECLARED;
+  await updates.check();
+  await updates.check();
+  assert.equal(host.calls.filter((call) => call.startsWith("declaration")).length, 1);
+  host.declared = { kind: "none" };
+  await updates.check();
+  assert.deepEqual(updates.declaration, { version: "0.3.1", ...DECLARED });
+  // A release that declares nothing is an answer too.
+  const second = build();
+  second.host.declared = { kind: "none" };
+  await second.updates.check();
+  await second.updates.check();
+  assert.equal(second.host.calls.filter((call) => call.startsWith("declaration")).length, 1);
+  assert.deepEqual(second.updates.declaration, { version: "0.3.1", kind: "none" });
+});
+
+test("an unknown declaration is asked again at the next check, and the answer replaces it", async () => {
+  const { host, updates } = build();
+  host.declared = { kind: "unknown" };
+  await updates.check();
+  assert.deepEqual(updates.declaration, { version: "0.3.1", kind: "unknown" });
+  host.declared = DECLARED;
+  await updates.check();
+  assert.deepEqual(updates.declaration, { version: "0.3.1", ...DECLARED });
+});
+
+test("a declaration belongs to the version it was read for: a newer latest hides it until it is read", async () => {
+  const { host, updates } = build();
+  host.declared = (version) =>
+    version === "0.3.1" ? DECLARED : { kind: "declared", requires: { bot: { app: "0.3.5" } } };
+  await updates.check();
+  host.newest = { version: "0.3.2" };
+  host.declared = { kind: "none" };
+  await updates.check();
+  assert.deepEqual(updates.declaration, { version: "0.3.2", kind: "none" });
+  // The latest falls back to a version the daemon runs: no newer one, no declaration.
+  host.newest = { version: "0.3.0" };
+  await updates.check();
+  assert.equal(updates.declaration, null);
+});
+
+test("a host that cannot read the declaration leaves the check whole: unknown, and no failure of the check", async () => {
+  const { host, updates } = build();
+  host.declarationThrows = new Error("boom");
+  assert.equal(await updates.check(), true);
+  assert.equal(updates.checkFailure, null);
+  assert.equal(updates.newer, "0.3.1");
+  assert.equal(updates.canUpdate, true);
+  assert.deepEqual(updates.declaration, { version: "0.3.1", kind: "unknown" });
+});
+
+test("a check that failed to find the latest asks no declaration and keeps the last one for the version it knows", async () => {
+  const { host, updates } = build();
+  host.declared = DECLARED;
+  await updates.check();
+  host.newest = { failure: { kind: "network" } };
+  await updates.check();
+  assert.equal(host.calls.filter((call) => call.startsWith("declaration")).length, 1);
+  assert.deepEqual(updates.declaration, { version: "0.3.1", ...DECLARED });
+});
+
+/** Lets the event loop turn until `condition` holds (the host's read has started), a bounded number of turns. */
+async function reaches(condition: () => boolean): Promise<void> {
+  for (let turn = 0; turn < 100 && !condition(); turn += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(condition(), "the condition was never reached");
+}
+
+test("a version is not offered before its declaration is read: no state shows a newer version with none", async () => {
+  const { host, updates } = build();
+  host.declared = DECLARED;
+  let release: () => void = () => {};
+  host.declarationHold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const checking = updates.check();
+  await reaches(() => host.calls.includes("declaration 0.3.1"));
+  // The read is under way: the version is not offered yet, so a page asked now sees neither.
+  assert.equal(updates.newer, null);
+  assert.equal(updates.declaration, null);
+  assert.equal(updates.line(), null);
+  release();
+  await checking;
+  assert.equal(updates.newer, "0.3.1");
+  assert.deepEqual(updates.declaration, { version: "0.3.1", ...DECLARED });
+});
+
+test("while the declaration of a later version is read the version already offered keeps its own", async () => {
+  const { host, updates } = build();
+  host.declared = DECLARED;
+  await updates.check();
+  host.newest = { version: "0.3.2" };
+  host.declared = { kind: "none" };
+  let release: () => void = () => {};
+  host.declarationHold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const checking = updates.check();
+  await reaches(() => host.calls.includes("declaration 0.3.2"));
+  assert.equal(updates.newer, "0.3.1");
+  assert.deepEqual(updates.declaration, { version: "0.3.1", ...DECLARED });
+  release();
+  await checking;
+  assert.equal(updates.newer, "0.3.2");
+  assert.deepEqual(updates.declaration, { version: "0.3.2", kind: "none" });
+});
+
+test("a later version's declaration lands in the same step as its version: no instant shows the old offer with none", async () => {
+  const { host, updates } = build();
+  host.declared = DECLARED;
+  await updates.check();
+  host.newest = { version: "0.3.2" };
+  host.declared = { kind: "none" };
+  let release: () => void = () => {};
+  host.declarationHold = new Promise((resolve) => {
+    release = resolve;
+  });
+  let done = false;
+  const checking = updates.check().then(() => {
+    done = true;
+  });
+  await reaches(() => host.calls.includes("declaration 0.3.2"));
+  // Sampled at every microtask until the check ends: the pair read together is always a pair.
+  const seen = new Set<string>();
+  const sample = (turns: number) => {
+    seen.add(`${updates.newer}:${updates.declaration?.version ?? "none"}`);
+    if (!done && turns < 1000) queueMicrotask(() => sample(turns + 1));
+  };
+  release();
+  queueMicrotask(() => sample(0));
+  await checking;
+  assert.deepEqual([...seen].sort(), ["0.3.1:0.3.1", "0.3.2:0.3.2"]);
 });

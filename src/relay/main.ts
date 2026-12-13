@@ -16,6 +16,7 @@ import { Proofs } from "./proofs.ts";
 import { nodeSeam, type Seam, StorageFailed } from "./round.ts";
 import { createServer } from "./server.ts";
 import { start } from "./start.ts";
+import { relayVersion } from "./version.ts";
 
 /** What `run` takes from the process: replaced by a test. */
 export interface MainDeps {
@@ -29,6 +30,8 @@ export interface MainDeps {
   expireMs: number;
   /** The period of the line that counts refused proofs and dropped connections (design 7). */
   tallyMs: number;
+  /** The version of the package the relay runs from, read once at the start (relay version design 4, A3). */
+  version: () => string | null;
   /** The limits' figures: a replay that reconnects often raises them (scripted device design 5.4). */
   figures: typeof FIGURES;
 }
@@ -74,6 +77,7 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
     expireMs: EXPIRE_MS,
     tallyMs: TALLY_MS,
     figures: FIGURES,
+    version: relayVersion,
     ...given,
   };
   const log = createLog(deps.err);
@@ -106,6 +110,8 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
   let server: ReturnType<typeof createServer> | undefined;
   let expiry: NodeJS.Timeout | undefined;
   let tally: NodeJS.Timeout | undefined;
+  // Once, before the loop that starts the relay: the version of the code that runs, also when the copy on disk is replaced later.
+  const version = deps.version();
   try {
     let said = "";
     for (;;) {
@@ -120,7 +126,11 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
         return 1;
       }
       if (started.state !== "waiting") {
-        log.info(started.state === "serving" ? "serving" : "failed closed: serving nothing");
+        log.info(
+          started.state === "serving"
+            ? `serving, version ${version ?? "unreadable"}`
+            : "failed closed: serving nothing",
+        );
         // A failed-closed relay listens too (design 5.1): every proof is answered `refused 6`.
         try {
           const limits = new Limits(deps.seam.now, deps.figures);
@@ -136,6 +146,7 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
             relayPublic: relayPublicKey(started.key),
             limits,
             log,
+            version,
             serving:
               started.state === "serving"
                 ? {

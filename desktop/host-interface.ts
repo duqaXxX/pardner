@@ -274,6 +274,11 @@ const versionsBot = object({
   ),
   /** Why this bot cannot be updated from the app, as its own sentence. */
   blocked: maybe(text(2000)),
+  /**
+   * What the app's own check of the newer version against the versions it knows says, when it says something: `too-old` (another part must
+   * be updated first, so the button is off) or `unknown` (a version is not known, so a warning and the button stays).
+   */
+  compat: maybe(object({ kind: union(word("too-old"), word("unknown")), text: text(2000) })),
   /** The relay services that run from the bot's copy. */
   relays: list(object({ name: text(256, 1), version: versionText }), 64),
   /** What is shown is the last known: the bot is offline, or the link is not connected. */
@@ -948,7 +953,11 @@ export interface Events {
   "link:gate": "paired" | "starting" | "not-ready"; // what the menu panel needs of the phase
   "link:light": "connected" | "reconnecting" | "unreached" | "other-key" | "ended";
   "link:present": string[] | null; // the bots the relay says are connected; null when not known
-  "link:relay": { reachable: boolean; relay?: { address: string; key: string } };
+  // `version`: what the relay reported of itself, absent while it is not known; `silent`: the relay did not answer the ask, so it never will until the mark clears
+  "link:relay": {
+    reachable: boolean;
+    relay?: { address: string; key: string; version?: string; silent?: true };
+  };
   "link:devices": DevicesState;
   "link:channels": ChannelsState;
   "link:reading": Reading;

@@ -221,6 +221,27 @@ test("the questions go to npm with this process's entry and version", async (t) 
   for (const given of machine.npmSignals) assert.equal(given, signal);
 });
 
+test("the declaration of a version is asked of npm for that version alone, with the signal", async (t) => {
+  const { host, machine } = setup(t);
+  machine.newest = "0.3.1";
+  const { signal } = new AbortController();
+  assert.deepEqual(await host.declaration("0.3.1", signal), { kind: "none" });
+  machine.declaration = '{"requires":{"bot":{"app":"0.3.0"}}}';
+  assert.deepEqual(await host.declaration("0.3.1", signal), {
+    kind: "declared",
+    requires: { bot: { app: "0.3.0" } },
+  });
+  // A version npm does not have, and a range, are unknown.
+  assert.deepEqual(await host.declaration("9.9.9", signal), { kind: "unknown" });
+  assert.deepEqual(await host.declaration("^0.3.0", signal), { kind: "unknown" });
+  assert.deepEqual(machine.npm, [
+    ["view", "pardner@0.3.1", "pardner", "--json"],
+    ["view", "pardner@0.3.1", "pardner", "--json"],
+    ["view", "pardner@9.9.9", "pardner", "--json"],
+  ]);
+  for (const given of machine.npmSignals) assert.equal(given, signal);
+});
+
 test("an entry file that is gone is a copy being replaced, not a copy outside the global folder", async (t) => {
   const { host, machine } = setup(t);
   machine.newest = "0.3.1";

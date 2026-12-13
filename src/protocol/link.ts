@@ -99,6 +99,9 @@ export class Link {
   #seen = 0; // the last frame received, before rest
   #asked = false; // a keepalive or probe read waits for its `position`
   #watched = false; // the current connection sent `watch`: an app's link, from its first rest (bot lights design 3.4)
+  #aboutSent = false; // the current connection sent `about`: an `about-is` is taken on it alone (relay version design 4, A5)
+  #aboutOpen = false; // it was sent and no `about-is` came yet: the window in which an end marks the relay silent
+  #silent = false; // the last end of a connection was inside that window: the next connection sends no `about` (memory only)
   #delay: number;
   #slow = false; // the last refusal asks again every `ask`
   #reqs: Requests; // the requests in flight, each with its own deadline
@@ -381,6 +384,7 @@ export class Link {
 
   #dial(purpose: "active" | "upload" | "recover", now: number, fx: Effect[]): void {
     [this.#conn, this.#proven, this.#carried, this.#watched] = [++this.#count, false, false, false];
+    [this.#aboutSent, this.#aboutOpen] = [false, false];
     this.#s = { active: "dialing", upload: "uploading", recover: "recovering" }[
       purpose
     ] as LinkState;
@@ -550,6 +554,9 @@ export class Link {
     this.#seen = now;
     // Nothing asked for it, as for a frame that does not decode: the connection is dropped and dialled again, no fault (bot lights design 3.4).
     if (f.type === "present" && !this.#watched) return void this.#end(now, fx, true);
+    // The same for an `about-is` of a connection that sent no `about`; a second one after the answer is taken, as the model takes it.
+    if (f.type === "about-is" && !this.#aboutSent) return void this.#end(now, fx, true);
+    if (f.type === "about-is") this.#aboutOpen = false; // before the Reading takes it: a close right after is outside the window
     if (f.type === "served" && this.#recover?.reset) {
       this.#recover = undefined; // the reset is in the log: an ordinary link from here
       fx.push({ do: "recovered" });
@@ -567,6 +574,11 @@ export class Link {
       else {
         if (this.#s !== "proving" || f.type === "served") this.#s = r.state;
         if (this.#s === "rest" && this.#o.keys.kind === "app" && !this.#watched) {
+          // Beside `watch`, unless the last connection ended asking and unanswered: an older relay closes on it (design 7).
+          if (!this.#silent) {
+            this.#send({ type: "about" }, later);
+            [this.#aboutSent, this.#aboutOpen] = [true, true];
+          }
           this.#send({ type: "watch" }, later);
           this.#watched = true;
         }
@@ -687,6 +699,10 @@ export class Link {
   /** Answers, tells the Reading, then dials the upload, stops, or waits. */
   #drop(now: number, fx: Effect[], close: boolean | string, refused?: number): void {
     const r = this.reading;
+    // Every end of a connection reaches here, a failed persist's too: the mark is the window's value at this end, and the one
+    // upload and recovery connections never open clears it (relay version design 7).
+    const [was, mark] = [this.#silent, this.#aboutOpen];
+    [this.#silent, this.#aboutOpen] = [mark, false];
     if (close)
       fx.push({
         do: "close",
@@ -694,6 +710,7 @@ export class Link {
         ...(close === true ? {} : { why: close }),
         ...(refused === undefined ? {} : { refused }),
       });
+    if (mark !== was) fx.push({ do: "silent", silent: mark });
     this.#teardown(fx);
     if (r.state !== "giving-back") r.dropped();
     if (r.state === "put-back" || r.state === "fault") [this.#s] = [r.state, this.#abandon(fx)];

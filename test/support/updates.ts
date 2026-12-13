@@ -26,6 +26,7 @@ import type {
   Report,
   ServiceManager,
 } from "../../src/host/service/seam.ts";
+import type { Declaration } from "../../src/requires.ts";
 import type { UpdateMachine } from "../../src/updates-host.ts";
 import { packageVersion } from "../../src/version.ts";
 
@@ -42,6 +43,12 @@ export class FakeUpdatesHost implements UpdatesHost {
   logFile = "/fake/logs/pardner.log";
   /** `latest()` answers this. */
   newest: { version: string } | { failure: UpdateFailure } = { version: "0.3.1" };
+  /** `declaration()` answers this, whichever version is asked; a function decides per version. */
+  declared: Declaration | ((version: string) => Declaration) = { kind: "none" };
+  /** `declaration()` throws this while it is set. */
+  declarationThrows: Error | null = null;
+  /** While set, `declaration()` waits for it: the test holds the read under way. */
+  declarationHold: Promise<void> | null = null;
   /** `updatable()` answers this. */
   copy: { copy: string } | { refusal: NotUpdatable } | { swapping: true } = { copy: COPY };
   /** `copyVersion()` answers this. */
@@ -74,6 +81,14 @@ export class FakeUpdatesHost implements UpdatesHost {
     this.calls.push("latest");
     this.signals.push({ call: "latest", signal });
     return this.newest;
+  }
+
+  async declaration(version: string, signal: AbortSignal): Promise<Declaration> {
+    this.calls.push(`declaration ${version}`);
+    this.signals.push({ call: "declaration", signal });
+    if (this.declarationHold !== null) await this.declarationHold;
+    if (this.declarationThrows !== null) throw this.declarationThrows;
+    return typeof this.declared === "function" ? this.declared(version) : this.declared;
   }
 
   async updatable(
@@ -219,6 +234,8 @@ export class FakeMachine implements UpdateMachine {
   newest: string | null = null;
   /** The versions `npm view pardner@<version>` finds, besides `newest`. */
   readonly published = new Set<string>();
+  /** What `npm view pardner@<version> pardner --json` prints for a published version: the field as text; empty prints nothing, as a release with no field. */
+  declaration = "";
   /** The version an install leaves in the copy; `null`: the one asked. */
   leaves: string | null = null;
   /** The status an install ends with. */
@@ -268,6 +285,12 @@ export class FakeMachine implements UpdateMachine {
         return this.newest === null ? refused("ECONNREFUSED") : ok(JSON.stringify(this.newest));
       }
       const version = spec.replace(/^pardner@/, "");
+      // The field of the release, not its version: `npm view pardner@<version> pardner --json`.
+      if (rest[1] === "pardner") {
+        return this.published.has(version) || version === this.newest
+          ? ok(this.declaration)
+          : refused("E404");
+      }
       return this.published.has(version) || version === this.newest
         ? ok(JSON.stringify(version))
         : refused("E404");

@@ -35,7 +35,8 @@ function rig(t: TestContext, options: { light?: Events["link:light"]; online?: b
   let light: Events["link:light"] = options.light ?? "connected";
   let present: string[] | null = options.online === false ? [] : [BOT];
   const listeners = new Set<() => void>();
-  const world = () => ({ light, present, devices: r.link.get().devices });
+  let relay: Events["link:relay"]["relay"];
+  const world = () => ({ light, present, devices: r.link.get().devices, relay });
   r.link.subscribe(() => {
     for (const listener of listeners) listener();
   });
@@ -107,6 +108,11 @@ function rig(t: TestContext, options: { light?: Events["link:light"]; online?: b
     },
     setPresent(next: string[] | null) {
       present = next;
+      change();
+    },
+    /** What the relay told of itself: its version, or the mark that it reports none. */
+    setRelay(next: { version?: string; silent?: true } | undefined) {
+      relay = next && { address: "relay.example:8443", key: "04ab", ...next };
       change();
     },
     /** Moves the clock, running each timer that falls due. */
@@ -547,4 +553,134 @@ test("a stopped model asks nothing and tells nothing more", async (t) => {
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(m.r.sent.length, 1);
   assert.equal(m.told.length, told);
+});
+
+// ---- the check of an update against what the app knows of the other parts
+
+const needs = (requires: object, more: Record<string, unknown> = {}) => ({
+  declaration: { version: "0.18.0", kind: "declared", requires },
+  ...more,
+});
+
+test("an update that needs a newer app is blocked with the sentence that says so, and a press asks nothing", async (t) => {
+  const m = await readied(t, needs({ bot: { app: "0.17.0" } }));
+  m.model.setApp("0.16.0");
+  assert.deepEqual(m.bot().compat, {
+    kind: "too-old",
+    text: "Version 0.18.0 of the bot needs the app at 0.17.0 or later, and the app is 0.16.0. Update the app first.",
+  });
+  m.model.update(BOT);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 1, "nothing but the read");
+  assert.equal(m.bot().asking, false);
+  // The app updated: the same answer is no longer in the way, and the press is sent.
+  m.model.setApp("0.17.0");
+  assert.equal(m.bot().compat, undefined);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  assert.equal(m.r.sent[1]?.panel, "update");
+});
+
+test("the app's version read after the answer decides, and an app whose version is not known is a warning", async (t) => {
+  const m = await readied(t, needs({ bot: { app: "0.17.0" } }));
+  assert.equal(m.bot().compat?.kind, "unknown", "no app version yet");
+  assert.match(
+    m.bot().compat?.text ?? "",
+    /with the app: its version is not known here\. The update is not blocked\./,
+  );
+  m.model.update(BOT);
+  await m.r.requests(2);
+  assert.equal(m.r.sent[1]?.panel, "update", "a warning keeps the button");
+});
+
+test("a relay is not known yet: a minimum for it is a warning that keeps the button, and none is nothing", async (t) => {
+  const m = await readied(t, needs({ bot: { app: "0.17.0", relay: "0.17.0" } }));
+  m.model.setApp("0.17.0");
+  assert.deepEqual(m.bot().compat, {
+    kind: "unknown",
+    text: "Pardner cannot check that version 0.18.0 of the bot works with the relay: its version is not known here. The update is not blocked.",
+  });
+  const free = await readied(t, needs({ bot: { app: "0.17.0" } }));
+  free.model.setApp("0.17.0");
+  assert.equal(free.bot().compat, undefined);
+});
+
+test("a relay at a version below the minimum blocks the button with the sentence that says so, and a press asks nothing", async (t) => {
+  const m = await readied(t, needs({ bot: { app: "0.17.0", relay: "0.18.0" } }));
+  m.model.setApp("0.17.0");
+  m.setRelay({ version: "0.17.0" });
+  assert.deepEqual(m.bot().compat, {
+    kind: "too-old",
+    text: "Version 0.18.0 of the bot needs the relay at 0.18.0 or later, and the relay is 0.17.0. Update the relay first, by whoever runs it, by hand: `pardner update` on its machine.",
+  });
+  m.model.update(BOT);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.r.sent.length, 1, "nothing but the read");
+  // The relay was updated by hand: it reports the new version at its next connection, and the press goes.
+  m.setRelay({ version: "0.18.0" });
+  assert.equal(m.bot().compat, undefined);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  assert.equal(m.r.sent[1]?.panel, "update");
+});
+
+test("a relay that reports no version, or has not yet, is a warning that keeps the button", async (t) => {
+  const m = await readied(t, needs({ bot: { app: "0.17.0", relay: "0.18.0" } }));
+  m.model.setApp("0.17.0");
+  for (const relay of [undefined, { silent: true as const }, {}]) {
+    m.setRelay(relay);
+    assert.equal(m.bot().compat?.kind, "unknown", JSON.stringify(relay));
+    assert.match(m.bot().compat?.text ?? "", /with the relay: its version is not known here/);
+  }
+  m.model.update(BOT);
+  await m.r.requests(2);
+  assert.equal(m.r.sent[1]?.panel, "update", "a warning keeps the button");
+});
+
+test("a relay at or above the minimum passes, and one that reports no version needs no check when nothing asks of it", async (t) => {
+  const m = await readied(t, needs({ bot: { app: "0.17.0", relay: "0.17.0" } }));
+  m.model.setApp("0.17.0");
+  m.setRelay({ version: "0.17.0" });
+  assert.equal(m.bot().compat, undefined, "equal passes");
+  m.setRelay({ version: "0.19.0" });
+  assert.equal(m.bot().compat, undefined, "above passes");
+  const free = await readied(t, needs({ bot: { app: "0.17.0" } }));
+  free.model.setApp("0.17.0");
+  free.setRelay({ silent: true });
+  assert.equal(free.bot().compat, undefined);
+});
+
+test("nothing is said of a release that declares nothing, of a bot that predates the field, or of no newer version", async (t) => {
+  for (const more of [
+    { declaration: { version: "0.18.0", kind: "none" } },
+    {},
+    needs({ bot: { app: "9.0.0" } }, { newer: null }),
+  ]) {
+    const m = await readied(t, more);
+    m.model.setApp("0.1.0");
+    assert.equal(m.bot().compat, undefined, JSON.stringify(more));
+  }
+});
+
+test("a declaration that was not read, or that does not read, or that is for another version, is a warning", async (t) => {
+  for (const declaration of [
+    { version: "0.18.0", kind: "unknown" },
+    { version: "0.18.0", kind: "declared", requires: { bot: { app: "^0.17.0" } } },
+    { version: "0.18.0", kind: "declared" },
+    { version: "0.17.5", kind: "declared", requires: { bot: { app: "9.0.0" } } },
+  ]) {
+    const m = await readied(t, { declaration });
+    m.model.setApp("0.17.0");
+    assert.equal(m.bot().compat?.kind, "unknown", JSON.stringify(declaration));
+    assert.match(
+      m.bot().compat?.text ?? "",
+      /could not read what version 0\.18\.0 of the bot needs/,
+    );
+  }
+});
+
+test("an app version that is no version is a warning, never a pass", async (t) => {
+  const m = await readied(t, needs({ bot: { app: "0.17.0" } }));
+  m.model.setApp("dev");
+  assert.equal(m.bot().compat?.kind, "unknown");
 });

@@ -289,6 +289,56 @@ test(
   },
 );
 
+/** Serves a made directory until it listens, then stops it; what `version` was asked and what the relay logged. */
+async function serveVersion(version: () => string | null, madeLate = false) {
+  const dir = madeLate
+    ? join(tempDirSync("pardner-relay-"), "relay")
+    : tempDirSync("pardner-relay-");
+  if (!madeLate) makeRelayDir(dir);
+  else setTimeout(() => makeRelayDir(dir), 300);
+  let signal = () => {};
+  const serving = serveWith(dir, {
+    exec: () => {},
+    version,
+    signals: (handler) => {
+      signal = handler;
+      return () => {};
+    },
+  });
+  for (let i = 0; i < 100 && !serving.lines.join("\n").includes("listening on port"); i++)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  signal();
+  return { code: await serving.code, log: serving.lines.join("\n") };
+}
+
+test(
+  "the version is read once, before the relay starts, and logged beside serving (relay version design 4, A3)",
+  DARWIN,
+  async () => {
+    let reads = 0;
+    // A directory that is made after the start: the relay waits, and the loop that waits reads no version again.
+    const done = await serveVersion(() => {
+      reads++;
+      return "1.2.3";
+    }, true);
+    assert.equal(done.code, 0);
+    assert.equal(reads, 1);
+    assert.match(done.log, /waiting for init/);
+    assert.match(done.log, /INFO relay: serving, version 1\.2\.3\n.*listening on port/s);
+  },
+);
+
+test(
+  "a relay whose version is unreadable still serves, and says so (relay version design 4, A3)",
+  DARWIN,
+  async () => {
+    const done = await serveVersion(() => null);
+    assert.equal(done.code, 0);
+    assert.match(done.log, /serving, version unreadable/);
+    assert.match(done.log, /listening on port/);
+  },
+);
+
 /** Serves a made directory with `figures`, opens `count` connections with no proof, and returns for each whether the relay closed it. */
 async function closedOf(count: number, figures?: typeof FIGURES) {
   const dir = tempDirSync("pardner-relay-");

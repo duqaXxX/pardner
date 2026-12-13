@@ -10,6 +10,7 @@ import { toHex } from "../../../src/protocol/bytes.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
 import { fill } from "./driver-rig.ts";
 import {
+  about,
   delivered,
   devices,
   dialing,
@@ -22,6 +23,7 @@ import {
   refused,
   rest,
   rig,
+  silent,
   stored,
   unreached,
 } from "./pairing-rig.ts";
@@ -331,4 +333,56 @@ test("an event handled while an earlier one waits is handled after it", async ()
   release();
   await r.handled();
   assert.equal(r.last("link:light"), "connected");
+});
+
+test("the relay's version is told in the relay's state, from what the relay reported and nowhere stored", async () => {
+  const r = await paired();
+  assert.deepEqual(r.last("link:relay"), { reachable: true, relay: relayShown });
+  await lights(r, rest(), about("0.17.0"));
+  assert.deepEqual(r.last("link:relay"), {
+    reachable: true,
+    relay: { ...relayShown, version: "0.17.0" },
+  });
+  await lights(r, about("0.18.0"));
+  assert.equal(r.last("link:relay")?.relay?.version, "0.18.0", "the newest report is the one");
+});
+
+test("the relay's version survives a reconnection, and a mark of silence takes it back to unknown and says why", async () => {
+  const r = await paired();
+  await lights(r, rest(), about("0.17.0"), dialing, reached);
+  assert.equal(r.last("link:relay")?.relay?.version, "0.17.0", "no flicker while it redials");
+  await lights(r, silent(true));
+  assert.deepEqual(r.last("link:relay"), {
+    reachable: true,
+    relay: { ...relayShown, silent: true },
+  });
+  await lights(r, silent(false));
+  assert.deepEqual(
+    r.last("link:relay"),
+    { reachable: true, relay: relayShown },
+    "cleared, and the version is not known until the relay reports it",
+  );
+  await lights(r, about("0.17.0"));
+  assert.equal(r.last("link:relay")?.relay?.version, "0.17.0");
+});
+
+test("the relay's version and the mark go at a stop, with the connection they belong to", async () => {
+  const r = await paired();
+  await lights(r, rest(), about("0.17.0"));
+  assert.equal(r.last("link:relay")?.relay?.version, "0.17.0");
+  await r.stop();
+  assert.equal(r.last("link:relay")?.relay?.version, undefined);
+  const s = await paired();
+  await lights(s, silent(true));
+  assert.equal(s.last("link:relay")?.relay?.silent, true);
+  await s.stop();
+  assert.equal(s.last("link:relay")?.relay?.silent, undefined);
+});
+
+test("the relay's version is said only when it changes", async () => {
+  const r = await paired();
+  await lights(r, about("0.17.0"));
+  const before = r.told("link:relay").length;
+  await lights(r, about("0.17.0"), silent(false));
+  assert.equal(r.told("link:relay").length, before);
 });

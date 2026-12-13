@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { readDeclaration } from "../../src/requires.ts";
 
 // Plain JavaScript run on the runner's own node, loaded by URL with the types its JSDoc declares.
 const { assemble, publishedManifest, KEPT_FIELDS } = (await import(
@@ -49,6 +50,18 @@ test("the published package.json keeps what an install needs and nothing to buil
 test("a package.json missing a field the package needs is refused", () => {
   const { engines: _, ...partial } = MANIFEST;
   assert.throws(() => publishedManifest(partial), /package\.json has no engines/);
+});
+
+test("the published package.json carries the declaration of what the release needs of the other parts", () => {
+  const published = publishedManifest(MANIFEST);
+  assert.deepEqual(published.pardner, MANIFEST.pardner);
+  // A bot reads it from npm (`npm view pardner@<version> pardner`): it has to read as a declaration, with no minimum above this release.
+  assert.equal(readDeclaration(published.pardner, String(MANIFEST.version)).kind, "declared");
+});
+
+test("a package.json with no declaration is refused, as the published package would carry none", () => {
+  const { pardner: _, ...partial } = MANIFEST;
+  assert.throws(() => publishedManifest(partial), /package\.json has no pardner/);
 });
 
 test("npm's README links to GitHub by absolute URL, pinned to the version's tag", () => {

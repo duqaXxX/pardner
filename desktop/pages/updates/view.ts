@@ -2,6 +2,7 @@
  * The words and the buttons of the versions, for the pages that show them: Settings (About, Bots, Relay) and the sidebar's foot. A page
  * draws what these say and holds no rule of its own about when an update is offered.
  */
+import { isNewer, isVersion } from "../../../src/semver.ts";
 import type { BotVersion, Versions } from "../../host-interface.ts";
 
 /** What a bot that does not name `updates` is told: the sentence the bot itself gives. */
@@ -12,6 +13,27 @@ export const TERMINAL_SENTENCE =
 export const RELAY_BY_HAND =
   "A newer version is out. A relay is updated by hand, on the machine that runs it, with `pardner update`.";
 
+/**
+ * The notice of a relay that is behind the bots (relay version design 6): bot and relay are one package, so a bot on or able to update to
+ * a version above the relay's says the relay is to be updated, by hand. The highest of `newer ?? version` over the bots that carry no
+ * `build` (a dev pack may hold a version that is not published), skipping what is no version; none when no such bot is above the relay.
+ */
+export function relayBehind(
+  bots: readonly Pick<BotVersion, "version" | "newer" | "build">[],
+  relay: string | undefined,
+): string | undefined {
+  if (relay === undefined) return undefined;
+  let highest: string | undefined;
+  for (const { version, newer, build } of bots) {
+    const candidate = newer ?? version;
+    if (build !== undefined || candidate === undefined || !isVersion(candidate)) continue;
+    if (highest === undefined || isNewer(candidate, highest)) highest = candidate;
+  }
+  return highest !== undefined && isNewer(highest, relay)
+    ? `A bot is on or can update to ${highest}, and the relay is on ${relay}. A relay is updated by hand, on the machine that runs it, with \`pardner update\`.`
+    : undefined;
+}
+
 /** The part an update or a warning is about. */
 export type Part =
   | { readonly is: "bot"; readonly bot: BotVersion }
@@ -20,11 +42,14 @@ export type Part =
   | { readonly is: "link" };
 
 /**
- * Why `part` may not be updated, or why the app and the relay cannot work together: a sentence, or null for nothing against it. It is
- * null until the compatibility rule of unit 3 is written, which plugs in here: a button is drawn through `updateCall` and the
- * connection light's warning through this one.
+ * Why `part` may not be updated, or why the app and the relay cannot work together: a sentence, or null for nothing against it. A bot is
+ * blocked when the app's check of its newer version found another part too old (`compat`, `too-old`); a check that
+ * could not settle (`unknown`) is a warning and blocks nothing. The relay's version, from its own `about-is`, is one input of that
+ * check. The app has no button of its own yet, and the app and the relay are not judged against each other until the app reads the
+ * installed app's declaration.
  */
-export const updateBlock = (_part: Part): string | null => null;
+export const updateBlock = (part: Part): string | null =>
+  part.is === "bot" && part.bot.compat?.kind === "too-old" ? part.bot.compat.text : null;
 
 /** A version as a page shows it: `unknown` for none, and the commit of a development build. */
 export function versionWord(part: Pick<BotVersion, "version" | "build"> | undefined): string {
@@ -87,10 +112,16 @@ export function updateCall(
     : { label: "Update", disabled: true, reason };
 }
 
-/** Whether some bot has an update the owner can start from the app: the sidebar's dot, for the bots the notification counts. */
+/**
+ * Whether some bot has an update the owner can start from the app: the sidebar's dot, for the bots the notification counts. A bot whose
+ * update the check finds too old is left out: its button is off and its sentence says why, in About and Bots.
+ */
 export const anyUpdate = (versions: Versions | undefined): boolean =>
   versions?.bots.some(
-    (bot) => offered(bot) && (bot.phase.kind === "idle" || bot.phase.kind === "failed"),
+    (bot) =>
+      offered(bot) &&
+      bot.compat?.kind !== "too-old" &&
+      (bot.phase.kind === "idle" || bot.phase.kind === "failed"),
   ) ?? false;
 
 /** The sentences under a bot's version, each once: a refusal the bot repeats from `blocked` is one note, so the page's keys are unique. */
@@ -104,6 +135,9 @@ export function botNotes(bot: BotVersion): readonly string[] {
       : undefined,
     bot.blocked,
     updateCall(bot)?.reason,
+    // The block is said also while the bot is not connected, when its reason is that one instead; a note that repeats the reason is
+    // one note. A warning keeps the button on, and what could not be checked is said beside it.
+    offered(bot) && bot.compat !== undefined ? bot.compat.text : undefined,
     bot.old ? "What is shown is what it last said." : undefined,
   ].filter((note): note is string => note !== undefined);
   return [...new Set(notes)];

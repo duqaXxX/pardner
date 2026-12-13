@@ -44,6 +44,8 @@ export interface ProofsDeps {
   relayPublic: Bytes;
   limits: Limits;
   log: Log;
+  /** The version this start read, or null when it is unreadable (relay version design 4, A3). */
+  version: string | null;
   serving: Serving | null;
 }
 
@@ -83,6 +85,7 @@ export class Proofs {
       ? new Requests({
           serving: deps.serving,
           presence: this.#presence as Presence,
+          version: deps.version,
           silent: () => this.#silent,
           removed: (devices) => this.removed(devices),
           unchanged: () => this.#unchanged(),

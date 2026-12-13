@@ -14,11 +14,15 @@ export const UPDATES_NOTICE = "updates";
 export const NO_MAIN_WINDOW =
   "Pardner cannot ask this bot now: the main window is closed. Open it, then press Update again.";
 
-/** A part the owner can update from the app: it has a newer version, nothing keeps it from installing, it runs no dev pack and none is on its way. */
+/**
+ * A part the owner can update from the app: it has a newer version, nothing keeps it from installing, it runs no dev pack, the app's check
+ * finds no part too old for it, and none is on its way. A notice that sends the owner to a button that is off would be no help.
+ */
 const updatable = (bot: BotVersion): bot is BotVersion & { newer: string } =>
   bot.newer !== undefined &&
   bot.blocked === undefined &&
   bot.build === undefined &&
+  bot.compat?.kind !== "too-old" &&
   (bot.phase.kind === "idle" || bot.phase.kind === "failed");
 
 export interface VersionsDeps {

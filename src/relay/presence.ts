@@ -82,6 +82,11 @@ export class Presence {
     if (d?.kind === "bot") this.#changed(d.person, false);
   }
 
+  /** Whether `id` proved as an app on a connection that is served now: what `about` asks (relay version design 4, A1). */
+  isApp(id: Bytes): boolean {
+    return this.#devices.get(idKey(id))?.kind === "app";
+  }
+
   /**
    * A connection of `conn.device` asks for the set. Undefined when the device is no app, which the caller closes
    * the connection for (7.2); `gone` says whether the device is removed in memory.

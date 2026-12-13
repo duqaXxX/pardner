@@ -78,8 +78,14 @@ answers `updates.json` from what the daemon holds in memory, and asks npm for no
 | `blocked` | `{kind, text}`: `outside` when the copy updates outside the chat, `not-a-service` when no service runs this daemon, `by-hand` when a relay runs from the copy, `by-hand-unlisted` when the relay services could not be listed (sentences below); `null` otherwise |
 | `build` | The commit at HEAD of a pack made from a git checkout (`npm pack` in a clone), uncommitted edits not shown; `null` for a release |
 | `relays` | The relay services whose entry file is in the same copy as this bot's, running or not, each `{name, version}`; `[]` when none is, and absent from the answer of a bot that predates it |
+| `declaration` | What `newer` declares it needs of the other parts, with the `version` it was read for: `{version, kind: "declared", requires}`, `{version, kind: "none"}` (the release declares nothing) or `{version, kind: "unknown"}` (it could not be read); absent when no version is newer or none was read yet, and from the answer of a bot that predates it (see [What a release declares](#what-a-release-declares)) |
 
-The check is the one at start and every 6 hours, so `newer` can be hours old.
+The check is the one at start and every 6 hours, so `newer` can be hours old. The same check reads `declaration`
+with one more npm call, `npm view pardner@<newer> pardner --json`, once the latest version is known and is newer, and keeps the newer version back until that call ends, so that `newer` and `declaration` always appear together; it
+asks for an exact version only, reads npm's output only when npm ends well, and takes anything else (a release npm no
+longer has, a registry that cannot be reached, an output that does not read) as `unknown`. A read that gave `declared`
+or `none` is kept for that version and not asked again, since a published version never changes; one that gave
+`unknown` is asked again at the next check. Not reading it never makes the check fail.
 
 `relays` has one entry for each relay service loaded from the bot's copy, for the app to show beside the bot: a relay is
 updated by hand and the app never restarts it. `name` is the instance as the update's own sentences name it:
@@ -116,8 +122,50 @@ app, marked as old, with no `Update`. An ask that was never queued (the Panels c
 yet) is made again as the reading changes; one that was queued and ended (the bot's refusal, an answer that does not
 read, a request the relay refused) is not, until the bot's light turns green again or the follow asks. A bot with `blocked` set (`outside`, `not-a-service`, `by-hand` or `by-hand-unlisted`)
 gets no button and the app shows the bot's sentence; a bot with `build` set gets none and the app shows `dev <commit>`.
+Before the button is drawn the app judges `declaration` against the versions it knows (see [What a release declares](#what-a-release-declares)): a part that is too old turns `Update` off and the sentence says which part to update first, and a version that is not known leaves the button on with a warning.
 The relay services listed in `relays` are shown in Settings, Relay and About with their version and, when `newer` is
 set, that a relay is updated by hand; the app has no button for a relay. The app's own version shows at the sidebar's foot and in About, and it does not update itself.
+
+### What a release declares
+
+A release says, in the `pardner` field of its `package.json`, the oldest version of each other part that it works with:
+
+```json
+"pardner": { "requires": { "app": {}, "bot": { "app": "0.18.0" }, "relay": {} } }
+```
+
+`requires.<part>.<other part>` is that minimum, for the parts `app`, `bot` and `relay` (the relay's own part is the one the app and
+the bot talk through). A key that is missing is no minimum, so `{}` for a part means it needs nothing. The field is always present, even
+as `{ "requires": {} }`, because the published package keeps it (`.github/scripts/npm-package.mjs`) and refuses a
+`package.json` that has none. A minimum that is not an exact version, or is above the release's own version, does not read, so a
+typo cannot make a release that nothing can satisfy: the declaration is then `unknown`. The declaration in `package.json` today is empty for every
+part: no release has declared a minimum yet, so none is the honest one.
+
+The bot reads the declaration of the version an update would install (`declaration`, above) and the app judges it when it draws
+`Update`, against the version of the app (its own), of the bot (its answer) and of the relay (what the relay reported to the app: see below):
+
+| Verdict | When | What the app does |
+|---|---|---|
+| `too-old` | A part's version is older than the minimum the release asks of it | `Update` is off, and a line under the bot names the part to update first and how |
+| `unknown` | The declaration did not read, or a minimum names a part whose version the app does not know | `Update` stays on, and a line says what could not be checked |
+| no verdict | No minimum, a release that declares nothing, or a bot that sends no `declaration` | Nothing is said |
+
+The sentences, where `<N>` is the version the update would install:
+
+- ``Version <N> of the bot needs the app at <need> or later, and the app is <have>. Update the app first.``
+- ``Version <N> of the bot needs the relay at <need> or later, and the relay is <have>. Update the relay first, by whoever runs it, by hand: `pardner update` on its machine.``
+- ``Pardner cannot check that version <N> of the bot works with the relay: its version is not known here. The update is not blocked.`` (`the app and the relay: their versions are not known here` when both are not known)
+- ``Pardner could not read what version <N> of the bot needs of the other parts. The update is not blocked.``
+
+The app reads the relay's version from the relay itself (it asks at the first rest of each connection): a release that asks
+something of a relay below that version is blocked, and one that asks something of a relay that has not reported or reports none gets the
+warning, never a block. A release that asks nothing of the relay gets no line. The relay has no button, so its sentence only tells how to update it.
+The block is the app's own, not the bot's: a bot of an older release, and `pardner update` in a terminal, are not stopped by it.
+The `declaration` is a field a bot adds to its answer and an older app skips, so no protocol changes.
+
+Release checklist: when a release changes what the app, a bot or the relay send each other, or what one reads of another, set the
+minimum in `pardner.requires` of that release before tagging it. Nothing checks it: a release that changes an exchange and declares
+nothing is not blocked and not warned about.
 
 ### Which copy updates
 

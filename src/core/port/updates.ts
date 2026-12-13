@@ -4,6 +4,7 @@
  * which the core never imports. `UpdatesPage` is what a chat provider reads to draw the update
  * line of its own page.
  */
+import type { Declaration } from "../../requires.ts";
 import type { Updates } from "../updates.ts";
 
 /**
@@ -85,6 +86,13 @@ export interface UpdatesHost {
   latest(
     signal: AbortSignal,
   ): Promise<{ readonly version: string } | { readonly failure: UpdateFailure }>;
+  /**
+   * What the published `version` declares it needs of the other parts (`pardner` field of its
+   * manifest on npm): every way of not knowing it is `unknown`. `version` is an exact version; a
+   * string that is not one is `unknown` with nothing asked. `signal` ends the question as for
+   * `latest`. Never rejects for npm's own failures.
+   */
+  declaration(version: string, signal: AbortSignal): Promise<Declaration>;
   /**
    * Whether the running copy is the one an install replaces: its package folder (`copy`, opaque to
    * the core, handed back to `install` and `copyVersion`), else the refusal; or `swapping` when

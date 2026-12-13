@@ -254,6 +254,10 @@ export const rest = () => delivered({ do: "rest", first: false });
 export const refused = (reason: number) => delivered({ do: "refused", reason });
 export const present = (...bots: number[]) =>
   delivered({ do: "present", bots: bots.map((n) => fill(n)) });
+/** The version the relay reported, as the link delivers it. */
+export const about = (version: string) => delivered({ do: "about", version });
+/** The mark of a relay that did not answer `about`, set or cleared. */
+export const silent = (mark: boolean): RelayEvent => ({ do: "silent", silent: mark });
 export const hexOf = (n: number) => toHex(fill(n));
 export const dialing: RelayEvent = { do: "dialing", purpose: "active" };
 export const reached: RelayEvent = { do: "reached" };

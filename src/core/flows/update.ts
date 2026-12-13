@@ -340,6 +340,7 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
     // While this bot's own install swaps the copy the listing cannot be read, and "nothing was
     // installed" would be false: a block is shown only while nothing is under way.
     const hand = underWay() ? null : byHand(listed);
+    const declaration = updates.declaration;
     return {
       installed: updates.installed,
       newer: updates.newer,
@@ -354,6 +355,8 @@ export function updating(deps: FlowDeps, updates: Updates, talk: Talk): PardnerF
             ? { kind: "not-a-service", text: notAService() }
             : hand,
       build: updates.build,
+      // Absent while none is read for `newer`.
+      ...(declaration !== null && { declaration }),
       // The relays are shown for their version only: the app never restarts one.
       jobs:
         "failure" in listed

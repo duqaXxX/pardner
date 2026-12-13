@@ -19,7 +19,11 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUILD_MARK } from "./build-mark.mjs";
 
-/** The fields of the repository's package.json that the published one keeps. */
+/**
+ * The fields of the repository's package.json that the published one keeps. `pardner` is what the
+ * release needs of the other parts (`requires`, read by `src/requires.ts`): a bot reads it from npm
+ * before an update, so a release without it would be read as one that declares nothing.
+ */
 export const KEPT_FIELDS = [
   "name",
   "version",
@@ -31,6 +35,7 @@ export const KEPT_FIELDS = [
   "bin",
   "engines",
   "dependencies",
+  "pardner",
 ];
 
 /** Besides package.json, README.md and LICENSE, which npm always packs. */

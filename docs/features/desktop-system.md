@@ -111,8 +111,8 @@ The functions of this page:
   version that a later check finds in the same launch raises nothing until the next launch. The Mac keeps one string,
   the newer versions it last notified, and notifies only when one is not in it: a version is notified once, also after a
   restart of the app. A bot that is not connected counts with the last version it said; one that is installing or
-  restarting, that runs a development pack, that cannot be updated from the app or that runs a copy that updates outside
-  the chat raises nothing.
+  restarting, that runs a development pack, that cannot be updated from the app, that runs a copy that updates outside
+  the chat or whose update the app's check finds too old raises nothing.
   A notification that a crashed run left on screen is replaced by the next one.
 - `Updates` in [Settings](desktop-settings.md#the-electron-apps-notifications-pane-keeps-which-notifications-this-mac-wants),
   Notifications, is `Yes` by default and is off while `Notifications` is `No`. With `No` no update notification is shown,

@@ -8,6 +8,7 @@ import {
   botNotes,
   phaseLine,
   RELAY_BY_HAND,
+  relayBehind,
   TERMINAL_SENTENCE,
   updateBlock,
   updateCall,
@@ -75,8 +76,10 @@ test("a bot that is offline is not told to update: its button is off, with the r
   });
 });
 
-test("the block of a part is null today, and a block that is not null turns the button off with its reason", () => {
+test("a part with no check against it has no block, and a block that is not null turns the button off with its reason", () => {
   assert.equal(updateBlock({ is: "bot", bot: bot() }), null);
+  assert.equal(updateBlock({ is: "app" }), null);
+  assert.equal(updateBlock({ is: "link" }), null);
   assert.deepEqual(
     updateCall(bot(), (part) => (part.is === "bot" ? "Needs a newer app." : null)),
     { label: "Update", disabled: true, reason: "Needs a newer app." },
@@ -86,6 +89,52 @@ test("the block of a part is null today, and a block that is not null turns the 
     updateCall(bot({ served: false }), () => "Needs a newer app."),
     undefined,
   );
+});
+
+const TOO_OLD = {
+  kind: "too-old",
+  text: "Version 0.18.0 of the bot needs the app at 0.18.0 or later, and the app is 0.17.0. Update the app first.",
+} as const;
+const UNKNOWN = {
+  kind: "unknown",
+  text: "Pardner cannot check that version 0.18.0 of the bot works with the relay: its version is not known here. The update is not blocked.",
+} as const;
+
+test("an update the app's check finds too old is blocked with its sentence, and one it cannot check is a warning that keeps the button", () => {
+  assert.equal(updateBlock({ is: "bot", bot: bot({ compat: TOO_OLD }) }), TOO_OLD.text);
+  assert.deepEqual(updateCall(bot({ compat: TOO_OLD })), {
+    label: "Update",
+    disabled: true,
+    reason: TOO_OLD.text,
+  });
+  assert.equal(updateBlock({ is: "bot", bot: bot({ compat: UNKNOWN }) }), null);
+  assert.deepEqual(updateCall(bot({ compat: UNKNOWN })), { label: "Update", disabled: false });
+  // Nothing is added to a bot that has no button.
+  assert.equal(updateCall(bot({ compat: TOO_OLD, newer: undefined })), undefined);
+});
+
+test("the block is said while the bot is not connected too, beside what it last said", () => {
+  assert.deepEqual(botNotes(bot({ compat: TOO_OLD, old: true })), [
+    "This bot is not connected now.",
+    TOO_OLD.text,
+    "What is shown is what it last said.",
+  ]);
+});
+
+test("what the check says is a note under the bot, once, for a block and for a warning", () => {
+  assert.deepEqual(botNotes(bot({ compat: TOO_OLD })), [TOO_OLD.text]);
+  assert.deepEqual(botNotes(bot({ compat: UNKNOWN })), [UNKNOWN.text]);
+  // Beside the other notes, none of them dropped.
+  assert.deepEqual(botNotes(bot({ compat: UNKNOWN, refusal: "A refusal." })), [
+    "A refusal.",
+    UNKNOWN.text,
+  ]);
+  // A bot with no button, because the copy updates outside the chat or runs a dev pack, is told nothing of it.
+  assert.deepEqual(botNotes(bot({ compat: UNKNOWN, blocked: "Outside the chat." })), [
+    "Outside the chat.",
+  ]);
+  assert.deepEqual(botNotes(bot({ compat: UNKNOWN, build: "abc1234" })), []);
+  assert.deepEqual(botNotes(bot({ compat: UNKNOWN, newer: undefined })), []);
 });
 
 test("each phase has its line, and an idle bot has none", () => {
@@ -129,6 +178,10 @@ test("the dot of the sidebar shows while some bot can be updated from the app, a
   assert.equal(anyUpdate(some(bot({ newer: undefined }))), false);
   assert.equal(anyUpdate(some(bot({ blocked: "outside" }))), false);
   assert.equal(anyUpdate(some(bot({ served: false }))), false);
+  // An update the check finds too old has a button that is off: the dot does not send the owner to it. A warning keeps it.
+  assert.equal(anyUpdate(some(bot({ compat: TOO_OLD }))), false);
+  assert.equal(anyUpdate(some(bot({ compat: TOO_OLD }), bot())), true);
+  assert.equal(anyUpdate(some(bot({ compat: UNKNOWN }))), true);
   assert.equal(anyUpdate(some(bot({ build: "abc1234" }))), false);
   // The same bots the notification and the banner count: idle or failed, not one that installs or restarts.
   assert.equal(anyUpdate(some(bot({ phase: { kind: "installing", version: "0.18.0" } }))), false);
@@ -144,4 +197,66 @@ test("the dot of the sidebar shows while some bot can be updated from the app, a
 test("a refusal that the bot also gives as `blocked` is one note", () => {
   const same = "This copy also runs a relay, and a relay is updated by hand.";
   assert.deepEqual(botNotes(bot({ refusal: same, blocked: same })), [same]);
+});
+
+// ---- the notice of a relay that is behind the bots (relay version design 6)
+
+const bots = (...more: Partial<BotVersion>[]) => more.map((one, n) => bot({ bot: `${n}`, ...one }));
+const BEHIND = (newest: string, relay: string) =>
+  `A bot is on or can update to ${newest}, and the relay is on ${relay}. A relay is updated by hand, on the machine that runs it, with \`pardner update\`.`;
+
+test("a bot at 0.18.0 with no newer version and a relay at 0.17.0 shows the notice", () => {
+  assert.equal(
+    relayBehind(bots({ version: "0.18.0", newer: undefined }), "0.17.0"),
+    BEHIND("0.18.0", "0.17.0"),
+  );
+});
+
+test("a bot at 0.17.0 with 0.18.0 out and a relay at 0.17.0 shows the notice", () => {
+  assert.equal(
+    relayBehind(bots({ version: "0.17.0", newer: "0.18.0" }), "0.17.0"),
+    BEHIND("0.18.0", "0.17.0"),
+  );
+});
+
+test("a relay equal to or above the highest shows none", () => {
+  const list = bots({ version: "0.17.0", newer: "0.18.0" });
+  assert.equal(relayBehind(list, "0.18.0"), undefined);
+  assert.equal(relayBehind(list, "0.19.0"), undefined);
+  assert.equal(relayBehind(list, "0.18.0-rc.1"), BEHIND("0.18.0", "0.18.0-rc.1"));
+});
+
+test("of two bots the highest decides, and the order does not matter", () => {
+  const list = bots(
+    { version: "0.17.0", newer: undefined },
+    { version: "0.18.0", newer: undefined },
+  );
+  assert.equal(relayBehind(list, "0.17.0"), BEHIND("0.18.0", "0.17.0"));
+  assert.equal(relayBehind([...list].reverse(), "0.17.0"), BEHIND("0.18.0", "0.17.0"));
+  assert.equal(relayBehind(list, "0.18.0"), undefined);
+});
+
+test("a bot with a dev build is ignored, so a person whose bots all carry one gets none", () => {
+  assert.equal(relayBehind(bots({ version: "0.18.0", build: "abc1234" }), "0.17.0"), undefined);
+  const mixed = bots(
+    { version: "0.19.0", newer: undefined, build: "abc1234" },
+    { version: "0.18.0", newer: undefined },
+  );
+  assert.equal(relayBehind(mixed, "0.17.0"), BEHIND("0.18.0", "0.17.0"));
+});
+
+test("no relay version, no bot or no version that reads is no notice, and the junk never crowns itself", () => {
+  const list = bots({ version: "0.18.0", newer: undefined });
+  assert.equal(relayBehind(list, undefined), undefined);
+  assert.equal(relayBehind([], "0.17.0"), undefined);
+  assert.equal(relayBehind(bots({ version: undefined, newer: undefined }), "0.17.0"), undefined);
+  assert.equal(relayBehind(bots({ version: "dev", newer: undefined }), "0.17.0"), undefined);
+  assert.equal(relayBehind(list, "dev"), undefined);
+  const junk = bots({ version: "0.18.0", newer: undefined }, { version: "zzz", newer: undefined });
+  assert.equal(relayBehind(junk, "0.17.0"), BEHIND("0.18.0", "0.17.0"));
+});
+
+test("a bot's newer version wins over its own when both are there, and the notice is about the highest", () => {
+  const list = bots({ version: "0.18.0", newer: "0.19.0" });
+  assert.equal(relayBehind(list, "0.18.0"), BEHIND("0.19.0", "0.18.0"));
 });

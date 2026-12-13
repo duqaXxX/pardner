@@ -92,7 +92,7 @@ channel not read yet, gets `PANEL_NOT_ALONE` (`Panels are served only in a chann
 member.`), with `"session": false`, no `panel` and no blob, for every `panel` word, and the core is not asked.
 The `updates` read is the exception to `about`: it is the bot's own state, so its branch sits after the owner check and
 before the `about` test, whatever `about` holds, and goes to `ChatInbound.panelUpdates`, which the core serves from the memory of
-`Updates` and never from npm. Its answer is `updates.json` (its fields, the `relays` of the copy included, are in [Updating](setup/updating.md#the-updates-panel)). The profile always names `updates`, whatever the
+`Updates` and never from npm. Its answer is `updates.json` (its fields, the `relays` of the copy and the optional `declaration` of the newer version included, are in [Updating](setup/updating.md#the-updates-panel)). The profile always names `updates`, whatever the
 daemon can serve; a daemon built with no updater has no flow for it, and the request gets `The bot did not run this prompt.`, as for any panel the core has no flow for. The word `update` installs, is served the same way
 (to `ChatInbound.panelUpdate`) and carries `expect`, the newer version the app showed: a request whose `expect` is not text is asked as none,
 and the core installs the newer version it knows only when it is `expect`, otherwise nothing, so no request names a version to install and a prompt

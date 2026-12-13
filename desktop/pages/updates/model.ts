@@ -22,6 +22,7 @@ import {
   type UpdatesPhase,
   type UpdatesState,
 } from "./answer.ts";
+import { verdictOf, wordsOf } from "./compat.ts";
 
 /** The longest sentence the host contract takes. */
 const MOST_SENTENCE = 2000;
@@ -40,12 +41,14 @@ const WORDS: PanelWords = {
   notRead: (bot) => `${bot} did not read the request.`,
 };
 
-/** What the model reads of the link: the connection light, the bots the relay says are connected, and the device list. */
+/** What the model reads of the link: the connection light, the bots the relay says are connected, the device list and the relay's version. */
 export interface UpdatesLink {
   get(): {
     readonly light: Events["link:light"];
     readonly present?: Events["link:present"] | undefined;
     readonly devices?: DevicesState | undefined;
+    /** The relay the link names: its `version` is what the relay reported, absent while it is not known or the relay reports none. */
+    readonly relay?: Events["link:relay"]["relay"] | undefined;
   };
   subscribe(listener: () => void): () => void;
 }
@@ -135,6 +138,23 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
     return answer ? (answer.build ?? profile?.build) : profile?.build;
   };
 
+  /**
+   * What the check of the update `answer` offers says against the versions known now. The relay's version is the one it reported to
+   * the app; a relay that reports none, or has not yet, is unknown: every minimum asked of it is a warning.
+   */
+  const compatOf = (answer: UpdatesState) =>
+    answer.newer
+      ? wordsOf(
+          "bot",
+          answer.newer,
+          verdictOf("bot", answer.newer, answer.declaration, {
+            app: app ?? null,
+            bot: answer.installed,
+            relay: link.get().relay?.version ?? null,
+          }),
+        )
+      : undefined;
+
   function compute(): Versions {
     const bots = botIds().map((bot): BotVersion => {
       const profile = profileOf(bot);
@@ -142,6 +162,7 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
       const answer = track?.answer;
       const version = answer?.installed ?? profile?.version;
       const build = buildOf(bot);
+      const compat = answer && compatOf(answer);
       return {
         bot,
         served: profile?.panels?.includes("updates") === true,
@@ -152,6 +173,7 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
         ...(answer?.checkFailure && { checkFailure: answer.checkFailure }),
         phase: answer ? phaseOf(answer.phase) : { kind: "idle" },
         ...(answer?.blocked && { blocked: answer.blocked.text }),
+        ...(compat && { compat }),
         relays: answer ? answer.relays.map((relay) => ({ ...relay })) : [],
         old: answer !== undefined && lightOf(bot) !== "online",
         ...(track?.refusal !== undefined && { refusal: track.refusal }),
@@ -322,6 +344,8 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
       const state = track?.answer;
       // A dev pack is updated by hand: the pages draw no button for it, and a press that reached here asks nothing.
       if (stopped || !track || !state?.newer || state.blocked || buildOf(bot, state)) return;
+      // The button is off for a part that must be updated first; a press that reached here (a page drawn before the app's version came) asks nothing.
+      if (compatOf(state)?.kind === "too-old") return;
       if (state.phase.kind === "installing" || state.phase.kind === "restarting") return;
       if (isWaiting(track.act.snapshot())) return;
       track.refusal = undefined;
