@@ -65,7 +65,7 @@ test("the scan finds each thing the package may not contain", () => {
   for (const line of names) assert.notDeepEqual(violations(line), [], line);
   assert.deepEqual(
     violations(
-      'import type { A } from "./platform.ts";\n// Date, async and allaboard in a comment\n',
+      'import type { A } from "./platform.ts";\n// Date, async and pardner in a comment\n',
     ),
     [],
   );
@@ -92,7 +92,7 @@ test("the platform on Node names no product either", () => {
   const named = files.filter((name) => naming(readFileSync(join(folder, name), "utf8")));
   assert.deepEqual(named, []);
   assert.equal(naming('const m = "Pardner";'), true);
-  assert.equal(naming("// allaboard in a comment"), false);
+  assert.equal(naming("// pardner in a comment"), false);
 });
 
 test("the joined script exports no builder of an add or a remove: entries are signed through AppLink (design 4.2)", () => {

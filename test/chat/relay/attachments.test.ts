@@ -1,5 +1,5 @@
 /**
- * The rules for the files of a prompt (attachments design 3.4), ported from allaboard's `attachments.test.ts`
+ * The rules for the files of a prompt (attachments design 3.4), ported from the earlier Slack product's `attachments.test.ts`
  * (`d53e17c^`). The Slack download tests and the tests of a Slack file object's fields have no counterpart: the
  * bot holds the opened bytes and reads their size and an image's side from them. The new ones are the image
  * headers, the saved name cut in bytes, and the folder.
@@ -497,7 +497,7 @@ test("a folder that is not private is logged at start", async (t) => {
   assert.ok(warnings.some((message) => message.includes("not private")));
 });
 
-// A large text file may come labelled `application/octet-stream` (allaboard measured it with Slack, 2026-11-07,
+// A large text file may come labelled `application/octet-stream` (measured with Slack by the earlier product, 2026-11-07,
 // #183): the bytes decide.
 const BINARY_REFUSAL = /^is a `application\/octet-stream` file, and the bot passes on only text/;
 

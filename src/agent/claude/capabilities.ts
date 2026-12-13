@@ -61,7 +61,7 @@ export const CAPABILITIES: Capabilities = Object.freeze({
   nextPrompts: true,
   // `daemon-tools.ts`: an in-process MCP server of the session's own.
   daemonActions: true,
-  // Allaboard's rules, ported (attachments design 3.4, measured 2026-09-25): JPEG, PNG, GIF and WebP,
+  // The earlier Slack product's rules, ported (attachments design 3.4, measured 2026-09-25): JPEG, PNG, GIF and WebP,
   // 10 MB base64-encoded (7,500,000 bytes), 8000 px a side; per message ten images, 15 MiB (since 2026-11-02).
   images: Object.freeze({
     types: Object.freeze(["image/jpeg", "image/png", "image/gif", "image/webp"]),

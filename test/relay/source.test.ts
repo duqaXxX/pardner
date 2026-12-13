@@ -14,7 +14,7 @@ export function naming(source: string): boolean {
 test("the scan finds a name in a string or an identifier and skips a comment", () => {
   assert.equal(naming('const m = "Pardner";'), true);
   assert.equal(naming("const allaboardKey = 1;"), true);
-  assert.equal(naming("// allaboard in a comment"), false);
+  assert.equal(naming("// pardner in a comment"), false);
 });
 
 test("the relay's sources hold no product name", () => {
