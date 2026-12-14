@@ -35,6 +35,8 @@ export interface StateDefaults {
   model: string;
   effort: string;
   mode: "normal" | "plan" | "bypass";
+  /** The agent's model name for the advisor; absent for off. A reader that does not know the key shows none. */
+  advisor?: string | undefined;
 }
 
 /** A thread's root, by its sender (64 lowercase hex digits) and name (32). */
@@ -124,9 +126,19 @@ export class Usages extends Latest<Usage> {
   }
 }
 
+// An optional text: absent is off, a key of another type or length refuses the whole item (crypto.md 9).
 const readDefaults = (v: unknown): StateDefaults | undefined =>
-  record(v) && text(v.model, 1, 128) && text(v.effort, 1, 32) && MODES.includes(v.mode)
-    ? { model: v.model, effort: v.effort, mode: v.mode as StateDefaults["mode"] }
+  record(v) &&
+  text(v.model, 1, 128) &&
+  text(v.effort, 1, 32) &&
+  MODES.includes(v.mode) &&
+  (v.advisor === undefined || text(v.advisor, 1, 128))
+    ? {
+        model: v.model,
+        effort: v.effort,
+        mode: v.mode as StateDefaults["mode"],
+        ...(v.advisor !== undefined && { advisor: v.advisor }),
+      }
     : undefined;
 
 const readRoot = (v: unknown): WorkingRoot | undefined =>
@@ -178,7 +190,12 @@ export function encodeState(s: ChannelState): string {
   const content = JSON.stringify({
     folder,
     state,
-    defaults: { model: d.model, effort: d.effort, mode: d.mode },
+    defaults: {
+      model: d.model,
+      effort: d.effort,
+      mode: d.mode,
+      ...(d.advisor !== undefined && { advisor: d.advisor }),
+    },
     working: readableWorking(s.working).map((r) => ({ sender: r.sender, name: r.name })),
     ...(s.unbound === true && { unbound: true }),
     ...(s.github === true && { github: true }),

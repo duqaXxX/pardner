@@ -1109,6 +1109,20 @@ export function agentConformance(name: string, harness: AgentHarness): void {
     );
 
     check(
+      "an advisor is taken at the start and set live, a model name or null for none, which the session then says",
+      lacks(caps.advisor, "advisor"),
+      async (world, t) => {
+        const { session } = await open(t, world, new Requests(), { advisor: "opus" });
+        assert.ok(session.setAdvisor && session.advisor, "advisor declared, its members absent");
+        await session.setAdvisor("sonnet");
+        await session.setAdvisor(null);
+        assert.equal(await session.advisor(), null, "none set: none named, whatever the files say");
+        const { session: bare } = await open(t, world, new Requests(), { advisor: null });
+        assert.equal(await bare.advisor?.(), null);
+      },
+    );
+
+    check(
       "the members a capability gates are present exactly when it is declared",
       LIMIT,
       async (world, t) => {
@@ -1125,6 +1139,8 @@ export function agentConformance(name: string, harness: AgentHarness): void {
         assert.ok(trust.every((member) => (member !== undefined) === caps.folderTrust));
         const { session } = await open(t, world);
         assert.equal(session.setEffort !== undefined, caps.liveEffort);
+        assert.equal(session.setAdvisor !== undefined, caps.advisor);
+        assert.equal(session.advisor !== undefined, caps.advisor);
         assert.equal(session.stopTask !== undefined, caps.subagents || caps.backgroundTasks);
       },
     );

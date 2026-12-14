@@ -153,7 +153,7 @@ export function createMainHandlers(deps: {
       const { content } = asked;
       // The main process reads no file of a file's content: its bytes come in `held`, from the main page.
       const answer = await windows.open(content, "held" in asked ? asked.held : undefined);
-      // A first set-up another window opened (a channel's settings) holds the channel's own composer's message; a change holds none.
+      // A first set-up another window opened holds the channel's own composer's message; a change and a set-up of the channel's settings (`settings`) hold none.
       if (
         content.kind === "form" &&
         content.form.is === "setup" &&

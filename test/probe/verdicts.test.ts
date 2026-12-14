@@ -354,6 +354,8 @@ const NO_FACTS = new Set([
   "P46",
   // The tool offered, asked for and run is the whole check.
   "P49",
+  // What `/advisor` answered is the whole check: the answer's own text names models that change.
+  "P50",
   // Limit claims: each holds on a constant the page states, or a name that is there or not.
   "L1",
   "L2",

@@ -28,10 +28,10 @@ The sections of this page:
 | `@anthropic-ai/claude-agent-sdk` | `getSessionMessages` | function | turns.ts: turnsAfter, lastTurn | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `listSessions` | function | listing.ts: directorySessions | reference | P6 |
 | `@anthropic-ai/claude-agent-sdk` | `query` | function | session.ts: ClaudeSession.constructor | reference | none |
-| `@anthropic-ai/claude-agent-sdk` | `resolveSettings` | function | advisor.ts: advisorModel | reference | none |
+| `@anthropic-ai/claude-agent-sdk` | `resolveSettings` | function | advisor.ts: advisorAvailable | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `tagSession` | function | backend.ts: ClaudeBackend.tagSession | reference | P31 |
 | `@anthropic-ai/claude-agent-sdk` | `tool` | function | daemon-tools.ts: daemonTools | reference | P49 |
-| `Query` | `applyFlagSettings` | method | session.ts: ClaudeSession.setEffort | reference | none |
+| `Query` | `applyFlagSettings` | method | session.ts: ClaudeSession.setEffort, ClaudeSession.setAdvisor | reference | none |
 | `Query` | `close` | method | session.ts: ClaudeSession.#pump, ClaudeSession.close | reference | none |
 | `Query` | `getContextUsage` | method | session.ts: ClaudeSession.contextUsage | reference | P2 |
 | `Query` | `initializationResult` | method | session.ts: ClaudeSession.ready, ClaudeSession.info | reference | P2 |
@@ -61,6 +61,7 @@ The sections of this page:
 | `Options` | `persistSession` | option | session.ts: ClaudeSession.#options | package | none |
 | `Options` | `settings` | option | session.ts: ClaudeSession.#options | package | none |
 | `Options.settings` | `disableAllHooks` | option | session.ts: ClaudeSession.#options | package | none |
+| `Options.settings` | `advisorModel` | option | session.ts: ClaudeSession.#options | package | none |
 | `Options` | `strictMcpConfig` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `settingSources` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `stderr` | option | session.ts: ClaudeSession.#options | reference | none |
@@ -73,9 +74,10 @@ The sections of this page:
 | `PermissionResult` | `message` | option | requests.ts: permissionResult, questionResult | reference | none |
 | `PermissionResult` | `updatedInput` | option | requests.ts: permissionResult, questionResult | reference | none |
 | `Settings` | `effortLevel` | option | session.ts: ClaudeSession.setEffort | package | none |
-| `ResolvedSettings` | `effective` | field | advisor.ts: advisorModel | reference | none |
-| `Settings` | `advisorModel` | field | advisor.ts: advisorModel | package | none |
-| `Settings` | `env` | field | advisor.ts: advisorModel | package | none |
+| `ResolvedSettings` | `effective` | field | advisor.ts: advisorAvailable | reference | none |
+| `Settings` | `advisorModel` | option | session.ts: ClaudeSession.setAdvisor | package | none |
+| `Settings.advisorModel` | `"off"` | value | advisor.ts: advisorOverlay | measured | P50 |
+| `Settings` | `env` | field | advisor.ts: advisorAvailable | package | none |
 | `forkSession` | `dir` | option | backend.ts: ClaudeBackend.forkSession | reference | none |
 | `forkSession` | `title` | option | backend.ts: ClaudeBackend.forkSession | reference | none |
 | `forkSession` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | none |
@@ -94,8 +96,8 @@ The sections of this page:
 | `listSessions` | `dir` | option | listing.ts: directorySessions | reference | none |
 | `listSessions` | `includeWorktrees` | option | listing.ts: directorySessions | reference | none |
 | `listSessions` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | P29 |
-| `resolveSettings` | `cwd` | option | advisor.ts: advisorModel | reference | none |
-| `resolveSettings` | `settingSources` | option | advisor.ts: advisorModel | reference | none |
+| `resolveSettings` | `cwd` | option | advisor.ts: advisorAvailable | reference | none |
+| `resolveSettings` | `settingSources` | option | advisor.ts: advisorAvailable | reference | none |
 | `resolveSettings` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | none |
 | `tagSession` | `dir` | option | backend.ts: ClaudeBackend.tagSession | reference | P31 |
 | `tagSession` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | P31 |

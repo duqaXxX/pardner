@@ -103,6 +103,7 @@ const PLAIN_OFFER: GuideOffer = {
   plan: false,
   modelWord: null,
   effortWord: null,
+  advisorWord: null,
   commands: true,
   questions: true,
   backgroundTasks: false,

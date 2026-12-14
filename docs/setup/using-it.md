@@ -166,6 +166,7 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/bypass on` / `off` | Sets the mode new threads of the channel start in (bypass, or back to normal) | Switches that session's bypass |
 | `/plan` / `/plan off` | Sets the mode new threads of the channel start in (plan, or back to normal) | Switches that session to plan mode and back |
 | `/model <name>`, `/effort <level>` | Set the model and the effort level new threads of the channel start with; `default` leaves the choice to the agent. The answer names the three values, and the word with no value answers the current ones; a model or level the newest model list does not hold is refused; a new model that does not take the stored level resets it to `default` | Claude Code's own commands, sent as typed |
+| `/advisor <model>`, `/advisor off` | Set the advisor new threads of the channel start with, for an agent that has one: `off` (none, the default) or a model of the newest model list, the one `/model` takes, without its `default` entry. The answer always names the advisor (`advisor off` too), and the word with no value answers the current defaults; a model the list does not hold is refused with the list | Sets that thread's advisor alone, once the session is idle, and answers with the thread's settings; with no value it answers what the thread runs with. Neither writes a settings file or touches another session, unlike the `/advisor` of a terminal, which is global |
 | `/status` | The channel's directory and its threads that hold a session | That session's details |
 | `/stop` | Stops every running session of the channel | Stops that session |
 | `/memory` | Refused | The memory files that session loaded, with their sizes |
@@ -190,16 +191,16 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/pardner update` / `restart` | Offers an update, or restarts pardner | Refused |
 | `/clear` (or `/reset`, `/new`) | Opens a new session (harmless: nothing to clear yet) | Refused: `One thread is one session: send a new message in the channel to start a new one.` |
 | `/login`, `/logout` | Answered with how to do it on the host | Same |
-| any other `/name [args]` | Opens a session (`/model` and `/effort` are the two above); runs `/name args` if the agent offers it, else sends the text as written. A command [limits.md](../limits.md) lists as not offered is answered and opens no session | Runs `/name args` if the session offers it, else suggests the commands it could mean |
+| any other `/name [args]` | Opens a session (`/model`, `/effort` and `/advisor` are the three above); runs `/name args` if the agent offers it, else sends the text as written. A command [limits.md](../limits.md) lists as not offered is answered and opens no session | Runs `/name args` if the session offers it, else suggests the commands it could mean |
 | `/` alone | Opens a session, then sends `/` as written | Shows every command |
 | a message | Opens a session and sends the message, asking nothing first: the session starts with the channel's model, effort and mode; the reply grows in the thread | Continues that session |
 
 A message you send while a turn runs goes to Claude Code at once, which takes it into the running
 turn or runs it next.
 
-A thread asks nothing before its first message. It starts with its channel's model, effort and
-mode (`/model`, `/effort`, `/bypass` and `/plan` typed at the top of the channel, each `default`
-or `normal` until you set it), and a client that sends its own choice with the message, as the
+A thread asks nothing before its first message. It starts with its channel's model, effort,
+advisor and mode (`/model`, `/effort`, `/advisor`, `/bypass` and `/plan` typed at the top of the
+channel, each `default`, `off` or `normal` until you set it), and a client that sends its own choice with the message, as the
 app's composer does, overrides each field it names. The mode `normal` is the one your Claude Code
 settings give; `bypass` is kept for the thread like `/bypass on`; `plan` lasts for the running
 session only, so a restart of pardner or an idle close returns the thread to its normal mode.
@@ -210,8 +211,9 @@ level that Claude Code does not list is read as `default`.
 
 A word that depends on what the agent can do exists when the agent declares that capability, and
 the word's meaning is the agent's mapping. In this release the agent is the Claude Code module:
-`/bypass on` sets its `bypassPermissions` mode, `/plan` sets its plan mode, and the words `/effort`
-and `/advisor` are its commands, sent as `/effort` and `/advisor`. An agent without a mode that
+`/bypass on` sets its `bypassPermissions` mode, `/plan` sets its plan mode, the word `/effort` is its
+command, sent as `/effort`, and `/advisor` sets its advisor for the channel or the thread (the daemon
+answers it and sends the agent nothing). An agent without a mode that
 skips permission requests refuses `/bypass`, one without a plan mode refuses `/plan`, and a
 command the agent does not list is not offered.
 

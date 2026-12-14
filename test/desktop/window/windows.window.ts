@@ -11,17 +11,22 @@ import { join } from "node:path";
 import { before, test } from "node:test";
 import type { Rectangle } from "electron";
 import { WINDOWS, type WindowKind } from "../../../desktop/host-interface.ts";
+import { CENTRED_WITHIN } from "../../../desktop/main/os/window-place.ts";
 import manifest from "../../../desktop/package.json" with { type: "json" };
 import { tempDirSync } from "../../support/temp.ts";
 import { CONTENT } from "./contents.ts";
 import { builtKindPages, pagesOfEveryKind } from "./pages.ts";
 import { type Outcome, runScenario } from "./run.ts";
 
+/** The points a runner's screen work area may move while the app starts (679 then 677 high on CI): the rule's own allowance. */
+const AREA_DRIFT = CENTRED_WITHIN;
+
 interface Opened {
   answer: { value?: unknown; error?: string };
   url: string;
   urlAfterNavigation: string;
   size: number[];
+  area: Rectangle;
   visible: boolean;
   throttling: boolean;
   page: { require: string; process: string; popup: boolean; host: string };
@@ -43,7 +48,13 @@ let live: {
   refusedOpens: boolean;
   renames: number[][][];
   placed: Record<"area" | "first" | "short" | "tall" | "over" | "back", Rectangle>;
-  fit: { answer: { value?: unknown }; size: number[] };
+  fit: {
+    answer: { value?: unknown };
+    size: number[];
+    area: Rectangle;
+    bounds: Rectangle;
+    before: { bounds: Rectangle; area: Rectangle };
+  };
   closed: boolean;
   showMain: {
     shown: { value?: unknown };
@@ -101,12 +112,22 @@ test("every page process of the windows is sandboxed, read from the engine", () 
 
 test("each window has the size its kind names, the composer a share of the main window's", () => {
   for (const [kind, window] of Object.entries(live.opened)) {
-    const { size } = WINDOWS[kind as WindowKind];
+    const spec = WINDOWS[kind as WindowKind];
+    const { size } = spec;
     const expected =
       "share" in size
         ? [Math.round(1440 * size.share), Math.round(900 * size.share)]
         : [size.width, size.height];
-    assert.deepEqual(window.size, expected, kind);
+    if (!("least" in spec) || "share" in size) {
+      assert.deepEqual(window.size, expected, kind);
+      continue;
+    }
+    // One that may be made smaller opens no taller than the screen's work area, and never under its least; the area is read after the
+    // window was placed, and a runner's moves by a point or two meanwhile (679 then 677 high on CI).
+    assert.equal(window.size[0], size.width, kind);
+    const room = Math.max(spec.least.height, Math.min(size.height, window.area.height));
+    const drift = window.area.height >= size.height + AREA_DRIFT ? 0 : AREA_DRIFT; // a screen with room opens it whole, to the point
+    assert.ok(Math.abs((window.size[1] ?? 0) - room) <= drift, `${kind} ${JSON.stringify(window)}`);
   }
 });
 
@@ -169,13 +190,13 @@ test("a file with nothing to show opens no window and says only that the shape i
   assert.equal(live.refusedOpens, true);
 });
 
-test("a rename's window and Edit bot's are 420 wide and Channel Settings' 540, before and after they fit their page", () => {
+test("a rename's window and Edit bot's are 420 wide and Channel Settings' 680, before and after they fit their page", () => {
   const { height } = WINDOWS.form.size as { height: number };
   const each = (width: number) => [
     [width, height],
     [width, 210],
   ];
-  assert.deepEqual(live.renames, [each(420), each(420), each(420), each(540)]);
+  assert.deepEqual(live.renames, [each(420), each(420), each(420), each(680)]);
 });
 
 test("a window fits its page's height and closes itself", () => {
@@ -184,10 +205,22 @@ test("a window fits its page's height and closes itself", () => {
   assert.equal(live.closed, true);
 });
 
-test("a window that would grow past the screen's bottom is moved up, and one with room keeps its place", () => {
+test("a centred window stays in the middle of its screen when its page sets its height", () => {
+  // Against the work area read just before the page set the height, the one the rule read too: only the rounding of a placement is left.
+  const { bounds, before } = live.fit;
+  const { area } = before;
+  const at = JSON.stringify(live.fit);
+  assert.ok(Math.abs(bounds.y + bounds.height / 2 - (area.y + area.height / 2)) <= 1, at);
+  assert.ok(Math.abs(bounds.x + bounds.width / 2 - (area.x + area.width / 2)) <= 1, at);
+});
+
+test("a window that would grow past the screen's bottom is moved up, and a centred one stays centred", () => {
   const { area, first, short, tall, over, back } = live.placed;
   const at = JSON.stringify(live.placed);
-  assert.deepEqual([short.x, short.y], [first.x, first.y], at);
+  const middle = (r: Rectangle) => r.y + r.height / 2 - (area.y + area.height / 2);
+  assert.ok(Math.abs(middle(first)) <= AREA_DRIFT && Math.abs(middle(short)) <= AREA_DRIFT, at);
+  assert.equal(short.x, first.x, at);
+  assert.ok(Math.abs(middle(tall)) <= AREA_DRIFT, at);
   assert.ok(tall.y >= area.y && tall.y + tall.height <= area.y + area.height, at);
   assert.equal(tall.x, first.x, at);
   // Taller than the room there is, it starts at the top of it.

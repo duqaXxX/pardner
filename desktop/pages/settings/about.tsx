@@ -8,7 +8,7 @@ import { Button } from "../shared/components/button.tsx";
 import { shownInProse } from "../shared/markdown/marks.ts";
 import { botName } from "../shared/reading/naming.ts";
 import { useReading } from "../shared/reading/use-reading.ts";
-import { appUpdateView } from "../updates/view.ts";
+import { appUpdateView, appVersionWord } from "../updates/view.ts";
 import { Pane } from "./pane.tsx";
 import { reading, updateApp, useLink, useVersions } from "./source.ts";
 import { BotNotes, RelayRow, relaysOf, UpdateButton, versionWord } from "./updates.tsx";
@@ -33,7 +33,7 @@ export function AboutPane() {
         <div className="pd-settings-card">
           <span className="pd-settings-state">Pardner</span>
           <span className="pd-settings-value" data-value="app-version">
-            {versions === undefined ? "unknown" : versionWord({ version: versions.app })}
+            {versions === undefined ? "unknown" : (appVersionWord(versions) ?? "unknown")}
           </span>
         </div>
         {own !== undefined && (

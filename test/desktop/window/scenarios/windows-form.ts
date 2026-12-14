@@ -14,7 +14,11 @@ const ask = (window: BrowserWindow, call: string) =>
     `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
   );
 const opening = (content: Content) => `host.openWindow(${JSON.stringify({ content })})`;
-const setUp = (channel = ID, bot = BOT, mode: "first" | "change" = "first"): Content => ({
+const setUp = (
+  channel = ID,
+  bot = BOT,
+  mode: "first" | "change" | "settings" = "first",
+): Content => ({
   kind: "form",
   form: { is: "setup", channel, bot, mode },
 });
@@ -86,6 +90,11 @@ export default async function (running: Running) {
   change?.webContents.executeJavaScript("host.closeWindow()").catch(() => {});
   const closedByPage = (await heard(main, 4))[3];
 
+  // A set-up opened from the channel's settings is being set up as well: a mention of the same bot is told so, not that a window is open.
+  await ask(main, opening(setUp(ID, BOT, "settings")));
+  const fromSettings = await ask(composer, asking());
+  forms()[0]?.destroy();
+
   // Another form open: a set-up waits for it, but for the settings of its own channel.
   const created = await ask(main, opening({ kind: "form", form: { is: "create" } }));
   const busy = await ask(composer, asking());
@@ -140,6 +149,7 @@ export default async function (running: Running) {
     closed,
     changing,
     closedByPage,
+    fromSettings,
     created,
     busy,
     otherSetUp,

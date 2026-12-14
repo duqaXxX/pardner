@@ -474,8 +474,13 @@ export class ThreadSession {
   // model switch or a compaction drops it, since its share no longer holds. Never shared with
   // another session.
   private lastContext: ContextUsage | null = null;
-  // The advisor the last read named: a footer drawn with no process shows it, as `lastContext`.
+  // The advisor the session runs with: what the connect started it with, then what the agent
+  // named at each read (null when none, or when the tool cannot run). A footer drawn with no
+  // process shows it, as `lastContext`, and `settings` carries it.
   private lastAdvisor: string | null = null;
+  // The last read said none for a process asked to run one: its tool cannot run (the owner turned
+  // it off in the settings). Unconnected, the stored advisor is then not the one a line names.
+  private advisorToolOff = false;
   // Counts the invalidations of `lastContext`: a read that started before one is not kept.
   private contextGeneration = 0;
   // Whether this turn's end already asked for the read `keepContext` makes: one per turn.
@@ -584,6 +589,8 @@ export class ThreadSession {
   // `applyChoice` compares the owner's choice with these, not with what was stored, which a
   // restart or a `/bypass on` can have moved.
   private clientEffort: string | null = null;
+  // The advisor the live client was started with or switched to, as `clientEffort` is.
+  private clientAdvisor: string | null = null;
   private clientBypass = false;
   nativeMode: string;
   // The permission mode the client runs in now, for `/status`: what the connect left it in,
@@ -1446,12 +1453,13 @@ export class ThreadSession {
     const stored = this.deps.state.thread(this.channelId, this.threadId);
     const sessionId = stored?.sessionId ?? null;
     const effort = stored?.effort ?? null;
+    const advisor = stored?.advisor ?? null;
     let client: AgentSession;
     // (sync) With the call of `connect` that starts the process: a block raised meanwhile
     // (an install began) must not be passed by a start that checked before it.
     if (this.startsBlocked) throw new StartsBlocked();
     try {
-      client = await this.connect(sessionId, effort, signal);
+      client = await this.connect(sessionId, effort, advisor, signal);
     } catch (error) {
       if (!(error instanceof ResumeRefused) || sessionId === null) throw error;
       // The stored session is gone (its transcript was deleted): the thread cannot continue.
@@ -1498,8 +1506,11 @@ export class ThreadSession {
     this.deps.chat.botState?.channelChanged(this.channelId, true);
     let choice: boolean | null;
     let mode: string;
+    let ran: string | null | undefined;
     try {
       const info = await cancellable(client.info(), signal);
+      // What the process runs, not the stored value: its tool may have been turned off since.
+      ran = await cancellable(this.readAdvisor(client), signal);
       const offered = this.deps.agent.capabilities;
       this.commands = offered.commands ? [...info.commands] : [];
       this.models = offered.models ? [...info.models] : [];
@@ -1539,6 +1550,10 @@ export class ThreadSession {
     this.client = client;
     this.resumedAtStart = sessionId !== null;
     this.clientEffort = effort;
+    this.clientAdvisor = advisor;
+    if (!this.deps.agent.capabilities.advisor) this.lastAdvisor = null;
+    else if (ran === undefined) this.lastAdvisor = advisor;
+    else this.takeAdvisorRead(ran);
     this.clientBypass = this.isBypassMode(mode);
     this.mode = mode;
     // A resumed session runs at the settings' level (measured), unknown until reported,
@@ -1744,6 +1759,14 @@ export class ThreadSession {
    * where nothing says which runs (`knownSettings` tells).
    */
   settings(ran: string | null = this.lastContext?.model ?? null): ThreadSettings {
+    // Unconnected, the advisor a connect will start with is the stored one, none once a read said
+    // its tool cannot run; connected, the one the agent last said it runs.
+    const advisor =
+      this.client === null
+        ? this.advisorToolOff
+          ? null
+          : (this.deps.state.thread(this.channelId, this.threadId)?.advisor ?? null)
+        : this.lastAdvisor;
     return {
       model: this.chosenModel ?? this.modelOf(ran) ?? DEFAULT,
       // Unconnected, the level a connect will start with is the stored one.
@@ -1753,7 +1776,19 @@ export class ThreadSession {
           : this.effortSetting) ?? DEFAULT,
       mode: this.planning ? "plan" : this.bypassInForce ? "bypass" : "normal",
       bypass: this.bypass,
+      ...(this.deps.agent.capabilities.advisor && advisor !== null && { advisor }),
     };
+  }
+
+  /**
+   * `settings` with the advisor the owner chose for the thread, which the stored value holds
+   * whether or not the agent can run one now: what a word is judged against, so that a question
+   * or a model word never drops it.
+   */
+  private ownSettings(): ThreadSettings {
+    const { advisor: _ran, ...rest } = this.settings();
+    const own = this.deps.state.thread(this.channelId, this.threadId)?.advisor ?? null;
+    return own === null || !this.deps.agent.capabilities.advisor ? rest : { ...rest, advisor: own };
   }
 
   /** `settings`, or undefined while nothing says which model runs: a line leaves out what it does not know. */
@@ -1778,7 +1813,7 @@ export class ThreadSession {
   }
 
   /**
-   * `/model` or `/effort` typed in the thread: `decide` is given the settings once the session is
+   * `/model`, `/effort` or `/advisor` typed in the thread: `decide` is given the settings once the session is
    * idle and connected, and `known` whether it says which model runs (`knownSettings`), and returns
    * what to set or the sentence that refuses the word, so that a word queued behind another is
    * judged against what the other left. It sets what changed on the
@@ -1788,7 +1823,7 @@ export class ThreadSession {
    * nothing is changed.
    */
   async changeSettings(
-    kind: "model" | "effort",
+    kind: "model" | "effort" | "advisor",
     decide: (current: ThreadSettings, known: boolean) => Choice | string,
   ): Promise<"done" | "stopped" | "before-start" | { readonly refused: string }> {
     // The start of the thread, if one is under way, finishes first, as for `/bypass`.
@@ -1809,7 +1844,7 @@ export class ThreadSession {
         }
         try {
           await this.learnModel(client, wait.signal);
-          const next = decide(this.settings(), this.knownSettings() !== undefined);
+          const next = decide(this.ownSettings(), this.knownSettings() !== undefined);
           if (typeof next === "string") return { refused: next };
           await this.applySettings(client, kind, next);
         } finally {
@@ -1846,13 +1881,17 @@ export class ThreadSession {
   /**
    * What the word changed, by the word's kind: a model word sets the model (always, while it is
    * not known or only learned from the agent) and the effort it leaves differing, an effort word
-   * the effort alone.
+   * the effort alone, an advisor word the advisor alone.
    */
   private async applySettings(
     client: AgentSession,
-    kind: "model" | "effort",
+    kind: "model" | "effort" | "advisor",
     next: Choice,
   ): Promise<void> {
+    if (kind === "advisor") {
+      await this.changeAdvisor(client, next.advisor ?? null);
+      return;
+    }
     if (
       kind === "model" &&
       (this.chosenModel === null || this.modelLearned || next.model !== this.settings().model)
@@ -1957,6 +1996,7 @@ export class ThreadSession {
     this.setupApplied = true;
     this.applying = true;
     const effort = choice.effort === DEFAULT ? null : choice.effort;
+    const advisor = this.deps.agent.capabilities.advisor ? (choice.advisor ?? null) : null;
     const bypass = choice.mode === "bypass";
     try {
       this.deps.state.setEffort(this.channelId, this.threadId, effort);
@@ -1967,6 +2007,7 @@ export class ThreadSession {
           await this.changeEffort(client.setEffort.bind(client), effort);
         } else client = await this.reconnect();
       }
+      await this.changeAdvisor(client, advisor);
       if (choice.model !== DEFAULT && this.deps.agent.capabilities.models) {
         await client.setModel(choice.model);
       }
@@ -2010,18 +2051,38 @@ export class ThreadSession {
   }
 
   /**
+   * Set the thread's advisor on the live client when it differs from the one the client runs, and
+   * store it: a restart passes it at the start, since a resume does not keep what was set live. Then
+   * read back what the client says it runs, which is none while its tool cannot run.
+   */
+  private async changeAdvisor(client: AgentSession, advisor: string | null): Promise<void> {
+    if (!this.deps.agent.capabilities.advisor) return;
+    // The client first: a value it rejects is stored nowhere, so state.json and the session agree.
+    if (advisor !== this.clientAdvisor && client.setAdvisor !== undefined) {
+      await client.setAdvisor(advisor);
+      this.clientAdvisor = advisor;
+      this.lastAdvisor = advisor;
+    }
+    this.deps.state.setAdvisor(this.channelId, this.threadId, advisor);
+    await this.advisorSetting(true);
+  }
+
+  /**
    * Undo a thread's start whose message was not sent (a failure, a stop, a hold's Cancel, or a restart
-   * that kept what it wrote): the stored effort and bypass go back to never chosen, and the
+   * that kept what it wrote): the stored effort, advisor and bypass go back to never chosen, and the
    * client is dropped, since it carries the effort, the model and the mode, which the next
    * connect rebuilds. A no-op for a thread that ran a turn (its choices are the owner's) and
    * when there is nothing to undo.
    */
   async forgetSetup(): Promise<void> {
     const stored = this.deps.state.thread(this.channelId, this.threadId);
-    const left = stored !== null && (stored.effort !== null || stored.bypass !== null);
+    const left =
+      stored !== null &&
+      (stored.effort !== null || stored.bypass !== null || stored.advisor !== null);
     if (!this.neverRan || !(this.setupApplied || left)) return;
     this.setupApplied = false;
     this.deps.state.setEffort(this.channelId, this.threadId, null);
+    this.deps.state.setAdvisor(this.channelId, this.threadId, null);
     this.deps.state.setBypass(this.channelId, this.threadId, null);
     // The process has saved nothing worth a notice before the first turn, and a wait would
     // add its exit to every new thread's start.
@@ -3028,6 +3089,7 @@ export class ThreadSession {
   private async connect(
     sessionId: string | null,
     effort: string | null,
+    advisor: string | null,
     signal?: AbortSignal,
   ): Promise<AgentSession> {
     const valid = this.validEffort(effort);
@@ -3046,6 +3108,9 @@ export class ThreadSession {
           // A model set by command survives a resume by itself (measured); the effort a command
           // set does not, so the daemon stores it per thread and passes it back here.
           effort: valid,
+          // The thread's own advisor, none included, so that no settings file decides it; a resume
+          // does not keep the one set live.
+          ...(this.deps.agent.capabilities.advisor && { advisor }),
           // The cut of a rewind, until a prompt is sent after it: the agent keeps it only then.
           ...(rewindTo !== null && { rewindTo }),
           ...(rewindTo !== null && rewindToken !== null && { rewindToken }),
@@ -5812,20 +5877,34 @@ export class ThreadSession {
   }
 
   /**
-   * The advisor the agent's settings name now, read at every footer and `/status`: the owner may
-   * set it in a terminal at any moment, and every running session follows. With no live process
-   * to read through, or a failed read, the last one read.
+   * The advisor the session runs with, read at every footer and `/status`: the thread's own, which
+   * the agent names as none while its tool cannot run (the owner may turn it off in the settings
+   * at any moment). With no live process to read through, or a failed read, the last one read.
    */
   private async advisorSetting(live: boolean): Promise<string | null> {
     if (!live || this.client === null || !this.deps.agent.capabilities.advisor) {
       return this.lastAdvisor;
     }
+    const ran = await this.readAdvisor(this.client);
+    if (ran !== undefined) this.takeAdvisorRead(ran);
+    return this.lastAdvisor;
+  }
+
+  /** What `client` says it runs; undefined when it cannot say or the read failed. */
+  private async readAdvisor(client: AgentSession): Promise<string | null | undefined> {
+    if (!this.deps.agent.capabilities.advisor || client.advisor === undefined) return undefined;
     try {
-      this.lastAdvisor = (await this.client.advisor?.()) ?? null;
+      return await client.advisor();
     } catch (error) {
       logger.warning(`could not read the advisor in ${this.channelId}: ${errorName(error)}`);
+      return undefined;
     }
-    return this.lastAdvisor;
+  }
+
+  /** Keep a read of the advisor; none from a client asked to run one says its tool cannot run. */
+  private takeAdvisorRead(ran: string | null): void {
+    this.lastAdvisor = ran;
+    if (this.clientAdvisor !== null) this.advisorToolOff = ran === null;
   }
 
   /**

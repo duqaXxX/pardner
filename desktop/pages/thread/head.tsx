@@ -55,8 +55,10 @@ function Part({ part, right }: { part: Fact; right: true | undefined }) {
 }
 
 /** The session's data on one line, in the order the bot wrote them; the whole line is its tooltip. */
-function SessionRow({ line }: { line: string }) {
-  const { parts, text, firstRight } = sessionFacts(line);
+function SessionRow({ line, advisor }: { line: string | undefined; advisor: string | undefined }) {
+  const { parts, text, firstRight } = sessionFacts(line, advisor);
+  // A line of an `advisor` part alone, with no advisor in the settings, has nothing left to draw.
+  if (parts.length === 0) return null;
   return (
     <div className="pd-session" title={text}>
       {parts.map((part, at) => (
@@ -100,6 +102,9 @@ export function ThreadHead({
   if (!thread) return null;
   const title = shownSessionTitle(thread);
   const line = sessionLine(thread.session, thread.costUsage, profile);
+  // The advisor the thread runs with, by the name of the bot's list; none when its newest settings name none.
+  const stored = thread.settings?.choice.advisor;
+  const advisor = stored && (profile?.models.find((m) => m.value === stored)?.name ?? stored);
   const offered = offerForThread(thread, menus.devices());
   const actions = async (label: string) => {
     const items = [{ is: "item" as const, id: "delete", label }];
@@ -137,7 +142,9 @@ export function ThreadHead({
       )}
     </>
   );
-  const data = line !== undefined && <SessionRow line={line} />;
+  const data = (line !== undefined || advisor !== undefined) && (
+    <SessionRow line={line} advisor={advisor} />
+  );
   if (selector !== undefined)
     return (
       <PanelHead className="pd-thread-head" selector={selector} actions={buttons} onClose={onClose}>

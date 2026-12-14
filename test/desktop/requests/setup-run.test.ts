@@ -464,3 +464,42 @@ test("the button sends nothing for a bot that is not active, a faulted channel, 
   w.set({ devices: null });
   assert.equal(w.view.canSubmit, false, "the log is not read");
 });
+
+test("a set-up opened from Channel Settings tells no step, as no message waits for it", async () => {
+  const w = rig({ mode: "settings" });
+  w.setup.type(API);
+  const flow = w.setup.submit();
+  await w.settle();
+  await w.answer(0, bound());
+  await w.answer(1, took());
+  await w.answer(2, took());
+  await w.answer(3, took());
+  await flow;
+  assert.deepEqual(w.steps, [], "the composer's flow is the first mention's alone");
+  assert.equal(w.closed, 1, "the window closes when the run ends");
+});
+
+test("a change of the advisor alone sends its word, and Save closes on the bot's answer", async () => {
+  const w = rig({ bound: [API, "usable", true], defaults: KNOWN, mode: "change" });
+  w.setup.choose({ advisor: "opus" });
+  const { flow } = await w.submit();
+  assert.deepEqual(w.texts(), ["/advisor opus"]);
+  await w.answer(0, took("opus", "high", "normal", "opus"));
+  await flow;
+  assert.equal(w.closed, 1);
+});
+
+test("turning the advisor off sends /advisor off, and a refusal of it stays in the window", async () => {
+  const w = rig({
+    bound: [API, "usable", true],
+    defaults: { ...KNOWN, advisor: "opus" },
+    mode: "change",
+  });
+  w.setup.choose({ advisor: undefined });
+  const { flow } = await w.submit();
+  assert.deepEqual(w.texts(), ["/advisor off"]);
+  await w.answer(0, refusal("Not now."));
+  await flow;
+  assert.equal(w.view.problem, "Not now.");
+  assert.equal(w.closed, 0);
+});

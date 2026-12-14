@@ -157,11 +157,36 @@ test("a row has the `#` apart, a count only while a thread waits, and the chosen
   assert.equal(await count(page, `${rowOf(THREE)} .pd-badge`), 0);
   assert.equal(await attribute(page, `${rowOf(TWO)} .pd-row-main`, "aria-current"), "true");
   assert.equal(await count(page, "[aria-current]"), 1);
-  assert.equal((await box(`${rowOf(TWO)} .pd-row`)).height, 30);
+  assert.equal((await box(`${rowOf(TWO)} .pd-row`)).height, 26);
   await page.click(`${rowOf(THREE)} .pd-row-main`);
   await page.until("side.log.length === 1");
   assert.deepEqual(await log(page), [`choose:${THREE}`]);
   assert.equal(await attribute(page, `${rowOf(THREE)} .pd-row-main`, "aria-current"), "true");
+});
+
+test("the list is tight: a channel row takes 28 points, a subsection follows what precedes it by 2 and a section by 8, and a header is 24 high with 2 under it", async () => {
+  await show(page, FILLED);
+  const rowBottom = async (id: string) => (await box(`${rowOf(id)} .pd-row`)).bottom;
+  const top = async (selector: string) => (await box(selector)).top;
+  assert.equal(
+    (await top(headerOf(C))) - (await rowBottom(TWO)),
+    2,
+    "a subsection under its parent's last row",
+  );
+  assert.equal((await top(headerOf(Z))) - (await rowBottom(ONE)), 8, "a section after a section");
+  const header = await box(headerOf(W));
+  assert.equal(header.height, 24, "a section's header");
+  assert.equal(
+    (await box(`${rowOf(TWO)} .pd-row`)).top - header.bottom,
+    2,
+    "a section's header to its first channel",
+  );
+  await show(page, { ...FILLED, sections: [{ id: W, name: "Work", channels: [TWO, ONE] }] });
+  assert.equal(
+    (await box(`${rowOf(ONE)} .pd-row`)).top - (await box(`${rowOf(TWO)} .pd-row`)).top,
+    28,
+    "two rows of one section",
+  );
 });
 
 test("a section's header is upper-cased in script, indents by its depth, and folds on a click of its name", async () => {
@@ -246,7 +271,7 @@ test("Channels takes more room above it only under a section", async () => {
   await show(page, { channels: [[ONE, 0]] });
   assert.equal(await page.style(".pd-side-channels", "margin-top"), "0px");
   await give(page, { sections: [{ id: W, name: "W", channels: [] }] });
-  assert.equal(await page.style(".pd-side-channels", "margin-top"), "12px");
+  assert.equal(await page.style(".pd-side-channels", "margin-top"), "8px");
 });
 
 test("the board and the foot slots stand where the shell puts them: above the sections and above the person's row", async () => {
@@ -288,6 +313,14 @@ test("the foot names the person, or asks for a name, and opens Settings on its p
     (await box(".pd-side-user [role=tooltip]")).bottom <=
       (await box(".pd-side-user .pd-button-icon")).top,
   );
+});
+
+test("a development app's longer version stays on the foot's one line at the sidebar's least width, beside Update", async () => {
+  await show(page, FILLED, { width: 200, version: { app: "0.19.0 (dev abcdef1)", update: true } });
+  const row = await page.eval<{ over: boolean; high: number }>(
+    "(() => { const r = document.querySelector('.pd-side-version'); return { over: r.scrollWidth > r.clientWidth, high: r.getBoundingClientRect().height }; })()",
+  );
+  assert.deepEqual(row, { over: false, high: 16 });
 });
 
 test("the foot's bottom right always shows the app's version, and the dot with Update appears with an update and opens About", async () => {

@@ -626,6 +626,24 @@
    "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"claude-sonnet\",\"effort\":\"high\",\"mode\":\"plan\"},\"working\":[]}"
   },
   {
+   "name": "an advisor the agent names",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":\"opus\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":\"opus\"},\"working\":[]}"
+  },
+  {
+   "name": "an advisor of 128 code points",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"working\":[]}"
+  },
+  {
+   "name": "an advisor with a model, an effort and plan",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"claude-sonnet\",\"effort\":\"high\",\"mode\":\"plan\",\"advisor\":\"claude-opus-5-5\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"claude-sonnet\",\"effort\":\"high\",\"mode\":\"plan\",\"advisor\":\"claude-opus-5-5\"},\"working\":[]}"
+  },
+  {
    "name": "a folder of 1,024 code points",
    "op": "state-read",
    "text": "{\"folder\":\"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
@@ -800,6 +818,12 @@
    "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
   },
   {
+   "name": "a state with no advisor reads as off",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
    "name": "a root with a key it does not know",
    "op": "state-read",
    "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"later\":1}]}",
@@ -923,6 +947,48 @@
    "name": "an unknown mode",
    "op": "state-read",
    "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"auto\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an advisor as a number",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":1},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an advisor as true",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":true},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an advisor as null",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":null},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an advisor as an object",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":{}},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an advisor as an array",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":[\"opus\"]},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an empty advisor",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":\"\"},\"working\":[]}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an advisor of 129 code points",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"working\":[]}",
    "fails": "bad-input"
   },
   {
@@ -1362,6 +1428,39 @@
     "github": false
    },
    "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a state with an advisor",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal",
+     "advisor": "opus"
+    },
+    "working": []
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\",\"advisor\":\"opus\"},\"working\":[]}"
+  },
+  {
+   "name": "a state with an empty advisor",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal",
+     "advisor": ""
+    },
+    "working": []
+   },
+   "fails": "throws",
+   "error": "RangeError"
   },
   {
    "name": "a state with an empty folder",

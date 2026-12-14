@@ -68,7 +68,7 @@
 }
 
 .pd-setup-list {
-  height: 190px;
+  height: 280px;
   padding: 4px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-control);
@@ -129,6 +129,15 @@
 .pd-setup-pickers > span {
   font-size: 13px;
   font-weight: 600;
+  color: var(--color-muted);
+}
+
+/* Under the advisor's picker, across both columns. */
+.pd-setup-hint {
+  grid-column: 1 / -1;
+  margin-top: -8px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--color-muted);
 }
 

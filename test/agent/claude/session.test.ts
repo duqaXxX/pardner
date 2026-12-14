@@ -1453,6 +1453,71 @@ test("an effort level is applied to the live session, none clearing it", LIMIT, 
   ]);
 });
 
+// The advisor of a session (#420, measured 2026-12-14 on SDK 0.3.341: `Options.settings.advisorModel`
+// and `applyFlagSettings` set it for that session alone, `"off"` turns it off over any file).
+
+test(
+  "the advisor goes to the session's settings at the start: the model name, or off, never none",
+  LIMIT,
+  async (t) => {
+    const sdk = new FakeSdk({});
+    const open = async (config: Partial<SessionConfig>) => {
+      const session = new ClaudeSession({ ...CONFIG, ...config }, handlerOf(), sdk.query);
+      t.after(() => session.close());
+      await session.ready();
+      return sdk.queries.at(-1)?.options;
+    };
+    assert.deepEqual((await open({ advisor: "opus" }))?.settings, { advisorModel: "opus" });
+    assert.deepEqual((await open({ advisor: null }))?.settings, { advisorModel: "off" });
+    assert.equal(
+      "settings" in ((await open({})) ?? {}),
+      false,
+      "none asked: the settings are not touched",
+    );
+    assert.deepEqual((await open({ advisor: "sonnet", disableHooks: true }))?.settings, {
+      disableAllHooks: true,
+      advisorModel: "sonnet",
+    });
+    assert.deepEqual((await open({ disableHooks: true }))?.settings, { disableAllHooks: true });
+  },
+);
+
+test(
+  "an advisor is applied to the live session: a model name, or off, and the session says it",
+  LIMIT,
+  async (t) => {
+    const { session, query } = await started(t, {}, { advisor: null });
+    await session.setAdvisor("opus");
+    assert.equal(await session.advisor(), "opus");
+    await session.setAdvisor(null);
+    assert.equal(await session.advisor(), null);
+    assert.deepEqual(query.calls, [
+      { method: "applyFlagSettings", advisorModel: "opus" },
+      { method: "applyFlagSettings", advisorModel: "off" },
+    ]);
+  },
+);
+
+test(
+  "a session started with an advisor names it, and one started with none names none",
+  LIMIT,
+  async (t) => {
+    assert.equal(await (await started(t, {}, { advisor: "opus" })).session.advisor(), "opus");
+    assert.equal(await (await started(t, {}, { advisor: null })).session.advisor(), null);
+    assert.equal(await (await started(t, {}, {})).session.advisor(), null);
+  },
+);
+
+test("an advisor the SDK refuses leaves the one the session names as it was", LIMIT, async (t) => {
+  const { session } = await started(
+    t,
+    { flagSettingsError: new Error("refused") },
+    { advisor: "opus" },
+  );
+  await assert.rejects(session.setAdvisor("sonnet"), /refused/);
+  assert.equal(await session.advisor(), "opus");
+});
+
 test(
   "setPermissionMode returns the mode Claude Code answers, and undefined when it names none",
   LIMIT,

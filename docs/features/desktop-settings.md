@@ -30,8 +30,10 @@ The functions of this page:
 `Settings…` at the sidebar's foot opens `General`, and the person's row opens `Profile`. In the application menu,
 `Settings…` opens `General`, `Devices…` opens `Devices` and `About Pardner` opens `About`. The panes are `General`,
 `Profile`, `Devices`, `Relay`, `Bots`, `Notifications` and `About`. The app has one such window: asked again while it is
-open, it comes forward and shows the pane asked for. It is 760 by 560 points, has no title bar and cannot be
-minimised. Escape closes it, unless it ends a composition, answers an open question, leaves the relay address's
+open, it comes forward and shows the pane asked for. It opens 900 by 720 points, so that three bots show whole in
+`Bots`, and can be resized down to 760 by 560; the size is not kept, so it opens 900 by 720 again. On a screen less
+than 720 points high it opens as high as the screen, and never below 560. It has no title bar and cannot be minimised
+or zoomed. Escape closes it, unless it ends a composition, answers an open question, leaves the relay address's
 edit or goes back from an add or remove page of `Devices` or `Bots`. It takes the app's appearance, and it closes
 when the pairing ends.
 
@@ -207,7 +209,7 @@ and when its window takes the focus again, so no line shows before a first notif
   version, and the sentence above when a newer one is out; never an `Update` button).
   With no report the pane says `No bot reports a relay that runs from its copy, so the version of the relay is not known here.`
 - A part with no known version shows `unknown`. A development build shows its commit, `0.18.0 (dev abc1234)`, and has no
-  `Update`. An update that is outside the chat for the bot's copy shows the bot's sentence and no `Update`.
+  `Update`; so does a development app, which carries the commit it was packed from (a release app carries none). An update that is outside the chat for the bot's copy shows the bot's sentence and no `Update`.
 - Before `Update` is drawn, the app judges what the newer version [declares it needs](../setup/updating.md#what-a-release-declares) of the
   other parts against the versions it knows. A part that is too old turns `Update` off (the sentence is also its tooltip) and a line
   under the bot says which part to update first: ``Version <N> of the bot needs the app at <need> or later, and the app is <have>. Update the app first.``,

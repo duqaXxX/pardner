@@ -121,6 +121,7 @@ export const PLAIN_WORDS: AgentWords = Object.freeze({
   goalClear: null,
   model: null,
   effort: null,
+  advisor: null,
 });
 
 /** The one permission mode of the plain agent. */
@@ -646,6 +647,10 @@ export class PlainSession implements AgentSession {
   readonly shared: string[] = [];
   /** Every name the session was given, in order. */
   readonly renames: string[] = [];
+  /** With `advisor`: every advisor set on the live session, in order. */
+  readonly advisorsSet: (string | null)[] = [];
+  setAdvisor?: (advisor: string | null) => Promise<void>;
+  advisor?: () => Promise<string | null>;
   /** A rename waits for this to resolve; a test holds it to keep a rename in flight. */
   renameGate: Promise<void> | null = null;
   /**
@@ -1152,6 +1157,11 @@ export interface PlainAgentOptions {
   readonly loaded?: LoadedContext;
   /** The agent lists these models (`models`, even an empty list), which a session takes with `setModel`. */
   readonly models?: readonly ModelInfo[];
+  /**
+   * The agent declares `advisor`, with the word `advisor`: a session takes it at the start and
+   * with `setAdvisor`, and says what it runs with (`advisor`), none while `advisorOff` is set.
+   */
+  readonly advisor?: true;
   /** The agent has no terminal to continue a session in (`AgentWords.terminal` is null). */
   readonly noTerminal?: true;
   /** Each session is named when it starts, not with its first prompt. */
@@ -1217,6 +1227,8 @@ export class PlainAgent implements AgentBackend {
   readonly holders = new Map<string, readonly SessionHolder[] | null>();
   /** What `turnsAfter` answers, per session id; nothing changed when absent. */
   readonly foreign = new Map<string, ForeignTurns>();
+  /** With `advisor`: the tool cannot run (the owner turned it off), so no session names an advisor. */
+  advisorOff = false;
   /** Every `turnsAfter` asked, as `session after-id`. */
   readonly foreignAsked: string[] = [];
   /** With `models`: the read with no session. */
@@ -1248,6 +1260,7 @@ export class PlainAgent implements AgentBackend {
         : PLAIN_WORDS;
     this.words =
       options.trust === undefined ? words : Object.freeze({ ...words, trust: "trust {directory}" });
+    if (options.advisor === true) this.words = Object.freeze({ ...this.words, advisor: "advisor" });
     this.store = options.store ?? new PlainStore();
     this.turns = options.turns ?? [];
     this.capabilities = PLAIN_CAPABILITIES;
@@ -1266,6 +1279,9 @@ export class PlainAgent implements AgentBackend {
     }
     if (options.promptDuringTurn === true) {
       this.capabilities = Object.freeze({ ...this.capabilities, promptDuringTurn: true });
+    }
+    if (options.advisor === true) {
+      this.capabilities = Object.freeze({ ...this.capabilities, advisor: true });
     }
     if (options.declaredState === true) {
       this.capabilities = Object.freeze({ ...this.capabilities, declaredState: true });
@@ -1380,6 +1396,14 @@ export class PlainAgent implements AgentBackend {
     }
     const loaded = this.loaded;
     if (loaded !== null) session.loaded = async () => loaded;
+    if (this.capabilities.advisor) {
+      let advisor = options.advisor ?? null;
+      session.setAdvisor = async (next) => {
+        session.advisorsSet.push(next);
+        advisor = next;
+      };
+      session.advisor = async () => (this.advisorOff ? null : advisor);
+    }
     this.sessions.push(session);
     return session;
   }

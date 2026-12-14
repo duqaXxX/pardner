@@ -361,9 +361,9 @@ function usageContent(usage: BotUsage): string | undefined {
   });
 }
 
-/** The channel's content with each field cut to what the codec reads: a root that does not read is left out, a model or an effort that does not is `default`; `undefined` when the folder does not. */
+/** The channel's content with each field cut to what the codec reads: a root that does not read is left out, a model or an effort that does not is `default`, an advisor that does not is left out (off); `undefined` when the folder does not. */
 function stateContent(state: BotChannelState): string | undefined {
-  const { model, effort, mode } = state.defaults;
+  const { model, effort, mode, advisor } = state.defaults;
   const base: ChannelState = {
     folder: "/",
     state: state.state,
@@ -376,7 +376,15 @@ function stateContent(state: BotChannelState): string | undefined {
   return encodeState({
     folder: state.folder,
     state: state.state,
-    defaults: { model: word("model", model), effort: word("effort", effort), mode },
+    defaults: {
+      model: word("model", model),
+      effort: word("effort", effort),
+      mode,
+      ...(advisor !== undefined &&
+      fits(encodeState, base, { defaults: { ...base.defaults, advisor } })
+        ? { advisor }
+        : {}),
+    },
     working: state.working.map(rootOf),
     ...(state.unbound && { unbound: true }),
     ...(state.github && { github: true }),

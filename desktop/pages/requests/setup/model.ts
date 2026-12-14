@@ -9,6 +9,7 @@ import type { Hex } from "../../shared/reading/ids.ts";
 import { botName, channelName, isLabel } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import {
+  advisorOptions,
   effortOptions,
   INITIAL_CHOICE,
   modelOptions,
@@ -22,11 +23,14 @@ import { trimmed } from "../cards/text.ts";
 /** What the folder field says while it is empty. */
 export const FILTER_PROMPT = "Filter, or type a full path";
 
-/** What the window was opened for: a first mention of the bot in the channel, or a change of its set-up. */
+/**
+ * What the window was opened for: a first mention of the bot in the channel (a message waits for the set-up), the first set-up from
+ * the channel's settings (none waits), or a change of a set-up.
+ */
 export interface SetupTarget {
   readonly channel: Hex;
   readonly bot: Hex;
-  readonly mode: "first" | "change";
+  readonly mode: "first" | "change" | "settings";
 }
 
 /** What the window reads and the person does not write. */
@@ -111,21 +115,28 @@ const MODE_HELP: Record<SessionMode, string> = {
   bypass: "Bypass: the bot acts without asking. Use only in folders you trust.",
 };
 
+/** What the advisor picker's hint says (design A6): the cost, and the case where Claude Code leaves the advisor out. */
+export const ADVISOR_HINT =
+  "Each consultation is billed at the advisor model's rates and reads the whole conversation again; an advisor that ranks below the session's model is not attached.";
+
 /**
  * The words that bring the bot's defaults to `now`, in the order the bot checks them (a level belongs to a model): those that differ from
- * what the bot said, all three while it said none.
+ * what the bot said, all of them but the advisor's while it said none. The advisor is off unless a model is picked, so with none said it
+ * has a word only for a model; with the defaults said, `off` is a word like any value, so that a set-up can turn it off.
  */
 function wordsFor(now: SessionChoice, known: SessionChoice | undefined): string[] {
   if (!known)
     return [
       SessionWord.model(now.model),
       SessionWord.effort(now.effort),
+      ...(now.advisor === undefined ? [] : [SessionWord.advisor(now.advisor)]),
       SessionWord.mode(now.mode),
     ];
   const mode = SessionWord.change(now.mode, known.mode, false);
   return [
     ...(now.model === known.model ? [] : [SessionWord.model(now.model)]),
     ...(now.effort === known.effort ? [] : [SessionWord.effort(now.effort)]),
+    ...(now.advisor === known.advisor ? [] : [SessionWord.advisor(now.advisor)]),
     ...(mode === undefined ? [] : [mode]),
   ];
 }
@@ -158,6 +169,8 @@ export interface SetupView {
   readonly models: readonly Option[];
   /** None for a model that takes no level. */
   readonly efforts: readonly Option[] | undefined;
+  /** Off, then the bot's models without its default entry. */
+  readonly advisors: readonly Option[];
   readonly pickersOff: string | undefined;
   readonly modeHelp: string;
   readonly editing: boolean;
@@ -175,7 +188,9 @@ export interface SetupView {
 export function setupView(target: SetupTarget, world: SetupWorld, state: SetupState): SetupView {
   const { channel, bot, mode } = target;
   const { reading, devices } = world;
-  const first = mode === "first";
+  // A first mention and the channel's settings set a bot up from nothing; only a first mention has a message waiting.
+  const fresh = mode !== "change";
+  const holds = mode === "first";
   const read = reading.channels.get(channel);
   const profile = reading.profiles.get(bot);
 
@@ -202,7 +217,7 @@ export function setupView(target: SetupTarget, world: SetupWorld, state: SetupSt
         : undefined;
   // A typed folder equal to the one opened with is no change; a bot whose folder was removed is bound to it again.
   const changed = typed !== "" && ((listed ? folder : typed) !== start.folder || start.unbound);
-  const binds = first || changed;
+  const binds = fresh || changed;
 
   const models = profile?.models ?? [];
   const known = read?.defaults.get(bot);
@@ -210,14 +225,14 @@ export function setupView(target: SetupTarget, world: SetupWorld, state: SetupSt
   const pickersOff =
     models.length === 0
       ? `${name} has not reported its models yet.`
-      : !first && !known
+      : !fresh && !known
         ? `Waiting for ${name}'s settings.`
         : undefined;
-  const words = pickersOff === undefined && (first || state.draft) ? wordsFor(choice, known) : [];
+  const words = pickersOff === undefined && (fresh || state.draft) ? wordsFor(choice, known) : [];
 
   const editing = state.progress === "editing";
   // The composer holds the message of a first set-up while it runs.
-  const keep = first ? " Close this window to keep your message in the composer." : "";
+  const keep = holds ? " Close this window to keep your message in the composer." : "";
   const waiting = editing
     ? undefined
     : botLight(bot, world.presence) === "offline"
@@ -233,30 +248,40 @@ export function setupView(target: SetupTarget, world: SetupWorld, state: SetupSt
   const ready = (devices?.rows.length ?? 0) > 0 && !world.faulted.includes(channel);
 
   return {
-    title: first ? `Set up ${place}` : place,
-    subtitle: first
+    title: fresh ? `Set up ${place}` : place,
+    subtitle: holds
       ? `${lead} Choose the folder it works in and how its new threads start. You can change this later in Channel Settings.`
-      : undefined,
+      : fresh
+        ? "Choose the folder it works in and how its new threads start."
+        : undefined,
     name,
     markName,
     place: `on ${name}'s Mac`,
     root: root === undefined ? undefined : shown(root),
     folder,
-    rows: rows.map((path) => ({ path, label: shown(path), chosen: listed && path === folder })),
+    // A row shows what the filter reads, its path under the root (the heading names the root); it holds and sends the full path.
+    rows: rows.map((path) => {
+      const under = path.slice(prefix?.length ?? 0);
+      // The root itself has nothing under it: its row keeps the whole path.
+      return { path, label: shown(under === "" ? path : under), chosen: listed && path === folder };
+    }),
     folderLine: folderLine(all, rows.length),
     selected,
     shownSelected: selected === undefined ? undefined : shown(selected),
     choice,
     models: modelOptions(models, choice.model),
     efforts: effortOptions(models, choice.model, choice.effort),
+    advisors: advisorOptions(models, choice.advisor),
     pickersOff,
     modeHelp: MODE_HELP[choice.mode],
     editing,
     waiting,
-    note: first
+    note: holds
       ? `Your message to ${name} is sent once it is set up.`
-      : "Threads already open keep what they use.",
-    button: first ? "Set up and send" : "Save",
+      : fresh
+        ? "You can change this later in Channel Settings."
+        : "Threads already open keep what they use.",
+    button: holds ? "Set up and send" : fresh ? "Set up" : "Save",
     canSubmit:
       editing &&
       ready &&

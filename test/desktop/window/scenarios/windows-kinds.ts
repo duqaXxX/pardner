@@ -48,6 +48,8 @@ export default async function (running: Running) {
       url,
       urlAfterNavigation: contents.getURL(),
       size: window.getContentSize(),
+      // The work area of the screen it opened on, read as it opened: it moves by a point or two while the app starts.
+      area: screen.getDisplayMatching(window.getBounds()).workArea,
       visible: window.isVisible(),
       throttling: contents.getBackgroundThrottling(),
       page,
@@ -145,9 +147,18 @@ export default async function (running: Running) {
   let fit: unknown;
   let closed = false;
   if (form !== undefined) {
+    // Where it stood before the page set its height, to read a failure by.
+    const before = {
+      bounds: form.getBounds(),
+      area: screen.getDisplayMatching(form.getBounds()).workArea,
+    };
     fit = {
+      before,
       answer: await ask(form, "host.fitWindow({ height: 333 })"),
       size: form.getContentSize(),
+      // It opens at a guessed height and the page then sets the real one: the window must still lie in the middle of its screen.
+      area: screen.getDisplayMatching(form.getBounds()).workArea,
+      bounds: form.getBounds(),
     };
     // The window ends before the answer can come back to its page: the script is not waited for.
     form.webContents.executeJavaScript("host.closeWindow()").catch(() => {});

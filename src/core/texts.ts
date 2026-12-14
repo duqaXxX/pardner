@@ -536,9 +536,17 @@ export const BYPASS_NO_SESSION =
   "sets what new threads start with.";
 // What a word typed at the top of a channel answers once it set the channel's default.
 export const DEFAULTS_SET = "New threads here start with {model} · effort {effort} · {mode}.";
+// The same lines for an agent that has an advisor: `{advisor}` is the model's name or `off`, the
+// word the owner types to turn it off.
+export const DEFAULTS_SET_ADVISOR =
+  "New threads here start with {model} · effort {effort} · {mode} · advisor {advisor}.";
+export const ADVISOR_OFF = "off";
 export const DEFAULTS_MODEL_DEFAULT = "the default model";
 export const DEFAULTS_ONE_VALUE =
   "`{word}` takes one value: `{word} <value>`, or `{word} default`.";
+// The advisor has no `default`: `off` is what takes it away.
+export const DEFAULTS_ONE_VALUE_ADVISOR =
+  "`{word}` takes one value: `{word} <model>`, or `{word} off`.";
 // The refusals of a value, said for the channel's defaults and for a thread's own settings: `{kept}`
 // is what stays as it was.
 export const DEFAULTS_UNKNOWN_MODEL = naming(
@@ -547,15 +555,22 @@ export const DEFAULTS_UNKNOWN_MODEL = naming(
 export const DEFAULTS_UNKNOWN_EFFORT =
   "`{effort}` is not an effort level that applies here: {levels}. {kept}";
 export const DEFAULTS_NO_EFFORT = "{model} takes no effort level. {kept}";
+export const DEFAULTS_UNKNOWN_ADVISOR = naming(
+  "`{advisor}` is not one of the models {agent} lists here: {known}. {kept}",
+);
 export const DEFAULTS_KEPT = "The default is unchanged.";
 // What `/model` and `/effort` typed in a thread answer; the line carries the thread's settings.
 export const THREAD_SET = "This thread runs {model} · effort {effort} · {mode}.";
+export const THREAD_SET_ADVISOR =
+  "This thread runs {model} · effort {effort} · {mode} · advisor {advisor}.";
 export const THREAD_KEPT = "The thread's settings are unchanged.";
 export const THREAD_SET_STOPPED = "`/stop` came before the change was made: nothing changed.";
 export const THREAD_SET_BEFORE_START =
   "This thread has no session yet: send a first message, then {words}.";
 // An effort word typed where the model the agent runs is not known: the line names no model.
 export const THREAD_SET_NO_MODEL = "This thread runs effort {effort} · {mode}.";
+export const THREAD_SET_NO_MODEL_ADVISOR =
+  "This thread runs effort {effort} · {mode} · advisor {advisor}.";
 // Shown only by an agent with no mode that skips permission requests.
 export const BYPASS_UNAVAILABLE = naming(
   "{agent} has no mode that runs tools without asking, so there is no bypass to switch.",

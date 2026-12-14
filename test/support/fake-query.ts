@@ -101,7 +101,11 @@ export type ControlCall =
   | { readonly method: "interrupt" }
   | { readonly method: "stopTask"; readonly taskId: string }
   | { readonly method: "setPermissionMode"; readonly mode: PermissionMode }
-  | { readonly method: "applyFlagSettings"; readonly effortLevel: EffortLevel | null }
+  | {
+      readonly method: "applyFlagSettings";
+      readonly effortLevel?: EffortLevel | null;
+      readonly advisorModel?: string;
+    }
   | { readonly method: "getContextUsage" }
   | { readonly method: "rewindFiles"; readonly id: string; readonly dryRun: boolean }
   | { readonly method: "close" };
@@ -122,6 +126,8 @@ export interface FakeScript {
   readonly initDelayMs?: number;
   /** The initialize request fails with this, as when Claude Code refuses to resume. */
   readonly initError?: Error;
+  /** `applyFlagSettings` rejects with this. */
+  readonly flagSettingsError?: Error;
   readonly contextUsage?: unknown;
   /**
    * The answer to `rewindFiles`, by the prompt id and `dry` or `real` (the SDK's `dryRun`);
@@ -329,8 +335,12 @@ export class FakeQuery implements QueryHandle {
     return this.#script.modeAnswers?.[mode];
   }
 
-  async applyFlagSettings(settings: { effortLevel: EffortLevel | null }): Promise<void> {
-    this.#record({ method: "applyFlagSettings", effortLevel: settings.effortLevel });
+  async applyFlagSettings(settings: {
+    effortLevel?: EffortLevel | null;
+    advisorModel?: string;
+  }): Promise<void> {
+    if (this.#script.flagSettingsError !== undefined) throw this.#script.flagSettingsError;
+    this.#record({ method: "applyFlagSettings", ...settings });
   }
 
   async initializationResult(): Promise<unknown> {

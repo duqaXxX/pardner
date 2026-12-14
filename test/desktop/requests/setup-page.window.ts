@@ -7,8 +7,10 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Content, Events, Json, Prefs } from "../../../desktop/host-interface.ts";
 import { ReplayLog } from "../../../desktop/link/replay-log.ts";
+import { ADVISOR_HINT } from "../../../desktop/pages/requests/setup/model.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
+import { rect } from "../rows/page.ts";
 import { problems } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
@@ -196,10 +198,14 @@ test("a window opened late asks the link again, and draws the folder, the list a
     API,
     "selected, so that typing replaces it",
   );
-  assert.deepEqual(await labels(), LIST.map(under));
+  assert.deepEqual(
+    await labels(),
+    LIST,
+    "a row shows its path under the root, as the filter reads it",
+  );
   assert.equal(
     await page.eval("document.querySelector('[aria-pressed=true] bdi').textContent"),
-    API,
+    "work/api",
   );
   assert.equal(await text(".pd-setup-selected"), `Selected: ${API}`);
   assert.equal(await value(0), "Opus 5.5");
@@ -342,15 +348,63 @@ test("the menus change the values, and a model with no level says so", async () 
   assert.equal((await sent())[1], "/effort low");
 });
 
+test("the advisor picker offers Off and the bot's models, says what a consultation costs, and sends its word after the bind", async () => {
+  await open({ folder: API });
+  const advisor = "document.querySelectorAll('select')[2]";
+  assert.equal(await page.eval(`${advisor}.labels[0].textContent`), "Advisor");
+  assert.deepEqual(
+    await page.eval(`[...${advisor}.options].map((o) => [o.value, o.textContent])`),
+    [
+      ["off", "Off"],
+      ["haiku", "Haiku"],
+      ["opus", "Opus 5.5"],
+    ],
+    "the profile's default entry is no advisor",
+  );
+  assert.equal(await value(2), "Off", "none chosen is Off");
+  assert.equal(await text(".pd-setup-hint"), ADVISOR_HINT);
+  const menu = ".pd-setup-pickers select:nth-of-type(3)";
+  const [picker, hint, mode] = [
+    await rect(page, menu),
+    await rect(page, ".pd-setup-hint"),
+    await rect(page, ".pd-setup-modes"),
+  ];
+  assert.ok(picker.bottom <= hint.top, "the hint is under the picker");
+  assert.ok(hint.bottom <= mode.top, "and above the mode");
+  assert.ok(hint.right <= 600, "inside the window");
+  assert.equal(await page.style(menu, "cursor"), "pointer", "the pointing hand");
+  const choose = (chosen: string) =>
+    page.eval(
+      `(() => { const menu = ${advisor};
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(menu, ${literal(chosen)});
+        menu.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+    );
+  await choose("haiku");
+  await page.until(`${advisor}.value === 'haiku'`);
+  await page.eval(`${advisor}.focus()`);
+  await page.type("\r");
+  await sends(1);
+  await page.set(queued(0x11));
+  await answer(0x10, `/bind ${API}`, bound());
+  await sends(2);
+  assert.deepEqual(await sent(), [`/bind ${API}`, "/advisor haiku"]);
+  assert.deepEqual(await problems(page), []);
+});
+
 test("a bot that told no model has its pickers off, with the reason", async () => {
   await open({ models: false });
   assert.deepEqual(
     await page.eval(
       "[...document.querySelectorAll('select, input[type=radio]')].map((e) => e.disabled)",
     ),
-    [true, true, true, true, true],
+    [true, true, true, true, true, true],
   );
   assert.equal(await text(".pd-setup-help"), "mini has not reported its models yet.");
+  assert.equal(
+    await page.style(".pd-setup-pickers select:nth-of-type(3)", "cursor"),
+    "default",
+    "the advisor's menu shows the arrow while it is off",
+  );
 });
 
 test("hostile folder names show their marks, make no element, and are sent unchanged", async () => {
@@ -362,10 +416,10 @@ test("hostile folder names show their marks, make no element, and are sent uncha
   ];
   await open({ folders: hostile });
   assert.deepEqual(await labels(), [
-    under("<img src=x onerror=alert(1)>"),
-    under("rtl[U+202E]gnp.exe"),
-    under("zero[U+200B]width"),
-    under("two  spaces "),
+    "<img src=x onerror=alert(1)>",
+    "rtl[U+202E]gnp.exe",
+    "zero[U+200B]width",
+    "two  spaces ",
   ]);
   assert.equal(await page.eval("document.querySelectorAll('img').length"), 0);
   assert.equal(await page.style(".pd-setup-path", "white-space"), "pre", "its spaces are drawn");
@@ -414,6 +468,24 @@ test("a long path keeps its end in view and the window's width", async () => {
     await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"),
     true,
   );
+});
+
+test("the menus are drawn by the page: the field's thin border, an arrow of the page's own, no system chrome", async () => {
+  await open({ folder: API });
+  const menu = ".pd-setup-pickers select";
+  assert.equal(await page.style(menu, "appearance"), "none");
+  assert.equal(await page.style(menu, "border-top-width"), "1px");
+  assert.equal(
+    await page.style(menu, "border-top-color"),
+    await page.style(".pd-setup-list", "border-top-color"),
+    "the same line as the list and the field",
+  );
+  assert.equal(await page.style(menu, "border-top-left-radius"), "7px");
+  assert.notEqual(await page.style(menu, "background-image"), "none", "its arrow");
+  assert.equal(await page.style(menu, "cursor"), "pointer");
+  await page.eval(`document.querySelector("${menu}").disabled = true`);
+  assert.equal(await page.style(menu, "opacity"), "0.4", "a menu that is off looks off");
+  assert.equal(await page.style(menu, "cursor"), "default", "and shows the arrow");
 });
 
 test("Escape while a word waits closes the window, and nothing more is sent", async () => {

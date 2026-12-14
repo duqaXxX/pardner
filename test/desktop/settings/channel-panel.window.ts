@@ -26,7 +26,7 @@ import { asked, called, texts } from "./settings-page.ts";
 let page: Page;
 before(async () => {
   page = await openPage({ pages: testPages() });
-  await page.resize(540, 700);
+  await page.resize(680, 700);
 });
 after(() => page.close());
 
@@ -35,6 +35,9 @@ const FOOTER =
 const EMPTY = "No bot is set up here. Mention one in the channel to set it up.";
 const API = under("work/api");
 const CHANGE = "button[aria-label='Change mini']";
+const SET_UP = "button[aria-label='Set up mini']";
+const OFFERED =
+  "No bot is set up here yet. Set one up from the list, or mention it in the channel.";
 
 /** The words a bot said in the channel: its folder, and what its new threads start with. */
 const state = (folder: string, more: object = {}, from = MINI): ViewOptions => ({
@@ -45,19 +48,20 @@ const state = (folder: string, more: object = {}, from = MINI): ViewOptions => (
   text: { folder, state: "usable", defaults: KNOWN, working: [], ...more },
 });
 
-const profile = (bot: number, name: string) => ({
+/** A bot of this release tells a `root` and the folders under it; an older one tells neither. */
+const profile = (bot: number, name: string, root = false) => ({
   is: "profile" as const,
   value: {
     do: "profile",
     bot: filled(bot, 32),
-    profile: { name, models: MODELS },
+    profile: { name, models: MODELS, ...(root && { root: "/srv/code", folders: [] }) },
   } as unknown as Json,
 });
 
 /** The panel's window, with mini's profile, the device list `list` and what was said in the channel. */
 async function open(
   views: ViewOptions[],
-  { name = "mini" }: { name?: string } = {},
+  { name = "mini", root = false }: { name?: string; root?: boolean } = {},
 ): Promise<void> {
   const content: Content = { kind: "form", form: { is: "settings", channel: CHANNEL_ID } };
   await page.load(
@@ -74,7 +78,7 @@ async function open(
   );
   await page.until("document.querySelector('h1')");
   await page.emit("link:devices", devices());
-  await page.emit("link:reading", profile(MINI, name));
+  await page.emit("link:reading", profile(MINI, name, root));
   await page.emit("link:reading", {
     is: "delivered",
     views: views.map((view) => messageView(view)) as unknown as Json[],
@@ -178,4 +182,39 @@ test("another device's name and folder are text, and a long folder does not wide
     true,
   );
   assert.deepEqual(await problems(page), []);
+});
+
+const offers = (count: number) =>
+  page.until(`document.querySelectorAll('.pd-channel-offer').length === ${count}`);
+
+test("a bot not set up here is offered, and Set up opens its first set-up with no message", async () => {
+  await open([], { root: true });
+  await offers(1);
+  assert.deepEqual(await texts(page, "h2"), ["Not set up here"], "no heading over no card");
+  assert.deepEqual(await texts(page, ".pd-channel-offer .pd-channel-who"), ["mini"]);
+  assert.deepEqual(await texts(page, "button"), ["Set up…"]);
+  assert.deepEqual(await texts(page, ".pd-channel-foot"), [OFFERED]);
+  await disabled(SET_UP, false);
+  await page.click(SET_UP);
+  await called(page, "openWindow");
+  assert.deepEqual(await asked(page, "openWindow"), [
+    {
+      content: {
+        kind: "form",
+        form: { is: "setup", channel: CHANNEL_ID, bot: MINI_ID, mode: "settings" },
+      },
+    },
+  ]);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("once the bot has a folder its offer becomes a card, and a faulted channel turns Set up off", async () => {
+  await open([], { root: true });
+  await offers(1);
+  await page.emit("link:channels", { outboxes: {}, faulted: [CHANNEL_ID], undelivered: {} });
+  await disabled(SET_UP, true);
+  await open([state(API)], { root: true });
+  await cards(1);
+  await offers(0);
+  assert.deepEqual(await texts(page, "h2"), ["Bots in this channel"]);
 });

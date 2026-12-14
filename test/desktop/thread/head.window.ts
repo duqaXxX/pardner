@@ -4,7 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import type { Json } from "../../../desktop/host-interface.ts";
 import { Talk } from "../conversation/data.ts";
+import { filled } from "../reading/fixtures.ts";
 import { all, count, handlers, rect, texts } from "../rows/page.ts";
 import { ALICE, BOT } from "../rows/session.ts";
 import { computed } from "../window/components.ts";
@@ -27,7 +29,7 @@ after(async () => {
 const ACTIONS = '[aria-label="Thread actions"]';
 const CLOSE = '[aria-label="Close the thread"]';
 
-const footer = (talk: Talk, session: string, spent?: number) =>
+const footer = (talk: Talk, session: string, spent?: number, settings?: object) =>
   talk.put(
     1,
     BOT,
@@ -35,6 +37,7 @@ const footer = (talk: Talk, session: string, spent?: number) =>
       say: "footer",
       markdown: "4s",
       session,
+      ...(settings && { settings }),
       ...(spent !== undefined && { usage: { at: 1, session: null, week: null, cost: spent } }),
     },
     { inThread: true },
@@ -192,6 +195,42 @@ test("the context's bar keeps a dot at nothing and stops at full", async () => {
     );
     assert.equal((await rect(page, ".pd-session-fill")).width, width, `${percent}%`);
   }
+});
+
+test("the advisor of the thread's settings is drawn once after the model, and none for a thread set to Off", async () => {
+  const settings = (advisor?: string) => ({
+    model: "opus",
+    effort: "low",
+    mode: "normal",
+    bypass: false,
+    ...(advisor !== undefined && { advisor }),
+  });
+  const talk = new Talk();
+  footer(talk, "Opus 5.5 · advisor Haiku 5.5 · effort low · ctx 7%", undefined, settings("haiku"));
+  await show(page, talk, { panel: 700 });
+  await tell(page, {
+    is: "profile",
+    value: {
+      do: "profile",
+      bot: filled(BOT, 32),
+      profile: { name: "mini", models: [{ value: "haiku", name: "Haiku 5.5" }] },
+    } as unknown as Json,
+  });
+  const facts = () => all(page, ".pd-session > *", "el.textContent");
+  await page.until(
+    "document.querySelector('.pd-session-advisor')?.textContent === 'advisor Haiku 5.5'",
+  );
+  assert.deepEqual(await facts(), ["Opus 5.5", "advisor Haiku 5.5", "effort low", "Context 7%"]);
+  assert.equal(
+    await page.eval("document.querySelector('.pd-session').title"),
+    "Opus 5.5 · advisor Haiku 5.5 · effort low · ctx 7%",
+  );
+  // A newer message sets the thread to Off: its text names no advisor, and an older bot's text that still did would not draw one.
+  const from = talk.views.length;
+  footer(talk, "Opus 5.5 · advisor Haiku 5.5 · effort low", undefined, settings());
+  await more(page, talk, from, "document.querySelector('.pd-session-advisor') === null");
+  assert.deepEqual(await facts(), ["Opus 5.5", "effort low"]);
+  assert.deepEqual(await problems(page), []);
 });
 
 test("a narrow panel cuts the branch first, on one line", async () => {

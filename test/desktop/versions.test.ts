@@ -15,7 +15,7 @@ import type {
 } from "../../desktop/host-interface.ts";
 import { endsPairing, followingPhases } from "../../desktop/main/composer-drafts.ts";
 import { DEFAULT_PREFS, type PrefsChange } from "../../desktop/main/prefs.ts";
-import { createVersions, UPDATES_NOTICE } from "../../desktop/main/versions.ts";
+import { appBuild, createVersions, UPDATES_NOTICE } from "../../desktop/main/versions.ts";
 
 const BOT = "ab".repeat(32);
 const OTHER = "cd".repeat(32);
@@ -360,6 +360,16 @@ test("an Update pressed for a bot that is not listed, with no main window, says 
   assert.deepEqual(h.delivered, []);
 });
 
+test("a development app keeps its commit when the pairing ends, as it keeps its version", () => {
+  const h = harness();
+  h.versions.tell({ ...state(bot(BOT)), appBuild: "abcdef1" });
+  h.delivered.length = 0;
+  h.versions.clear();
+  assert.deepEqual(h.delivered, [
+    ["versions:changed", { app: "0.9.0", appBuild: "abcdef1", bots: [] }],
+  ]);
+});
+
 test("the state is cleared when the pairing ends, and the notices of a bot start again", () => {
   const h = harness();
   h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
@@ -391,4 +401,12 @@ test("the phases of the link clear the versions when a pairing ends, and a link 
   assert.equal(endsPairing(ending), true);
   follow(ending);
   assert.deepEqual(cleared, ["cleared"]);
+});
+
+test("the app's build is the commit its manifest carries, as seven to forty hex digits, and nothing else", () => {
+  assert.equal(appBuild({ build: "abcdef1" }), "abcdef1");
+  assert.equal(appBuild({ build: "a".repeat(40) }), "a".repeat(40));
+  for (const build of ["abcdef", "a".repeat(41), "ABCDEF1", "abcdef1 ", "", 7, null, undefined])
+    assert.equal(appBuild({ build }), undefined, JSON.stringify(build));
+  assert.equal(appBuild({}), undefined, "a release's manifest has none");
 });

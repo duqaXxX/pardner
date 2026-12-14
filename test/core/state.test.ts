@@ -56,7 +56,12 @@ interface StateFile {
   version: number;
   channels: Record<
     string,
-    { directory: string; unbound?: boolean; threads: Record<string, Record<string, unknown>> }
+    {
+      directory: string;
+      unbound?: boolean;
+      defaults?: unknown;
+      threads: Record<string, Record<string, unknown>>;
+    }
   >;
 }
 
@@ -151,6 +156,32 @@ test("set session bypass and effort round trip", () => {
     reloaded.thread(CHANNEL, THREAD),
     threadState(join(dir, "project"), { sessionId: SESSION, bypass: true, effort: "high" }),
   );
+});
+
+test("a thread's advisor round trips, is written only when set, and is dropped by setting none (#420)", () => {
+  const dir = scratch();
+  const path = join(dir, "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, join(dir, "project"));
+  store.openThread(CHANNEL, THREAD);
+  assert.ok(!("advisor" in (read(path).channels[CHANNEL]?.threads[THREAD] ?? {})), "never chosen");
+  store.setAdvisor(CHANNEL, THREAD, "opus");
+  assert.equal(read(path).channels[CHANNEL]?.threads[THREAD]?.advisor, "opus");
+  assert.equal(new StateStore(path, { modules: MODULES }).thread(CHANNEL, THREAD)?.advisor, "opus");
+  store.setAdvisor(CHANNEL, THREAD, null);
+  assert.ok(!("advisor" in (read(path).channels[CHANNEL]?.threads[THREAD] ?? {})), "off: no key");
+  assert.equal(new StateStore(path, { modules: MODULES }).thread(CHANNEL, THREAD)?.advisor, null);
+  store.setAdvisor(CHANNEL, "no-such-thread", "opus"); // a no-op for an unknown thread
+  assert.equal(store.thread(CHANNEL, "no-such-thread"), null);
+});
+
+test("a thread's advisor that is no text, or is empty, is read as none", () => {
+  for (const advisor of [3, true, null, [], {}, ""]) {
+    const dir = scratch();
+    const path = join(dir, "state.json");
+    writeThreadFile(path, dir, { directory: dir, session_id: null, advisor });
+    assert.equal(new StateStore(path, { modules: MODULES }).thread(CHANNEL, THREAD)?.advisor, null);
+  }
 });
 
 test("set session bypass and effort are a no op for an unknown thread", () => {
@@ -1545,6 +1576,38 @@ test("a channel's defaults are kept by the file, as an additive key of the chann
     PLAN_DEFAULTS,
   );
   assert.equal(read(path).version, 3, "no version bump");
+});
+
+test("a channel's default advisor is kept by the file as a key of the defaults, and none writes no key (#420)", () => {
+  const path = join(scratch(), "state.json");
+  const store = new StateStore(path, { modules: MODULES });
+  store.bind(CHANNEL, "/work/app");
+  store.setDefaults(CHANNEL, { ...PLAN_DEFAULTS, advisor: "opus" });
+  assert.deepEqual(read(path).channels[CHANNEL]?.defaults, { ...PLAN_DEFAULTS, advisor: "opus" });
+  assert.deepEqual(new StateStore(path, { modules: MODULES }).channel(CHANNEL)?.defaults, {
+    ...PLAN_DEFAULTS,
+    advisor: "opus",
+  });
+  store.setDefaults(CHANNEL, PLAN_DEFAULTS);
+  assert.deepEqual(read(path).channels[CHANNEL]?.defaults, PLAN_DEFAULTS, "off writes no key");
+});
+
+test("a default advisor that is no text, or is empty, is read as none, the rest of the defaults kept", () => {
+  for (const advisor of [3, true, null, [], {}, ""]) {
+    const path = join(scratch(), "state.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        version: 3,
+        ...MODULES,
+        channels: { [CHANNEL]: { directory: "/a", defaults: { ...PLAN_DEFAULTS, advisor } } },
+      }),
+    );
+    assert.deepEqual(
+      new StateStore(path, { modules: MODULES }).channel(CHANNEL)?.defaults,
+      PLAN_DEFAULTS,
+    );
+  }
 });
 
 test("a bind keeps the channel's defaults (design round 1, finding 5)", () => {

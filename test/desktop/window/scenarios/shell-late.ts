@@ -77,7 +77,7 @@ export default async function (running: Running) {
   const main = window.getBounds();
   const matching = screen.getDisplayMatching.bind(screen);
   const real = matching(main).workArea;
-  let area: Rectangle = { x: real.x + 10, y: real.y + 10, width: 800, height: 600 };
+  let area: Rectangle = { x: real.x + 10, y: real.y + 10, width: 1000, height: 760 };
   let asked = 0;
   screen.getDisplayMatching = (rect) => {
     if (JSON.stringify(rect) !== JSON.stringify(main)) return matching(rect);
@@ -98,6 +98,7 @@ export default async function (running: Running) {
   const drawn = settings && {
     frame: titleBar(settings),
     size: settings.getContentSize(),
+    least: settings.getMinimumSize(),
     minimizable: settings.isMinimizable(),
     resizable: settings.isResizable(),
     maximizable: settings.isMaximizable(),
@@ -114,6 +115,11 @@ export default async function (running: Running) {
   const small = await openSettings();
   place.small = { area, bounds: small?.getBounds() };
   if (small) await end(small);
+  // A screen between its least height and its opening one: it opens as high as the screen.
+  area = { x: real.x + 30, y: real.y + 20, width: 1000, height: 640 };
+  const mid = await openSettings();
+  place.mid = mid?.getBounds().height;
+  if (mid) await end(mid);
   // No main window on screen, minimised and then closed: the system places it.
   const before = asked;
   window.isMinimized = () => true;

@@ -40,6 +40,14 @@ const buttons = () =>
     "[...document.querySelectorAll('.pd-pane button')].map((b) => [b.textContent, b.ariaLabel, b.disabled, b.title])",
   );
 
+test("About marks a development app with its commit", async () => {
+  await open(page, "About", { openWindow: undefined, actVersions: undefined });
+  await page.emit("versions:changed", { ...told(), appBuild: "abcdef1" });
+  await page.until(
+    "document.querySelector('[data-value=app-version]').textContent === '0.9.0 (dev abcdef1)'",
+  );
+});
+
 test("About lists the app, each bot and each relay with its version, and the Update button of the bot", async () => {
   await open(page, "About", { openWindow: undefined, actVersions: undefined });
   await page.emit("link:devices", devices({ rows: [BOT, STUDIO, THIS] }));

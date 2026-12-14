@@ -73,7 +73,7 @@ test("New Section… opens an empty field above the sections, and Return sends i
   await newSection();
   assert.equal(await value(), "");
   assert.equal((await outline(page))[0], "[field]");
-  assert.equal(await page.style(".pd-side-channels", "margin-top"), "12px");
+  assert.equal(await page.style(".pd-side-channels", "margin-top"), "8px");
   await page.type("Home");
   await page.type("\r");
   await page.type("\r");

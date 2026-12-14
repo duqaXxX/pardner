@@ -1,6 +1,6 @@
 {
   "cli": "2.1.346",
-  "date": "2026-12-12",
+  "date": "2026-12-14",
   "claims": {
     "P1": {
       "versionReported": true
@@ -122,6 +122,7 @@
       "twoIdleAfterAllEnds": true
     },
     "P49": {},
+    "P50": {},
     "L1": {},
     "L2": {},
     "L3": {},

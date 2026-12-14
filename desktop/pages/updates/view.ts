@@ -52,6 +52,13 @@ export type Part =
 export const updateBlock = (part: Part): string | null =>
   part.is === "bot" && part.bot.compat?.kind === "too-old" ? part.bot.compat.text : null;
 
+/** The app's version as a page shows it, with the commit of a development build; none before the version is read. */
+export function appVersionWord(versions: Pick<Versions, "app" | "appBuild">): string | undefined {
+  return versions.app === undefined
+    ? undefined
+    : versionWord({ version: versions.app, build: versions.appBuild });
+}
+
 /** A version as a page shows it: `unknown` for none, and the commit of a development build. */
 export function versionWord(part: Pick<BotVersion, "version" | "build"> | undefined): string {
   const version = part?.version ?? "unknown";

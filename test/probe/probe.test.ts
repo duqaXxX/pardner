@@ -410,6 +410,35 @@ test("computer use is judged only when the control server shows the folder's ent
   }
 });
 
+test("the advisor's off is judged only when the control still names the project's advisor", async () => {
+  const { judgeAdvisorOff } = await import("../../probe/scenes.ts");
+  const named = "Advisor: Opus 5.5\nUsage: /advisor <fable|opus|sonnet|off>";
+  const off = "Advisor: off\nUsage: /advisor <fable|opus|sonnet|off>";
+  assert.deepEqual(judgeAdvisorOff(named, off, off), {
+    caused: true,
+    holds: true,
+    detail: "",
+    seen: {},
+  });
+  // Either way of turning it off failing is the break the claim is for.
+  for (const [atStart, live, fault] of [
+    [named, off, /at a start/],
+    [off, named, /live/],
+  ] as const) {
+    const kept = judgeAdvisorOff(named, atStart, live);
+    assert.equal(kept.caused, true);
+    assert.equal(kept.holds, false);
+    assert.match(kept.detail, fault);
+  }
+  // A control that is off, or answers something else: the file's advisor was not in force, so an
+  // off beside it says nothing about the overlay.
+  for (const control of [off, "Unknown command: advisor", ""]) {
+    const unread = judgeAdvisorOff(control, off, off);
+    assert.equal(unread.caused, false);
+    assert.equal(unread.holds, false);
+  }
+});
+
 test("a turn opened by a task's notification is judged on what came before its result", async () => {
   const { judgeWake } = await import("../../probe/scenes.ts");
   // background-forms.jsonl (CLI 2.1.300): three turns opened by notifications, none of them

@@ -23,6 +23,7 @@ test("the main window has no title bar, and a late page shows the states told be
       first: Rectangle;
       again: Rectangle;
       small: { area: Rectangle; bounds: Rectangle };
+      mid: number;
       unplaced: { asks: number; opened: boolean[] };
     };
   };
@@ -38,16 +39,19 @@ test("the main window has no title bar, and a late page shows the states told be
   assert.ok(live.form.frame > 0, "the form keeps its title bar");
   assert.deepEqual(live.settings, {
     frame: 0,
-    size: [760, 560],
+    size: [900, 720],
+    least: [760, 560],
     minimizable: false,
-    resizable: false,
+    resizable: true,
     maximizable: false,
     fullScreenable: false,
   });
-  const { area, first, again, small, unplaced } = live.place;
-  const centred = { x: area.x + 20, y: area.y + 20, width: 760, height: 560 };
+  const { area, first, again, small, mid, unplaced } = live.place;
+  const centred = { x: area.x + 50, y: area.y + 20, width: 900, height: 720 };
   assert.deepEqual(first, centred, "centred on the screen the main window is on");
   assert.deepEqual([again.x, again.y], [area.x, area.y], "raised where it was, not centred again");
   assert.deepEqual([small.bounds.x, small.bounds.y], [small.area.x, small.area.y]);
+  assert.equal(small.bounds.height, 560, "a screen below its least height: it opens at the least");
+  assert.equal(mid, 640, "a screen between: it opens as high as the screen");
   assert.deepEqual(unplaced, { asks: 0, opened: [true, true] });
 });

@@ -1,7 +1,7 @@
 /** Where a window that is not the main one opens (P10 design 4.10), on rectangles alone; `window-places.window.ts` has real windows. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cascadeFrom, placeIn } from "../../desktop/main/os/window-place.ts";
+import { cascadeFrom, heightIn, placeIn } from "../../desktop/main/os/window-place.ts";
 
 // A screen to the left of the primary one and below its menu bar.
 const AREA = { x: -1440, y: 25, width: 1440, height: 875 };
@@ -18,6 +18,12 @@ test("one placed at the top opens 40 points under it", () => {
 test("one larger than the area keeps its top left in it", () => {
   assert.deepEqual(placeIn(AREA, [1600, 900]), { x: -1440, y: 25 });
   assert.deepEqual(placeIn(AREA, [1600, 900], "top"), { x: -1440, y: 65 });
+});
+
+test("a window opens no taller than the area, and never below its least height", () => {
+  assert.equal(heightIn(AREA, 720, 560), 720, "it fits");
+  assert.equal(heightIn({ height: 640 }, 720, 560), 640, "cut to the area");
+  assert.equal(heightIn({ height: 500 }, 720, 560), 560, "its least is kept, the area too small");
 });
 
 test("the next of a kind opens 20 points down and right of the one before it", () => {

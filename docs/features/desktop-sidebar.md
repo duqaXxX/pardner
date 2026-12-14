@@ -37,11 +37,14 @@ The functions of this page:
 - The channel on screen is the one chosen, else the one with the lowest id. A deletion of the chosen one moves the
   choice to the one above; a reconnection does not move it.
 - The list is one tab stop: the arrows, Home and End move among its rows and headers.
+- A channel's row is 26 points high with 2 points between rows. A section's header is 24 points high with 2 points
+  under it. A subsection starts 2 points under what precedes it, and a top-level section 8 points under the one before.
 - With no channel the window says `No channels yet`, with what to do next once the device list is read
   and no channel is being made.
 - The row at the foot shows the person's picture and name, or `Set your name`. A picture is drawn only when it is
   a PNG or a JPEG, and every name reaches the page as text.
-- The bottom right of the foot shows the app's version. When a bot, or the app itself, can be updated from the app, a dot with `Update` stands beside it
+- The bottom right of the foot shows the app's version, and the commit of a development app, `0.19.0 (dev abc1234)`.
+  When a bot, or the app itself, can be updated from the app, a dot with `Update` stands beside it
   and opens [Settings, About](desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot).
 - A test draws 1,000 channels in 64 sections in under 3 s, a limit with room for a slow CI runner (61 to 158 ms on an Apple silicon Mac with Electron 45.6.1, 2026-12-08).
 
@@ -85,23 +88,36 @@ their place (`docs/features/desktop-requests.md`).
 
 ## The Electron app's Channel Settings window lists the bots set up in a channel
 
-- Test suite: `test/desktop/settings/channel-panel.window.ts`, `test/desktop/settings/channel-model.test.ts`, `test/desktop/requests/setup-window.test.ts`, `test/desktop/window/windows.window.ts`
+- Test suite: `test/desktop/settings/channel-panel.window.ts`, `test/desktop/settings/channel-model.test.ts`, `test/desktop/requests/setup-window.test.ts`, `test/desktop/requests/setup-model.test.ts`, `test/desktop/requests/setup-run.test.ts`, `test/desktop/requests/setup-page.window.ts`, `test/desktop/window/windows.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: none; it has not been tried against a real bot
+- By hand: `Set up…` in a new channel against a real bot has not been tried; the rest has not been tried against a real bot either
 
 ### Details
 
-`Channel Settings…`, in the menu of a channel's row or of the channel's header, opens a window 540 points wide. It is
+`Channel Settings…`, in the menu of a channel's row or of the channel's header, opens a window 680 points wide. It is
 the app's one form window, so while another form is open that one comes forward instead.
 
 - A card for each bot that has a folder in the channel, in the order of their names: `Folder` (the full path, a hidden
-  character shown as its number) and `Starts` (the model, the effort and the mode new threads start with, or
-  `not known yet`).
+  character shown as its number) and `Starts` (the model, the effort and the mode new threads start with, followed by `Advisor` and its
+  model while one is set; `not known yet` until the bot has said).
 - A red line under them says why the bot cannot use the folder, or `No folder` once the bot removed it.
 - `Change…` opens the bot's set-up window in this window's place. It is off for a bot removed from your devices, whose
   card stays, in a channel the link stopped sending in, and until the device list is read.
-- With no card the window says `No bot is set up here. Mention one in the channel to set it up.`
+- A row under `Not set up here` for each of your active bots of this release that has no folder in the channel, in the
+  order of their names, with `Set up…`. It opens that bot's set-up window in this window's place, with `Set up` as its
+  button and no message to send; a bot sends its set-up from there as it does after a first mention, and the window
+  closes when it is done. It is off in a channel the link stopped sending in and until the device list is read. A bot
+  of an older release has no folder list to choose from and is not offered.
+- The set-up window's pickers under `New threads start with` are `Model`, `Effort`, `Advisor` and `Mode`. `Advisor` offers
+  `Off` and the bot's models without the list's `default` entry, and shows `Off` when the bot's defaults name none. A line
+  under it says that each consultation is billed at the advisor model's rates and reads the whole conversation again, and
+  that an advisor that ranks below the session's model is not attached. The button sends `/advisor <model>` or
+  `/advisor off` when the advisor differs from the defaults the bot reported, so a change of a set-up can turn it off;
+  while the bot has reported no defaults it sends `/advisor <model>` for a picked model and nothing for `Off`.
+- `Bots in this channel` heads the cards and is not drawn when there is none.
+- With no card and no row the window says `No bot is set up here. Mention one in the channel to set it up.`; with a row
+  and no card, `No bot is set up here yet. Set one up from the list, or mention it in the channel.`
 
 ## The Electron app covers its window until the first read ends
 

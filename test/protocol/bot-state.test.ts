@@ -232,6 +232,29 @@ test("a state reader skips what it does not know and refuses a known field that 
   );
 });
 
+test("the defaults' advisor is optional: absent reads as off, a model name is kept and written back, a key of another type refuses the state (#420)", () => {
+  const withAdvisor = { ...STATE.defaults, advisor: "opus" };
+  const read = readState(state({ defaults: withAdvisor }));
+  assert.ok(read.ok);
+  assert.equal(read.value.defaults.advisor, "opus");
+  assert.equal(encodeState(read.value), state({ defaults: withAdvisor }));
+  const off = readState(state());
+  assert.ok(off.ok);
+  assert.equal("advisor" in off.value.defaults, false, "an absent key stays absent");
+  assert.equal(encodeState({ ...STATE }), state(), "off writes no key");
+  for (const advisor of [1, true, null, ["opus"], {}, "", "a".repeat(129)])
+    assert.equal(
+      readState(state({ defaults: { ...STATE.defaults, advisor } })).ok,
+      false,
+      JSON.stringify(advisor),
+    );
+  assert.ok(readState(state({ defaults: { ...STATE.defaults, advisor: "a".repeat(128) } })).ok);
+  assert.throws(
+    () => encodeState({ ...STATE, defaults: { ...STATE.defaults, advisor: "" } }),
+    RangeError,
+  );
+});
+
 test("a folder reads by the folder list's rule: an emoji's variation selector and joiner stand, a hidden code point does not", () => {
   for (const folder of ["/work/\u2B50\uFE0F side", "/work/\u{1F468}\u200D\u{1F4BB} work"]) {
     const read = readState(state({ folder }));

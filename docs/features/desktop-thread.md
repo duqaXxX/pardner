@@ -56,6 +56,9 @@ The functions of this page:
 - Under them stands the bot's session line, in the bot's order: the model, the branch with its lines added and
   removed, `Context N%` with a bar, the tokens. The whole line is its tooltip.
 - For a bot whose account has no plan, `API · $X.XX this session` follows.
+- `advisor <model>` follows the model while the thread runs with an advisor. It is read from the newest `settings` the bot
+  sent for the thread, whichever message carries them, and shown once, by the name in the bot's model list. A thread set to
+  `Off` shows none. An advisor that ranks below the session's model is shown although Claude Code does not attach it.
 
 ## The Electron app's thread column lists the opening message and the replies by day
 

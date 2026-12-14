@@ -23,6 +23,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { checkoutCommit } from "../../.github/scripts/build-mark.mjs";
 import { electronBinary } from "./electron-binary.ts";
 import { frameworkBinary, RELEASE_FUSES, setFuses } from "./fuses.ts";
 
@@ -129,6 +130,8 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
   // The menu bar item's images are committed, not built: where `main/os/menu-bar.js` looks for them.
   cpSync(join(DESKTOP, "build", "menu-bar"), join(files, "build", "menu-bar"), { recursive: true });
   const version = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version as string;
+  // A development app tells the commit it was packed from, as a bot's dev pack does (`build.json`); a release carries none.
+  const commit = set === "dev" ? checkoutCommit(ROOT) : null;
   const manifest = {
     ...JSON.parse(readFileSync(join(DESKTOP, "package.json"), "utf8")),
     // The packed app starts the compiled entry; the development manifest names the `.ts` one.
@@ -136,6 +139,7 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
     productName: name,
     version,
     identifier,
+    ...(commit !== null && { build: commit }),
   };
   writeFileSync(join(files, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
