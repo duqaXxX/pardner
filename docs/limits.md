@@ -129,7 +129,7 @@ the conversation at a prompt (measured on the TypeScript SDK 0.3.303 on 2026-10-
 
 ## Limits of the relay chat
 
-The relay chat is in development: the module is registered as `relay` and the app that shows its messages is not released yet.
+The relay chat is in development: the module is registered as `relay` and the app that shows its messages is installed from a release ([installing the app](setup/installing-the-app.md)).
 What it writes is text, and the rows of the pages below are what a reader of those messages will not find.
 
 - [Limits of the relay chat: the thread](limits/relay-chat-thread.md)

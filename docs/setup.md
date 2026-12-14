@@ -17,8 +17,8 @@ settings the design relies on.
 
 Status: an early release (0.x); [CHANGELOG.md](CHANGELOG.md) lists each one, and
 [features.md](features.md) what is tested and what is still checked by hand. The daemon's one chat
-is the relay chat, which is in development: the app that reads its messages is not released yet
-([relay-provider.md](relay-provider.md)).
+is the relay chat, which is in development: the app that reads its messages is installed from a release
+([Setup: installing the app](setup/installing-the-app.md); [relay-provider.md](relay-provider.md)).
 
 The install is one numbered sequence that runs through Parts 0 to 4 ([A relay on this Mac](setup/relay.md#a-relay-on-this-mac)
 between Parts 0 and 1 has no numbered steps). Three checkpoints in it say
@@ -540,12 +540,13 @@ What a restart waits for, and what each way of stopping does, is under
    answer starts `Bound this channel to`. A message sent before any `/bind` starts nothing and is
    answered `This channel is not bound to a folder`.
 
-The relay chat is in development and the app is not released yet, so the first message can be sent
-only from an app built from source ([CONTRIBUTING.md](../CONTRIBUTING.md#building-the-app)). Go through the checklist in Part 5 next.
+The relay chat is in development. The first message is sent from the app, which
+[Setup: installing the app](setup/installing-the-app.md) installs. Go through the checklist in Part 5 next.
 
 ## Pages
 
 - [Setup: a relay on this Mac](setup/relay.md)
+- [Setup: installing the app](setup/installing-the-app.md)
 - [Setup: the security checklist](setup/security-checklist.md)
 - [Setup: a second instance](setup/second-instance.md)
 - [Setup: using it](setup/using-it.md)

@@ -2,7 +2,7 @@
 
 How the relay chat draws the chat seam, for someone changing the code. It is the daemon's chat
 and it is in development: it is registered as `relay` (variables in [setup.md](setup.md)), and the
-app that reads its messages is not released yet. What differs from the terminal is in the
+app that reads its messages is installed from a release ([installing the app](setup/installing-the-app.md)). What differs from the terminal is in the
 section "Limits of the relay chat" of [limits.md](limits.md). The core, the seams and the registry
 are in [architecture.md](architecture.md).
 

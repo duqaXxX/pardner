@@ -1,7 +1,8 @@
 # Pardner
 
 A self-hosted messenger for your Claude Code sessions, in development: the bot and the relay
-exist, the app you will chat from is not released yet.
+exist, and the app you will chat from is released for macOS on Apple silicon
+([Installing the app](docs/setup/installing-the-app.md)).
 
 When it is complete, you talk to your sessions in channels and threads, and the messages pass
 through a relay you run, encrypted so that the relay cannot read them. A session runs on your Mac
@@ -17,14 +18,15 @@ instead of a terminal.
 - The relay (`src/relay/`) stores and passes the messages, which it cannot read. It is meant for a
   machine of yours; `pardner relay init` and `pardner relay serve` start it
   ([setup](docs/setup/relay.md#a-relay-on-this-mac)).
-- The app is where you read and write: for macOS, not released yet.
+- The app is where you read and write: for macOS on Apple silicon, [installed from a release](docs/setup/installing-the-app.md).
 - The protocol the three speak is in `src/protocol/`.
 
 ## Status
 
-In development, macOS only. The app is not released yet (you can build it from source, see
-[CONTRIBUTING.md](CONTRIBUTING.md#building-the-app)), so until you build it a session cannot be
-started from a message, and a relay started here has no one to serve.
+In development, macOS only. The app is released as a zip for Apple silicon
+([Installing the app](docs/setup/installing-the-app.md)); it is signed ad hoc and not notarized by Apple, so macOS blocks its
+first open until you allow it in System Settings. On an Intel Mac you can build it from source, see
+[CONTRIBUTING.md](CONTRIBUTING.md#building-the-app).
 [docs/features.md](docs/features.md) lists what is tested and what is still checked by hand, and
 [docs/limits.md](docs/limits.md) what the terminal does and the chat does not.
 

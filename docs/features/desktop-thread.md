@@ -6,7 +6,7 @@ The column of one thread in the Electron app's main window (`desktop/pages/threa
 window of a whole reply (`desktop/pages/reply/`), and the usage boxes of the sidebar
 (`desktop/pages/shared/usage/`).
 
-The Electron app is not shipped. What this page describes appears only once a Mac is
+What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The cards that answer a request are described in
 [requests](desktop-requests.md). The composer under the thread is described in [the composer](desktop-composer.md). A file opens in
 the viewer, described in [files](desktop-files.md).

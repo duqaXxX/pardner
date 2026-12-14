@@ -5,7 +5,7 @@ Back to [Features](../features.md).
 The card under the conversation and under the thread in the Electron app (`desktop/pages/composer/`): the field you
 type in, the tools under it, the bot list, the files of the message, the messages on their way and `Stop`.
 
-The Electron app is not shipped. What this page describes appears only once a Mac is
+What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The composer at the Files panel's foot is described in
 [files](desktop-files.md), and the GitHub panel's in [GitHub](desktop-github.md).
 

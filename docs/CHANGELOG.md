@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- `docs/setup/installing-the-app.md` explains installing the app by hand from a release: the zip, the first open that macOS blocks because the app is signed ad hoc and not notarized, `Open Anyway`, and how to check the download. The README and the pages that said the app was not released now say it is, since 0.19.0.
+
 ### Fixed
 
 - The last step of `desktop/build/release-app.ts`, which publishes the draft release, passes the draft's own title to `gh release edit`. A `gh` wrapper that reads the text a command publishes refused the call, which carried none, and left the draft unpublished at the first real release (0.19.0).

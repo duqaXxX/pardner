@@ -4,7 +4,7 @@ Back to [Features](../features.md).
 
 The Settings window of the Electron app (`desktop/pages/settings/`), with its seven panes listed at the left.
 
-The Electron app is not shipped. This window opens only on a Mac paired by the Electron app's own link.
+This window opens only on a Mac paired by the Electron app's own link.
 
 The functions of this page:
 

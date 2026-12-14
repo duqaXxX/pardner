@@ -96,5 +96,5 @@ recovery sheet shows the address it was printed with. A wrong address reaches no
 not trust: the pane's state says `Not connected` (or `Other relay key`), and Change takes the right one.
 
 The person id (`RELAY_OWNER`) comes from a device, not from the relay. No device can pair until the
-app does, and the app is not released, so today a relay started here serves only an app built from
+app does: [Installing the app](installing-the-app.md) installs it from a release, or it is built from
 source ([CONTRIBUTING.md](../../CONTRIBUTING.md#building-the-app)).

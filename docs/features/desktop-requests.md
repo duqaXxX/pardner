@@ -6,7 +6,7 @@ The cards that answer a bot's request in the Electron app (`desktop/pages/reques
 [the thread column](desktop-thread.md), and the sessions board (`desktop/pages/requests/board/`), which lists every
 session and answers the approvals from its rows.
 
-The Electron app is not shipped. What this page describes appears only once a Mac is
+What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link.
 
 The functions of this page:

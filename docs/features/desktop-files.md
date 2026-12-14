@@ -5,7 +5,7 @@ Back to [Features](../features.md).
 The Files panel in the right column of the Electron app's main window (`desktop/pages/panels/files/`) and the file
 viewer it opens (`desktop/pages/panels/viewer/`).
 
-The Electron app is not shipped. What this page describes appears only once a Mac is
+What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link.
 
 The functions of this page:
