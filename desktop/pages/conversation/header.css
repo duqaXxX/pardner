@@ -1,4 +1,4 @@
-/* The channel's header: the title row alone, centred in the frame's strip, with the side margin of the list. */
+/* The channel's header: one row, the name, where the channel's new threads start and the buttons, centred in the frame's strip, with the side margin of the list. */
 .pd-channel-header {
   display: flex;
   align-items: center;
@@ -8,12 +8,23 @@
 }
 
 .pd-channel-header h1 {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   margin: 0;
   overflow: hidden;
   font-size: 17px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Takes the room the name leaves, and so is cut first; it also pushes the buttons to the right. */
+.pd-channel-facts {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

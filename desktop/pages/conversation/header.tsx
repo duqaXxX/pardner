@@ -1,14 +1,17 @@
 /**
- * The channel's header: `#name` on one line, the buttons of the right column's panels and the `…` menu of the
- * channel's acts, popped through the host. A panel has its button while the column offers it.
+ * The channel's header: `#name` and, after it, the folder's end with what new threads start with (`channelFacts`), on one
+ * line; then the buttons of the right column's panels and the `…` menu of the channel's acts, popped through the host. A
+ * panel has its button while the column offers it. A narrow column cuts the facts before the name.
  */
 import { useSyncExternalStore } from "react";
 import type { HostApi } from "../../host-interface.ts";
 import type { Offered, Panel, Side } from "../panels/column/side.ts";
+import { type ChannelFacts, channelFacts } from "../settings/channel-model.ts";
 import { Button } from "../shared/components/button.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { bareChannelName } from "../shared/reading/naming.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
+import type { ReadingStore } from "../shared/reading/store.ts";
 import { headerMenu } from "../sidebar/model/menus.ts";
 import "./header.css";
 
@@ -29,6 +32,7 @@ const PANELS: readonly { panel: Panel; label: string; glyph: string }[] = [
 export function ChannelHeader({
   channel,
   source,
+  reading,
   host,
   ready,
   faulted,
@@ -39,6 +43,7 @@ export function ChannelHeader({
 }: {
   channel: Hex;
   source: SidebarSource;
+  reading: ReadingStore;
   host: Pick<HostApi, "popMenu" | "openWindow">;
   /** The device list is read. */
   ready: boolean;
@@ -51,6 +56,13 @@ export function ChannelHeader({
   onPanel(panel: Panel): void;
 }) {
   const name = useSyncExternalStore(source.subscribe, () => bareChannelName(channel, source.get()));
+  // One string, not the object: a snapshot that is a new object each time never settles. JSON keeps any character of the facts whole.
+  const facts = useSyncExternalStore(reading.subscribe, () => {
+    const found = channelFacts(reading.snapshot().reading, channel);
+    return found ? JSON.stringify(found) : "";
+  });
+  const { text, title } =
+    facts === "" ? { text: "", title: "" } : (JSON.parse(facts) as ChannelFacts);
   const actions = async () => {
     const choice = await host.popMenu({ items: headerMenu({ ready, faulted }) });
     if (choice === "delete") onDelete(channel);
@@ -76,6 +88,9 @@ export function ChannelHeader({
       <h1>
         #<bdi>{name}</bdi>
       </h1>
+      <span className="pd-channel-facts" title={title}>
+        {text}
+      </span>
       {PANELS.filter(({ panel }) => offered[panel]).map(({ panel, label, glyph }) => (
         <Button
           key={panel}

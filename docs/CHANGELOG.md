@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- A channel's header shows where its new threads start (issue #489): after the name, the end of the bot's folder, the model, the effort, the mode and, while one is set, the advisor, from what `Channel Settings…` already reads. Bots with another folder or other values show `N bots`, and the hover lists each bot's line; a bot whose folder cannot be used is left out. The app alone changes: no protocol, relay or bot change.
+
 ### Changed
 
 - A window opens with the page's own background colour in the theme in use, so Settings, Channel Settings and the other windows no longer show a white flash before the page appears (the menu bar panel is left as it was). In the bot's set-up window the note under `Advisor` runs the whole width of the form, the `Normal`, `Plan` and `Bypass` segments are half as wide again, and the note under them sits 8 points lower. No protocol, relay or bot change.

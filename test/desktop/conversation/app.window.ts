@@ -101,6 +101,61 @@ test("a long name keeps one line and leaves the button its place, and a name is 
   assert.equal(await count(page, "#pd-header h1 b"), 0);
 });
 
+/** The bot's state in the channel: its folder and what its new threads start with. */
+const botState = (talk: Talk, folder: string) =>
+  talk.put(
+    8,
+    BOT,
+    {
+      folder,
+      state: "usable",
+      defaults: { model: "opus", effort: "high", mode: "normal" },
+      working: [],
+    },
+    {},
+  );
+const FACTS = "#pd-header .pd-channel-facts";
+
+test("the header tells the folder's end and what new threads start with, the folder whole in its tooltip", async () => {
+  const talk = new Talk();
+  botState(talk, "/srv/code/work/api");
+  await app(talk);
+  await page.until(`document.querySelector(${literal(FACTS)}).textContent !== ""`);
+  assert.equal(await text(FACTS), "api · opus · Effort high · Normal");
+  const title = await page.eval<string>(`document.querySelector(${literal(FACTS)}).title`);
+  assert.ok(
+    /^[^:\n]+: \/srv\/code\/work\/api · opus · Effort high · Normal$/.test(title),
+    `the tooltip says ${title}`,
+  );
+  assert.equal((await rect(page, "#pd-header")).height, 54);
+});
+
+test("a name that fills the header takes the facts' room, and a short one leaves it", async () => {
+  const talk = new Talk();
+  botState(talk, "/srv/code/work/api");
+  await app(talk);
+  await page.until(`document.querySelector(${literal(FACTS)}).textContent !== ""`);
+  await tell(page, names([[CHANNEL_ID, "general"]]));
+  await page.until(`document.querySelector("#pd-header h1").textContent === "#general"`);
+  const [short, shortTitle, shortButton] = [
+    await rect(page, FACTS),
+    await rect(page, "#pd-header h1"),
+    await rect(page, ACTIONS),
+  ];
+  assert.ok(shortTitle.right <= short.left && short.right <= shortButton.left, "in a row");
+  assert.ok(short.width > 40, `the facts have ${short.width} px`);
+  await tell(page, names([[CHANNEL_ID, "very-long-name ".repeat(40)]]));
+  await page.until(`document.querySelector("#pd-header h1").textContent.startsWith("#very-long")`);
+  const [long, longTitle, longButton] = [
+    await rect(page, FACTS),
+    await rect(page, "#pd-header h1"),
+    await rect(page, ACTIONS),
+  ];
+  assert.ok(long.width < 1, `the facts keep ${long.width} px`);
+  assert.ok(longTitle.right <= longButton.left, "the name stops at the button");
+  assert.equal((await rect(page, "#pd-header")).height, 54);
+});
+
 const entry = (id: string, label: string, enabled: boolean) => ({ is: "item", id, label, enabled });
 const menu = (rename: boolean, remove: boolean) => ({
   items: [

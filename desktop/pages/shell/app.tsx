@@ -404,6 +404,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               <ChannelHeader
                 channel={shown}
                 source={source}
+                reading={reading}
                 host={host}
                 ready={ready}
                 faulted={faulted}

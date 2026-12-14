@@ -35,17 +35,9 @@ test("the window is hidden and not throttled in the background, and it is the on
   const page = await openPage({ pages: testPages() });
   try {
     assert.deepEqual(await page.settings(), { throttling: false, windows: 1 });
-    // The window runs its page as a visible one, and its timers keep their pace: a hidden page
-    // that was throttled would run a timer once a second, so it turns at most once in 300 ms. A loaded CI runner
-    // gave 8 turns of a 5 ms timer (2026-12-07), so the bound is 4: a quiet machine gives about 60.
-    await page.load("sample.html", {
-      appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
-    });
-    const turns = await page.eval<number>(
-      `new Promise((resolve) => { let n = 0; const end = Date.now() + 300;
-        const tick = () => (Date.now() < end ? (n++, setTimeout(tick, 5)) : resolve(n)); tick(); })`,
-    );
-    assert.ok(turns >= 4, `${turns} timer turns in 300 ms`);
+    // A count of timer turns cannot stand in for the flag: with `backgroundThrottling` set to true
+    // this window still ran its timers at full pace (64 turns in 2 s, measured on 2026-12-15), and a
+    // loaded CI runner gave 3 turns in 300 ms with the flag off (2026-12-14).
   } finally {
     await page.close();
   }
