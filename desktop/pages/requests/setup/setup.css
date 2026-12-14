@@ -120,25 +120,31 @@
 
 .pd-setup-pickers {
   display: grid;
-  grid-template-columns: 72px minmax(0, 240px);
+  grid-template-columns: 72px minmax(0, 240px) minmax(0, 1fr);
   align-items: center;
   gap: 14px 8px;
 }
 
+/* The labels stand in the first column and the menus in the second: the third holds only what spans past them. */
 .pd-setup-pickers > label,
 .pd-setup-pickers > span {
+  grid-column: 1;
   font-size: 13px;
   font-weight: 600;
   color: var(--color-muted);
 }
 
-/* Under the advisor's picker, across both columns. */
+/* Under the advisor's picker, across the whole grid. */
 .pd-setup-hint {
   grid-column: 1 / -1;
   margin-top: -8px;
   font-size: 12px;
   line-height: 16px;
   color: var(--color-muted);
+}
+
+.pd-setup-pickers select {
+  grid-column: 2;
 }
 
 .pd-setup-pickers select:disabled,
@@ -148,6 +154,7 @@
 
 .pd-setup-modes {
   display: flex;
+  grid-column: 2 / -1;
   justify-self: start;
   gap: 2px;
   padding: 2px;
@@ -167,9 +174,13 @@
   opacity: 0;
 }
 
+/* Each segment is half as wide again as its text and padding ask for. */
 .pd-setup-modes span {
   display: block;
+  box-sizing: border-box;
+  width: calc-size(fit-content, size * 1.5);
   padding: 3px 12px;
+  text-align: center;
   border-radius: 5px;
   font-size: 13px;
 }
@@ -184,7 +195,10 @@
   outline-offset: 2px;
 }
 
-.pd-setup-help {
+/* The block's own gap is 8 points: this one makes 16 between the mode segments and their note. Under `.pd-setup`
+   so that it outweighs `.pd-form p`, which sets the margin of every paragraph of the form to 0. */
+.pd-setup .pd-setup-help {
+  margin-top: 8px;
   font-size: 12px;
   line-height: 16px;
   color: var(--color-muted);

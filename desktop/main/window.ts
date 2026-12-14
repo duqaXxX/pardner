@@ -1,6 +1,7 @@
 import { join } from "node:path";
-import { BrowserWindow } from "electron";
+import { BrowserWindow, nativeTheme } from "electron";
 import { type Content, WINDOWS, type WindowKind } from "../host-interface.ts";
+import { GROUND } from "./ground.ts";
 import type { Router } from "./router.ts";
 
 /** The page's process (design 4.1, layer 4). `webSecurity` and `nodeIntegration` keep their safe defaults. */
@@ -75,6 +76,10 @@ export function createWindow(options: {
           fullscreenable: false,
         }
       : {}),
+    // Electron's own white shows until the page's first paint: the window has the page's ground. The panel is left as it is.
+    ...(kind === "menu-panel"
+      ? {}
+      : { backgroundColor: GROUND[nativeTheme.shouldUseDarkColors ? "dark" : "light"] }),
     show: false,
     webPreferences: {
       ...WEB_PREFERENCES,
