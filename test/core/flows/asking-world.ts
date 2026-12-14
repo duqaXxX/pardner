@@ -19,13 +19,13 @@ import type {
 import { type Asking, asking } from "../../../src/core/flows/asking.ts";
 import { Inbound } from "../../../src/core/flows/inbound.ts";
 import { type FlowDeps, Talk } from "../../../src/core/flows/talk.ts";
-import type { UsageCache } from "../../../src/core/footer.ts";
 import { Holds } from "../../../src/core/hold.ts";
 import { Approvals } from "../../../src/core/requests.ts";
 import { SessionManager } from "../../../src/core/sessions/manager.ts";
 import type { ThreadSession } from "../../../src/core/sessions/session.ts";
 import { StateStore } from "../../../src/core/state.ts";
 import { namesOf } from "../../../src/core/texts.ts";
+import type { UsageCache } from "../../../src/core/turn-end.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
 import {
   type MemoryChat,

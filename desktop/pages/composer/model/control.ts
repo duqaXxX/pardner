@@ -14,7 +14,7 @@ import { availabilityOf, sessionBot, type Where } from "./availability.ts";
 
 export const STOP = "/stop";
 
-/** What the thread's bot last said the session runs with (its lines and footers); none until it did. */
+/** What the thread's bot last said the session runs with (its lines and turn-end messages); none until it did. */
 export function threadSettings({ place, reading }: Where): ThreadSettings | undefined {
   return place.thread === undefined
     ? undefined

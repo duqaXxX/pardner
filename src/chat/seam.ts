@@ -2,7 +2,7 @@
  * The chat seam: what the core writes in a chat and a provider draws, and what a provider tells
  * the core of what the owner did. No type of a chat library appears here.
  *
- * Outbound, the core calls a provider: the reply model (`ReplySink`, `TaskUpdate`, the footer's
+ * Outbound, the core calls a provider: the reply model (`ReplySink`, `TaskUpdate`, the turn-end message's
  * fields), what a session does to its thread outside a reply (`ThreadChat`), what is said in a
  * channel outside any thread (`ChannelChat`), and the provider itself (`ChatProvider`: its name,
  * what it supports, its start and stop). Inbound, a provider calls the core (`ChatInbound`): a
@@ -116,8 +116,8 @@ export interface TaskUpdate {
   readonly startedAt: number | null;
 }
 
-/** The footer as fields. A provider formats them in its own markup. */
-export interface FooterFields {
+/** The turn-end message as fields. A provider formats them in its own markup. */
+export interface TurnEndFields {
   readonly bypass: boolean;
   /** The session is in plan mode: shown in place of bypass, the mode actually in force. */
   readonly planning: boolean;
@@ -146,8 +146,6 @@ export interface FooterFields {
   readonly contextPercent: number | null;
   readonly sessionLimit: UsageLimit | null;
   readonly weekLimit: UsageLimit | null;
-  /** When the two limits were read, in epoch milliseconds; null when neither is known. */
-  readonly limitsReadAt: number | null;
   /** What names the account the agent is logged in to (an email); null when not known. */
   readonly account: string | null;
   /** The account's plan, which `/status` shows beside it; null when not known. */
@@ -156,13 +154,13 @@ export interface FooterFields {
    * The agent's latest estimate of the session's spend, in US dollars (the newest `turn_ended.cost`
    * that had one); null when none, and for an account the agent reported with a plan at connect
    * (a plan's spend is not this figure). A provider that draws it keeps it to the owner alone: it is
-   * money, and the generic footer and `/status` never write it.
+   * money, and the generic turn-end message and `/status` never write it.
    */
   readonly sessionCost: number | null;
   /**
-   * The work the footer closes, from the prompt that began it to the moment the session ended
+   * The work the turn-end message closes, from the prompt that began it to the moment the session ended
    * everything, background reports included; `doneAt` is epoch milliseconds. Null when not known
-   * (`/status`); every footer a session draws has it.
+   * (`/status`); every turn-end message a session draws has it.
    */
   readonly work: { readonly durationMs: number; readonly doneAt: number } | null;
   /** The thread's values, for a chat that carries them beside the text (session settings design 3.5). */
@@ -376,8 +374,8 @@ export interface LoopCard {
   readonly at: number;
   /** The run's final words, Markdown; empty when the run said nothing. */
   readonly text: string;
-  /** The footer an ordinary reply shows, with the data of this run; null when it would say nothing. */
-  readonly footer: FooterFields | null;
+  /** The turn-end message an ordinary reply shows, with the data of this run; null when it would say nothing. */
+  readonly turnEnd: TurnEndFields | null;
 }
 
 /**
@@ -387,7 +385,7 @@ export interface Reply extends ReplySink {
   /**
    * The reply waits for work its turn started: from now on it changes by rewriting its message,
    * so that the list of what still runs can be drawn under its last message. Its stream stops with
-   * no footer. Takes effect with the next write.
+   * no turn-end message. Takes effect with the next write.
    */
   rest(): void;
   /**
@@ -398,24 +396,24 @@ export interface Reply extends ReplySink {
   /** Whether another reply has a message below this one: it then ends where it is, by edit. */
   readonly overtaken: boolean;
   /**
-   * The messages of the thread this reply has posted so far, oldest first, a closing or footer
+   * The messages of the thread this reply has posted so far, oldest first, a closing or turn-end message
    * message included; none while it has written nothing. Present with `messageFold`.
    */
   posted?(): readonly MessageId[];
   /**
-   * The session has ended everything it was doing: `footer` is drawn under this reply's last
+   * The session has ended everything it was doing: `turnEnd` is drawn under this reply's last
    * message, by an edit, which notifies nobody, and stays there. Written at once; true when it
-   * landed, false when it did not or when the reply's end never landed (no footer for it then).
+   * landed, false when it did not or when the reply's end never landed (no turn-end message for it then).
    *
-   * A chat that cannot rewrite a message, whose rewrites notify, or whose reader draws a footer
+   * A chat that cannot rewrite a message, whose rewrites notify, or whose reader draws a turn-end message
    * only as a message of its own, draws it as it can: as a
    * message of its own below the reply (true once posted, and the push is that chat's), or not
-   * at all (false). The core asks nothing more of it: on false the footer stays owed to this
+   * at all (false). The core asks nothing more of it: on false the turn-end message stays owed to this
    * reply and is read and offered again the next time the session has ended everything, and it
    * is never offered to another reply. The core never reads `overtaken`, and `rest` and
    * `showRunning` may leave the list undrawn; only `last` decides where a report goes.
    */
-  showFooter(footer: FooterFields, signal?: AbortSignal): Promise<boolean>;
+  showTurnEnd(turnEnd: TurnEndFields, signal?: AbortSignal): Promise<boolean>;
 }
 
 /**
@@ -431,7 +429,7 @@ export type OpenMessageChange = (old: MessageId | null, fresh: MessageId | null)
  */
 export interface ThreadChat {
   /**
-   * What still runs in the thread, drawn above the footer under its last reply at rest; null
+   * What still runs in the thread, drawn above the turn-end message under its last reply at rest; null
    * removes it. Takes effect at once and is written with that reply's next write.
    */
   showRunning(list: RunningList | null): void;
@@ -907,14 +905,14 @@ export type ListPick =
     };
 
 /**
- * The account's usage as the bot tells its app: the footer's shape, `at` being when the limits were
- * read (when the cost was noted, with no limit).
+ * The account's usage as the bot tells its app (kind 18): the limits and, for an account with no plan, the cost, `at`
+ * being when the limits were read (when the cost was noted, with no limit).
  */
 export interface BotUsage {
   readonly at: number;
   readonly session: UsageLimit | null;
   readonly week: UsageLimit | null;
-  /** The estimated cost of a session of an account with no plan, in dollars, as the footer carries it; absent for none. */
+  /** The estimated cost of a session of an account with no plan, in dollars, as the turn-end message carries it; absent for none. */
   readonly cost?: number | undefined;
 }
 

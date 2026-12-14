@@ -1,9 +1,9 @@
 /**
- * The footer's git calls over a repository an agent handed the core (`test/support/repositories.ts`:
+ * The turn-end message's git calls over a repository an agent handed the core (`test/support/repositories.ts`:
  * any folder with a `.git` directory). The core runs git with the repository it is given and never
  * lets git search for one, so a planted filter of a repository nested or beside it does not run.
  * What a real agent's trust record has to tell apart (worktrees, gitfiles, bare layouts, folders
- * without trust) is tested with the Claude module (`test/agent/claude/footer-git.test.ts`).
+ * without trust) is tested with the Claude module (`test/agent/claude/turn-end-git.test.ts`).
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -19,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { gitReading, gitState, readGit, runGit } from "../../src/core/footer.ts";
+import { gitReading, gitState, readGit, runGit } from "../../src/core/turn-end.ts";
 import { committed, git, gitEnv } from "../support/git-layouts.ts";
 import { repositoryAt } from "../support/repositories.ts";
 
@@ -28,7 +28,7 @@ let marker = "";
 let app = "";
 
 beforeEach(() => {
-  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-core-footer-git-")));
+  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-core-turn-end-git-")));
   // The file a planted filter touches when git runs it.
   marker = join(tmp, "filter-ran");
   app = realpathSync(committed(join(tmp, "code", "app")));
@@ -54,7 +54,7 @@ function filterRan(): boolean {
   return ran;
 }
 
-/** What a footer that lets git find the repository runs in `folder`. */
+/** What a turn-end message that lets git find the repository runs in `folder`. */
 function gitDiffsThere(folder: string): void {
   spawnSync("git", ["-C", folder, "diff-files", "--shortstat"], { env: gitEnv(), stdio: "ignore" });
 }

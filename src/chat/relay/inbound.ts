@@ -37,12 +37,12 @@ import type {
   UpdatesPanel,
 } from "../seam.ts";
 import { attach, imagePositions } from "./attachments.ts";
-import { type Owner, ownerAlone } from "./footer.ts";
 import { idOf, referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import type { Order } from "./order.ts";
 import { type FileSent, isListPanel, listRefusedText, type Outbox, refusedText } from "./outbox.ts";
 import type { Store } from "./store.ts";
+import { type Owner, ownerAlone } from "./turn-end.ts";
 
 /** A request the bot wrote and waits on: the core's id for it, its thread and the type its answer must have. */
 export type Waiting = {

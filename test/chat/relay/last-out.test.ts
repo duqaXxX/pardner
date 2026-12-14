@@ -7,11 +7,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type {
-  FooterFields,
   OwnerRequest,
   Reply,
   TaskUpdate,
   ThreadChat,
+  TurnEndFields,
 } from "../../../src/chat/seam.ts";
 import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { DARWIN } from "../../relay/process-support.ts";
@@ -48,7 +48,7 @@ const line = (over: Partial<TaskUpdate> = {}): TaskUpdate => ({
   ...over,
 });
 
-const footer: FooterFields = {
+const turnEnd: TurnEndFields = {
   bypass: false,
   planning: false,
   model: null,
@@ -63,7 +63,6 @@ const footer: FooterFields = {
   contextPercent: null,
   sessionLimit: null,
   weekLimit: null,
-  limitsReadAt: null,
   account: null,
   accountPlan: null,
   sessionCost: null,
@@ -293,9 +292,13 @@ test(
       await text({ say: "task", markdown: "another bot's line" });
       await says(r, b, thread, { text: "/open a.txt", open: true });
       assert.equal(reply.last, true, "a title, another bot's line and a click are not rows");
-      // The app draws another sender's footer as a message, even with no text.
+      // The app draws another sender's turn-end message as a message, even with no text, under the older word
+      // `footer` and the new one.
       await text({ say: "footer", markdown: "" });
-      assert.equal(reply.last, false, "another sender's footer is drawn");
+      assert.equal(reply.last, false, "another sender's message with the older word is drawn");
+      await writes(reply);
+      await text({ say: "turn-end", markdown: "" });
+      assert.equal(reply.last, false, "another sender's turn-end message is drawn");
       await writes(reply);
       await text({ say: "say", markdown: "a member writes" });
       assert.equal(reply.last, false, "a text of another sender is");
@@ -510,7 +513,7 @@ test(
       const { message, reply } = await started(r, b);
       await writes(reply);
       assert.equal(reply.last, true);
-      // The same reply through an outbox that refuses its parts, lines and footers.
+      // The same reply through an outbox that refuses its parts, lines and turn-end messages.
       const refusing = new Proxy(b.outbox, {
         get: (target, key) => {
           if (key === "queue") return () => Promise.resolve(false);
@@ -534,8 +537,8 @@ test(
       assert.equal(reply.last, false, "and the reply before it is no longer the tail");
       await refused.task(line());
       assert.equal(refused.last, false, "a line refused");
-      assert.equal(await refused.showFooter(footer), false);
-      assert.equal(refused.last, false, "a footer refused");
+      assert.equal(await refused.showTurnEnd(turnEnd), false);
+      assert.equal(refused.last, false, "a turn-end message refused");
     } finally {
       await b.stop();
       await r.stop();
@@ -577,7 +580,7 @@ test(
 );
 
 test(
-  "a footer read back is named: another member's text then ends the reply's lastness",
+  "a turn-end message read back is named: another member's text then ends the reply's lastness",
   DARWIN,
   async () => {
     const r = await rig();
@@ -588,8 +591,8 @@ test(
       const { message, reply } = await started(r, b);
       await writes(reply);
       assert.equal(await reply.waitLanded(), true);
-      assert.equal(await reply.showFooter(footer), true);
-      assert.equal(reply.last, true, "the footer is the reply's own row");
+      assert.equal(await reply.showTurnEnd(turnEnd), true);
+      assert.equal(reply.last, true, "the turn-end message is the reply's own row");
       await settled(b);
       assert.equal(reply.last, true);
       const sent = await r.send(
@@ -597,7 +600,7 @@ test(
         { thread: message.ref.thread, say: "say", markdown: "hi" },
       );
       await seen(b, sent.name);
-      assert.equal(reply.last, false, "the footer was matched on read-back");
+      assert.equal(reply.last, false, "the turn-end message was matched on read-back");
     } finally {
       await b.stop();
       await r.stop();
@@ -606,7 +609,7 @@ test(
 );
 
 test(
-  "a footer with no work is written but is no row of the app's: it does not make the reply last",
+  "a turn-end message with no work is written but is no row of the app's: it does not make the reply last",
   DARWIN,
   async () => {
     const r = await rig();
@@ -619,10 +622,14 @@ test(
       assert.equal(await reply.waitLanded(), true);
       await says(r, b, message.ref.thread);
       assert.equal(reply.last, false);
-      assert.equal(await reply.showFooter({ ...footer, work: null }), true);
+      assert.equal(await reply.showTurnEnd({ ...turnEnd, work: null }), true);
       await settled(b);
-      assert.equal(reply.last, false, "the footer has no text: the app draws nothing for it");
-      assert.ok((await order(r)).includes("1:footer"), "and the relay holds it");
+      assert.equal(
+        reply.last,
+        false,
+        "the turn-end message has no text: the app draws nothing for it",
+      );
+      assert.ok((await order(r)).includes("1:turn-end"), "and the relay holds it");
     } finally {
       await b.stop();
       await r.stop();

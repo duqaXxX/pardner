@@ -12,15 +12,15 @@ import type { Question, SessionEvent, TaskOutcome } from "../../agent/seam.ts";
 import type { MessageId, Preview, ReplySink, TaskStatus, TaskUpdate } from "../../chat/seam.ts";
 import { monotonicClock } from "../../clock.ts";
 import { blank } from "../../text.ts";
-import { formatTokens } from "../footer.ts";
 import * as texts from "../texts.ts";
+import { formatTokens } from "../turn-end.ts";
 import { answered, type Previews, resuming } from "./previews.ts";
 import { BACKGROUND, oneLine, quoted, STOPPED, splitLines, TITLE_LIMIT } from "./words.ts";
 
 export const OUTPUT_LIMIT = 200;
 export const CHILD_LINES = 10;
 
-/** The reply the renderer writes: the chat seam's `ReplySink`. The footer is not its concern. */
+/** The reply the renderer writes: the chat seam's `ReplySink`. The turn-end message is not its concern. */
 export type Sink = ReplySink;
 
 type EventOf<T extends SessionEvent["type"]> = Extract<SessionEvent, { type: T }>;

@@ -133,7 +133,7 @@ export interface Thread {
   readonly sessionTitle?: string;
   /** The session's line, from the newest work's end of its bot that has one. */
   readonly session?: string;
-  /** What the session runs with, from the newest `settings` of the bot's lines and footers. */
+  /** What the session runs with, from the newest `settings` of the bot's lines and turn-end messages. */
   readonly settings?: ThreadSettings;
   /** The words the app itself sent in this thread that change a value, by their message. */
   readonly sentWords: ReadonlyMap<string, string>;
@@ -319,7 +319,7 @@ export class ThreadDraft {
     for (let i = this.#w.items.length - 1; i >= 0; i--) {
       const item = this.#w.items[i];
       if (item?.item !== "message") return false;
-      if (isFooter(this.#w, item) || isRunLine(this.#w, item)) continue;
+      if (isTurnEnd(this.#w, item) || isRunLine(this.#w, item)) continue;
       return item.body.is === "prompt";
     }
     return false;
@@ -593,7 +593,7 @@ export class ThreadDraft {
       case "run":
         this.#items().push(m);
         break;
-      case "footer":
+      case "turn-end":
         if (text.duration !== undefined) this.#items().push(m);
         if (text.session !== undefined) this.#set("session", text.session);
         if (
@@ -763,8 +763,8 @@ export function awaitsBot(thread: Thread, prompt: Ref): boolean {
 }
 
 /** Whether `m` is a work's end of the session's bot: the line under a reply, which is no reply itself. */
-export const isFooter = (thread: Thread, m: Message): boolean =>
-  m.sessionText?.is === "footer" && thread.bot !== undefined && m.sender === thread.bot;
+export const isTurnEnd = (thread: Thread, m: Message): boolean =>
+  m.sessionText?.is === "turn-end" && thread.bot !== undefined && m.sender === thread.bot;
 
 /** Whether `m` is a scheduled run's line of the session's bot: one line of its own, which is no reply. */
 export const isRunLine = (thread: Thread, m: Message): boolean =>

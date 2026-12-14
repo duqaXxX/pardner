@@ -6,18 +6,18 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { footerContent, type Owner } from "../../../src/chat/relay/footer.ts";
 import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
+import { type Owner, turnEndContent } from "../../../src/chat/relay/turn-end.ts";
 import {
   ChatError,
   type ChatProvider,
-  type FooterFields,
   type Reply,
+  type TurnEndFields,
 } from "../../../src/chat/seam.ts";
-import { formatUntil } from "../../../src/core/footer.ts";
+import { formatUntil } from "../../../src/core/turn-end.ts";
 import type { LoggedMember } from "../../../src/protocol/member-log.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
@@ -29,7 +29,7 @@ const stranger = new Uint8Array(32).fill(2);
 const prompt = "ab".repeat(32) + "cd".repeat(16);
 const ref = { channel: "01".repeat(32), thread: prompt };
 
-const fields = (over: Partial<FooterFields> = {}): FooterFields => ({
+const fields = (over: Partial<TurnEndFields> = {}): TurnEndFields => ({
   bypass: false,
   planning: false,
   model: null,
@@ -44,7 +44,6 @@ const fields = (over: Partial<FooterFields> = {}): FooterFields => ({
   contextPercent: null,
   sessionLimit: null,
   weekLimit: null,
-  limitsReadAt: null,
   account: null,
   accountPlan: null,
   sessionCost: null,
@@ -84,11 +83,11 @@ const full = fields({
   work: { durationMs: 252_000, doneAt: 1_763_999_820_000 },
   sessionLimit: { percent: 40, resetsAt: 1_764_007_500_000 },
   weekLimit: { percent: 24, resetsAt: null },
-  limitsReadAt: null,
+  sessionCost: 1.84,
 });
 
 test("a work's end with every part is the content of the shared vector", () => {
-  assert.deepEqual(footerContent(full, NOW, true), vector("work end with every part"));
+  assert.deepEqual(turnEndContent(full, NOW, true), vector("turn-end with every part"));
 });
 
 test("without the owner alone the content is the vector without usage", () => {
@@ -100,41 +99,43 @@ test("without the owner alone the content is the vector without usage", () => {
     sessionLimit: full.sessionLimit,
   });
   assert.deepEqual(
-    footerContent(plan, NOW, false),
-    vector("work end in a channel shared with another person: no usage"),
+    turnEndContent(plan, NOW, false),
+    vector("turn-end in a channel shared with another person: no usage"),
   );
 });
 
-test("one window known, and no length known", () => {
+test("a window known writes no usage, and no length known writes none either", () => {
   const week = { percent: 21, resetsAt: 1_764_277_800_000 };
   const known = fields({
     work: { durationMs: 3_723_000, doneAt: 1_763_999_820_000 },
     weekLimit: week,
-    limitsReadAt: null,
   });
-  assert.deepEqual(footerContent(known, NOW, true), vector("work end with one window known"));
+  assert.deepEqual(
+    turnEndContent(known, NOW, true),
+    vector("turn-end with only a window known: no usage"),
+  );
   const none = fields({ model: "Opus 5.5", work: null, sessionLimit: week });
-  assert.deepEqual(footerContent(none, NOW, true), vector("work end with no length known"));
+  assert.deepEqual(turnEndContent(none, NOW, true), vector("turn-end with no length known"));
 });
 
 test("plan mode shows in place of bypass; a default effort carries what it ran at", () => {
   const plan = fields({ planning: true, bypass: true, effort: "auto", effortObserved: "medium" });
-  assert.equal(footerContent(plan, NOW, false).session, "⏸ plan · effort auto (medium)");
+  assert.equal(turnEndContent(plan, NOW, false).session, "⏸ plan · effort auto (medium)");
 });
 
 test("a folder of one name, no branch, an untrusted folder and unknown values", () => {
-  assert.equal(footerContent(fields({ folder: "/demo" }), NOW, false).session, "demo");
-  assert.equal(footerContent(fields({ changes: [1, 2] }), NOW, false).session, "(+1,-2)");
+  assert.equal(turnEndContent(fields({ folder: "/demo" }), NOW, false).session, "demo");
+  assert.equal(turnEndContent(fields({ changes: [1, 2] }), NOW, false).session, "(+1,-2)");
   const untrusted = fields({ gitUntrusted: true, folder: "C:\\a\\b\\c" });
-  assert.equal(footerContent(untrusted, NOW, false).session, "git not trusted · b/c");
-  const bare = footerContent(fields(), NOW, true);
+  assert.equal(turnEndContent(untrusted, NOW, false).session, "git not trusted · b/c");
+  const bare = turnEndContent(fields(), NOW, true);
   assert.equal("session" in bare, false);
   assert.equal("usage" in bare, false, "nothing known: no usage");
 });
 
 test("the account's email and plan are never in the text", () => {
   const account = fields({ ...full, account: "a" + "@b.example", accountPlan: "Claude Max" });
-  const text = JSON.stringify(footerContent(account, NOW, true));
+  const text = JSON.stringify(turnEndContent(account, NOW, true));
   assert.equal(text.includes("a" + "@b.example"), false);
   assert.equal(text.includes("Claude Max"), false);
 });
@@ -161,21 +162,32 @@ test("a work's end writes the session's cost as the core gives it", () => {
     work: { durationMs: 38_000, doneAt: 1_763_999_820_000 },
   });
   assert.deepEqual(
-    footerContent(known, NOW, true),
-    vector("work end of an account with no plan: the cost alone"),
+    turnEndContent(known, NOW, true),
+    vector("turn-end of an account with no plan: the cost alone"),
   );
   const none = fields({ ...known, sessionCost: null });
-  assert.equal("usage" in footerContent(none, NOW, true), false, "no cost and no window: no usage");
-  const both = footerContent({ ...none, weekLimit: { percent: 5, resetsAt: null } }, NOW, true);
-  assert.equal(JSON.stringify(both).includes("cost"), false);
+  assert.equal(
+    "usage" in turnEndContent(none, NOW, true),
+    false,
+    "no cost and no window: no usage",
+  );
+  const windows = fields({
+    sessionLimit: { percent: 40, resetsAt: 1_764_007_500_000 },
+    weekLimit: { percent: 5, resetsAt: null },
+  });
+  assert.equal(
+    "usage" in turnEndContent(windows, NOW, true),
+    false,
+    "the windows are never written",
+  );
 });
 
 test("the cost is written only in a channel of the owner's alone, and in no line", () => {
   const known = fields({ sessionCost: 1.84, model: "Opus 5.5" });
-  const shared = footerContent(known, NOW, false);
+  const shared = turnEndContent(known, NOW, false);
   assert.equal(JSON.stringify(shared).includes("1.84"), false);
   assert.equal("usage" in shared, false);
-  assert.equal(footerContent(known, NOW, true).session, "Opus 5.5");
+  assert.equal(turnEndContent(known, NOW, true).session, "Opus 5.5");
 });
 
 const entry = (body: object, by: Uint8Array, seq: number) =>
@@ -234,12 +246,13 @@ function setup(
   return { provider, reply, queued, texts, body };
 }
 
-test("a footer is a text of its own: kind 1, no re, say footer, in the thread", async () => {
+test("a turn-end message is a text of its own: kind 1, no re, say turn-end, in the thread", async () => {
   const w = setup({ owner: owner(alone) });
-  assert.equal(await w.reply.showFooter(full), true);
+  assert.equal(await w.reply.showTurnEnd(full), true);
   const [draft] = w.texts();
   assert.equal(draft?.re, undefined);
-  assert.deepEqual(w.body(draft), vector("work end with every part"));
+  assert.equal(w.body(draft).say, "turn-end");
+  assert.deepEqual(w.body(draft), vector("turn-end with every part"));
   assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
 });
 
@@ -252,55 +265,55 @@ test("usage: with the owner alone, none with a second member, none in a channel 
   ];
   for (const [who, usage] of cases) {
     const w = setup({ owner: who });
-    await w.reply.showFooter(full);
+    await w.reply.showTurnEnd(full);
     assert.equal("usage" in w.body(w.texts()[0]), usage);
   }
 });
 
 test("a second call writes nothing and says true; two overlapping calls write one", async () => {
   const w = setup({ owner: owner(alone) });
-  assert.deepEqual(await Promise.all([w.reply.showFooter(full), w.reply.showFooter(full)]), [
+  assert.deepEqual(await Promise.all([w.reply.showTurnEnd(full), w.reply.showTurnEnd(full)]), [
     true,
     true,
   ]);
-  assert.equal(await w.reply.showFooter(full), true);
+  assert.equal(await w.reply.showTurnEnd(full), true);
   assert.equal(w.texts().length, 1);
 });
 
-test("a reply whose write was refused is lost: no footer, false", async () => {
+test("a reply whose write was refused is lost: no turn-end message, false", async () => {
   const w = setup({ answers: [false] });
   await w.reply.text("part", { notice: true });
-  assert.equal(await w.reply.showFooter(full), false);
-  assert.equal(w.queued.length, 1, "nothing queued for the footer");
+  assert.equal(await w.reply.showTurnEnd(full), false);
+  assert.equal(w.queued.length, 1, "nothing queued for the turn-end message");
 });
 
-test("a reply the outbox took and then dropped gets no footer: false", async () => {
+test("a reply the outbox took and then dropped gets no turn-end message: false", async () => {
   const w = setup({ holds: () => false });
   await w.reply.text("part", { notice: true });
-  assert.equal(await w.reply.showFooter(full), false);
-  assert.equal(w.texts().filter((d) => w.body(d).say === "footer").length, 0);
+  assert.equal(await w.reply.showTurnEnd(full), false);
+  assert.equal(w.texts().filter((d) => w.body(d).say === "turn-end").length, 0);
 });
 
-test("a refused footer leaves settle true and lets the next offer write it", async () => {
+test("a refused turn-end message leaves settle true and lets the next offer write it", async () => {
   const w = setup({ answers: [false] });
-  assert.equal(await w.reply.showFooter(full), false);
-  assert.equal(await w.reply.settle(), true, "the footer is no part of the reply");
-  assert.equal(await w.reply.showFooter(full), true);
+  assert.equal(await w.reply.showTurnEnd(full), false);
+  assert.equal(await w.reply.settle(), true, "the turn-end message is no part of the reply");
+  assert.equal(await w.reply.showTurnEnd(full), true);
   assert.equal(w.texts().length, 2, "asked again, written once it was taken");
 });
 
-test("a store write that fails writes one footer in all: the flag stays", async () => {
+test("a store write that fails writes one turn-end message in all: the flag stays", async () => {
   const w = setup({ answers: [new Error("disk")] });
-  assert.equal(await w.reply.showFooter(full), false);
-  assert.equal(await w.reply.showFooter(full), true);
-  assert.equal(await w.reply.showFooter(full), true);
+  assert.equal(await w.reply.showTurnEnd(full), false);
+  assert.equal(await w.reply.showTurnEnd(full), true);
+  assert.equal(await w.reply.showTurnEnd(full), true);
   assert.equal(w.texts().length, 1);
 });
 
-test("a footer lands after the text the reply still holds", async () => {
+test("a turn-end message lands after the text the reply still holds", async () => {
   const w = setup();
   await w.reply.text("held words");
-  await w.reply.showFooter(full);
+  await w.reply.showTurnEnd(full);
   assert.deepEqual(
     w.queued.map((d) => d.kind),
     [4, 1],
@@ -312,7 +325,7 @@ test("the relay declares threadTitles and titleThread queues one text, never cal
   const w = setup();
   assert.equal(w.provider.capabilities.threadTitles, true);
   let kept = 0;
-  await (w.provider as ChatProvider).titleThread?.(ref, "Fix the footer", () => {
+  await (w.provider as ChatProvider).titleThread?.(ref, "Fix the turn-end message", () => {
     kept += 1;
   });
   const [draft] = w.texts();
@@ -325,11 +338,11 @@ test("the relay declares threadTitles and titleThread queues one text, never cal
 test("a refused title rejects, and the next ask writes it; the same words twice write one", async () => {
   const w = setup({ answers: [false] });
   await assert.rejects(
-    () => w.provider.titleThread?.(ref, "Fix the footer") as Promise<void>,
+    () => w.provider.titleThread?.(ref, "Fix the turn-end message") as Promise<void>,
     (e) => e instanceof ChatError && e.name === "relay_not_queued",
   );
-  await w.provider.titleThread?.(ref, "Fix the footer");
-  await w.provider.titleThread?.(ref, "Fix the footer");
+  await w.provider.titleThread?.(ref, "Fix the turn-end message");
+  await w.provider.titleThread?.(ref, "Fix the turn-end message");
   assert.equal(w.texts().length, 2, "the refused one and the one taken");
   await w.provider.titleThread?.(ref, "Another");
   assert.equal(w.texts().length, 3);
@@ -345,12 +358,17 @@ test("two overlapping calls with the same words write one; a failed store write 
   assert.equal(f.texts().length, 1, "the draft is held: the same words are not written again");
 });
 
-test("a work's end dates the limits by their read, and a cost alone by the work's end", () => {
-  const read = fields({
-    weekLimit: { percent: 41, resetsAt: null },
-    limitsReadAt: 1_763_999_000_000,
-  });
-  assert.equal((footerContent(read, NOW, true).usage as { at: number }).at, 1_763_999_000_000);
-  const cost = fields({ sessionCost: 1.84 });
-  assert.equal((footerContent(cost, NOW, true).usage as { at: number }).at, 1_763_999_820_000);
+test("the bot writes turn-end and never the older word turn-end message", async () => {
+  assert.equal(turnEndContent(full, NOW, true).say, "turn-end");
+  for (const who of [owner(alone), owner(shared), undefined]) {
+    const w = setup({ owner: who });
+    await w.reply.showTurnEnd(full);
+    const words = w.texts().map((d) => w.body(d).say);
+    assert.deepEqual(words, ["turn-end"]);
+  }
+});
+
+test("a cost is dated by the work's end, whatever the limits were read at", () => {
+  const cost = fields({ sessionCost: 1.84, weekLimit: { percent: 41, resetsAt: null } });
+  assert.deepEqual(turnEndContent(cost, NOW, true).usage, { at: 1_763_999_820_000, cost: 1.84 });
 });

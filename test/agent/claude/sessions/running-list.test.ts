@@ -1,6 +1,6 @@
 /**
  * The list of what still runs in a thread: one card under the thread's last reply at rest, above
- * the footer, with a title and a line per task. Each test replays a recording over the
+ * the turn-end message, with a title and a line per task. Each test replays a recording over the
  * memory chat and reads the card back from the messages.
  */
 import assert from "node:assert/strict";
@@ -16,13 +16,13 @@ import {
   sdkMessages,
 } from "../../../support/sessions.ts";
 import {
-  footers,
   inside,
   isReport,
   renamedBackground,
   replyCount,
   splitBackground,
   splitNestedBackground,
+  turnEnds,
 } from "./helpers.ts";
 
 /** The list of what still runs as a reply shows it: its title, then a line per task. */
@@ -41,7 +41,7 @@ function replyTexts(h: Harness): string[] {
 
 /**
  * The list a reply's text shows: the memory chat draws it under the reply's words as the title
- * (`1 shell still running`) and a line `- <task>` each, the footer after it.
+ * (`1 shell still running`) and a line `- <task>` each, the turn-end message after it.
  */
 function listIn(text: string): ShownList | null {
   const lines = text.split("\n");
@@ -72,7 +72,7 @@ function holders(h: Harness): number[] {
 
 const answer = sdkMessages("foreground");
 
-test("a reply that waits on a command shows the list and no footer, and the end removes it; the end of the session draws the footer", async (t) => {
+test("a reply that waits on a command shows the list and no turn-end message, and the end removes it; the end of the session draws the turn-end message", async (t) => {
   const [first, notice, injected] = splitBackground();
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
@@ -81,13 +81,13 @@ test("a reply that waits on a command shows the list and no footer, and the end 
   const list = lastList(h);
   assert.equal(list?.title, "1 shell still running");
   assert.deepEqual(linesOf(list), ["Sleep for 5 seconds then print done"]);
-  // The session has not ended: no footer sits below the list.
-  assert.deepEqual(footers(h), [false]);
+  // The session has not ended: no turn-end message sits below the list.
+  assert.deepEqual(turnEnds(h), [false]);
   h.clients[0]?.inject([...notice, ...injected]);
   await h.until(() => holders(h).length === 0);
   await h.until(() => session.idle);
   await h.sleep(3);
-  assert.equal(footers(h).at(-1), true);
+  assert.equal(turnEnds(h).at(-1), true);
 });
 
 test("a subagent, then the command it left running: the list follows, a task's end takes its line off", async (t) => {
@@ -181,8 +181,8 @@ test("a reply written below takes the list once it rests, and the first loses it
   await h.until(() => replyTexts(h).length === 2 && holders(h).length === 1);
   await h.until(() => holders(h)[0] === 1);
   assert.deepEqual(holders(h), [1]);
-  // The first reply carries no footer, with the list taken off by an edit: B's command still runs.
-  assert.equal(footers(h)[0], false);
+  // The first reply carries no turn-end message, with the list taken off by an edit: B's command still runs.
+  assert.equal(turnEnds(h)[0], false);
 });
 
 test("while the reply written below is still a stream, no reply shows the list", async (t) => {
@@ -237,9 +237,9 @@ test("a report turn opened below the owner's message: the list sits under the pr
   assert.equal(list?.title, "1 shell still running");
   assert.deepEqual(linesOf(list), ["Sleep for 5 seconds then print done"]);
   assert.equal(listIn(replyTexts(h)[report] ?? ""), null, "the report shows none");
-  // B still runs: the session has not ended, and no reply shows a footer.
+  // B still runs: the session has not ended, and no reply shows a turn-end message.
   assert.deepEqual(
-    footers(h),
+    turnEnds(h),
     replyTexts(h).map(() => false),
   );
 });

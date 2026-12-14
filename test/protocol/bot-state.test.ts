@@ -62,7 +62,7 @@ test("the vectors of bot-state.json pass, and a changed expectation is named", (
   ]);
 });
 
-test("a usage is the footer's shape: at, session, week, and a cost when the account has no plan", () => {
+test("a usage is the turn-end message's shape: at, session, week, and a cost when the account has no plan", () => {
   const full = usage({
     session: { percent: 12.5, resetsAt: 1_700_000_100_000 },
     week: { percent: 40, resetsAt: null },

@@ -1,14 +1,14 @@
 /**
  * The thread's `settings` on the bot's own lines (session settings design 3.5): written beside the
- * text of a line that answers a word and of a footer, in the first piece only, and left out
+ * text of a line that answers a word and of a turn-end message, in the first piece only, and left out
  * when the core gives none. The content shape is the shared vector file the app's tests read too.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { footerContent } from "../../../src/chat/relay/footer.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
-import type { FooterFields, InboundMessage, ThreadSettings } from "../../../src/chat/seam.ts";
+import { turnEndContent } from "../../../src/chat/relay/turn-end.ts";
+import type { InboundMessage, ThreadSettings, TurnEndFields } from "../../../src/chat/seam.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { botOn, incarnation, rig } from "./relay-rig.ts";
@@ -175,7 +175,7 @@ test("a say carries no settings, whatever its second argument holds", DARWIN, as
   }
 });
 
-const fields = (settings?: ThreadSettings): FooterFields => ({
+const fields = (settings?: ThreadSettings): TurnEndFields => ({
   bypass: false,
   planning: false,
   model: null,
@@ -190,7 +190,6 @@ const fields = (settings?: ThreadSettings): FooterFields => ({
   contextPercent: null,
   sessionLimit: null,
   weekLimit: null,
-  limitsReadAt: null,
   account: null,
   accountPlan: null,
   sessionCost: null,
@@ -198,13 +197,13 @@ const fields = (settings?: ThreadSettings): FooterFields => ({
   ...(settings ? { settings } : {}),
 });
 
-test("a footer carries the settings of its fields, as the shared vectors say", () => {
+test("a turn-end message carries the settings of its fields, as the shared vectors say", () => {
   // The cases a bot writes: with settings, or with none at all (not those a reader skips).
-  const footers = vectors.cases.filter(
-    (c) => c.content.say === "footer" && (c.settings !== null || !("settings" in c.content)),
+  const turnEnds = vectors.cases.filter(
+    (c) => c.content.say === "turn-end" && (c.settings !== null || !("settings" in c.content)),
   );
-  assert.ok(footers.length >= 2);
-  for (const c of footers) {
-    assert.deepEqual(footerContent(fields(c.settings ?? undefined), 0, false), c.content, c.name);
+  assert.ok(turnEnds.length >= 2);
+  for (const c of turnEnds) {
+    assert.deepEqual(turnEndContent(fields(c.settings ?? undefined), 0, false), c.content, c.name);
   }
 });

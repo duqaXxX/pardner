@@ -138,7 +138,7 @@ export function threadStop(
 ): (ref: ThreadRef, session: ThreadSession, aborted: number) => Promise<boolean> {
   return async (ref, session, aborted) => {
     const stopped = folded(await session.stop(), aborted);
-    // The answer goes under the ending and footer of the reply the stop cut short.
+    // The answer goes under the ending and turn-end message of the reply the stop cut short.
     if (stopped) await session.stopLanded();
     if (stopped !== null) {
       const said = stopped ? stoppedText(session.goal, deps) : texts.NOTHING_TO_STOP_THREAD;

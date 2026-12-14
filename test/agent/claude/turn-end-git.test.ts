@@ -1,5 +1,5 @@
 /**
- * The footer's branch and changes: git runs only on a repository the owner trusted, named to it
+ * The turn-end message's branch and changes: git runs only on a repository the owner trusted, named to it
  * outright, so no folder's own config or attributes decide what runs.
  */
 import assert from "node:assert/strict";
@@ -20,7 +20,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { trustedRepository } from "../../../src/agent/claude/trust.ts";
 import type { Repository } from "../../../src/agent/seam.ts";
-import { gitState } from "../../../src/core/footer.ts";
+import { gitState } from "../../../src/core/turn-end.ts";
 import {
   addWorktree,
   bareLayout,
@@ -37,7 +37,7 @@ let marker = "";
 let app = "";
 let repository: Lookup;
 
-/** The footer's lookup: git runs only in a repository whose own key the owner trusted. */
+/** The turn-end message's lookup: git runs only in a repository whose own key the owner trusted. */
 function lookupFor(home: string): Lookup {
   return (directory) => trustedRepository(directory, home);
 }
@@ -50,7 +50,7 @@ function newHome(): string {
 }
 
 beforeEach(() => {
-  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-footer-git-")));
+  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-turn-end-git-")));
   // The file a planted filter touches when git runs it.
   marker = join(tmp, "filter-ran");
   // A repository the owner trusted, in a folder `code` trusted too.
@@ -188,7 +188,7 @@ function filterRan(): boolean {
   return ran;
 }
 
-/** What a footer that lets git find the repository runs in `folder`. */
+/** What a turn-end message that lets git find the repository runs in `folder`. */
 function gitDiffsThere(folder: string): void {
   spawnSync("git", ["-C", folder, "diff-files", "--shortstat"], { env: gitEnv(), stdio: "ignore" });
 }
@@ -220,7 +220,7 @@ test("a nested repository staged as a gitlink is not entered", async () => {
 });
 
 test("a submodule counts by its commit alone", async () => {
-  // git never looks inside a submodule for the footer, which is what keeps it out of a planted
+  // git never looks inside a submodule for the turn-end message, which is what keeps it out of a planted
   // one. Its files therefore count nothing, and a checked-out commit that differs counts one
   // line each way, also where the submodule is set to `ignore = all`.
   git(app, "submodule", "add", "-q", committed(join(tmp, "lib")), "sub");
@@ -312,7 +312,7 @@ test("git is given the repository and never looks for one", async () => {
 test("every git call shares one time limit", {
   skip: process.platform === "win32" && "the stub git is a shell script",
 }, async () => {
-  // The reply waits for its footer. Each call here answers within the limit, and the limit
+  // The reply waits for its turn-end message. Each call here answers within the limit, and the limit
   // still ends the second one: it is for all of them together.
   const stub = join(tmp, "bin", "git");
   mkdirSync(dirname(stub));
@@ -341,7 +341,7 @@ beforeEach(() => {
   mkdirSync(join(tmp, "work"));
 });
 
-test("the footer shows a repository inside the folder only with its own trust", async () => {
+test("the turn-end message shows a repository inside the folder only with its own trust", async () => {
   const { folder, home } = work();
   const lookup = lookupFor(home);
   const repo = committed(join(folder, "a"));
@@ -353,7 +353,7 @@ test("the footer shows a repository inside the folder only with its own trust", 
   assert.deepEqual(await gitState(join(repo, "src"), lookup), ["main", [1, 0]]);
 });
 
-test("the footer runs no filter of a repository inside the folder it has no trust for", async () => {
+test("the turn-end message runs no filter of a repository inside the folder it has no trust for", async () => {
   // A trusted folder does not stand for a repository inside it: one that was cloned or unpacked
   // there carries a config the owner never read, and `diff-files` would run its `clean` filter.
   const { folder, home } = work();

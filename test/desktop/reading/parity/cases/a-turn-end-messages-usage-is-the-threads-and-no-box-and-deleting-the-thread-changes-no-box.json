@@ -1,5 +1,5 @@
 {
-  "name": "a-footers-usage-is-the-threads-and-no-box-and-deleting-the-thread-changes-no-box",
+  "name": "a-turn-end-messages-usage-is-the-threads-and-no-box-and-deleting-the-thread-changes-no-box",
   "from": [
     "BotStateTests.testAFootersUsageIsTheThreadsAndNoBoxAndDeletingTheThreadChangesNoBox"
   ],

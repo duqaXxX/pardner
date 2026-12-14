@@ -65,7 +65,7 @@ test("two replies sent while a repository lookup is slow reach the agent in the 
     return real(folder);
   };
   const world = await MessagesWorld.make(t, { agent });
-  // Armed after the opening turn, whose own footer would otherwise use the slow lookup up.
+  // Armed after the opening turn, whose own turn-end message would otherwise use the slow lookup up.
   const ref = await world.opened("start");
   armed = true;
   const one = world.says("first", ref.thread);

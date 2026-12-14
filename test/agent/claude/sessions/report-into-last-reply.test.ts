@@ -10,12 +10,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { memoryHarnessFor, sdkMessages } from "../../../support/sessions.ts";
 import {
-  footers,
   isReport,
   renamedBackground,
   replyCount,
   rootStatuses,
   splitBackground,
+  turnEnds,
 } from "./helpers.ts";
 
 const AGENT_REPORT = /^\[complete\] Message from /m;
@@ -65,7 +65,7 @@ test("with a message of the owner's below the last reply, the report opens a rep
 test("the last reply keeps resting for a task of an earlier reply that ends after its own", async (t) => {
   // X from reply A, the owner's next prompt, Y from reply B; Y ends first and is reported in B.
   // B owes nothing of its own then, but X still waits and its reply is no longer last: B stays
-  // open to take X's report, so the prompt costs two replies and one footer, not three.
+  // open to take X's report, so the prompt costs two replies and one turn-end message, not three.
   const [commandX, endX, reportX] = splitBackground();
   const [commandY, endY, reportY] = renamedBackground();
   const h = memoryHarnessFor(t, {}, { rootStatus: true })({ turns: [commandX, commandY] });
@@ -84,8 +84,8 @@ test("the last reply keeps resting for a task of an earlier reply that ends afte
   assert.ok(!isReport(bodies[0] ?? ""), "the first reply holds no report");
   const second = bodies[1] ?? "";
   assert.equal(second.match(/^The background command completed /gm)?.length, 2, second);
-  // One footer, under the last message of the thread.
-  const shown = footers(h);
+  // One turn-end message, under the last message of the thread.
+  const shown = turnEnds(h);
   assert.deepEqual(
     shown,
     shown.map((_, index) => index === shown.length - 1),

@@ -130,8 +130,8 @@ test("the summary speaks the session's title first", () => {
   const talk = new Talk();
   talk.answer();
   const before = spoken(talk);
-  talk.say("title", "Fix the footer");
-  assert.equal(spoken(talk), `Fix the footer, ${before}`);
+  talk.say("title", "Fix the turn-end message");
+  assert.equal(spoken(talk), `Fix the turn-end message, ${before}`);
 });
 
 test("the summary speaks the title as the row draws it", () => {

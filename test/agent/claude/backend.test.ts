@@ -319,13 +319,13 @@ test(
     };
     // `summary` would answer the first prompt here: only a title counts.
     assert.equal(await backend.sessionTitle(project, await session()), null);
-    const generated = await session({ type: "ai-title", aiTitle: "  Fix the footer " });
-    assert.equal(await backend.sessionTitle(project, generated), "Fix the footer");
+    const generated = await session({ type: "ai-title", aiTitle: "  Fix the turn-end message " });
+    assert.equal(await backend.sessionTitle(project, generated), "Fix the turn-end message");
     const renamed = await session(
-      { type: "ai-title", aiTitle: "Fix the footer" },
-      { type: "custom-title", customTitle: "Footer work" },
+      { type: "ai-title", aiTitle: "Fix the turn-end message" },
+      { type: "custom-title", customTitle: "Turn-end message work" },
     );
-    assert.equal(await backend.sessionTitle(project, renamed), "Footer work");
+    assert.equal(await backend.sessionTitle(project, renamed), "Turn-end message work");
     assert.equal(await backend.sessionTitle(project, "68da9311-0000-4000-8000-0000000000ff"), null);
   },
 );

@@ -1,5 +1,5 @@
 /**
- * Git folders built for the trust and footer tests: the layouts an owner makes, and the ones an
+ * Git folders built for the trust and turn-end message tests: the layouts an owner makes, and the ones an
  * archive can carry (a `git clone` delivers no `.git` entry). Measured on git 2.54.0, 2026-10-04.
  */
 import { execFileSync, spawnSync } from "node:child_process";

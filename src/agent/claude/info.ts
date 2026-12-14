@@ -72,7 +72,7 @@ export function agentInfo(info: unknown): AgentInfo {
   };
 }
 
-/** The context usage as the footer reads it: the model and the share of its window in use. */
+/** The context usage as the turn-end message reads it: the model and the share of its window in use. */
 export function contextUsage(usage: unknown): ContextUsage {
   const answer = isRecord(usage) ? usage : {};
   return { model: string(answer.model), percentage: number(answer.percentage) };

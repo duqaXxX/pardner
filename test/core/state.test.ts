@@ -904,17 +904,17 @@ test("the root's prompt round trips, and a file without it reads as none", () =>
   store.bind(CHANNEL, join(dir, "project"));
   store.openThread(CHANNEL, THREAD);
   assert.equal(written(path).root_prompt, null);
-  store.setRootPrompt(CHANNEL, THREAD, "fix the *footer*\nplease");
-  assert.equal(written(path).root_prompt, "fix the *footer*\nplease");
+  store.setRootPrompt(CHANNEL, THREAD, "fix the *turn-end message*\nplease");
+  assert.equal(written(path).root_prompt, "fix the *turn-end message*\nplease");
   assert.equal(
     mustThread(new StateStore(path, { modules: MODULES })).rootPrompt,
-    "fix the *footer*\nplease",
+    "fix the *turn-end message*\nplease",
   );
   // Never replaced: the stored text is what the root held, a later one would be the title.
-  assert.equal(store.setRootPrompt(CHANNEL, THREAD, "Fix the footer"), false);
+  assert.equal(store.setRootPrompt(CHANNEL, THREAD, "Fix the turn-end message"), false);
   assert.equal(
     mustThread(new StateStore(path, { modules: MODULES })).rootPrompt,
-    "fix the *footer*\nplease",
+    "fix the *turn-end message*\nplease",
   );
   // An unknown thread is a no-op.
   assert.equal(store.setRootPrompt(CHANNEL, "thread-unknown", "x"), false);
@@ -925,7 +925,7 @@ test("the root's prompt round trips, and a file without it reads as none", () =>
   assert.equal(store.setRootPrompt(CHANNEL, THREAD, "x"), false);
   store.clearRootPrompt(CHANNEL, "thread-unknown"); // unknown: a no-op
   store.clearRootPrompt(CHANNEL, THREAD);
-  store.setRootPrompt(CHANNEL, THREAD, "fix the *footer*\nplease");
+  store.setRootPrompt(CHANNEL, THREAD, "fix the *turn-end message*\nplease");
   assert.equal(store.thread(CHANNEL, "thread-unknown"), null);
   const old = join(dir, "old.json");
   writeThreadFile(old, dir, { directory: dir, session_id: SESSION, status: null });
@@ -1200,7 +1200,7 @@ const STATE_BYTES = String.raw`{
           },
           "status": "working",
           "ended": null,
-          "root_prompt": "fix the *footer*\n\u00e9 \"q\""
+          "root_prompt": "fix the *turn-end message*\n\u00e9 \"q\""
         },
         "thread-2": {
           "directory": "/work/caf\u00e9 \ud83d\ude80 \"q\" \\ \t\u007f",
@@ -1262,7 +1262,7 @@ test("the file is written with these exact bytes, and read back into the same st
   store.setStatusPending(c, t1, "working");
   store.setStatusPending(o, t3, null, "done");
   store.setSession(c, t2, "s-é ");
-  store.setRootPrompt(c, t1, 'fix the *footer*\né "q"');
+  store.setRootPrompt(c, t1, 'fix the *turn-end message*\né "q"');
   assert.equal(readFileSync(path, "utf8"), STATE_BYTES);
   // And the same bytes read back into the same state.
   assert.deepEqual(new StateStore(path, { modules: MODULES }).threads(), store.threads());

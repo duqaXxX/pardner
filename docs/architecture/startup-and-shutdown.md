@@ -101,11 +101,11 @@ text, since it can quote a message; the daemon logs the states of the connection
   `ThreadSession.stop` closes the agent's process instead
   (`dropClientLocked`, the path of an effort change), which ends every task of it (measured: none
   survives), and draws each task's end itself. It does the same when no task runs but a report turn is owed (`ThreadSession.reporting`, or a notification waiting for its turn): what waited on that report ends as when none comes, and a turn that started while the stop waited for the connect lock is interrupted instead. Before it closes, it starts the read of the context usage
-  the footer needs, without waiting for it: the footer names the model and context of that read
+  the turn-end message needs, without waiting for it: the turn-end message names the model and context of that read
   when it answered before the process ended (the SDK rejects a request still pending when the
   query closes, sdk.mjs 0.3.302, and has no timeout for one). Otherwise it names those of the
-  last live read the session made (`lastContext`, kept by every footer and `/status`, and by one read made when a
-  turn ends while its footer waits for background work, since the stop's own read loses the race
+  last live read the session made (`lastContext`, kept by every turn-end message and `/status`, and by one read made when a
+  turn ends while its turn-end message waits for background work, since the stop's own read loses the race
   against the close with the real CLI (measured 2026-10-18, Claude Code 2.1.302; `keepContext`:
   one request per turn, delaying nothing, voided by a model switch or compaction that comes
   before its answer); a resumed

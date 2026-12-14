@@ -1,6 +1,6 @@
 /**
- * `/stop` typed in a thread, through the word's flow: the footer is on the reply the stop ended,
- * and the line that says the stop is a notice below it with none (the footer goes on the
+ * `/stop` typed in a thread, through the word's flow: the turn-end message is on the reply the stop ended,
+ * and the line that says the stop is a notice below it with none (the turn-end message goes on the
  * session's last reply, never on a notice of the daemon's own). A goal is still set after a stop:
  * the notice says so, with the owner's own words escaped.
  */
@@ -22,8 +22,8 @@ import { HoldWorld } from "./hold-world.ts";
 
 const LIMIT = { timeout: 8000 };
 
-/** Whether a message of the thread shows the session's footer: the folder it works in names it. */
-function hasFooter(world: HoldWorld, text: string): boolean {
+/** Whether a message of the thread shows the session's turn-end message: the folder it works in names it. */
+function hasTurnEnd(world: HoldWorld, text: string): boolean {
   return text.includes(basename(world.folder));
 }
 
@@ -33,7 +33,7 @@ function replies(world: HoldWorld, ref: { channel: string; thread: string }) {
 }
 
 test(
-  "a stop during a turn leaves the footer on the reply it ended, the notice below with none",
+  "a stop during a turn leaves the turn-end message on the reply it ended, the notice below with none",
   LIMIT,
   async (t) => {
     const agent = new PlainAgent();
@@ -45,10 +45,10 @@ test(
     const [reply, notice] = replies(world, ref);
     assert.ok(reply !== undefined && notice !== undefined);
     assert.equal(reply.kind, "reply");
-    assert.ok(hasFooter(world, reply.text), "the footer is on the reply");
+    assert.ok(hasTurnEnd(world, reply.text), "the turn-end message is on the reply");
     assert.equal(notice.text, texts.STOPPED_THREAD);
-    assert.ok(!hasFooter(world, notice.text), "and not on the notice");
-    assert.equal(world.chat.calls("showFooter").length, 1);
+    assert.ok(!hasTurnEnd(world, notice.text), "and not on the notice");
+    assert.equal(world.chat.calls("showTurnEnd").length, 1);
   },
 );
 
@@ -58,7 +58,7 @@ class Background extends PlainAgent {
 }
 
 test(
-  "a stop of a background task puts the footer on its reply, the notice below with none",
+  "a stop of a background task puts the turn-end message on its reply, the notice below with none",
   LIMIT,
   async (t) => {
     const agent = new Background();
@@ -80,24 +80,27 @@ test(
     process.release();
     await world.settle();
     const [before] = replies(world, ref);
-    assert.ok(before !== undefined && !hasFooter(world, before.text), "the task runs: no footer");
+    assert.ok(
+      before !== undefined && !hasTurnEnd(world, before.text),
+      "the task runs: no turn-end message",
+    );
     await world.says("/stop", ref.thread);
     await world.settle();
     // The stop closes the process: no task is stopped one by one, and the tasks end with it.
     assert.ok(process.closed);
     const [reply, notice] = replies(world, ref);
     assert.ok(reply !== undefined && notice !== undefined);
-    assert.ok(hasFooter(world, reply.text), "the footer is on the reply");
+    assert.ok(hasTurnEnd(world, reply.text), "the turn-end message is on the reply");
     assert.equal(notice.text, texts.STOPPED_THREAD);
-    assert.ok(!hasFooter(world, notice.text));
+    assert.ok(!hasTurnEnd(world, notice.text));
   },
 );
 
 test(
-  "a stop of a reply whose end did not land draws the footer above the notice",
+  "a stop of a reply whose end did not land draws the turn-end message above the notice",
   LIMIT,
   async (t) => {
-    // A chat that cannot rewrite a reply once it ended: the footer is a message of its own, and the
+    // A chat that cannot rewrite a reply once it ended: the turn-end message is a message of its own, and the
     // stop's notice comes after it. Nothing is posted below the notice.
     const agent = new PlainAgent();
     const world = await HoldWorld.make(t, { agent, edits: false });
@@ -106,10 +109,10 @@ test(
     await world.says("/stop", ref.thread);
     await world.settle();
     const shown = replies(world, ref);
-    const footer = shown.findIndex((m) => hasFooter(world, m.text));
+    const turnEnd = shown.findIndex((m) => hasTurnEnd(world, m.text));
     const notice = shown.findIndex((m) => m.text === texts.STOPPED_THREAD);
-    assert.ok(footer >= 0, "the footer is drawn");
-    assert.ok(notice > footer, "above the notice");
+    assert.ok(turnEnd >= 0, "the turn-end message is drawn");
+    assert.ok(notice > turnEnd, "above the notice");
     assert.equal(notice, shown.length - 1, "nothing is posted below the notice");
   },
 );

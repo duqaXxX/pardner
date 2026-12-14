@@ -498,10 +498,10 @@ export class ClaudeSession implements AgentSession {
           return { behavior: "deny", message: REQUEST_UNSHOWN };
         }
       },
-      // The Stop hook's input carries the effort level Claude Code runs at: the footer's only
+      // The Stop hook's input carries the effort level Claude Code runs at: the turn-end message's only
       // source for it, since no message reports it. Every hook input carries the `cwd` the
       // session works in; PostToolUse reports it after each tool, so a turn stopped or failed
-      // before its Stop still moves the footer's branch. PostModelSwitch names the model a
+      // before its Stop still moves the turn-end message's branch. PostModelSwitch names the model a
       // `/model` command switched to, before the command's result: the context usage still
       // names the old one after a command.
       hooks: {

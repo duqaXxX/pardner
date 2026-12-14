@@ -28,7 +28,7 @@ the one agent this release has. The functions concerned, by capability: `/bypass
 (`sessionTags`), its title (`sessionTitles`), `!<command>` (`shellCommands`),
 `/memory` and `/skills` (`loadedContext`), a session open in a terminal (`sessionHolders` and
 `foreignTurns`), `/resume` (`sessionListing`), the model of a thread's start and the model list read at the bot's start (`models`), the folder list's
-trust (`folderTrust`), the usage fields of the footer (`usageLimits`), background tasks
+trust (`folderTrust`), the usage fields of the turn-end message (`usageLimits`), background tasks
 (`backgroundTasks`), and the tool that shares a file (`daemonActions`). An agent that lacks one has no such word or line, and no substitute is
 drawn.
 
@@ -43,7 +43,7 @@ Facts about a feature that neither `setup.md` nor `architecture.md` states, kept
 
 - [Threads and sessions](features/threads-and-sessions.md): the owner check, how a thread opens and keeps its session (folder, defaults, hold, idle close and resume, effort, title, Chrome), the login, and what a restart or a failed save does (16 functions)
 - [Commands](features/commands.md): the words typed in a thread or a channel (`/bypass`, `/plan`, `/model`, `/stop`, `/goal`, `/status`, `/resume`, `/fork`, `/diff`, `/rewind`, `/next`, `/help`, `!<command>` and the rest), what each does, and the commands passed through to Claude Code (24 functions)
-- [Replies](features/replies.md): what a reply shows: its text as it grows, tool calls and their cards, edits, approvals and questions, status marks and the footer, compaction, refusals and API errors (18 functions)
+- [Replies](features/replies.md): what a reply shows: its text as it grows, tool calls and their cards, edits, approvals and questions, status marks and the turn-end message, compaction, refusals and API errors (18 functions)
 - [Files, images and background work](features/files-images-and-background.md): files and images going into the agent and coming out of it, the suggested next prompt, background tasks and subagent messages, and scheduled runs (12 functions)
 - [Install, update and instances](features/install-and-instances.md): what the bot tells the app at its start (models, account, profile, folders), the install and the update, `pardner setup`, the service and the relay's commands, and instances (24 functions)
 - [The Electron app: the link](features/desktop-link.md): the Electron app's connection to the relay, with the light's values, the sentences of its faults and the restart of its process (3 functions)

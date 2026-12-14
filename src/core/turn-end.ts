@@ -1,15 +1,15 @@
-/** The context line under every reply as data: git state, usage limits, tokens and the fields. */
+/** What the turn-end message and `/status` say about a session as data: git state, usage limits, tokens and the fields. */
 import { spawn } from "node:child_process";
 import type { AgentAccount, ModelTokens, Repository } from "../agent/seam.ts";
-import type { FooterFields, UsageLimit } from "../chat/seam.ts";
+import type { TurnEndFields, UsageLimit } from "../chat/seam.ts";
 import { getLogger } from "../log.ts";
 import { strip } from "../text.ts";
 import { errorName } from "../values.ts";
 
-export const logger = getLogger("pardner.core.footer");
+export const logger = getLogger("pardner.core.turn-end");
 
 export const USAGE_TTL = 300_000;
-// For every git call of one footer together: the reply waits for it.
+// For every git call of one turn-end message together: the reply waits for it.
 export const GIT_TIMEOUT = 5_000;
 // ` 2 files changed, 42 insertions(+), 10 deletions(-)`, as every --shortstat writes it, git 2.54
 // (2026-09-27).
@@ -36,8 +36,8 @@ export type GitState = readonly [
   changes: readonly [inserted: number, deleted: number] | null,
 ];
 
-/** Which of the footer's values a field is, for a provider that marks each in its own way. */
-export type FooterKey =
+/** Which of the turn-end message's values a field is, for a provider that marks each in its own way. */
+export type TurnEndKey =
   | "model"
   | "advisor"
   | "effort"
@@ -50,9 +50,9 @@ export type FooterKey =
   | "week_limit"
   | "account";
 
-/** One of the footer's values: `/status` shows `label: value`, a provider's footer its own mark. */
-export interface FooterField {
-  readonly key: FooterKey;
+/** One of the turn-end message's values: `/status` shows `label: value`, a provider's turn-end message its own mark. */
+export interface TurnEndField {
+  readonly key: TurnEndKey;
   readonly label: string;
   readonly value: string;
   /**
@@ -72,7 +72,7 @@ export class UsageCache {
   readAt: number | null = null;
   /**
    * The latest estimate of a session's spend a turn's end carried for an account with no plan, and
-   * when it was noted; null while none was. The footer carries the same number per session.
+   * when it was noted; null while none was. The turn-end message carries the same number per session.
    */
   cost: { readonly value: number; readonly at: number } | null = null;
   private readonly fetch: () => Promise<Usage>;
@@ -148,7 +148,7 @@ export class UsageCache {
       this.readAt = this.now();
       gave = true;
     } catch (error) {
-      // The footer is optional: never let it break a reply. The name only, never the text.
+      // The turn-end message is optional: never let it break a reply. The name only, never the text.
       this.warn(`usage refresh failed: ${errorName(error)}`);
     }
     if (generation === this.generation) this.fetchedAt = this.clock();
@@ -225,7 +225,7 @@ export function readGit(
     );
     const chunks: Buffer[] = [];
     const onAbort = () => {
-      // Also when the time limit or the session closing cancels the footer: no git left running.
+      // Also when the time limit or the session closing cancels the turn-end message: no git left running.
       child.kill("SIGKILL");
       reject(signal?.reason);
     };
@@ -333,7 +333,7 @@ export type RepositoryVerdict =
   | { readonly untrusted: Repository }
   | null;
 
-/** The footer's git reading: the state, and the repository whose missing trust left it empty. */
+/** The turn-end message's git reading: the state, and the repository whose missing trust left it empty. */
 export interface GitReading {
   readonly state: GitState;
   readonly untrusted: Repository | null;
@@ -494,11 +494,11 @@ export function formatLimit(limit: UsageLimit, now: number): string {
 }
 
 /**
- * The values the footer and `/status` both show, in the footer's order; what is not known is left
+ * The values the turn-end message and `/status` both show, in the turn-end message's order; what is not known is left
  * out. One list, so the two never write a value differently.
  */
-export function footerFields(data: FooterFields, now: number): FooterField[] {
-  const fields: FooterField[] = [];
+export function turnEndFields(data: TurnEndFields, now: number): TurnEndField[] {
+  const fields: TurnEndField[] = [];
   if (data.model) {
     fields.push({ key: "model", label: "Model", value: data.model });
   }
@@ -562,14 +562,14 @@ export function footerFields(data: FooterFields, now: number): FooterField[] {
 }
 
 /** `auto (medium)`: a value and what it ran at, or the value alone. */
-export function valueWithDetail(field: FooterField): string {
+export function valueWithDetail(field: TurnEndField): string {
   return !field.detail ? field.value : `${field.value} (${field.detail})`;
 }
 
 /**
- * The footer's values as `/status` lines, one per field; bypass and the folder are left out,
+ * The turn-end message's values as `/status` lines, one per field; bypass and the folder are left out,
  * since the status's Mode and Directory lines already show them.
  */
-export function formatStatusFields(data: FooterFields, now: number): string[] {
-  return footerFields(data, now).map((field) => `${field.label}: \`${valueWithDetail(field)}\``);
+export function formatStatusFields(data: TurnEndFields, now: number): string[] {
+  return turnEndFields(data, now).map((field) => `${field.label}: \`${valueWithDetail(field)}\``);
 }

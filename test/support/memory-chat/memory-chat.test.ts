@@ -8,8 +8,8 @@ import { test } from "node:test";
 import {
   ChatError,
   type ChatInbound,
-  type FooterFields,
   type TaskUpdate,
+  type TurnEndFields,
 } from "../../../src/chat/seam.ts";
 import { memoryChat, OWNER } from "../memory-chat.ts";
 import { releasing } from "./provider.ts";
@@ -80,7 +80,7 @@ test("its names are no numbers, and a thread is dated from the clock of its cont
   assert.equal(provider.openedAt({ channel, thread: "nothing" }), null);
 });
 
-test("a reply is one message: text and task lines in order, what runs, then the footer", async () => {
+test("a reply is one message: text and task lines in order, what runs, then the turn-end message", async () => {
   const { chat, provider, channel } = await built();
   const ref = chat.openThread(channel);
   const reply = provider.thread(ref).openReply(() => {});
@@ -95,7 +95,7 @@ test("a reply is one message: text and task lines in order, what runs, then the 
   ]);
   await reply.finish([]);
   await reply.closeOut();
-  await reply.showFooter({
+  await reply.showTurnEnd({
     bypass: true,
     planning: false,
     model: "model-a",
@@ -110,7 +110,6 @@ test("a reply is one message: text and task lines in order, what runs, then the 
     contextPercent: 12,
     sessionLimit: null,
     weekLimit: null,
-    limitsReadAt: null,
     account: null,
     accountPlan: null,
     sessionCost: null,
@@ -146,7 +145,7 @@ test("in relay rows a reply is its rows: anything written below its newest row e
     await reply.text(" more");
     assert.equal(reply.last, true, "a new text is a row below it");
   }
-  // A line is a row when it is new, not when it changes; a footer is a row once.
+  // A line is a row when it is new, not when it changes; a turn-end message is a row once.
   await reply.task(line("t1", "Read a"));
   assert.equal(reply.last, true);
   await thread.say("below");
@@ -162,7 +161,7 @@ test("in relay rows a reply is its rows: anything written below its newest row e
   assert.deepEqual([reply.last, reply.overtaken, other.overtaken], [true, false, true]);
 });
 
-test("a chat that cannot rewrite a message draws no list and posts the footer as a message", async () => {
+test("a chat that cannot rewrite a message draws no list and posts the turn-end message as a message", async () => {
   const { chat, provider, channel } = await built(memoryChat({ edits: false }));
   const ref = chat.openThread(channel);
   const thread = provider.thread(ref);
@@ -171,7 +170,7 @@ test("a chat that cannot rewrite a message draws no list and posts the footer as
   await reply.finish([]);
   assert.equal(await reply.closeOut(), true);
   thread.showRunning({ title: "1 shell still running", lines: [{ text: "Sleep", agent: null }] });
-  const footer = {
+  const turnEnd = {
     bypass: false,
     planning: false,
     model: "model-a",
@@ -186,13 +185,12 @@ test("a chat that cannot rewrite a message draws no list and posts the footer as
     contextPercent: null,
     sessionLimit: null,
     weekLimit: null,
-    limitsReadAt: null,
     account: null,
     accountPlan: null,
     sessionCost: null,
     work: null,
   };
-  assert.equal(await reply.showFooter(footer), true, "the footer landed");
+  assert.equal(await reply.showTurnEnd(turnEnd), true, "the turn-end message landed");
   assert.deepEqual(chat.texts(channel, ref.thread).slice(1), ["An answer", "model-a · /work"]);
 });
 
@@ -229,11 +227,11 @@ test("a thread that is not there takes no message", async () => {
   await assert.rejects(chat.as(OWNER).says(channel, "hi", { thread: "nothing" }), /no thread/);
 });
 
-test("the footer goes under the reply it is drawn on, and a footer drawn before stays", async () => {
+test("the turn-end message goes under the reply it is drawn on, and a turn-end message drawn before stays", async () => {
   const { chat, provider, channel } = await built();
   const sent = await chat.as(OWNER).says(channel, "hello");
   const thread = provider.thread(sent.ref);
-  const footer = {
+  const turnEnd = {
     bypass: false,
     planning: false,
     model: "model-a",
@@ -248,7 +246,6 @@ test("the footer goes under the reply it is drawn on, and a footer drawn before 
     contextPercent: null,
     sessionLimit: null,
     weekLimit: null,
-    limitsReadAt: null,
     account: null,
     accountPlan: null,
     sessionCost: null,
@@ -262,22 +259,22 @@ test("the footer goes under the reply it is drawn on, and a footer drawn before 
   await lower.text("Lower");
   await lower.finish([]);
   await lower.closeOut();
-  const withFooter = () =>
+  const withTurnEnd = () =>
     chat
       .texts(channel, sent.ref.thread)
       .filter((text) => text.includes("model-a"))
       .map((text) => text.split("\n")[0]);
-  assert.deepEqual(withFooter(), [], "an end shows none");
-  // the session ends: the footer goes under the reply it names, and nowhere else
-  assert.equal(await lower.showFooter(footer), true);
-  assert.deepEqual(withFooter(), ["Lower"]);
-  // a footer drawn earlier stays when a later end draws another under a newer reply
+  assert.deepEqual(withTurnEnd(), [], "an end shows none");
+  // the session ends: the turn-end message goes under the reply it names, and nowhere else
+  assert.equal(await lower.showTurnEnd(turnEnd), true);
+  assert.deepEqual(withTurnEnd(), ["Lower"]);
+  // a turn-end message drawn earlier stays when a later end draws another under a newer reply
   const newest = thread.openReply(() => {});
   await newest.text("Newest");
   await newest.finish([]);
   await newest.closeOut();
-  assert.equal(await newest.showFooter(footer), true);
-  assert.deepEqual(withFooter(), ["Lower", "Newest"]);
+  assert.equal(await newest.showTurnEnd(turnEnd), true);
+  assert.deepEqual(withTurnEnd(), ["Lower", "Newest"]);
 });
 
 test("the control of an update offer names the version, and the page's has no message", async () => {
@@ -432,14 +429,14 @@ test("a refusal names one call on one message: the others are served, once or ev
   assert.equal(await other.showStatus?.("working"), true);
 });
 
-test("task lines and footers are recorded with the texts, in the order they were handed over", async () => {
+test("task lines and turn-end messages are recorded with the texts, in the order they were handed over", async () => {
   const { chat, provider, channel } = await built();
   const reply = provider.thread(chat.openThread(channel)).openReply(() => {});
   await reply.text("words");
   await reply.task(line("a", "Read a.txt"));
   await reply.finish([]);
   await reply.closeOut();
-  await reply.showFooter({
+  await reply.showTurnEnd({
     bypass: false,
     planning: false,
     model: "model-a",
@@ -454,7 +451,6 @@ test("task lines and footers are recorded with the texts, in the order they were
     contextPercent: null,
     sessionLimit: null,
     weekLimit: null,
-    limitsReadAt: null,
     account: null,
     accountPlan: null,
     sessionCost: null,
@@ -462,11 +458,11 @@ test("task lines and footers are recorded with the texts, in the order they were
   });
   assert.deepEqual(
     chat.calls().map((call) => call.call),
-    ["text", "task", "showFooter"],
+    ["text", "task", "showTurnEnd"],
   );
-  const [drawn] = chat.calls("showFooter");
+  const [drawn] = chat.calls("showTurnEnd");
   assert.ok(drawn !== undefined);
-  assert.deepEqual((drawn.args[0] as FooterFields).work, { durationMs: 5, doneAt: 9 });
+  assert.deepEqual((drawn.args[0] as TurnEndFields).work, { durationMs: 5, doneAt: 9 });
 });
 
 test("a call held waits until it is released, and says it was reached", async () => {

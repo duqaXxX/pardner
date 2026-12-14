@@ -98,7 +98,7 @@ test(
       b.connection.start();
       await b.until(async () => (await usages(r)).length === 1);
       const [first] = await usages(r);
-      assert.deepEqual(first?.body, USAGE, "the footer's shape: at, session, week");
+      assert.deepEqual(first?.body, USAGE, "the bot's usage: at, session, week");
       assert.equal(first?.channel, hex(r.channel), "the person's space");
       assert.equal(first?.to, undefined);
       assert.equal(first?.re, undefined);
@@ -625,21 +625,25 @@ test(
   },
 );
 
-test("a usage with a cost is written with it, as the footer carries it", DARWIN, async () => {
-  const r = await rig({ space: true });
-  const { o, source } = fakeSource();
-  const b = botOn(r, { botState: true });
-  try {
-    o.usage = { ...USAGE, cost: 1.84 };
-    b.botState?.source(source);
-    b.connection.start();
-    await b.until(async () => (await usages(r)).length === 1);
-    assert.deepEqual((await usages(r))[0]?.body, { ...USAGE, cost: 1.84 });
-  } finally {
-    await b.stop();
-    await r.stop();
-  }
-});
+test(
+  "a usage with a cost is written with it, as the turn-end message carries it",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const { o, source } = fakeSource();
+    const b = botOn(r, { botState: true });
+    try {
+      o.usage = { ...USAGE, cost: 1.84 };
+      b.botState?.source(source);
+      b.connection.start();
+      await b.until(async () => (await usages(r)).length === 1);
+      assert.deepEqual((await usages(r))[0]?.body, { ...USAGE, cost: 1.84 });
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
 
 for (const { kind, words, name } of [
   { kind: KIND_USAGE, words: "the bot's usage", name: "usage" },

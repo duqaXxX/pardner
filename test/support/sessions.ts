@@ -14,13 +14,13 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { AgentAccount } from "../../src/agent/seam.ts";
 import type { ChatCapabilities, ChatProvider, ThreadRef } from "../../src/chat/seam.ts";
-import { UsageCache } from "../../src/core/footer.ts";
 import { Holds } from "../../src/core/hold.ts";
 import { Approvals } from "../../src/core/requests.ts";
 import type { SessionDeps } from "../../src/core/sessions/deps.ts";
 import { SessionManager } from "../../src/core/sessions/manager.ts";
 import type { ThreadSession } from "../../src/core/sessions/session.ts";
 import { StateStore } from "../../src/core/state.ts";
+import { UsageCache } from "../../src/core/turn-end.ts";
 import { setWriter } from "../../src/log.ts";
 import type { MemoryChat, MemoryChatOptions } from "./memory-chat.ts";
 import { memoryChats } from "./memory-session-chat.ts";
@@ -287,7 +287,7 @@ export class Harness {
   /**
    * Let what is ready run to its next wait: every promise callback, and every task that starts
    * on a later turn of the event loop. What a test awaits for the daemon to have acted.
-   * Real work the daemon started (a file read, the footer's `git`) is waited for too: its
+   * Real work the daemon started (a file read, the turn-end message's `git`) is waited for too: its
    * answer comes from the operating system, not from a turn of the loop, so no number of turns
    * stands for it on a loaded machine.
    */
@@ -303,7 +303,7 @@ export class Harness {
    * `seconds`, a hundredth at a time. The sessions' clock stays put. A step ends with the real
    * work it set going done (`SettledClock`), so a pause is never over before an end of turn
    * that was under way has landed: what a pause asserts afterwards is what it asserted when
-   * the footer's `git` answered at once.
+   * the turn-end message's `git` answered at once.
    */
   async sleep(seconds: number): Promise<void> {
     await this.idle();

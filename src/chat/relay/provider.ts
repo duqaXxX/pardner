@@ -5,7 +5,7 @@
  * by `Inbound`; a request to the owner (kind 9) and its withdrawal or rewrite (kind 11) are written
  * here. A reply is written as parts (kind 4), each naming the answer its prompt gets when the core is
  * done with the prompt (`Inbound`, 3.8), and the turn's tool calls as lines (a text, then an edit when the
- * line changes); a work's end is a text of its own (`footer`), a session's title another (`title`), and the
+ * line changes); a work's end is a text of its own (`turn-end`), a session's title another (`title`), and the
  * running list draws nothing.
  */
 
@@ -34,12 +34,12 @@ import {
   type ThreadSettings,
 } from "../seam.ts";
 import { type Clock, realClock } from "./connection.ts";
-import { footerContent, type Owner, ownerAlone } from "./footer.ts";
 import { fromHex, referenceOf, toHex } from "./hex.ts";
 import { type Inbound, questionsOf } from "./inbound.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import type { Order } from "./order.ts";
 import { NOT_SENT, NOT_TAKEN_BY_RELAY, type Outbox, TOO_LARGE_FOR_RELAY } from "./outbox.ts";
+import { type Owner, ownerAlone, turnEndContent } from "./turn-end.ts";
 
 const logger = getLogger("pardner.chat.relay.provider");
 
@@ -329,7 +329,7 @@ export class RelayProvider implements ChatProvider {
     const thread = referenceOf(ref.thread);
     const names: Bytes[] = [];
     let lost = false;
-    let footered = false;
+    let turnEndShown = false;
     const write = async (
       kind: number,
       name: Bytes,
@@ -525,26 +525,26 @@ export class RelayProvider implements ChatProvider {
             (error) => logger.warning(`dropped the images of call ${id}: ${errorName(error)}`),
           );
         }),
-      // A text of its own after what is still held; the flag keeps the first footer drawn (seam). A footer is no
+      // A text of its own after what is still held; the flag keeps the first turn-end message drawn (seam). A turn-end message is no
       // part of `names`, so a refused one leaves the reply landed. A rejected queue keeps the flag: the draft is
       // held and the next pump sends it.
-      showFooter: (footer) =>
+      showTurnEnd: (turnEnd) =>
         enqueue(async () => {
           await flush();
-          // A reply whose end never landed takes no footer (seam): refused at the queue, or taken and dropped.
+          // A reply whose end never landed takes no turn-end message (seam): refused at the queue, or taken and dropped.
           if (lost || !outbox.holds(names)) return false;
-          if (footered) return true;
-          footered = true;
-          const fields = footerContent(footer, wall(), ownerAlone(owner, fromHex(ref.channel)));
+          if (turnEndShown) return true;
+          turnEndShown = true;
+          const fields = turnEndContent(turnEnd, wall(), ownerAlone(owner, fromHex(ref.channel)));
           const content = JSON.stringify(fields);
           const name = random(16);
           const put = () => outbox.queue(fromHex(ref.channel), { kind: 1, thread, name, content });
-          // The app draws a footer as a row only when it has text: one with none is written and not counted.
+          // The app draws a turn-end message as a row only when it has text: one with none is written and not counted.
           const queued = await (fields.markdown ? order.row(ref, name, token, put) : put()).catch(
             () => undefined,
           );
           if (queued === undefined) return false;
-          if (!queued) footered = false;
+          if (!queued) turnEndShown = false;
           return queued;
         }),
       // At once, as the seam splits it: false when a part is still unread, and the core then waits in `waitLanded`.

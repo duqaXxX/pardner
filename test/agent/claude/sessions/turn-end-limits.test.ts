@@ -1,15 +1,15 @@
 /**
  * The usage limits of the account in `/status`: the share used, and the time to its reset when
  * the account says one. A time is read from the wall clock the sessions are given, in
- * milliseconds as the limits' reset times are. The footer of a reply hands the chat the same
+ * milliseconds as the limits' reset times are. The turn-end message of a reply hands the chat the same
  * figures, which draws them in its own words (the memory chat writes `session 3%`): that drawing is the
  * chat's.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { FooterFields } from "../../../../src/chat/seam.ts";
-import { type Usage, UsageCache } from "../../../../src/core/footer.ts";
+import type { TurnEndFields } from "../../../../src/chat/seam.ts";
 import { USAGE_WAIT } from "../../../../src/core/sessions/constants.ts";
+import { type Usage, UsageCache } from "../../../../src/core/turn-end.ts";
 import { memoryHarnessFor, sdkMessages } from "../../../support/sessions.ts";
 
 const HOUR = 3_600_000;
@@ -115,9 +115,9 @@ function held(
   return { h, gate };
 }
 
-/** Every footer the thread drew, in order. */
-const footers = (h: { room: { calls(call: string): readonly { args: readonly unknown[] }[] } }) =>
-  h.room.calls("showFooter").map((call) => call.args[0] as FooterFields);
+/** Every turn-end message the thread drew, in order. */
+const turnEnds = (h: { room: { calls(call: string): readonly { args: readonly unknown[] }[] } }) =>
+  h.room.calls("showTurnEnd").map((call) => call.args[0] as TurnEndFields);
 
 const share = (percent: number): Usage => ({
   session: { percent, resetsAt: null },
@@ -125,29 +125,27 @@ const share = (percent: number): Usage => ({
   account: null,
 });
 
-test("a short turn's footer waits for the read the turn started, off the reader, and carries its date", async (t) => {
+test("a short turn's turn-end message waits for the read the turn started, off the reader, and carries its limits", async (t) => {
   const { h, gate } = held(t, 1, [share(41)]);
   await (await h.session().submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(footers(h).length, 0, "no footer while the read runs");
+  assert.equal(turnEnds(h).length, 0, "no turn-end message while the read runs");
   gate.release();
-  await h.until(() => footers(h).length === 1);
-  assert.equal(footers(h)[0]?.sessionLimit?.percent, 41);
-  assert.equal(footers(h)[0]?.limitsReadAt, NOW + 500);
+  await h.until(() => turnEnds(h).length === 1);
+  assert.equal(turnEnds(h)[0]?.sessionLimit?.percent, 41);
 });
 
-test("a footer stops waiting for a read after USAGE_WAIT and goes with what is in memory", async (t) => {
+test("a turn-end message stops waiting for a read after USAGE_WAIT and goes with what is in memory", async (t) => {
   const { h } = held(t, 1, [share(41)]);
   await (await h.session().submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(footers(h).length, 0);
+  assert.equal(turnEnds(h).length, 0);
   await h.clock.advance(USAGE_WAIT);
-  await h.until(() => footers(h).length === 1);
-  assert.equal(footers(h)[0]?.sessionLimit, null, "nothing was read yet");
-  assert.equal(footers(h)[0]?.limitsReadAt, null);
+  await h.until(() => turnEnds(h).length === 1);
+  assert.equal(turnEnds(h)[0]?.sessionLimit, null, "nothing was read yet");
 });
 
-test("a prompt that starts and ends while the footer waits gets its footer, with its own work", async (t) => {
+test("a prompt that starts and ends while the turn-end message waits gets its turn-end message, with its own work", async (t) => {
   const { h, gate } = held(t, 2, [share(41)]);
   const session = h.session();
   await (await session.submit("first")).done.wait();
@@ -155,17 +153,17 @@ test("a prompt that starts and ends while the footer waits gets its footer, with
   h.wall = NOW + 60_000;
   await (await session.submit("second")).done.wait();
   await h.idle();
-  assert.equal(footers(h).length, 0, "both ended while the read runs");
+  assert.equal(turnEnds(h).length, 0, "both ended while the read runs");
   gate.release();
-  await h.until(() => footers(h).length >= 1);
+  await h.until(() => turnEnds(h).length >= 1);
   await h.idle();
-  const drawn = footers(h);
-  assert.equal(drawn.length, 1, "one footer, the newest work's");
+  const drawn = turnEnds(h);
+  assert.equal(drawn.length, 1, "one turn-end message, the newest work's");
   assert.equal(drawn[0]?.work?.doneAt, NOW + 60_000);
   assert.equal(drawn[0]?.sessionLimit?.percent, 41);
 });
 
-test("a close while the footer waits cancels the wait: a read that answers after draws nothing", async (t) => {
+test("a close while the turn-end message waits cancels the wait: a read that answers after draws nothing", async (t) => {
   const { h, gate } = held(t, 1, [share(41)]);
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
@@ -176,13 +174,13 @@ test("a close while the footer waits cancels the wait: a read that answers after
   await h.idle();
   await h.sleep(1);
   assert.ok(
-    footers(h).every((footer) => footer.sessionLimit === null),
-    "no footer of the wait's",
+    turnEnds(h).every((turnEnd) => turnEnd.sessionLimit === null),
+    "no turn-end message of the wait's",
   );
   assert.equal(h.room.calls().length, after, "nothing is written after the close");
 });
 
-test("a prompt still running when the waiter wakes draws its own footer at its end, and Working goes", async (t) => {
+test("a prompt still running when the waiter wakes draws its own turn-end message at its end, and Working goes", async (t) => {
   const { h, gate } = held(t, 1, [share(41)], { activityLine: true });
   const session = h.session();
   await (await session.submit("first")).done.wait();
@@ -192,26 +190,17 @@ test("a prompt still running when the waiter wakes draws its own footer at its e
   await h.until(() => session.busy);
   gate.release();
   await h.idle();
-  assert.equal(footers(h).length, 0, "no footer while the second prompt runs");
+  assert.equal(turnEnds(h).length, 0, "no turn-end message while the second prompt runs");
   h.wall = NOW + 70_000;
   h.clients[0]?.answer(sdkMessages("tools"));
   await second.done.wait();
-  await h.until(() => footers(h).length === 1);
+  await h.until(() => turnEnds(h).length === 1);
   await h.idle();
-  assert.equal(footers(h)[0]?.work?.doneAt, NOW + 70_000);
+  assert.equal(turnEnds(h)[0]?.work?.doneAt, NOW + 70_000);
   assert.equal(h.room.calls("showActivity").at(-1)?.args[0], null);
 });
 
-test("an account whose read carries no window dates no limits, so a cost alone keeps the work's end", async (t) => {
-  const { h, gate } = held(t, 1, [{ session: null, week: null, account: null }]);
-  await (await h.session().submit("list the files")).done.wait();
-  await h.idle();
-  gate.release();
-  await h.until(() => footers(h).length === 1);
-  assert.equal(footers(h)[0]?.limitsReadAt, null);
-});
-
-test("Working stays while the footer waits for the read, and goes once the footer is drawn", async (t) => {
+test("Working stays while the turn-end message waits for the read, and goes once the turn-end message is drawn", async (t) => {
   const h = memoryHarnessFor(t, {}, { activityLine: true })({ turns: [sdkMessages("tools")] });
   h.wall = NOW;
   let release: () => void = () => {};
@@ -221,14 +210,14 @@ test("Working stays while the footer waits for the read, and goes once the foote
   await (await h.session().submit("list the files")).done.wait();
   await h.idle();
   const cleared = () => h.room.calls("showActivity").some((call) => call.args[0] === null);
-  assert.equal(cleared(), false, "Working stays while the footer waits");
+  assert.equal(cleared(), false, "Working stays while the turn-end message waits");
   release();
-  await h.until(() => footers(h).length === 1);
+  await h.until(() => turnEnds(h).length === 1);
   await h.idle();
   const calls = h.room.calls();
-  const footer = calls.findIndex((call) => call.call === "showFooter");
+  const turnEnd = calls.findIndex((call) => call.call === "showTurnEnd");
   const gone = calls.findIndex((call) => call.call === "showActivity" && call.args[0] === null);
-  assert.ok(footer !== -1 && gone > footer, `cleared at ${gone}, footer at ${footer}`);
+  assert.ok(turnEnd !== -1 && gone > turnEnd, `cleared at ${gone}, turn-end message at ${turnEnd}`);
 });
 
 /** A harness whose reads answer 41% then 55%, each when released, and whose cache the test can invalidate. */
@@ -250,7 +239,7 @@ function twoReads(t: Parameters<typeof memoryHarnessFor>[0]) {
 
 type ContextClient = { contextUsage(): Promise<unknown>; answer(items: unknown[]): void };
 
-/** Holds every context read of the agent's client until released: a waiter that draws stays in its footer's read. */
+/** Holds every context read of the agent's client until released: a waiter that draws stays in its turn-end message's read. */
 function holdContext(h: { clients: unknown[] }) {
   const client = h.clients[0] as ContextClient;
   const original = client.contextUsage.bind(client);
@@ -286,22 +275,22 @@ async function secondEndsWhileFirstDraws(t: Parameters<typeof memoryHarnessFor>[
   return { ...rig, context };
 }
 
-test("a turn that ends while the first footer is being drawn still gets its own footer", async (t) => {
+test("a turn that ends while the first turn-end message is being drawn still gets its own turn-end message", async (t) => {
   const { h, releases, context } = await secondEndsWhileFirstDraws(t);
   for (const release of context.held.splice(0)) release();
   context.restore();
   await ticks();
   releases[1]?.();
-  await h.until(() => footers(h).length >= 1);
+  await h.until(() => turnEnds(h).length >= 1);
   await h.idle();
-  const drawn = footers(h);
+  const drawn = turnEnds(h);
   assert.equal(drawn.length, 1);
   assert.equal(drawn[0]?.work?.doneAt, NOW + 60_000);
   assert.equal(drawn[0]?.sessionLimit?.percent, 55);
   assert.equal(h.room.calls("showActivity").at(-1)?.args[0], null, "Working goes");
 });
 
-test("Working stays while a later footer still draws after an earlier waiter ends", async (t) => {
+test("Working stays while a later turn-end message still draws after an earlier waiter ends", async (t) => {
   const { h, releases, context } = await secondEndsWhileFirstDraws(t);
   const firstReads = context.held.length;
   releases[1]?.();
@@ -310,11 +299,11 @@ test("Working stays while a later footer still draws after an earlier waiter end
   for (const release of context.held.splice(0, firstReads)) release();
   await ticks();
   await h.idle();
-  assert.equal(footers(h).length, 0);
+  assert.equal(turnEnds(h).length, 0);
   assert.notEqual(h.room.calls("showActivity").at(-1)?.args[0], null, "Working stays");
   for (const release of context.held.splice(0)) release();
   context.restore();
-  await h.until(() => footers(h).length === 1);
+  await h.until(() => turnEnds(h).length === 1);
   await h.idle();
   assert.equal(h.room.calls("showActivity").at(-1)?.args[0], null);
 });

@@ -1011,7 +1011,7 @@ test("/stop twice in the gap: a turn that names no prompt and ends with no step 
   await settledTurn();
   const told = world.shown(ref).filter(notSentOf("third"));
   assert.equal(told.length, 1, "told once");
-  // The run's reply carries the footer: the prompt is told on a message of its own.
+  // The run's reply carries the turn-end message: the prompt is told on a message of its own.
   assert.ok(!told[0]?.includes("worked"), "not told on the run's reply");
 });
 

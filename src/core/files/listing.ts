@@ -1,7 +1,7 @@
 /**
  * Which files the search offers. Inside a repository the daemon's git may run in
  * (`trustedRepository`: the one holding the session's folder, or the ones found at most two levels
- * below it) the files come from git, through the footer's `runGit`: the tracked ones and the
+ * below it) the files come from git, through the turn-end message's `runGit`: the tracked ones and the
  * untracked ones that are not ignored. That is what the terminal's `@` file picker does, since its
  * setting `respectGitignore` defaults to `true` and leaves out the files that match `.gitignore`
  * patterns (code.claude.com/docs/en/settings-reference, read 2026-10-05). Everywhere else the
@@ -9,7 +9,7 @@
  *
  * Every git command of `/open` (here and in `changed.ts`) is plumbing or `status` under
  * `--no-optional-locks`, because `git diff` refreshes and rewrites the index under `index.lock`
- * (see `changesOf` in the footer), and a lock left by a killed command would stop the owner's own
+ * (see `changesOf` in the turn-end message), and a lock left by a killed command would stop the owner's own
  * `git add` and commit. Measured on git 2.54.0 (2026-10-05, and 2026-10-06 for the reflog
  * commands) on a scratch repository, with the index's inode, mtime and sha256 compared before and
  * after, in four states of the work tree (clean; a tracked file touched and left unchanged, which
@@ -21,7 +21,7 @@
  *   `--no-optional-locks status`;
  * - written for the stat-dirty file: `status` without `--no-optional-locks`, `diff --name-only`
  *   and `--no-optional-locks diff --name-only`;
- * - reported as changed when only touched: `diff-files` and `diff-index` (the footer's commands);
+ * - reported as changed when only touched: `diff-files` and `diff-index` (the turn-end message's commands);
  *   not reported: `status`, which compares the content of a file whose stat differs.
  *
  * So the committed changes come from `diff-tree` and the rest from `status`, which also lists the
@@ -36,8 +36,8 @@ import { getLogger } from "../../log.ts";
 import { compareCodePoints, len } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import { foldersWithin } from "../folders.ts";
-import { runGit } from "../footer.ts";
 import { cancellable, Semaphore } from "../sessions/tasks.ts";
+import { runGit } from "../turn-end.ts";
 import { relativeTo } from "./paths.ts";
 import { realpathLoose, regularFiles } from "./read.ts";
 import { TIMED_OUT, within } from "./waiting.ts";

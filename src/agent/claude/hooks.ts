@@ -1,10 +1,10 @@
 /**
  * The inputs of the three hooks the daemon registers, into session events.
  *
- * The Stop hook's input carries the effort level Claude Code runs at: the footer's only source
+ * The Stop hook's input carries the effort level Claude Code runs at: the turn-end message's only source
  * for it, since no message reports it. Every hook input carries the `cwd` the session works in;
  * PostToolUse reports it after each tool, so a turn stopped or failed before its Stop still
- * moves the footer's branch. PostModelSwitch reports a model change before the command's result,
+ * moves the turn-end message's branch. PostModelSwitch reports a model change before the command's result,
  * while the context usage still names the model before it.
  */
 
@@ -62,7 +62,7 @@ export function postToolUseHookEvents(input: unknown): SessionEvent[] {
 
 /**
  * A PostModelSwitch hook's input: the model the session runs after the switch. Every `source`
- * counts (command, picker, sdk, auto, resume): each is a change of the model the footer names.
+ * counts (command, picker, sdk, auto, resume): each is a change of the model the turn-end message names.
  * The daemon's own `setModel` is not reported: `#hook` drops every hook while the hidden command
  * runs.
  */

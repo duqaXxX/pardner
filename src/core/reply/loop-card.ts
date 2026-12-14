@@ -2,10 +2,10 @@
  * The reply of a scheduled run: its words go to the thread's loop card (`ThreadChat.showLoop`)
  * instead of a message of their own. A `Reply` so that the turn runs through the renderer, the
  * session's start and end of a turn, and a request it asks, as any other; it shows the run's
- * final words and nothing of the calls, and the footer of the run's end (`setEnd`), which the
- * card carries instead of the reply footer the session draws for an ordinary reply.
+ * final words and nothing of the calls, and the turn-end message of the run's end (`setEnd`), which the
+ * card carries instead of the reply turn-end message the session draws for an ordinary reply.
  */
-import type { FooterFields, LoopCard, Reply, ThreadChat } from "../../chat/seam.ts";
+import type { LoopCard, Reply, ThreadChat, TurnEndFields } from "../../chat/seam.ts";
 
 export class LoopReply implements Reply {
   readonly #thread: Pick<ThreadChat, "showLoop" | "loopCardLast">;
@@ -14,7 +14,7 @@ export class LoopReply implements Reply {
   readonly startedAt: number;
   /** When the run ended, or began until it has: epoch milliseconds. */
   #at: number;
-  #footer: FooterFields | null = null;
+  #turnEnd: TurnEndFields | null = null;
   /** Everything Claude wrote in the run, message after message. */
   #words = "";
   /** The daemon's own lines (an error, a note), which follow the words. */
@@ -76,9 +76,9 @@ export class LoopReply implements Reply {
     this.#dirty = true;
   }
 
-  /** The run's end: the moment it is dated by and the footer of its result. */
-  setEnd(footer: FooterFields | null, at: number): void {
-    this.#footer = footer;
+  /** The run's end: the moment it is dated by and the turn-end message of its result. */
+  setEnd(turnEnd: TurnEndFields | null, at: number): void {
+    this.#turnEnd = turnEnd;
     this.#at = at;
     this.#dirty = true;
   }
@@ -124,7 +124,7 @@ export class LoopReply implements Reply {
     this.#final = null;
   }
 
-  async showFooter(): Promise<boolean> {
+  async showTurnEnd(): Promise<boolean> {
     return true;
   }
 
@@ -144,7 +144,7 @@ export class LoopReply implements Reply {
       label: this.#label,
       at: this.#at,
       text: this.#body(),
-      footer: this.#footer,
+      turnEnd: this.#turnEnd,
     };
     await this.#thread.showLoop?.(card);
   }

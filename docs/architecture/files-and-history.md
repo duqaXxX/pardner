@@ -171,7 +171,7 @@ agent's own line (`AgentWords.trust`).
   counted from their content a chunk at a time (`read.scanOpenable`: one with a NUL byte in its
   first 8,000 bytes is `binary`, one with more text than the chat's `fileLimit` is `large` and
   not counted on, so that a log of several GB cannot hold the list up to its timeout). Paths are from the repository's root, so the totals agree
-  with the footer's. Every command runs through `runGit`, under `GIT_TIMEOUT`, with
+  with the turn-end message's. Every command runs through `runGit`, under `GIT_TIMEOUT`, with
   `--no-optional-locks` and `--literal-pathspecs`, and none writes the index.
 - **The patch.** `files/diff.diffPatch` runs `diff-index -p` for one literal path; an untracked
   file's is a new-file patch written in TypeScript, since `git diff --no-index` exits 1 and

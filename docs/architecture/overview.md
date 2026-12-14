@@ -73,7 +73,7 @@ What crosses the chat seam, in both directions:
 
 | Crossing | Direction | What |
 |---|---|---|
-| a reply | core to provider | `ReplySink`: `text`, `task`, `finish`, `closeOut`, `waitLanded`, `settle`. A session holds it as a `Reply`, which adds `rest`, `last`, `overtaken` and `showFooter`. A tool's line crosses as a `TaskUpdate`, which carries `path` when the tool names a file (`ToolVocabulary.files`), and the footer as `FooterFields`, which the provider formats |
+| a reply | core to provider | `ReplySink`: `text`, `task`, `finish`, `closeOut`, `waitLanded`, `settle`. A session holds it as a `Reply`, which adds `rest`, `last`, `overtaken` and `showTurnEnd`. A tool's line crosses as a `TaskUpdate`, which carries `path` when the tool names a file (`ToolVocabulary.files`), and the turn-end message as `TurnEndFields`, which the provider formats |
 | a thread | core to provider | `ThreadChat`, one per thread from `ChatProvider.thread`: what the core draws and asks in a thread, from `openReply` to `close` [More](#a-thread) |
 | a channel | core to provider | `ChannelChat`, from `ChatProvider.channel`: `notice`, `say`, `open`, `tell`, `rewrite` and the lists a word posts [More](#a-channel) |
 | the provider | core to provider | `ChatProvider`: `name`, `capabilities`, `escape`, `channelName`, `openedAt`, `channelState`, `threadState` and the other members the core calls on it [More](#the-provider) |
@@ -128,8 +128,8 @@ One message's way from the chat to the agent and back, with Claude Code:
 5. In the back end, `Translator.translate` makes session events of each record the SDK's stream
    yields. The reader gives each event to a `TurnRenderer`, which keeps the model of the reply. The
    `ReplySink` the session got from `ThreadChat.openReply` writes that model into the thread and
-   ends the reply. The footer is the session's: once the session has ended everything, it goes
-   under the reply that holds the session's latest work (`Reply.showFooter`).
+   ends the reply. The turn-end message is the session's: once the session has ended everything, it goes
+   under the reply that holds the session's latest work (`Reply.showTurnEnd`).
 6. When Claude Code needs permission, the SDK calls `canUseTool`. The back end makes a request of it
    (`requests.toRequest`) and asks the session's `RequestHandler`; the session posts it through
    `ThreadChat.ask`, as a message with Approve and Deny buttons. The click comes back through
@@ -178,7 +178,7 @@ Terms used throughout:
 To learn what the daemon does and what it refuses, read this overview, then "Who may talk to it",
 "Approvals", "Rendering" and the opening of "Sessions". To add or read a module, read "Modules".
 The other sections are internals for someone changing the code: "Startup", "State and the
-single-instance lock", "Footer" and the rest of "Sessions". The limits those sections quote from
+single-instance lock", "Turn-end message" and the rest of "Sessions". The limits those sections quote from
 the SDK are gathered, with their dates and versions, in "Measured platform behaviour" at
 the end. For when a channel or a thread leaves the state file, read "When a thread leaves
 `state.json`".

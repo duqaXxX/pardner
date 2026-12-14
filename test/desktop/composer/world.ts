@@ -1,6 +1,6 @@
 /**
  * What the bots, suggestion, settings and set-up tests share beyond `rig.ts`: the profiles and display names
- * given to the bots, the bot's guess and its footer in a thread, a channel's state, and a place's `Where`.
+ * given to the bots, the bot's guess and its turn-end message in a thread, a channel's state, and a place's `Where`.
  */
 import type { DevicesState } from "../../../desktop/host-interface.ts";
 import type { Where } from "../../../desktop/pages/composer/model/availability.ts";
@@ -95,13 +95,13 @@ export function hinted(reading: ReadingState, guess: unknown = "run the tests"):
   );
 }
 
-/** The footer of the bot's turn in the owner's thread, with the `settings` it reports. */
+/** The turn-end message of the bot's turn in the owner's thread, with the `settings` it reports. */
 export const withSettings = (reading: ReadingState, settings: Record<string, unknown>) =>
   put(reading, {
     kind: 1,
     sender: MINI,
     thread: [ALICE, 1],
-    text: { thread: hexOf(ALICE, 32) + hexOf(1, 16), say: "footer", markdown: "5s", settings },
+    text: { thread: hexOf(ALICE, 32) + hexOf(1, 16), say: "turn-end", markdown: "5s", settings },
   });
 
 /** The state of the channel a bot says (kind 8): its folder, and whether it removed it. */

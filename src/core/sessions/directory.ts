@@ -7,9 +7,9 @@ import { getLogger } from "../../log.ts";
 import { shellQuote } from "../../text.ts";
 import { errorCode, errorName } from "../../values.ts";
 import { untrustedRepositories, usable } from "../files/listing.ts";
-import type { RepositoryVerdict } from "../footer.ts";
 import { ABSENT, expandUser, resolvePath } from "../paths.ts";
 import * as texts from "../texts.ts";
+import type { RepositoryVerdict } from "../turn-end.ts";
 import { DirectoryMissing, DirectoryUnreadable, DirectoryUntrusted } from "./errors.ts";
 
 /**
@@ -26,7 +26,7 @@ export function trustedBy(agent: AgentBackend): (folder: string) => Promise<bool
 
 /**
  * `agent`'s answer for the repository holding a folder when the daemon's own git may run in it:
- * the one lookup behind the footer and `/open`. Null for an agent with no record of trust
+ * the one lookup behind the turn-end message and `/open`. Null for an agent with no record of trust
  * (`folderTrust`): the daemon's git runs in no folder then.
  */
 export function repositoryBy(agent: AgentBackend): (folder: string) => Promise<Repository | null> {
@@ -57,9 +57,9 @@ export function strictVerdictBy(
 }
 
 /**
- * `strictVerdictBy` for the footer: a repository with no work tree git can list is never
+ * `strictVerdictBy` for the turn-end message: a repository with no work tree git can list is never
  * `untrusted` (no trust given would change it), and a lookup that fails reads as no repository,
- * logged: the footer's other fields stay. The one lookup behind the footer's git fields and its
+ * logged: the turn-end message's other fields stay. The one lookup behind the turn-end message's git fields and its
  * `not trusted` mark.
  */
 export function verdictBy(agent: AgentBackend): (folder: string) => Promise<RepositoryVerdict> {
@@ -77,8 +77,8 @@ export function verdictBy(agent: AgentBackend): (folder: string) => Promise<Repo
 }
 
 /**
- * What tells the owner which repositories still need `agent`'s trust before the footer and
- * `/open` read them: the ones below `folder`, and `also`, the one the footer's mark is for, which
+ * What tells the owner which repositories still need `agent`'s trust before the turn-end message and
+ * `/open` read them: the ones below `folder`, and `also`, the one the turn-end message's mark is for, which
  * is read from the folder the session works in and can be anywhere the agent went. Each comes
  * with the shell line that asks for the trust at its key (the key alone for an agent that gives
  * no such line); nothing for an agent that keeps no record of trust. Rejects as the lookups do.

@@ -154,7 +154,7 @@ test("a scheduled run opens a turn of its own, with its own head and length", ()
   s.run();
   s.line("Read: a.txt");
   s.text("Read it.");
-  s.footer("5s");
+  s.turnEnd("5s");
   assert.deepEqual(column(s, "showsHead"), [true, false, true, false]);
   assert.deepEqual(column(s, "duration"), [undefined, undefined, "5s", undefined]);
 });
@@ -180,7 +180,7 @@ test("another day starts a head again", () => {
 test("a work's end draws nothing, so it breaks nothing between a person's messages", () => {
   const s = new Session();
   s.typed("one");
-  s.footer();
+  s.turnEnd();
   s.typed("two");
   assert.equal(s.rows.length, 2);
   assert.ok(s.rows[1]?.joins);
@@ -209,7 +209,7 @@ test("a request is drawn without a head", () => {
 test("the length stands beside the time of the bot's answer", () => {
   const s = new Session();
   s.answer();
-  s.footer();
+  s.turnEnd();
   assert.deepEqual(column(s, "duration"), ["4s"]);
 });
 
@@ -217,17 +217,17 @@ test("a turn of calls alone gives its length to the head over its first call, ne
   const s = new Session();
   s.typed("one");
   s.line("Read: a.txt");
-  s.footer();
+  s.turnEnd();
   assert.deepEqual(column(s, "duration"), [undefined, "4s"]);
 });
 
-test("a footer with no length draws no row and gives none", () => {
+test("a turn-end message with no length draws no row and gives none", () => {
   const s = new Session();
   s.typed("one");
-  s.footer("");
+  s.turnEnd("");
   assert.equal(s.rows.length, 1);
   s.answer();
-  s.footer("");
+  s.turnEnd("");
   assert.equal(s.rows.at(-1)?.duration, undefined);
 });
 
@@ -236,16 +236,16 @@ test("a person's prompt closes the turn, so that a later length is not the earli
   s.part(0xa1);
   s.typed("/stop");
   s.line("Read: a.txt");
-  s.footer("9s");
+  s.turnEnd("9s");
   assert.deepEqual(column(s, "duration"), [undefined, undefined, "9s"]);
 });
 
 test("a work's end closes its turn and the next one has its own head and length", () => {
   const s = new Session();
   s.part(0xa1);
-  s.footer("4s");
+  s.turnEnd("4s");
   s.line("Read: a.txt");
-  s.footer("9s");
+  s.turnEnd("9s");
   assert.deepEqual(column(s, "duration"), ["4s", "9s"]);
   assert.ok(s.rows[1]?.showsHead);
 });
@@ -253,9 +253,9 @@ test("a work's end closes its turn and the next one has its own head and length"
 test("each idle turn has its head and its length", () => {
   const s = new Session();
   s.part(0xa1);
-  s.footer("4s");
+  s.turnEnd("4s");
   s.part(0xa2);
-  s.footer("9s");
+  s.turnEnd("9s");
   assert.deepEqual(column(s, "duration"), ["4s", "9s"]);
   assert.deepEqual(column(s, "joins"), [false, false]);
 });
@@ -309,24 +309,24 @@ test("a word's answer that starts with a call or a segment says its length on a 
   const s = new Session();
   s.line("Read: a.txt");
   s.answer();
-  s.footer("3s");
+  s.turnEnd("3s");
   assert.equal(word(s).rows[0]?.duration, "3s", "the call's row carries it");
   assert.equal(word(s).worked, "Worked for 3s");
   const t = new Session();
   t.answer();
-  t.footer("3s");
+  t.turnEnd("3s");
   assert.equal(word(t).worked, "Worked for 3s");
 });
 
 test("a word's answer that starts with a text or a lone unreadable message says its length once, beside its time", () => {
   const s = new Session();
   s.text("Done.");
-  s.footer("3s");
+  s.turnEnd("3s");
   assert.equal(word(s).rows[0]?.duration, "3s");
   assert.equal(word(s).worked, undefined);
   const t = new Session();
   t.put(1, BOT, {}, { inThread: true });
-  t.footer("3s");
+  t.turnEnd("3s");
   assert.equal(word(t).rows[0]?.duration, "3s");
   assert.equal(word(t).worked, undefined);
 });
@@ -376,7 +376,7 @@ test("the same views give the same rows and joins, folded one at a time, in one 
   s.edit(slow, "Bash: slow", { fold: READ });
   s.unreadable();
   s.unreadable();
-  s.footer("9s");
+  s.turnEnd("9s");
   s.put(1, ALICE, { markdown: "top one" });
   s.put(1, ALICE, { markdown: "top two" });
   s.word();

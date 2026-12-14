@@ -87,7 +87,7 @@ test(
     agent.listSessions = async () => [
       {
         id: sessionId,
-        title: "Fix the footer",
+        title: "Fix the turn-end message",
         customTitle: null,
         branch: null,
         size: null,
@@ -95,8 +95,8 @@ test(
       },
     ];
     const { question } = await world.held();
-    assert.equal(holdOf(question.request).link, "[Fix the footer]");
-    assert.equal(question.title, fill(texts.HOLD_QUESTION, { link: "[Fix the footer]" }));
+    assert.equal(holdOf(question.request).link, "[Fix the turn-end message]");
+    assert.equal(question.title, fill(texts.HOLD_QUESTION, { link: "[Fix the turn-end message]" }));
   },
 );
 

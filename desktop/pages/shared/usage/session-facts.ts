@@ -55,15 +55,15 @@ function changes(part: string) {
   return { name: trimmed(lead), added, removed, lead, tail: part.slice(open) };
 }
 
-// The mode mark and the effort, which the footer writes around the model.
+// The mode mark and the effort, which the turn-end message writes around the model.
 const ASIDES = ["⚡ ", "⏸ ", "effort "];
 const MARKS = ["⚡ ", "⏸ "];
 const ADVISOR = "advisor ";
 
 /**
  * `line` by its parts, and the thread's `advisor` as a fact of its own. Each is marked as it is drawn (#298): the branch, which is monospace,
- * as code, the others as prose. The first part that is no mode mark or effort is the model: the footer writes it right after the mark. The
- * advisor comes from the thread's `settings`, whichever message carries them, and is drawn after the model, where the footer wrote it: an
+ * as code, the others as prose. The first part that is no mode mark or effort is the model: the turn-end message writes it right after the mark. The
+ * advisor comes from the thread's `settings`, whichever message carries them, and is drawn after the model, where the turn-end message wrote it: an
  * `advisor` part of the line itself is dropped, so that it shows once, and none for a thread whose settings name none.
  */
 export function sessionFacts(line: string | undefined, advisor?: string): SessionFacts {

@@ -137,8 +137,8 @@ export class Session {
     this.put(1, BOT, { say: "run", at, markdown: "Running scheduled task" }, { inThread: true });
   }
 
-  footer(duration = "4s"): void {
-    this.say("footer", duration);
+  turnEnd(duration = "4s"): void {
+    this.say("turn-end", duration);
   }
 
   /** A message of the thread this device cannot open: it names its thread by `re` alone. */

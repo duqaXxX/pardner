@@ -20,7 +20,7 @@
  * - `monitor-ended-in-turn`: the Monitor's command exits; the turn takes its lines and then its
  *   notification, which names the run.
  *
- * One footer per stretch between two owner messages, under the last reply.
+ * One turn-end message per stretch between two owner messages, under the last reply.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -32,7 +32,7 @@ import {
   recordOf,
   sdkMessages,
 } from "../../../support/sessions.ts";
-import { footers, logged, replyCount } from "./helpers.ts";
+import { logged, replyCount, turnEnds } from "./helpers.ts";
 
 /** The owner's turn, then what follows it. */
 function cut(name: string) {
@@ -41,20 +41,20 @@ function cut(name: string) {
   return { turn: items.slice(0, first + 1), after: items.slice(first + 1) };
 }
 
-/** The footer is on the thread's last message and on no other. */
+/** The turn-end message is on the thread's last message and on no other. */
 function assertOneAtTheEnd(h: Harness): void {
-  const shown = footers(h);
+  const shown = turnEnds(h);
   assert.deepEqual(
     shown,
     shown.map((_, index) => index === shown.length - 1),
-    `one footer, under the last message: ${JSON.stringify(shown)}`,
+    `one turn-end message, under the last message: ${JSON.stringify(shown)}`,
   );
 }
 
-/** No message shows a footer. */
+/** No message shows a turn-end message. */
 function assertNone(h: Harness, why: string): void {
   assert.ok(
-    footers(h).every((shown) => !shown),
+    turnEnds(h).every((shown) => !shown),
     why,
   );
 }
@@ -78,13 +78,13 @@ test("the unfolded recording is the one the tests expect", () => {
   assert.ok(ended, "the task ends inside the owner's turn");
 });
 
-test("a task that ends in a turn and is reported in a turn after it: one reply, one footer", async (t) => {
+test("a task that ends in a turn and is reported in a turn after it: one reply, one turn-end message", async (t) => {
   const { turn, after } = cut("task-end-in-turn-unfolded");
   const h = memoryHarnessFor(t)({ turns: [turn] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
   await settled(h);
-  assertNone(h, "the reply rests with no footer: a report is due");
+  assertNone(h, "the reply rests with no turn-end message: a report is due");
   h.clients[0]?.inject(after);
   await h.until(() => session.idle);
   await settled(h);
@@ -92,7 +92,7 @@ test("a task that ends in a turn and is reported in a turn after it: one reply, 
   assertOneAtTheEnd(h);
 });
 
-test("a notification folded into the turn keeps the reply closing with its footer", async (t) => {
+test("a notification folded into the turn keeps the reply closing with its turn-end message", async (t) => {
   const { turn, after } = cut("task-end-in-turn-folded");
   const h = memoryHarnessFor(t)({ turns: [[...turn, ...after]] });
   const session = h.session();
@@ -102,7 +102,7 @@ test("a notification folded into the turn keeps the reply closing with its foote
   assert.equal(replyCount(h), 1);
 });
 
-test("an agent that does not say what it folds keeps the footer at the turn's end", async (t) => {
+test("an agent that does not say what it folds keeps the turn-end message at the turn's end", async (t) => {
   const { turn } = cut("task-end-in-turn-unfolded");
   const h = memoryHarnessFor(t)({ turns: [turn] });
   h.backend.capabilities = { ...h.backend.capabilities, foldedNotifications: false };
@@ -112,20 +112,20 @@ test("an agent that does not say what it folds keeps the footer at the turn's en
   assertOneAtTheEnd(h);
 });
 
-test("no report turn comes: the wait ends and the reply closes with its footer", async (t) => {
+test("no report turn comes: the wait ends and the reply closes with its turn-end message", async (t) => {
   const { turn } = cut("task-end-in-turn-unfolded");
   const h = memoryHarnessFor(t)({ turns: [turn] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
   await settled(h);
-  assertNone(h, "the reply rests with no footer: a report is due");
+  assertNone(h, "the reply rests with no turn-end message: a report is due");
   await h.clock.advance(INJECTED_TURN_WAIT);
   await h.until(() => session.idle);
   await settled(h);
   assertOneAtTheEnd(h);
 });
 
-test("a task that ends unfolded inside the owner's next turn leaves one footer, under its report", async (t) => {
+test("a task that ends unfolded inside the owner's next turn leaves one turn-end message, under its report", async (t) => {
   // The recording cut at the main thread's last message before the agent ends: the first turn
   // launches the agent and ends (its result reused), and the owner's next turn is that message,
   // during which the agent ends with no replay.
@@ -152,12 +152,12 @@ test("a task that ends unfolded inside the owner's next turn leaves one footer, 
   h.clients[0]?.inject(after);
   await h.until(() => session.idle);
   await settled(h);
-  // The stretch after the owner's second message: one footer, under its last message.
-  const second = footers(h).slice(1);
+  // The stretch after the owner's second message: one turn-end message, under its last message.
+  const second = turnEnds(h).slice(1);
   assert.deepEqual(
     second,
     second.map((_, index) => index === second.length - 1),
-    `one footer after the second prompt: ${JSON.stringify(footers(h))}`,
+    `one turn-end message after the second prompt: ${JSON.stringify(turnEnds(h))}`,
   );
   // The first reply rests for the agent, whose reply is no longer last, so the report renders
   // into the second reply, which rests too, and opens none of its own.

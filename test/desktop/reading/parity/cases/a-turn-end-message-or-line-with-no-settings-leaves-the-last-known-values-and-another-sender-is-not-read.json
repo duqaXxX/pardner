@@ -1,5 +1,5 @@
 {
-  "name": "a-footer-or-line-with-no-settings-leaves-the-last-known-values-and-another-sender-is-not-read",
+  "name": "a-turn-end-message-or-line-with-no-settings-leaves-the-last-known-values-and-another-sender-is-not-read",
   "from": [
     "SessionSettingsTests.testAFooterOrLineWithNoSettingsLeavesTheLastKnownValuesAndAnotherSenderIsNotRead"
   ],

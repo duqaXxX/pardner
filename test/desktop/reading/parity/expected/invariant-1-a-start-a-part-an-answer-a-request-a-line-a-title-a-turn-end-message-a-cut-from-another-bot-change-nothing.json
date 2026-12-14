@@ -1,5 +1,5 @@
 {
-  "case" : "invariant-1-a-start-a-part-an-answer-a-request-a-line-a-title-a-footer-a-cut-from-another-bot-change-nothing",
+  "case" : "invariant-1-a-start-a-part-an-answer-a-request-a-line-a-title-a-turn-end-message-a-cut-from-another-bot-change-nothing",
   "snapshots" : [
     {
       "model" : {
@@ -1754,7 +1754,7 @@
                       "sender" : "0404040404040404040404040404040404040404040404040404040404040404",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "session" : "a line"
                       },
                       "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
@@ -2066,7 +2066,7 @@
                       "sender" : "0404040404040404040404040404040404040404040404040404040404040404",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "session" : "a line"
                       },
                       "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
@@ -2410,7 +2410,7 @@
                       "sender" : "0404040404040404040404040404040404040404040404040404040404040404",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "session" : "a line"
                       },
                       "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
@@ -2759,7 +2759,7 @@
                       "sender" : "0404040404040404040404040404040404040404040404040404040404040404",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "session" : "a line"
                       },
                       "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",

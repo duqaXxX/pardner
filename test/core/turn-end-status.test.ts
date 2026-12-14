@@ -1,20 +1,20 @@
 /**
- * The footer's values as `/status` lists them (`formatStatusFields`): the order they follow, and
- * a limit's reset as the time to it from the clock given. The footer's own line, its markup and
+ * The turn-end message's values as `/status` lists them (`formatStatusFields`): the order they follow, and
+ * a limit's reset as the time to it from the clock given. The turn-end message's own line, its markup and
  * its separators, are the chat's.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { FooterFields } from "../../src/chat/seam.ts";
-import { footerFields, formatStatusFields } from "../../src/core/footer.ts";
+import type { TurnEndFields } from "../../src/chat/seam.ts";
+import { formatStatusFields, turnEndFields } from "../../src/core/turn-end.ts";
 
 const NOW = Date.UTC(2026, 8, 23, 19, 0);
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** A footer that knows nothing; a test sets what it is about. */
-function fields(known: Partial<FooterFields> = {}): FooterFields {
+/** A turn-end message that knows nothing; a test sets what it is about. */
+function fields(known: Partial<TurnEndFields> = {}): TurnEndFields {
   return {
     bypass: false,
     planning: false,
@@ -30,7 +30,6 @@ function fields(known: Partial<FooterFields> = {}): FooterFields {
     contextPercent: null,
     sessionLimit: null,
     weekLimit: null,
-    limitsReadAt: null,
     account: null,
     accountPlan: null,
     sessionCost: null,
@@ -73,7 +72,7 @@ test("the changes follow the branch in the status", () => {
   ]);
 });
 
-test("every value of the footer is a line of the status, in the footer's order", () => {
+test("every value of the turn-end message is a line of the status, in the turn-end message's order", () => {
   const data = fields({
     branch: "main",
     model: "model-a",
@@ -81,7 +80,6 @@ test("every value of the footer is a line of the status, in the footer's order",
     sessionTokens: 12_345,
     sessionLimit: { percent: 3, resetsAt: NOW + 2 * HOUR + 10 * MINUTE },
     weekLimit: { percent: 25, resetsAt: null },
-    limitsReadAt: null,
     effort: "high",
     changes: [1, 2],
   });
@@ -100,8 +98,8 @@ test("every value of the footer is a line of the status, in the footer's order",
   );
 });
 
-test("the session's estimated cost is in no field of the footer and no line of the status", () => {
+test("the session's estimated cost is in no field of the turn-end message and no line of the status", () => {
   const data = fields({ sessionCost: 1.84, model: "Opus 5.5" });
-  assert.equal(JSON.stringify(footerFields(data, NOW)).includes("1.84"), false);
+  assert.equal(JSON.stringify(turnEndFields(data, NOW)).includes("1.84"), false);
   assert.equal(formatStatusFields(data, NOW).join("\n").includes("1.84"), false);
 });

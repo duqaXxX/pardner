@@ -372,7 +372,7 @@ test("under a typed word stand the thread's rows, 8 apart, each named, with the 
     preview: { title: "Read: /work/app/src/a.ts", summary: "", body: "one\ntwo" },
   });
   talk.put(1, BOT, { markdown: "Done." }, { thread: word });
-  talk.put(1, BOT, { say: "footer", markdown: "9s" }, { thread: word });
+  talk.put(1, BOT, { say: "turn-end", markdown: "9s" }, { thread: word });
   await column(talk);
   const under = `${block(word)} .pd-answered`;
   assert.equal(await count(page, `${block(word)} ${SUMMARY}`), 0, "a word opens no session");
@@ -424,10 +424,10 @@ test("a call's reply length stands on a line of its own, then what became of the
   const talk = emptied();
   const told = talk.word("/model");
   talk.put(1, BOT, { markdown: "Opus." }, { thread: told });
-  talk.put(1, BOT, { say: "footer", markdown: "2s" }, { thread: told });
+  talk.put(1, BOT, { say: "turn-end", markdown: "2s" }, { thread: told });
   const word = talk.word("!sleep 9");
   talk.under(word, "Bash: sleep 9");
-  talk.put(1, BOT, { say: "footer", markdown: "9s" }, { thread: word });
+  talk.put(1, BOT, { say: "turn-end", markdown: "9s" }, { thread: word });
   const refused = talk.prompted("/nope");
   talk.put(7, BOT, {}, { re: refused });
   const cut = talk.prompted("/half");

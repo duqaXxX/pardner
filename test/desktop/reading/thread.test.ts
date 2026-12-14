@@ -10,8 +10,8 @@ import { type Message, readMessage, refOf } from "../../../desktop/pages/shared/
 import {
   type AnswerGroup,
   type FoldContext,
-  isFooter,
   isRunLine,
+  isTurnEnd,
   newThread,
   shownOf,
   type Thread,
@@ -259,9 +259,9 @@ test("a word the app sent is read and not drawn when the bot's line confirms it,
   );
 });
 
-test("a footer and a scheduled run's line of the session's bot are named as such, and of nobody else", () => {
+test("a turn-end message and a scheduled run's line of the session's bot are named as such, and of nobody else", () => {
   const thread = started();
-  const footer = (from: number, say = "footer") =>
+  const turnEnd = (from: number, say = "turn-end") =>
     message({
       kind: 1,
       text: { say, markdown: "1m" },
@@ -279,15 +279,15 @@ test("a footer and a scheduled run's line of the session's bot are named as such
       position: 4,
       ...inRoot,
     });
-  assert.equal(isFooter(thread, footer(BOT)), true);
-  assert.equal(isFooter(thread, footer(BOT, "turn-end")), true, "the word a later bot writes");
-  assert.equal(isFooter(thread, footer(4, "turn-end")), false);
-  assert.equal(isFooter(thread, footer(4)), false);
-  assert.equal(isFooter(thread, run(BOT)), false);
+  assert.equal(isTurnEnd(thread, turnEnd(BOT)), true);
+  assert.equal(isTurnEnd(thread, turnEnd(BOT, "turn-end")), true, "the word a later bot writes");
+  assert.equal(isTurnEnd(thread, turnEnd(4, "turn-end")), false);
+  assert.equal(isTurnEnd(thread, turnEnd(4)), false);
+  assert.equal(isTurnEnd(thread, run(BOT)), false);
   assert.equal(isRunLine(thread, run(BOT)), true);
   assert.equal(isRunLine(thread, run(4)), false);
   // A thread with no bot (a text between people) names none.
-  assert.equal(isFooter(newThread("t"), footer(BOT)), false);
+  assert.equal(isTurnEnd(newThread("t"), turnEnd(BOT)), false);
 });
 
 test("a text between people has no bot, and its thread is idle", () => {

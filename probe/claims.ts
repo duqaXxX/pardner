@@ -124,7 +124,7 @@ export const CLAIMS: readonly Claim[] = [
     "gesture",
     "a text prompt gets a result whose session id is stored",
     "src/agent/claude/translate.ts#Translator.translate",
-    "send a message; the reply closes with its footer",
+    "send a message; the reply closes with its turn-end message",
   ),
   claim(
     "P4",
@@ -200,10 +200,10 @@ export const CLAIMS: readonly Claim[] = [
   claim(
     "P14",
     "model",
-    "a hook's `cwd` follows a `cd`, so the footer shows the branch of a trusted repo there",
+    "a hook's `cwd` follows a `cd`, so the turn-end message shows the branch of a trusted repo there",
     "src/agent/claude/hooks.ts#postToolUseHookEvents",
     "bind a folder holding a repo you trusted in Claude Code one level down, ask Claude to " +
-      "`cd` into it; the footer shows the repo's branch",
+      "`cd` into it; the turn-end message shows the repo's branch",
   ),
   claim(
     "P15",
@@ -218,7 +218,7 @@ export const CLAIMS: readonly Claim[] = [
     "gesture",
     "a resumed session loses the effort set with `setEffort`, and `Options.effort` restores it",
     "src/agent/claude/session.ts#ClaudeSession.setEffort",
-    "in a thread, send `/effort low`, restart the daemon, send a message; the footer shows `low`",
+    "in a thread, send `/effort low`, restart the daemon, send a message; the turn-end message shows `low`",
   ),
   claim(
     "P17",
@@ -312,8 +312,8 @@ export const CLAIMS: readonly Claim[] = [
       "says the level a command set, so the back end can tell the core; the PostModelSwitch hook " +
       "of `/model` gives `to_model` before that result",
     "src/agent/claude/translate.ts#effortChanged",
-    "in a thread, send `/effort low`; the footer shows `low`, then `/effort auto`; it shows `auto`; " +
-      "send `/model opus`: the footer shows `Opus 5.5` at once, not the model before it",
+    "in a thread, send `/effort low`; the turn-end message shows `low`, then `/effort auto`; it shows `auto`; " +
+      "send `/model opus`: the turn-end message shows `Opus 5.5` at once, not the model before it",
   ),
   claim(
     "P27",
@@ -394,7 +394,7 @@ export const CLAIMS: readonly Claim[] = [
       "then achieved with whole `iterations`, `durationMs` and `tokens`, all before the turn's result",
     "src/agent/claude/goals.ts#goalChange",
     "send `/goal reply with the single word tick`; the reply ends with `✔ Goal achieved (…)` " +
-      "before its footer. If it fails, the reply shows no goal line and `/stop` never says a " +
+      "before its turn-end message. If it fails, the reply shows no goal line and `/stop` never says a " +
       "goal is still active: read the `transcript.ts` entry in the pages of `docs/sdk-surface/`, " +
       "and look for the `goal_status` attachments in a transcript",
   ),

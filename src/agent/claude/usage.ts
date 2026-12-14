@@ -2,7 +2,7 @@
 
 import { strip } from "../../text.ts";
 
-// `/usage` answers in seconds; past this the probe gives up, so the footer never stops refreshing.
+// `/usage` answers in seconds; past this the probe gives up, so the turn-end message never stops refreshing.
 export const USAGE_TIMEOUT = 60_000;
 // Wording measured on Claude Code 2.1.280 (2026-09-23). A change hides the field, nothing more.
 const SESSION_LINE = /^Current session: (\d+)% used(?: · resets (.+))?$/m;

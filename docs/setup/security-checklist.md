@@ -34,7 +34,7 @@ The bot obeys one person, and the rest of this list protects what that person ow
 - With Chrome enabled by default in Claude Code, a session from the chat acts in your browser with
   your sign-ins, and a thread in bypass may do so without asking. Leave it off in `/chrome` if
   you do not want that reachable from the chat.
-- The footer, `/status`, `/open` and `/diff` run git only in a repository you trusted in Claude Code by
+- The turn-end message, `/status`, `/open` and `/diff` run git only in a repository you trusted in Claude Code by
   itself, since a repository's config can name filters git would run outside the approval prompt.
   Accept the dialog only for a repository whose config you know ([How trust applies to
   git](reference.md#how-trust-applies-to-git)).

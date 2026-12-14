@@ -1845,7 +1845,7 @@ test("a fallback after a refusal gives the agent's words, the two models and the
   );
 });
 
-test("a fallback of the session moves the model the footer names", () => {
+test("a fallback of the session moves the model the turn-end message names", () => {
   const made = perRecord("model-refusal-fallback")[FALLBACK_AT] as SessionEvent[];
   assert.deepEqual(of(made, "model_changed"), [
     { type: "model_changed", model: "claude-opus-4-8" },

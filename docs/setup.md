@@ -35,7 +35,7 @@ sequence leaves out.
   itself has been run on macOS 27 only. The app needs macOS 13 or later too. The Mac has to stay awake: a
   sleeping machine answers nothing until it wakes.
 - Claude Code installed and logged in with a claude.ai subscription: run `claude`, then `/login`.
-  The 5-hour and weekly usage figures in the status footer exist only with a subscription.
+  The 5-hour and weekly usage figures in `/status` exist only with a subscription.
 - [Node.js](https://nodejs.org/) 26.5.1 or later, which brings `npm`. It does not have to be the
   Node your terminal uses: see [A Node of its own](#a-node-of-its-own).
 - A relay to pair the bot with: its address as `host:port`, its public key, and your person id

@@ -71,7 +71,6 @@ import type {
 import { type FilesRestore, ResumeRefused, RewindRefused } from "../../agent/seam.ts";
 import type {
   Activity,
-  FooterFields,
   MessageId,
   Reply,
   RootStatus,
@@ -81,17 +80,11 @@ import type {
   ThreadChat,
   ThreadRef,
   ThreadSettings,
+  TurnEndFields,
 } from "../../chat/seam.ts";
 import { getLogger } from "../../log.ts";
 import { blank, strip } from "../../text.ts";
 import { errorName } from "../../values.ts";
-import {
-  footerFields,
-  formatStatusFields,
-  gitReading,
-  sessionTokens,
-  type UsageCache,
-} from "../footer.ts";
 import type { Pending } from "../hold.ts";
 import { modelName, settingName } from "../models.ts";
 import { resolvePath } from "../paths.ts";
@@ -113,6 +106,13 @@ import type { PendingCut } from "../state.ts";
 import { endsWork } from "../status.ts";
 import type { Suggestions } from "../suggestions.ts";
 import * as texts from "../texts.ts";
+import {
+  formatStatusFields,
+  gitReading,
+  sessionTokens,
+  turnEndFields,
+  type UsageCache,
+} from "../turn-end.ts";
 import { TurnChanges, type TurnEdits } from "./changes.ts";
 import {
   FAILURE_LIMIT,
@@ -283,16 +283,16 @@ export class ThreadSession {
   // changes once the chat has answered, which a quick turn can easily outrun.
   private errorStanding = false;
   // The reply the session's latest work wrote into (a turn, a report, a standalone update), while
-  // the footer of its end is owed: cleared only once the chat says the footer landed under it.
+  // the turn-end message of its end is owed: cleared only once the chat says the turn-end message landed under it.
   // A prompt that could not start wrote no work, and is never named here.
-  private footerOwedTo: Reply | null = null;
+  private turnEndOwedTo: Reply | null = null;
   // When the work now going began, on the `now` clock: the owner's prompt, or the first turn the
-  // agent opened by itself. The footer of the session's end takes it (`takeWork`). Memory only.
+  // agent opened by itself. The turn-end message of the session's end takes it (`takeWork`). Memory only.
   private workStartedAt: number | null = null;
-  // The work a footer was read with and has not yet landed under its reply. The sink keeps the
+  // The work a turn-end message was read with and has not yet landed under its reply. The sink keeps the
   // first line it is given, but an abort during the read leaves it none: the forced end that
-  // follows reads the footer again and must say the same duration and end time.
-  private workOwed: FooterFields["work"] = null;
+  // follows reads the turn-end message again and must say the same duration and end time.
+  private workOwed: TurnEndFields["work"] = null;
   private client: AgentSession | null = null;
   private reader: Task | null = null;
   private worker: Task | null = null;
@@ -371,14 +371,14 @@ export class ThreadSession {
   // What the session only starts and never waits on (a usage refresh, the root's status) is not kept:
   // a usage refresh shares one probe across every session, and is never cancelled.
   private readonly expiring = new Set<Task>();
-  // The footers waiting for a usage read, or drawing after it (`showFooterIfEnded`); cancelled with
-  // the session's tasks. At most one waits (`footerWaiting`); one past its wait may still draw.
-  private readonly footerWaits = new Set<Task>();
-  // Whether a footer is waiting for a usage read: an end in the meantime is served by it.
-  private footerWaiting = false;
-  // A turn's end under `Working…` whose footer waits: the line stays until it is drawn, as
-  // `turnEnding` keeps it while a footer is read inline.
-  private footerKeepsWorking = false;
+  // The turn-end messages waiting for a usage read, or drawing after it (`showTurnEndIfEnded`); cancelled with
+  // the session's tasks. At most one waits (`turnEndWaiting`); one past its wait may still draw.
+  private readonly turnEndWaits = new Set<Task>();
+  // Whether a turn-end message is waiting for a usage read: an end in the meantime is served by it.
+  private turnEndWaiting = false;
+  // A turn's end under `Working…` whose turn-end message waits: the line stays until it is drawn, as
+  // `turnEnding` keeps it while a turn-end message is read inline.
+  private turnEndKeepsWorking = false;
   // The newest usage refresh this session started (`refreshUsage`), never cancelled.
   private usageRefresh: Task | null = null;
   // Approval ids open right now, waiting on the owner's decision (`waitingForOwner`); a hold
@@ -466,16 +466,16 @@ export class ThreadSession {
   // restart leaves them) and ends an empty turn; an event for a task this daemon never saw is
   // dropped then, so neither shows nor is awaited as a report.
   private resumedAtStart = false;
-  // The footer's model and context, read from the process `/stop` is about to close.
+  // The turn-end message's model and context, read from the process `/stop` is about to close.
   private closingContext: ContextUsage | null = null;
-  // The last model and context share a live read gave (a footer or `/status`). A footer drawn
+  // The last model and context share a live read gave (a turn-end message or `/status`). A turn-end message drawn
   // with no process to ask (a forced end, a cut run's card, or after a `/stop` whose own read did
   // not answer) shows it; a process that resumes the session replaces it with its first read. A
   // model switch or a compaction drops it, since its share no longer holds. Never shared with
   // another session.
   private lastContext: ContextUsage | null = null;
   // The advisor the session runs with: what the connect started it with, then what the agent
-  // named at each read (null when none, or when the tool cannot run). A footer drawn with no
+  // named at each read (null when none, or when the tool cannot run). A turn-end message drawn with no
   // process shows it, as `lastContext`, and `settings` carries it.
   private lastAdvisor: string | null = null;
   // The last read said none for a process asked to run one: its tool cannot run (the owner turned
@@ -512,7 +512,7 @@ export class ThreadSession {
   private reportDue = false;
   // Tasks that ended inside a running turn, by the reply that shows them, whose notification
   // that turn has not taken (`notification_folded`). One still standing when the turn ends is
-  // reported in a turn the agent opens by itself: its reply rests with no footer
+  // reported in a turn the agent opens by itself: its reply rests with no turn-end message
   // until that turn renders into it, or `INJECTED_TURN_WAIT` passes (`expectUnfoldedReports`).
   // Empty for an agent that does not declare `foldedNotifications`, which counts such a task as
   // reported by the turn it ended in. `end` is what the report of a command says of its end when
@@ -538,7 +538,7 @@ export class ThreadSession {
   private compacting = false;
   /** What the agent last said it is doing (`state_changed`); null before it said anything. */
   private agentState: AgentState | null = null;
-  /** A turn that ended under `Working…`, not stopped, whose end, ✅ and footer are being drawn. */
+  /** A turn that ended under `Working…`, not stopped, whose end, ✅ and turn-end message are being drawn. */
   private turnEnding = false;
   // Armed while idle with nothing pending; any turn, task event, approval or question cancels
   // it, and being idle with nothing pending again (re)starts it.
@@ -551,7 +551,7 @@ export class ThreadSession {
   /** The agent's own model list, for a thread's start. */
   models: ModelInfo[] = [];
   // The account the agent reported at its last connect, which a login switched meanwhile leaves
-  // behind: the footer and `/status` name it only while no usage limits name theirs.
+  // behind: the turn-end message and `/status` name it only while no usage limits name theirs.
   private account: AgentAccount | null = null;
   // A prompt was ever queued on this object; with no stored session id it tells a thread that
   // never ran a turn from one whose first turn is still starting.
@@ -599,7 +599,7 @@ export class ThreadSession {
   cliVersion: string | null = null;
   // The level the owner fixed (the start's choice, `/effort`, `/model ... with X effort`, the stored one), or
   // null for the agent's default. Kept apart from `effort`: a default setting still runs at some
-  // level, and the footer says both (`auto (medium)`), as the terminal's `/effort` does.
+  // level, and the turn-end message says both (`auto (medium)`), as the terminal's `/effort` does.
   effortSetting: string | null = null;
   // The level the last turn ran at (`effort_observed`), cleared by a command that sets the
   // effort. Null for a model without effort, and until a turn has reported one.
@@ -609,7 +609,7 @@ export class ThreadSession {
   // not decide it (measured 2026-09-25).
   effortReported = false;
   // Whether a turn has reported that the model takes no effort (the Stop hook's level is null):
-  // the footer then says so whatever the setting. Cleared by anything that may change the model
+  // the turn-end message then says so whatever the setting. Cleared by anything that may change the model
   // or the level, and by a turn that reports one.
   effortUnsupported = false;
   // The condition of the goal the agent last said is set (`goal_changed`), null once it is
@@ -876,7 +876,7 @@ export class ThreadSession {
   }
 
   /**
-   * Whether this thread runs in bypass: the one answer the footer's ⚡, `/status`, the channel
+   * Whether this thread runs in bypass: the one answer the turn-end message's ⚡, `/status`, the channel
    * list read.
    */
   get bypass(): boolean {
@@ -886,7 +886,7 @@ export class ThreadSession {
   /**
    * Whether bypass is in force: with a live client, whether the mode the agent runs in is the
    * bypass one, which an answer to `setPermissionMode` can make differ from the owner's choice
-   * (`bypass`); with none, the stored choice. What `/status` and the footer show.
+   * (`bypass`); with none, the stored choice. What `/status` and the turn-end message show.
    */
   get bypassInForce(): boolean {
     return this.client === null ? this.bypass : this.isBypassMode(this.mode);
@@ -994,7 +994,7 @@ export class ThreadSession {
    * long its turn takes, and while the agent says it works (`state_changed`): a
    * turn it starts to report a task, from before that turn's first event, and the wait for a
    * subagent it left in the background, and from a turn's end until its ✅ and
-   * footer are drawn (`turnEnding`), so the line gives way to the footer. With neither the
+   * turn-end message are drawn (`turnEnding`), so the line gives way to the turn-end message. With neither the
    * line nor the list of what still runs under the thread's last reply, the session has
    * ended. An agent that
    * declares no state shows the line for the owner's prompts alone. `Compacting conversation…`
@@ -1006,7 +1006,8 @@ export class ThreadSession {
   private threadActivity(): Activity | null {
     if (this.closedFlag || this.waitingForOwner || this.interrupting) return null;
     if (this.compacting && (this.busy || this.promptOwed())) return { kind: "compacting" };
-    if (this.promptOwed() || this.turnEnding || this.footerKeepsWorking) return { kind: "working" };
+    if (this.promptOwed() || this.turnEnding || this.turnEndKeepsWorking)
+      return { kind: "working" };
     const held = this.draining ? this.runningKindsOf({ awaitedOnly: true }) : "";
     if (held) {
       // A stop that only background tasks hold: said here whatever the list shows, since
@@ -1863,7 +1864,7 @@ export class ThreadSession {
 
   /**
    * A session built again (an idle close, a restart) lost its own choice of model, which the agent
-   * kept (measured 2026-09-30): read it once, as the footer does. Left unknown when the agent
+   * kept (measured 2026-09-30): read it once, as the turn-end message does. Left unknown when the agent
    * names none or one the list does not hold.
    */
   private async learnModel(client: AgentSession, signal: AbortSignal): Promise<void> {
@@ -1899,7 +1900,7 @@ export class ThreadSession {
       await client.setModel(next.model === DEFAULT ? null : next.model);
       this.chosenModel = next.model;
       this.modelLearned = false;
-      // The footer names the new model now, not at the next turn's usage.
+      // The turn-end message names the new model now, not at the next turn's usage.
       this.modelSwitched = this.models.find((m) => m.value === next.model)?.resolvedModel ?? null;
       this.forgetContext();
     }
@@ -2537,7 +2538,7 @@ export class ThreadSession {
     let over = false;
     try {
       for (const taskId of tasks) this.stopped.add(taskId);
-      // The footer the stop draws names the model and the context. The read starts while the
+      // The turn-end message the stop draws names the model and the context. The read starts while the
       // process lives, and the close does not wait for it: a CLI that never answers a control
       // request would hold the lock for good, and the SDK rejects a request still pending when
       // the query closes (sdk.mjs 0.3.302). Used only if it answered before the process ended.
@@ -2610,7 +2611,7 @@ export class ThreadSession {
 
   /**
    * Return once the reply `stop()` cut short has ended, so what is posted next sits under its
-   * ending and its footer. Waits at most STOP_TAIL_WAIT, and not at all when the stop
+   * ending and its turn-end message. Waits at most STOP_TAIL_WAIT, and not at all when the stop
    * interrupted no turn (it stopped background tasks only).
    */
   async stopLanded(): Promise<void> {
@@ -2697,12 +2698,12 @@ export class ThreadSession {
   }
 
   /**
-   * The channel's directory, session and mode, then the footer's values one per line, or why
+   * The channel's directory, session and mode, then the turn-end message's values one per line, or why
    * the agent cannot start. Starts the client like `/help` does, since model and context come
    * from it.
    */
   async status(): Promise<string> {
-    let data: FooterFields | null = null;
+    let data: TurnEndFields | null = null;
     let markedRepository: Repository | null = null;
     let unavailable: string[] = [];
     let gone = false;
@@ -2711,7 +2712,7 @@ export class ThreadSession {
       await this.ensureConnected();
       this.refreshUsage();
       await this.usageSettled();
-      ({ fields: data, untrusted: markedRepository } = await this.footerData(this.sessionTokens));
+      ({ fields: data, untrusted: markedRepository } = await this.turnEndData(this.sessionTokens));
     } catch (error) {
       // Not an answer to give: the word is refused as a message is, and nothing changed.
       if (error instanceof StartsBlocked) throw error;
@@ -2726,7 +2727,7 @@ export class ThreadSession {
       } else {
         // the status still answers, with what a prompt would get
         logger.warning(
-          `could not read the footer's values for the status in ${this.where}: ${errorName(error)}`,
+          `could not read the turn-end message's values for the status in ${this.where}: ${errorName(error)}`,
         );
         unavailable = [
           texts.fill(texts.named(texts.ERROR_REPLY, this.names), { error: errorName(error) }),
@@ -2735,7 +2736,7 @@ export class ThreadSession {
     }
     // Not with a folder no session can start in: that is what the owner acts on first.
     const untrusted = usable ? await this.untrustedLines(markedRepository) : [];
-    // The agent's title is read with the footer's values, before the check below: it is the last
+    // The agent's title is read with the turn-end message's values, before the check below: it is the last
     // await of this call, so a close that came while it ran is seen.
     const stored = this.deps.state.thread(this.channelId, this.threadId);
     const sessionId = stored?.sessionId ?? null;
@@ -2846,7 +2847,7 @@ export class ThreadSession {
   }
 
   /**
-   * Refresh the usage limits in the background when stale; the next footer shows them. A task
+   * Refresh the usage limits in the background when stale; the next turn-end message shows them. A task
    * of its own, started after what is already due (the reader of a client just started reads
    * its first turn's limits event before the refresh asks), and never cancelled: a refresh
    * shares one probe across every session.
@@ -2855,7 +2856,7 @@ export class ThreadSession {
     const usage = this.usage;
     // The probe starts an agent process of its own.
     if (usage === null || this.startsBlocked) return;
-    // Kept so a footer knows a read is on its way before the task reaches the cache: it ends once
+    // Kept so a turn-end message knows a read is on its way before the task reaches the cache: it ends once
     // a read this turn can use has settled, its own or one another session started first.
     this.usageRefresh = new Task(async () => {
       if (await this.updatingElsewhere()) return;
@@ -2864,7 +2865,7 @@ export class ThreadSession {
     });
   }
 
-  /** The usage read a footer would wait for, or null when none is on its way. */
+  /** The usage read a turn-end message would wait for, or null when none is on its way. */
   private usagePending(): Promise<void> | null {
     const own = this.usageRefresh;
     if (own !== null && !own.done) return own.settled();
@@ -3043,7 +3044,7 @@ export class ThreadSession {
       this.reader,
       this.expiry,
       this.idleExpiry,
-      ...this.footerWaits,
+      ...this.turnEndWaits,
       ...this.expiring,
     ].filter((task): task is Task => task !== null);
     for (const task of tasks) task.cancel();
@@ -3360,9 +3361,9 @@ export class ThreadSession {
           );
           this.idleTimerCheck(); // the session stays alive; may need arming again
         }
-        // The prompt that held the session's end back is gone: the footer an earlier end owes
+        // The prompt that held the session's end back is gone: the turn-end message an earlier end owes
         // is drawn now, on the reply of that work (a prompt that never started is never named).
-        await this.showFooterIfEnded(signal);
+        await this.showTurnEndIfEnded(signal);
       }
     }
   }
@@ -3854,15 +3855,15 @@ export class ThreadSession {
       // open; `notified` above, if it fired, already re-armed the wait.
       const owed = this.stillOwed(holder) || this.injectedExpected || !this.settled.isSet;
       // A task promoted out of a subagent's call sits here while its turn still runs: that
-      // turn's own `closeReply` ends the reply, with the footer, as `sweepClosedOut` also
+      // turn's own `closeReply` ends the reply, with the turn-end message, as `sweepClosedOut` also
       // leaves it to.
       const writing = this.active?.renderer ?? null;
       if (!owed && holder !== writing) {
         this.trackLanding(await holder.closeOut(signal), this.reply(holder));
         this.showThreadStatus(); // the task's end may change what the line says
         // `/stop` already reacted ✅ itself; skipped so a stopped task's end does not show it
-        // a second time. The footer is the stop's end all the same.
-        if (stopped) await this.showFooterIfEnded(signal);
+        // a second time. The turn-end message is the stop's end all the same.
+        if (stopped) await this.showTurnEndIfEnded(signal);
         else await this.reactDoneIfIdle(signal);
       }
       return;
@@ -3986,11 +3987,11 @@ export class ThreadSession {
       if (event.steps !== null && event.steps > 0 && !this.modelSwitchedInTurn)
         this.modelSwitched = null;
       this.modelSwitchedInTurn = false;
-      // The turn stays active until its reply is closed: the footer is read first, and a
+      // The turn stays active until its reply is closed: the turn-end message is read first, and a
       // drain that saw this thread idle meanwhile would exit before the reply's end, leaving
       // its stream open.
       let turnStopped = false;
-      // A `Working…` that shows stays until the footer is drawn, so the thread's bottom never
+      // A `Working…` that shows stays until the turn-end message is drawn, so the thread's bottom never
       // goes blank between the two; a line that shows something else, or nothing, is not turned
       // into it, and a stop clears it at once, as `interrupting` already does.
       this.turnEnding = this.threadActivity()?.kind === "working";
@@ -4012,11 +4013,11 @@ export class ThreadSession {
         }
         // Checked only now, with the turn no longer active: `finish` alone still reads busy.
         // `/stop` already reacted ✅ itself; the stop's end is the session's end all the same.
-        // A run that took no prompt in changed no status of its own and owes no footer; one that
+        // A run that took no prompt in changed no status of its own and owes no turn-end message; one that
         // asked for an approval left the root at work, which its end settles.
         const ownerTurn = !active.run || active.taken.length > 0;
         const moved = this.lastStatus === "working" || this.lastStatus === "waiting";
-        if (turnStopped && !active.afterStop) await this.showFooterIfEnded(signal);
+        if (turnStopped && !active.afterStop) await this.showTurnEndIfEnded(signal);
         else if (turnStopped) await this.reactDoneIfIdle(signal, { byOwner: true });
         else if (ownerTurn || moved) await this.reactDoneIfIdle(signal);
         // The loop may have ended with this turn, the owner's or a run's.
@@ -4550,8 +4551,8 @@ export class ThreadSession {
    * no-op while another prompt, a running task or an unreported one still keeps the session
    * going, or while `errorStanding` says a ❌ from `abandon` already stands: that lasts until
    * new work starts (a submit or a report turn shows ⏳ again, both clearing it), not until
-   * some unrelated task's own sweep decides the session reads idle again. The footer is read
-   * and drawn beside it (`showFooterIfEnded`).
+   * some unrelated task's own sweep decides the session reads idle again. The turn-end message is read
+   * and drawn beside it (`showTurnEndIfEnded`).
    */
   private async reactDoneIfIdle(
     signal?: AbortSignal,
@@ -4567,34 +4568,34 @@ export class ThreadSession {
     } else {
       logger.info(`no done status set in ${this.where}, held by: ${this.doneHeldBy().join(", ")}`);
     }
-    // Beside the checkmark, which never waits on the agent the footer asks; and not held back
-    // by an error: an error ends the session too, and its footer says how it stood.
-    await Promise.all([done, this.showFooterIfEnded(signal)]);
+    // Beside the checkmark, which never waits on the agent the turn-end message asks; and not held back
+    // by an error: an error ends the session too, and its turn-end message says how it stood.
+    await Promise.all([done, this.showTurnEndIfEnded(signal)]);
   }
 
   /**
    * Whether the session has ended everything it was doing: nobody to answer, nothing running,
    * owed, queued or expected, and every reply's end landed. The one definition behind the
-   * checkmark and the footer.
+   * checkmark and the turn-end message.
    */
   private sessionEnded(): boolean {
     return !this.waitingForOwner && this.unlanded.size === 0 && this.quiet({ awaitedOnly: false });
   }
 
   /**
-   * The footer, once the session has ended everything it was doing (`sessionEnded`): under the
+   * The turn-end message, once the session has ended everything it was doing (`sessionEnded`): under the
    * reply its latest work wrote into, by an edit. Owed until the chat says it landed there; work
    * that starts while it is read owes its own, on its own reply, and this one is not drawn.
-   * `live` false leaves the agent unasked (see `readFooter`).
+   * `live` false leaves the agent unasked (see `readTurnEnd`).
    */
-  private async showFooterIfEnded(
+  private async showTurnEndIfEnded(
     signal?: AbortSignal,
     options: { readonly live?: boolean; readonly waited?: boolean } = {},
   ): Promise<void> {
-    const reply = this.footerOwedTo;
+    const reply = this.turnEndOwedTo;
     if (reply === null) {
-      // No footer to draw, but the work is over all the same: a stale start must not leak into
-      // the next footer.
+      // No turn-end message to draw, but the work is over all the same: a stale start must not leak into
+      // the next turn-end message.
       if (this.sessionEnded()) this.workStartedAt = null;
       return;
     }
@@ -4602,59 +4603,59 @@ export class ThreadSession {
       this.keepContext();
       return;
     }
-    // Taken before the footer is read: work that starts during the read gets its own start.
+    // Taken before the turn-end message is read: work that starts during the read gets its own start.
     const work = this.takeWork();
     const live = options.live ?? true;
     if (live && options.waited !== true && this.usagePending() !== null) {
-      // A usage read is running (a short turn ends before it answers): the footer waits for it in a
-      // task of its own, so the reader goes on. The waiter draws whatever footer is owed when it
+      // A usage read is running (a short turn ends before it answers): the turn-end message waits for it in a
+      // task of its own, so the reader goes on. The waiter draws whatever turn-end message is owed when it
       // wakes, on the state of that moment; one pending waiter serves every end in the meantime.
-      this.footerKeepsWorking ||= this.turnEnding;
-      // Served only while it waits: an end after its wait, while it draws the footer owed then,
+      this.turnEndKeepsWorking ||= this.turnEnding;
+      // Served only while it waits: an end after its wait, while it draws the turn-end message owed then,
       // starts a waiter of its own or draws inline.
-      if (!this.footerWaiting) {
-        this.footerWaiting = true;
+      if (!this.turnEndWaiting) {
+        this.turnEndWaiting = true;
         const waiter: Task = new Task(
           async (waiting) => {
             try {
               try {
                 await this.usageSettled(waiting);
               } finally {
-                this.footerWaiting = false;
+                this.turnEndWaiting = false;
               }
-              // A close cancelled it: the forced end draws its own footer where it draws one.
+              // A close cancelled it: the forced end draws its own turn-end message where it draws one.
               waiting.throwIfAborted();
-              await this.showFooterIfEnded(waiting, { waited: true });
+              await this.showTurnEndIfEnded(waiting, { waited: true });
             } finally {
-              this.footerWaits.delete(waiter);
-              // A waiter still waiting or drawing keeps the line for its own footer: the last clears it.
-              if (this.footerWaits.size === 0) {
-                this.footerKeepsWorking = false;
+              this.turnEndWaits.delete(waiter);
+              // A waiter still waiting or drawing keeps the line for its own turn-end message: the last clears it.
+              if (this.turnEndWaits.size === 0) {
+                this.turnEndKeepsWorking = false;
                 if (!this.closedFlag) this.showThreadStatus();
               }
             }
           },
           { immediate: true },
         );
-        this.footerWaits.add(waiter);
+        this.turnEndWaits.add(waiter);
       }
       return;
     }
-    const footer = await this.readFooter(signal, live, work);
-    if (footer === null || this.footerOwedTo !== reply || !this.sessionEnded()) return;
-    if (await reply.showFooter(footer, signal)) {
-      if (this.footerOwedTo === reply) {
-        this.footerOwedTo = null;
+    const turnEnd = await this.readTurnEnd(signal, live, work);
+    if (turnEnd === null || this.turnEndOwedTo !== reply || !this.sessionEnded()) return;
+    if (await reply.showTurnEnd(turnEnd, signal)) {
+      if (this.turnEndOwedTo === reply) {
+        this.turnEndOwedTo = null;
         this.workOwed = null;
       }
     }
   }
 
   /**
-   * The work that has just ended, and the start of the next one cleared. A footer whose draw did
+   * The work that has just ended, and the start of the next one cleared. A turn-end message whose draw did
    * not land is read again with the same work; null when no start is known.
    */
-  private takeWork(): FooterFields["work"] {
+  private takeWork(): TurnEndFields["work"] {
     const started = this.workStartedAt;
     if (started === null) return this.workOwed;
     const now = this.now();
@@ -4670,8 +4671,8 @@ export class ThreadSession {
   }
 
   /**
-   * A turn has ended and its footer waits for background work: ask for the context usage now,
-   * while the process is alive and idle, and keep it for the footer a `/stop` draws after it
+   * A turn has ended and its turn-end message waits for background work: ask for the context usage now,
+   * while the process is alive and idle, and keep it for the turn-end message a `/stop` draws after it
    * closed the process (a read made at the stop loses the race against the close, measured
    * 2026-10-18, Claude Code 2.1.302). One request per turn; it delays nothing, and a model
    * switch or a compaction that comes first voids it.
@@ -4694,21 +4695,21 @@ export class ThreadSession {
   }
 
   /**
-   * The footer as the session stands now; null when it would say nothing or cannot be read.
+   * The turn-end message as the session stands now; null when it would say nothing or cannot be read.
    * `live` false leaves the agent unasked (a forced end: its process is lost, closing or busy
    * with a turn that was cut, and would not answer).
    */
-  private async readFooter(
+  private async readTurnEnd(
     signal?: AbortSignal,
     live = true,
-    work: FooterFields["work"] = null,
-  ): Promise<FooterFields | null> {
+    work: TurnEndFields["work"] = null,
+  ): Promise<TurnEndFields | null> {
     try {
-      return await cancellable(this.footer(this.sessionTokens, live, work), signal);
+      return await cancellable(this.turnEnd(this.sessionTokens, live, work), signal);
     } catch (error) {
       if (error instanceof Cancelled) throw error;
-      // the end still lands, with no footer
-      logger.warning(`could not build the footer in ${this.where}: ${errorName(error)}`);
+      // the end still lands, with no turn-end message
+      logger.warning(`could not build the turn-end message in ${this.where}: ${errorName(error)}`);
       return null;
     }
   }
@@ -4759,10 +4760,10 @@ export class ThreadSession {
       await this.reactDoneIfIdle();
     } else {
       // ❌ shown, but `state.json` keeps ⏳ or ✋: the answer never reached the chat. Its reply
-      // takes no footer (`Reply.showFooter`).
+      // takes no turn-end message (`Reply.showTurnEnd`).
       this.setStatus("error", { unlanded: true }).catch(() => {});
       // It no longer holds the session's end back: a later reply may have ended meanwhile.
-      await this.showFooterIfEnded();
+      await this.showTurnEndIfEnded();
     }
   }
 
@@ -5015,7 +5016,7 @@ export class ThreadSession {
     // and foots them (`dateRun`).
     if (!(this.reply(renderer) instanceof LoopReply)) {
       this.workStartedAt ??= this.now();
-      this.footerOwedTo = this.reply(renderer);
+      this.turnEndOwedTo = this.reply(renderer);
     }
     if (opening !== null) await renderer.feedOpening(opening, openingAside);
     await writeEnds(renderer, openingEnds, (text) => renderer.feedOpening(text, openingAside));
@@ -5056,7 +5057,7 @@ export class ThreadSession {
   ): Promise<void> {
     if (!(this.reply(renderer) instanceof LoopReply)) {
       this.workStartedAt ??= this.now();
-      this.footerOwedTo = this.reply(renderer);
+      this.turnEndOwedTo = this.reply(renderer);
     }
     await writeEnds(renderer, ends, (text) => renderer.feedOpening(text, aside));
     for (const event of events) await renderer.feed(event);
@@ -5085,7 +5086,7 @@ export class ThreadSession {
     if (options.force || !this.stillOwed(renderer)) {
       this.trackLanding(await renderer.closeOut(options.signal), this.reply(renderer));
     } else {
-      // Still owed a report: the reply rests, its stream stopped with no footer, so that the
+      // Still owed a report: the reply rests, its stream stopped with no turn-end message, so that the
       // list of what still runs shows under it.
       this.reply(renderer).rest();
       this.resting.add(renderer);
@@ -5094,7 +5095,7 @@ export class ThreadSession {
 
   /**
    * The agent's process is going away with its tasks: no reply keeps showing one, and none is
-   * left waiting on an end that will now never come. Each ends at once, with whatever footer
+   * left waiting on an end that will now never come. Each ends at once, with whatever turn-end message
    * its own turn already decided.
    */
   private async stopTaskReplies(): Promise<void> {
@@ -5290,7 +5291,7 @@ export class ThreadSession {
   }
 
   /**
-   * What the chat draws above the footer under the thread's last reply at rest: `2 agents · 1
+   * What the chat draws above the turn-end message under the thread's last reply at rest: `2 agents · 1
    * shell still running` and a line per task, in the order they started. Null when none runs.
    */
   private runningList(): RunningList | null {
@@ -5405,7 +5406,7 @@ export class ThreadSession {
       this.sessionTokens = sessionTokens(result.tokens);
       if (result.cost !== null) {
         this.sessionCost = result.cost;
-        // As the footer draws it: an account with a plan has no cost to tell.
+        // As the turn-end message draws it: an account with a plan has no cost to tell.
         if (!this.account?.plan) this.usage?.noteCost(result.cost);
       }
       this.contextKept = false;
@@ -5630,7 +5631,7 @@ export class ThreadSession {
   }
 
   /**
-   * The footer of a run's end goes to its card, built as an ordinary reply's is, with the run's
+   * The turn-end message of a run's end goes to its card, built as an ordinary reply's is, with the run's
    * own duration, from its start to the end of its last turn (the report of a task it started,
    * when one came): the card is rewritten on every run, so it is an edit and no push.
    */
@@ -5639,7 +5640,7 @@ export class ThreadSession {
     const work = { durationMs: Math.max(0, at - card.startedAt), doneAt: at };
     // A run cut short ends with a process on its way out, which a live read can lose to.
     const live = !stopped && !this.closedFlag;
-    card.setEnd(await this.readFooter(signal, live, work), at);
+    card.setEnd(await this.readTurnEnd(signal, live, work), at);
   }
 
   /** The prompts a run took into itself are answered: nobody waits on them any more. */
@@ -5666,7 +5667,7 @@ export class ThreadSession {
     if (!blank(words)) await reply.text(words);
     await reply.finish([], signal);
     this.workStartedAt ??= this.now();
-    this.footerOwedTo = reply;
+    this.turnEndOwedTo = reply;
     this.trackLanding(await reply.closeOut(signal), reply);
   }
 
@@ -5835,35 +5836,35 @@ export class ThreadSession {
       this.settled.set();
       this.stopTailEnded();
     }
-    // A forced end is an end: the footer reads what it can, under the reply of the latest work.
-    await this.showFooterIfEnded(undefined, { live: false }).catch(() => {});
+    // A forced end is an end: the turn-end message reads what it can, under the reply of the latest work.
+    await this.showTurnEndIfEnded(undefined, { live: false }).catch(() => {});
     return endedWell;
   }
 
-  /** The reply's footer, or null when it would say nothing. */
-  private async footer(
+  /** The reply's turn-end message, or null when it would say nothing. */
+  private async turnEnd(
     tokens: number | null,
     live = true,
-    work: FooterFields["work"] = null,
-  ): Promise<FooterFields | null> {
-    const data = { ...(await this.footerData(tokens, live)).fields, work };
+    work: TurnEndFields["work"] = null,
+  ): Promise<TurnEndFields | null> {
+    const data = { ...(await this.turnEndData(tokens, live)).fields, work };
     const says =
       work !== null ||
       data.bypass ||
       (data.folder !== null && basename(data.folder) !== "") ||
-      footerFields(data, this.now()).length > 0;
+      turnEndFields(data, this.now()).length > 0;
     return says ? data : null;
   }
 
   /**
-   * What the footer says of the effort. A fixed level shows as it is, unless a turn ran at
+   * What the turn-end message says of the effort. A fixed level shows as it is, unless a turn ran at
    * another one (that is what ran). The default shows as the agent's word for it, with the level
    * of the last turn beside it once there is one, as the terminal's `/effort` reads
    * `auto (currently medium)`. An agent with no such word shows the level alone, once known, and
    * `default` for a model that takes none. Once a turn has reported that the model takes no
-   * effort, the footer says so whatever the setting, as the terminal's `/model` picker does.
+   * effort, the turn-end message says so whatever the setting, as the terminal's `/model` picker does.
    */
-  private effortFields(): Pick<FooterFields, "effort" | "effortObserved"> {
+  private effortFields(): Pick<TurnEndFields, "effort" | "effortObserved"> {
     if (this.effortUnsupported) return { effort: texts.EFFORT_NOT_SUPPORTED, effortObserved: null };
     const word = this.deps.agent.capabilities.effortDefault;
     if (this.effortSetting !== null) {
@@ -5877,7 +5878,7 @@ export class ThreadSession {
   }
 
   /**
-   * The advisor the session runs with, read at every footer and `/status`: the thread's own, which
+   * The advisor the session runs with, read at every turn-end message and `/status`: the thread's own, which
    * the agent names as none while its tool cannot run (the owner may turn it off in the settings
    * at any moment). With no live process to read through, or a failed read, the last one read.
    */
@@ -5908,14 +5909,14 @@ export class ThreadSession {
   }
 
   /**
-   * The footer's values from what the session knows now and `tokens`: the one source for both
-   * the footer and `/status`, so the two never disagree; with them, the repository the
+   * The turn-end message's values from what the session knows now and `tokens`: the one source for both
+   * the turn-end message and `/status`, so the two never disagree; with them, the repository the
    * `git: not trusted` mark is for, which `/status` names.
    */
-  private async footerData(
+  private async turnEndData(
     tokens: number | null,
     live = true,
-  ): Promise<{ fields: FooterFields; untrusted: Repository | null }> {
+  ): Promise<{ fields: TurnEndFields; untrusted: Repository | null }> {
     let context: ContextUsage = { model: null, percentage: null };
     if (!live || this.client === null) {
       // No process to ask: a forced end (`live` false: its process is lost, closing or busy with
@@ -5931,7 +5932,7 @@ export class ThreadSession {
           this.lastContext = context;
         }
       } catch (error) {
-        // model and context are left out of the footer
+        // model and context are left out of the turn-end message
         logger.warning(
           `could not read the context usage in ${this.channelId}: ${errorName(error)}`,
         );
@@ -5941,9 +5942,8 @@ export class ThreadSession {
     const reading = await gitReading(here, verdictBy(this.deps.agent));
     const [branch, changes] = reading.state;
     const gitUntrusted = reading.untrusted !== null;
-    // The limits and their date in one step: a read of another session may land at any await.
+    // One read of the limits: a read of another session may land at any await.
     const usage = this.usage?.current ?? null;
-    const readAt = this.usage?.readAt ?? null;
     // The limits name the account they were read for, never one beside another's (#276).
     const account = usage === null ? this.account : usage.account;
     // A switch the usage does not name yet is the newer word; once a request has gone to the
@@ -5951,7 +5951,7 @@ export class ThreadSession {
     if (context.model === this.modelSwitched) this.modelSwitched = null;
     const model = this.modelSwitched ?? context.model;
     const advisor = await this.advisorSetting(live);
-    const fields: FooterFields = {
+    const fields: TurnEndFields = {
       bypass: this.bypassInForce,
       planning: this.planning,
       model: model === null ? null : modelName(this.models, model),
@@ -5965,8 +5965,6 @@ export class ThreadSession {
       contextPercent: context.percentage,
       sessionLimit: usage?.session ?? null,
       weekLimit: usage?.week ?? null,
-      // A cost alone is dated by the work's end: the date is the limits'.
-      limitsReadAt: usage?.session || usage?.week ? readAt : null,
       account: account?.name ?? null,
       accountPlan: account?.plan ?? null,
       // The plan the agent reported at connect, which the bot's profile carries and the app reads:
@@ -6244,7 +6242,7 @@ export class ThreadSession {
     }
   }
 
-  /** A notice of the daemon's own, small and grey as the footer. */
+  /** A notice of the daemon's own, small and grey as the turn-end message. */
   private async post(text: string): Promise<void> {
     await this.thread.notice(text);
   }

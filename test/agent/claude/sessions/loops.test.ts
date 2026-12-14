@@ -281,14 +281,14 @@ test("a turn another session's message opens is no run of the loop", async (t) =
   assert.ok(h.replies().join("\n").includes("From another session"));
 });
 
-/** The card's blocks as one JSON text, label and footer among them. */
+/** The card's blocks as one JSON text, label and turn-end message among them. */
 function card(h: Harness): string {
   const [shown] = loopMessages(h);
   assert.ok(shown !== undefined, "the card is posted");
   return shown;
 }
 
-/** A run whose result reports `input` and `output` tokens, so one run's footer differs from the next. */
+/** A run whose result reports `input` and `output` tokens, so one run's turn-end message differs from the next. */
 function runWithTokens(input: number, output: number): Item[] {
   const messages = sdkMessages("tools");
   const result = recordOf(messages.at(-1));
@@ -300,14 +300,14 @@ function runWithTokens(input: number, output: number): Item[] {
   return withStopHook([...messages.slice(0, -1), trimmed], { ...WITH_JOB, session_crons: [JOB] });
 }
 
-test("the card's label carries the time of the latest run, as the reply footer writes its own", async (t) => {
+test("the card's label carries the time of the latest run, as the reply turn-end message writes its own", async (t) => {
   const [h] = await withLoop(t);
   h.clients[0]?.inject(run([JOB]));
   await h.until(() => loopMessages(h).length === 1);
   assert.match(card(h), /Scheduled run · every minute · run 1 · \d\d:\d\d UTC/);
 });
 
-test("the card carries the footer of the latest run, rewritten with it", async (t) => {
+test("the card carries the turn-end message of the latest run, rewritten with it", async (t) => {
   const [h] = await withLoop(t);
   h.clients[0]?.inject(runWithTokens(1000, 500));
   await h.until(() => loopMessages(h).length === 1);
@@ -317,7 +317,7 @@ test("the card carries the footer of the latest run, rewritten with it", async (
   h.clients[0]?.inject(runWithTokens(4100, 1000));
   await h.until(() => card(h).includes("run 2"));
   await h.until(() => card(h).includes("5100 tokens"));
-  assert.ok(!card(h).includes("1500 tokens"), "the first run's footer is gone");
+  assert.ok(!card(h).includes("1500 tokens"), "the first run's turn-end message is gone");
   assert.equal(loopMessages(h).length, 1);
 });
 

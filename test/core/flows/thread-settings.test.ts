@@ -1,8 +1,8 @@
 /**
  * `/model` and `/effort` typed in a thread (session settings design 3.5): routed to the session's
  * own setters once it is idle, answered with a line that carries the thread's `settings`, which
- * the footer and the bypass and plan lines carry too. Over the memory chat, which records the
- * options of each `tell` and each footer.
+ * the turn-end message and the bypass and plan lines carry too. Over the memory chat, which records the
+ * options of each `tell` and each turn-end message.
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
@@ -262,15 +262,20 @@ test(
   },
 );
 
-test("the footer carries the settings, the start's model among them", LIMIT, async (t) => {
-  const { world } = await worldOf(t);
-  world.useDefaults({ model: "big", effort: "full", mode: "plan" });
-  const ref = await world.opened("hello");
-  const footers = world.chat.calls("showFooter");
-  const settings = (footers.at(-1)?.args[0] as { settings?: ThreadSettings } | undefined)?.settings;
-  assert.deepEqual(settings, { model: "big", effort: "full", mode: "plan", bypass: false });
-  assert.deepEqual(world.session(ref).settings(), settings);
-});
+test(
+  "the turn-end message carries the settings, the start's model among them",
+  LIMIT,
+  async (t) => {
+    const { world } = await worldOf(t);
+    world.useDefaults({ model: "big", effort: "full", mode: "plan" });
+    const ref = await world.opened("hello");
+    const turnEnds = world.chat.calls("showTurnEnd");
+    const settings = (turnEnds.at(-1)?.args[0] as { settings?: ThreadSettings } | undefined)
+      ?.settings;
+    assert.deepEqual(settings, { model: "big", effort: "full", mode: "plan", bypass: false });
+    assert.deepEqual(world.session(ref).settings(), settings);
+  },
+);
 
 test(
   "a session that lost its own choice reads the model from what the agent last reported",
@@ -437,8 +442,14 @@ test(
     });
     await world.says("again", ref.thread);
     await world.settle();
-    const footer = world.chat.calls("showFooter").at(-1)?.args[0] as { settings?: ThreadSettings };
-    assert.equal(footer.settings, undefined, "a footer leaves out what it does not know either");
+    const turnEnd = world.chat.calls("showTurnEnd").at(-1)?.args[0] as {
+      settings?: ThreadSettings;
+    };
+    assert.equal(
+      turnEnd.settings,
+      undefined,
+      "a turn-end message leaves out what it does not know either",
+    );
   },
 );
 
@@ -528,7 +539,7 @@ test(
 );
 
 test(
-  "the footer's settings follow the model the footer names, and the last known one when it is unread",
+  "the turn-end message's settings follow the model the turn-end message names, and the last known one when it is unread",
   LIMIT,
   async (t) => {
     const { world, agent } = await worldOf(t);
@@ -539,14 +550,14 @@ test(
     await idleClose(world, ref); // the new session object knows no choice of its own
     await world.says("again", ref.thread);
     await world.settle();
-    const footerSettings = () =>
-      (world.chat.calls("showFooter").at(-1)?.args[0] as { settings?: ThreadSettings } | undefined)
+    const turnEndSettings = () =>
+      (world.chat.calls("showTurnEnd").at(-1)?.args[0] as { settings?: ThreadSettings } | undefined)
         ?.settings;
-    assert.equal(footerSettings()?.model, "big", "read from the usage the footer shows");
+    assert.equal(turnEndSettings()?.model, "big", "read from the usage the turn-end message shows");
     agent.usage = "fails";
     await world.says("and again", ref.thread);
     await world.settle();
-    assert.equal(footerSettings()?.model, "big", "the last read stands when this one fails");
+    assert.equal(turnEndSettings()?.model, "big", "the last read stands when this one fails");
   },
 );
 

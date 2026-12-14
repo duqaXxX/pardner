@@ -17,18 +17,22 @@ const stored = (world: MessagesWorld, ref: { channel: string; thread: string }) 
 
 test("a turn that ends with a title hands it to the chat, after keeping the root's words", async (t) => {
   const agent = new WithSessionTitle();
-  agent.title = "Fix the footer";
-  const world = await MessagesWorld.make(t, { agent, titles: true, rootText: "fix the *footer*" });
+  agent.title = "Fix the turn-end message";
+  const world = await MessagesWorld.make(t, {
+    agent,
+    titles: true,
+    rootText: "fix the *turn-end message*",
+  });
   const ref = await world.opened();
-  assert.deepEqual(world.titleCalls, [[ref, "Fix the footer"]]);
+  assert.deepEqual(world.titleCalls, [[ref, "Fix the turn-end message"]]);
   assert.deepEqual(world.root.log, ["read", "kept", "edit"], "one read, kept, then replaced");
-  assert.equal(stored(world, ref), "fix the *footer*");
+  assert.equal(stored(world, ref), "fix the *turn-end message*");
 });
 
 test("the root's words are kept before the edit, so a refused edit has not lost them", async (t) => {
   t.mock.method(logger, "warning", () => {});
   const agent = new WithSessionTitle();
-  agent.title = "Fix the footer";
+  agent.title = "Fix the turn-end message";
   const world = await MessagesWorld.make(t, { agent, titles: true, titleFails: true });
   const ref = await world.opened();
   assert.deepEqual(world.titleCalls, []);
@@ -37,7 +41,7 @@ test("the root's words are kept before the edit, so a refused edit has not lost 
 
 test("a stored prompt is never overwritten, and the root is not read again", async (t) => {
   const agent = new WithSessionTitle();
-  agent.title = "Fix the footer";
+  agent.title = "Fix the turn-end message";
   const world = await MessagesWorld.make(t, { agent, titles: true, rootText: "first words" });
   const ref = await world.opened();
   agent.title = "Fix the header";
@@ -51,12 +55,12 @@ test("a stored prompt is never overwritten, and the root is not read again", asy
 
 test("an empty root is kept as the empty text, and a later title is not kept as the prompt", async (t) => {
   const agent = new WithSessionTitle();
-  agent.title = "Fix the footer";
+  agent.title = "Fix the turn-end message";
   const world = await MessagesWorld.make(t, { agent, titles: true, rootText: "" });
   const ref = await world.opened();
   assert.equal(stored(world, ref), "", "stored, though empty");
   agent.title = "Fix the header";
-  world.root.text = "Fix the footer"; // what a read would give now: the title
+  world.root.text = "Fix the turn-end message"; // what a read would give now: the title
   await world.says("again", ref.thread);
   await world.settle();
   assert.equal(world.root.log.filter((step) => step === "kept").length, 1, "no second keep");
@@ -69,7 +73,7 @@ test("a thread whose prompt is stored is titled with no keep", async (t) => {
   const world = await MessagesWorld.make(t, { agent, titles: true });
   const ref = await world.opened();
   world.state.setRootPrompt(ref.channel, ref.thread, "kept words");
-  agent.title = "Fix the footer";
+  agent.title = "Fix the turn-end message";
   await world.says("again", ref.thread);
   await world.settle();
   assert.deepEqual(world.root.log, ["read", "edit"]);
@@ -82,7 +86,7 @@ test("a root that cannot be read is not replaced, and is tried again at the next
     lines.push(line);
   });
   const agent = new WithSessionTitle();
-  agent.title = "Fix the footer";
+  agent.title = "Fix the turn-end message";
   const world = await MessagesWorld.make(t, { agent, titles: true });
   world.root.readFails = true;
   const ref = await world.opened();
@@ -92,7 +96,7 @@ test("a root that cannot be read is not replaced, and is tried again at the next
   world.root.readFails = false;
   await world.says("again", ref.thread);
   await world.settle();
-  assert.deepEqual(world.titleCalls, [[ref, "Fix the footer"]]);
+  assert.deepEqual(world.titleCalls, [[ref, "Fix the turn-end message"]]);
   assert.equal(stored(world, ref), "the owner's words");
 });
 
@@ -108,7 +112,7 @@ test("a turn that ends with no title leaves the root alone", async (t) => {
 
 test("an unchanged title is not handed to the chat again, a new one is", async (t) => {
   const agent = new WithSessionTitle();
-  agent.title = "Fix the footer";
+  agent.title = "Fix the turn-end message";
   const world = await MessagesWorld.make(t, { agent, titles: true });
   const ref = await world.opened();
   await world.says("again", ref.thread);
@@ -133,7 +137,7 @@ test("a title that comes on a later turn is shown then", async (t) => {
 
 test("a chat that cannot title a thread, or an agent with no titles, is never asked", async (t) => {
   const agent = new WithSessionTitle();
-  agent.title = "Fix the footer";
+  agent.title = "Fix the turn-end message";
   const noChat = await MessagesWorld.make(t, { agent });
   const ref = await noChat.opened();
   assert.equal(agent.reads, 0, "the agent is not read when the chat could not show it");
@@ -171,7 +175,7 @@ test("a title the chat refuses, or the agent cannot read, is logged by name and 
 test("a refusal that cannot change is not retried at every turn, a transient one is", async (t) => {
   t.mock.method(logger, "warning", () => {});
   const agent = new WithSessionTitle();
-  agent.title = "Fix the footer";
+  agent.title = "Fix the turn-end message";
   const permanent = await MessagesWorld.make(t, { agent, titles: true, titleFails: "permanent" });
   const ref = await permanent.opened();
   assert.equal(permanent.titleRefusals, 1);
@@ -183,7 +187,7 @@ test("a refusal that cannot change is not retried at every turn, a transient one
   await permanent.settle();
   assert.equal(permanent.titleRefusals, 2, "a new title is tried");
 
-  agent.title = "Fix the footer";
+  agent.title = "Fix the turn-end message";
   const transient = await MessagesWorld.make(t, { agent, titles: true, titleFails: true });
   const again = await transient.opened();
   await transient.says("again", again.thread);
@@ -195,18 +199,18 @@ test("a refusal that cannot change is not retried at every turn, a transient one
 
 test("/status shows the title and the stored root as written, quoted line by line, last", async (t) => {
   const agent = new WithSessionTitle();
-  agent.title = "Fix *the* footer";
+  agent.title = "Fix *the* turn-end message";
   const world = await MessagesWorld.make(t, {
     agent,
     titles: true,
-    rootText: "# fix the *footer*\n\n- one",
+    rootText: "# fix the *turn-end message*\n\n- one",
   });
   const ref = await world.opened();
   await world.says("/status", ref.thread);
   const status = world.shown(ref).at(-1) ?? "";
-  assert.match(status, /^Title: Fix \*the\* footer$/m);
+  assert.match(status, /^Title: Fix \*the\* turn-end message$/m);
   // The chat's own markup, not escaped: its formatting shows.
-  assert.ok(status.endsWith("Prompt:\n> # fix the *footer*\n>\n> - one"), status);
+  assert.ok(status.endsWith("Prompt:\n> # fix the *turn-end message*\n>\n> - one"), status);
   assert.ok(status.indexOf("Title:") < status.indexOf("Mode:"));
   assert.ok(status.indexOf("Mode:") < status.indexOf("Prompt:"), "the quote is last");
 });
@@ -306,7 +310,7 @@ test("a first message deleted during a turn is left to the cleanup, and the turn
   const agent = new WithSessionTitle();
   const world = await MessagesWorld.make(t, { agent, titles: true });
   const ref = await world.opened();
-  agent.title = "Fix the footer"; // the title that would be shown at this turn's end
+  agent.title = "Fix the turn-end message"; // the title that would be shown at this turn's end
   (world.agent as PlainAgent).next(hold());
   await world.says("a long job", ref.thread);
   await world.settle();
@@ -435,10 +439,10 @@ test("a title written after the turn's end reaches the root at the next /status"
 
 test("/status shows a title on one line, as the root does", async (t) => {
   const agent = new WithSessionTitle();
-  agent.title = "Fix the\nfooter";
+  agent.title = "Fix the\nturn-end message";
   const world = await MessagesWorld.make(t, { agent, titles: true });
   const ref = await world.opened();
   await world.says("/status", ref.thread);
   const status = world.shown(ref).at(-1) ?? "";
-  assert.match(status, /^Title: Fix the footer$/m);
+  assert.match(status, /^Title: Fix the turn-end message$/m);
 });
