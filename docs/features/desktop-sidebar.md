@@ -5,7 +5,7 @@ Back to [Features](../features.md).
 The main window of the Electron app (`desktop/`): its sidebar with the channels and sections, the New channel
 and Rename forms, the Channel Settings window, and what stands over the window (the start cover and the other-key bar).
 
-The Electron app is not shipped. A Mac that starts it shows [the pairing screens](desktop-pairing.md), and what this page
+A Mac that starts the Electron app shows [the pairing screens](desktop-pairing.md), and what this page
 describes appears only once that Mac is paired by the Electron app's own link. A chosen channel shows its
 [conversation](desktop-conversation.md), and `Delete Channel…` asks before it deletes. A thread opens in
 [the thread column](desktop-thread.md), which also describes the usage boxes at the sidebar's foot. The `Sessions`

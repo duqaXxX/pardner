@@ -5,7 +5,7 @@ Back to [Features](../features.md).
 The screens the Electron app's main window (`desktop/`) shows until this Mac is paired. The
 link behind them, with its phases and the sentences of its faults, is in [the link](desktop-link.md).
 
-The Electron app is not shipped. A Mac that starts it for the first time shows these screens.
+A Mac that starts the Electron app for the first time shows these screens.
 
 The functions of this page:
 

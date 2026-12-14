@@ -2,7 +2,7 @@
 
 Back to [Limits](../limits.md).
 
-What the Electron app, which is not shipped, does not do in its menu bar, menus, windows and notifications. What
+What the Electron app does not do in its menu bar, menus, windows and notifications. What
 it does is on [The Electron app: the system](../features/desktop-system.md).
 
 ## The rows

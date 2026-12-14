@@ -5,7 +5,7 @@ Back to [Features](../features.md).
 The centre column of the Electron app's main window (`desktop/pages/conversation/`): the chosen channel's header
 and its messages, the selection and the menus, and the deletion.
 
-The Electron app is not shipped. What this page describes appears only once a Mac is
+What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The open thread stands beside it in
 [the thread column](desktop-thread.md), and the header's Files button in [files](desktop-files.md), its GitHub button in
 [GitHub](desktop-github.md). The composer is described in [the composer](desktop-composer.md). A file in a message opens
