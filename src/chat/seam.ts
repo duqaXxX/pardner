@@ -639,6 +639,8 @@ export interface ChannelDefaults {
   readonly model: string;
   readonly effort: string;
   readonly mode: SessionMode;
+  /** The agent's model name for the advisor; absent for none. */
+  readonly advisor?: string;
 }
 
 /**

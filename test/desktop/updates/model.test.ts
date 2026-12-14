@@ -309,6 +309,15 @@ test("the app's version is told with the bots", async (t) => {
   assert.equal(m.told.at(-1)?.app, "0.9.0");
 });
 
+test("a development app's commit is told with its version, and a release has none", async (t) => {
+  const m = rig(t);
+  m.model.setApp("0.9.0", "abcdef1");
+  assert.equal(m.model.get().appBuild, "abcdef1");
+  assert.equal(m.told.at(-1)?.appBuild, "abcdef1");
+  m.model.setApp("0.9.0");
+  assert.equal("appBuild" in m.model.get(), false);
+});
+
 /** A bot that was read and has a newer version, ready to be told to update. */
 async function readied(t: TestContext, more: Record<string, unknown> = {}) {
   const m = rig(t);

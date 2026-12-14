@@ -215,7 +215,12 @@ const plainContent = union(
     kind: word("form"),
     form: union(
       object({ is: word("create") }),
-      object({ is: word("setup"), channel: id, bot: id, mode: word("first", "change") }),
+      object({
+        is: word("setup"),
+        channel: id,
+        bot: id,
+        mode: word("first", "change", "settings"),
+      }),
       object({
         is: word("rename"),
         what: word("channel"),
@@ -306,6 +311,8 @@ const appUpdate = object({
 export type AppUpdate = Of<typeof appUpdate>;
 const versions = object({
   app: maybe(versionText),
+  /** The commit of a development app, which a release never carries. */
+  appBuild: maybe(text(40, 7)),
   appUpdate: maybe(appUpdate),
   /** Set by the main process alone, while the main window has not told what it read: `bots` is then empty for want of a reading. */
   unread: maybe(flag),
@@ -693,7 +700,14 @@ export interface Prefs {
 
 /** The answer to each request. */
 export interface Results {
-  "app:info": { name: string; version: string; computerName: string; userName: string };
+  "app:info": {
+    name: string;
+    version: string;
+    /** The commit a development app was packed from; a release has none. */
+    build?: string;
+    computerName: string;
+    userName: string;
+  };
   "pairing:set-up": Entered;
   "pairing:retype-secret": Entered & { retyped?: boolean };
   // `why` is the whole sentence to show
@@ -1118,7 +1132,9 @@ export const WINDOWS = {
     ),
   },
   settings: {
-    ...kind("app://settings", "settings", { width: 760, height: 560 }, false),
+    // Opens 720 high so that three bots show whole (about 170 each, issue #478) and 900 wide; it may be made smaller, down to 760 by 560.
+    ...kind("app://settings", "settings", { width: 900, height: 720 }, false),
+    least: { width: 760, height: 560 },
     may: names<Channel>(
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff pairing:change-relay profile:set",
       "pairing:pair-again channels:person-name-fits bots:set-note window:open dialog:open picture:convert prefs:set login-item:get",

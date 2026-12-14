@@ -82,6 +82,32 @@ test("the rows are full paths under the root in the bot's order", () => {
   assert.equal(w.view.folderLine, undefined);
 });
 
+test("a row shows its path under the root, the very text the filter reads", () => {
+  const w = rig({ root: "/srv/pardner", folders: ["demo", "pardner-workspace", "work/app"] });
+  const labels = () => w.view.rows.map((row) => row.label);
+  assert.equal(w.view.root, "/srv/pardner");
+  assert.deepEqual(labels(), ["demo", "pardner-workspace", "work/app"]);
+  assert.deepEqual(
+    rows(w),
+    ["demo", "pardner-workspace", "work/app"].map((f) => `/srv/pardner/${f}`),
+    "a pick still sends the full path",
+  );
+  for (const text of ["demo", "pardner", "WORK/A", "a"]) {
+    w.setup.type(text);
+    assert.notDeepEqual(labels(), [], text);
+    for (const label of labels())
+      assert.ok(label.toUpperCase().includes(text.toUpperCase()), `${label} holds ${text}`);
+  }
+});
+
+test("a listed folder that is the root itself keeps a row with a name", () => {
+  const w = rig({ root: "/srv/code", folders: [""] });
+  assert.deepEqual(
+    w.view.rows.map((row) => row.label),
+    ["/srv/code/"],
+  );
+});
+
 test("a root that ends in a slash gets no second one", () => {
   assert.deepEqual(rows(rig({ root: "/", folders: ["a", "b/c"] })), ["/a", "/b/c"]);
   assert.deepEqual(rows(rig({ root: "/srv/code/", folders: ["a"] })), [under("a")]);
@@ -263,7 +289,7 @@ test("the paths are drawn marked, and held and sent as they are", () => {
   const w = rig({ root: `/srv/${stacked}`, folders: ["a\u200bb"] });
   const path = `/srv/${stacked}/a\u200bb`;
   assert.equal(w.view.root, `/srv/${written}`);
-  assert.deepEqual(w.view.rows, [{ path, label: `/srv/${written}/a[U+200B]b`, chosen: false }]);
+  assert.deepEqual(w.view.rows, [{ path, label: "a[U+200B]b", chosen: false }]);
   w.setup.pick(path);
   assert.equal(w.view.folder, path, "the field holds the raw path");
   assert.equal(w.view.selected, path);
@@ -320,6 +346,29 @@ test("the pickers offer the bot's models and the levels of the one chosen", () =
   assert.deepEqual(levels(), ["Default", "low", "high"]);
   w.setup.choose({ effort: "high" });
   assert.deepEqual(w.view.choice, { model: "opus", effort: "high", mode: "normal" });
+});
+
+test("the advisor picker offers Off and the bot's models without its default entry; none chosen is Off", () => {
+  const w = rig();
+  assert.deepEqual(w.view.advisors, [
+    { value: "off", name: "Off" },
+    { value: "haiku", name: "Haiku" },
+    { value: "opus", name: "Opus 5.5" },
+  ]);
+  assert.equal(w.view.choice.advisor, undefined, "no Default: a channel with no choice runs none");
+  w.setup.choose({ advisor: "opus" });
+  assert.equal(w.view.choice.advisor, "opus");
+  w.setup.choose({ model: "haiku" });
+  assert.equal(w.view.choice.advisor, "opus", "another model leaves the advisor as it is");
+  w.setup.choose({ advisor: undefined });
+  assert.equal(w.view.choice.advisor, undefined);
+  const known = rig({ defaults: { ...KNOWN, advisor: "gone" } });
+  assert.deepEqual(
+    known.view.advisors.map((o) => o.value),
+    ["off", "haiku", "opus", "gone"],
+    "an advisor the list lacks is shown, never another",
+  );
+  assert.equal(known.view.choice.advisor, "gone");
 });
 
 test("with no models the pickers are off with their reason, and come on when the list arrives", () => {
@@ -383,6 +432,66 @@ test("the title names the bot and the channel, and a change drops the set-up wor
   assert.equal(change.view.subtitle, undefined);
   assert.equal(change.view.note, "Threads already open keep what they use.");
   assert.equal(FILTER_PROMPT, "Filter, or type a full path");
+});
+
+test("opened from Channel Settings the window sets the bot up with no message to send", () => {
+  const w = rig({ mode: "settings" });
+  w.names("demo");
+  assert.equal(w.view.title, "Set up mini in #demo");
+  assert.equal(w.view.subtitle, "Choose the folder it works in and how its new threads start.");
+  assert.equal(w.view.button, "Set up");
+  assert.equal(w.view.note, "You can change this later in Channel Settings.");
+  assert.equal(w.view.pickersOff, undefined, "a bot with no defaults yet takes the pickers");
+  w.setup.type(API);
+  assert.equal(w.view.canSubmit, true);
+  assert.equal(w.view.sends[0], `/bind ${API}`);
+  assert.equal(w.view.sends.length, 4, "the folder, then each of the three words");
+});
+
+test("the advisor's word goes whenever it differs from the defaults the bot said, off included", () => {
+  const change = (options: Parameters<typeof rig>[0]) => rig({ mode: "change", ...options });
+  const none = change({ bound: [API, "usable", true], defaults: KNOWN });
+  assert.deepEqual(none.view.sends, [], "an advisor off in both: no word");
+  none.setup.choose({ advisor: "opus" });
+  assert.deepEqual(none.view.sends, ["/advisor opus"]);
+  assert.equal(none.view.canSubmit, true, "a change of the advisor alone has a word to send");
+  const on = change({ bound: [API, "usable", true], defaults: { ...KNOWN, advisor: "opus" } });
+  assert.equal(on.view.choice.advisor, "opus", "the window opens on what the bot said");
+  assert.deepEqual(on.view.sends, []);
+  assert.equal(on.view.canSubmit, false);
+  on.setup.choose({ advisor: undefined });
+  assert.deepEqual(on.view.sends, ["/advisor off"], "a set-up can turn the advisor off");
+  assert.equal(on.view.canSubmit, true);
+  on.setup.choose({ advisor: "haiku" });
+  assert.deepEqual(on.view.sends, ["/advisor haiku"]);
+  on.setup.choose({ advisor: "opus" });
+  assert.deepEqual(on.view.sends, [], "back to what the bot said: no word");
+  const all = change({ bound: [API, "usable", true], defaults: { ...KNOWN, advisor: "opus" } });
+  all.setup.choose({ model: "haiku" });
+  all.setup.choose({ advisor: "haiku" });
+  all.setup.choose({ mode: "plan" });
+  assert.deepEqual(
+    all.view.sends,
+    ["/model haiku", "/effort default", "/advisor haiku", "/plan on"],
+    "in the order of the pickers",
+  );
+});
+
+test("with no defaults said the advisor's word goes only for a picked model, off being the default", () => {
+  const w = rig({ mode: "settings" });
+  w.setup.type(API);
+  assert.equal(w.view.sends.length, 4, "the bind and the three words, none for the advisor");
+  w.setup.choose({ advisor: "haiku" });
+  assert.deepEqual(w.view.sends, [
+    `/bind ${API}`,
+    "/model default",
+    "/effort default",
+    "/advisor haiku",
+    "/bypass off",
+  ]);
+  w.setup.choose({ advisor: undefined });
+  assert.equal(w.view.sends.length, 4, "off picked again is the same as none picked");
+  assert.ok(!w.view.sends.some((word) => word.startsWith("/advisor")));
 });
 
 test("a bot whose folder was removed is said so instead of the first time", () => {

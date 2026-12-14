@@ -190,7 +190,7 @@ export interface Script {
   readonly startGate?: AsyncEvent;
   readonly infoError?: Error;
   readonly contextUsageError?: Error;
-  /** The answer to each `advisor()`, asked at every read; none set when absent. */
+  /** The answer to each `advisor()`, what the session runs with, asked at every read; none set when absent. */
   readonly advisor?: () => string | null;
   readonly advisorError?: Error;
   /** `close` rejects with it. */
@@ -253,6 +253,7 @@ export class FakeAgentSession implements AgentSession {
   modes: string[] = [];
   modelsSet: Array<string | null> = [];
   effortsSet: Array<string | null> = [];
+  advisorsSet: Array<string | null> = [];
   interrupts = 0;
   stoppedTasks: string[] = [];
   advisorReads = 0;
@@ -374,6 +375,10 @@ export class FakeAgentSession implements AgentSession {
 
   async setEffort(level: string | null): Promise<void> {
     this.effortsSet.push(level);
+  }
+
+  async setAdvisor(advisor: string | null): Promise<void> {
+    this.advisorsSet.push(advisor);
   }
 
   async interrupt(): Promise<void> {

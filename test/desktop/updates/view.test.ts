@@ -5,6 +5,7 @@ import type { AppUpdate, BotVersion, Versions } from "../../../desktop/host-inte
 import {
   anyUpdate,
   appUpdateView,
+  appVersionWord,
   botLine,
   botNotes,
   DRAFTS_SENTENCE,
@@ -27,6 +28,12 @@ const bot = (more: Partial<BotVersion> = {}): BotVersion => ({
   old: false,
   asking: false,
   ...more,
+});
+
+test("the app's version is marked with its commit when it is a development build, and is nothing before it is read", () => {
+  assert.equal(appVersionWord({ app: "0.19.0" }), "0.19.0");
+  assert.equal(appVersionWord({ app: "0.19.0", appBuild: "abcdef1" }), "0.19.0 (dev abcdef1)");
+  assert.equal(appVersionWord({}), undefined);
 });
 
 test("a part with no version known says `unknown`, and a development build is marked with its commit", () => {

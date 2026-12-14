@@ -74,7 +74,7 @@ import { channelOrder, creatingLine, treeOf } from "../sidebar/model/tree.ts";
 import { Sidebar } from "../sidebar/sidebar.tsx";
 import { ThreadPanel } from "../thread/panel.tsx";
 import { createUpdates } from "../updates/model.ts";
-import { anyUpdate, updateBlock } from "../updates/view.ts";
+import { anyUpdate, appVersionWord, updateBlock } from "../updates/view.ts";
 import { useChannelReveal } from "./channel-reveal.ts";
 import { useChoice } from "./choice.ts";
 import { StartCover } from "./cover.tsx";
@@ -168,12 +168,13 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const at = onBoard ? held?.channel : shown;
   const { viewer } = panels;
   const versions = useSyncExternalStore(panels.updates.subscribe, panels.updates.get);
+  const appWord = appVersionWord(versions);
   // The app's own version, read once a Mac is paired: nothing is read of the Mac before then.
   useEffect(() => {
     if (!paired) return;
     void host
       .appInfo()
-      .then(({ version }) => panels.updates.setApp(version))
+      .then(({ version, build }) => panels.updates.setApp(version, build))
       .catch(() => {});
   }, [paired, host, panels]);
   // An Update pressed in Settings is asked here, where the Panels channel is.
@@ -441,7 +442,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               }}
               onDelete={deleteChannel}
               version={{
-                ...(versions.app !== undefined && { app: versions.app }),
+                ...(appWord !== undefined && { app: appWord }),
                 update: anyUpdate(
                   { ...versions, ...(link.appUpdate && { appUpdate: link.appUpdate }) },
                   link.relay?.version,

@@ -181,8 +181,10 @@ export interface Capabilities {
    */
   readonly foreignTurns: boolean;
   /**
-   * `AgentSession.advisor`: the agent can consult a second model during a turn, which the owner
-   * sets in the agent's own settings. Without it the footer and `/status` name no advisor.
+   * The agent can consult a second model during a turn, which the owner chooses per channel and
+   * per thread: `StartOptions.advisor`, `AgentSession.setAdvisor` and `AgentSession.advisor`.
+   * Without it `/advisor` is no word of the daemon's and the turn-end message and `/status` name
+   * no advisor.
    */
   readonly advisor: boolean;
   /**
@@ -356,6 +358,11 @@ export interface AgentWords {
   readonly model: string | null;
   /** The same for the command that sets the effort level. */
   readonly effort: string | null;
+  /**
+   * The same for the command that sets the advisor: typed at the top of a channel it sets the
+   * channel's default, in a thread that thread's own. Present with `Capabilities.advisor`.
+   */
+  readonly advisor: string | null;
 }
 
 /**
@@ -463,6 +470,13 @@ export interface StartOptions {
   readonly forkOf?: ForkSource;
   readonly model: string | null;
   readonly effort: string | null;
+  /**
+   * The model the session consults as its advisor, as `AgentSession.setAdvisor` takes it; null
+   * for none, which the agent must then enforce whatever its own settings name. Absent: the session
+   * sets none (the agent's own settings stand). Passed with `Capabilities.advisor`: a resume does not keep what
+   * `setAdvisor` set, so the caller keeps it per thread and passes it at every start.
+   */
+  readonly advisor?: string | null;
 }
 
 /** A prompt of a session's conversation the owner can go back to (`AgentBackend.prompts`). */
@@ -1159,9 +1173,15 @@ export interface AgentSession {
    */
   restoreFiles?(promptId: string, preview: boolean): Promise<FilesRestore>;
   /**
-   * The model the agent's settings name as the session's advisor now, as they name it (an alias
-   * `AgentInfo.models` lists by value, or a model's id); null when none is set or the advisor is
-   * turned off. Present with `advisor`.
+   * Sets the advisor of the live session, as `StartOptions.advisor` does at a start: a model name
+   * (a value `AgentInfo.models` lists, or a model's id), null for none. Changes this session
+   * alone and writes none of the owner's files. Present with `advisor`.
+   */
+  setAdvisor?(advisor: string | null): Promise<void>;
+  /**
+   * The advisor the session runs with now: the model `StartOptions.advisor` or the last
+   * `setAdvisor` gave; null when none, or when the agent cannot run one (the owner turned the
+   * tool off). Present with `advisor`.
    */
   advisor?(): Promise<string | null>;
   /** The memory files and skills the session has loaded now. Present with `loadedContext`. */

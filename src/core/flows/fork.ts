@@ -165,11 +165,13 @@ export function forkFlow(
         // may have moved on since.
         await showLastTurn(opened, session.directory, copy);
         if (bridge !== null) copyTicket = inFlight.take(opened, { link: bridge.signal });
-        // The copy runs as its origin does: the effort and the bypass the origin's entry holds, and
-        // the model its transcript ends on (a resume of a copy runs it, measured 2026-10-28).
+        // The copy runs as its origin does: the effort, the advisor and the bypass the origin's
+        // entry holds, and the model its transcript ends on (a resume of a copy runs it, measured
+        // 2026-10-28).
         const copied = await sessions.resume(opened.channel, opened.thread, copy);
         if (copied === null) throw new SessionGone(names);
         state.setEffort(opened.channel, opened.thread, origin.effort);
+        state.setAdvisor(opened.channel, opened.thread, origin.advisor);
         state.setBypass(opened.channel, opened.thread, origin.bypass);
         // What it is a copy of, for every start of it: the agent then takes no background work of
         // the original's for its own.

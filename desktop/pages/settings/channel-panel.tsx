@@ -1,6 +1,7 @@
 /**
- * The `Channel Settings…` window: the bots set up in a channel, a card each, in the form window. It asks the bot
- * nothing: `Change…` opens the bot's set-up window, which takes this one's place. What a card says is `botCards`.
+ * The `Channel Settings…` window: the bots set up in a channel, a card each, and the bots that are not, a row each, in the form window. It
+ * asks the bot nothing: `Change…` and `Set up…` open the bot's set-up window, which takes this one's place. What a card says is `botCards`
+ * and what is offered is `botsToSetUp`.
  */
 import { useState, useSyncExternalStore } from "react";
 import { FormWindow } from "../form/form-window.tsx";
@@ -10,7 +11,7 @@ import { openWorld } from "../requests/setup/world.ts";
 import { Avatar } from "../shared/avatar.tsx";
 import { Button } from "../shared/components/button.tsx";
 import { bareChannelName, botPictures } from "../shared/reading/naming.ts";
-import { botCards, EMPTY_LINE, FOOTER } from "./channel-model.ts";
+import { botCards, botsToSetUp, EMPTY_LINE, FOOTER, OFFERED_LINE } from "./channel-model.ts";
 import "./channel-panel.css";
 
 export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings" }> }) {
@@ -18,6 +19,7 @@ export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings"
   const [world] = useState(openWorld);
   const seen = useSyncExternalStore(world.subscribe, world.get);
   const cards = botCards(seen, form.channel);
+  const offers = botsToSetUp(seen, form.channel);
   return (
     <FormWindow
       className="pd-channel-panel"
@@ -28,7 +30,7 @@ export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings"
         #<bdi>{bareChannelName(form.channel, seen.reading)}</bdi>
       </p>
       <div className="pd-channel-bots">
-        <h2>Bots in this channel</h2>
+        {cards.length > 0 && <h2>Bots in this channel</h2>}
         {cards.map((card) => (
           <section key={card.bot} className="pd-channel-card" aria-label={card.shownName}>
             <header>
@@ -67,7 +69,46 @@ export function ChannelSettings({ form }: { form: Extract<Form, { is: "settings"
             </dl>
           </section>
         ))}
-        <p className="pd-channel-foot">{cards.length === 0 ? EMPTY_LINE : FOOTER}</p>
+        {offers.length > 0 && (
+          <>
+            <h2>Not set up here</h2>
+            {offers.map((offer) => (
+              <section key={offer.bot} className="pd-channel-offer" aria-label={offer.shownName}>
+                <Avatar
+                  name={offer.name}
+                  pictures={botPictures(offer.bot, seen.reading)}
+                  bot
+                  size={26}
+                />
+                <span className="pd-channel-who">
+                  <bdi>{offer.shownName}</bdi>
+                </span>
+                <Button
+                  aria-label={`Set up ${offer.shownName}`}
+                  disabled={!offer.canSetUp}
+                  onClick={() =>
+                    void host.openWindow({
+                      content: {
+                        kind: "form",
+                        form: {
+                          is: "setup",
+                          channel: form.channel,
+                          bot: offer.bot,
+                          mode: "settings",
+                        },
+                      },
+                    })
+                  }
+                >
+                  Set up…
+                </Button>
+              </section>
+            ))}
+          </>
+        )}
+        <p className="pd-channel-foot">
+          {cards.length > 0 ? FOOTER : offers.length > 0 ? OFFERED_LINE : EMPTY_LINE}
+        </p>
       </div>
     </FormWindow>
   );

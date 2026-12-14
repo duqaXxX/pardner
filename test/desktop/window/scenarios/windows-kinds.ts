@@ -148,6 +148,9 @@ export default async function (running: Running) {
     fit = {
       answer: await ask(form, "host.fitWindow({ height: 333 })"),
       size: form.getContentSize(),
+      // It opens at a guessed height and the page then sets the real one: the window must still lie in the middle of its screen.
+      area: screen.getDisplayMatching(form.getBounds()).workArea,
+      bounds: form.getBounds(),
     };
     // The window ends before the answer can come back to its page: the script is not waited for.
     form.webContents.executeJavaScript("host.closeWindow()").catch(() => {});

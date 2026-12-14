@@ -9,8 +9,8 @@ import type { Form } from "../../form/types.ts";
 import { Avatar } from "../../shared/avatar.tsx";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import { botPictures } from "../../shared/reading/naming.ts";
-import { modeTitle, type SessionMode } from "../../shared/reading/session-settings.ts";
-import { FILTER_PROMPT, setupView } from "./model.ts";
+import { ADVISOR_OFF, modeTitle, type SessionMode } from "../../shared/reading/session-settings.ts";
+import { ADVISOR_HINT, FILTER_PROMPT, setupView } from "./model.ts";
 import { botSetup } from "./run.ts";
 import { openWorld } from "./world.ts";
 import "./setup.css";
@@ -36,7 +36,14 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
   const seen = useSyncExternalStore(world.subscribe, world.get);
   const view = setupView(form, seen, state);
   const field = useRef<HTMLInputElement>(null);
-  const ids = { folder: useId(), model: useId(), effort: useId(), mode: useId() };
+  const ids = {
+    folder: useId(),
+    model: useId(),
+    effort: useId(),
+    advisor: useId(),
+    advisorHint: useId(),
+    mode: useId(),
+  };
   const valuesOff = view.pickersOff !== undefined || !view.editing;
 
   useEffect(() => field.current?.focus(), []);
@@ -163,6 +170,28 @@ export function BotSetup({ form }: { form: Extract<Form, { is: "setup" }> }) {
               </option>
             )) ?? <option value={view.choice.effort}>Not for this model</option>}
           </select>
+          <label htmlFor={ids.advisor}>Advisor</label>
+          <select
+            id={ids.advisor}
+            aria-describedby={ids.advisorHint}
+            value={view.choice.advisor ?? ADVISOR_OFF}
+            disabled={valuesOff}
+            title={view.pickersOff}
+            onChange={(event) =>
+              setup.choose({
+                advisor: event.target.value === ADVISOR_OFF ? undefined : event.target.value,
+              })
+            }
+          >
+            {view.advisors.map((option) => (
+              <option key={option.value} value={option.value}>
+                {shownInProse(option.name)}
+              </option>
+            ))}
+          </select>
+          <p id={ids.advisorHint} className="pd-setup-hint">
+            {ADVISOR_HINT}
+          </p>
           <span id={ids.mode}>Mode</span>
           <div className="pd-setup-modes" role="radiogroup" aria-labelledby={ids.mode}>
             {MODES.map((mode) => (

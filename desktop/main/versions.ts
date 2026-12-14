@@ -34,6 +34,12 @@ export interface VersionsDeps {
   readonly pressApp: () => void;
 }
 
+/** The commit a development app's manifest carries: seven to forty lowercase hex digits, the rule of a bot's `build`; none for a release. */
+export function appBuild(manifest: object): string | undefined {
+  const build = "build" in manifest ? manifest.build : undefined;
+  return typeof build === "string" && /^[0-9a-f]{7,40}$/.test(build) ? build : undefined;
+}
+
 export function createVersions({ router, prefs, storePrefs, notify, pressApp }: VersionsDeps) {
   let current: Versions = { bots: [] };
   // Whether the main window has told its state: the app's own update is known from the launch, before the bots are read, and a
@@ -124,7 +130,11 @@ export function createVersions({ router, prefs, storePrefs, notify, pressApp }: 
     },
     /** The pairing ended: no bot is known, and the next pairing's first message of a bot has its notice. */
     clear(): void {
-      current = { ...(current.app !== undefined && { app: current.app }), bots: [] };
+      current = {
+        ...(current.app !== undefined && { app: current.app }),
+        ...(current.appBuild !== undefined && { appBuild: current.appBuild }),
+        bots: [],
+      };
       noticed.clear();
       deliver();
     },

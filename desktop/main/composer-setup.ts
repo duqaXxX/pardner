@@ -19,7 +19,7 @@ export interface Setups {
    * with a thread is refused, as a set-up is asked at the channel's top level alone (the panel's own composer included).
    */
   ask(from: Sender, arg: { place: PlaceRef; bot: string }): Promise<Results["composer:setup"]>;
-  /** A first set-up some other window opened (a channel's settings): the same rule applies to the channel's own composer. */
+  /** A first set-up some other window opened: the same rule applies to the channel's own composer. The channel's settings open a `settings` set-up, which holds no message. */
   opened(from: Sender, channel: string, bot: string): void;
   /** A step of the set-up window `window`; the steps of any window but the one followed are not this flow's. */
   step(window: number, step: SetupStep): void;

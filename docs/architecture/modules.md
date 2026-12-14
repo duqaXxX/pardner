@@ -83,7 +83,7 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `shellCommands` | `AgentBackend.shell` is absent and a `!command` answers that the agent cannot be told of it (`texts.SHELL_UNAVAILABLE`); the word is left out of `/help` and `/guide` (the `.env` switch of the instance turns it off as well) |
 | `sessionHolders` | `AgentBackend.sessionHolders` is never called: the core cannot tell that a session is open in a terminal and says nothing about one |
 | `foreignTurns` | a `message_saved` event is ignored, with a warning in the log, `AgentBackend.turnsAfter` and `lastTurn` are never called: a turn written in a terminal is not shown in the thread, a live session is not resumed to see it, and a copy shows nothing of its original |
-| `advisor` | `AgentSession.advisor` is never read: the footer and `/status` name no advisor |
+| `advisor` | `/advisor` is no word of the daemon's (`AgentWords.advisor` is not read), `StartOptions.advisor` and `AgentSession.setAdvisor` are never used and `AgentSession.advisor` is never read: the footer and `/status` name no advisor |
 | `models` | `AgentInfo.models` is ignored: a start reads every model as `default` and `AgentSession.setModel` is never called |
 | `commands` | `AgentInfo.commands` is ignored: a `/name` that is no word of the daemon is sent as typed, and `/help` lists no command of the agent |
 | `promptDuringTurn` | every prompt is sent at once: the agent takes it into the running turn or runs it next (the contract is on the seam) |

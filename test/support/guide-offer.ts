@@ -7,6 +7,7 @@ export const EVERYTHING_OFFERED: GuideOffer = {
   plan: true,
   modelWord: "model",
   effortWord: "effort",
+  advisorWord: "advisor",
   commands: true,
   questions: true,
   backgroundTasks: true,

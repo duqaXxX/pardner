@@ -12,7 +12,7 @@ import {
 import { endsPairing } from "./composer-drafts.ts";
 import { createContentStore } from "./content-store.ts";
 import type { MainTarget, Windows } from "./handlers.ts";
-import { cascadeFrom, placeIn } from "./os/window-place.ts";
+import { cascadeFrom, heightIn, placeIn } from "./os/window-place.ts";
 import type { Router } from "./router.ts";
 import { createWindow, logNotLoaded } from "./window.ts";
 
@@ -150,7 +150,7 @@ export function createWindows(options: {
     if (!("share" in size)) {
       // The forms of another width than the others: the name alone, the set-up and the channel's settings.
       const form = content?.kind === "form" ? content.form.is : undefined;
-      const widths = { create: undefined, rename: 420, "edit-bot": 420, setup: 600, settings: 540 };
+      const widths = { create: undefined, rename: 420, "edit-bot": 420, setup: 720, settings: 680 };
       const width = form && widths[form];
       return width === undefined ? size : { ...size, width };
     }
@@ -195,6 +195,15 @@ export function createWindows(options: {
         ? undefined
         : screen.getDisplayMatching(main.getBounds());
     const size = window.getSize() as [number, number];
+    const spec = WINDOWS[kind];
+    if (on !== undefined && "least" in spec) {
+      // Opened taller than its screen, its foot would be out of reach.
+      const height = heightIn(on.workArea, size[1], spec.least.height);
+      if (height !== size[1]) {
+        window.setSize(size[0], height);
+        size[1] = height;
+      }
+    }
     const prior = [...cascades].findLast(([, of]) => of === kind)?.[0];
     if (prior !== undefined && !prior.isDestroyed()) {
       const bounds = prior.getBounds();
@@ -326,9 +335,10 @@ export function createWindows(options: {
     if (open !== undefined && !replaces) {
       raise(open.window);
       if (asked.is !== "setup") return undefined;
+      // A set-up opened from the channel's settings is being set up as well: it holds no message, and a mention is told so.
       const same =
         open.form.is === "setup" &&
-        open.form.mode === "first" &&
+        open.form.mode !== "change" &&
         open.form.channel === asked.channel &&
         open.form.bot === asked.bot;
       return { is: same ? "setting-up" : "busy" };
@@ -384,10 +394,18 @@ export function createWindows(options: {
       if (window === undefined) return;
       // Read before it grows: grown, it may lie mostly on a display below.
       const area = screen.getDisplayMatching(window.getBounds()).workArea;
+      const was = window.getBounds();
+      // A window opens at a guessed height, placed by it: one still in the middle of its screen is kept there at the real height.
+      const centred =
+        Math.abs(was.y + was.height / 2 - (area.y + area.height / 2)) <= 1 &&
+        Math.abs(was.x + was.width / 2 - (area.x + area.width / 2)) <= 1;
       window.setContentSize(window.getContentSize()[0] ?? 0, height);
-      // The system keeps the top edge, so a taller window can end below the screen, its foot out of reach: it is moved up.
       const bounds = window.getBounds();
-      if (bounds.y + bounds.height > area.y + area.height)
+      if (centred) {
+        const { y } = placeIn(area, [bounds.width, bounds.height]);
+        if (y !== bounds.y) window.setPosition(bounds.x, y);
+      } else if (bounds.y + bounds.height > area.y + area.height)
+        // The system keeps the top edge, so a taller window can end below the screen, its foot out of reach: it is moved up.
         window.setPosition(bounds.x, Math.max(area.y, area.y + area.height - bounds.height));
     },
     close: (id) => byId.get(id)?.close(),

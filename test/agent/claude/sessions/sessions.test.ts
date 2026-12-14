@@ -202,6 +202,8 @@ test("the client is launched as the design says", async (t) => {
     resume: null,
     model: null,
     effort: null,
+    // The thread's own advisor, none included: no settings file decides it (#420).
+    advisor: null,
   });
 });
 

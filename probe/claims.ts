@@ -567,6 +567,18 @@ export const CLAIMS: readonly Claim[] = [
       "read the pages of `docs/sdk-surface/` for the rows of `createSdkMcpServer` and `tool`",
   ),
   claim(
+    "P50",
+    "gesture",
+    'with a settings file that names an advisor, `Options.settings.advisorModel: "off"` at a ' +
+      'start and `applyFlagSettings({ advisorModel: "off" })` on a live session both make ' +
+      "`/advisor` with no argument answer `Advisor: off`, and the answer costs no model turn",
+    "src/agent/claude/advisor.ts#advisorOverlay",
+    "in a thread whose folder's settings name an advisor, type `/advisor off` and send a " +
+      "message: the turn-end message and `/status` name no advisor, and the session's usage " +
+      'lists no advisor model. If one is used, `"off"` is no longer read as none: read the ' +
+      "row of `Settings.advisorModel` in `docs/sdk-surface/api.md`",
+  ),
+  claim(
     "L1",
     "limit",
     "the Bash tool of a session started as the daemon starts it, with no `BASH_DEFAULT_TIMEOUT_MS`, " +

@@ -57,9 +57,10 @@ export function createWindow(options: {
           windowStatePersistence: { displayMode: false },
         }
       : {}),
-    // The Settings page draws from the top edge too, with its list of panes under the traffic lights. It keeps its one size.
+    // The Settings page draws from the top edge too, with its list of panes under the traffic lights. It is resized down to its least size
+    // and is not zoomed: its one width is the one it was drawn for.
     ...(kind === "settings"
-      ? { titleBarStyle: "hidden" as const, resizable: false, fullscreenable: false }
+      ? { titleBarStyle: "hidden" as const, maximizable: false, fullscreenable: false }
       : {}),
     // A frameless window of the `panel` type takes the keys without bringing the app forward. The menu
     // bar item places it, so it is neither moved nor sized by hand.

@@ -655,13 +655,16 @@ export function messages(
   }
 
   /**
-   * `/model` or `/effort` with a value, which a thread's session takes through its own setters
-   * (`defaults.thread`). An agent that cannot change its effort live gets its own `/effort`.
+   * `/model` or `/effort` with a value, and `/advisor` with or without one, which a thread's
+   * session takes through its own setters (`defaults.thread`). An agent that cannot change its
+   * effort live gets its own `/effort`.
    */
   function threadSetting(command: Command | null, bare: string) {
     if (command?.kind !== "passthrough") return null;
     const setting = defaultsWord(command, agent, bare);
-    if (setting === null || setting.argument === "") return null;
+    if (setting === null) return null;
+    if (setting.kind === "advisor") return setting;
+    if (setting.argument === "") return null;
     return setting.kind === "model" || agent.capabilities.liveEffort ? setting : null;
   }
 
@@ -760,8 +763,8 @@ export function messages(
       );
       return;
     }
-    // The agent's `/model` and `/effort` at the top of a channel set its default instead of
-    // opening a thread whose session would run them.
+    // The agent's `/model`, `/effort` and `/advisor` at the top of a channel set its default
+    // instead of opening a thread whose session would run them.
     if (command?.kind === "passthrough" && topLevel) {
       const setting = defaultsWord(command, agent, message.bare);
       if (setting !== null) {
@@ -773,7 +776,7 @@ export function messages(
         return;
       }
     }
-    // In a thread with a session the same two words go to the session's own setters, which
+    // In a thread with a session the same words go to the session's own setters, which
     // check the value and answer with the thread's settings. An agent that cannot change its
     // effort live passes its own `/effort` through as typed.
     const inThread = session === null ? null : threadSetting(command, message.bare);

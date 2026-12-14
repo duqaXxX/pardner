@@ -218,7 +218,10 @@ export function Sidebar(props: SidebarProps) {
         {visible.map((group) => {
           const isFolded = folded.includes(group.id);
           return (
-            <div className="pd-side-block" key={group.id}>
+            <div
+              className={group.depth > 0 ? "pd-side-block pd-side-nested" : "pd-side-block"}
+              key={group.id}
+            >
               {shownEdit?.is === "rename" && shownEdit.section === group.id ? (
                 <div style={indent(group.depth)}>{nameField(shownEdit, group.name)}</div>
               ) : (

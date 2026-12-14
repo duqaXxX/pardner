@@ -320,6 +320,7 @@ test("/guide describes only what this agent and this chat can serve", async (t) 
       plan: false,
       modelWord: null,
       effortWord: null,
+      advisorWord: null,
       commands: true,
       questions: true,
       backgroundTasks: false,

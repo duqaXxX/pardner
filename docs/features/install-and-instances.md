@@ -41,7 +41,7 @@ The functions of this page:
 - Test suite: `test/protocol/profile.test.ts`, `test/chat/relay/profile-folders.test.ts`, `test/chat/relay/profile.test.ts`, `test/daemon.test.ts`
 - Probe: n/a: the relay chat
 - Rests on:
-- By hand: A bot older than the field writes none, and a profile whose `root` has no `folders` is refused whole. The app keeps it in the bot's profile and joins it to each listed path, so the setup window lists full paths and says which root it lists under; with no `root` the folder field is free text
+- By hand: A bot older than the field writes none, and a profile whose `root` has no `folders` is refused whole. The app keeps it in the bot's profile and joins it to each listed path, so the setup window lists each folder as its path under the root (the root's own row shows its whole path), says which root that is, and sends the full path; with no `root` the folder field is free text
 
 ## A bot's answer to a `/bind` says whether it applied: the `applied` flag of the `bind` field
 

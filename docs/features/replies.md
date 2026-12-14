@@ -93,9 +93,9 @@ The functions of this page:
 ## The advisor while one is set: `advisor Opus` in the footer after the model, `Advisor:` in `/status`
 
 - Test suite: `test/agent/claude/advisor.test.ts`, `test/core/footer.test.ts`, `test/core/models.test.ts`, `test/agent/claude/sessions/sessions.test.ts`, `test/agent/claude/sessions/capabilities.test.ts`
-- Probe: by hand: setting an advisor writes the owner's user settings
-- Rests on: `resolveSettings`, `Settings.advisorModel`
-- By hand: Checked 2026-10-28 on desktop: `/advisor opus` answered `Advisor set to Opus 5.5`, the footer of that reply and of the next read `Haiku · advisor Opus · effort low`, `/status` showed `Advisor: Opus` after `Model:`, and after `/advisor off` neither named an advisor and `~/.claude/settings.json` held no `advisorModel`. Not run yet: on iOS; an advisor set in the terminal while a thread's session runs
+- Probe: P50
+- Rests on: `Options.settings`, `Settings.advisorModel`, `Query.applyFlagSettings`, `resolveSettings`
+- By hand: Checked 2026-10-28 on desktop with the terminal's `/advisor`, before the advisor was set per channel and per thread: the footer and `/status` named the advisor of the settings. Now the footer and `/status` name the thread's own advisor (set with `/advisor` in the channel or the thread, see the commands page) and none while the settings or the environment turn the tool off with `CLAUDE_CODE_DISABLE_ADVISOR_TOOL`; the files' `advisorModel` is not read. Not run yet: on iOS
 
 ## Approvals: Approve and Deny buttons for a tool call, each resolved only in its own thread; a request still waiting when the Claude Code process ends is withdrawn
 

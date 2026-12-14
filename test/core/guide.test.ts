@@ -45,7 +45,7 @@ const FULL_GUIDE = [
   "`/plan`, sent inside a session's thread, makes Plain plan before it acts: it proposes a plan and asks you to approve it. `/plan off` leaves plan mode, and so does `/bypass on` or `/bypass off`. It belongs to the running session: a restart of pardner or an idle close puts the session back in its normal mode.",
   "",
   "**What new threads start with**",
-  "Typed in the channel, outside a thread, `/model <name>`, `/effort <level>`, `/bypass on|off` and `/plan on|off` set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.",
+  "Typed in the channel, outside a thread, `/model <name>`, `/effort <level>`, `/advisor <name>|off`, `/bypass on|off` and `/plan on|off` set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.",
   "",
   "**Tags**",
   "`/tag <name>`, sent inside a session's thread, marks it: Memory chat shows `[name]` at the start of the thread's first message, and where Plain can tag a session it gets the same tag. The name is 1 to 40 letters, digits, `.`, `_` or `-`; a new `/tag` replaces the old one. `/untag` takes the tag away. A thread whose session has not started yet is marked in Memory chat alone.",
@@ -105,7 +105,7 @@ const PLAN = ["**Plan mode**", line("`/plan`, sent inside")];
 const DEFAULTS_HEAD = "Typed in the channel, outside a thread, ";
 const DEFAULTS_TAIL =
   " set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.";
-const DEFAULTS_ALL = `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`;
+const DEFAULTS_ALL = `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`;
 const TAGS = ["**Tags**", line("`/tag <name>`, sent inside")];
 const PINS = ["**Pins**", line("`/pin`, sent inside")];
 const DELETE = ["**Deleting a thread**", line("`/delete-thread`, sent inside")];
@@ -142,7 +142,7 @@ test("without bypass the Bypass section leaves out, and the defaults name the ot
   const { removed, added } = difference(linesOf({ bypass: false }));
   assert.deepEqual(removed, [...BYPASS, DEFAULTS_ALL]);
   assert.deepEqual(added, [
-    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
   ]);
 });
 
@@ -150,7 +150,7 @@ test("without plan the Plan mode section is gone", () => {
   const { removed, added } = difference(linesOf({ plan: false }));
   assert.deepEqual(removed, [...PLAN, DEFAULTS_ALL]);
   assert.deepEqual(added, [
-    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\` and \`/bypass on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\` and \`/bypass on|off\`${DEFAULTS_TAIL}`,
   ]);
 });
 
@@ -158,17 +158,31 @@ test("without a word for the model or the effort the section names the others", 
   const model = difference(linesOf({ modelWord: null }));
   assert.deepEqual(model.removed, [DEFAULTS_ALL]);
   assert.deepEqual(model.added, [
-    `${DEFAULTS_HEAD}\`/effort <level>\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/effort <level>\`, \`/advisor <name>|off\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
   ]);
   const effort = difference(linesOf({ effortWord: null }));
   assert.deepEqual(effort.added, [
-    `${DEFAULTS_HEAD}\`/model <name>\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/advisor <name>|off\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+  ]);
+});
+
+test("without a word for the advisor the section names the others", () => {
+  const { removed, added } = difference(linesOf({ advisorWord: null }));
+  assert.deepEqual(removed, [DEFAULTS_ALL]);
+  assert.deepEqual(added, [
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/bypass on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
   ]);
 });
 
 test("with nothing to set the section is gone", () => {
   const { removed, added } = difference(
-    linesOf({ modelWord: null, effortWord: null, bypass: false, plan: false }),
+    linesOf({
+      modelWord: null,
+      effortWord: null,
+      advisorWord: null,
+      bypass: false,
+      plan: false,
+    }),
   );
   assert.ok(removed.includes(DEFAULTS_ALL));
   assert.ok(removed.includes("**What new threads start with**"));

@@ -62,7 +62,7 @@ export function readSessionUsage(value: unknown): SessionUsage | undefined {
 /** Whether the usage carries a 5-hour or a weekly window. */
 export const hasWindow = (usage: SessionUsage): boolean => !!usage.session || !!usage.week;
 
-/** What the app takes from a kind 1 of the session's bot with `say` `footer`, `title`, `run` or `next`; whether it counts is the thread's to decide. */
+/** What the app takes from a kind 1 of the session's bot with `say` `footer` (or `turn-end`, the word a later bot writes for the same message), `title`, `run` or `next`; whether it counts is the thread's to decide. */
 export type SessionText =
   /** A work's end: its length, the session's line and the usage, each absent when absent or not of its shape. */
   | {
@@ -82,7 +82,8 @@ export type SessionText =
 export function readSessionText(o: Record<string, unknown>): SessionText | undefined {
   const markdown = typeof o.markdown === "string" ? o.markdown : undefined;
   switch (o.say) {
-    case "footer": {
+    case "footer":
+    case "turn-end": {
       if (markdown === undefined) return undefined;
       const usage = readSessionUsage(o.usage);
       return {

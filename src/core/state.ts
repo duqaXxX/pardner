@@ -1,6 +1,6 @@
 /**
- * The daemon's only written file: per channel, its bound directory (kept, with `unbound`, after `/unbind`); per thread within it, the folder it was opened in, its session id, bypass switch and
- * effort level; at its top, the version of the update the owner was last told of and the message
+ * The daemon's only written file: per channel, its bound directory (kept, with `unbound`, after `/unbind`); per thread within it, the folder it was opened in, its session id, bypass switch,
+ * effort level and advisor; at its top, the version of the update the owner was last told of and the message
  * a restart asked from the chat leaves to rewrite. A file names the agent and the chat it was
  * written for (version 3), since a session id and a thread's name mean nothing to others.
  */
@@ -91,6 +91,8 @@ export interface ThreadState {
   readonly bypass: boolean | null;
   /** The level the owner set by command; null when unset or set back to the default. */
   readonly effort: string | null;
+  /** The advisor's model name the owner set by command, or the channel's default at the start; null for none. Passed at every start: a resume does not keep what was set live. */
+  readonly advisor: string | null;
   // Crash repair, each an id only, never message content:
   // the id of every open reply's last message (more than one can be open at once: a background
   // task's own reply can outlive the turn that started it). Each `ReplySink` owns one entry:
@@ -165,6 +167,7 @@ export function threadState(
     sessionId: null,
     bypass: null,
     effort: null,
+    advisor: null,
     openReplies: [],
     requests: [],
     requestKinds: {},
@@ -334,6 +337,7 @@ export function parseThread(raw: Raw): ThreadState {
     sessionId: stringOrNull(raw.session_id),
     bypass: parseBypass(raw),
     effort: stringOrNull(raw.effort),
+    advisor: typeof raw.advisor === "string" && raw.advisor !== "" ? raw.advisor : null,
     openReplies: stringList(raw.open_replies),
     requests,
     requestKinds: requestKinds(raw.request_kinds, requests),
@@ -353,9 +357,14 @@ const MODES: ReadonlySet<unknown> = new Set(["normal", "plan", "bypass"]);
 /** A channel's `defaults`; one that is not whole is read as none. */
 function parseDefaults(value: unknown): Choice | null {
   if (!isRaw(value)) return null;
-  const { model, effort, mode } = value;
+  const { model, effort, mode, advisor } = value;
   return typeof model === "string" && typeof effort === "string" && MODES.has(mode)
-    ? { model, effort, mode: mode as Choice["mode"] }
+    ? {
+        model,
+        effort,
+        mode: mode as Choice["mode"],
+        ...(typeof advisor === "string" && advisor !== "" && { advisor }),
+      }
     : null;
 }
 
@@ -712,6 +721,14 @@ export class StateStore {
     }
   }
 
+  /** Record the advisor a command or a start set for a thread; a no-op for an unknown thread. */
+  setAdvisor(channelId: string, threadId: string, advisor: string | null): void {
+    const current = this.thread(channelId, threadId);
+    if (current !== null && current.advisor !== advisor) {
+      this.setThread(channelId, threadId, { ...current, advisor });
+    }
+  }
+
   /**
    * One `ReplySink`'s own entry in the open-replies list (crash repair): drop `oldId` (if it
    * was there), add `newId` (if not already there), in one write. A no-op for a thread that
@@ -1023,6 +1040,7 @@ export class StateStore {
                 model: c.defaults.model,
                 effort: c.defaults.effort,
                 mode: c.defaults.mode,
+                ...(c.defaults.advisor !== undefined && { advisor: c.defaults.advisor }),
               },
             }),
             threads: Object.fromEntries(
@@ -1033,6 +1051,7 @@ export class StateStore {
                   session_id: t.sessionId,
                   ...dumpBypass(t.bypass),
                   effort: t.effort,
+                  ...(t.advisor !== null && { advisor: t.advisor }),
                   open_replies: [...t.openReplies],
                   requests: [...t.requests],
                   request_kinds: { ...t.requestKinds },

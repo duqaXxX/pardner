@@ -53,7 +53,8 @@ export const CAPABILITIES: Capabilities = Object.freeze({
   sessionHolders: true,
   // `turns.ts`, and the conversation's entries of the session's transcript (`goals.ts`).
   foreignTurns: true,
-  // `advisor.ts`: the `advisorModel` setting, read with the SDK's `resolveSettings`.
+  // `advisor.ts` and `ClaudeSession.setAdvisor`: the `advisorModel` setting as an overlay of the
+  // session, with `resolveSettings` read for the variable that turns the tool off.
   advisor: true,
   // `memoryFiles` and `skills` of `getContextUsage`.
   loadedContext: true,

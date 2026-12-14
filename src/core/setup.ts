@@ -15,6 +15,8 @@ export interface Choice {
   readonly effort: string;
   /** `normal` is the mode the owner's own settings give; `plan` and `bypass` are the project's two words. */
   readonly mode: SessionMode;
+  /** The agent's model name for the advisor; absent for none, which is also what a channel with no choice runs with. */
+  readonly advisor?: string;
 }
 
 export const DEFAULT_CHOICE: Choice = { model: DEFAULT, effort: DEFAULT, mode: "normal" };

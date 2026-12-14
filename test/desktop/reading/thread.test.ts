@@ -261,10 +261,10 @@ test("a word the app sent is read and not drawn when the bot's line confirms it,
 
 test("a footer and a scheduled run's line of the session's bot are named as such, and of nobody else", () => {
   const thread = started();
-  const footer = (from: number) =>
+  const footer = (from: number, say = "footer") =>
     message({
       kind: 1,
-      text: { say: "footer", markdown: "1m" },
+      text: { say, markdown: "1m" },
       sender: from,
       name: 80,
       position: 3,
@@ -280,6 +280,8 @@ test("a footer and a scheduled run's line of the session's bot are named as such
       ...inRoot,
     });
   assert.equal(isFooter(thread, footer(BOT)), true);
+  assert.equal(isFooter(thread, footer(BOT, "turn-end")), true, "the word a later bot writes");
+  assert.equal(isFooter(thread, footer(4, "turn-end")), false);
   assert.equal(isFooter(thread, footer(4)), false);
   assert.equal(isFooter(thread, run(BOT)), false);
   assert.equal(isRunLine(thread, run(BOT)), true);

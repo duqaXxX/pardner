@@ -7,7 +7,7 @@ import { shown, shownInProse } from "../markdown/marks.ts";
 import { type SessionUsage, usageLine } from "../reading/session-text.ts";
 
 export type Fact =
-  | { readonly is: "plain" | "model" | "tokens"; readonly text: string }
+  | { readonly is: "plain" | "model" | "tokens" | "advisor"; readonly text: string }
   | {
       readonly is: "branch";
       readonly name: string;
@@ -55,18 +55,23 @@ function changes(part: string) {
   return { name: trimmed(lead), added, removed, lead, tail: part.slice(open) };
 }
 
-// The mode mark, the advisor and the effort, which the footer writes around the model.
-const ASIDES = ["⚡ ", "⏸ ", "advisor ", "effort "];
+// The mode mark and the effort, which the footer writes around the model.
+const ASIDES = ["⚡ ", "⏸ ", "effort "];
+const MARKS = ["⚡ ", "⏸ "];
+const ADVISOR = "advisor ";
 
 /**
- * `line` by its parts. Each is marked as it is drawn (#298): the branch, which is monospace, as code, the others as prose. The first part
- * that is no mode mark, advisor or effort is the model: the footer writes it right after the mark.
+ * `line` by its parts, and the thread's `advisor` as a fact of its own. Each is marked as it is drawn (#298): the branch, which is monospace,
+ * as code, the others as prose. The first part that is no mode mark or effort is the model: the footer writes it right after the mark. The
+ * advisor comes from the thread's `settings`, whichever message carries them, and is drawn after the model, where the footer wrote it: an
+ * `advisor` part of the line itself is dropped, so that it shows once, and none for a thread whose settings name none.
  */
-export function sessionFacts(line: string): SessionFacts {
+export function sessionFacts(line: string | undefined, advisor?: string): SessionFacts {
   const parts: Fact[] = [];
   const written: string[] = [];
   let named = false;
-  for (const part of line.split(SEPARATOR)) {
+  for (const part of line === undefined ? [] : line.split(SEPARATOR)) {
+    if (part.startsWith(ADVISOR)) continue;
     const found = changes(part);
     if (found) {
       const { added, removed } = found;
@@ -88,6 +93,14 @@ export function sessionFacts(line: string): SessionFacts {
       parts.push({ is: "model", text });
     } else parts.push({ is: "plain", text });
     written.push(text);
+  }
+  if (advisor !== undefined) {
+    const text = shownInProse(`${ADVISOR}${advisor}`);
+    const model = parts.findIndex((part) => part.is === "model");
+    const marks = written.findIndex((part) => !MARKS.some((mark) => part.startsWith(mark)));
+    const at = model >= 0 ? model + 1 : marks < 0 ? written.length : marks;
+    parts.splice(at, 0, { is: "advisor", text });
+    written.splice(at, 0, text);
   }
   const right = parts.findIndex((part) => part.is === "context" || part.is === "tokens");
   return { parts, text: written.join(SEPARATOR), firstRight: right < 0 ? undefined : right };

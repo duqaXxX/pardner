@@ -46,7 +46,7 @@ closed when the start returns (`ThreadSession.connect`).
   and key are found, and what the daemon has not verified on Windows, is in the header of
   `src/agent/claude/trust.ts`.
 - The session asks the back end for a start with the thread's own directory, the thread's stored
-  session id to resume and its stored effort level: the `StartOptions` built in
+  session id to resume, its stored effort level and its stored advisor, none included (the Claude back end turns none into the overlay value `off`, so no settings file decides it): the `StartOptions` built in
   `ThreadSession.connect`. `ClaudeSession` makes the SDK's options of them
   (`ClaudeSession.#options`), adds the owner's own settings sources (user, project and local:
   `THREAD_SETTINGS_SOURCES`, which a probe's `ClaudeStartOptions` can replace), and four more make the session start as a terminal
@@ -171,7 +171,10 @@ closed when the start returns (`ThreadSession.connect`).
   `ThreadSession.switchBypass`). The mode `normal` applies and stores nothing, so the owner's own
   Claude Code settings decide, a folder that starts in bypass included; `bypass` is stored and
   applied as `/bypass on` does; `plan` goes through `applyMode` before the first turn and is not
-  stored (measured: "Plan set before the first prompt"). An effort the live session does not run at is
+  stored (measured: "Plan set before the first prompt"). The thread's stored advisor goes into
+  `StartOptions.advisor` on every start and resume (a resume does not keep what was set live), and
+  a new thread's channel default is applied after the connect with `AgentSession.setAdvisor` and
+  stored. An effort the live session does not run at is
   stored and set on the live session with `AgentSession.setEffort`: the Claude back end declares
   the capability `liveEffort`, and no session is reconnected for it (measured: "Effort set on a
   live session"). A back end without that capability would get a fresh session, which loses
@@ -199,7 +202,7 @@ closed when the start returns (`ThreadSession.connect`).
   through `ThreadSession.setBypass` when the choice differs from what the live session effectively
   runs (`ThreadSession.clientBypass`: the choice, or the folder's own bypass). The choice stays on
   the session until its first prompt is queued: whatever an unsent start applied (stored effort,
-  bypass, the agent session with its effort and model) is undone by `ThreadSession.forgetSetup`,
+  stored advisor, bypass, the agent session with its effort and model) is undone by `ThreadSession.forgetSetup`,
   called when the start fails, when a stop comes before the prompt is sent, when the same-folder
   hold cancels after the start, and before each new start, but `startChoice` is not, so the thread's
   next message applies the same choice again. A restart before the first turn keeps no choice: the

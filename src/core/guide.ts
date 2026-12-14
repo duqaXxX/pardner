@@ -15,6 +15,8 @@ export interface GuideOffer {
   readonly modelWord: string | null;
   /** The same for the effort level (`AgentWords.effort`), when the agent has levels; else null. */
   readonly effortWord: string | null;
+  /** The same for the advisor (`AgentWords.advisor`), when the agent has one; else null. */
+  readonly advisorWord: string | null;
   /** The agent has commands of its own (`commands`). */
   readonly commands: boolean;
   /** The agent asks questions (`questions`). */
@@ -94,6 +96,7 @@ export function guideText(names: Names, offered: GuideOffer): string {
   const defaults = [
     offered.modelWord === null ? null : `\`${COMMAND_PREFIX}${offered.modelWord} <name>\``,
     offered.effortWord === null ? null : `\`${COMMAND_PREFIX}${offered.effortWord} <level>\``,
+    offered.advisorWord === null ? null : `\`${COMMAND_PREFIX}${offered.advisorWord} <name>|off\``,
     offered.bypass ? `\`${COMMAND_PREFIX}${WORD.bypass} on|off\`` : null,
     offered.plan ? `\`${COMMAND_PREFIX}${WORD.plan} on|off\`` : null,
   ].flatMap((item) => (item === null ? [] : [item]));

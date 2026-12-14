@@ -43,7 +43,7 @@ let live: {
   refusedOpens: boolean;
   renames: number[][][];
   placed: Record<"area" | "first" | "short" | "tall" | "over" | "back", Rectangle>;
-  fit: { answer: { value?: unknown }; size: number[] };
+  fit: { answer: { value?: unknown }; size: number[]; area: Rectangle; bounds: Rectangle };
   closed: boolean;
   showMain: {
     shown: { value?: unknown };
@@ -169,13 +169,13 @@ test("a file with nothing to show opens no window and says only that the shape i
   assert.equal(live.refusedOpens, true);
 });
 
-test("a rename's window and Edit bot's are 420 wide and Channel Settings' 540, before and after they fit their page", () => {
+test("a rename's window and Edit bot's are 420 wide and Channel Settings' 680, before and after they fit their page", () => {
   const { height } = WINDOWS.form.size as { height: number };
   const each = (width: number) => [
     [width, height],
     [width, 210],
   ];
-  assert.deepEqual(live.renames, [each(420), each(420), each(420), each(540)]);
+  assert.deepEqual(live.renames, [each(420), each(420), each(420), each(680)]);
 });
 
 test("a window fits its page's height and closes itself", () => {
@@ -184,10 +184,20 @@ test("a window fits its page's height and closes itself", () => {
   assert.equal(live.closed, true);
 });
 
-test("a window that would grow past the screen's bottom is moved up, and one with room keeps its place", () => {
+test("a centred window stays in the middle of its screen when its page sets its height", () => {
+  const { area, bounds } = live.fit;
+  const at = JSON.stringify(live.fit);
+  assert.ok(Math.abs(bounds.y + bounds.height / 2 - (area.y + area.height / 2)) <= 1, at);
+  assert.ok(Math.abs(bounds.x + bounds.width / 2 - (area.x + area.width / 2)) <= 1, at);
+});
+
+test("a window that would grow past the screen's bottom is moved up, and a centred one stays centred", () => {
   const { area, first, short, tall, over, back } = live.placed;
   const at = JSON.stringify(live.placed);
-  assert.deepEqual([short.x, short.y], [first.x, first.y], at);
+  const middle = (r: Rectangle) => r.y + r.height / 2 - (area.y + area.height / 2);
+  assert.ok(Math.abs(middle(first)) <= 1 && Math.abs(middle(short)) <= 1, at);
+  assert.equal(short.x, first.x, at);
+  assert.ok(Math.abs(middle(tall)) <= 1, at);
   assert.ok(tall.y >= area.y && tall.y + tall.height <= area.y + area.height, at);
   assert.equal(tall.x, first.x, at);
   // Taller than the room there is, it starts at the top of it.

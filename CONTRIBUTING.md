@@ -268,7 +268,9 @@ page says: a clone of the prebuilt `Electron.app`, the app in `Contents/Resource
 preload built by Vite, the main process and the link compiled by `tsc` and the link's addon, all made by the
 pack in a folder it removes after, so it needs no earlier `npm run build:desktop` and packs no stale build), the names in
 `Info.plist`, the executable renamed, the fuses `runAsNode`, `nodeOptions`, `nodeCliInspect` and
-`grantFileProtocolExtraPrivileges` off and read back, then an ad hoc signature. Each `.app` is about 250
+`grantFileProtocolExtraPrivileges` off and read back, then an ad hoc signature. The `dev` set also writes the
+short commit of the checkout, when it is the root of a git work tree, as `build` in the app's manifest, which the sidebar and About show beside the version
+(`0.19.0 (dev abc1234)`); the `release` set writes none. Each `.app` is about 250
 MB; delete it after use. Both sets keep the data folder
 `~/Library/Application Support/<identifier>`.
 

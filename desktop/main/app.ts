@@ -34,7 +34,7 @@ import { createRouter, type Router, unbuilt } from "./router.ts";
 import { type PolicyName, pagesHandler } from "./scheme.ts";
 import { electronSystem } from "./system.ts";
 import { UPDATE_KEYS } from "./update-keys.ts";
-import { createVersions, UPDATES_NOTICE } from "./versions.ts";
+import { appBuild, createVersions, UPDATES_NOTICE } from "./versions.ts";
 import { logNotLoaded } from "./window.ts";
 import { createWindows } from "./windows.ts";
 
@@ -95,6 +95,8 @@ export interface Running {
 export async function start(options: Options = {}): Promise<Running | undefined> {
   // The folder is named by the identifier, as design D7 says: Electron names it by the app's name.
   app.setPath("userData", options.userData ?? join(app.getPath("appData"), manifest.identifier));
+  // The commit a development app was packed from; a release's manifest has none.
+  const build = appBuild(manifest);
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return undefined;
@@ -278,6 +280,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       appInfo: async () => ({
         name: app.getName(),
         version: app.getVersion(),
+        ...(build !== undefined && { build }),
         computerName: await ownName(),
         userName: await fullName(),
       }),

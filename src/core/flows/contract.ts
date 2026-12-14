@@ -23,20 +23,28 @@ export interface DefaultsFlow {
   set(
     channel: string,
     change:
-      | { readonly kind: "model" | "effort"; readonly word: string; readonly argument: string }
+      | {
+          readonly kind: "model" | "effort" | "advisor";
+          readonly word: string;
+          readonly argument: string;
+        }
       | { readonly kind: "bypass" | "plan"; readonly on: boolean },
     answers?: MessageId,
   ): Promise<void>;
   /**
-   * `/model <value>` or `/effort <value>` typed in the thread of `session` (`message`: the word's
-   * own message): checks the value against the session's models and sets it on the session
-   * once it is idle, then answers with a line that carries the thread's settings, or refuses it
-   * with none.
+   * `/model <value>`, `/effort <value>` or `/advisor [value]` typed in the thread of `session`
+   * (`message`: the word's own message): checks the value against the session's models and sets
+   * it on the session once it is idle, then answers with a line that carries the thread's
+   * settings, or refuses it with none. `/advisor` alone sets nothing and answers the same line.
    */
   thread(
     ref: ThreadRef,
     session: ThreadSession,
-    change: { readonly kind: "model" | "effort"; readonly word: string; readonly argument: string },
+    change: {
+      readonly kind: "model" | "effort" | "advisor";
+      readonly word: string;
+      readonly argument: string;
+    },
     message: MessageId,
   ): Promise<void>;
 }
@@ -98,7 +106,7 @@ export interface ResumeFlow {
 export interface ForkFlow {
   /**
    * `/fork` typed in the thread of `session` as the owner's `message`: once no turn runs there,
-   * copies the session into a new thread of the channel, which inherits its effort and bypass and
+   * copies the session into a new thread of the channel, which inherits its effort, advisor and bypass and
    * starts on `prompt` (empty: it waits for the owner's first message), and tells this thread.
    * A stop of this thread that comes before the copy is made (`ticket` aborts) cancels it, and
    * the ticket is released once the copy is made, so a later stop does not count the fork.

@@ -9,6 +9,7 @@ import { linear } from "../../support/linear-time.ts";
 
 const model = (text: string) => ({ is: "model", text }) as const;
 const plain = (text: string) => ({ is: "plain", text }) as const;
+const advisor = (text: string) => ({ is: "advisor", text }) as const;
 const tokens = (text: string) => ({ is: "tokens", text }) as const;
 const context = (percent: number) => ({ is: "context", percent }) as const;
 const branch = (name: string, added: number, removed: number) =>
@@ -49,7 +50,48 @@ test("the parts keep their order, and the model is the one to bold", () => {
     [plain("⏸ plan"), plain("effort high")],
     "no model known",
   );
-  assert.deepEqual(parts("advisor Opus · Sonnet"), [plain("advisor Opus"), model("Sonnet")]);
+});
+
+test("the advisor is a fact of the thread's settings, drawn after the model and once", () => {
+  const facts = (line: string | undefined, name?: string) => sessionFacts(line, name).parts;
+  assert.deepEqual(facts("⚡ bypass · Opus 5.5 · effort low · main (+1,-2)", "Haiku"), [
+    plain("⚡ bypass"),
+    model("Opus 5.5"),
+    advisor("advisor Haiku"),
+    plain("effort low"),
+    branch("main", 1, 2),
+  ]);
+  assert.deepEqual(
+    facts("Opus 5.5 · advisor Haiku · effort low", "Haiku"),
+    [model("Opus 5.5"), advisor("advisor Haiku"), plain("effort low")],
+    "the turn-end message's own `advisor` part is no second copy",
+  );
+  assert.deepEqual(
+    facts("Opus 5.5 · advisor Haiku · effort low"),
+    [model("Opus 5.5"), plain("effort low")],
+    "a thread whose settings name none shows none, whatever the text says",
+  );
+  assert.deepEqual(facts("advisor Opus · Sonnet"), [model("Sonnet")]);
+  assert.deepEqual(facts("⏸ plan · effort high", "Haiku"), [
+    plain("⏸ plan"),
+    advisor("advisor Haiku"),
+    plain("effort high"),
+  ]);
+  assert.deepEqual(facts(undefined, "Haiku"), [advisor("advisor Haiku")], "no line yet");
+  assert.deepEqual(facts(undefined), []);
+  assert.deepEqual(
+    facts("effort high", "Haiku"),
+    [advisor("advisor Haiku"), plain("effort high")],
+    "no model known",
+  );
+  const written = sessionFacts("Opus 5.5 · advisor Haiku · ctx 7%", "Haiku");
+  assert.equal(written.text, "Opus 5.5 · advisor Haiku · ctx 7%", "the tooltip names it once");
+  assert.equal(written.firstRight, 2, "the right side starts after the advisor");
+  assert.deepEqual(
+    sessionFacts("Opus 5.5", "Ha\u202Eiku").parts[1],
+    advisor("advisor Ha[U+202E]iku"),
+    "a name nobody trusted is marked",
+  );
 });
 
 test("a part the row does not know stays as written", () => {

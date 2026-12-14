@@ -10,6 +10,10 @@ const TOP_MARGIN = 40;
 /** How far down and right of the one before it the next window of a kind opens. */
 const CASCADE = 20;
 
+/** The height a window opens at: the one it asks, cut to the area where it is taller, and never below its least. */
+export const heightIn = (area: { height: number }, height: number, least: number): number =>
+  Math.max(least, Math.min(height, area.height));
+
 /** The top left of a window of `size` in `area`: centred, or under its top. One larger than the area keeps its top left in it. */
 export function placeIn(
   area: Rectangle,

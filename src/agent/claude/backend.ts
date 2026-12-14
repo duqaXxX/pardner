@@ -131,6 +131,7 @@ export const WORDS: AgentWords = Object.freeze({
   goalClear: GOAL_CLEAR,
   model: "model",
   effort: "effort",
+  advisor: "advisor",
 });
 
 /**

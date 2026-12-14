@@ -8,8 +8,10 @@
  * daemon that turn them into what the owner would see (`preview`, `gitState`). A scene reads the raw SDK only where its claim is about a raw shape the back end
  * hides, and says so.
  *
- * Sessions take no setting source, so nothing of the owner's settings, hooks or permission rules
- * is in play, and each works in a temporary folder whose transcripts the run removes again.
+ * No session reads the owner's settings, hooks or permission rules: most take no setting source,
+ * a few read a project file, or a user file under a scratch `HOME` and config folder, that a scene
+ * writes in its own temporary folder. Each works in a temporary folder whose transcripts the run
+ * removes again.
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID, type UUID } from "node:crypto";
@@ -138,6 +140,7 @@ export const SCENES: Readonly<Record<string, readonly string[]>> = {
   "ended subagent": ["P35"],
   "subagent hand-back": ["P41"],
   "held message": ["L10"],
+  "advisor off": ["P50"],
 };
 
 /** `text` without any path of this machine, one line, cut to `limit` characters. */
@@ -1898,6 +1901,64 @@ async function within<T>(work: Promise<T>, what: string): Promise<T> {
   }
 }
 
+/** What Claude Code's own `/advisor` with no argument answers for a state: `Advisor: <name or off>`. */
+const ADVISOR_ANSWER = /^Advisor: (\S.*)$/m;
+
+/**
+ * P50: `/advisor` with no argument, sent to three sessions in a folder whose project settings
+ * name an advisor: one with no overlay (the control: it names the file's advisor, so the file was
+ * read), one started with the overlay `"off"`, one that had the file's advisor and was then given
+ * `"off"` live. The answer is Claude Code's own and costs no model turn.
+ */
+export function judgeAdvisorOff(control: string, atStart: string, live: string): Observation {
+  const quoted = (answer: string) => JSON.stringify(answer.slice(0, 80));
+  const named = ADVISOR_ANSWER.exec(control)?.[1];
+  if (named === undefined || named === "off") {
+    return observation(false, false, `the control session answered ${quoted(control)}`);
+  }
+  const off = (answer: string) => ADVISOR_ANSWER.exec(answer)?.[1] === "off";
+  const failed = [
+    ...(off(atStart) ? [] : [`at a start it answered ${quoted(atStart)}`]),
+    ...(off(live) ? [] : [`live it answered ${quoted(live)}`]),
+  ];
+  return observation(true, failed.length === 0, failed.join("; "));
+}
+
+/**
+ * The three sessions of P50 over one project folder that names an advisor, each asked `/advisor`.
+ * No prompt reaches a model; the settings tiers other than the folder's are not read.
+ */
+async function advisorOff(s: Stage): Promise<Seen> {
+  const folder = join(s.root, "advisor-off");
+  await mkdir(join(folder, ".claude"), { recursive: true });
+  await writeFile(
+    join(folder, ".claude", "settings.json"),
+    JSON.stringify({ advisorModel: "opus" }),
+  );
+  const answer = async (live: Live): Promise<string> => {
+    const turn = await live.turn("/advisor");
+    return ofType(turn.events, "turn_ended")[0]?.finalText || writtenIn(turn.events);
+  };
+  const answers: string[] = [];
+  for (const [advisor, setLive] of [
+    [undefined, false],
+    [null, false],
+    [undefined, true],
+  ] as const) {
+    const live = await s.open(folder, {
+      settingsSources: ["project"],
+      ...(advisor !== undefined && { advisor }),
+    });
+    try {
+      if (setLive) await live.session.setAdvisor(null);
+      answers.push(await answer(live));
+    } finally {
+      await live.session.close();
+    }
+  }
+  return { P50: judgeAdvisorOff(answers[0] ?? "", answers[1] ?? "", answers[2] ?? "") };
+}
+
 /**
  * P37: the mode a session reports at its start. The control is a session whose settings file
  * names no mode: it reports `default`, so the mode of the other came from its file and not from
@@ -3110,6 +3171,7 @@ export async function runScenes(
       ["ended subagent", () => endedSubagent(s)],
       ["subagent hand-back", () => subagentHandback(s)],
       ["held message", () => heldMessage(s)],
+      ["advisor off", () => advisorOff(s)],
     ];
     try {
       s.main = await s.open(s.workdir);

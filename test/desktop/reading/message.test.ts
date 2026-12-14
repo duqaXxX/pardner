@@ -92,6 +92,8 @@ test("the words of the controls, and what each one hides and changes", () => {
     "/bind /srv/x",
     "/model a",
     "/effort b",
+    "/advisor opus",
+    "/advisor off",
   ])
     assert.equal(isControlWord(word), true, word);
   for (const word of [
@@ -102,6 +104,9 @@ test("the words of the controls, and what each one hides and changes", () => {
     "/model",
     "/model  ",
     "/effort a b",
+    "/advisor",
+    "/advisor ",
+    "/advisor a b",
     "/stop ",
     "stop",
     "",
@@ -118,6 +123,7 @@ test("the words of the controls, and what each one hides and changes", () => {
   assert.equal(changesSettings("/stop"), false);
   assert.equal(changesSettings("/bind /srv/x"), false);
   assert.equal(changesSettings("/model opus"), true);
+  assert.equal(changesSettings("/advisor off"), true);
 });
 
 // MARK: message threads
@@ -748,6 +754,19 @@ test("a call's body is cut into rows of 200 lines, a record in one", () => {
   assert.deepEqual(preview({ body: "a\r\nb" })?.rows, ["a\r\nb"], "a line end is \\n alone");
 });
 
+test("every advisor case of the bot-state vectors reads in the app as the codec reads it", () => {
+  const cases = fixture<{ name: string; op: string; text: string; output?: string }>(
+    "vectors",
+    "bot-state",
+  ).filter((c) => c.op === "state-read" && /advisor/.test(c.name));
+  assert.ok(cases.length >= 10, "the vectors name the advisor");
+  for (const c of cases) {
+    const state = read({ kind: 8, text: c.text }).channelState;
+    const written = c.output === undefined ? undefined : JSON.parse(c.output).defaults;
+    assert.deepEqual(state?.defaults, written, c.name);
+  }
+});
+
 test("a channel's state is read as the codec reads it, and a byte order mark refuses it", () => {
   const state = {
     folder: "/srv/demo",
@@ -902,6 +921,7 @@ test("a notice, and what leaves a thread's hint", () => {
   assert.equal(isNotice(read({ kind: 1, text: { markdown: "Stopped." } })), false);
   assert.equal(isNotice(read({ kind: 2, text: { text: "x" } })), false);
   assert.equal(leavesHint(read({ kind: 1, text: { say: "footer", markdown: "5s" } })), true);
+  assert.equal(leavesHint(read({ kind: 1, text: { say: "turn-end", markdown: "5s" } })), true);
   assert.equal(leavesHint(read({ kind: 1, text: { say: "title", markdown: "T" } })), true);
   assert.equal(leavesHint(read({ kind: 1, text: { say: "run", at: 5 } })), false);
   assert.equal(leavesHint(read({ kind: 1, text: { markdown: "x" } })), false);

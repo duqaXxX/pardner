@@ -85,6 +85,7 @@ const WORDS = [
   "message",
   "task",
   "footer",
+  "turn-end",
   "title",
   "run",
   "next",
@@ -268,6 +269,14 @@ test("no reader throws on a good view with one field replaced by a hostile value
       kind: 1,
       text: {
         say: "footer",
+        markdown: "5s",
+        usage: { at: 1, session: { percent: 1, resetsAt: null } },
+      },
+    }),
+    messageView({
+      kind: 1,
+      text: {
+        say: "turn-end",
         markdown: "5s",
         usage: { at: 1, session: { percent: 1, resetsAt: null } },
       },

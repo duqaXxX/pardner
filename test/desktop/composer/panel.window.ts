@@ -100,6 +100,15 @@ test("the foot offers a new thread and the bot's sessions, and addresses a new t
   assert.deepEqual(await texts(`${SELECT} option`), ["New thread", "Fix the parser", "go"]);
   assert.equal(await page.text(".pd-send-to-pick bdi"), "New thread");
   assert.equal(await page.style(SELECT, "cursor"), "pointer");
+  // The select lies invisible over the chip, which draws its own arrow: the menus' look stays off it.
+  assert.deepEqual(
+    [
+      await page.style(SELECT, "border-top-width"),
+      await page.style(SELECT, "padding-right"),
+      await page.style(SELECT, "background-image"),
+    ],
+    ["0px", "0px", "none"],
+  );
   const [address] = await called("addressDraft");
   assert.deepEqual(address, {
     place: { channel: talk.channel.id, panel: true },

@@ -290,6 +290,7 @@ export function wordFlow(
           plan: have.permissionModes.plan !== null,
           modelWord: have.models ? agent.words.model : null,
           effortWord: have.effortLevels.length > 0 ? agent.words.effort : null,
+          advisorWord: have.advisor ? agent.words.advisor : null,
           commands: have.commands,
           questions: have.questions,
           backgroundTasks: have.backgroundTasks,

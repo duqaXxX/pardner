@@ -141,6 +141,8 @@ const CONTROL_WORDS: ReadonlySet<string> = new Set([
   "/plan on",
   "/plan off",
 ]);
+/** The words the app's controls send with one value. */
+const VALUE_WORDS: ReadonlySet<string> = new Set(["/model", "/effort", "/advisor"]);
 const BIND_PREFIX = "/bind ";
 
 /** The word an earlier release sent to ask the bot what a channel's new threads start with: `/model` alone, at the top of a channel; history still holds it, so it stays a control there. In a thread a bare `/model` is the agent's own. */
@@ -150,11 +152,11 @@ export const ASKS_DEFAULTS = "/model";
 export const isBind = (text: string) =>
   text.startsWith(BIND_PREFIX) && !/^\p{White_Space}*$/u.test(text.slice(BIND_PREFIX.length));
 
-/** Whether `text` is a control word: one of the fixed words, `/bind` with a path, or `/model` or `/effort` with one value. */
+/** Whether `text` is a control word: one of the fixed words, `/bind` with a path, or `/model`, `/effort` or `/advisor` with one value. */
 export function isControlWord(text: string): boolean {
   if (CONTROL_WORDS.has(text) || isBind(text)) return true;
   const parts = text.split(" ");
-  return parts.length === 2 && (parts[0] === "/model" || parts[0] === "/effort") && parts[1] !== "";
+  return parts.length === 2 && VALUE_WORDS.has(parts[0] ?? "") && parts[1] !== "";
 }
 
 /** Whether a prompt's content fields mark a control: the flag is a JSON boolean (`1` is not one) and the text is a control word. `inThread` is whether its header names a thread. */
@@ -173,7 +175,7 @@ export function holdsControl(
 /** Whether the bot's answer to this word is hidden whatever it says: `/stop`'s effect is seen elsewhere. A word that changes a value has its confirmation read and not drawn, and its refusal drawn. */
 export const hidesAnswer = (text: string): boolean => text === "/stop";
 
-/** Whether the word changes the model, the effort or the mode of a thread or of a channel's new threads: `/stop` and `/bind` do not. */
+/** Whether the word changes the model, the effort, the advisor or the mode of a thread or of a channel's new threads: `/stop` and `/bind` do not. */
 export const changesSettings = (text: string): boolean => text !== "/stop" && !isBind(text);
 
 /** A file of an opened body, without the key that opens its blob. */
@@ -291,6 +293,8 @@ function readChannelState(o: Record<string, unknown>): ChannelState | undefined 
     return undefined;
   if (!fits(defaults.model, 1, 128, hiddenInName) || !fits(defaults.effort, 1, 32, hiddenInName))
     return undefined;
+  if (defaults.advisor !== undefined && !fits(defaults.advisor, 1, 128, hiddenInName))
+    return undefined;
   if (!Array.isArray(o.working) || o.working.length > MOST_WORKING || !o.working.every(isRoot))
     return undefined;
   // An optional JSON boolean, as the codec reads it: any other value (`null` too) leaves the whole item unread, where `applied` of an answer is skipped alone.
@@ -329,7 +333,7 @@ export interface Message {
   readonly bind?: Bind;
   /** A kind 8 whose content reads as a channel's state; absent for any other message and for a state the codec refuses. */
   readonly channelState?: ChannelState;
-  /** A kind 1 whose `say` is `footer`, `title`, `run` or `next`: what the session's bot says around its turn. It is still a `text` body, drawn so when it comes from anyone but the session's bot. */
+  /** A kind 1 whose `say` is `footer` (or `turn-end`, a later bot's word for it), `title`, `run` or `next`: what the session's bot says around its turn. It is still a `text` body, drawn so when it comes from anyone but the session's bot. */
   readonly sessionText?: SessionText;
   /** A kind 2 whose content says `"control": true` with one of the words the app's controls send. Whether it is the owner's is the reading's to decide: the prompt is never drawn. */
   readonly control: boolean;

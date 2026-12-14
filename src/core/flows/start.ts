@@ -12,7 +12,8 @@ import type { FlowDeps } from "./talk.ts";
 /**
  * What `session` starts with, field by field. A value the agent does not list reads as `default`
  * (`choiceOf`); an agent that lists no models takes an effort from its own levels, and a mode it
- * has no word for reads as `normal`.
+ * has no word for reads as `normal`. The advisor is kept as stored, by an agent that has one: a
+ * list that later lacks it is the agent's to ignore.
  */
 export function startChoice(deps: FlowDeps, session: ThreadSession): Choice {
   const wanted =
@@ -28,7 +29,8 @@ export function startChoice(deps: FlowDeps, session: ThreadSession): Choice {
     wanted.mode !== "normal" && capabilities.permissionModes[wanted.mode] === null
       ? "normal"
       : wanted.mode;
-  return { model: checked.model, effort, mode };
+  const advisor = capabilities.advisor ? wanted.advisor : undefined;
+  return { model: checked.model, effort, mode, ...(advisor !== undefined && { advisor }) };
 }
 
 /**

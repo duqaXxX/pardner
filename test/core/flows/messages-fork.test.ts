@@ -11,6 +11,7 @@ import type { ThreadRef } from "../../../src/chat/seam.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { hold, PLAIN_CAPABILITIES, PlainAgent, say } from "../../support/plain-agent.ts";
 import { MessagesWorld, PLAIN_NAMES, WithBypass, WithSessionTitle } from "./messages-world.ts";
+import { ModeAgent } from "./mode-agent.ts";
 
 /** The thread of the channel that is not `origin`, once the fork made it. */
 function copyOf(world: MessagesWorld, origin: ThreadRef): ThreadRef {
@@ -18,6 +19,30 @@ function copyOf(world: MessagesWorld, origin: ThreadRef): ThreadRef {
   assert.ok(other, "a second thread holds the copy");
   return { channel: other[0], thread: other[1] };
 }
+
+test("/fork copies the advisor of its origin, and the copy's session starts with it (#420)", async (t) => {
+  const agent = new ModeAgent({ models: true, advisor: true });
+  const world = await MessagesWorld.make(t, { agent });
+  const origin = await world.opened("the first task");
+  world.state.setAdvisor(origin.channel, origin.thread, "big");
+  await world.says("/fork look into the timeout", origin.thread);
+  await world.settle();
+  const ref = copyOf(world, origin);
+  assert.equal(world.state.thread(ref.channel, ref.thread)?.advisor, "big");
+  assert.equal(agent.starts.at(-1)?.advisor, "big", "the copy's start passes it");
+  assert.equal(world.state.thread(origin.channel, origin.thread)?.advisor, "big");
+});
+
+test("/fork of a thread with no advisor leaves the copy with none", async (t) => {
+  const agent = new ModeAgent({ models: true, advisor: true });
+  const world = await MessagesWorld.make(t, { agent });
+  const origin = await world.opened("the first task");
+  await world.says("/fork look into the timeout", origin.thread);
+  await world.settle();
+  const ref = copyOf(world, origin);
+  assert.equal(world.state.thread(ref.channel, ref.thread)?.advisor, null);
+  assert.equal(agent.starts.at(-1)?.advisor, null);
+});
 
 test("/fork <prompt> opens a thread whose session is a copy and starts it on the prompt", async (t) => {
   const agent = new WithBypass();

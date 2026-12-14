@@ -4,7 +4,12 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { botCards, EMPTY_LINE, FOOTER } from "../../../desktop/pages/settings/channel-model.ts";
+import {
+  botCards,
+  botsToSetUp,
+  EMPTY_LINE,
+  FOOTER,
+} from "../../../desktop/pages/settings/channel-model.ts";
 import {
   emptyReading,
   setOwn,
@@ -40,11 +45,11 @@ const word =
   };
 const bind = (bot: number, folder: string, state = "usable") =>
   word(bot, `/bind ${folder}`, bound(folder, state));
-const started = (bot: number, model: string, effort: string, mode: string) =>
+const started = (bot: number, model: string, effort: string, mode: string, advisor?: string) =>
   word(bot, `/model ${model}`, {
     say: "notice",
     markdown: "x",
-    defaults: { model, effort, mode },
+    defaults: { model, effort, mode, ...(advisor === undefined ? {} : { advisor }) },
   });
 const stated =
   (bot: number, folder: string, unbound?: boolean): Step =>
@@ -117,6 +122,21 @@ test("Starts reads not known yet until the bot has said, Default for default, an
   assert.equal(
     first(bind(MINI, A), started(MINI, "retired-model", "max", "bypass")).starts,
     "retired-model · Effort max · Bypass",
+  );
+});
+
+test("Starts names the advisor only while one is set, by the bot's name for it or by its value", () => {
+  assert.equal(
+    first(bind(MINI, A), started(MINI, "opus", "high", "normal", "opus")).starts,
+    "Opus 5.5 · Effort high · Normal · Advisor Opus 5.5",
+  );
+  assert.equal(
+    first(bind(MINI, A), started(MINI, "opus", "high", "normal", "retired-advisor")).starts,
+    "Opus 5.5 · Effort high · Normal · Advisor retired-advisor",
+  );
+  assert.equal(
+    first(bind(MINI, A), started(MINI, "opus", "high", "normal")).starts,
+    "Opus 5.5 · Effort high · Normal",
   );
 });
 
@@ -253,4 +273,42 @@ test("the empty state and the footer are Swift's words", () => {
     FOOTER,
     "Mention another bot in the channel to add it. Changes apply to new threads; threads already open keep what they use.",
   );
+});
+
+/** The world with the two bots' profiles carrying a `root`, as a bot of this release's do. */
+const ofThisRelease = (...steps: Step[]) => {
+  let read = reading(...steps);
+  for (const [bot, name] of [
+    [MINI, "mini"],
+    [PICO, "pico"],
+  ] as const)
+    read = takeProfile(read, {
+      do: "profile",
+      bot: filled(bot, 32),
+      profile: { name, models: MODELS, root: "/srv/code", folders: [] },
+    });
+  return { reading: read, devices: devices(), faulted: [] as string[] };
+};
+
+test("a channel offers a set-up of each active bot of this release that has no folder in it", () => {
+  assert.deepEqual(botsToSetUp(ofThisRelease(), CHANNEL_ID), [
+    { bot: MINI_ID, name: "mini", shownName: "mini", canSetUp: true },
+    { bot: PICO_ID, name: "pico", shownName: "pico", canSetUp: true },
+  ]);
+  assert.deepEqual(
+    botsToSetUp(ofThisRelease(bind(MINI, A)), CHANNEL_ID).map((offer) => offer.name),
+    ["pico"],
+    "a bot with a card is changed, not set up",
+  );
+  assert.deepEqual(botsToSetUp(world(), CHANNEL_ID), [], "an older bot has no root to list");
+});
+
+test("a set-up is offered but off while the channel takes none", () => {
+  const stuck = { ...ofThisRelease(), faulted: [CHANNEL_ID] };
+  assert.deepEqual(
+    botsToSetUp(stuck, CHANNEL_ID).map((offer) => offer.canSetUp),
+    [false, false],
+  );
+  const unread = { ...ofThisRelease(), devices: undefined };
+  assert.deepEqual(botsToSetUp(unread, CHANNEL_ID), [], "no device list, no active bot known");
 });

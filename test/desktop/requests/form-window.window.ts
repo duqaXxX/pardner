@@ -36,8 +36,8 @@ test("a first set-up opens one window, and asked again while it loads says it is
   assert.equal(live.opened, 1);
 });
 
-test("a set-up's window is 600 wide, as the Swift app's, and keeps it as it fits its page", () => {
-  assert.deepEqual(live.sized, [600, 310]);
+test("a set-up's window is 720 wide and keeps it as it fits its page", () => {
+  assert.deepEqual(live.sized, [720, 310]);
 });
 
 test("a form asked while one is open raises it and is dropped, with what a set-up is answered", () => {
@@ -47,6 +47,10 @@ test("a form asked while one is open raises it and is dropped, with what a set-u
     { value: { kind: "form", form: { is: "setup", ...setUp, mode: "first" } } },
     { value: null },
   ]);
+});
+
+test("a set-up opened from the channel's settings is being set up to a mention of its bot", () => {
+  assert.deepEqual(live.fromSettings, SETTING_UP);
 });
 
 test("a change of a set-up, or another form, is only busy to a set-up", () => {
@@ -75,7 +79,8 @@ test("only the settings form of the channel is replaced by its set-up", () => {
     value: { kind: "form", form: { is: "setup", ...setUp, mode: "change" } },
   });
   assert.deepEqual(live.tracked, [BUSY, 1], "the set-up is the one form window now");
-  assert.equal(live.silent, 4, "a settings form that closes tells nothing");
+  // The four of the first set-up and the change, and the closing of the one opened from the settings; the settings form's own closing adds none.
+  assert.equal(live.silent, 5, "a settings form that closes tells nothing");
   assert.deepEqual(live.answer, OPENED, "a composer's ask replaces them too");
 });
 

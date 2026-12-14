@@ -66,8 +66,8 @@ export interface UpdatesDeps {
 export interface UpdatesModel {
   get(): Versions;
   subscribe(listener: () => void): () => void;
-  /** The app's own version, which the main process reads from its manifest. */
-  setApp(version: string | undefined): void;
+  /** The app's own version and, for a development app, its commit, which the main process reads from its manifest. */
+  setApp(version: string | undefined, build?: string): void;
   /** The owner's Update of a bot: asked only for the newer version the last answer showed. */
   update(bot: Hex): void;
   stop(): void;
@@ -118,6 +118,7 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
   const listeners = new Set<() => void>();
   const offs: (() => void)[] = [];
   let app: string | undefined;
+  let appBuild: string | undefined;
   let stopped = false;
   let told = "";
   let current: Versions = { bots: [] };
@@ -180,7 +181,11 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
         asking: track !== undefined && isWaiting(track.act.snapshot()),
       };
     });
-    return { ...(app !== undefined && { app }), bots };
+    return {
+      ...(app !== undefined && { app }),
+      ...(appBuild !== undefined && { appBuild }),
+      bots,
+    };
   }
 
   function tell(): void {
@@ -335,8 +340,9 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    setApp(version) {
+    setApp(version, build) {
       app = version;
+      appBuild = build;
       tell();
     },
     update(bot) {

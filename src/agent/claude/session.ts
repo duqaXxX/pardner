@@ -39,7 +39,12 @@ import {
   type SessionEvent,
   type StartOptions,
 } from "../seam.ts";
-import { advisorModel, type ResolveSettings, type SettingsSource } from "./advisor.ts";
+import {
+  advisorAvailable,
+  advisorOverlay,
+  type ResolveSettings,
+  type SettingsSource,
+} from "./advisor.ts";
 import { CAPABILITIES } from "./capabilities.ts";
 import { DAEMON_SERVER, daemonServer } from "./daemon-tools.ts";
 import { GOAL_CLEAR, transcriptEvents } from "./goals.ts";
@@ -101,7 +106,10 @@ export interface QueryHandle extends AsyncIterable<unknown> {
   setPermissionMode(
     mode: SdkPermissionMode,
   ): Promise<SDKControlSetPermissionModeResponse | undefined>;
-  applyFlagSettings(settings: { effortLevel: EffortLevel | null }): Promise<void>;
+  applyFlagSettings(settings: {
+    effortLevel?: EffortLevel | null;
+    advisorModel?: string;
+  }): Promise<void>;
   initializationResult(): Promise<unknown>;
   getContextUsage(): Promise<unknown>;
   rewindFiles(userMessageId: string, options?: { dryRun?: boolean }): Promise<RewindFilesResult>;
@@ -354,6 +362,8 @@ export class ClaudeSession implements AgentSession {
   readonly #input = new AsyncQueue<SDKUserMessage>();
   readonly #query: QueryHandle;
   readonly #resolveSettings: ResolveSettings | undefined;
+  // The advisor the session runs with: what it started with, then what `setAdvisor` set.
+  #advisor: string | null;
   readonly #finished: Promise<void>;
   #closing = false;
   #ended = false;
@@ -396,6 +406,7 @@ export class ClaudeSession implements AgentSession {
     this.#exitGraceMs = exitGraceMs;
     this.#config = config;
     this.#resolveSettings = resolveSettings;
+    this.#advisor = config.advisor ?? null;
     this.events = this.#queue;
     this.#query = queryFunction({
       prompt: this.#input,
@@ -405,7 +416,8 @@ export class ClaudeSession implements AgentSession {
   }
 
   #options(requests: RequestHandler): Options {
-    const { folder, resume, model, effort, chrome, bare, variables, forkOf } = this.#config;
+    const { folder, resume, model, effort, chrome, bare, variables, forkOf, advisor } =
+      this.#config;
     const { resumeSessionAt, resumeDropsTurn } = this.#config;
     const server = bare ? undefined : daemonServer(this.#config.actions, this.#actionsEnd.signal);
     // Makes bypass possible, not active: `setPermissionMode` switches it on the live session.
@@ -431,7 +443,14 @@ export class ClaudeSession implements AgentSession {
       // The usage probe starts a session for each read and never resumes one: kept on disk, each
       // would leave a transcript in the owner's projects.
       ...(bare && { persistSession: false }),
-      ...(this.#config.disableHooks === true && { settings: { disableAllHooks: true } }),
+      // The overlay of this session alone: the hooks off for a probe, and the thread's advisor,
+      // always said when the caller passes one so that no settings file decides it.
+      ...((this.#config.disableHooks === true || advisor !== undefined) && {
+        settings: {
+          ...(this.#config.disableHooks === true && { disableAllHooks: true }),
+          ...(advisor !== undefined && { advisorModel: advisorOverlay(advisor) }),
+        },
+      }),
       ...(this.#config.strictMcp === true && { strictMcpConfig: true }),
       ...(server !== undefined && { mcpServers: { [DAEMON_SERVER]: server } }),
       ...(!bare && {
@@ -878,6 +897,15 @@ export class ClaudeSession implements AgentSession {
     await this.#ask(() => this.#query.applyFlagSettings({ effortLevel }));
   }
 
+  /**
+   * Live, for this session alone, writing no file (`applyFlagSettings`, measured 2026-12-14, SDK
+   * 0.3.341); it merges with the effort set before. A resume does not keep it.
+   */
+  async setAdvisor(advisor: string | null): Promise<void> {
+    await this.#ask(() => this.#query.applyFlagSettings({ advisorModel: advisorOverlay(advisor) }));
+    this.#advisor = advisor;
+  }
+
   /** The files as they were at the prompt, back or forward (the SDK's `rewindFiles`). */
   async restoreFiles(promptId: string, preview: boolean): Promise<FilesRestore> {
     return filesRestore(
@@ -889,15 +917,21 @@ export class ClaudeSession implements AgentSession {
     return contextUsageOf(await this.#ask(() => this.#query.getContextUsage()));
   }
 
-  /** Read from the settings files, with no request to the process: 8 to 14 ms (2026-10-28). */
+  /**
+   * The advisor this session was started with or last set, none when the tool is turned off in
+   * the settings or the environment: that is read from the settings files, with no request to the
+   * process (8 to 14 ms, 2026-10-28).
+   */
   async advisor(): Promise<string | null> {
+    if (this.#advisor === null) return null;
     const { folder, settingsSources, variables } = this.#config;
-    return advisorModel(
+    const available = await advisorAvailable(
       folder,
       settingsSources,
       sessionEnvironment(variables),
       this.#resolveSettings,
     );
+    return available ? this.#advisor : null;
   }
 
   async loaded(): Promise<LoadedContext> {

@@ -32,6 +32,8 @@ export interface Recorded {
   readonly models: (string | null)[];
   /** The efforts set on it while it ran, in order. */
   readonly efforts: (string | null)[];
+  /** The advisors set on it while it ran, in order. */
+  readonly advisors: (string | null)[];
   /** How many times it was interrupted. */
   interrupts: number;
 }
@@ -41,6 +43,8 @@ export interface ModeAgentOptions {
   readonly models?: readonly ModelInfo[] | true;
   /** An effort is set on a running process (`liveEffort`). */
   readonly live?: boolean;
+  /** The agent has an advisor (`advisor`, the word `advisor`). */
+  readonly advisor?: true;
   /** The agent has an automatic mode, which a folder's settings may start it in. */
   readonly auto?: boolean;
   /** The agent has a plan mode (`PLAN_MODE`). */
@@ -66,6 +70,8 @@ export class ModeAgent extends PlainAgent {
   readonly gates: Gates = {};
   /** `setModel` rejects with this. */
   modelFails: Error | null = null;
+  /** `setAdvisor` rejects with this, before the session takes the value. */
+  advisorFails: Error | null = null;
   /** The mode a process answers to a mode asked for, where it differs; `undefined` names none. */
   readonly answers = new Map<string, string | undefined>();
   /**
@@ -82,11 +88,12 @@ export class ModeAgent extends PlainAgent {
   inForce: string | null = null;
 
   constructor(options: ModeAgentOptions = {}) {
-    super(
-      options.models === undefined
-        ? {}
-        : { models: options.models === true ? PLAIN_MODELS : options.models },
-    );
+    super({
+      ...(options.models !== undefined && {
+        models: options.models === true ? PLAIN_MODELS : options.models,
+      }),
+      ...(options.advisor === true && { advisor: true as const }),
+    });
     const capabilities: Capabilities = {
       ...this.capabilities,
       liveEffort: options.live ?? false,
@@ -109,7 +116,7 @@ export class ModeAgent extends PlainAgent {
   }
 
   override async start(options: StartOptions, requests: RequestHandler) {
-    const record: Recorded = { modes: [], models: [], efforts: [], interrupts: 0 };
+    const record: Recorded = { modes: [], models: [], efforts: [], advisors: [], interrupts: 0 };
     this.recorded.push(record); // a start held at its gate is already on the record
     await this.gates.start?.wait();
     const session = await super.start(options, requests);
@@ -128,6 +135,14 @@ export class ModeAgent extends PlainAgent {
       session.setEffort = async (level) => {
         record.efforts.push(level);
         await this.gates.setEffort?.wait();
+      };
+    }
+    const setAdvisor = session.setAdvisor?.bind(session);
+    if (setAdvisor !== undefined) {
+      session.setAdvisor = async (advisor) => {
+        record.advisors.push(advisor);
+        if (this.advisorFails !== null) throw this.advisorFails;
+        await setAdvisor(advisor);
       };
     }
     session.contextUsage = async () => {

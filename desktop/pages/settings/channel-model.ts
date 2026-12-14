@@ -3,16 +3,18 @@
  * new threads start with and whether `Change…` is on, read from the bots' states and their answers to `/bind`. The window asks the bot
  * nothing. Pure.
  */
-import { canBind } from "../composer/model/setup.ts";
+import { canBind, needsSetup } from "../composer/model/setup.ts";
 import type { SetupWorld } from "../requests/setup/model.ts";
 import { shown, shownInProse } from "../shared/markdown/marks.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { Bind } from "../shared/reading/message.ts";
-import { senderName } from "../shared/reading/naming.ts";
+import { botName, isLabel, senderName } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import { DEFAULT_WORD, modeTitle, type SessionChoice } from "../shared/reading/session-settings.ts";
 
 export const EMPTY_LINE = "No bot is set up here. Mention one in the channel to set it up.";
+export const OFFERED_LINE =
+  "No bot is set up here yet. Set one up from the list, or mention it in the channel.";
 export const FOOTER =
   "Mention another bot in the channel to add it. Changes apply to new threads; threads already open keep what they use.";
 
@@ -33,19 +35,24 @@ export interface BotCard {
   readonly shownName: string;
   /** The folder as it is drawn: monospace text, so a hidden code point is its number. */
   readonly folder: string;
-  /** The model, the effort and the mode its new threads start with, or `not known yet`. */
+  /** The model, the effort, the mode and, while one is set, the advisor its new threads start with, or `not known yet`. */
   readonly starts: string;
   readonly state: string | undefined;
   readonly canChange: boolean;
 }
 
-/** `Opus 5.5 · Effort high · Normal`; a model the bot's list no longer holds shows as its value. */
+/** `Opus 5.5 · Effort high · Normal`, then ` · Advisor Haiku 5.5` while an advisor is set; a model the bot's list no longer holds shows as its value. */
 function startsWords(choice: SessionChoice | undefined, bot: Hex, reading: ReadingState): string {
   if (!choice) return "not known yet";
-  const listed = reading.profiles.get(bot)?.models.find((m) => m.value === choice.model);
+  const models = reading.profiles.get(bot)?.models;
+  const listed = models?.find((m) => m.value === choice.model);
   const model =
     choice.model === DEFAULT_WORD ? "Default" : shownInProse(listed?.name ?? choice.model);
-  return `${model} · Effort ${shownInProse(choice.effort)} · ${modeTitle(choice.mode)}`;
+  const advisor =
+    choice.advisor === undefined
+      ? ""
+      : ` · Advisor ${shownInProse(models?.find((m) => m.value === choice.advisor)?.name ?? choice.advisor)}`;
+  return `${model} · Effort ${shownInProse(choice.effort)} · ${modeTitle(choice.mode)}${advisor}`;
 }
 
 /**
@@ -74,10 +81,56 @@ export function botCards(
         devices?.rows.some((row) => row.id === bot && row.kind === "bot" && row.active) === true,
     };
   });
-  const key = (card: BotCard) => [card.name.toLowerCase(), card.bot] as const;
-  return cards.sort((a, b) => {
+  return byName(cards);
+}
+
+/** The bots in the order of their names, then of their ids. */
+function byName<T extends { readonly bot: Hex; readonly name: string }>(bots: T[]): T[] {
+  const key = (one: T) => [one.name.toLowerCase(), one.bot] as const;
+  return bots.sort((a, b) => {
     const [[name, id], [other, otherId]] = [key(a), key(b)];
     if (name !== other) return name < other ? -1 : 1;
     return id < otherId ? -1 : 1;
   });
+}
+
+/** A bot the window offers to set up in the channel. */
+export interface SetUpOffer {
+  readonly bot: Hex;
+  readonly name: string;
+  /** The name as it is drawn: a pairing label in quotes, as the set-up window draws it. */
+  readonly shownName: string;
+  readonly canSetUp: boolean;
+}
+
+/**
+ * The person's active bots of this release that have no folder in `channel`, by name. An older bot has no folder list to choose from and
+ * is left out, as a first mention leaves it out; a bot that has a card is changed there. The button is off where the channel takes no set-up.
+ */
+export function botsToSetUp(
+  world: Pick<SetupWorld, "reading" | "devices" | "faulted">,
+  channel: Hex,
+): readonly SetUpOffer[] {
+  const { reading, devices, faulted } = world;
+  const takes = canBind(devices, { faulted: [...faulted] }, channel);
+  const bound = reading.channels.get(channel)?.bound;
+  const offers = (devices?.rows ?? [])
+    .filter(
+      (row) =>
+        row.kind === "bot" &&
+        row.active &&
+        !bound?.has(row.id) &&
+        needsSetup(reading, channel, row.id),
+    )
+    .map((row): SetUpOffer => {
+      const name = botName(row.id, reading, row.label);
+      const label = isLabel(row.id, reading, row.label);
+      return {
+        bot: row.id,
+        name,
+        shownName: shownInProse(label ? `\u201c${name}\u201d` : name),
+        canSetUp: takes,
+      };
+    });
+  return byName(offers);
 }

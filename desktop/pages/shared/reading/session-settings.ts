@@ -11,11 +11,12 @@ const MODES: readonly unknown[] = ["normal", "plan", "bypass"];
 /** `default` stands for a model or a level left to the agent. */
 export const DEFAULT_WORD = "default";
 
-/** A model, an effort level and a mode. */
+/** A model, an effort level and a mode, and the advisor's model name; absent for off. */
 export interface SessionChoice {
   readonly model: string;
   readonly effort: string;
   readonly mode: SessionMode;
+  readonly advisor?: string;
 }
 
 /** What a channel starts from, and what the app shows until the bot has said otherwise. */
@@ -29,13 +30,16 @@ export const INITIAL_CHOICE: SessionChoice = {
 export const modeTitle = (mode: SessionMode): string =>
   mode.charAt(0).toUpperCase() + mode.slice(1);
 
-/** The `defaults` of a bot's notice or the `settings` of its line: the three fields together, or `undefined`. */
+/** The `defaults` of a bot's notice or the `settings` of its line: the three fields together, and the optional advisor (absent is off; a value that is no text, or is empty, leaves the whole choice unread), or `undefined`. */
 export function readChoice(value: unknown): SessionChoice | undefined {
   if (!isRecord(value)) return undefined;
-  const { model, effort, mode } = value;
+  const { model, effort, mode, advisor } = value;
   if (typeof model !== "string" || model === "" || typeof effort !== "string" || effort === "")
     return undefined;
-  return MODES.includes(mode) ? { model, effort, mode: mode as SessionMode } : undefined;
+  if (advisor !== undefined && (typeof advisor !== "string" || advisor === "")) return undefined;
+  return MODES.includes(mode)
+    ? { model, effort, mode: mode as SessionMode, ...(advisor !== undefined && { advisor }) }
+    : undefined;
 }
 
 /** The `settings` of the bot's line to `/model`, `/effort`, `/bypass` or `/plan` in a thread, and of its footer: what the session runs with, and the thread's stored bypass switch, which `mode` hides while plan runs. */
@@ -93,6 +97,26 @@ export function modelOptions(models: readonly ProfileModel[], current: string): 
   return out;
 }
 
+/** The advisor picker's value for none: `/advisor off` is the word, and no model is called that. */
+export const ADVISOR_OFF = "off";
+
+/**
+ * Off, then the models of the list without its default entry (the bot refuses it as an advisor), the first of a repeated value only; `current`
+ * when it is not there, so that a picker never shows another.
+ */
+export function advisorOptions(
+  models: readonly ProfileModel[],
+  current: string | undefined,
+): Option[] {
+  const out: Option[] = [{ value: ADVISOR_OFF, name: "Off" }];
+  for (const m of models)
+    if (m.value !== DEFAULT_WORD && !out.some((o) => o.value === m.value))
+      out.push({ value: m.value, name: m.name });
+  if (current !== undefined && !out.some((o) => o.value === current))
+    out.push({ value: current, name: current });
+  return out;
+}
+
 /** The levels `model` takes behind Default, with `current` added when it is not one; `undefined` for a model the list says takes none. */
 export function effortOptions(
   models: readonly ProfileModel[],
@@ -124,6 +148,7 @@ export function settleChoice(
 export const SessionWord = {
   model: (value: string): string => `/model ${value}`,
   effort: (level: string): string => `/effort ${level}`,
+  advisor: (model: string | undefined): string => `/advisor ${model ?? ADVISOR_OFF}`,
 
   /** The word that reaches `mode` whatever the thread runs, for a thread that has reported nothing yet: a `/bypass` word ends plan too, so Normal is `/bypass off`. */
   mode(mode: SessionMode): string {
@@ -151,6 +176,7 @@ export const SessionWord = {
     const { choice } = settings;
     if (command === "/model") return choice.model === argument;
     if (command === "/effort") return choice.effort === argument;
+    if (command === "/advisor") return (choice.advisor ?? ADVISOR_OFF) === argument;
     if (command === "/bypass") {
       return argument === "on"
         ? choice.mode === "bypass"
