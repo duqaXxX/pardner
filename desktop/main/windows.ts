@@ -12,7 +12,7 @@ import {
 import { endsPairing } from "./composer-drafts.ts";
 import { createContentStore } from "./content-store.ts";
 import type { MainTarget, Windows } from "./handlers.ts";
-import { cascadeFrom, heightIn, placeIn } from "./os/window-place.ts";
+import { CENTRED_WITHIN, cascadeFrom, heightIn, placeIn } from "./os/window-place.ts";
 import type { Router } from "./router.ts";
 import { createWindow, logNotLoaded } from "./window.ts";
 
@@ -397,8 +397,8 @@ export function createWindows(options: {
       const was = window.getBounds();
       // A window opens at a guessed height, placed by it: one still in the middle of its screen is kept there at the real height.
       const centred =
-        Math.abs(was.y + was.height / 2 - (area.y + area.height / 2)) <= 1 &&
-        Math.abs(was.x + was.width / 2 - (area.x + area.width / 2)) <= 1;
+        Math.abs(was.y + was.height / 2 - (area.y + area.height / 2)) <= CENTRED_WITHIN &&
+        Math.abs(was.x + was.width / 2 - (area.x + area.width / 2)) <= CENTRED_WITHIN;
       window.setContentSize(window.getContentSize()[0] ?? 0, height);
       const bounds = window.getBounds();
       if (centred) {

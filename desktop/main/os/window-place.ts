@@ -5,6 +5,13 @@
  */
 import type { Rectangle } from "electron";
 
+/**
+ * How far from the middle of its screen, in points, a window still counts as centred when its page sets its height: the screen's work area
+ * moves by a point or two while an app starts (679 then 677 high on the CI runner), which moves the middle by up to a point and a half
+ * with the rounding of a placement.
+ */
+export const CENTRED_WITHIN = 3;
+
 /** The room left above a window placed at the top, which grows downward. */
 const TOP_MARGIN = 40;
 /** How far down and right of the one before it the next window of a kind opens. */
