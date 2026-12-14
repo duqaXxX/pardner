@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- A window opens with the page's own background colour in the theme in use, so Settings, Channel Settings and the other windows no longer show a white flash before the page appears (the menu bar panel is left as it was). In the bot's set-up window the note under `Advisor` runs the whole width of the form, the `Normal`, `Plan` and `Bypass` segments are half as wide again, and the note under them sits 8 points lower. No protocol, relay or bot change.
+
 ## [0.20.0] - 2026-12-14
 
 ### Added

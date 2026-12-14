@@ -391,6 +391,58 @@ test("the advisor picker offers Off and the bot's models, says what a consultati
   assert.deepEqual(await problems(page), []);
 });
 
+test("the advisor's hint takes the form's width, and each mode segment is half as wide again as its text asks", async () => {
+  await open({ folder: API });
+  const [hint, field] = [await rect(page, ".pd-setup-hint"), await rect(page, ".pd-setup-field")];
+  assert.ok(Math.abs(hint.right - field.right) <= 1, "the hint runs to the form's right edge");
+  // A clone of each segment at the width its text and padding ask for: the segment is 1.5 times that.
+  const widths = await page.eval<{ own: number; asked: number }[]>(
+    `[...document.querySelectorAll(".pd-setup-modes span")].map((el) => {
+      const clone = el.cloneNode(true);
+      clone.style.width = "fit-content";
+      el.parentElement.append(clone);
+      const asked = clone.getBoundingClientRect().width;
+      clone.remove();
+      return { own: el.getBoundingClientRect().width, asked };
+    })`,
+  );
+  // Each picker's label stands left of its menu, on the same row, and the menus start in one column.
+  const rows = await page.eval<
+    { label: string; label_x: number; label_top: number; menu_x: number; menu_top: number }[]
+  >(
+    `[...document.querySelectorAll(".pd-setup-pickers select")].map((menu) => {
+      const label = menu.labels[0].getBoundingClientRect();
+      const box = menu.getBoundingClientRect();
+      return { label: menu.labels[0].textContent, label_x: label.left, label_top: label.top, menu_x: box.left, menu_top: box.top };
+    })`,
+  );
+  assert.deepEqual(
+    rows.map((row) => row.label),
+    ["Model", "Effort", "Advisor"],
+  );
+  for (const row of rows) {
+    assert.ok(
+      Math.abs(row.label_top - row.menu_top) <= 8,
+      `${row.label} is on its menu's row: ${JSON.stringify(rows)}`,
+    );
+    assert.ok(
+      row.label_x + 40 <= row.menu_x,
+      `${row.label} is left of its menu: ${JSON.stringify(rows)}`,
+    );
+  }
+  assert.equal(
+    new Set(rows.map((row) => row.menu_x)).size,
+    1,
+    `the menus share a column: ${JSON.stringify(rows)}`,
+  );
+  // The line under the mode segments has room between it and them.
+  const [modes, help] = [await rect(page, ".pd-setup-modes"), await rect(page, ".pd-setup-help")];
+  assert.ok(help.top - modes.bottom >= 16, `${help.top - modes.bottom} points under the segments`);
+  assert.equal(widths.length, 3);
+  for (const { own, asked } of widths)
+    assert.ok(Math.abs(own - asked * 1.5) <= 1, JSON.stringify(widths));
+});
+
 test("a bot that told no model has its pickers off, with the reason", async () => {
   await open({ models: false });
   assert.deepEqual(
