@@ -234,18 +234,18 @@ test("the context usage lists the skills a session loaded, and its memory files"
 test("a listed session crosses with its title, branch, size and last change", () => {
   const listed = listedSession({
     sessionId: "68da9311-0000-4000-8000-000000000001",
-    summary: "Fix the footer",
+    summary: "Fix the turn-end message",
     lastModified: 1791600000000,
     fileSize: 20480,
-    customTitle: "footer",
-    firstPrompt: "the footer is wrong",
+    customTitle: "turn-end",
+    firstPrompt: "the turn-end message is wrong",
     gitBranch: "main",
     cwd: "/home/dev/project",
   });
   assert.deepEqual(listed, {
     id: "68da9311-0000-4000-8000-000000000001",
-    title: "Fix the footer",
-    customTitle: "footer",
+    title: "Fix the turn-end message",
+    customTitle: "turn-end",
     branch: "main",
     size: 20480,
     lastModified: 1791600000000,

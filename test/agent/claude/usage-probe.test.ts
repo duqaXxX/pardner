@@ -69,7 +69,7 @@ test("the probe asks /usage and reads the limits off the answer", LIMIT, async (
 });
 
 // The daemon paces the back end on a monotonic clock, which counts from the process's start: a
-// reset dated on it lands in 1970, and the footer counts every reset down to `0m`.
+// reset dated on it lands in 1970, and the turn-end message counts every reset down to `0m`.
 test("the probe dates a reset on the wall clock, not on the clock it waits on", LIMIT, async () => {
   const sdk = new FakeSdk({ turns: [sdkRecords("usage")] });
   const clock = new FakeClock();
@@ -176,7 +176,7 @@ test("an answer that holds no limits reads as none", LIMIT, async () => {
   await probe.close();
 });
 
-// A read that comes after the daemon's last close (a footer refresh a listener in flight still
+// A read that comes after the daemon's last close (a turn-end message refresh a listener in flight still
 // asks for) would start a Claude Code process nobody closes.
 test("a stopped probe closes its session and starts no other", LIMIT, async () => {
   const sdk = new FakeSdk({ turns: [sdkRecords("usage")] });

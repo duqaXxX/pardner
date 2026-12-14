@@ -3,7 +3,7 @@
  * capabilities are all false (no native streaming, no reactions, no activity line, no session
  * index, no file upload, no line for the owner alone) unless a test asks for command suggestions,
  * and it implements every required member of the chat seam for real. It is written against the seam and the core's port alone, and places the
- * footer and the list by a rule of its own model.
+ * turn-end message and the list by a rule of its own model.
  *
  * `memoryChat()` is a registry entry that is also the handle on what the provider it builds
  * holds, and on the people a test plays:
@@ -108,7 +108,7 @@ export interface MemoryChatOptions {
   readonly threadIds?: "own" | "opening";
   /**
    * False for a chat that cannot rewrite a message once its reply ended: the list of what still
-   * runs is not drawn, and the session's footer is a message of its own.
+   * runs is not drawn, and the session's turn-end message is a message of its own.
    */
   readonly edits?: boolean;
   /**
@@ -117,7 +117,7 @@ export interface MemoryChatOptions {
    */
   readonly writeDelay?: number;
   /**
-   * A reply is its rows, as on the relay chat (`Room.relayRows`): each new text, line or footer takes
+   * A reply is its rows, as on the relay chat (`Room.relayRows`): each new text, line or turn-end message takes
    * the next position of the room, and `last` holds when no other message of the thread, whoever
    * wrote it and of whatever kind, sits after the reply's newest row.
    */

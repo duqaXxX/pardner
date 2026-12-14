@@ -27,7 +27,7 @@ function setup(
   state.openThread(CHANNEL, THREAD, "session-1");
   const agent = {
     capabilities: { sessionTitles: true },
-    sessionTitle: options.title ?? (async () => "Fix the footer"),
+    sessionTitle: options.title ?? (async () => "Fix the turn-end message"),
   } as unknown as AgentBackend;
   const chat = {
     capabilities: { threadTitles: true },
@@ -59,7 +59,7 @@ test("a second session object reading an already titled root keeps nothing over 
       firstKept();
     } else {
       await afterFirst;
-      await keep?.("Fix the footer");
+      await keep?.("Fix the turn-end message");
     }
   });
   await Promise.all([world.make().refresh(), world.make().refresh()]);
@@ -109,7 +109,7 @@ test("a title read that resolves after the stop touches neither the chat nor the
     {
       title: async () => {
         await gate;
-        return "Fix the footer";
+        return "Fix the turn-end message";
       },
     },
   );
@@ -168,6 +168,6 @@ test("a chat that never calls keep stores nothing of the root", async (t) => {
     titles.push(title);
   });
   await world.make().refresh();
-  assert.deepEqual(titles, ["Fix the footer"]);
+  assert.deepEqual(titles, ["Fix the turn-end message"]);
   assert.equal(world.state.thread(CHANNEL, THREAD)?.rootPrompt, null);
 });

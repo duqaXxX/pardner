@@ -48,8 +48,8 @@ import type {
   SessionEvent,
 } from "../src/agent/seam.ts";
 import { ResumeRefused, RewindRefused } from "../src/agent/seam.ts";
-import { gitState } from "../src/core/footer.ts";
 import { Previews, resuming } from "../src/core/reply/previews.ts";
+import { gitState } from "../src/core/turn-end.ts";
 import { isRecord, records } from "../src/values.ts";
 import { CLAIMS, type Observation, observation } from "./claims.ts";
 import { notOffered, UNAVAILABLE } from "./commands.ts";

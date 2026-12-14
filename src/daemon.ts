@@ -69,7 +69,6 @@ import { buildFlows } from "./core/flows/flows.ts";
 import { rewriteRestartNotice } from "./core/flows/notices.ts";
 import { repair } from "./core/flows/repair.ts";
 import { FolderWatch } from "./core/folder-watch.ts";
-import { UsageCache } from "./core/footer.ts";
 import { Holds } from "./core/hold.ts";
 import {
   configDirOf,
@@ -91,6 +90,7 @@ import { trustedBy } from "./core/sessions/directory.ts";
 import { SessionManager } from "./core/sessions/manager.ts";
 import { StateError, type StateModules, StateStore } from "./core/state.ts";
 import { namesOf } from "./core/texts.ts";
+import { UsageCache } from "./core/turn-end.ts";
 import { checkEvery, UPDATE_CHECK_SECONDS, UPDATE_RETRY_SECONDS, Updates } from "./core/updates.ts";
 import { getLogger } from "./log.ts";
 import { REGISTRY, type Registry } from "./registry.ts";
@@ -373,7 +373,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
   const environment = options.environment ?? process.env;
   if (instance.name === null) delete environment[INSTANCE_VARIABLE];
   else environment[INSTANCE_VARIABLE] = instance.name;
-  // Wall time for what is dated (a reply's footer, the page's hours), the monotonic clock for
+  // Wall time for what is dated (a reply's turn-end message, the page's hours), the monotonic clock for
   // what is paced.
   const wall = options.clock ?? systemClock;
   const steady = options.clock ?? monotonicClock;

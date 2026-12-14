@@ -132,7 +132,7 @@ async function playTheContinuedAgent(
   return [h, session];
 }
 
-/** A reply without the memory chat's own lines: the `[complete]` calls and the footer. */
+/** A reply without the memory chat's own lines: the `[complete]` calls and the turn-end message. */
 function plain(text: string): string {
   return text
     .split("\n")

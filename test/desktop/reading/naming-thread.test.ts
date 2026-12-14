@@ -19,7 +19,7 @@ import {
   takeViews,
 } from "../../../desktop/pages/shared/reading/reading.ts";
 import { usageLine } from "../../../desktop/pages/shared/reading/session-text.ts";
-import { isFooter, isRunLine, type Thread } from "../../../desktop/pages/shared/reading/thread.ts";
+import { isRunLine, isTurnEnd, type Thread } from "../../../desktop/pages/shared/reading/thread.ts";
 import { filled, hexOf, messageView } from "./fixtures.ts";
 
 const ALICE = 2;
@@ -134,10 +134,10 @@ test("a title of the bot names the thread and is no reply", () => {
   assert.equal(threadTitle(s.thread), "fix the tests", "the root's first line before any");
   s.answer();
   const last = s.thread.lastReply;
-  s.say("title", "Fix the footer", BOT, {}, 1_700_000_900_000);
+  s.say("title", "Fix the turn-end message", BOT, {}, 1_700_000_900_000);
   s.say("title", "", BOT, {}, 1_700_000_950_000);
-  assert.equal(threadTitle(s.thread), "Fix the footer");
-  assert.equal(s.thread.sessionTitle, "Fix the footer", "an empty title is ignored");
+  assert.equal(threadTitle(s.thread), "Fix the turn-end message");
+  assert.equal(s.thread.sessionTitle, "Fix the turn-end message", "an empty title is ignored");
   assert.equal(replies(s.thread), 1);
   assert.equal(s.thread.lastReply, last, "a title does not move the last reply");
   s.say("title", "Rename it");
@@ -162,31 +162,31 @@ test("a title from another sender changes nothing", () => {
   assert.equal(replies(s.thread), 1, "drawn as a plain text");
 });
 
-test("a footer is a line under the reply and no reply", () => {
+test("a turn-end message is a line under the reply and no reply", () => {
   const s = new Session();
   s.answer();
-  s.say("footer", "4m 12s", BOT, {}, 1_700_000_800_000);
+  s.say("turn-end", "4m 12s", BOT, {}, 1_700_000_800_000);
   assert.equal(replies(s.thread), 1);
   assert.equal(s.thread.lastReply, 1_700_000_800_000, "it moves the last reply");
-  assert.ok(isFooter(s.thread, s.lastMessage));
-  s.say("footer", "", BOT, { session: "Opus 5.5" });
+  assert.ok(isTurnEnd(s.thread, s.lastMessage));
+  s.say("turn-end", "", BOT, { session: "Opus 5.5" });
   assert.equal(s.thread.items.length, 2, "none when its length is empty");
 });
 
-test("a footer from a member's device is a plain text", () => {
+test("a turn-end message from a member's device is a plain text", () => {
   const s = new Session();
-  s.say("footer", "4m 12s", BOB, { session: "⚡ bypass", usage: windowUsage(5, 9) });
+  s.say("turn-end", "4m 12s", BOB, { session: "⚡ bypass", usage: windowUsage(5, 9) });
   assert.equal(replies(s.thread), 1);
-  assert.equal(isFooter(s.thread, s.lastMessage), false);
+  assert.equal(isTurnEnd(s.thread, s.lastMessage), false);
   assert.equal(s.thread.session, undefined);
   assert.equal(s.thread.costUsage, undefined);
 });
 
 test("the header's line is the newest end's, and an end without one leaves it", () => {
   const s = new Session();
-  s.say("footer", "1s", BOT, { session: "Opus 5.5" });
-  s.say("footer", "2s", BOT, { session: "⚡ bypass · Opus 5.5 · ctx 34%" });
-  s.say("footer", "3s");
+  s.say("turn-end", "1s", BOT, { session: "Opus 5.5" });
+  s.say("turn-end", "2s", BOT, { session: "⚡ bypass · Opus 5.5 · ctx 34%" });
+  s.say("turn-end", "3s");
   assert.equal(s.thread.session, "⚡ bypass · Opus 5.5 · ctx 34%");
 });
 
@@ -205,12 +205,12 @@ test("the replies count one answer once, a run of unreadable messages once and n
 
 // MARK: the account's line
 
-test("the bot's row is its own report and no footer moves it", () => {
+test("the bot's row is its own report and no turn-end message moves it", () => {
   const first = new Session();
   first.usage(2_000, 80);
-  first.say("footer", "1s", BOT, { usage: windowUsage(3_000, 5) });
+  first.say("turn-end", "1s", BOT, { usage: windowUsage(3_000, 5) });
   const second = new Session("fix", 2, first.state);
-  second.say("footer", "1s", BOT, { usage: windowUsage(4_000, 10) });
+  second.say("turn-end", "1s", BOT, { usage: windowUsage(4_000, 10) });
   assert.equal(windows(second.state.usages).get(BOT_ID)?.session?.percent, 80);
   second.usage(1_000, 7);
   assert.equal(windows(second.state.usages).get(BOT_ID)?.session?.percent, 7);
@@ -219,14 +219,18 @@ test("the bot's row is its own report and no footer moves it", () => {
 test("a cost alone is a usage of the thread and of the bot's report, never its windows", () => {
   const s = new Session();
   s.usage(1_000, 10);
-  s.say("footer", "1s", BOT, { usage: costUsage(2_000, 1.84) });
-  assert.equal(windows(s.state.usages).get(BOT_ID)?.at, 1_000, "the footer's cost is the thread's");
+  s.say("turn-end", "1s", BOT, { usage: costUsage(2_000, 1.84) });
+  assert.equal(
+    windows(s.state.usages).get(BOT_ID)?.at,
+    1_000,
+    "the turn-end message's cost is the thread's",
+  );
   assert.equal(s.thread.costUsage?.cost, 1.84);
   assert.equal(apiBots(s.state.usages).size, 0, "a bot is an API bot by its own report");
   s.usage(3_000, undefined, 1.84);
   assert.equal(windows(s.state.usages).get(BOT_ID), undefined, "no window");
   assert.deepEqual([...apiBots(s.state.usages)], [BOT_ID]);
-  s.say("footer", "1s", BOT, { usage: costUsage(1_500, 9) });
+  s.say("turn-end", "1s", BOT, { usage: costUsage(1_500, 9) });
   assert.equal(s.thread.costUsage?.cost, 1.84, "the thread's newest by its own time");
 });
 
@@ -248,7 +252,7 @@ const line = (
 
 test("the cost is the thread's own and API seen is the bot's", () => {
   const first = new Session();
-  first.say("footer", "1s", BOT, { usage: costUsage(1_763_999_820_000, 1.84) });
+  first.say("turn-end", "1s", BOT, { usage: costUsage(1_763_999_820_000, 1.84) });
   first.usage(1_763_999_820_000, undefined, 1.84);
   const second = new Session("fix", 2, first.state);
   assert.equal(second.thread.costUsage, undefined);
@@ -256,7 +260,7 @@ test("the cost is the thread's own and API seen is the bot's", () => {
   assert.equal(line(first), "API · $1.84 this session");
   assert.equal(line(second), "API", "another thread's cost is not this thread's");
   assert.equal(line(second, undefined, { place: "bots" }), "API");
-  second.say("footer", "1s", BOT, { usage: costUsage(1_763_999_900_000, 0.5) });
+  second.say("turn-end", "1s", BOT, { usage: costUsage(1_763_999_900_000, 0.5) });
   assert.equal(line(second), "API · $0.50 this session");
 });
 
@@ -265,8 +269,8 @@ test("the rows of the account's line", () => {
   assert.equal(line(s), undefined, "no account and nothing seen: no line, not API");
   assert.equal(line(s, "Claude Max"), "Claude Max", "a plan with no window read");
   assert.equal(line(s, "Claude Max", { profileRead: false }), undefined);
-  s.say("footer", "1s", BOT, { usage: windowUsage(1_763_999_820_000, 40) });
-  assert.equal(line(s, "Claude Max"), "Claude Max", "a footer is no report of the bot");
+  s.say("turn-end", "1s", BOT, { usage: windowUsage(1_763_999_820_000, 40) });
+  assert.equal(line(s, "Claude Max"), "Claude Max", "a turn-end message is no report of the bot");
   s.usage(1_763_999_820_000, 40);
   assert.equal(line(s, "Claude Max"), "Claude Max · 5h 40%");
   assert.equal(line(s, "Claude Max", { now: 1_764_000_600_001 }), "Claude Max · 5h 40%");
@@ -313,13 +317,13 @@ test("the hint is the newest guess of the bot and no reply", () => {
 test("the hint does not depend on whether the guess or the work's end lands first", () => {
   const s = watched();
   s.answer();
-  s.say("footer", "4s");
+  s.say("turn-end", "4s");
   s.next();
   assert.equal(s.thread.hint, "run the tests");
   const t = watched();
   t.answer();
   t.next();
-  t.say("footer", "4s");
+  t.say("turn-end", "4s");
   t.say("title", "Watch the build");
   assert.equal(t.thread.hint, "run the tests", "a work's end and a title of the bot leave it");
 });
@@ -331,7 +335,7 @@ test("any later item clears the hint", () => {
     ["a run line", (s) => s.run()],
     ["a text of the bot", (s) => s.say("say", "Anything else?")],
     ["a text of another sender", (s) => s.say("say", "hello", BOB)],
-    ["a work's end of another sender", (s) => s.say("footer", "4s", BOB)],
+    ["a work's end of another sender", (s) => s.say("turn-end", "4s", BOB)],
   ];
   for (const [name, act] of later) {
     const s = watched();
@@ -351,7 +355,7 @@ test("a guess made before a prompt already in the thread is stale", () => {
   assert.equal(s.thread.hint, undefined);
   // The bot's run line and work's end between the prompt and the guess do not make it fresh.
   s.run();
-  s.say("footer", "4s");
+  s.say("turn-end", "4s");
   s.next();
   assert.equal(s.thread.hint, undefined);
   s.answer("Done again.");
@@ -363,7 +367,7 @@ test("a guess after a run line and a work's end stands when the item before is t
   const s = watched();
   s.answer();
   s.run();
-  s.say("footer", "4s");
+  s.say("turn-end", "4s");
   s.next();
   assert.equal(s.thread.hint, "run the tests");
 });

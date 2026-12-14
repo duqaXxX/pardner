@@ -28,11 +28,10 @@ import { ResumeRefused, type SessionEvent } from "../../../../src/agent/seam.ts"
 import {
   type Activity,
   ChatError,
-  type FooterFields,
   type Reply,
   type TaskUpdate,
+  type TurnEndFields,
 } from "../../../../src/chat/seam.ts";
-import { formatTokens } from "../../../../src/core/footer.ts";
 import { resolvePath } from "../../../../src/core/paths.ts";
 import type { TurnRenderer } from "../../../../src/core/reply/renderer.ts";
 import { APPROVE, type Outcome } from "../../../../src/core/requests.ts";
@@ -54,6 +53,7 @@ import { ThreadSession } from "../../../../src/core/sessions/session.ts";
 import { asked, Turn } from "../../../../src/core/sessions/turn.ts";
 import { StateStore } from "../../../../src/core/state.ts";
 import * as texts from "../../../../src/core/texts.ts";
+import { formatTokens } from "../../../../src/core/turn-end.ts";
 import { setLevel, setWriter } from "../../../../src/log.ts";
 import { shellQuote } from "../../../../src/text.ts";
 import { AsyncEvent } from "../../../support/fake-clock.ts";
@@ -83,7 +83,6 @@ import {
   closedLines,
   eachChat,
   expectedTurns,
-  footers,
   inside,
   isReport,
   isToolResult,
@@ -103,6 +102,7 @@ import {
   systemRecord,
   toolCards,
   toolUseOf,
+  turnEnds,
   withResult,
   withTaskStatus,
 } from "./helpers.ts";
@@ -183,12 +183,12 @@ test("a turn replies in the thread and records the session", async (t) => {
   const result = turnMessages.at(-1);
   assert.ok(isResult(result));
   assert.equal(thread(h).sessionId, recordOf(result)?.session_id);
-  // The one reply ended, and its end carries no footer yet.
+  // The one reply ended, and its end carries no turn-end message yet.
   assert.equal(replyCount(h), 1);
   assert.ok(written.every((message) => !message.unfinished));
   await h.idle();
-  // The session has ended: the footer closes the reply, by an edit.
-  assert.deepEqual(footers(h), [true]);
+  // The session has ended: the turn-end message closes the reply, by an edit.
+  assert.deepEqual(turnEnds(h), [true]);
 });
 
 test("the client is launched as the design says", async (t) => {
@@ -485,7 +485,7 @@ test("stop denies pending and interrupts", async (t) => {
   const [asked] = h.room.requests();
   assert.ok(asked !== undefined, "the approval is on offer");
   assert.equal(await session.stop(), true);
-  // The answer to the stop waits for the reply it cut short: it sits under its footer.
+  // The answer to the stop waits for the reply it cut short: it sits under its turn-end message.
   await session.stopLanded();
   assert.ok(turn.done.isSet);
   assert.equal(h.clients[0]?.interrupts, 1);
@@ -940,7 +940,7 @@ test("resolve directory follows a link before the `..` after it", POSIX_ONLY, (t
 // `Agent "..." finished`) or its card, never a tool line; a command's end is said by its line,
 // which closes in place, and the report holds only the agent's words (#166).
 
-test("a command s report has no end text, its line says the end, and takes the footer", async (t) => {
+test("a command s report has no end text, its line says the end, and takes the turn-end message", async (t) => {
   const [first, notice, injected] = splitBackground();
   const h = memoryHarnessFor(t)({ turns: [first] });
   await (await h.session().submit("start it")).done.wait();
@@ -952,9 +952,9 @@ test("a command s report has no end text, its line says the end, and takes the f
   // The command's line closes in place and says how it ended: no end text of the bot (#166).
   assert.ok(typeof summary === "string" && !report.includes(summary), report);
   assert.ok(closedLines(h).length > 0, "the command's line closed");
-  // The task has now fully ended (report in, nothing else owed): the reply ends, with its footer.
+  // The task has now fully ended (report in, nothing else owed): the reply ends, with its turn-end message.
   assert.ok(noStreamOpen(h));
-  assert.deepEqual(footers(h), [true]);
+  assert.deepEqual(turnEnds(h), [true]);
 });
 
 test("a report turn s writes debounce like any other reply", async (t) => {
@@ -982,7 +982,7 @@ test("a report turn s writes debounce like any other reply", async (t) => {
   assert.ok(writes > 0 && writes <= 3, `${writes} text writes for one report turn (no debounce)`);
 });
 
-test("an owner answer behind a wrong guess takes the footer once the report wait is over", async (t) => {
+test("an owner answer behind a wrong guess takes the turn-end message once the report wait is over", async (t) => {
   const [first, notice] = splitBackground();
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
@@ -996,7 +996,7 @@ test("an owner answer behind a wrong guess takes the footer once the report wait
   await h.clock.advance(INJECTED_TURN_WAIT);
   await h.until(() => session.idle);
   await h.sleep(3);
-  assert.deepEqual(footers(h), [true], "under the app's last message");
+  assert.deepEqual(turnEnds(h), [true], "under the app's last message");
 });
 
 // A background agent's end, as the SDK delivered it (recorded 2026-09-24): its summary is the
@@ -1342,9 +1342,9 @@ test("a report whose target already closed out gets its own reply", async (t) =>
   assert.ok(h.bodies().slice(1).some(isReport)); // the report got a reply of its own
 });
 
-test("a report in a reply of its own gets the footer of its end and the reply above keeps its own", async (t) => {
-  // The reply that started the task ended, with its footer, when the wait for the report ran
-  // out: the session had ended. The report starts new work, and its reply ends with a footer too.
+test("a report in a reply of its own gets the turn-end message of its end and the reply above keeps its own", async (t) => {
+  // The reply that started the task ended, with its turn-end message, when the wait for the report ran
+  // out: the session had ended. The report starts new work, and its reply ends with a turn-end message too.
   const [first, notice, injected] = splitBackground();
   const ended = notice.filter(notNotification);
   const notification = notice.filter((item) => !notNotification(item));
@@ -1358,19 +1358,19 @@ test("a report in a reply of its own gets the footer of its end and the reply ab
   await h.clock.advance(INJECTED_TURN_WAIT);
   await h.until(() => a.closedOut, 1.0);
   await h.idle();
-  await h.sleep(3); // the footer is an edit, which waits its debounce
-  assert.deepEqual(footers(h), [true]); // the session ended: the first reply has its footer
+  await h.sleep(3); // the turn-end message is an edit, which waits its debounce
+  assert.deepEqual(turnEnds(h), [true]); // the session ended: the first reply has its turn-end message
   h.clients[0]?.inject([...notification, ...injected]);
   await h.until(() => h.replies().some(isReport));
   await h.until(() => !session.busy);
   await h.idle();
   await h.sleep(3); // the edit waits its debounce, as every change to an ended reply does
-  assert.deepEqual(footers(h), [true, true]);
-  // The footer of the first reply stayed where it was.
+  assert.deepEqual(turnEnds(h), [true, true]);
+  // The turn-end message of the first reply stayed where it was.
   assert.equal(h.room.written(h.channel).filter((message) => message.kind === "reply").length, 2);
 });
 
-test("each end of the whole session keeps its footer, whatever sits between the replies", async (t) => {
+test("each end of the whole session keeps its turn-end message, whatever sits between the replies", async (t) => {
   // The reply above the report is here an owner's turn that did not start the task; the task's
   // own reply has the owner's prompt below it.
   const [first, notice, injected] = splitBackground();
@@ -1388,18 +1388,18 @@ test("each end of the whole session keeps its footer, whatever sits between the 
   await (await session.submit("something else")).done.wait();
   await h.idle();
   await h.sleep(3);
-  assert.deepEqual(footers(h), [true, true]);
+  assert.deepEqual(turnEnds(h), [true, true]);
   h.clients[0]?.inject([...notification, ...injected]);
   await h.until(() => h.replies().some(isReport));
   await h.until(() => !session.busy);
   await h.idle();
   await h.sleep(3);
-  // Each end of the session drew its footer where the app's last message was then.
-  assert.deepEqual(footers(h), [true, true, true]);
+  // Each end of the session drew its turn-end message where the app's last message was then.
+  assert.deepEqual(turnEnds(h), [true, true, true]);
 });
 
-test("a lost process ends the reply, then draws the footer by an edit written at once", async (t) => {
-  // A lost process ends the replies first and draws the footer after, by an edit.
+test("a lost process ends the reply, then draws the turn-end message by an edit written at once", async (t) => {
+  // A lost process ends the replies first and draws the turn-end message after, by an edit.
   const [first] = splitBackground();
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
@@ -1408,20 +1408,20 @@ test("a lost process ends the reply, then draws the footer by an edit written at
   await h.until(() => inside(session).client === null);
   await h.until(() => session.idle);
   await h.idle();
-  assert.deepEqual(footers(h), [true]); // written at once, no debounce for a close to flush
+  assert.deepEqual(turnEnds(h), [true]); // written at once, no debounce for a close to flush
   await session.close();
-  assert.deepEqual(footers(h), [true]);
+  assert.deepEqual(turnEnds(h), [true]);
 });
 
-test("an owner's next prompt leaves the footer of the reply above it", async (t) => {
+test("an owner's next prompt leaves the turn-end message of the reply above it", async (t) => {
   const tools = sdkMessages("tools");
   const h = memoryHarnessFor(t)({ turns: [tools, tools] });
   const session = h.session();
   await (await session.submit("first")).done.wait();
-  await h.idle(); // the session ends: the footer is drawn before the next prompt
+  await h.idle(); // the session ends: the turn-end message is drawn before the next prompt
   await (await session.submit("second")).done.wait();
   await h.idle();
-  assert.deepEqual(footers(h), [true, true]);
+  assert.deepEqual(turnEnds(h), [true, true]);
 });
 
 test("the unreported expiry timer does not outlive close", async (t) => {
@@ -1561,10 +1561,10 @@ test("a report turn keeps the reply it renders into open while the expiry sweeps
   h.clients[0]?.inject(injected.slice(3));
   await h.until(() => target.closedOut, 3.0);
   await h.until(() => noStreamOpen(h), 2.0);
-  // the report turn's footer, not the first's: the last reply is the one it rendered into
+  // the report turn's turn-end message, not the first's: the last reply is the one it rendered into
   const shown = at(replyTexts(h), -1);
   assert.ok(shown.split("\n").some((line) => line.startsWith("worked ·")));
-  assert.equal(formatTokens(lastFooter(h)?.sessionTokens ?? 0), "49.2k");
+  assert.equal(formatTokens(lastTurnEnd(h)?.sessionTokens ?? 0), "49.2k");
 });
 
 test("an owner prompt sent during the expiry s work runs after it", async (t) => {
@@ -1843,7 +1843,7 @@ test("the list follows the thread's last reply at rest", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [first, sdkMessages("tools")] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  // The first reply waits for the task and rests: it holds the list, above its footer.
+  // The first reply waits for the task and rests: it holds the list, above its turn-end message.
   await h.until(() => runningTitle(at(replyTexts(h), 0)) === "1 shell still running");
   await (await session.submit("next")).done.wait();
   // The new, unrelated reply ended below it: the list moved to it, and the first shows none.
@@ -1873,17 +1873,17 @@ test("two prompts in a row: the last reply rests for the first command and takes
   // the second reply has nothing of its own pending, but it is the last reply and the first
   // command still runs: it rests, to take that command's report
   assert.equal(replyCount(h), 2);
-  assert.deepEqual(footers(h), [false, false]);
+  assert.deepEqual(turnEnds(h), [false, false]);
   h.clients[0]?.inject([...notice, ...injected]);
   // The first reply is no longer the last thing in the thread: the report renders into the
-  // second, which then ends, and the first stops in place with it. One footer, under the last
+  // second, which then ends, and the first stops in place with it. One turn-end message, under the last
   // message.
   await h.until(() => session.idle);
   await h.sleep(3);
   assert.equal(replyCount(h), 2);
   assert.ok(h.bodies().some(isReport));
-  assert.equal(footers(h).filter(Boolean).length, 1, "the session ended with the report");
-  assert.equal(footers(h).at(-1), true);
+  assert.equal(turnEnds(h).filter(Boolean).length, 1, "the session ended with the report");
+  assert.equal(turnEnds(h).at(-1), true);
   assert.ok(noStreamOpen(h), "both replies ended");
 });
 
@@ -2068,7 +2068,7 @@ test("a shutdown during an active turn with a background task ends both replies"
 
 test("an idle close ends a reply that still waited for its task", async (t) => {
   // An idle close (like a restart or SessionGone) stops the still-open stream at once and puts
-  // the footer under it, which the close flushes.
+  // the turn-end message under it, which the close flushes.
   const [first] = splitBackground();
   const h = memoryHarnessFor(t)({ turns: [first] });
   const session = h.session();
@@ -2077,7 +2077,7 @@ test("an idle close ends a reply that still waited for its task", async (t) => {
   assert.ok(!noStreamOpen(h), "the reply still waits for its task");
   await session.close(texts.ENDED_IDLE);
   assert.ok(noStreamOpen(h));
-  assert.deepEqual(footers(h), [true]);
+  assert.deepEqual(turnEnds(h), [true]);
   assert.deepEqual(posted(h), []);
 });
 
@@ -2308,13 +2308,13 @@ test("a path the system refuses to look at names no folder", async () => {
   );
 });
 
-/** The fields of the footer the last `showFooter` carried: what the core decided it says. */
-function lastFooter(h: Harness): FooterFields | undefined {
-  return h.room.calls("showFooter").at(-1)?.args[0] as FooterFields | undefined;
+/** The fields of the turn-end message the last `showTurnEnd` carried: what the core decided it says. */
+function lastTurnEnd(h: Harness): TurnEndFields | undefined {
+  return h.room.calls("showTurnEnd").at(-1)?.args[0] as TurnEndFields | undefined;
 }
 
-/** The parts of the footer line the last reply ends with, which the chat draws from the fields. */
-function footerParts(h: Harness): string[] {
+/** The parts of the turn-end message line the last reply ends with, which the chat draws from the fields. */
+function turnEndParts(h: Harness): string[] {
   const line = replyTexts(h)
     .at(-1)
     ?.split("\n")
@@ -2322,16 +2322,16 @@ function footerParts(h: Harness): string[] {
   return line?.split(" · ") ?? [];
 }
 
-/** The effort the last footer shows, with the level the last turn ran at beside the agent's word. */
+/** The effort the last turn-end message shows, with the level the last turn ran at beside the agent's word. */
 function effortShown(h: Harness): string | null | undefined {
-  const footer = lastFooter(h);
-  if (footer === undefined) return undefined;
-  return footer.effortObserved === null
-    ? footer.effort
-    : `${footer.effort} (${footer.effortObserved})`;
+  const turnEnd = lastTurnEnd(h);
+  if (turnEnd === undefined) return undefined;
+  return turnEnd.effortObserved === null
+    ? turnEnd.effort
+    : `${turnEnd.effort} (${turnEnd.effortObserved})`;
 }
 
-test("the footer carries the session's latest estimated cost, and a result with none keeps it", async (t) => {
+test("the turn-end message carries the session's latest estimated cost, and a result with none keeps it", async (t) => {
   const tools = sdkMessages("tools");
   const last = recordOf(tools.at(-1));
   assert.ok(last !== null);
@@ -2344,13 +2344,13 @@ test("the footer carries the session's latest estimated cost, and a result with 
   const session = h.session();
   await (await session.submit("one")).done.wait();
   await h.idle();
-  const cost = lastFooter(h)?.sessionCost;
+  const cost = lastTurnEnd(h)?.sessionCost;
   assert.equal(typeof cost, "number");
   assert.ok((cost as number) > 0);
   await (await session.submit("two")).done.wait();
   await h.idle();
   assert.equal(
-    lastFooter(h)?.sessionCost,
+    lastTurnEnd(h)?.sessionCost,
     cost,
     "a zeroed error result does not replace the total",
   );
@@ -2358,7 +2358,7 @@ test("the footer carries the session's latest estimated cost, and a result with 
 
 // The plan the agent reported at connect decides, as the bot's profile does: a limits reading kept
 // from before a login switch never hides the cost of an account with no plan (D3-B1).
-test("the footer carries a cost only for an account the agent reported with no plan", async (t) => {
+test("the turn-end message carries a cost only for an account the agent reported with no plan", async (t) => {
   const run = async (plan: string | undefined, usagePlan: string | null) => {
     const account: Record<string, string> = { email: "alice@example.com" };
     if (plan !== undefined) account.subscriptionType = plan;
@@ -2369,13 +2369,13 @@ test("the footer carries a cost only for an account the agent reported with no p
     h.usageAccount = { name: "alice@example.com", plan: usagePlan };
     await (await h.session().submit("one")).done.wait();
     await h.idle();
-    return lastFooter(h)?.sessionCost;
+    return lastTurnEnd(h)?.sessionCost;
   };
   assert.equal(typeof (await run(undefined, "Claude Max")), "number", "a stale plan in the limits");
   assert.equal(await run("Claude Max", null), null, "a plan at connect");
 });
 
-test("the footer follows an effort set from the chat", async (t) => {
+test("the turn-end message follows an effort set from the chat", async (t) => {
   const effortTurn = withResult(
     sdkMessages("usage"),
     "Set effort level to high (this session only): Comprehensive",
@@ -2384,9 +2384,9 @@ test("the footer follows an effort set from the chat", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [effortTurn, sdkMessages("tools")] });
   const session = h.session();
   await (await session.submit("/effort high")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
+  await h.idle(); // the turn-end message is drawn once the session has ended
   await (await session.submit("next")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
+  await h.idle(); // the turn-end message is drawn once the session has ended
   assert.equal(effortShown(h), "high");
 });
 
@@ -2395,7 +2395,7 @@ function withStopHook(turn: readonly Item[], hookInput: JsonObject): Item[] {
   return [...turn.slice(0, -1), hookRun(hookInput), at(turn, -1)];
 }
 
-test("the footer shows the effort claude code reports", async (t) => {
+test("the turn-end message shows the effort claude code reports", async (t) => {
   // A top-level effortLevel in the settings does not decide the level (Opus 5.5 ignores the
   // user's): the level Claude Code runs at is the one its Stop hook reports.
   const hookInput = sdkJson("stop-hook") as JsonObject;
@@ -2403,25 +2403,25 @@ test("the footer shows the effort claude code reports", async (t) => {
   mkdirSync(join(h.tmpPath, ".claude"));
   writeFileSync(join(h.tmpPath, ".claude", "settings.json"), '{"effortLevel": "high"}');
   await (await h.session().submit("list the files")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
+  await h.idle(); // the turn-end message is drawn once the session has ended
   assert.equal(effortShown(h), "auto (medium)");
 });
 
-test("the footer says auto, with no level, until claude code reports one", async (t) => {
+test("the turn-end message says auto, with no level, until claude code reports one", async (t) => {
   // A local command's turn (`/usage`) runs no Stop hook: the level is not known yet. A session
   // that never fixed a level is at the terminal's `auto`.
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("usage")] });
   await (await h.session().submit("/usage")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
+  await h.idle(); // the turn-end message is drawn once the session has ended
   assert.equal(effortShown(h), "auto");
 });
 
-test("the footer says not supported when claude code reports no effort", async (t) => {
+test("the turn-end message says not supported when claude code reports no effort", async (t) => {
   // Claude Code leaves the field out when the model takes no effort parameter.
   const { effort: _effort, ...hookInput } = sdkJson("stop-hook") as JsonObject;
   const h = memoryHarnessFor(t)({ turns: [withStopHook(sdkMessages("tools"), hookInput)] });
   await (await h.session().submit("list the files")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
+  await h.idle(); // the turn-end message is drawn once the session has ended
   assert.equal(effortShown(h), "not supported");
   assert.ok((await h.session().status()).includes("Effort: `not supported`"));
 });
@@ -2481,7 +2481,7 @@ test("a session that never fixed a level shows the level of each turn after auto
   assert.equal(effortShown(h), "auto (medium)");
 });
 
-test("the footer follows the effort commands and the level a turn ran at", async (t) => {
+test("the turn-end message follows the effort commands and the level a turn ran at", async (t) => {
   // The sequence seen in the chat on 2026-10-16: setup low, /effort medium, /effort auto, then a prompt whose
   // Stop hook reports medium. The terminal reads `auto (currently medium)` for the last.
   const command = (output: string) => withResult(sdkMessages("usage"), output, "effort");
@@ -2557,11 +2557,11 @@ test("an effort set before a restart is not carried over", async (t) => {
     { turns: [withStopHook(sdkMessages("tools"), sdkJson("stop-hook") as JsonObject)] },
   );
   await (await h.session().submit("/effort low")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
+  await h.idle(); // the turn-end message is drawn once the session has ended
   assert.equal(effortShown(h), "low");
   await h.restart();
   await (await h.session().submit("next")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
+  await h.idle(); // the turn-end message is drawn once the session has ended
   assert.equal(effortShown(h), "medium");
 });
 
@@ -2584,7 +2584,7 @@ test("an approval the chat refuses to show is denied and logged", async (t) => {
   assert.ok(line?.includes("ratelimited"));
 });
 
-test("a footer that fails to build still ends the reply", async (t) => {
+test("a turn-end message that fails to build still ends the reply", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] });
   // The lookup `gitState` makes of the back end fails, which is the one part of it the session
   // supplies, and `gitState` lets any failure but its own timeout through.
@@ -2595,13 +2595,13 @@ test("a footer that fails to build still ends the reply", async (t) => {
   await turn.done.wait();
   assert.equal(replyCount(h), 1);
   assert.ok(noStreamOpen(h), "the reply ended");
-  // Only the git part of the footer is missing: the footer itself still follows the end.
+  // Only the git part of the turn-end message is missing: the turn-end message itself still follows the end.
   await h.idle();
-  assert.deepEqual(footers(h), [true]);
-  assert.equal(lastFooter(h)?.branch, null);
+  assert.deepEqual(turnEnds(h), [true]);
+  assert.equal(lastTurnEnd(h)?.branch, null);
 });
 
-test("a usage entry without a token count still gets a footer", async (t) => {
+test("a usage entry without a token count still gets a turn-end message", async (t) => {
   const messages = sdkMessages("tools");
   const result = recordOf(messages.at(-1));
   assert.ok(result !== null && isResult(messages.at(-1)));
@@ -2613,8 +2613,8 @@ test("a usage entry without a token count still gets a footer", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [[...messages.slice(0, -1), trimmed]] });
   const turn = await h.session().submit("list the files");
   await turn.done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.sessionTokens, 1500);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.sessionTokens, 1500);
 });
 
 test("a context usage failure is logged", async (t) => {
@@ -2706,14 +2706,14 @@ test("bypass from the folder s own settings shows and turns off", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools"), sdkMessages("tools")], info });
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.bypass, true);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.bypass, true);
   await session.setBypass(false);
   assert.equal(h.clients[0]?.modes.at(-1), "default");
   assert.ok((await session.status()).includes("Mode: `default`"));
   await (await session.submit("again")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.bypass, false);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.bypass, false);
 });
 
 test("/plan off in a folder whose settings start in plan returns to the default mode", async (t) => {
@@ -2728,7 +2728,7 @@ test("/plan off in a folder whose settings start in plan returns to the default 
   assert.ok((await session.status()).includes("Mode: `default`"));
 });
 
-test("the footer shows plan in place of bypass while planning, and bypass again after", async (t) => {
+test("the turn-end message shows plan in place of bypass while planning, and bypass again after", async (t) => {
   const h = memoryHarnessFor(t)({
     turns: [sdkMessages("tools"), sdkMessages("tools"), sdkMessages("tools")],
   });
@@ -2738,14 +2738,14 @@ test("the footer shows plan in place of bypass while planning, and bypass again 
   await session.switchPlan(true);
   await (await session.submit("again")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.planning, true);
+  assert.equal(lastTurnEnd(h)?.planning, true);
   // Plan is shown in place of bypass.
-  assert.ok(footerParts(h).includes("plan") && !footerParts(h).includes("bypass"));
+  assert.ok(turnEndParts(h).includes("plan") && !turnEndParts(h).includes("bypass"));
   await session.switchPlan(false);
   await (await session.submit("third")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.bypass, true);
-  assert.ok(footerParts(h).includes("bypass") && !footerParts(h).includes("plan"));
+  assert.equal(lastTurnEnd(h)?.bypass, true);
+  assert.ok(turnEndParts(h).includes("bypass") && !turnEndParts(h).includes("plan"));
 });
 
 test("a stored bypass off is sent when the agent reports no mode, with one line in the log", async (t) => {
@@ -2784,10 +2784,10 @@ test("a thread claude code started in auto mode says so in status only", async (
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
   assert.deepEqual(h.clients[0]?.modes, []); // the daemon set no mode of its own
-  // The footer marks bypass alone: with it off, the mode is on `/status`.
-  await h.idle(); // the footer is drawn once the session has ended
-  const footer = lastFooter(h);
-  assert.ok(footer !== undefined && !footer.bypass && !footer.planning);
+  // The turn-end message marks bypass alone: with it off, the mode is on `/status`.
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  const turnEnd = lastTurnEnd(h);
+  assert.ok(turnEnd !== undefined && !turnEnd.bypass && !turnEnd.planning);
   assert.ok((await session.status()).includes("Mode: `auto`"));
 });
 
@@ -2799,14 +2799,14 @@ test("bypass off returns an auto thread to auto", async (t) => {
   const session = h.session();
   await session.setBypass(true);
   await (await session.submit("list the files")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.bypass, true);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.bypass, true);
   await session.setBypass(false);
   assert.deepEqual(h.clients[0]?.modes, ["bypassPermissions", "auto"]);
   assert.ok((await session.status()).includes("Mode: `auto`"));
   await (await session.submit("again")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.bypass, false);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.bypass, false);
 });
 
 test("bypass off lands on default when claude code refuses auto", async (t) => {
@@ -2829,8 +2829,8 @@ test("bypass off lands on default when claude code refuses auto", async (t) => {
   assert.equal(thread(h).bypass, false);
   assert.ok((await session.status()).includes("Mode: `default`"));
   await (await session.submit("list the files")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.bypass, false);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.bypass, false);
 });
 
 test("bypass off that no mode accepts is not recorded", async (t) => {
@@ -2931,17 +2931,17 @@ test("open returns none when the channel is unbound", (t) => {
   assert.equal(h.manager.open("C000OTHER", THREAD), null);
 });
 
-test("the footer names the bound folder", async (t) => {
+test("the turn-end message names the bound folder", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] });
   await (await h.session().submit("list the files")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.model, "Haiku 4.5");
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.folder, h.tmpPath);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.model, "Haiku 4.5");
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.folder, h.tmpPath);
 });
 
-test("the footer follows the folder the session works in", async (t) => {
+test("the turn-end message follows the folder the session works in", async (t) => {
   // The layout where the bound folder's branch was always missing. The folder shown
   // stays the channel's, where the owner bound it; the branch is the session's.
   const make = memoryHarnessFor(t);
@@ -2950,12 +2950,12 @@ test("the footer follows the folder the session works in", async (t) => {
   const h = make({ turns: [withStopHook(sdkMessages("tools"), moved)] });
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  const footer = lastFooter(h);
-  assert.equal(footer?.folder, h.tmpPath);
-  assert.equal(footer?.branch, "feature-x");
-  assert.deepEqual(footer?.changes, [0, 0]);
-  assert.ok(typeof footer?.sessionTokens === "number" && footer.contextPercent !== null);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  const turnEnd = lastTurnEnd(h);
+  assert.equal(turnEnd?.folder, h.tmpPath);
+  assert.equal(turnEnd?.branch, "feature-x");
+  assert.deepEqual(turnEnd?.changes, [0, 0]);
+  assert.ok(typeof turnEnd?.sessionTokens === "number" && turnEnd.contextPercent !== null);
   const lines = (await session.status()).split("\n");
   assert.equal(lines[0], `Directory: \`${h.tmpPath}\``);
   const values = lines.slice(lines.indexOf("Now: idle") + 1);
@@ -2965,7 +2965,7 @@ test("the footer follows the folder the session works in", async (t) => {
 
 test("a tool s hook moves the branch when no stop hook runs", async (t) => {
   // A turn stopped or failed runs no Stop hook; PostToolUse still reports where the session
-  // went after the tool (measured 2026-09-27 on 2.1.283), so the footer is not left behind.
+  // went after the tool (measured 2026-09-27 on 2.1.283), so the turn-end message is not left behind.
   const make = memoryHarnessFor(t);
   const repo = repoUnder(make.tmpPath);
   const messages = sdkMessages("tools");
@@ -2980,17 +2980,17 @@ test("a tool s hook moves the branch when no stop hook runs", async (t) => {
   const h = make({ turns: [turn] });
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  const footer = lastFooter(h);
-  assert.equal(footer?.folder, h.tmpPath);
-  assert.equal(footer?.branch, "feature-x");
-  assert.deepEqual(footer?.changes, [0, 0]);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  const turnEnd = lastTurnEnd(h);
+  assert.equal(turnEnd?.folder, h.tmpPath);
+  assert.equal(turnEnd?.branch, "feature-x");
+  assert.deepEqual(turnEnd?.changes, [0, 0]);
   assert.equal(session.workingDirectory, repo);
 });
 
-test("the footer leaves out the branch of a repository not trusted", async (t) => {
+test("the turn-end message leaves out the branch of a repository not trusted", async (t) => {
   // The session went into a repo the owner never trusted in Claude Code: no git runs there,
-  // and neither the footer nor `/status` says anything in its place.
+  // and neither the turn-end message nor `/status` says anything in its place.
   const make = memoryHarnessFor(t);
   const repo = repoUnder(make.tmpPath);
   const moved = { ...(sdkJson("stop-hook") as JsonObject), cwd: repo };
@@ -2998,9 +2998,9 @@ test("the footer leaves out the branch of a repository not trusted", async (t) =
   h.backend.repository = async () => null;
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  const footer = lastFooter(h);
-  assert.ok(footer !== undefined && footer.branch === null && footer.changes === null);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  const turnEnd = lastTurnEnd(h);
+  assert.ok(turnEnd !== undefined && turnEnd.branch === null && turnEnd.changes === null);
   const text = await session.status();
   assert.ok(text.includes(`Working in: \`${repo}\``));
   assert.ok(!text.includes("Branch:") && !text.includes("Uncommitted:"));
@@ -3013,14 +3013,14 @@ test("a restarted client starts again in the bound folder", async (t) => {
   const h = make({ turns: [withStopHook(sdkMessages("tools"), moved)] }, { turns: [] });
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.branch, "feature-x");
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.branch, "feature-x");
   await h.restart();
   const text = await h.session().status();
   assert.ok(!text.includes("Working in") && !text.includes("feature-x"));
 });
 
-test("status lists the footer s values of the latest reply", async (t) => {
+test("status lists the turn-end message s values of the latest reply", async (t) => {
   // The session stayed in the channel's folder, which is no repo: no branch, no changes.
   const make = memoryHarnessFor(t);
   const stayed = { ...(sdkJson("stop-hook") as JsonObject), cwd: make.tmpPath };
@@ -3030,8 +3030,8 @@ test("status lists the footer s values of the latest reply", async (t) => {
   await h.until(() => h.usageFetches === 1); // the turn's own refresh of the limits
   const text = await session.status();
   assert.ok(text.startsWith("Directory:") && text.includes("Claude Code: `2.1.286`"));
-  await h.idle(); // the footer is drawn once the session has ended
-  const tokens = lastFooter(h)?.sessionTokens;
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  const tokens = lastTurnEnd(h)?.sessionTokens;
   assert.ok(typeof tokens === "number");
   const lines = text.split("\n");
   assert.deepEqual(lines.slice(lines.indexOf("Now: idle") + 1), [
@@ -3124,7 +3124,7 @@ test("the terminal command quotes a folder the shell would split", async (t) => 
   assert.ok((await session.status()).includes(`Terminal: \`cd '${spaced}' && claude --resume `));
 });
 
-test("status says why claude code cannot start in place of the footer s values", async (t) => {
+test("status says why claude code cannot start in place of the turn-end message s values", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [] });
   h.backend.trusted = async () => false;
   const text = await h.session().status();
@@ -3236,7 +3236,9 @@ test("status says claude code s error when it fails to start", async (t) => {
     ),
   );
   assert.ok(
-    warnings.some((line) => line.includes("could not read the footer's values for the status")),
+    warnings.some((line) =>
+      line.includes("could not read the turn-end message's values for the status"),
+    ),
   );
 });
 
@@ -3245,10 +3247,10 @@ test("status follows a reply that reports no tokens", async (t) => {
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
   await (await session.submit("/usage")).done.wait();
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.ok(lastFooter(h) !== undefined);
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.sessionTokens, null);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.ok(lastTurnEnd(h) !== undefined);
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.sessionTokens, null);
   assert.ok(!(await session.status()).includes("Session tokens"));
 });
 
@@ -3389,7 +3391,7 @@ async function polled(h: Harness): Promise<void> {
 
 /**
  * Until the drain returns, one poll at a time. The turn it waits for ends with a real
- * subprocess (the footer's `git`) and real file reads, which take as long as the machine lets
+ * subprocess (the turn-end message's `git`) and real file reads, which take as long as the machine lets
  * them: each round gives them a moment of real time, and only the real-time bound fails the
  * test, since a count of polls would give up early on a loaded machine.
  */
@@ -3454,12 +3456,12 @@ test("a stop waits for the reply s final write", async (t) => {
   assert.ok(turn.done.isSet);
   assert.equal(replyCount(h), 1);
   assert.ok(noStreamOpen(h)); // the reply has ended
-  assert.deepEqual(footers(h), [true]); // and the session's footer was drawn
+  assert.deepEqual(turnEnds(h), [true]); // and the session's turn-end message was drawn
 });
 
 /**
  * A tools turn whose reply is open, closed by `session.close()` (a stop that does not drain)
- * either while the turn runs or once it has ended, with the footer's read held. The
+ * either while the turn runs or once it has ended, with the turn-end message's read held. The
  * stream's stops and the reply's last text are what the owner sees.
  */
 async function closedAround(t: TestContext, ending: boolean) {
@@ -3470,21 +3472,21 @@ async function closedAround(t: TestContext, ending: boolean) {
   const turn = await session.submit("first");
   await h.until(() => h.clients.length > 0 && h.clients[0]?.queries.join() === "first");
   const client = at(h.clients, 0);
-  const footerRead = new AsyncEvent();
+  const turnEndRead = new AsyncEvent();
   let reading = false;
   const original = client.contextUsage.bind(client);
   client.contextUsage = async () => {
     reading = true;
-    await footerRead.wait();
+    await turnEndRead.wait();
     return original();
   };
   await h.until(() => replyCount(h) > 0);
   if (ending) {
     client.inject([result]);
-    await h.until(() => reading); // the turn has ended, and the session's footer is being read
+    await h.until(() => reading); // the turn has ended, and the session's turn-end message is being read
   }
   await session.close();
-  footerRead.set();
+  turnEndRead.set();
   await h.idle();
   return { h, turn };
 }
@@ -3544,11 +3546,11 @@ test("a reader cancelled while the session is not closing settles the turn it wa
   const turn = await session.submit("first");
   await h.until(() => h.clients.length > 0 && h.clients[0]?.queries.join() === "first");
   const client = at(h.clients, 0);
-  const footerRead = new AsyncEvent();
+  const turnEndRead = new AsyncEvent();
   let reading = false;
   client.contextUsage = async () => {
     reading = true;
-    await footerRead.wait();
+    await turnEndRead.wait();
     return { model: null, percentage: null };
   };
   await h.until(() => replyCount(h) > 0);
@@ -3557,7 +3559,7 @@ test("a reader cancelled while the session is not closing settles the turn it wa
   await inside(session).dropClient();
   assert.ok(turn.done.isSet);
   assert.equal(inside(session).active, null);
-  footerRead.set();
+  turnEndRead.set();
   await h.idle();
   const ended = texts.fill(texts.ENDED, { reason: texts.ENDED_SHUTDOWN });
   assert.ok(!h.replies().some((reply) => reply.includes(ended)));
@@ -3601,12 +3603,12 @@ test("a close that cuts a turn's end keeps the error a dropped prompt left on th
   const turn = await session.submit("first");
   await h.until(() => h.clients.length > 0 && h.clients[0]?.queries.join() === "first");
   const client = at(h.clients, 0);
-  const footerRead = new AsyncEvent();
+  const turnEndRead = new AsyncEvent();
   let reading = false;
   const original = client.contextUsage.bind(client);
   client.contextUsage = async () => {
     reading = true;
-    await footerRead.wait();
+    await turnEndRead.wait();
     return original();
   };
   await h.until(() => replyCount(h) > 0);
@@ -3616,9 +3618,9 @@ test("a close that cuts a turn's end keeps the error a dropped prompt left on th
   const second = await queuing;
   await dropping;
   client.inject([at(messages, -1)]);
-  await h.until(() => reading); // the reader is inside `finish`, waiting for the footer
+  await h.until(() => reading); // the reader is inside `finish`, waiting for the turn-end message
   await session.close();
-  footerRead.set();
+  turnEndRead.set();
   await h.idle();
   assert.ok(turn.done.isSet && second.done.isSet);
   assert.ok(h.replies().some((reply) => reply.includes("was not sent")));
@@ -3875,7 +3877,7 @@ test("a stop whose interrupt is refused still stops the background tasks", async
 
 test("a stop of a background task ends the reply like any other end", async (t) => {
   // `/stop` (S2): the task's own end lets the reply's stream stop, as a normal end does, and the
-  // stop has ended the session: the footer follows by an edit. Nothing is posted, and the ✅ is
+  // stop has ended the session: the turn-end message follows by an edit. Nothing is posted, and the ✅ is
   // the stop's own.
   const [first] = splitBackground();
   const h = memoryHarnessFor(t, {}, { rootStatus: true })({ turns: [first] });
@@ -3885,7 +3887,7 @@ test("a stop of a background task ends the reply like any other end", async (t) 
   await h.until(() => noStreamOpen(h));
   await h.until(() => session.idle);
   await h.sleep(3);
-  assert.deepEqual(footers(h), [true]);
+  assert.deepEqual(turnEnds(h), [true]);
   assert.equal(replyCount(h), 1);
   assert.deepEqual(posted(h), []);
   assert.equal(statuses(h).at(-1), "done");
@@ -3893,7 +3895,7 @@ test("a stop of a background task ends the reply like any other end", async (t) 
 
 test("a stopped report turn ends like any other end", async (t) => {
   // A report turn `/stop` cuts short ends like a stopped owner turn does: its reply, at rest
-  // since the first turn ended, ends with the footer under its ending, once.
+  // since the first turn ended, ends with the turn-end message under its ending, once.
   const [first, notice, injected] = splitBackground();
   const partial = injected.filter((item) => !isResult(item));
   const result = recordOf(injected.find(isResult));
@@ -3908,11 +3910,11 @@ test("a stopped report turn ends like any other end", async (t) => {
   await h.until(() => inside(session).active !== null);
   assert.equal(await session.stop(), true);
   h.clients[0]?.inject([interrupted]);
-  // The report turn's end lands in the reply it rendered into, with the footer once.
+  // The report turn's end lands in the reply it rendered into, with the turn-end message once.
   await h.until(() => noStreamOpen(h));
-  await h.until(() => footers(h).some(Boolean));
+  await h.until(() => turnEnds(h).some(Boolean));
   assert.equal(replyCount(h), 1);
-  assert.equal(footers(h).filter(Boolean).length, 1);
+  assert.equal(turnEnds(h).filter(Boolean).length, 1);
 });
 
 test("the next prompt after `/stop` does not wait for a report", async (t) => {
@@ -3950,9 +3952,9 @@ test("a stop between a task's own end and its report turn closes the process", a
   assert.equal(await session.stop(), true);
   assert.equal(h.clients[0]?.connected, false);
   assert.equal(statuses(h).at(-1), "done");
-  // The reply that waited on the report ends at once, with its footer and nothing posted.
-  await h.until(() => footers(h).length > 0);
-  assert.deepEqual(footers(h), [true]);
+  // The reply that waited on the report ends at once, with its turn-end message and nothing posted.
+  await h.until(() => turnEnds(h).length > 0);
+  assert.deepEqual(turnEnds(h), [true]);
   assert.deepEqual(posted(h), []);
   const following = await session.submit("next");
   await following.done.wait(); // no advance of the sessions' clock: it waits for no report
@@ -3970,9 +3972,9 @@ test("a stop after a task's own end and before its notification closes the proce
   await h.until(() => session.reporting);
   assert.equal(await session.stop(), true);
   assert.equal(h.clients[0]?.connected, false);
-  // The footer comes at once, with no advance of the sessions' clock, and no timer is left.
-  await h.until(() => footers(h).length > 0);
-  assert.deepEqual(footers(h), [true]);
+  // The turn-end message comes at once, with no advance of the sessions' clock, and no timer is left.
+  await h.until(() => turnEnds(h).length > 0);
+  assert.deepEqual(turnEnds(h), [true]);
   assert.equal(inside(session).expiring.size, 0);
   const following = await session.submit("next");
   await following.done.wait();
@@ -4191,9 +4193,9 @@ test("a reply that reads like an effort change stores nothing", async (t) => {
   h.state.setEffort(CHANNEL, THREAD, "high"); // the level the owner chose
   await (await session.submit("summarise the page")).done.wait();
   assert.equal(thread(h).effort, "high");
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.ok(lastFooter(h) !== undefined);
-  await h.idle(); // the footer is drawn once the session has ended
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.ok(lastTurnEnd(h) !== undefined);
+  await h.idle(); // the turn-end message is drawn once the session has ended
   assert.notEqual(effortShown(h), "low");
 });
 
@@ -4210,8 +4212,8 @@ test("setting effort back to auto stores the default", async (t) => {
   assert.equal(thread(h).effort, null);
 });
 
-test("the footer shows a stored effort at once after a reconnect", async (t) => {
-  // A stored `/effort` is sent to Claude Code on every reconnect; the footer must not show
+test("the turn-end message shows a stored effort at once after a reconnect", async (t) => {
+  // A stored `/effort` is sent to Claude Code on every reconnect; the turn-end message must not show
   // "unknown" for the level the daemon itself just asked for, before any turn reports another.
   const h = memoryHarnessFor(t)({});
   h.session();
@@ -4558,7 +4560,7 @@ function usageNaming(h: Harness, model: () => string): void {
   }
 }
 
-test("the footer and status name the model a command switched to, and keep it", async (t) => {
+test("the turn-end message and status name the model a command switched to, and keep it", async (t) => {
   // After a command the agent's usage still names the model before it (measured 2026-10-16).
   const SONNET = "claude-sonnet-5-5";
   const OPUS = "claude-opus-5-5";
@@ -4575,15 +4577,15 @@ test("the footer and status name the model a command switched to, and keep it", 
   usageNaming(h, () => reported);
   await (await session.submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.model, "Sonnet 5.5");
+  assert.equal(lastTurnEnd(h)?.model, "Sonnet 5.5");
   await (await session.submit("/model opus")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.model, "Opus 5.5", "the footer under the command");
+  assert.equal(lastTurnEnd(h)?.model, "Opus 5.5", "the turn-end message under the command");
   assert.ok((await session.status()).includes("Model: `Opus 5.5`"));
   reported = OPUS; // the next request goes to the new model
   await (await session.submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.model, "Opus 5.5", "the next model turn keeps it");
+  assert.equal(lastTurnEnd(h)?.model, "Opus 5.5", "the next model turn keeps it");
   assert.ok((await session.status()).includes("Model: `Opus 5.5`"));
 });
 
@@ -4605,13 +4607,13 @@ test("a switch inside a model turn outlives that turn and goes to the usage at t
   usageNaming(h, () => "claude-sonnet-5-5");
   await (await session.submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.model, "Opus 5.5", "the footer after the switching turn");
+  assert.equal(lastTurnEnd(h)?.model, "Opus 5.5", "the turn-end message after the switching turn");
   await (await session.submit("list the files")).done.wait(); // the usage names another id
   await h.idle();
-  assert.equal(lastFooter(h)?.model, "Sonnet 5.5", "the usage speaks alone");
+  assert.equal(lastTurnEnd(h)?.model, "Sonnet 5.5", "the usage speaks alone");
 });
 
-test("the footer names the model that answered after a refusal of the session's model", async (t) => {
+test("the turn-end message names the model that answered after a refusal of the session's model", async (t) => {
   // The usage still names the model the turn started on, as after any switch inside a turn.
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("model-refusal-fallback")] });
   const session = h.session();
@@ -4619,11 +4621,11 @@ test("the footer names the model that answered after a refusal of the session's 
   usageNaming(h, () => "claude-opus-5-5");
   await (await session.submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.model, "Opus 4.8");
+  assert.equal(lastTurnEnd(h)?.model, "Opus 4.8");
   assert.ok((await session.status()).includes("Model: `Opus 4.8`"));
 });
 
-test("with no usage limits the footer ends on the account the agent reported at connect, and status adds its plan", async (t) => {
+test("with no usage limits the turn-end message ends on the account the agent reported at connect, and status adds its plan", async (t) => {
   const account = { email: "alice@example.com", subscriptionType: "Claude Max" };
   const h = memoryHarnessFor(t, { usage: null })({
     turns: [sdkMessages("tools")],
@@ -4632,13 +4634,13 @@ test("with no usage limits the footer ends on the account the agent reported at 
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.account, "alice@example.com");
+  assert.equal(lastTurnEnd(h)?.account, "alice@example.com");
   assert.ok((await session.status()).includes("Account: `alice@example.com (Claude Max)`"));
 });
 
 // The thread's process keeps the account it connected on, while the limits are read for the
 // login of the moment (#276).
-test("after a login switch between two turns the footer names the account of its limits", async (t) => {
+test("after a login switch between two turns the turn-end message names the account of its limits", async (t) => {
   const account = { email: "alice@example.com", subscriptionType: "Claude Max" };
   const h = memoryHarnessFor(t)({
     turns: [sdkMessages("tools"), sdkMessages("tools")],
@@ -4648,16 +4650,16 @@ test("after a login switch between two turns the footer names the account of its
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.account, "alice@example.com");
+  assert.equal(lastTurnEnd(h)?.account, "alice@example.com");
   h.usageAccount = { name: "bob@example.com", plan: "Claude Pro" };
   h.usage.invalidate();
   await (await session.submit("list them again")).done.wait();
   await h.idle();
   assert.equal(h.usageFetches, 2);
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.account, "bob@example.com");
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.notEqual(lastFooter(h)?.account, "alice@example.com");
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.account, "bob@example.com");
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.notEqual(lastTurnEnd(h)?.account, "alice@example.com");
   assert.ok((await session.status()).includes("Account: `bob@example.com (Claude Pro)`"));
 });
 
@@ -4693,9 +4695,9 @@ test("a refusal inside the turn of a prompt that was sent is shown", async (t) =
   assert.ok(h.replies().join("\n").includes("A fork fell back."));
 });
 
-test("a model turn after a switch gives the footer back to the usage", async (t) => {
+test("a model turn after a switch gives the turn-end message back to the usage", async (t) => {
   // The id a switch names need not be the one the usage names: once a request has gone to the
-  // model, the usage speaks alone and the footer cannot stay on the switch.
+  // model, the usage speaks alone and the turn-end message cannot stay on the switch.
   let reported = "claude-sonnet-5-5";
   const h = memoryHarnessFor(t)({
     turns: [
@@ -4708,14 +4710,14 @@ test("a model turn after a switch gives the footer back to the usage", async (t)
   usageNaming(h, () => reported);
   await (await session.submit("/model opus")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.model, "an-id-the-usage-spells-otherwise");
+  assert.equal(lastTurnEnd(h)?.model, "an-id-the-usage-spells-otherwise");
   reported = "claude-opus-5-5";
   await (await session.submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.model, "Opus 5.5");
+  assert.equal(lastTurnEnd(h)?.model, "Opus 5.5");
 });
 
-test("a command that names the model already in use leaves the footer on it", async (t) => {
+test("a command that names the model already in use leaves the turn-end message on it", async (t) => {
   const h = memoryHarnessFor(t)({
     turns: [
       modelCommandTurn("claude-sonnet-5-5", "Set model to `Sonnet 5.5` for this session only"),
@@ -4726,7 +4728,7 @@ test("a command that names the model already in use leaves the footer on it", as
   usageNaming(h, () => "claude-sonnet-5-5");
   await (await session.submit("/model sonnet")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.model, "Sonnet 5.5");
+  assert.equal(lastTurnEnd(h)?.model, "Sonnet 5.5");
   assert.ok((await session.status()).includes("Model: `Sonnet 5.5`"));
 });
 
@@ -5574,12 +5576,12 @@ test("the reply is not ended while its turn is still active", async (t) => {
   await turn.done.wait();
   await h.until(() => statuses(h).at(-1) === "done");
   await h.idle();
-  // Ended once, by its own turn; the footer follows once the session has ended.
+  // Ended once, by its own turn; the turn-end message follows once the session has ended.
   assert.ok(noStreamOpen(h));
-  assert.deepEqual(footers(h), [true]);
+  assert.deepEqual(turnEnds(h), [true]);
 });
 
-test("a recorded turn that outlives its subagent s command ends once, then shows its footer", async (t) => {
+test("a recorded turn that outlives its subagent s command ends once, then shows its turn-end message", async (t) => {
   // subagent-nested-background-mid-turn.jsonl, in the order the CLI sent it: the
   // command a subagent left running ends, and is notified, while the owner's turn still runs
   // a foreground command of its own; the agent then ends a second time and a report follows.
@@ -5598,7 +5600,7 @@ test("a recorded turn that outlives its subagent s command ends once, then shows
   await (await session.submit("start it")).done.wait();
   await h.until(() => statuses(h).at(-1) === "done");
   await h.idle();
-  assert.deepEqual(footers(h), [true]); // the session ended: its footer
+  assert.deepEqual(turnEnds(h), [true]); // the session ended: its turn-end message
   assert.ok(noStreamOpen(h)); // at the turn's end, not before
   assert.deepEqual(posted(h), []); // no closing message of its own
 
@@ -5606,8 +5608,8 @@ test("a recorded turn that outlives its subagent s command ends once, then shows
   await h.until(() => replyCount(h) === 2 && noStreamOpen(h));
   await h.until(() => statuses(h).at(-1) === "done" && session.idle);
   await h.idle();
-  // Each end of the session drew its footer.
-  assert.deepEqual(footers(h), [true, true]);
+  // Each end of the session drew its turn-end message.
+  assert.deepEqual(turnEnds(h), [true, true]);
   assert.deepEqual(posted(h), []);
 });
 
@@ -5694,25 +5696,25 @@ test("a posted and a removed request are logged by id and age only", async (t) =
   assert.ok(!everything.includes("SECRET-COMMAND-TEXT"));
 });
 
-test("the footer and status name the advisor the settings set, by the agent's list", async (t) => {
+test("the turn-end message and status name the advisor the settings set, by the agent's list", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")], advisor: () => "opus" });
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.advisor, "Opus 5.5");
+  assert.equal(lastTurnEnd(h)?.advisor, "Opus 5.5");
   assert.ok((await session.status()).includes("Advisor: `Opus 5.5`"));
 });
 
-test("with no advisor set the footer and status name none", async (t) => {
+test("with no advisor set the turn-end message and status name none", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] });
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
   await h.idle();
-  assert.equal(lastFooter(h)?.advisor, null);
+  assert.equal(lastTurnEnd(h)?.advisor, null);
   assert.ok(!(await session.status()).includes("Advisor"));
 });
 
-test("the advisor is read again for each footer and status: a terminal may set it at any time", async (t) => {
+test("the advisor is read again for each turn-end message and status: a terminal may set it at any time", async (t) => {
   let advisor: string | null = "opus";
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")], advisor: () => advisor });
   const session = h.session();
@@ -5723,7 +5725,7 @@ test("the advisor is read again for each footer and status: a terminal may set i
   assert.ok(!(await session.status()).includes("Advisor"));
 });
 
-test("an advisor read that fails leaves the footer drawn, and logs no more than its name", async (t) => {
+test("an advisor read that fails leaves the turn-end message drawn, and logs no more than its name", async (t) => {
   const h = memoryHarnessFor(t)({
     turns: [sdkMessages("tools")],
     advisorError: new TypeError("secret detail"),
@@ -5732,9 +5734,9 @@ test("an advisor read that fails leaves the footer drawn, and logs no more than 
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
   await h.idle();
-  assert.ok(lastFooter(h) !== undefined, "a footer is drawn");
-  await h.idle(); // the footer is drawn once the session has ended
-  assert.equal(lastFooter(h)?.advisor, null);
+  assert.ok(lastTurnEnd(h) !== undefined, "a turn-end message is drawn");
+  await h.idle(); // the turn-end message is drawn once the session has ended
+  assert.equal(lastTurnEnd(h)?.advisor, null);
   assert.ok(warnings.some((line) => line.includes("advisor") && line.includes("TypeError")));
   assert.ok(!warnings.some((line) => line.includes("secret detail")));
 });

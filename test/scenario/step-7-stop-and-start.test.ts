@@ -28,9 +28,9 @@ test("a stop with a turn running ends the reply where it stood and says what was
   assert.equal(await world.stop("SIGINT"), 0);
 
   // What the stop left: the reply ended where it stood, with the line that says so, and under it
-  // the count of the messages that were queued, each by its start, then the footer: a stop is an
-  // end, and the footer says what could be read of the session.
-  const footer = `worked · full · ${realpathSync(world.folder)}`;
+  // the count of the messages that were queued, each by its start, then the turn-end message: a stop is an
+  // end, and the turn-end message says what could be read of the session.
+  const turnEnd = `worked · full · ${realpathSync(world.folder)}`;
   const left = [
     "first",
     [
@@ -38,7 +38,7 @@ test("a stop with a turn running ends the reply where it stood and says what was
       "",
       STOPPED_REPLY,
       "",
-      `${fill(texts.NOT_SENT_MANY, { count: 2, because: texts.BECAUSE_SHUTDOWN })}\n- "queued one"\n- "queued two"\n${footer}`,
+      `${fill(texts.NOT_SENT_MANY, { count: 2, because: texts.BECAUSE_SHUTDOWN })}\n- "queued one"\n- "queued two"\n${turnEnd}`,
     ].join("\n"),
     "queued one",
     "queued two",

@@ -1,5 +1,5 @@
 {
-  "name": "invariant-1-a-start-a-part-an-answer-a-request-a-line-a-title-a-footer-a-cut-from-another-bot-change-nothing",
+  "name": "invariant-1-a-start-a-part-an-answer-a-request-a-line-a-title-a-turn-end-message-a-cut-from-another-bot-change-nothing",
   "from": [
     "Conversation.swift 517-518: a start, cut, not-read, answer, part, request, edit, line count only from the session's bot"
   ],

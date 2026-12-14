@@ -62,16 +62,16 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | Agent capability | What the core does without it |
 |---|---|
 | `effortLevels` | the levels `StartOptions.effort` and `AgentSession.setEffort` take; a stored level outside them is dropped, with a line in the log, and a thread's start reads a level from them when `models` is not declared |
-| `effortDefault` | null, the agent has no word for the model's default: a reported level is never read as a reset, the channel defaults' `/effort` takes no word of the agent's for `default`, and the footer shows the effort the agent reported, or `default`, when no override is set. With a word, a level equal to it is stored as no override and the footer shows the word |
+| `effortDefault` | null, the agent has no word for the model's default: a reported level is never read as a reset, the channel defaults' `/effort` takes no word of the agent's for `default`, and the turn-end message shows the effort the agent reported, or `default`, when no override is set. With a word, a level equal to it is stored as no override and the turn-end message shows the word |
 | `liveEffort` | a thread's start starts a fresh agent session to change the effort, since no prompt has been sent |
 | `permissionModes` | the modes by role (`default`, `auto`, `bypass`); with `bypass` null a start reads the mode `bypass` as `normal` and `/bypass` answers that the agent has no such mode (`texts.BYPASS_UNAVAILABLE`) |
 | `subagents` | an event that runs under a call of its own, or a task that is a subagent's, is ignored, with a warning in the log |
 | `backgroundTasks` | a task that outlives its turn, and the turn the agent starts to report it, are ignored; the session tracks and waits for none |
-| `foldedNotifications` | a task that ends inside a turn counts as reported by that turn; the reply is closed out, with the footer, when the turn ends, and a report turn the agent opens afterwards gets a reply of its own. With it, such a task is owed a report turn until `notification_folded` names it (see "A report turn after the turn a task ended in") |
+| `foldedNotifications` | a task that ends inside a turn counts as reported by that turn; the reply is closed out, with the turn-end message, when the turn ends, and a report turn the agent opens afterwards gets a reply of its own. With it, such a task is owed a report turn until `notification_folded` names it (see "A report turn after the turn a task ended in") |
 | `compaction` | the compaction events are ignored |
 | `declaredState` | a `state_changed` event is ignored, with a warning in the log; the thread's activity line says `Working…` for the owner's prompts alone, so a turn the agent starts by itself shows none |
 | `questions` | `/guide` leaves out the sentence about the question form and titles its approvals section "Approvals"; no other code of the core reads it, and the conformance suite runs its question checks only for a back end that declares it |
-| `usageLimits` | `AgentBackend.usageLimits` is absent and the footer shows no limit |
+| `usageLimits` | `AgentBackend.usageLimits` is absent and the turn-end message shows no limit |
 | `sessionTags` | `AgentBackend.tagSession` is absent and `/tag` and `/untag` change the chat's tag alone; a thread whose session has no id yet is tagged in the chat alone as well. A rejection of `tagSession` leaves the chat's tag and is told to the owner (`texts.TAG_AGENT_FAILED`) |
 | `sessionTitles` | `AgentBackend.sessionTitle` is absent: the core shows no title on the root and `/status` has no `Title:` |
 | `sessionForks` | `AgentBackend.forkSession` is absent and `/fork` answers that the agent cannot copy a session (`texts.FORK_UNAVAILABLE`); it is left out of `/help` and `/guide`, as it is for a chat with no `threadOpen` |
@@ -83,12 +83,12 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `shellCommands` | `AgentBackend.shell` is absent and a `!command` answers that the agent cannot be told of it (`texts.SHELL_UNAVAILABLE`); the word is left out of `/help` and `/guide` (the `.env` switch of the instance turns it off as well) |
 | `sessionHolders` | `AgentBackend.sessionHolders` is never called: the core cannot tell that a session is open in a terminal and says nothing about one |
 | `foreignTurns` | a `message_saved` event is ignored, with a warning in the log, `AgentBackend.turnsAfter` and `lastTurn` are never called: a turn written in a terminal is not shown in the thread, a live session is not resumed to see it, and a copy shows nothing of its original |
-| `advisor` | `/advisor` is no word of the daemon's (`AgentWords.advisor` is not read), `StartOptions.advisor` and `AgentSession.setAdvisor` are never used and `AgentSession.advisor` is never read: the footer and `/status` name no advisor |
+| `advisor` | `/advisor` is no word of the daemon's (`AgentWords.advisor` is not read), `StartOptions.advisor` and `AgentSession.setAdvisor` are never used and `AgentSession.advisor` is never read: the turn-end message and `/status` name no advisor |
 | `models` | `AgentInfo.models` is ignored: a start reads every model as `default` and `AgentSession.setModel` is never called |
 | `commands` | `AgentInfo.commands` is ignored: a `/name` that is no word of the daemon is sent as typed, and `/help` lists no command of the agent |
 | `promptDuringTurn` | every prompt is sent at once: the agent takes it into the running turn or runs it next (the contract is on the seam) |
 | `sessionListing` | `/resume` answers that the agent keeps no list of its sessions (`texts.RESUME_UNLISTED`), and the cleanup never reads the agent's session list. A chat's session index, when it has one, does not check it: it calls `AgentBackend.listSessions` through the port (`HomeAgent`) for the titles of the threads it lists |
-| `folderTrust` | every folder counts as trusted, `/bind` offers every folder under the root (`texts.BIND_LIST_ANY`; the notice of an unbound channel, `texts.UNBOUND_ANY`, and the `/bind` line of `/help`, `texts.HELP_WORDS_ANY`, say nothing of trust either), and the daemon's own git runs in no folder, so the footer shows no branch and no changes |
+| `folderTrust` | every folder counts as trusted, `/bind` offers every folder under the root (`texts.BIND_LIST_ANY`; the notice of an unbound channel, `texts.UNBOUND_ANY`, and the `/bind` line of `/help`, `texts.HELP_WORDS_ANY`, say nothing of trust either), and the daemon's own git runs in no folder, so the turn-end message shows no branch and no changes |
 | `loadedContext` | `AgentSession.loaded` is absent: `/memory` and `/skills` answer that the agent does not list what a session loaded (`texts.LOADED_UNAVAILABLE`), and neither `/help`, the suggestions nor `/guide` offer them |
 | `nextPrompts` | no `next_prompt` event is read, and `/next` answers that it is not offered (`texts.NEXT_UNAVAILABLE`); neither `/help` nor `/guide` offers it |
 | `daemonActions` | the third argument of `start` is ignored: the model is offered no tool for an action of the daemon's own (`DaemonActions`) |
@@ -161,7 +161,7 @@ A test of the configuration the daemon ships (`test/config.test.ts`) names the r
 the top of `test/`. A test that runs the core or a chat provider
 over Claude's recorded streams, tool vocabulary, trust record or model list is a test of the Claude
 module and lives under `test/agent/claude/`: the sessions (`sessions/`), the reply over the recordings and the golden files (`reply/`), the folder trust
-under the footer's git and `/open` (`files/`, `footer-git.test.ts`). `test/conformance/` runs every
+under the turn-end message's git and `/open` (`files/`, `turn-end-git.test.ts`). `test/conformance/` runs every
 module the registry names against the checks of its seam; the scenarios run the plain agent and
 the memory chat.
 

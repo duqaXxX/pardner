@@ -360,7 +360,7 @@ test("what the bot reported is what the pickers show", async () => {
     BOT,
     {
       thread: ALICE_ID + key.slice(ALICE_ID.length),
-      say: "footer",
+      say: "turn-end",
       markdown: "5s",
       settings: { model: "default", effort: "default", mode: "plan", bypass: false },
     },

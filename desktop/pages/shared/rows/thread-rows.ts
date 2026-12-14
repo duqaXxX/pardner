@@ -9,8 +9,8 @@ import { type FileInfo, foldSentence, type LineFold, type Message } from "../rea
 import { worked } from "../reading/naming.ts";
 import {
   type AnswerGroup,
-  isFooter,
   isRunLine,
+  isTurnEnd,
   type Thread,
   type WorkLine,
 } from "../reading/thread.ts";
@@ -195,14 +195,15 @@ export function buildRows(
     }
     const { item } = entry;
     if (item.item === "message") {
-      if (isFooter(thread, item)) {
-        const duration = item.sessionText?.is === "footer" ? item.sessionText.duration : undefined;
+      if (isTurnEnd(thread, item)) {
+        const duration =
+          item.sessionText?.is === "turn-end" ? item.sessionText.duration : undefined;
         const row = turnHead === undefined ? undefined : rows[turnHead];
         if (row && duration !== undefined) row.duration = duration;
         endTurn();
         continue;
       }
-      // A scheduled run opens a turn, as a work's end closes one: a stopped turn writes no footer.
+      // A scheduled run opens a turn, as a work's end closes one: a stopped turn writes no turn-end message.
       const isRun = isRunLine(thread, item);
       if (isRun) endTurn();
       const headless = isRun || isSystem(item) || item.body.is === "request";

@@ -142,7 +142,7 @@ test("a call with no fold words keeps its row, and a fold that is no pair of wor
 test("a work's end breaks the run: two turns, two folds", () => {
   const s = new Session();
   s.call();
-  s.footer();
+  s.turnEnd();
   s.call();
   assert.deepEqual(folded(s), ["fold(1) Ran 1 shell command", "fold(1) Ran 1 shell command"]);
 });

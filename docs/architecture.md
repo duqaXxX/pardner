@@ -15,7 +15,7 @@ relay chat, has a page of its own, [relay-provider.md](relay-provider.md).
 - [Architecture: configuration and state](architecture/configuration-and-state.md): Configuration; State and the single-instance lock
 - [Architecture: the owner and attached files](architecture/owner-and-attached-files.md): Who may talk to it; Attached files
 - [Architecture: rendering and approvals](architecture/rendering-and-approvals.md): Rendering; Approvals
-- [Architecture: the footer](architecture/footer.md)
+- [Architecture: the turn-end message](architecture/turn-end.md)
 - [Architecture: sessions](architecture/sessions.md)
 - [Architecture: turns, the title and bypass](architecture/turns.md): Turns and background tasks; A prompt taken into a running turn; Idle close; Scheduled runs and the loop card; Bypass; The title on the root
 - [Architecture: files and history](architecture/files-and-history.md): Files offered by `/open`; Claude sharing a file, `DaemonActions`; Changed files of `/diff`; Going back with `/rewind`; The suggested next prompt with `/next`

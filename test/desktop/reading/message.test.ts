@@ -427,9 +427,9 @@ test("every text of the shared session text fixture reads as it says", () => {
     const reads = t.reads;
     const text = message.sessionText;
     switch (reads.kind) {
-      case "footer":
-        assert.equal(text?.is, "footer", t.name);
-        if (text?.is !== "footer") break;
+      case "turn-end":
+        assert.equal(text?.is, "turn-end", t.name);
+        if (text?.is !== "turn-end") break;
         assert.equal(text.duration, reads.duration ?? undefined, t.name);
         assert.equal(text.session, reads.session ?? undefined, t.name);
         assert.deepEqual(text.usage, held(reads.usage), t.name);
@@ -473,14 +473,14 @@ test("a usage whose numbers no drawing could turn into an integer is not read", 
   ];
   for (const [index, usage] of cases.entries()) {
     const text = read({ kind: 1, text: { say: "footer", markdown: "5s", usage } }).sessionText;
-    assert.equal(text?.is, "footer", `case ${index}`);
-    assert.equal(text?.is === "footer" ? text.usage : "no", undefined, `case ${index}`);
+    assert.equal(text?.is, "turn-end", `case ${index}`);
+    assert.equal(text?.is === "turn-end" ? text.usage : "no", undefined, `case ${index}`);
   }
   const zero = read({
     kind: 1,
     text: { say: "footer", markdown: "5s", usage: { at: 1, cost: -0 } },
   }).sessionText;
-  assert.ok(zero?.is === "footer" && Object.is(zero.usage?.cost, 0), "-0 reads as 0");
+  assert.ok(zero?.is === "turn-end" && Object.is(zero.usage?.cost, 0), "-0 reads as 0");
 });
 
 // MARK: the door's own cases

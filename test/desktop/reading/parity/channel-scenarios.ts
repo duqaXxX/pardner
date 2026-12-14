@@ -1672,7 +1672,7 @@ scenario(
 );
 
 scenario(
-  "a-footer-or-line-with-no-settings-leaves-the-last-known-values-and-another-sender-is-not-read",
+  "a-turn-end-message-or-line-with-no-settings-leaves-the-last-known-values-and-another-sender-is-not-read",
   [
     "SessionSettingsTests.testAFooterOrLineWithNoSettingsLeavesTheLastKnownValuesAndAnotherSenderIsNotRead",
   ],
@@ -2118,13 +2118,13 @@ scenario(
 );
 
 scenario(
-  "a-footers-usage-is-the-threads-and-no-box-and-deleting-the-thread-changes-no-box",
+  "a-turn-end-messages-usage-is-the-threads-and-no-box-and-deleting-the-thread-changes-no-box",
   ["BotStateTests.testAFootersUsageIsTheThreadsAndNoBoxAndDeletingTheThreadChangesNoBox"],
   (w) => {
     w.event("usage", usageEffect(BOT, limits({ at: 5_000, session: 40 })));
     const root = prompt(w, "go");
     start(w, root);
-    const footer = w.deliver({
+    const turnEnd = w.deliver({
       kind: 1,
       from: BOT,
       json: inThread(root, {
@@ -2139,8 +2139,12 @@ scenario(
       "the box is the bot's own report",
     );
     assert.equal(apiBots(w.model.usages).size, 0);
-    assert.equal(thread(w, root)?.costUsage?.cost, 3, "the thread's line keeps its footer");
-    w.take(w.deletion([root, footer]));
+    assert.equal(
+      thread(w, root)?.costUsage?.cost,
+      3,
+      "the thread's line keeps its turn-end message",
+    );
+    w.take(w.deletion([root, turnEnd]));
     assert.equal(thread(w, root), undefined);
     assert.equal(
       windows(w.model.usages).get(hexOf(BOT, 32))?.at,
@@ -3272,8 +3276,8 @@ scenario(
     });
     w.deliver({ kind: 11, from: BOT, json: { markdown: "A notice, rewritten." }, re: notice });
     assert.ok(ch(w).timeline.includes(11), "a rewrite is no withdrawal");
-    const footer = w.deliver({ kind: 1, from: BOT, json: { say: "footer", markdown: "3s" } });
-    w.deliver({ kind: 11, from: BOT, json: { withdrawn: true }, re: footer });
+    const turnEnd = w.deliver({ kind: 1, from: BOT, json: { say: "footer", markdown: "3s" } });
+    w.deliver({ kind: 11, from: BOT, json: { withdrawn: true }, re: turnEnd });
     const theirs = w.deliver({
       kind: 2,
       from: BOT,

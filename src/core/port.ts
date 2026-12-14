@@ -124,8 +124,6 @@ export {
   titleOf,
 } from "./files/read.ts";
 export { FOLDER_ROWS } from "./folders.ts";
-export type { FooterField, FooterKey } from "./footer.ts";
-export { footerFields, formatWorkDuration, valueWithDetail } from "./footer.ts";
 export { configDirOf, type Instance } from "./instance.ts";
 export { AlreadyRunning, type InstanceLock, singleInstance } from "./lock.ts";
 export { Previews } from "./reply/previews.ts";
@@ -141,5 +139,7 @@ export { asksOwner } from "./state.ts";
 export type { Names } from "./texts.ts";
 export * as texts from "./texts.ts";
 export { fill, Named, named } from "./texts.ts";
+export type { TurnEndField, TurnEndKey } from "./turn-end.ts";
+export { formatWorkDuration, turnEndFields, valueWithDetail } from "./turn-end.ts";
 export type { UpdateLine } from "./updates.ts";
 export { sharedCopyLine } from "./updates.ts";

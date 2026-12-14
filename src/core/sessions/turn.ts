@@ -94,7 +94,7 @@ export interface ActiveTurn {
   /**
    * Set by `ThreadSession.finish` when a close cancelled it before the reply was closed out: the
    * turn is then left unsettled, for `abandon` to end. The turn's result had arrived by then: its
-   * answer is whole, and only the reply's footer is missing.
+   * answer is whole, and only the reply's turn-end message is missing.
    */
   cut: boolean;
   /** With `cut`: the prompts the turn's result released (`taken`, for a turn the agent started). */
@@ -112,7 +112,7 @@ export interface ActiveTurn {
    * turn's.
    */
   ended: boolean;
-  /** A scheduled run: its words go to the loop card and it touches neither status nor footer. */
+  /** A scheduled run: its words go to the loop card and it touches neither status nor turn-end message. */
   readonly run: boolean;
   /** When the turn began, epoch milliseconds: a run is dated and timed from it. */
   readonly startedAt: number;

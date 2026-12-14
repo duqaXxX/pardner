@@ -85,7 +85,7 @@ test("a PostToolUse hook gives the folder alone", () => {
 });
 
 test("a PostToolUse hook's effort is not an observation", () => {
-  // Every hook input may carry it; the Stop hook's is the one the footer reads.
+  // Every hook input may carry it; the Stop hook's is the one the turn-end message reads.
   const withEffort = { ...POST_TOOL_USE, effort: { level: "high" } };
   assert.deepEqual(postToolUseHookEvents(withEffort), [
     { type: "folder_changed", folder: PROJECT },

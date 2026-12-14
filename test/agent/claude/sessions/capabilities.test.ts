@@ -65,7 +65,7 @@ test("usageLimits off: no limit is fetched, shown or invalidated", async (t) => 
   assert.deepEqual(errors, []);
 });
 
-test("usageLimits off and no cache: the footer and the status are built without one", async (t) => {
+test("usageLimits off and no cache: the turn-end message and the status are built without one", async (t) => {
   const h = memoryHarnessFor(t, { usage: null })({ turns: [sdkMessages("tools")] });
   lacking(h, { usageLimits: false });
   const session = h.session();
@@ -96,14 +96,14 @@ test("models on: the setup lists the agent's models and a chosen one is set", as
   assert.deepEqual(h.clients[0]?.modelsSet, ["haiku"]);
 });
 
-test("models off: the footer shows the model the agent reports, and none otherwise", async (t) => {
+test("models off: the turn-end message shows the model the agent reports, and none otherwise", async (t) => {
   const reported = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] });
   lacking(reported, { models: false });
   await (await reported.session().submit("list the files")).done.wait();
   assert.ok((await reported.session().status()).includes("Model: `claude-haiku-4-5-20251001`"));
 });
 
-test("models on: the footer names the model by the agent's display name, and by its id when unlisted", async (t) => {
+test("models on: the turn-end message names the model by the agent's display name, and by its id when unlisted", async (t) => {
   const listed = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] });
   await (await listed.session().submit("list the files")).done.wait();
   assert.ok((await listed.session().status()).includes("Model: `Haiku 4.5`"));
@@ -115,7 +115,7 @@ test("models on: the footer names the model by the agent's display name, and by 
   assert.ok((await unlisted.session().status()).includes("Model: `claude-unlisted-9`"));
 });
 
-test("models off and none reported: the footer and the status show no model", async (t) => {
+test("models off and none reported: the turn-end message and the status show no model", async (t) => {
   const h = memoryHarnessFor(t)({
     turns: [sdkMessages("tools")],
     contextUsage: { model: null, percentage: null },
@@ -560,7 +560,7 @@ test("nativeStreaming off: each text is handed to the reply whole, once", async 
   assert.equal(new Set(whole).size, whole.length);
 });
 
-test("advisor off: the advisor is never read, and the footer names none", async (t) => {
+test("advisor off: the advisor is never read, and the turn-end message names none", async (t) => {
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")], advisor: () => "opus" });
   lacking(h, { advisor: false });
   const session = h.session();

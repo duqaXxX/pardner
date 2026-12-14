@@ -574,11 +574,11 @@ test("the selector stands whole under the channel's header, in the same place in
 
 test("under the selector the thread's title and data are two muted lines, 16 px each and 8 apart", async () => {
   const talk = new Talk();
-  talk.say("title", "Fix the footer");
+  talk.say("title", "Fix the turn-end message");
   talk.put(
     1,
     BOT,
-    { say: "footer", markdown: "4s", session: "Opus · Effort high" },
+    { say: "turn-end", markdown: "4s", session: "Opus · Effort high" },
     { inThread: true },
   );
   await open(talk);

@@ -131,7 +131,7 @@ test("a bot's reply has one head, with the turn's length, and Writing under a he
 
   const from = talk.views.length;
   talk.answer("The first answer.");
-  talk.footer("9s");
+  talk.turnEnd("9s");
   await arrives(page, talk, from);
   await page.until(`document.querySelector('${segment} .pd-note') === null`);
   assert.match((await texts(`${lineRow(call)} .pd-msg-time`))[0] as string, / · worked for 9s$/);
@@ -339,7 +339,7 @@ test("long strings with no break keep the column of 320 from scrolling sideways"
   talk.put(9, BOT, { title: long, request: {} }, where);
   const changed = talk.put(9, BOT, { title: "x", request: {} }, where);
   talk.put(11, BOT, { markdown: long }, { re: changed, inThread: true });
-  talk.footer(long);
+  talk.turnEnd(long);
   await list(page, talk, { width: 320 });
   assert.equal(
     await page.eval(`((l) => l.scrollWidth - l.clientWidth)(document.querySelector(".pd-list"))`),
@@ -359,7 +359,7 @@ test("hostile texts in every field of the list make no element and run nothing",
   const changed = talk.put(9, BOT, { title: "x", request: {} }, where);
   talk.put(11, BOT, { markdown: EVIL_FIELD }, { re: changed, inThread: true });
   talk.line(EVIL_FIELD, { output: EVIL_FIELD, details: EVIL_FIELD });
-  talk.footer(EVIL_FIELD);
+  talk.turnEnd(EVIL_FIELD);
   await list(page, talk);
   await frames(page);
   assert.equal(await count("#root script, #root iframe, #root object, #root form, #root style"), 0);

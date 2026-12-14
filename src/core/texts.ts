@@ -841,7 +841,7 @@ export const LOADED_TOP_LEVEL =
 export const LOADED_UNAVAILABLE = naming("{agent} does not list what a session loaded.");
 export const SHELL_FIRST_PROMPT =
   "Send this session its first prompt before a shell command: the session starts with it.";
-/** The effort the footer shows for a model a turn reported takes none. */
+/** The effort the turn-end message shows for a model a turn reported takes none. */
 export const EFFORT_NOT_SUPPORTED = "not supported";
 export const STATUS = "Directory: `{directory}`\nSession: `{session}`";
 // The session's title, when the agent has one, and the root as the owner wrote it before the daemon
@@ -869,7 +869,7 @@ export const STATUS_TERMINAL_BACKGROUND =
 //: the daemon's own git runs in none of them, and only the agent gives that trust,
 // in a terminal. Said after `/bind` and in a thread's `/status`; one line per repository below.
 export const UNTRUSTED_REPOSITORIES = naming(
-  "{agent} has not trusted these repositories yet, so the footer and `/open` show no git " +
+  "{agent} has not trusted these repositories yet, so the thread's header and `/open` show no git " +
     "changes in them. Before you trust one, read its settings and hooks for {agent}: they run " +
     "without asking once it is trusted. To trust it, run its line in the terminal and accept " +
     "the trust dialog:",
@@ -928,7 +928,7 @@ export const HELP_WORDS: readonly Named[] = [
   "`/help [text]` this list, or only the lines that contain the text; in the channel or " +
     "inside a thread",
   "`/status` in the channel: every session's state; inside a thread: that session's " +
-    "directory, mode and the footer's values",
+    "directory, mode and the session's values",
   "`/stop` in the channel: every running session, its background tasks and its pending " +
     "approvals; inside a thread: only that session",
   "`/memory` the memory files this session loaded, with their size; inside a thread, refused " +
@@ -1107,7 +1107,7 @@ export const GUIDE_QUESTION = naming(
 export const GUIDE_SESSIONS_STATUS =
   "**Sessions**\n" +
   "`/status` typed in the channel lists the folder and every session still live, each linked to " +
-  "its thread; inside a thread it shows that session's directory, mode and the footer's values. " +
+  "its thread; inside a thread it shows that session's directory, mode and the session's values. " +
   "`/stop` typed in the channel stops every running session";
 export const GUIDE_SESSIONS_TASKS = " and its background tasks";
 export const GUIDE_SESSIONS_STOP = "; inside a thread it stops only that one.";
@@ -1169,7 +1169,7 @@ export const GUIDE_NEXT = naming(
 export const GUIDE_BYPASS = naming(
   "**Bypass**\n" +
     "`/bypass on`, sent inside a session's thread, lets {agent} run every tool without asking in " +
-    "that session, until `/bypass off`; a restart of pardner keeps it. The footer shows ⚡ " +
+    "that session, until `/bypass off`; a restart of pardner keeps it. The thread's header shows ⚡ " +
     "bypass while it is on.",
 );
 export const GUIDE_PLAN = naming(

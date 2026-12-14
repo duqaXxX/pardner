@@ -4,7 +4,7 @@ Back to [Architecture](../architecture.md).
 
 ## Measured platform behaviour
 
-What the other pages of [Architecture](../architecture.md) (the pages on [sessions](sessions.md), [turns](turns.md), [rendering and approvals](rendering-and-approvals.md), [the footer](footer.md) and [startup and shutdown](startup-and-shutdown.md), above all) state about the SDK, Claude Code and the machine that no reference
+What the other pages of [Architecture](../architecture.md) (the pages on [sessions](sessions.md), [turns](turns.md), [rendering and approvals](rendering-and-approvals.md), [the turn-end message](turn-end.md) and [startup and shutdown](startup-and-shutdown.md), above all) state about the SDK, Claude Code and the machine that no reference
 documents or that a reference leaves open, with how and when each was observed. The prose points to
 a row as `measured: "Name"`. "Not recorded" marks a date, version or method that was not written
 down when the observation was made. A documentation read has no version. A row names the client and

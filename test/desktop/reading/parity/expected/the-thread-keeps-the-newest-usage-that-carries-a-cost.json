@@ -550,7 +550,7 @@
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "session" : "first line",
                         "usage" : {
                           "at" : 2000,
@@ -821,7 +821,7 @@
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "session" : "first line",
                         "usage" : {
                           "at" : 2000,
@@ -858,7 +858,7 @@
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "usage" : {
                           "at" : 1000,
                           "cost" : 9.9000000000000004,
@@ -1136,7 +1136,7 @@
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "session" : "first line",
                         "usage" : {
                           "at" : 2000,
@@ -1173,7 +1173,7 @@
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "usage" : {
                           "at" : 1000,
                           "cost" : 9.9000000000000004,
@@ -1209,7 +1209,7 @@
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "usage" : {
                           "at" : 3000,
                           "session" : {
@@ -1494,7 +1494,7 @@
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "session" : "first line",
                         "usage" : {
                           "at" : 2000,
@@ -1531,7 +1531,7 @@
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "usage" : {
                           "at" : 1000,
                           "cost" : 9.9000000000000004,
@@ -1567,7 +1567,7 @@
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "usage" : {
                           "at" : 3000,
                           "session" : {
@@ -1602,7 +1602,7 @@
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "sessionText" : {
                         "duration" : "1m",
-                        "is" : "footer",
+                        "is" : "turn-end",
                         "session" : "second line",
                         "usage" : {
                           "at" : 3000,

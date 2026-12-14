@@ -7,8 +7,8 @@
 import type { Repository } from "../../agent/seam.ts";
 import { type Clock, monotonicClock } from "../../clock.ts";
 import { len, strip } from "../../text.ts";
-import { GIT_TIMEOUT, runGit } from "../footer.ts";
 import { Semaphore } from "../sessions/tasks.ts";
+import { GIT_TIMEOUT, runGit } from "../turn-end.ts";
 import { GIT_CHAINS, relation, scoped, under } from "./listing.ts";
 import { TIMED_OUT, within } from "./waiting.ts";
 

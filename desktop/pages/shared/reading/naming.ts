@@ -10,8 +10,8 @@ import type { LineFields, Message } from "./message.ts";
 import type { BusyThread } from "./owner-request.ts";
 import { personIcon, personName, type ReadingState } from "./reading.ts";
 import {
-  isFooter,
   isRunLine,
+  isTurnEnd,
   type RequestStatus,
   type SessionState,
   type Thread,
@@ -142,7 +142,7 @@ export function replies(thread: Thread): number {
     if (entry.is === "unreadable") count++;
     else if (entry.item.item === "answer") answers.add(refKey(entry.item.ref));
     else if (entry.item.item === "message")
-      if (!isFooter(thread, entry.item) && !isRunLine(thread, entry.item)) count++;
+      if (!isTurnEnd(thread, entry.item) && !isRunLine(thread, entry.item)) count++;
   }
   return count + answers.size;
 }

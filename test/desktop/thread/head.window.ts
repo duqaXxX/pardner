@@ -29,12 +29,12 @@ after(async () => {
 const ACTIONS = '[aria-label="Thread actions"]';
 const CLOSE = '[aria-label="Close the thread"]';
 
-const footer = (talk: Talk, session: string, spent?: number, settings?: object) =>
+const turnEnd = (talk: Talk, session: string, spent?: number, settings?: object) =>
   talk.put(
     1,
     BOT,
     {
-      say: "footer",
+      say: "turn-end",
       markdown: "4s",
       session,
       ...(settings && { settings }),
@@ -55,9 +55,9 @@ test("the title is the session's newest, on one line as it is marked, and none i
   await show(page, talk);
   assert.equal(await count(page, ".pd-thread-title"), 0, "no title of the session's own");
   let from = talk.views.length;
-  talk.say("title", "Fix the footer");
+  talk.say("title", "Fix the turn-end message");
   await more(page, talk, from, has(".pd-thread-title"));
-  assert.deepEqual(await texts(page, ".pd-thread-title"), ["Fix the footer"]);
+  assert.deepEqual(await texts(page, ".pd-thread-title"), ["Fix the turn-end message"]);
   assert.equal(await page.style(".pd-thread-title", "font-size"), "13px");
   assert.equal(await page.style(".pd-thread-title", "font-weight"), "600");
   from = talk.views.length;
@@ -132,7 +132,7 @@ test("the close button says what it does and closes", async () => {
 
 test("the session's data stand in the bot's order, each in its own way, the context and the tokens at the right", async () => {
   const talk = new Talk();
-  footer(talk, "⚡ bypass · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens · demo");
+  turnEnd(talk, "⚡ bypass · Opus 5.5 · main (+12,-3) · ctx 50% · 457.4k tokens · demo");
   await show(page, talk, { panel: 700 });
   assert.deepEqual(await all(page, ".pd-session > *", "el.textContent"), [
     "⚡ bypass",
@@ -186,7 +186,7 @@ test("the context's bar keeps a dot at nothing and stops at full", async () => {
     [250, 48],
   ] as const) {
     const from = talk.views.length;
-    footer(talk, `Sonnet · ctx ${percent}%`);
+    turnEnd(talk, `Sonnet · ctx ${percent}%`);
     await more(
       page,
       talk,
@@ -206,7 +206,7 @@ test("the advisor of the thread's settings is drawn once after the model, and no
     ...(advisor !== undefined && { advisor }),
   });
   const talk = new Talk();
-  footer(talk, "Opus 5.5 · advisor Haiku 5.5 · effort low · ctx 7%", undefined, settings("haiku"));
+  turnEnd(talk, "Opus 5.5 · advisor Haiku 5.5 · effort low · ctx 7%", undefined, settings("haiku"));
   await show(page, talk, { panel: 700 });
   await tell(page, {
     is: "profile",
@@ -227,7 +227,7 @@ test("the advisor of the thread's settings is drawn once after the model, and no
   );
   // A newer message sets the thread to Off: its text names no advisor, and an older bot's text that still did would not draw one.
   const from = talk.views.length;
-  footer(talk, "Opus 5.5 · advisor Haiku 5.5 · effort low", undefined, settings());
+  turnEnd(talk, "Opus 5.5 · advisor Haiku 5.5 · effort low", undefined, settings());
   await more(page, talk, from, "document.querySelector('.pd-session-advisor') === null");
   assert.deepEqual(await facts(), ["Opus 5.5", "effort low"]);
   assert.deepEqual(await problems(page), []);
@@ -235,7 +235,10 @@ test("the advisor of the thread's settings is drawn once after the model, and no
 
 test("a narrow panel cuts the branch first, on one line", async () => {
   const talk = new Talk();
-  footer(talk, `Sonnet · feature/${"a-long-branch-name-".repeat(6)} (+1,-2) · ctx 7% · 12k tokens`);
+  turnEnd(
+    talk,
+    `Sonnet · feature/${"a-long-branch-name-".repeat(6)} (+1,-2) · ctx 7% · 12k tokens`,
+  );
   await show(page, talk, { panel: 360 });
   assert.ok(
     await page.eval(
@@ -258,7 +261,7 @@ test("a narrow panel cuts the branch first, on one line", async () => {
 
 test("an account with no plan has the session's cost after its line, once the profile is read", async () => {
   const talk = new Talk();
-  footer(talk, "Sonnet", 1.84);
+  turnEnd(talk, "Sonnet", 1.84);
   await show(page, talk);
   const said = () => all<string>(page, ".pd-session > *", "el.textContent");
   assert.deepEqual(await said(), ["Sonnet"], "a profile not read yet");
@@ -272,7 +275,7 @@ test("an account with no plan has the session's cost after its line, once the pr
 test("a title and a session line of markup are text", async () => {
   const talk = new Talk();
   talk.say("title", HOSTILE);
-  footer(talk, `${HOSTILE} · ${HOSTILE} (+1,-2) · ${HOSTILE} tokens`);
+  turnEnd(talk, `${HOSTILE} · ${HOSTILE} (+1,-2) · ${HOSTILE} tokens`);
   await show(page, talk);
   assert.equal(await count(page, ".pd-thread-head :is(img, script, iframe, a)"), 0);
   assert.equal(await handlers(page), 0);

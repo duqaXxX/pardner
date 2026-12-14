@@ -16,10 +16,10 @@ import { folderFiles, LISTING_BUDGET, repositoriesOf, usable } from "../files/li
 import { relativeTo } from "../files/paths.ts";
 import { realpathLoose } from "../files/read.ts";
 import { TIMED_OUT, within } from "../files/waiting.ts";
-import { GIT_TIMEOUT, runGit } from "../footer.ts";
 import { repositoryBy } from "../sessions/directory.ts";
 import * as texts from "../texts.ts";
 import { named } from "../texts.ts";
+import { GIT_TIMEOUT, runGit } from "../turn-end.ts";
 import { readForOwner, touchedBy } from "./open.ts";
 import { type FlowDeps, logger } from "./talk.ts";
 

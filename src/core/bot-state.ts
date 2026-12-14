@@ -13,10 +13,10 @@ import { errorName } from "../values.ts";
 import { stateOf } from "./flows/bind.ts";
 import { hasGithubRemote } from "./flows/github-panel.ts";
 import { isCancelled } from "./flows/talk.ts";
-import type { UsageCache } from "./footer.ts";
 import type { SessionManager } from "./sessions/manager.ts";
 import { DEFAULT_CHOICE } from "./setup.ts";
 import type { StateStore } from "./state.ts";
+import type { UsageCache } from "./turn-end.ts";
 
 const logger = getLogger("pardner.core.bot-state");
 
@@ -85,7 +85,7 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
       const cost = cache.cost;
       if (!limits && !cost) return null;
       return {
-        // The limits' date; a cost alone is as new as the turn that carried it, as in the footer.
+        // The limits' date; a cost alone is as new as the turn that carried it, as in the turn-end message.
         at: limits ? (cache.readAt as number) : (cost as { at: number }).at,
         session: limits?.session ?? null,
         week: limits?.week ?? null,

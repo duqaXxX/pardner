@@ -103,7 +103,7 @@ export class UsageProbe {
   }
 
   /**
-   * The daemon's last close: the session is closed and no `read` starts another. A footer
+   * The daemon's last close: the session is closed and no `read` starts another. A turn-end message
    * refresh that a listener in flight still asks for would otherwise start a Claude Code process
    * nobody closes.
    */

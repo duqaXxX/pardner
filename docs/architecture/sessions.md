@@ -37,7 +37,7 @@ closed when the start returns (`ThreadSession.connect`).
   dialog. The core asks `AgentBackend.folderTrusted`; for Claude, `trust.workspaceTrusted` reads
   Claude Code's own record (`projects["<path>"].hasTrustDialogAccepted` in `~/.claude.json`) by its
   rules, without running git: a repository's root decides, a trusted parent does not cover it, and
-  outside a repository a trusted folder covers its subdirectories. The daemon's own git (footer,
+  outside a repository a trusted folder covers its subdirectories. The daemon's own git (turn-end message,
   `/status`, `/open`) runs only in a repository whose key is trusted (`trust.trustedRepository`).
   An untrusted folder starts nothing, and the reply says to open `claude` there in the terminal
   once and accept the dialog; `/bind` runs the same checks (`directory.checkDirectory`: missing,
@@ -74,13 +74,13 @@ closed when the start returns (`ThreadSession.connect`).
   stored choice is off, sent `default` anyway, since the process may have started in bypass; the log
   says once, with the channel and thread ids, that the agent reported no permission mode.
   `ThreadSession.bypass` is the one answer to "does this run in bypass": the
-  owner's choice when there is one, else `ThreadSession.nativeMode`. The footer's `⚡ bypass`,
+  owner's choice when there is one, else `ThreadSession.nativeMode`. The turn-end message's `⚡ bypass`,
   `/status` and the channel list both read it.
 - The daemon never chooses the mode a thread runs in with bypass off: it is the one the owner's
   Claude Code settings give (`permissions.defaultMode`). `ThreadSession.mode` holds the mode the
   session runs in: what the start left, then each `mode_changed` event, which the back end makes of
   the `permissionMode` Claude Code reports in a `status` system record after every change of mode
-  (measured: "Permission mode status"). The `Mode:` line of `/status` shows it; the footer and the
+  (measured: "Permission mode status"). The `Mode:` line of `/status` shows it; the turn-end message and the
   channel list mark bypass alone. When Claude Code refuses the mode `/bypass off` returns to (auto
   mode on a model that has none), `ThreadSession.setBypass` sets `default`, since the refusal leaves
   bypass running.
@@ -245,15 +245,15 @@ closed when the start returns (`ThreadSession.connect`).
   works (the event `state_changed`, for an agent that declares `declaredState`): a turn it
   starts to report a task, from before that turn's first event, and the wait for a subagent
   left in the background. A turn that ends under `Working…` keeps it, a stop excepted, until
-  its ✅ and footer are drawn (`ThreadSession.turnEnding`), which `reactDoneIfIdle` draws side
-  by side, so the line gives way to the footer with nothing blank between them. The last state
+  its ✅ and turn-end message are drawn (`ThreadSession.turnEnding`), which `reactDoneIfIdle` draws side
+  by side, so the line gives way to the turn-end message with nothing blank between them. The last state
   is forgotten when the agent's process is lost. The
   line never counts what still runs: the list under the last reply at rest does. `Compacting conversation…` from the event `compaction_started` to
   `compaction_ended` (beside the compaction's line in the reply, which every chat gets), a report turn included: Claude Code
   opens a compaction with a `status` system record that says `compacting`, repeats it while it
   lasts, and ends it with the `status` record that carries `compact_result`, and the back end says
   each once. The first event also starts the turn it belongs to, when one is due. During a stop
-  that only background tasks hold, the line says `RESTART_WAITS` whatever the footer shows.
+  that only background tasks hold, the line says `RESTART_WAITS` whatever the turn-end message shows.
   Nothing while an approval, a question or a hold waits on the owner, while `/stop` winds a turn
   down, and once the session is closed. `ThreadSession.showThreadStatus` brings the status to that
   line after anything that can change it (every `ThreadSession.react`, the start and the end of a

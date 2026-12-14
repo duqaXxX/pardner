@@ -51,7 +51,7 @@ test("/status in the channel lists the folder and the live sessions, and in a th
   ]);
 
   // In the thread it answers the session, in a message of the thread (this chat has no line for
-  // the owner alone); the footer's values are the ones this agent reports.
+  // the owner alone); the turn-end message's values are the ones this agent reports.
   const id = world.plain.sessions.at(-1)?.id as string;
   await world.owner.says(world.channel, "/status", { thread });
   assert.deepEqual(world.kinds(thread).slice(-1), [
@@ -84,7 +84,7 @@ test("/stop ends the turn that runs, in a thread or in the channel, and says so 
 
   await world.owner.says(world.channel, "/stop", { thread });
   await world.ended(thread);
-  // The reply ends where it stood, with its footer, and the answer is a message under it.
+  // The reply ends where it stood, with its turn-end message, and the answer is a message under it.
   assert.deepEqual(world.kinds(thread).slice(1), [
     ["reply", `Working\nworked · full · ${world.folder}`],
     ["message", "/stop"],

@@ -17,7 +17,7 @@ export interface UsageWindow {
   resetsAt: number | null;
 }
 
-/** The account's usage: the footer's own shape (`src/chat/relay/footer.ts`), `at` being when the limits were read. */
+/** The account's usage (kind 18): the limits and the cost, `at` being when the limits were read, or when the cost was noted for an account with none. */
 export interface Usage {
   at: number;
   session: UsageWindow | null;

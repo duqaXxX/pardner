@@ -64,7 +64,7 @@ test("a channel with no live session says so after its folder", async (t) => {
 
 test("an idle session is named by its title and the time of its last message", async (t) => {
   const world = await MessagesWorld.make(t);
-  const ref = await world.opened("Fix the footer");
+  const ref = await world.opened("Fix the turn-end message");
   const [stored] = (world.agent as PlainAgent).store.list(world.folder);
   assert.ok(stored);
   world.now = stored.lastModified / 1000 + 7_200;
@@ -207,7 +207,7 @@ test("/status in a thread is the session's own, for the owner alone", async (t) 
 });
 
 test("a thread's /status names the repositories below its folder that still need trust", async (t) => {
-  // the footer of such a thread shows no git changes for them.
+  // the turn-end message of such a thread shows no git changes for them.
   const agent = new WithFolderTrust();
   const world = await MessagesWorld.make(t, { agent });
   mkdirSync(join(world.folder, "lib", ".git"), { recursive: true });
@@ -223,14 +223,17 @@ test("a thread's /status names the repositories below its folder that still need
   assert.ok(!(await session.status()).includes(lines[at] ?? ""), "trusted since: not named");
 });
 
-test("the footer and /status say git is not trusted for a repository the agent does not cover", async (t) => {
+test("the turn-end message and /status say git is not trusted for a repository the agent does not cover", async (t) => {
   const agent = new WithFolderTrust();
   const world = await MessagesWorld.make(t, { agent });
   mkdirSync(join(world.folder, ".git"), { recursive: true });
   const ref = await world.opened("one");
   const session = world.sessions.get(ref.channel, ref.thread);
   assert.ok(session !== null);
-  assert.ok(world.shown(ref).join("\n").includes("git not trusted"), "the footer says so");
+  assert.ok(
+    world.shown(ref).join("\n").includes("git not trusted"),
+    "the turn-end message says so",
+  );
   assert.ok((await session.status()).includes("Git: `not trusted`"));
   agent.trusted.add(world.folder);
   assert.ok(!(await session.status()).includes("not trusted"), "trusted since: normal again");
@@ -248,7 +251,7 @@ test("/status names the repository that makes the mark, with the line that asks 
   assert.equal(lines[at + 1], `\`cd ${shellQuote(world.folder)} && plain\``);
 });
 
-test("a trust lookup that fails leaves the footer and /status fields, with no mark", async (t) => {
+test("a trust lookup that fails leaves the turn-end message and /status fields, with no mark", async (t) => {
   const agent = new WithFolderTrust();
   agent.untrustedRepository = async () => {
     throw new Error("lookup failed");
@@ -272,7 +275,7 @@ test("a trust lookup that fails leaves the footer and /status fields, with no ma
   );
 });
 
-test("/status names no repository from an earlier footer when this call read none", async (t) => {
+test("/status names no repository from an earlier turn-end message when this call read none", async (t) => {
   const agent = new WithFolderTrust();
   const world = await MessagesWorld.make(t, { agent });
   mkdirSync(join(world.folder, ".git"), { recursive: true });
@@ -290,7 +293,7 @@ test("/status names no repository from an earlier footer when this call read non
   assert.ok(!last.includes(line), "trusted since, and no reading this time");
 });
 
-test("a trusted-repository lookup that fails leaves the footer fields, with no mark", async (t) => {
+test("a trusted-repository lookup that fails leaves the turn-end message fields, with no mark", async (t) => {
   const agent = new WithFolderTrust();
   agent.trustedRepository = async () => {
     throw new Error("lookup failed");
@@ -402,7 +405,7 @@ test("an idle session is dated by its last message, not by its file, and only th
   const agent = new WithDatedSessions();
   const world = await MessagesWorld.make(t, { agent });
   const links = linksOn(world, t);
-  const ref = await world.opened("Fix the footer");
+  const ref = await world.opened("Fix the turn-end message");
   const id = world.state.thread(ref.channel, ref.thread)?.sessionId;
   assert.ok(typeof id === "string");
   // Another session of the folder, with no thread of the channel: no row shows it.
@@ -418,12 +421,12 @@ test("an idle session is dated by its last message, not by its file, and only th
   assert.deepEqual(world.inChannel().at(-1)?.split("\n"), [
     header(world.folder),
     fill(texts.STATUS_CHANNEL_ROW, {
-      link: `<https://chat.test/${ref.thread}|Fix the footer>`,
+      link: `<https://chat.test/${ref.thread}|Fix the turn-end message>`,
       activity: idle,
     }),
   ]);
   assert.deepEqual(agent.dated, [[world.folder, [id]]]);
-  assert.deepEqual(links, [[ref, "Fix the footer", "notice"]]);
+  assert.deepEqual(links, [[ref, "Fix the turn-end message", "notice"]]);
 });
 
 test("a row's link carries the title as written, brackets and marks included", async (t) => {
@@ -445,7 +448,7 @@ test("a row's link carries the title as written, brackets and marks included", a
 test("a session whose titles cannot be listed is linked as a session, with no time", async (t) => {
   const world = await MessagesWorld.make(t);
   const links = linksOn(world, t);
-  const ref = await world.opened("Fix the footer");
+  const ref = await world.opened("Fix the turn-end message");
   t.mock.method(world.sessions, "sessionsIn", async () => {
     throw new Error("unreadable");
   });

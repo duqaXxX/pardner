@@ -34,7 +34,7 @@ const SHELL_SAID =
   "I was told the background `sleep 12; echo done` command finished with exit code 0.";
 const AGENT_SAID = 'I was told the subagent that ran `sleep 20` finished and replied "ok".';
 
-/** A reply without the memory chat's own lines: the `[complete]` calls and the footer. */
+/** A reply without the memory chat's own lines: the `[complete]` calls and the turn-end message. */
 function plain(text: string): string {
   return text
     .split("\n")
@@ -79,7 +79,7 @@ test("a Monitor, a command and an agent in the background read in one form", asy
   for (let passes = 0; passes < 10; passes += 1) await h.sleep(0.5);
   // The reply of the owner's turn rests while a task of it runs, so every report renders into
   // it in order, each under its end line (2026-10-15). On the memory chat the reply is one
-  // message: the memory chat's own lines (`[complete]` calls, the footer) are left out, and
+  // message: the memory chat's own lines (`[complete]` calls, the turn-end message) are left out, and
   // a chat's layout (the cards, the ending posted below) is that chat's drawing.
   assert.deepEqual(h.bodies().map(plain), [
     // Each of the three has a line of its own, a left-out line here, and no text. The Monitor's

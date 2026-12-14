@@ -5,11 +5,11 @@
  */
 import { join } from "node:path";
 import type { ImageLimits } from "../../../src/agent/seam.ts";
-import type { Owner } from "../../../src/chat/relay/footer.ts";
 import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import type { Store } from "../../../src/chat/relay/store.ts";
+import type { Owner } from "../../../src/chat/relay/turn-end.ts";
 import type { ChatInbound, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
 import type { LoggedMember } from "../../../src/protocol/member-log.ts";

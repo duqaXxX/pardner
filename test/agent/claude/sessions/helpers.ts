@@ -81,7 +81,7 @@ export interface Inside {
   runningList(): RunningList | null;
   showRunning(): void;
   feedEndNotes(renderer: TurnRenderer): Promise<void>;
-  readonly footerOwed: boolean;
+  readonly turnEndOwed: boolean;
 }
 
 export function inside(session: ThreadSession): Inside {
@@ -332,10 +332,10 @@ export async function assertStopHasNothingToStop(
 }
 
 /**
- * Whether each reply, in the order they were made, shows a footer now. The memory chat draws the
- * footer in the reply as the line with the session's folder.
+ * Whether each reply, in the order they were made, shows a turn-end message now. The memory chat draws the
+ * turn-end message in the reply as the line with the session's folder.
  */
-export function footers(h: Harness): boolean[] {
+export function turnEnds(h: Harness): boolean[] {
   return h.room
     .written(h.channel)
     .filter((message) => message.kind === "reply")

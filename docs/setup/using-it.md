@@ -247,7 +247,7 @@ lists and marks are not drawn ([limits.md](../limits.md), "Limits of the relay c
   the thread would otherwise have. At the top level it sets what new threads of the channel start with.
 - `/status`: at the top level, the channel's directory and the threads that hold a session; in a
   thread, that session's directory, session id, the command that continues it in the terminal,
-  its title when Claude Code has one, its mode, then the footer's values one per line.
+  its title when Claude Code has one, its mode, then the session's values one per line.
 - `/stop`: stops the running sessions of the channel at the top level, or that session in a
   thread, with their background tasks, and denies their pending approvals. A stop ends the turn,
   not a goal set with `/goal`. It also drops the messages of the stopped sessions that have not

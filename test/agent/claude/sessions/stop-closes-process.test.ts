@@ -135,7 +135,7 @@ test("the next message resumes the session, and its reply is the only new one", 
     !shown(h).join("\n").includes("previous session"),
     "the lost-task notification shows nothing",
   );
-  assert.equal(footerLines(h), replyCount(h), "every reply is drawn, a footer each");
+  assert.equal(turnEndLines(h), replyCount(h), "every reply is drawn, a turn-end message each");
   assert.equal(sessionId(h), id);
   assert.equal(rootStatuses(h).at(-1), "done");
 });
@@ -150,7 +150,7 @@ test("a process resumed with no prompt waiting tells of the lost task, and nothi
   const lost = resumed([AGENT], id);
   h.clients[1]?.inject(lost.slice(0, lost.findIndex(isResult) + 1));
   const before = [shown(h), replyCount(h)];
-  assert.ok(footerLines(h) > 0, "the stopped turn's reply is drawn");
+  assert.ok(turnEndLines(h) > 0, "the stopped turn's reply is drawn");
   await h.idle();
   await h.clock.advance(INJECTED_TURN_WAIT + 1);
   await h.idle();
@@ -174,7 +174,7 @@ test("two tasks end with the process, and the resume tells of both without a lin
   assert.equal(replyCount(h), replies + 1);
   assert.deepEqual(h.clients[1]?.queries, ["status?"]);
   assert.ok(!shown(h).join("\n").includes("previous session"));
-  assert.equal(footerLines(h), replyCount(h), "every reply is drawn, a footer each");
+  assert.equal(turnEndLines(h), replyCount(h), "every reply is drawn, a turn-end message each");
 });
 
 test("a stop during a turn still interrupts it and stops its tasks one by one", async (t) => {
@@ -243,7 +243,7 @@ test("a session object made after an idle close tells of the lost task and nothi
   assert.deepEqual(h.clients[1]?.queries, ["what now?"]);
   assert.equal(replyCount(h), replies + 1, "one new reply: the prompt's");
   assert.ok(!shown(h).join("\n").includes("previous session"));
-  assert.equal(footerLines(h), replyCount(h), "every reply is drawn, a footer each");
+  assert.equal(turnEndLines(h), replyCount(h), "every reply is drawn, a turn-end message each");
 });
 
 for (const aborted of [false, true]) {
@@ -263,14 +263,14 @@ for (const aborted of [false, true]) {
   });
 }
 
-test("the footer a stop draws names the model and the context share", async (t) => {
+test("the turn-end message a stop draws names the model and the context share", async (t) => {
   const { h, session } = await running(t, "session-state-agent");
   await session.stop();
   await h.idle();
-  const footer = shown(h).filter((text) => text.includes(h.tmpPath));
-  assert.equal(footer.length, 1, shown(h).join("\n"));
-  assert.match(footer[0] ?? "", /Haiku/);
-  assert.match(footer[0] ?? "", /\d+% context/);
+  const turnEnd = shown(h).filter((text) => text.includes(h.tmpPath));
+  assert.equal(turnEnd.length, 1, shown(h).join("\n"));
+  assert.match(turnEnd[0] ?? "", /Haiku/);
+  assert.match(turnEnd[0] ?? "", /\d+% context/);
 });
 
 test("no process resumes while the stop is still drawing the ends", async (t) => {
@@ -350,13 +350,13 @@ async function endedWithTask(
   return { h, session, client };
 }
 
-/** How many replies show a footer (a line naming the folder): the positive read beside a negative. */
-function footerLines(h: Harness): number {
+/** How many replies show a turn-end message (a line naming the folder): the positive read beside a negative. */
+function turnEndLines(h: Harness): number {
   return shown(h).filter((text) => text.includes(h.tmpPath)).length;
 }
 
-/** The footer line a stop drew: the reply text that names the folder. */
-function stopFooter(h: Harness): string {
+/** The turn-end message line a stop drew: the reply text that names the folder. */
+function stopTurnEnd(h: Harness): string {
   const lines = shown(h).filter((text) => text.includes(h.tmpPath));
   assert.equal(lines.length, 1, shown(h).join("\n"));
   return lines[0] ?? "";
@@ -368,22 +368,22 @@ test("a context read the CLI never answers does not hold the stop, the close or 
   assert.equal(await session.stop(), true, "the stop returns");
   assert.equal(client.connected, false, "the process is closed");
   assert.equal(rootStatuses(h).at(-1), "done");
-  // No read ever answered: the footer has no context share, and nothing crashed.
-  assert.ok(footerLines(h) > 0, "the footer is drawn, without a share");
+  // No read ever answered: the turn-end message has no context share, and nothing crashed.
+  assert.ok(turnEndLines(h) > 0, "the turn-end message is drawn, without a share");
   assert.doesNotMatch(shown(h).join("\n"), /\d+% context/);
   await session.close();
   assert.equal(session.closed, true);
 });
 
-test("a stop whose read never answers draws the context an earlier footer read", async (t) => {
+test("a stop whose read never answers draws the context an earlier turn-end message read", async (t) => {
   const { h, session, first } = await running(t, "subagent-handback");
   first.contextUsage = async () => EARLIER;
   await session.status(); // a live read: model and context are kept
   first.contextUsage = () => new Promise(() => {});
   await session.stop();
   await h.idle();
-  assert.match(stopFooter(h), /5% context/);
-  assert.match(stopFooter(h), /Haiku 5\.5/);
+  assert.match(stopTurnEnd(h), /5% context/);
+  assert.match(stopTurnEnd(h), /Haiku 5\.5/);
 });
 
 test("a stop whose read answers draws that read, not the earlier one", async (t) => {
@@ -394,17 +394,17 @@ test("a stop whose read answers draws that read, not the earlier one", async (t)
   first.contextUsage = fresh;
   await session.stop();
   await h.idle();
-  assert.doesNotMatch(stopFooter(h), /\b5% context/);
-  assert.match(stopFooter(h), /\d+% context/);
+  assert.doesNotMatch(stopTurnEnd(h), /\b5% context/);
+  assert.match(stopTurnEnd(h), /\d+% context/);
 });
 
-// A share read before a model switch or a compaction no longer holds: the stop's footer must not
+// A share read before a model switch or a compaction no longer holds: the stop's turn-end message must not
 // show it beside the new model or the compacted context.
 for (const [what, event] of [
   ["a model switch", { type: "model_changed", model: "claude-opus-5-5" }],
   ["a compaction", { type: "compaction_started" }],
 ] as const) {
-  test(`${what} after the last read leaves the stop's footer without its share`, async (t) => {
+  test(`${what} after the last read leaves the stop's turn-end message without its share`, async (t) => {
     const { h, session, first } = await running(t, "subagent-handback");
     first.contextUsage = async () => EARLIER;
     await session.status(); // share 5%
@@ -413,11 +413,11 @@ for (const [what, event] of [
     first.contextUsage = () => new Promise(() => {});
     await session.stop();
     await h.idle();
-    assert.doesNotMatch(stopFooter(h), /5% context/);
+    assert.doesNotMatch(stopTurnEnd(h), /5% context/);
   });
 }
 
-test("a footer read that was on its way across a model switch is not kept (#171)", async (t) => {
+test("a turn-end message read that was on its way across a model switch is not kept (#171)", async (t) => {
   const { h, session, first } = await running(t, "subagent-handback");
   let answer: (usage: typeof EARLIER) => void = () => {};
   first.contextUsage = () => new Promise((resolve) => (answer = resolve));
@@ -430,7 +430,7 @@ test("a footer read that was on its way across a model switch is not kept (#171)
   first.contextUsage = () => new Promise(() => {});
   await session.stop();
   await h.idle();
-  assert.doesNotMatch(stopFooter(h), /5% context/);
+  assert.doesNotMatch(stopTurnEnd(h), /5% context/);
 });
 
 test("a stop's read that answers after the stop ended leaves nothing behind", async (t) => {
@@ -439,13 +439,13 @@ test("a stop's read that answers after the stop ended leaves nothing behind", as
   first.contextUsage = () => new Promise((resolve) => (answer = resolve));
   await session.stop();
   await h.idle();
-  answer(EARLIER); // too late for the stop's footer: a later footer would show it for good
+  answer(EARLIER); // too late for the stop's turn-end message: a later turn-end message would show it for good
   await h.idle();
   const kept = (session as unknown as { closingContext: unknown }).closingContext;
   assert.equal(kept, null);
 });
 
-test("the read made when a turn ends under background work feeds the footer of a later stop", async (t) => {
+test("the read made when a turn ends under background work feeds the turn-end message of a later stop", async (t) => {
   let reads = 0;
   const { h, session, client } = await endedWithTask(t, async () => {
     reads += 1;
@@ -455,8 +455,8 @@ test("the read made when a turn ends under background work feeds the footer of a
   client.contextUsage = () => new Promise(() => {}); // the stop's own read loses the race
   await session.stop();
   await h.idle();
-  assert.match(stopFooter(h), /5% context/);
-  assert.match(stopFooter(h), /Haiku 5\.5/);
+  assert.match(stopTurnEnd(h), /5% context/);
+  assert.match(stopTurnEnd(h), /Haiku 5\.5/);
 });
 
 test("a model switch while the turn-end read is on its way voids it", async (t) => {
@@ -481,7 +481,7 @@ test("a model switch while the turn-end read is on its way voids it", async (t) 
   client.contextUsage = () => new Promise(() => {});
   await session.stop();
   await h.idle();
-  assert.doesNotMatch(stopFooter(h), /5% context/);
+  assert.doesNotMatch(stopTurnEnd(h), /5% context/);
 });
 
 /** The cards of the chat, each as `[status] title`, in the order written. */

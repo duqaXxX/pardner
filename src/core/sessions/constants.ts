@@ -32,7 +32,7 @@ export const INJECTED_TURN_WAIT = 30.0;
 // ends within a second or two; a final write that is retried takes ten.
 export const STOP_TAIL_WAIT = 15.0;
 
-// How long a footer, drawn from a task of its own, waits for a usage read already running: a read
+// How long a turn-end message, drawn from a task of its own, waits for a usage read already running: a read
 // may take seconds (an agent's own process), and a short turn ends before it answers.
 export const USAGE_WAIT = 10.0;
 // Each kind of task as the list of what still runs counts it and as its end line names it, the way the terminal

@@ -1,7 +1,7 @@
 /**
  * Step 2 of the scenario the memory chat carries: the reply arrives as text and one tool line
- * and ends with a footer. The memory chat has no native streaming and no activity line, so the
- * core hands each text over whole, and the footer holds only what this agent and this chat can
+ * and ends with a turn-end message. The memory chat has no native streaming and no activity line, so the
+ * core hands each text over whole, and the turn-end message holds only what this agent and this chat can
  * show.
  */
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { call, fail, hold, say } from "../support/plain-agent.ts";
 import { World } from "./world.ts";
 
-test("the reply is text, one tool line and a footer, and each text is handed over whole, once", async (t) => {
+test("the reply is text, one tool line and a turn-end message, and each text is handed over whole, once", async (t) => {
   const world = World.make(t);
   await world.start();
   world.script(
@@ -20,7 +20,7 @@ test("the reply is text, one tool line and a footer, and each text is handed ove
   const thread = await world.open("list it");
   await world.ended(thread);
 
-  // One message holds the whole reply; the footer is its last line, and the reply is ended.
+  // One message holds the whole reply; the turn-end message is its last line, and the reply is ended.
   const reply = world.chat.messages(world.channel, thread)[1];
   assert.deepEqual([reply?.kind, reply?.author, reply?.unfinished], ["reply", "daemon", false]);
   assert.equal(
@@ -28,7 +28,7 @@ test("the reply is text, one tool line and a footer, and each text is handed ove
     `Reading it.\n[complete] Shell: ls\nDone.\nworked · full · ${world.folder}`,
   );
 
-  // The footer's fields: the effort the owner chose and the folder. This agent reports no model,
+  // The turn-end message's fields: the effort the owner chose and the folder. This agent reports no model,
   // no tokens and no context, declares no usage limits and keeps no record of trust, so there
   // is no git state either.
   assert.deepEqual(reply?.text.split("\n").at(-1)?.split(" · "), ["worked", "full", world.folder]);
@@ -58,7 +58,7 @@ test("the reply grows while the turn runs and ends when it does", async (t) => {
   await world.finish();
 });
 
-test("a failed request of the agent is a reply that says so, with its footer", async (t) => {
+test("a failed request of the agent is a reply that says so, with its turn-end message", async (t) => {
   const world = World.make(t);
   await world.start();
   world.script(fail("The request failed."));

@@ -25,7 +25,7 @@ function realWorkInFlight(): number {
 const AT_REST = realWorkInFlight();
 // Turns of the event loop with no real work in flight before the daemon counts as at rest.
 const CALM_TURNS = 5;
-// The footer's own limit on its `git` is 5 seconds; past this a stuck resource is not waited for.
+// The turn-end message's own limit on its `git` is 5 seconds; past this a stuck resource is not waited for.
 const REAL_WORK_LIMIT_MS = 10_000;
 
 /**
@@ -72,7 +72,7 @@ export async function settledTurn(): Promise<void> {
 
 /**
  * A fake clock whose `advance` returns once the real work it set going is done: a timer that
- * fires into an end of turn starts the footer's `git`, and a test that advances a clock and
+ * fires into an end of turn starts the turn-end message's `git`, and a test that advances a clock and
  * then asserts the end state would otherwise race the operating system.
  */
 export class SettledClock extends FakeClock {

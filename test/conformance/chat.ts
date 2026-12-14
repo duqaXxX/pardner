@@ -20,7 +20,6 @@ import {
   ChatError,
   type ChatInbound,
   type ChatProvider,
-  type FooterFields,
   type InboundMessage,
   type ListPick,
   type MessageId,
@@ -32,6 +31,7 @@ import {
   type ThreadChat,
   type ThreadList,
   type ThreadRef,
+  type TurnEndFields,
 } from "../../src/chat/seam.ts";
 
 /**
@@ -67,7 +67,7 @@ export interface Scope {
 export interface Shown {
   /** Null for a line the chat does not keep as a message (one only the owner sees). */
   readonly id: MessageId | null;
-  /** All the words it shows, a task line's and a footer's among them. */
+  /** All the words it shows, a task line's and a turn-end message's among them. */
   readonly text: string;
   /** It has a control that can still be pressed. */
   readonly pressable: boolean;
@@ -294,7 +294,7 @@ const REQUESTS: ReadonlyArray<{
 // A scheduled run's end: 22:18 UTC on a fixed day.
 const AT = Date.UTC(2026, 9, 23, 22, 18);
 
-const FOOTER: FooterFields = {
+const TURN_END: TurnEndFields = {
   bypass: false,
   planning: false,
   model: "model-a",
@@ -309,7 +309,6 @@ const FOOTER: FooterFields = {
   contextPercent: null,
   sessionLimit: null,
   weekLimit: null,
-  limitsReadAt: null,
   account: null,
   accountPlan: null,
   sessionCost: null,
@@ -1032,7 +1031,7 @@ export function chatConformance(
         assert.equal(s.rig.read(s.ref).length, before);
       });
 
-      check("carries text, a task line and a footer to its end", async (s) => {
+      check("carries text, a task line and a turn-end message to its end", async (s) => {
         const opened: Array<[MessageId | null, MessageId | null]> = [];
         const reply = s.provider.thread(s.ref).openReply((old, fresh) => opened.push([old, fresh]));
         await reply.text("The build is finished\n\n");
@@ -1050,11 +1049,15 @@ export function chatConformance(
         await reply.finish([]);
         assert.equal(await reply.closeOut(), true, "the end landed");
         assert.equal(await reply.waitLanded(), true);
-        assert.equal(await reply.showFooter(FOOTER), true, "the session's footer landed");
+        assert.equal(
+          await reply.showTurnEnd(TURN_END),
+          true,
+          "the session's turn-end message landed",
+        );
         assert.equal(await reply.settle(), true);
         const shown = s.rig.read(s.ref).filter((m) => m.text.includes("The build is finished"));
         assert.equal(shown.length, 1, "the reply is one message");
-        assert.match(shown[0]?.text ?? "", /model-a/, "and carries the footer");
+        assert.match(shown[0]?.text ?? "", /model-a/, "and carries the turn-end message");
         assert.equal(opened.length, 2, "told of the message a crash would leave unfinished");
         const [added, dropped] = opened;
         assert.equal(added?.[0], null);
@@ -1064,7 +1067,7 @@ export function chatConformance(
       });
 
       check(
-        "a reply at rest shows no footer; the session's footer goes under its report",
+        "a reply at rest shows no turn-end message; the session's turn-end message goes under its report",
         async (s) => {
           const reply = s.provider.thread(s.ref).openReply(() => {});
           await reply.text("Started a command");
@@ -1084,11 +1087,11 @@ export function chatConformance(
           assert.equal(await reply.closeOut(), true);
           await s.rig.settle();
           assert.ok(!s.rig.read(s.ref).some((m) => /model-a/.test(m.text)), "its end has none");
-          assert.equal(await reply.showFooter(FOOTER), true);
+          assert.equal(await reply.showTurnEnd(TURN_END), true);
           await s.rig.settle();
-          // A provider may post the ending as a message of its own: the footer shows once.
+          // A provider may post the ending as a message of its own: the turn-end message shows once.
           const all = s.rig.read(s.ref).filter((m) => /model-a/.test(m.text));
-          assert.equal(all.length, 1, "the thread says the footer once");
+          assert.equal(all.length, 1, "the thread says the turn-end message once");
         },
       );
 
@@ -1098,8 +1101,8 @@ export function chatConformance(
         await reply.finish([]);
         assert.equal(await reply.closeOut(), true);
         assert.equal(await reply.waitLanded(), true);
-        const footer = { ...FOOTER, effort: "auto", effortObserved: "medium" };
-        assert.equal(await reply.showFooter(footer), true);
+        const turnEnd = { ...TURN_END, effort: "auto", effortObserved: "medium" };
+        assert.equal(await reply.showTurnEnd(turnEnd), true);
         await reply.settle();
         const shown = s.rig.read(s.ref).find((m) => m.text.includes("An answer with an effort"));
         assert.match(shown?.text ?? "", /auto/, "the effort is drawn");
@@ -1112,7 +1115,7 @@ export function chatConformance(
         await reply.finish([]);
         assert.equal(await reply.closeOut(), true);
         assert.equal(await reply.waitLanded(), true);
-        assert.equal(await reply.showFooter({ ...FOOTER, gitUntrusted: true }), true);
+        assert.equal(await reply.showTurnEnd({ ...TURN_END, gitUntrusted: true }), true);
         await reply.settle();
         const shown = s.rig
           .read(s.ref)
@@ -1120,9 +1123,9 @@ export function chatConformance(
         assert.match(shown?.text ?? "", /not trusted/, "the mark is drawn");
       });
 
-      check("closes out with no footer", async (s) => {
+      check("closes out with no turn-end message", async (s) => {
         const reply = s.provider.thread(s.ref).openReply(() => {});
-        await reply.text("An answer with no footer");
+        await reply.text("An answer with no turn-end message");
         await reply.finish([]);
         assert.equal(await reply.closeOut(), true);
         await s.rig.settle();
@@ -1130,7 +1133,7 @@ export function chatConformance(
       });
 
       check(
-        "shows what still runs under the thread's last reply at rest, above the footer, and nowhere else",
+        "shows what still runs under the thread's last reply at rest, above the turn-end message, and nowhere else",
         async (s) => {
           const thread = s.provider.thread(s.ref);
           const title = "1 agent · 1 shell still running";
@@ -1146,7 +1149,7 @@ export function chatConformance(
           await first.text("First reply");
           await first.finish([]);
           await first.closeOut();
-          await first.showFooter(FOOTER);
+          await first.showTurnEnd(TURN_END);
           thread.showRunning(running);
           await first.settle();
           await s.rig.settle();
@@ -1154,7 +1157,10 @@ export function chatConformance(
           const shown = holders()[0]?.text ?? "";
           assert.match(shown, /First reply/, "under the reply at rest");
           assert.match(shown, /Sleep for 5 seconds/, "with a line per task");
-          assert.ok(shown.lastIndexOf(title) < shown.indexOf("model-a"), "above the footer");
+          assert.ok(
+            shown.lastIndexOf(title) < shown.indexOf("model-a"),
+            "above the turn-end message",
+          );
           // A reply written below takes the list off the one above at once, and shows none while
           // it is written: the list never sits between two replies.
           const second = thread.openReply(() => {});
@@ -1230,7 +1236,7 @@ export function chatConformance(
       });
 
       check(
-        "a reply with another reply below it ends where it is, by an edit, with no footer",
+        "a reply with another reply below it ends where it is, by an edit, with no turn-end message",
         async (s) => {
           const first = s.provider.thread(s.ref).openReply(() => {});
           await first.text("The first answer");
@@ -1247,18 +1253,18 @@ export function chatConformance(
           assert.equal(s.rig.read(s.ref).length, messages, "nothing was posted for the end");
           await second.finish([]);
           assert.equal(await second.closeOut(), true);
-          assert.equal(await second.showFooter(FOOTER), true);
+          assert.equal(await second.showTurnEnd(TURN_END), true);
           await first.settle();
           await second.settle();
           await s.rig.settle();
-          const shown = footers(s);
-          assert.equal(shown.length, 1, "one footer in the thread");
+          const shown = turnEnds(s);
+          assert.equal(shown.length, 1, "one turn-end message in the thread");
           assert.ok((shown[0]?.index ?? -1) >= where(s, "The second answer"), "under the newest");
         },
       );
 
-      /** Texts of the thread's messages that show the footer. */
-      const footers = (s: Started) =>
+      /** Texts of the thread's messages that show the turn-end message. */
+      const turnEnds = (s: Started) =>
         s.rig
           .read(s.ref)
           .map((m, index) => ({ index, text: m.text }))
@@ -1266,52 +1272,55 @@ export function chatConformance(
       const where = (s: Started, words: string) =>
         s.rig.read(s.ref).findIndex((m) => m.text.includes(words));
 
-      check("the session's footer is drawn once, under the reply it is drawn on", async (s) => {
-        const thread = s.provider.thread(s.ref);
-        const first = thread.openReply(() => {});
-        await first.text("The first answer");
-        await first.settle();
-        const second = thread.openReply(() => {});
-        await second.text("The second answer");
-        await second.settle();
-        await first.finish([]);
-        assert.equal(await first.closeOut(), true);
-        await second.finish([]);
-        assert.equal(await second.closeOut(), true);
-        await s.rig.settle();
-        assert.equal(footers(s).length, 0, "an end shows none");
-        assert.equal(await second.showFooter(FOOTER), true);
-        assert.equal(await second.showFooter(FOOTER), true, "drawn again, it stays one");
-        await first.settle();
-        await second.settle();
-        await s.rig.settle();
-        const shown = footers(s);
-        assert.equal(shown.length, 1, "one footer in the thread");
-        assert.ok((shown[0]?.index ?? -1) >= where(s, "The second answer"), "under that reply");
-      });
+      check(
+        "the session's turn-end message is drawn once, under the reply it is drawn on",
+        async (s) => {
+          const thread = s.provider.thread(s.ref);
+          const first = thread.openReply(() => {});
+          await first.text("The first answer");
+          await first.settle();
+          const second = thread.openReply(() => {});
+          await second.text("The second answer");
+          await second.settle();
+          await first.finish([]);
+          assert.equal(await first.closeOut(), true);
+          await second.finish([]);
+          assert.equal(await second.closeOut(), true);
+          await s.rig.settle();
+          assert.equal(turnEnds(s).length, 0, "an end shows none");
+          assert.equal(await second.showTurnEnd(TURN_END), true);
+          assert.equal(await second.showTurnEnd(TURN_END), true, "drawn again, it stays one");
+          await first.settle();
+          await second.settle();
+          await s.rig.settle();
+          const shown = turnEnds(s);
+          assert.equal(shown.length, 1, "one turn-end message in the thread");
+          assert.ok((shown[0]?.index ?? -1) >= where(s, "The second answer"), "under that reply");
+        },
+      );
 
-      check("a footer drawn earlier stays above the owner's later message", async (s) => {
+      check("a turn-end message drawn earlier stays above the owner's later message", async (s) => {
         const first = s.provider.thread(s.ref).openReply(() => {});
         await first.text("The first answer");
         await first.finish([]);
         assert.equal(await first.closeOut(), true);
-        assert.equal(await first.showFooter(FOOTER), true);
+        assert.equal(await first.showTurnEnd(TURN_END), true);
         await first.settle();
         await s.rig.owner.says(s.ref.channel, "and one more thing", { thread: s.ref.thread });
         const second = s.provider.thread(s.ref).openReply(() => {});
         await second.text("The second answer");
         await second.finish([]);
         assert.equal(await second.closeOut(), true);
-        assert.equal(await second.showFooter(FOOTER), true);
+        assert.equal(await second.showTurnEnd(TURN_END), true);
         await second.settle();
         await s.rig.settle();
-        assert.equal(footers(s).length, 2, "each footer drawn keeps its place");
+        assert.equal(turnEnds(s).length, 2, "each turn-end message drawn keeps its place");
         assert.ok(
-          footers(s).some(
+          turnEnds(s).some(
             (m) =>
               m.index >= where(s, "The first answer") && m.index < where(s, "The second answer"),
           ),
-          "the footer above the owner's message stays above it",
+          "the turn-end message above the owner's message stays above it",
         );
       });
 
@@ -1323,9 +1332,9 @@ export function chatConformance(
         await reply.finish([]);
         assert.equal(await reply.closeOut(), false);
         assert.equal(
-          await reply.showFooter(FOOTER),
+          await reply.showTurnEnd(TURN_END),
           false,
-          "no footer for an end that did not land",
+          "no turn-end message for an end that did not land",
         );
       });
 
@@ -1437,7 +1446,7 @@ export function chatConformance(
           label: "Scheduled run · every minute · run 1",
           at: AT,
           text: "build green",
-          footer: null,
+          turnEnd: null,
         });
         await rig.settle();
         const first = rig.read(ref).slice(before);
@@ -1447,7 +1456,7 @@ export function chatConformance(
           label: "Scheduled run · every minute · run 2",
           at: AT,
           text: "build red",
-          footer: null,
+          turnEnd: null,
         });
         await rig.settle();
         const second = rig.read(ref).slice(before);
@@ -1458,7 +1467,7 @@ export function chatConformance(
       });
 
       gated(
-        "carries the footer of the latest run, rewritten with each run",
+        "carries the turn-end message of the latest run, rewritten with each run",
         "loopCard",
         async ({ rig, provider, ref }) => {
           const thread = loopOf(provider.thread(ref));
@@ -1467,7 +1476,7 @@ export function chatConformance(
             label: "Scheduled run · run 1",
             at: AT,
             text: "one",
-            footer: { ...FOOTER, model: "model-one", sessionTokens: 1500 },
+            turnEnd: { ...TURN_END, model: "model-one", sessionTokens: 1500 },
           });
           await rig.settle();
           const first = rig.read(ref).slice(before);
@@ -1477,14 +1486,21 @@ export function chatConformance(
             label: "Scheduled run · run 2",
             at: AT,
             text: "two",
-            footer: { ...FOOTER, model: "model-two", sessionTokens: 4000 },
+            turnEnd: { ...TURN_END, model: "model-two", sessionTokens: 4000 },
           });
           await rig.settle();
           const second = rig.read(ref).slice(before);
-          assert.equal(second.length, 1, "the footer is rewritten with the card: no new message");
+          assert.equal(
+            second.length,
+            1,
+            "the turn-end message is rewritten with the card: no new message",
+          );
           assert.equal(second[0]?.id, first[0]?.id);
           assert.ok(second[0]?.text.includes("model-two"));
-          assert.ok(!second[0]?.text.includes("model-one"), "the earlier run's footer is gone");
+          assert.ok(
+            !second[0]?.text.includes("model-one"),
+            "the earlier run's turn-end message is gone",
+          );
         },
       );
 
@@ -1496,7 +1512,7 @@ export function chatConformance(
             label: "Scheduled run · run 1",
             at: AT,
             text: "",
-            footer: null,
+            turnEnd: null,
           });
           await rig.settle();
           assert.ok(rig.read(ref).some((m) => /Scheduled run · run 1 · \S/.test(m.text)));
@@ -1509,13 +1525,23 @@ export function chatConformance(
         async ({ rig, provider, ref }) => {
           const thread = loopOf(provider.thread(ref));
           assert.equal(thread.loopCardLast, false, "no card shown yet");
-          await thread.showLoop({ label: "Scheduled run · run 1", at: AT, text: "", footer: null });
+          await thread.showLoop({
+            label: "Scheduled run · run 1",
+            at: AT,
+            text: "",
+            turnEnd: null,
+          });
           await rig.settle();
           assert.equal(thread.loopCardLast, true);
           await rig.owner.says(ref.channel, "and now this", { thread: ref.thread });
           await rig.settle();
           assert.equal(thread.loopCardLast, false, "the owner wrote below it");
-          await thread.showLoop({ label: "Scheduled run · run 2", at: AT, text: "", footer: null });
+          await thread.showLoop({
+            label: "Scheduled run · run 2",
+            at: AT,
+            text: "",
+            turnEnd: null,
+          });
           await rig.settle();
           assert.equal(thread.loopCardLast, false, "a rewrite does not move it down");
         },
@@ -1526,7 +1552,7 @@ export function chatConformance(
           label: "Scheduled run · run 1",
           at: AT,
           text: "",
-          footer: null,
+          turnEnd: null,
         });
         await rig.settle();
         assert.ok(rig.read(ref).some((m) => m.text.includes("Scheduled run · run 1")));
@@ -1542,7 +1568,7 @@ export function chatConformance(
             label: "Scheduled run · run 1",
             at: AT,
             text: "one",
-            footer: null,
+            turnEnd: null,
           });
           await thread.endLoop("Scheduled loop ended · 1 run");
           await rig.settle();
@@ -1554,7 +1580,7 @@ export function chatConformance(
             label: "Scheduled run · run 1",
             at: AT,
             text: "again",
-            footer: null,
+            turnEnd: null,
           });
           await rig.settle();
           assert.equal(rig.read(ref).slice(before).length, 3, "a later run posts a card anew");
@@ -1564,7 +1590,7 @@ export function chatConformance(
       gated("never rejects when the chat refuses", "loopCard", async ({ rig, provider, ref }) => {
         const thread = loopOf(provider.thread(ref));
         rig.refuseWrites();
-        await thread.showLoop({ label: "Scheduled run · run 1", at: AT, text: "x", footer: null });
+        await thread.showLoop({ label: "Scheduled run · run 1", at: AT, text: "x", turnEnd: null });
         await thread.endLoop("Scheduled loop ended · 1 run");
       });
     });

@@ -895,7 +895,7 @@ test("run publishes the session index once started and after a change", async (t
   d.backend.listed = [
     {
       id: "some-id",
-      title: "Fix the footer",
+      title: "Fix the turn-end message",
       customTitle: null,
       branch: null,
       size: null,

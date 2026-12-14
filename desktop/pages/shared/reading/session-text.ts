@@ -62,11 +62,11 @@ export function readSessionUsage(value: unknown): SessionUsage | undefined {
 /** Whether the usage carries a 5-hour or a weekly window. */
 export const hasWindow = (usage: SessionUsage): boolean => !!usage.session || !!usage.week;
 
-/** What the app takes from a kind 1 of the session's bot with `say` `footer` (or `turn-end`, the word a later bot writes for the same message), `title`, `run` or `next`; whether it counts is the thread's to decide. */
+/** What the app takes from a kind 1 of the session's bot with `say` `turn-end` (or `footer`, the word a bot of an earlier release writes for the same message), `title`, `run` or `next`; whether it counts is the thread's to decide. */
 export type SessionText =
   /** A work's end: its length, the session's line and the usage, each absent when absent or not of its shape. */
   | {
-      readonly is: "footer";
+      readonly is: "turn-end";
       readonly duration?: string;
       readonly session?: string;
       readonly usage?: SessionUsage;
@@ -87,7 +87,7 @@ export function readSessionText(o: Record<string, unknown>): SessionText | undef
       if (markdown === undefined) return undefined;
       const usage = readSessionUsage(o.usage);
       return {
-        is: "footer",
+        is: "turn-end",
         ...(markdown !== "" && { duration: markdown }),
         ...(typeof o.session === "string" && { session: o.session }),
         ...(usage && { usage }),
@@ -110,7 +110,7 @@ export function readSessionText(o: Record<string, unknown>): SessionText | undef
   }
 }
 
-/** The core's `formatUntil` (`src/core/footer.ts`): minutes under 60, hours under 48, then days and hours. */
+/** The core's `formatUntil` (`src/core/turn-end.ts`): minutes under 60, hours under 48, then days and hours. */
 export function formatUntil(delta: number): string {
   const minutes = Math.max(0, Math.trunc(delta / 60_000));
   if (minutes < 60) return `${minutes}m`;
@@ -121,7 +121,7 @@ export function formatUntil(delta: number): string {
 
 /**
  * `value` in dollars with two decimals as `String(format: "%.2f")` writes it: a tie that is exact in binary (0.125) goes to the even cent, where
- * `toFixed` takes the larger. The rule of `formatFixed` in `src/core/footer.ts`, written again because a page imports nothing of `src/core/`.
+ * `toFixed` takes the larger. The rule of `formatFixed` in `src/core/turn-end.ts`, written again because a page imports nothing of `src/core/`.
  */
 function dollars(value: number): string {
   const rounded = value.toFixed(2);

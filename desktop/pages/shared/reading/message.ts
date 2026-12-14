@@ -333,13 +333,13 @@ export interface Message {
   readonly bind?: Bind;
   /** A kind 8 whose content reads as a channel's state; absent for any other message and for a state the codec refuses. */
   readonly channelState?: ChannelState;
-  /** A kind 1 whose `say` is `footer` (or `turn-end`, a later bot's word for it), `title`, `run` or `next`: what the session's bot says around its turn. It is still a `text` body, drawn so when it comes from anyone but the session's bot. */
+  /** A kind 1 whose `say` is `turn-end` (or `footer`, an earlier bot's word for it), `title`, `run` or `next`: what the session's bot says around its turn. It is still a `text` body, drawn so when it comes from anyone but the session's bot. */
   readonly sessionText?: SessionText;
   /** A kind 2 whose content says `"control": true` with one of the words the app's controls send. Whether it is the owner's is the reading's to decide: the prompt is never drawn. */
   readonly control: boolean;
   /** A kind 1 with a `defaults` field: what the bot's answer to a channel's word says new threads start with. */
   readonly defaults?: SessionChoice;
-  /** A kind 1 with a `settings` field: what the bot's line to a thread's word, or its footer, says the session runs with. */
+  /** A kind 1 with a `settings` field: what the bot's line to a thread's word, or its turn-end message, says the session runs with. */
   readonly settings?: ThreadSettings;
   /** A kind 1 with an `answers` field: the owner's message that held the word this line of the bot's answers; absent when the field does not read as a message's id. */
   readonly answers?: Ref;
@@ -360,7 +360,7 @@ export const isNotice = (message: Message): boolean =>
 
 /** Whether a thread's hint stands when this message of the session's bot comes after it: a work's end and a title. */
 export const leavesHint = (message: Message): boolean =>
-  message.sessionText?.is === "footer" || message.sessionText?.is === "title";
+  message.sessionText?.is === "turn-end" || message.sessionText?.is === "title";
 
 /**
  * `files` with the images a prompt's `images` names first, in the order of its entries, then the others as they were; `files` as they were when any

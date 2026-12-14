@@ -23,7 +23,7 @@
  * `hasTrustDialogAccepted` in those measurements; an interactive start that is not trusted writes
  * `false`.
  *
- * The daemon's own git (the footer, `/status`, `/open`) runs under the first rule alone: in a
+ * The daemon's own git (the turn-end message, `/status`, `/open`) runs under the first rule alone: in a
  * repository whose key the owner trusted (`trustedRepository`).
  *
  * Which repository a folder belongs to is read from the filesystem and never asked of git there:

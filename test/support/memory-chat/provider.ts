@@ -23,7 +23,6 @@ import {
   type ChatInbound,
   type ChatProvider,
   type CommandSuggestion,
-  type FooterFields,
   type LoopCard,
   type Markup,
   type MessageId,
@@ -42,6 +41,7 @@ import {
   type ThreadChat,
   type ThreadList,
   type ThreadRef,
+  type TurnEndFields,
 } from "../../../src/chat/seam.ts";
 import { DAEMON, type MessageKind, type Placed, type Room, type StoredMessage } from "./room.ts";
 
@@ -104,20 +104,20 @@ export interface Recorded {
   readonly botState?: boolean;
 }
 
-/** The footer as one line of words. */
-function footerLine(footer: FooterFields): string {
-  const { changes, sessionTokens, contextPercent, sessionLimit, weekLimit } = footer;
+/** The turn-end message as one line of words. */
+function turnEndLine(turnEnd: TurnEndFields): string {
+  const { changes, sessionTokens, contextPercent, sessionLimit, weekLimit } = turnEnd;
   return [
-    // No number: the scenarios run on the real clock, and their footers must read the same.
-    footer.work === null ? null : "worked",
-    footer.planning ? "plan" : footer.bypass ? "bypass" : null,
-    footer.model,
-    footer.effort === null || footer.effortObserved === null
-      ? footer.effort
-      : `${footer.effort} (${footer.effortObserved})`,
-    footer.folder,
-    footer.branch,
-    footer.gitUntrusted ? "git not trusted" : null,
+    // No number: the scenarios run on the real clock, and their turn-end messages must read the same.
+    turnEnd.work === null ? null : "worked",
+    turnEnd.planning ? "plan" : turnEnd.bypass ? "bypass" : null,
+    turnEnd.model,
+    turnEnd.effort === null || turnEnd.effortObserved === null
+      ? turnEnd.effort
+      : `${turnEnd.effort} (${turnEnd.effortObserved})`,
+    turnEnd.folder,
+    turnEnd.branch,
+    turnEnd.gitUntrusted ? "git not trusted" : null,
     changes === null ? null : `+${changes[0]} -${changes[1]}`,
     sessionTokens === null ? null : `${sessionTokens} tokens`,
     contextPercent === null ? null : `${contextPercent}% context`,
@@ -150,7 +150,7 @@ export function releasing<T>(call: Promise<T>, signal: AbortSignal | undefined):
  * One reply: a single message whose content grows. Its text and its task lines stand in the
  * order they first came; a task line changes where it stands. After `finish` a line of a run of
  * calls shows its folded words, or goes when they are empty, and from `rest` or `closeOut` on the
- * list of what still runs (on the reply the room names) and the footer are added. The message is
+ * list of what still runs (on the reply the room names) and the turn-end message are added. The message is
  * always an edit, so `rest` only lets them show.
  */
 class MemoryReply implements Reply, Placed {
@@ -162,8 +162,8 @@ class MemoryReply implements Reply, Placed {
   #finished = false;
   #rested = false;
   #closed = false;
-  /** The session's footer, once it is drawn under this reply; it stays for good. */
-  #footer: string | null = null;
+  /** The session's turn-end message, once it is drawn under this reply; it stays for good. */
+  #turnEnd: string | null = null;
   /** The list of what still runs the room placed here. */
   #list: RunningList | null = null;
   #lost = false;
@@ -210,29 +210,29 @@ class MemoryReply implements Reply, Placed {
   assign(list: RunningList | null): void {
     if (isDeepStrictEqual(list, this.#list)) return;
     this.#list = list;
-    if (this.#drawsFooter) this.#write();
+    if (this.#drawsTurnEnd) this.#write();
   }
 
-  async showFooter(footer: FooterFields): Promise<boolean> {
-    this.#room.record(this.#ref, "showFooter", [footer]);
-    // An end that did not land has no message the footer is known to sit under.
+  async showTurnEnd(turnEnd: TurnEndFields): Promise<boolean> {
+    this.#room.record(this.#ref, "showTurnEnd", [turnEnd]);
+    // An end that did not land has no message the turn-end message is known to sit under.
     if (!this.#landed) return false;
-    const first = this.#footer === null; // the relay writes a footer once
+    const first = this.#turnEnd === null; // the relay writes a turn-end message once
     if (!this.#room.edits) {
-      // Nothing to rewrite: the footer is a message below the reply, once.
-      this.#footer ??= footerLine(footer);
+      // Nothing to rewrite: the turn-end message is a message below the reply, once.
+      this.#turnEnd ??= turnEndLine(turnEnd);
       try {
-        this.#room.write(this.#ref.channel, this.#ref.thread, DAEMON, this.#footer, "notice");
-        // The footer is the reply's own newest row, written after the message.
+        this.#room.write(this.#ref.channel, this.#ref.thread, DAEMON, this.#turnEnd, "notice");
+        // The turn-end message is the reply's own newest row, written after the message.
         if (this.#room.relayRows && first) this.#room.stamp(this, this.#ref);
         return true;
       } catch (error) {
         if (!(error instanceof ChatError)) throw error;
-        this.#footer = null;
+        this.#turnEnd = null;
         return false;
       }
     }
-    this.#footer ??= footerLine(footer);
+    this.#turnEnd ??= turnEndLine(turnEnd);
     this.#write();
     if (this.#room.relayRows && first && !this.#lost) this.#room.stamp(this, this.#ref);
     return !this.#lost;
@@ -301,7 +301,7 @@ class MemoryReply implements Reply, Placed {
   }
 
   /** The list shows once the reply waits (`rest`) or ended; a reply that only finished ends at once. */
-  get #drawsFooter(): boolean {
+  get #drawsTurnEnd(): boolean {
     return this.#room.edits && this.#finished && (this.#rested || this.#closed);
   }
 
@@ -324,7 +324,7 @@ class MemoryReply implements Reply, Placed {
     return this.#landed;
   }
 
-  /** The end's own work, once the chat takes it: the list and the footer show, the reply is ended. */
+  /** The end's own work, once the chat takes it: the list and the turn-end message show, the reply is ended. */
   #land(): void {
     this.#list = this.#room.listIf(this.#ref, this);
     this.#write();
@@ -374,7 +374,7 @@ class MemoryReply implements Reply, Placed {
       const shown = preview === null ? [] : [preview.title, preview.summary, preview.body];
       return [`[${status}] ${title}`, ...shown];
     });
-    if (this.#drawsFooter) {
+    if (this.#drawsTurnEnd) {
       const list = this.#list;
       if (list !== null) {
         lines.push(list.title);
@@ -387,7 +387,7 @@ class MemoryReply implements Reply, Placed {
           if (agent !== null) lines.push(`  ⎿ ${agent.step}`);
         }
       }
-      lines.push(this.#footer ?? "");
+      lines.push(this.#turnEnd ?? "");
     }
     return lines.filter((line) => line !== "").join("\n");
   }
@@ -698,8 +698,8 @@ class MemoryThread implements ThreadChat {
   async showLoop(card: LoopCard): Promise<void> {
     // The time as the memory chat draws any moment: fixed, in UTC, so that a test can read it.
     const label = `${card.label} · ${new Date(card.at).toISOString().slice(11, 16)} UTC`;
-    const footer = card.footer === null ? "" : footerLine(card.footer);
-    const text = [label, card.text, footer].filter((part) => part !== "").join("\n");
+    const turnEnd = card.turnEnd === null ? "" : turnEndLine(card.turnEnd);
+    const text = [label, card.text, turnEnd].filter((part) => part !== "").join("\n");
     const cards = loopCards.get(this.#room) ?? new Map<string, StoredMessage>();
     loopCards.set(this.#room, cards);
     const key = `${this.#ref.channel}/${this.#ref.thread}`;

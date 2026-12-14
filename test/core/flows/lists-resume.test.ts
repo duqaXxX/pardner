@@ -26,7 +26,7 @@ const THIRD = "bbbbbbbb-0000-4000-8000-000000000003";
 async function withSessions(t: Parameters<typeof ListsWorld.build>[0]): Promise<ListsWorld> {
   const world = await ListsWorld.build(t);
   await world.bound(world.app);
-  world.remember(world.app, FIRST, "Fix the footer", 1_000);
+  world.remember(world.app, FIRST, "Fix the turn-end message", 1_000);
   world.remember(world.app, SECOND, "Add a trust gate", 3_000);
   world.remember(world.app, THIRD, "Rename the folder", 2_000);
   return world;
@@ -339,7 +339,7 @@ test("an agent with no session listing is offered no list and finds no target", 
   const agent = new Unlisted();
   const world = await ListsWorld.build(t, agent);
   await world.bound(world.app);
-  world.remember(world.app, FIRST, "Fix the footer", 1_000);
+  world.remember(world.app, FIRST, "Fix the turn-end message", 1_000);
   const unlisted = `${agent.name} keeps no list of its sessions, so \`/resume\` has nothing to pick from.`;
   await world.flows.resume.word(await world.word(), "");
   assert.deepEqual(world.chat.lists(), []);
@@ -505,7 +505,7 @@ test("only the list reads the transcripts for dates: a typed target and a pick c
   const agent = new WithDatedSessions();
   const world = await ListsWorld.build(t, agent);
   await world.bound(world.app);
-  world.remember(world.app, FIRST, "Fix the footer", 1_000);
+  world.remember(world.app, FIRST, "Fix the turn-end message", 1_000);
   world.remember(world.app, SECOND, "Add a trust gate", 3_000);
   world.remember(world.app, THIRD, "Rename the folder", 2_000);
   await world.flows.resume.word(await world.word(`/resume ${FIRST}`), FIRST);

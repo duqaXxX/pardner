@@ -13,18 +13,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { ModelTokens, Repository } from "../../src/agent/seam.ts";
-import type { FooterFields } from "../../src/chat/seam.ts";
+import type { TurnEndFields } from "../../src/chat/seam.ts";
 import {
-  footerFields,
   formatStatusFields,
   formatTokens,
   formatUntil,
   formatWorkDuration,
   gitState,
   sessionTokens,
+  turnEndFields,
   type Usage,
   UsageCache,
-} from "../../src/core/footer.ts";
+} from "../../src/core/turn-end.ts";
 import { type Json, sdkRecords } from "../support/fixtures.ts";
 import { git, gitInit } from "../support/git-layouts.ts";
 import { repositoryAt } from "../support/repositories.ts";
@@ -35,8 +35,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** A footer that knows nothing; a test sets what it is about. */
-function fields(known: Partial<FooterFields> = {}): FooterFields {
+/** A turn-end message that knows nothing; a test sets what it is about. */
+function fields(known: Partial<TurnEndFields> = {}): TurnEndFields {
   return {
     bypass: false,
     planning: false,
@@ -52,7 +52,6 @@ function fields(known: Partial<FooterFields> = {}): FooterFields {
     contextPercent: null,
     sessionLimit: null,
     weekLimit: null,
-    limitsReadAt: null,
     account: null,
     accountPlan: null,
     sessionCost: null,
@@ -64,14 +63,14 @@ function fields(known: Partial<FooterFields> = {}): FooterFields {
 let tmp = "";
 
 beforeEach(() => {
-  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-footer-")));
+  tmp = realpathSync.native(mkdtempSync(join(tmpdir(), "pardner-turn-end-")));
 });
 
 afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-test("status fields list the footer s values one per line", () => {
+test("status fields list the turn-end message s values one per line", () => {
   const data = fields({
     bypass: true,
     branch: "main",
@@ -80,7 +79,6 @@ test("status fields list the footer s values one per line", () => {
     sessionTokens: 12_345,
     sessionLimit: { percent: 3, resetsAt: NOW + 2 * HOUR + 10 * MINUTE },
     weekLimit: { percent: 25, resetsAt: null },
-    limitsReadAt: null,
     effort: "high",
     advisor: null,
     effortObserved: null,
@@ -342,7 +340,7 @@ test("a tie rounds to the even digit as Python writes it", () => {
   assert.equal(formatTokens(1_000), "1.0k");
   assert.equal(formatTokens(12_345), "12.3k");
   const context = (contextPercent: number) =>
-    footerFields(fields({ contextPercent }), NOW).map((field) => field.value);
+    turnEndFields(fields({ contextPercent }), NOW).map((field) => field.value);
   assert.deepEqual(context(6.5), ["6%"]);
   assert.deepEqual(context(7.5), ["8%"]);
   assert.deepEqual(context(0.5), ["0%"]);

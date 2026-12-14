@@ -3,14 +3,14 @@
  * that are not ignored included (the terminal's `Current` view), and one file's unified diff.
  *
  * Plumbing only, and never an external diff or a textconv: the index is not refreshed or written
- * (see `changesOf` in `footer.ts`). The repository is one the owner trusted, and its own clean
- * filters still run when git compares a file with the index, as for the footer's counts.
+ * (see `changesOf` in `turn-end.ts`). The repository is one the owner trusted, and its own clean
+ * filters still run when git compares a file with the index, as for the turn-end message's counts.
  */
 
 import type { FileChange, Repository } from "../../agent/seam.ts";
 import { type Clock, monotonicClock } from "../../clock.ts";
 import { compareCodePoints, strip } from "../../text.ts";
-import { GIT_TIMEOUT, runGit } from "../footer.ts";
+import { GIT_TIMEOUT, runGit } from "../turn-end.ts";
 import { NotAFile, readOpenable, scanOpenable, TooLarge } from "./read.ts";
 import { TIMED_OUT, within } from "./waiting.ts";
 
@@ -43,7 +43,7 @@ const BINARY_PROBE = 8000;
 // Variables of an outer git are removed by `runGit`; these are git's own safe-reading flags.
 const LITERAL = ["--literal-pathspecs", "--no-optional-locks"];
 // A submodule counts by its commit alone: without `--ignore-submodules=dirty` git runs `git status` inside
-// every dirty one, under that submodule's own config and filters (see `changesOf` in `footer.ts`).
+// every dirty one, under that submodule's own config and filters (see `changesOf` in `turn-end.ts`).
 const NO_FILTERS = ["--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=dirty"];
 
 /** What to compare the work tree with: HEAD, or the empty tree while the repository has no commit. */

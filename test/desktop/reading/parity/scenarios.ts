@@ -1834,7 +1834,7 @@ const everyKindOfTheBot = (w: World, root: Ref, from: number) => {
 };
 
 scenario(
-  "invariant-1-a-start-a-part-an-answer-a-request-a-line-a-title-a-footer-a-cut-from-another-bot-change-nothing",
+  "invariant-1-a-start-a-part-an-answer-a-request-a-line-a-title-a-turn-end-message-a-cut-from-another-bot-change-nothing",
   [
     "Conversation.swift 517-518: a start, cut, not-read, answer, part, request, edit, line count only from the session's bot",
   ],
@@ -2096,7 +2096,7 @@ scenario("a-title-is-no-reply", [NOT_TESTED], (w) => {
 scenario("the-thread-keeps-the-newest-usage-that-carries-a-cost", [NOT_TESTED], (w) => {
   const root = prompt(w, "go");
   start(w, root);
-  const footer = (at: number, cost?: number, session?: string) =>
+  const turnEnd = (at: number, cost?: number, session?: string) =>
     w.deliver({
       kind: 1,
       from: BOT,
@@ -2107,13 +2107,13 @@ scenario("the-thread-keeps-the-newest-usage-that-carries-a-cost", [NOT_TESTED], 
         ...(session && { session }),
       }),
     });
-  footer(2_000, 1.5, "first line");
+  turnEnd(2_000, 1.5, "first line");
   assert.equal(w.t.costUsage?.cost, 1.5);
-  footer(1_000, 9.9);
+  turnEnd(1_000, 9.9);
   assert.equal(w.t.costUsage?.cost, 1.5, "an older usage does not replace it");
-  footer(3_000);
+  turnEnd(3_000);
   assert.equal(w.t.costUsage?.at, 2_000, "a usage with no cost is not the thread's line");
-  footer(3_000, 2.5, "second line");
+  turnEnd(3_000, 2.5, "second line");
   assert.equal(w.t.costUsage?.cost, 2.5);
   assert.equal(w.t.session, "second line");
 });
@@ -2319,8 +2319,8 @@ scenario(
 );
 
 scenario(
-  "a-footer-with-no-duration-is-the-works-end-all-the-same",
-  unreached("a footer whose markdown is empty, then one with a duration"),
+  "a-turn-end-message-with-no-duration-is-the-works-end-all-the-same",
+  unreached("a turn-end message whose markdown is empty, then one with a duration"),
   (w) => {
     const root = prompt(w, "go");
     start(w, root);
@@ -2360,8 +2360,8 @@ scenario(
 );
 
 scenario(
-  "a-footer-or-title-of-a-non-bot-clears-the-guess",
-  unreached("a footer and a title from a sender that is not the bot, after a guess"),
+  "a-turn-end-message-or-title-of-a-non-bot-clears-the-guess",
+  unreached("a turn-end message and a title from a sender that is not the bot, after a guess"),
   (w) => {
     const root = prompt(w, "go");
     start(w, root);

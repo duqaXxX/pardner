@@ -25,12 +25,12 @@ The sections of this page:
   continued with `SendMessage` in a daemon that never saw the call that first started it: its events
   name that call), starts no turn. The session id is stored as soon as a `session_started` event
   reports it, and again on each `turn_ended` (so `/clear`, which starts a new session, is recorded);
-  on `turn_ended` the reply is closed, and the footer follows once the session has ended. The turn stays active until the reply is
+  on `turn_ended` the reply is closed, and the turn-end message follows once the session has ended. The turn stays active until the reply is
   closed. A close that does not drain (`SIGINT`, a second signal, the drain's limit) cancels the
   reader: when that comes before the reply was closed out, `ThreadSession.finish` leaves the turn
   active and unsettled (`ThreadSession.cutBeforeClose`), so that `ThreadSession.abandon` ends the
   reply. The turn's result had arrived, so its answer is whole: the reply's stream stops without
-  the line of a reply cut short, and the footer follows as at any forced end.
+  the line of a reply cut short, and the turn-end message follows as at any forced end.
   The prompts that result released get the note of a normal end, once (`turn.takenNote`); an
   owner's prompt whose turn a report's result ended is named among the prompts not sent. The root's
   status is the one of a turn that ended when no prompt was dropped, no error already stood and no
@@ -75,12 +75,12 @@ The sections of this page:
   that turn's reply when it ends. A stopped task is never held there: none gets a notification of its own, and a Monitor past
   its deadline reaches the turn as one of its lines, with no run (recorded 2026-10-20
   on Claude Code 2.1.303: `monitor-expired-in-turn`, `monitor-ended-in-turn`). A task still there
-  when the turn ends keeps its reply at rest with no footer (`ThreadSession.stillOwed`) and is
+  when the turn ends keeps its reply at rest with no turn-end message (`ThreadSession.stillOwed`) and is
   waited for as a task that ended between turns is (`ThreadSession.expectUnfoldedReports`,
   `injectedExpected`, `constants.INJECTED_TURN_WAIT`); the report turn renders into that reply
   (`ThreadSession.openingTarget`), and if none comes the sweep closes the reply out with its
-  footer. A turn that does not end with `done` waits for nothing. Without the capability the
-  reply closes with its footer when the turn ends. A replay that comes after the turn's result is
+  turn-end message. A turn that does not end with `done` waits for nothing. Without the capability the
+  reply closes with its turn-end message when the turn ends. A replay that comes after the turn's result is
   not handled: none was seen, and a notification replayed once the wait has begun is cleared by
   the wait's end. When a message was already sent
   and waits for its turn, that turn comes first, so nothing waits; the turn that reports the task
@@ -124,7 +124,7 @@ The sections of this page:
   in the thread (`Reply.last`): no message of the owner's and no other reply's message below it. The
   relay chat answers it from the thread's real order (`src/chat/relay/order.ts`): it queues each row
   the app draws at the bottom (a part, a line's text, a notice, a say, a tell, a request card, a file,
-  a footer, a scheduled run's line, an answer the bot writes with text and no part) with a name, and
+  a turn-end message, a scheduled run's line, an answer the bot writes with text and no part) with a name, and
   reads every message of the other senders in the thread (a prompt, a text), so a reply is last when
   its newest row has nothing after it. `overtaken` follows the queue order of the replies' rows; the
   core reads neither it nor the tracker's other state. Edits, titles, next hints and images are no
@@ -142,7 +142,7 @@ The sections of this page:
   Claude Code names (`constants.TASK_WORDS`; the kind `other` counts as a task) and said once, as a
   list: a title (`2 agents · 1 shell still running`) and a line per task, in the order they started
   (`ThreadSession.runningList`, handed over by `ThreadChat.showRunning`). The chat draws it under
-  the thread's last reply once it rests, above the footer if that reply has one; a newer reply takes it off at its first message and shows it once it rests, and
+  the thread's last reply once it rests, above the turn-end message if that reply has one; a newer reply takes it off at its first message and shows it once it rests, and
   goes when nothing runs. The thread's status line never says it.
 - When the Claude Code process goes away (shutdown, an idle close, a process that exits), its tasks
   go with it: their lines close with `Stopped` and the list empties. The map lives in memory only.
@@ -207,24 +207,24 @@ The order of replays, the cases above and what is released when are in the doc c
   module reports the run's end as the agent's (`turn_ended.startedBy`). It runs through the same start and end of a turn as any other, with a `LoopReply`
   (`core/reply/loop-card.ts`) as its reply: the renderer feeds it, it keeps the words and drops
   the calls, and it writes them with `ThreadChat.showLoop` when the turn's body ends. A run moves
-  no status reaction, owes no footer of its own and starts no timing of work, and its end releases
-  no prompt (`ActiveTurn.run`). Its result builds the footer for the card instead
-  (`ThreadSession.dateRun`: the same `footer` an ordinary reply gets, with the run's own duration
-  and end time), carried in `LoopCard.footer` and dated by `LoopCard.at`. An approval or a question a run asks goes the normal way.
+  no status reaction, owes no turn-end message of its own and starts no timing of work, and its end releases
+  no prompt (`ActiveTurn.run`). Its result builds the turn-end message for the card instead
+  (`ThreadSession.dateRun`: the same turn-end message an ordinary reply gets, with the run's own duration
+  and end time), carried in `LoopCard.turn-end message` and dated by `LoopCard.at`. An approval or a question a run asks goes the normal way.
 - A turn is not taken for a run when a prompt of the owner's was replayed since the last turn
   started (`promptReplayed`: Claude Code runs it in a turn of its own after a cron took the turn
   that was guessed to be its), when a background task runs, or when a report was given up on
   since the last turn (`reportGivenUp`: it may arrive late): it is an ordinary reply, the safe
   way to be wrong.
 - A prompt Claude Code folds into a running run makes the turn the owner's: the prompt is released
-  at the run's end, its answer is written to a reply of the owner's own with the footer owed
+  at the run's end, its answer is written to a reply of the owner's own with the turn-end message owed
   to it, the card is not written for that run, and the run is not counted.
 - A run that left the root at work (it asked for an approval) settles the status at its end as a
   turn does.
 - The report turn of a task a run started (a subagent the run's prompt handed work to) renders
   into that run's `LoopReply` (`ThreadSession.openingTarget`), while the card is still the newest
   message of the thread (`LoopReply.newest`, from `ThreadChat.loopCardLast`): the card is
-  rewritten with the report's final words and a footer that times the run from its start to the
+  rewritten with the report's final words and a turn-end message that times the run from its start to the
   report's end, and nothing notifies. The report replaces everything the run showed, its launch
   line too (`LoopReply.rest` marks the run's end with a task still running). With anything below the card (a message of the owner's, a
   reply), the report is an ordinary reply at the bottom, as for any task whose reply is no longer
@@ -341,7 +341,7 @@ A title that resolves after a stop began (`SessionManager` closed) touches neith
 state. A `ChatError` with `permanent` set (the chat will refuse the same call again) marks the title as
 handled, so it is offered again only when it changes; any other failure is tried again at the next
 turn. A failure of either call is logged as one warning with the error's name and no title or
-text, and the turn goes on: the refresh runs after the turn's reply, status and footer, and
+text, and the turn goes on: the refresh runs after the turn's reply, status and turn-end message, and
 nothing waits for it.
 
 `/status` in a thread reads the agent's title again (`sessionTitle`, before the check that the

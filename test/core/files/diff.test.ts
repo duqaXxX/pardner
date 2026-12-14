@@ -10,7 +10,7 @@ import {
   patchOfEdits,
   statOfEdits,
 } from "../../../src/core/files/diff.ts";
-import { gitState } from "../../../src/core/footer.ts";
+import { gitState } from "../../../src/core/turn-end.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
 import { commitAll, plainRepository, scratch, write } from "../../support/files.ts";
 import { committed, git } from "../../support/git-layouts.ts";
@@ -77,7 +77,7 @@ test("a repository with no commit lists every file as added", async () => {
   ]);
 });
 
-test("the totals equal what the footer reports for the same tree", async () => {
+test("the totals equal what the turn-end message reports for the same tree", async () => {
   const root = app();
   write(root, "keep.txt", "1\n2\n3\n");
   commitAll(root);

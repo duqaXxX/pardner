@@ -122,7 +122,7 @@ The functions of this page:
 
 ## The session's title (generated, or set by `/rename`) as a text of the bot the app reads as the thread's name; the owner's message stays as written
 
-- Test suite: `test/chat/relay/footer-out.test.ts`, `test/core/sessions/title.test.ts`
+- Test suite: `test/chat/relay/turn-end-out.test.ts`, `test/core/sessions/title.test.ts`
 - Probe: P32
 - Rests on:
 - By hand: Not run on a live relay chat

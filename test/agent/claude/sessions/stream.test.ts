@@ -26,7 +26,6 @@ import {
 import {
   activityKinds,
   closedLines,
-  footers,
   inside,
   isReport,
   pending,
@@ -34,6 +33,7 @@ import {
   rootStatuses,
   splitBackground,
   systemRecord,
+  turnEnds,
 } from "./helpers.ts";
 
 /** The harness on the relay's capability set, with the capabilities a block reads turned on. */
@@ -89,21 +89,21 @@ function firstReply(h: Harness) {
   return reply;
 }
 
-test("a turn is one stream that stops, and the footer follows by an edit", async (t) => {
+test("a turn is one stream that stops, and the turn-end message follows by an edit", async (t) => {
   const h = harness(t, [{ turns: [sdkMessages("tools")] }], {}, { nativeStreaming: true });
   const ending = h.room.hold("closeOut");
   const turn = await h.session().submit("list the files");
   await ending.reached.wait();
-  // one message, no placeholder before it, still open and with no footer while its end is made
+  // one message, no placeholder before it, still open and with no turn-end message while its end is made
   const [only, ...others] = h.room.written(h.channel);
   assert.equal(others.length, 0);
   assert.equal(only?.kind, "reply");
-  assert.deepEqual([ended(h), footers(h)], [[false], [false]]);
+  assert.deepEqual([ended(h), turnEnds(h)], [[false], [false]]);
   ending.release();
   await turn.done.wait();
   await h.until(() => ended(h).every(Boolean));
   await h.idle();
-  assert.deepEqual(footers(h), [true]); // the session has ended: its footer, by an edit
+  assert.deepEqual(turnEnds(h), [true]); // the session has ended: its turn-end message, by an edit
   assert.equal(h.room.written(h.channel).length, 1);
   // a chat that streams is handed the texts as they are written, in pieces
   assert.ok(h.room.calls("text").length > 1);
@@ -153,23 +153,23 @@ test("a tool first turn and its cards read as the recorded turn", async (t) => {
   assert.equal(h.room.written(h.channel).length, 1);
 });
 
-test("a reply whose turn left a task running rests with no footer, and its report grows it", async (t) => {
+test("a reply whose turn left a task running rests with no turn-end message, and its report grows it", async (t) => {
   const [first, notice, injected] = splitBackground();
   const h = harness(t, [{ turns: [first] }], {}, { rootStatus: true });
   await (await h.session().submit("start it")).done.wait();
   await h.until(() => replyCount(h) === 1);
   await h.idle();
-  // The reply ended with the turn, with no footer: the session has not ended.
-  assert.deepEqual(footers(h), [false]);
+  // The reply ended with the turn, with no turn-end message: the session has not ended.
+  assert.deepEqual(turnEnds(h), [false]);
   h.clients[0]?.inject([...notice, ...injected]);
   await h.until(() => written(h).some(isReport));
   await h.until(() => rootStatuses(h).at(-1) === "done");
   await h.idle();
-  // The report reached the thread, and the session's one footer is under its last message.
+  // The report reached the thread, and the session's one turn-end message is under its last message.
   // The command's line says its end: no end text of the bot (#166).
   assert.ok(!written(h).join("\n").includes("Background command"));
   assert.ok(closedLines(h).length > 0, "the command's line closed");
-  const shown = footers(h);
+  const shown = turnEnds(h);
   assert.equal(shown.at(-1), true);
   assert.equal(shown.filter(Boolean).length, 1);
   assert.deepEqual(
@@ -180,7 +180,7 @@ test("a reply whose turn left a task running rests with no footer, and its repor
 
 test("a process lost while a task runs says so in the reply that waits for it", async (t) => {
   // Seen live on 2026-10-10: the turn has ended, its background command still
-  // runs, and the Claude Code process is lost. The reply closed with its footer as if all had
+  // runs, and the Claude Code process is lost. The reply closed with its turn-end message as if all had
   // ended well; the cross on the root was the only sign.
   const [first] = splitBackground();
   const h = harness(t, [{ turns: [first] }], {}, { rootStatus: true });
@@ -212,7 +212,7 @@ test("a process lost under a command of the owner's says so once, and the root s
 
 test("a process lost after its task was reported changes nothing in the thread", async (t) => {
   // The reply of a task that ended and was reported is still tracked while the process lives:
-  // it has closed with its footer, so it waits for nothing and is left as it is.
+  // it has closed with its turn-end message, so it waits for nothing and is left as it is.
   const [first, notice, injected] = splitBackground();
   const h = harness(t, [{ turns: [first] }], {}, { rootStatus: true });
   const session = h.session();
@@ -263,7 +263,7 @@ test("a process lost while the session is idle changes nothing in the thread", a
 
 // `/stop` ends like any other end, and a restart with queued messages says so once.
 
-test("stop ends the stream, shows the checkmark, and the footer follows", async (t) => {
+test("stop ends the stream, shows the checkmark, and the turn-end message follows", async (t) => {
   const h = harness(
     t,
     [
@@ -281,12 +281,12 @@ test("stop ends the stream, shows the checkmark, and the footer follows", async 
   await turn.done.wait();
   assert.equal(replyCount(h), 1);
   assert.ok(ended(h).every(Boolean));
-  assert.deepEqual(footers(h), [false]); // a normal end carries no footer
+  assert.deepEqual(turnEnds(h), [false]); // a normal end carries no turn-end message
   await h.until(() => rootStatuses(h).at(-1) === "done");
   await h.idle();
-  // The stop's end is the session's: its footer, by an edit, on the reply (the approval request
+  // The stop's end is the session's: its turn-end message, by an edit, on the reply (the approval request
   // was withdrawn).
-  assert.deepEqual(footers(h), [true]);
+  assert.deepEqual(turnEnds(h), [true]);
   assert.deepEqual(h.room.requests(), []);
 });
 
@@ -312,9 +312,9 @@ test("a restart with a queued message ends the running reply with its note", asy
   assert.ok(reply.includes(note));
   assert.ok(/third question/.test(reply));
   assert.equal(replyCount(h), 1); // the dropped messages get no reply of their own
-  // the reply that says it is the thread's latest: the footer is under it
+  // the reply that says it is the thread's latest: the turn-end message is under it
   await h.idle();
-  assert.equal(footers(h).at(-1), true);
+  assert.equal(turnEnds(h).at(-1), true);
   assert.ok(rootStatuses(h).includes("error")); // a dropped message shows the cross
 });
 
@@ -411,7 +411,7 @@ test("a reply that rests ends whole with the checkmark when its report arrives",
   await h.until(() => replyCount(h) === 1);
   await h.idle(); // ended at the end of its turn: the report grows it
   h.clients[0]?.inject([...notice, ...injected]);
-  // The report turn ends on a footer, which runs git in real time: on a slow machine the fake
+  // The report turn ends on a turn-end message, which runs git in real time: on a slow machine the fake
   // clock's 0.2 seconds pass before it does, so the end is waited for and the 0.2 come after.
   await h.until(() => rootStatuses(h).at(-1) === "done");
   await h.sleep(0.2); // past where a failed end's retry would have shown the cross
@@ -421,9 +421,9 @@ test("a reply that rests ends whole with the checkmark when its report arrives",
   assert.ok(ended(h).every(Boolean));
   assert.equal(thread(h).status, null);
   assert.deepEqual(thread(h).openReplies, []);
-  // the footer is under the thread's last message, added by an edit
+  // the turn-end message is under the thread's last message, added by an edit
   await h.idle();
-  assert.equal(footers(h).at(-1), true);
+  assert.equal(turnEnds(h).at(-1), true);
 });
 
 test("a reply the chat refuses to grow by append and by update shows the cross", async (t) => {
@@ -571,22 +571,22 @@ test("a crossed owner query is answered in the reply it landed in", async (t) =>
   assert.equal(replyCount(h), 1);
   assert.equal(h.room.written(h.channel).length, 1);
   await h.until(() => ended(h).every(Boolean));
-  // The report the guess expected may still come: the end carries no footer, and the wait for
-  // it running out lets the session end, with the footer under the reply that carried the answer.
-  assert.deepEqual(footers(h), [false]);
+  // The report the guess expected may still come: the end carries no turn-end message, and the wait for
+  // it running out lets the session end, with the turn-end message under the reply that carried the answer.
+  assert.deepEqual(turnEnds(h), [false]);
   await h.idle();
   await h.clock.advance(INJECTED_TURN_WAIT);
   await h.until(() => session.idle);
   await h.sleep(3);
-  assert.deepEqual(footers(h), [true]);
+  assert.deepEqual(turnEnds(h), [true]);
 });
 
-test("a crossed owner query leaves the footer off while the task it crossed still runs", async (t) => {
+test("a crossed owner query leaves the turn-end message off while the task it crossed still runs", async (t) => {
   // The report turn that answers the owner's prompt crossed it. The reply that started a task
   // has the owner's message below it, so the answer opens a reply of its own at the bottom (it is
   // not the last thing in the thread, so it takes no report). The owner turn's own reply is
   // never written, so the answer sits in the reply that carried it. The command still runs: the
-  // session has not ended, and no reply shows a footer.
+  // session has not ended, and no reply shows a turn-end message.
   const [first] = splitBackground();
   const taskId = String(systemRecord(first, "task_started").task_id);
   const h = harness(t, [{ turns: [first] }]);
@@ -605,7 +605,7 @@ test("a crossed owner query leaves the footer off while the task it crossed stil
   assert.ok(written(h).at(-1)?.startsWith("✓ the task ended"));
   await h.idle();
   await h.sleep(3);
-  assert.deepEqual(footers(h), [false, false]);
+  assert.deepEqual(turnEnds(h), [false, false]);
 });
 
 // The thread's status line: `Working…`, then what still runs.
@@ -686,7 +686,7 @@ test("a later reply that ended shows the list under it, the status says nothing"
   const h = harness(t, [{ turns: [first, sdkMessages("tools")] }], {}, { activityLine: true });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  await h.until(() => activityKinds(h).at(-1) === ""); // the only reply has ended: no footer yet
+  await h.until(() => activityKinds(h).at(-1) === ""); // the only reply has ended: no turn-end message yet
   await (await session.submit("list the files")).done.wait();
   // The second reply rests for the first command, which still runs: both replies have ended.
   await h.until(() => replyCount(h) === 2);
@@ -710,7 +710,7 @@ test("closing a session clears the thread status", async (t) => {
   assert.equal(activityKinds(h).at(-1), "");
 });
 
-test("a thread with an owner prompt between its replies shows one footer, under the last message", async (t) => {
+test("a thread with an owner prompt between its replies shows one turn-end message, under the last message", async (t) => {
   // The recorded background run, with a prompt answered while the command runs: the prompt's
   // reply rests for the command, so the report renders into it, in the stretch of the prompt.
   const [first, notice, injected] = splitBackground();
@@ -726,10 +726,10 @@ test("a thread with an owner prompt between its replies shows one footer, under 
   assert.equal(texts.findIndex(isReport), 1, texts.join("\n---\n"));
   // [the first reply] | owner | [the answer, the report] | the report's ending: the session ends
   // with the report
-  assert.deepEqual(footers(h), [false, true]);
+  assert.deepEqual(turnEnds(h), [false, true]);
 });
 
-test("a report that starts while the owner's prompt has no message yet leaves one footer, under the prompt's reply", async (t) => {
+test("a report that starts while the owner's prompt has no message yet leaves one turn-end message, under the prompt's reply", async (t) => {
   // Task 3's carried sequence: the reply H waits on a task, the notification arrives, the owner's
   // message is told to the places and submitted (its reply has no message yet), then the report
   // turn starts: H is no longer last, so the report opens a reply below the owner's message, and
@@ -748,5 +748,9 @@ test("a report that starts while the owner's prompt has no message yet leaves on
   await h.sleep(5);
   const texts = written(h);
   assert.equal(texts.findIndex(isReport), 1, texts.join("\n---\n"));
-  assert.deepEqual(footers(h), [false, false, true], "one footer, under the prompt's reply");
+  assert.deepEqual(
+    turnEnds(h),
+    [false, false, true],
+    "one turn-end message, under the prompt's reply",
+  );
 });

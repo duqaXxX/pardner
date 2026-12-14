@@ -42,7 +42,7 @@ export function readChoice(value: unknown): SessionChoice | undefined {
     : undefined;
 }
 
-/** The `settings` of the bot's line to `/model`, `/effort`, `/bypass` or `/plan` in a thread, and of its footer: what the session runs with, and the thread's stored bypass switch, which `mode` hides while plan runs. */
+/** The `settings` of the bot's line to `/model`, `/effort`, `/bypass` or `/plan` in a thread, and of its turn-end message: what the session runs with, and the thread's stored bypass switch, which `mode` hides while plan runs. */
 export interface ThreadSettings {
   readonly choice: SessionChoice;
   readonly bypass: boolean;

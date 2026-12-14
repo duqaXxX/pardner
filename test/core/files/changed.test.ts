@@ -23,7 +23,7 @@ import {
 } from "../../../src/core/files/changed.ts";
 import { projectFiles } from "../../../src/core/files/listing.ts";
 import { newestFirst } from "../../../src/core/files/read.ts";
-import { GIT_TIMEOUT } from "../../../src/core/footer.ts";
+import { GIT_TIMEOUT } from "../../../src/core/turn-end.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
 import {
   commitAll,
@@ -340,7 +340,7 @@ test("a file that was only touched is not reported as changed", async () => {
     git(folder, "rev-parse", "HEAD"),
   );
   assert.deepEqual(found, []);
-  // The commands the footer uses report it, which is why they are not used here.
+  // The commands the turn-end message uses report it, which is why they are not used here.
   assert.equal(git(folder, "diff-files", "--name-only"), "README");
 });
 

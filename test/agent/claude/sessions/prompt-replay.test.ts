@@ -344,9 +344,9 @@ test("a prompt taken into a turn whose end a close cut is said to be taken, not 
   const client = h.clients[0];
   assert.ok(client !== undefined);
   let reading = false;
-  let footerRead: () => void = () => {};
+  let turnEndRead: () => void = () => {};
   const held = new Promise<void>((resolve) => {
-    footerRead = resolve;
+    turnEndRead = resolve;
   });
   const original = client.contextUsage.bind(client);
   client.contextUsage = async () => {
@@ -355,9 +355,9 @@ test("a prompt taken into a turn whose end a close cut is said to be taken, not 
     return original();
   };
   play(h, r.rest); // the replay, then the one result
-  await h.until(() => reading); // the reader is inside `finish`, waiting for the footer
+  await h.until(() => reading); // the reader is inside `finish`, waiting for the turn-end message
   await session.close();
-  footerRead();
+  turnEndRead();
   assert.ok(prompt.done.isSet);
   assert.equal(count(said(h), texts.named(texts.TAKEN_INTO_REPLY_ONE, NAMES)), 1);
   assert.ok(!said(h).includes("was not sent"));
@@ -368,10 +368,10 @@ test("a prompt taken into a turn whose end a close cut is said to be taken, not 
 
 /**
  * Hold the close of the turn's reply, so the reader stays inside `finish` before the reply's end
- * is asked for: the footer is read only by an end that ends the session, and these ends do not.
- * The wait gives way to the reader's cancel, as the footer's read did.
+ * is asked for: the turn-end message is read only by an end that ends the session, and these ends do not.
+ * The wait gives way to the reader's cancel, as the turn-end message's read did.
  */
-function holdFooter(t: TestContext): { reading: () => boolean; release: () => void } {
+function holdTurnEnd(t: TestContext): { reading: () => boolean; release: () => void } {
   let reading = false;
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
@@ -398,7 +398,7 @@ test("a close that cuts a turn's end while an earlier reply's command still runs
   await firstTurn(h, session, c);
   assert.equal(session.runningKinds, "1 shell"); // the first turn left its command running
   const prompt = await send(h, session, PROMPT);
-  const hold = holdFooter(t);
+  const hold = holdTurnEnd(t);
   play(h, c.own);
   await h.until(() => hold.reading());
   // The command belongs to the earlier reply, not to the turn being ended.
@@ -416,7 +416,7 @@ test("a prompt whose turn a report's result ended is said not to be sent when a 
   const { c, h, session } = crossed(t);
   await firstTurn(h, session, c);
   const prompt = await send(h, session, PROMPT);
-  const hold = holdFooter(t);
+  const hold = holdTurnEnd(t);
   // The report turn with no notification before it: the turn's start takes the owner's prompt.
   h.clients[0]?.inject(c.report);
   await h.until(() => hold.reading());
@@ -444,7 +444,7 @@ test("a close that lands in the reply's last write says once that the prompt was
   await h.until(() => (inside(session).active?.taken.length ?? 0) > 0);
   await h.sleep(0.3);
   const held = h.room.hold("finish"); // the report renders into the first reply: its end is the close
-  // The result: the footer is read at once, `finish` writes the note, and the reply's last write
+  // The result: the turn-end message is read at once, `finish` writes the note, and the reply's last write
   // is held at the gate.
   const result = r.rest.at(-1);
   assert.ok(result !== undefined);

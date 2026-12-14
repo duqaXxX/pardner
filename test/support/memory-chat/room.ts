@@ -277,7 +277,7 @@ export class Room {
   readonly owner: string;
   /**
    * Whether a message can be rewritten once its reply ended. A room that cannot draws no list of
-   * what still runs and shows the session's footer as a message of its own, the push of which is
+   * what still runs and shows the session's turn-end message as a message of its own, the push of which is
    * that chat's.
    */
   readonly edits: boolean;
@@ -501,7 +501,7 @@ export class Room {
   /**
    * The seam calls made for the capabilities the chat records (`MemoryChatOptions.rootStatus`,
    * `acknowledgement`, `activityLine`), every text handed to a reply (`text`) and every task line
-   * (`task`) and every footer (`showFooter`), and every `tell` and `say` of a thread with the
+   * (`task`) and every turn-end message (`showTurnEnd`), and every `tell` and `say` of a thread with the
    * options the core gave, in the order
    * they were made; those of `call` alone when it is named.
    */
@@ -671,7 +671,7 @@ export class Room {
     };
   }
 
-  /** A reply whose list and footer the room places. */
+  /** A reply whose list and turn-end message the room places. */
   join(reply: Placed): void {
     this.#placed.add(reply);
   }
