@@ -83,7 +83,7 @@ The functions of this page:
 
 ## The Electron app's composer hands a task to a bot you mention
 
-- Test suite: `test/desktop/composer/bots.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/card-controller.test.ts`
+- Test suite: `test/desktop/composer/bots.test.ts`, `test/desktop/composer/part.test.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/settings-window.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -102,6 +102,13 @@ The functions of this page:
 - A send with a label for a bot that is not set up asks for its set-up first and holds the message until it is done.
   While it is held the composer says `Your message will be sent when the set-up is done.`; the message goes when the
   set-up is done, and comes back into the field if the set-up fails or its window is closed first.
+- `@mini /bind` with no folder is not sent to the bot, whether or not the bot is set up in the channel. The composer opens
+  `Channel Settings…`, the window the sidebar opens, where the bot's `Set up…` or `Change…` shows the folder list, and the
+  field is emptied. When that window is open already it is raised. A composer that has its own window cannot open
+  another window and says `Open Channel Settings from the sidebar to choose a folder.`, keeping the text. `@mini /bind demo`
+  is sent as any other message, with the set-up first for a bot that has none. A `/bind` with no bot is refused as any
+  command with no bot, and a `/bind`, with a folder or without, in a session's thread shows `/bind works in the channel, not inside a thread.` and
+  sends nothing.
 
 ## The Electron app's composer takes the bot's guess at your next message
 

@@ -68,6 +68,8 @@ export interface ControllerDeps {
   changes(listener: () => void): () => void;
   /** Calls `run` at the next frame; answers what cancels it. */
   frame(run: () => void): () => void;
+  /** Opens the channel's settings window, where a bare `/bind` leads; none in a window that may not open one (the composer's own). */
+  openSettings?: (channel: string) => void;
 }
 
 /** What the field says the draft is: its text, the bot label and the marker at each U+FFFC. */
@@ -407,11 +409,25 @@ export function createController(deps: ControllerDeps): Controller {
     const picking = isPicking(typing(), env());
     const draft = draftOf(state);
     const planned = plan(
-      { place, reading, devices, busy: { picking }, ...(about && { addressed: about.bot }) },
+      {
+        place,
+        reading,
+        devices,
+        busy: { picking },
+        ...(about && { addressed: about.bot }),
+        ...(deps.openSettings && { opensSettings: true }),
+      },
       draft,
     );
     if (planned.is === "nothing") return;
     if (planned.is === "refused") return notify(planned.notice);
+    if (planned.is === "settings") {
+      // The command is answered here, not sent: the draft is emptied as a send empties it, and main hears the empty text.
+      deps.openSettings?.(planned.channel);
+      own("", undefined, []);
+      put({ notice: undefined, picker: { closed: false, index: 0 } });
+      return readdress();
+    }
     const { message } = planned;
     if (place.thread === undefined && message.is === "prompt") {
       const first = firstMention({

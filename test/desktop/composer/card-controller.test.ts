@@ -85,7 +85,7 @@ interface Rig {
   called(method: string): any[];
 }
 
-function rig(): Rig {
+function rig(options: { settings?: boolean } = {}): Rig {
   const calls: Rig["calls"] = [];
   const answers: Rig["answers"] = {
     draft: state(),
@@ -139,6 +139,11 @@ function rig(): Rig {
       frames.push(run);
       return () => void frames.splice(frames.indexOf(run), 1);
     },
+    // The main window opens the channel's settings; the composer's window has no way to.
+    ...(options.settings && {
+      openSettings: (channel: string) =>
+        void calls.push({ method: "openSettings", argument: channel }),
+    }),
   });
   const made: Rig = {
     calls,
@@ -509,6 +514,108 @@ test("a bot set up gets its message", async () => {
   await controller.send();
   assert.equal(r.called("askSetup").length, 0);
   assert.equal(r.called("sendDraft").length, 1);
+});
+
+test("a bare /bind to a bot not set up opens the channel's settings: no set-up window, nothing sent or held, the draft cleared", async () => {
+  const r = rig({ settings: true });
+  r.world.reading = withProfile(conversation(), MINI, {
+    name: "mini",
+    root: "/srv/code",
+    folders: ["demo"],
+  });
+  const controller = await r.of();
+  controller.edit(say("/bind", id(MINI)));
+  await controller.send();
+  assert.deepEqual(r.called("openSettings"), [CHANNEL_ID]);
+  assert.equal(r.called("askSetup").length, 0, "no first set-up window");
+  assert.equal(r.called("sendDraft").length, 0);
+  const now = controller.get();
+  assert.deepEqual(
+    [now.text, now.label, now.notice, now.sending],
+    ["", undefined, undefined, false],
+  );
+  r.frame();
+  await settle();
+  assert.equal(r.called("setDraft").at(-1)?.text, "", "main's copy of the draft is emptied too");
+  assert.equal(r.called("setDraft").at(-1)?.label, undefined);
+});
+
+test("a bare /bind to a bot that is set up opens the channel's settings and sends nothing, as often as it is typed", async () => {
+  const r = rig({ settings: true });
+  r.world.reading = withBound(
+    withProfile(conversation(), MINI, { name: "mini", root: "/srv/code" }),
+    MINI,
+  );
+  const controller = await r.of();
+  for (let again = 1; again <= 2; again++) {
+    controller.edit(say("/bind", id(MINI)));
+    await controller.send();
+    assert.equal(r.called("openSettings").length, again);
+  }
+  assert.equal(r.called("sendDraft").length, 0);
+  assert.equal(r.called("askSetup").length, 0);
+});
+
+test("a /bind with a folder is sent as before: to a bot set up it goes, to one not set up it asks for the set-up window", async () => {
+  const r = rig({ settings: true });
+  r.world.reading = withBound(
+    withProfile(conversation(), MINI, { name: "mini", root: "/srv/code", folders: ["demo"] }),
+    MINI,
+  );
+  const controller = await r.of();
+  controller.edit(say("/bind demo", id(MINI)));
+  await controller.send();
+  assert.equal(r.called("sendDraft").length, 1);
+  assert.equal(r.called("openSettings").length, 0);
+  const other = rig({ settings: true });
+  other.world.reading = withProfile(conversation(), MINI, {
+    name: "mini",
+    root: "/srv/code",
+    folders: ["demo"],
+  });
+  const unset = await other.of();
+  unset.edit(say("/bind demo", id(MINI)));
+  await unset.send();
+  assert.deepEqual(other.called("askSetup"), [{ place: CHANNEL_PLACE, bot: id(MINI) }]);
+  assert.equal(other.called("openSettings").length, 0);
+  assert.equal(other.called("sendDraft").length, 0);
+});
+
+test("the composer's own window cannot open the settings: a bare /bind shows where they are, sends nothing and keeps the text", async () => {
+  const r = rig();
+  r.world.reading = withBound(
+    withProfile(conversation(), MINI, { name: "mini", root: "/srv/code", folders: ["demo"] }),
+    MINI,
+  );
+  const controller = await r.of();
+  controller.edit(say("/bind", id(MINI)));
+  await controller.send();
+  assert.equal(r.called("sendDraft").length, 0);
+  assert.equal(r.called("askSetup").length, 0);
+  const now = controller.get();
+  assert.equal(now.notice?.text, "Open Channel Settings from the sidebar to choose a folder.");
+  assert.deepEqual([now.text, now.label], ["/bind", id(MINI)]);
+  controller.edit(say("/bind demo", id(MINI)));
+  await controller.send();
+  assert.equal(r.called("sendDraft").length, 1, "a folder is still sent");
+});
+
+test("a /bind in a session's thread shows the bot's sentence as a notice, sends nothing and keeps the text", async () => {
+  for (const settings of [true, false]) {
+    const r = rig({ settings });
+    const controller = await r.of(threadPlace(MINE));
+    for (const text of ["/bind", "/bind demo"]) {
+      controller.edit(say(text));
+      await controller.send();
+      assert.equal(
+        controller.get().notice?.text,
+        "/bind works in the channel, not inside a thread.",
+      );
+      assert.equal(controller.get().text, text);
+    }
+    assert.equal(r.called("sendDraft").length, 0);
+    assert.equal(r.called("openSettings").length, 0);
+  }
 });
 
 // MARK: rows: dismiss and settle

@@ -173,6 +173,79 @@ test("a command with no bot is refused, and a leading space sends it as text", (
   assert.equal(sent(ctx, draft("!ls", { label: id(MINI) })).kind, 2);
 });
 
+const IN_THREAD = "/bind works in the channel, not inside a thread.";
+const FROM_SIDEBAR = "Open Channel Settings from the sidebar to choose a folder.";
+
+test("a bare /bind to a bot of the channel opens the channel's settings and sends nothing", () => {
+  const ctx = context(CHANNEL_PLACE, { opensSettings: true });
+  // The command word is read as the bot's parser reads it: any case, blanks around it, nothing after it but blanks or empty code marks.
+  for (const text of ["/bind", "/BIND", " /bind", "/bind  ", "/bind\n", "/bind ``"])
+    assert.deepEqual(
+      plan(ctx, draft(text, { label: id(MINI) })),
+      { is: "settings", channel: CHANNEL_ID },
+      JSON.stringify(text),
+    );
+  const panel = context(
+    { channel: CHANNEL_ID, panel: true },
+    { addressed: id(MINI), opensSettings: true },
+  );
+  assert.deepEqual(plan(panel, draft("/bind")), { is: "settings", channel: CHANNEL_ID });
+});
+
+test("a /bind with a folder, and every other word, is sent to the bot as before", () => {
+  const ctx = context(CHANNEL_PLACE, { opensSettings: true });
+  for (const text of [
+    "/bind demo",
+    "/bind `demo`",
+    "/bind\ndemo",
+    "/bindx",
+    "/binding",
+    "/unbind",
+    "/model x",
+  ])
+    assert.equal(sent(ctx, draft(text, { label: id(MINI) })).kind, 2, text);
+});
+
+test("a bare /bind with no bot to receive it keeps the refusal of a command with no bot", () => {
+  const ctx = context(CHANNEL_PLACE, { opensSettings: true });
+  assert.match(refused(ctx, draft("/bind")), /^Mention a bot to send it a command\./);
+  assert.equal(sent(ctx, draft(" /bind")).kind, 1, "a leading space sends it as text");
+  assert.equal(
+    refused(context(CHANNEL_PLACE, { opensSettings: true }), draft("/bind", { label: id(4) })),
+    "This bot was removed from your devices.",
+    "a bot that is gone is told first",
+  );
+});
+
+test("a window that cannot open the settings refuses a bare /bind with where to find them, and still sends /bind with a folder", () => {
+  const ctx = context();
+  assert.equal(refused(ctx, draft("/bind", { label: id(MINI) })), FROM_SIDEBAR);
+  assert.equal(refused(ctx, draft("/bind ``", { label: id(MINI) })), FROM_SIDEBAR);
+  assert.equal(sent(ctx, draft("/bind demo", { label: id(MINI) })).kind, 2);
+});
+
+test("a /bind in a session's thread is refused with the words of the bot, with a folder or not", () => {
+  for (const ctx of [
+    context(threadPlace(MINE)),
+    context(threadPlace(MINE), { opensSettings: true }),
+  ])
+    for (const text of ["/bind", "/BIND", "/bind demo", " /bind"])
+      assert.equal(refused(ctx, draft(text)), IN_THREAD, text);
+  const ctx = context(threadPlace(MINE));
+  assert.equal(sent(ctx, draft("/unbind")).kind, 2, "another word is the bot's to answer");
+  assert.equal(sent(ctx, draft("/bindx")).kind, 2);
+  // A thread that holds no bot's session keeps its own refusal of every command.
+  assert.equal(
+    refused(context(threadPlace(PEOPLE)), draft("/bind")),
+    "Commands go to a bot: use a session's thread.",
+  );
+  assert.deepEqual(
+    plan(context(threadPlace(REMOVED)), draft("/bind")),
+    { is: "nothing" },
+    "a removed bot's thread is off",
+  );
+});
+
 test("a label whose bot is gone is refused with the removed line, and so is one that is no bot of the list", () => {
   const ctx = context();
   assert.equal(

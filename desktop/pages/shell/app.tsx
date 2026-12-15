@@ -291,6 +291,11 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
       field: webField,
       // Control-G, the window button and the stub's `Show`: the place's window of its own.
       expand: opensComposer(host),
+      // A bare `/bind` leads to the channel's settings, as the sidebar's `Channel Settings…` does.
+      openSettings: (channel) =>
+        void host
+          .openWindow({ content: { kind: "form", form: { is: "settings", channel } } })
+          .catch(() => {}),
       world: () => {
         const { devices, channels } = shell.link.get();
         return { reading: reading.snapshot().reading, devices, channels };
