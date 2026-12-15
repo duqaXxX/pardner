@@ -4,7 +4,13 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Content, DeviceRow, DevicesState, Json } from "../../../desktop/host-interface.ts";
+import type {
+  BotVersion,
+  Content,
+  DeviceRow,
+  DevicesState,
+  Json,
+} from "../../../desktop/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { DEVICES, PREFS } from "../form/form-page.ts";
 import { png } from "../panels/png.ts";
@@ -177,4 +183,68 @@ test("a bot that is no longer in the devices gets no fields", async () => {
   await open(DEVICES);
   await says(".pd-form-problem", "This bot is no longer in your devices.");
   assert.equal(await page.eval(field(NAME)), null);
+});
+
+const versions = (bot: Partial<BotVersion> = {}) => ({
+  app: "0.9.0",
+  bots: [
+    {
+      bot: BOT,
+      served: true,
+      version: "0.17.0",
+      phase: { kind: "idle" as const },
+      relays: [],
+      old: false,
+      asking: false,
+      ...bot,
+    },
+  ],
+});
+const details = () => texts(page, ".pd-form-details h2, .pd-form-details p");
+
+test("the Details heading holds the bot's version, identifier, adder with its position and read time", async () => {
+  const seen = Date.UTC(2026, 11, 1, 10, 30);
+  const bot: DeviceRow = {
+    ...(DEVICES.rows[0] as DeviceRow),
+    id: BOT,
+    kind: "bot",
+    isThisMac: false,
+    shortForm: "aaaa-bbbb-cccc-dddd",
+    adder: { is: "removed-device" },
+    position: 2,
+    seenAt: seen,
+  };
+  await open(devices({ rows: [...DEVICES.rows, bot] }));
+  await filled();
+  await page.emit("versions:changed", versions({ version: "0.17.0", build: "abc1234" }));
+  await page.until(`document.querySelector(".pd-form-details p")`);
+  const when = await page.eval<string>(
+    `new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(${seen})`,
+  );
+  assert.deepEqual(await details(), [
+    "Details",
+    "Version 0.17.0 (dev abc1234)",
+    "aaaa-bbbb-cccc-dddd",
+    "added by a removed device, position 2",
+    `seen by this Mac on ${when}`,
+  ]);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("the Details have no version line until the versions list the bot, and say unknown for a bot with none", async () => {
+  await open(devices(set));
+  await filled();
+  assert.deepEqual(await details(), ["Details", "0101", "the first device, position 0"]);
+  await page.emit("versions:changed", { app: "0.9.0", bots: [] });
+  assert.deepEqual(await details(), ["Details", "0101", "the first device, position 0"]);
+  await page.emit("versions:changed", versions({ version: undefined }));
+  await page.until(
+    `document.querySelector(".pd-form-details p")?.textContent === "Version unknown"`,
+  );
+});
+
+test("the Details are not drawn before the form is filled", async () => {
+  await open(devices({ rows: [] }));
+  await page.emit("versions:changed", versions());
+  assert.deepEqual(await details(), []);
 });

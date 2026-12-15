@@ -5,9 +5,11 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { REQUESTS } from "../../../desktop/host-interface.ts";
 import { attribute, becomes, styleIs, tab, tabTo } from "./components.ts";
 import type { Page } from "./page-driver.ts";
 import {
+  acts,
   called,
   calls,
   change,
@@ -165,6 +167,196 @@ test("the context menu key and Shift+F10 pop the menu of the item with the focus
   assert.equal(row?.items[0]?.label, "Rename…");
   assert.equal(row?.items[1]?.label, "Channel Settings…");
   assert.equal((await calls(page, "popMenu")).length, 2, "one menu for each key");
+});
+
+/** Where a menu popped from the keyboard must open: the bottom left corner of the row of `selector`, in whole points. */
+const cornerOf = (selector: string) =>
+  page.eval<{ x: number; y: number }>(
+    `(() => { const r = document.querySelector(${JSON.stringify(selector)}).closest("[data-row]").getBoundingClientRect();
+      return { x: Math.round(r.left), y: Math.round(r.bottom) }; })()`,
+  );
+const contextKey = () =>
+  page.eval(
+    "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }))",
+  );
+
+test("a menu popped from the keyboard opens beside the row that has the focus, the pointer's stays where it is", async () => {
+  await show(page, FILLED);
+  await enterList("Fold Work");
+  await press("Down", "alpha");
+  await press("Down", "Fold Zoo");
+  await page.press("F10", ["shift"]);
+  const [section] = (await called(page, "popMenu")) as { at?: unknown }[];
+  assert.deepEqual(
+    section?.at,
+    await cornerOf(`${headerOf(Z)} .pd-side-fold`),
+    "a section's header",
+  );
+  await press("Down", "No channels");
+  await press("Down", "beta");
+  await contextKey();
+  const [, row] = (await called(page, "popMenu", 2)) as { at?: unknown }[];
+  assert.deepEqual(row?.at, await cornerOf(`${rowOf(TWO)} .pd-row-main`), "a channel's row");
+  // The … reached by Tab and pressed with Return: the focus is on the button, the menu is the row's.
+  await tab(page);
+  await at("Channel actions");
+  await page.type("\r");
+  const [, , more] = (await called(page, "popMenu", 3)) as { at?: unknown }[];
+  assert.deepEqual(more?.at, await cornerOf(`${rowOf(TWO)} .pd-row-main`), "the … by the keyboard");
+  // The pointer: the menu is the system's, at the pointer.
+  await page.click(`${rowOf(TWO)} [aria-label="Channel actions"]`);
+  const [, , , pointed] = (await called(page, "popMenu", 4)) as object[];
+  assert.equal("at" in (pointed ?? {}), false, "the … by the pointer");
+  assert.equal(
+    (await calls(page, "popMenu")).every((asked) => REQUESTS["menu:pop"].arg.is(asked)),
+    true,
+    "the router takes each",
+  );
+});
+
+test("the + popped from the keyboard opens beside the button, popped by the pointer it does not", async () => {
+  await show(page, FILLED);
+  await tabTo(page, '[aria-label="New channel or section"]');
+  await page.type("\r");
+  const [key] = (await called(page, "popMenu")) as { at?: unknown }[];
+  const corner = await page.eval(
+    `(() => { const r = document.querySelector('[aria-label="New channel or section"]').getBoundingClientRect();
+      return { x: Math.round(r.left), y: Math.round(r.bottom) }; })()`,
+  );
+  assert.deepEqual(key?.at, corner);
+  await page.click('[aria-label="New channel or section"]');
+  const [, pointed] = (await called(page, "popMenu", 2)) as object[];
+  assert.equal("at" in (pointed ?? {}), false);
+});
+
+const IN_ZOO = [
+  { id: W, name: "Work", channels: [ONE] },
+  { id: Z, name: "Zoo", channels: [TWO] },
+];
+const focusIsOn = (id: string) =>
+  page.until(`document.activeElement?.matches('${rowOf(id)} .pd-row-main') === true`);
+
+test("Move to Section chosen from the keyboard keeps the focus on the moved row", async () => {
+  await show(page, FILLED);
+  await enterList("Fold Work");
+  await press("Down", "alpha");
+  await press("Down", "Fold Zoo");
+  await press("Down", "No channels");
+  await press("Down", "beta");
+  await page.set({ popMenu: Z });
+  await contextKey();
+  await called(page, "arrange");
+  // The relay's echo moves the row under another section: the row is drawn again there.
+  await give(page, { sections: IN_ZOO });
+  await focusIsOn(TWO);
+  // The tab stop went with it, and the keys go on from there.
+  await press("Up", "Fold Zoo");
+});
+
+test("Move to Section chosen from the row's … by the keyboard keeps the focus on the moved row after a render before the echo", async () => {
+  await show(page, FILLED);
+  await enterList("Fold Work");
+  await press("Down", "alpha");
+  // The … is a Tab stop inside the focused row: the focus is on the button, which the row's own refocus must count as the row.
+  await tab(page);
+  await at("Channel actions");
+  await page.set({ popMenu: Z });
+  await page.type("\r");
+  await called(page, "arrange");
+  // Something else is drawn before the relay's echo.
+  await give(page, {
+    names: [
+      [ONE, "alpha"],
+      [TWO, "gamma"],
+    ],
+  });
+  await page.until(`document.querySelector('${rowOf(TWO)} .pd-row-name').textContent === "gamma"`);
+  // The echo moves the row into Zoo, which draws it again there.
+  await give(page, {
+    sections: [
+      { id: W, name: "Work", channels: [] },
+      { id: Z, name: "Zoo", channels: [ONE] },
+    ],
+  });
+  await focusIsOn(ONE);
+});
+
+/** Marks the row of `id` as it is drawn now, so that `redrawn` tells when another element has taken its place. */
+const mark = (id: string) =>
+  page.eval(`window.drawnRow = document.querySelector('${rowOf(id)}'); undefined`);
+/** Waits for the row of `id` to be drawn again, and answers whether the focus is on the page's body: nothing took it back. */
+const redrawn = async (id: string) => {
+  await page.until(
+    `document.querySelector('${rowOf(id)}') !== null && document.querySelector('${rowOf(id)}') !== window.drawnRow`,
+  );
+  return page.eval<boolean>("document.activeElement === document.body");
+};
+/** The focus on the row of `beta`, as a person who pressed the context menu key there has it. */
+async function onBeta() {
+  await show(page, FILLED);
+  await enterList("Fold Work");
+  await press("Down", "alpha");
+  await press("Down", "Fold Zoo");
+  await press("Down", "No channels");
+  await press("Down", "beta");
+}
+
+test("a menu popped from the keyboard that chooses nothing takes no focus back later", async () => {
+  await onBeta();
+  await page.set({ popMenu: null });
+  await contextKey();
+  await called(page, "popMenu");
+  // The focus stays on the row; the echo of another device moves it, which draws it again.
+  await mark(TWO);
+  await give(page, { sections: IN_ZOO });
+  assert.equal(await redrawn(TWO), true, "the focus was not given back");
+  assert.deepEqual(await acts(page), [], "nothing was chosen, so nothing was asked");
+});
+
+test("a move chosen from the keyboard that is refused takes no focus back later", async () => {
+  await onBeta();
+  await page.set({ popMenu: Z, arrange: { is: "not-saved" } });
+  await contextKey();
+  await page.until("document.querySelector('.pd-side-problem') !== null");
+  await mark(TWO);
+  await give(page, { sections: IN_ZOO });
+  assert.equal(await redrawn(TWO), true, "the focus was not given back");
+});
+
+test("a choice that is not a move, chosen from the keyboard, takes no focus back later", async () => {
+  await onBeta();
+  await page.set({ popMenu: "rename" });
+  await contextKey();
+  await called(page, "openWindow");
+  await mark(TWO);
+  await give(page, { sections: IN_ZOO });
+  assert.equal(await redrawn(TWO), true, "the focus was not given back");
+});
+
+test("a press after a move chosen from the keyboard drops the focus it would give back", async () => {
+  await onBeta();
+  await page.set({ popMenu: Z });
+  await contextKey();
+  await called(page, "arrange");
+  // A press on text, which nothing can focus, takes the focus from the row before the echo moves it.
+  await page.click(".pd-side-title-channels");
+  await page.until("document.activeElement === document.body");
+  await mark(TWO);
+  await give(page, { sections: IN_ZOO });
+  assert.equal(await redrawn(TWO), true, "the focus was not given back");
+});
+
+test("a row moved to a section that is folded leaves the focus on the list's tab stop", async () => {
+  await show(page, FILLED, { folded: [Z] });
+  await enterList("Fold Work");
+  await press("Down", "alpha");
+  await press("Down", "Unfold Zoo");
+  await press("Down", "beta");
+  await page.set({ popMenu: Z });
+  await contextKey();
+  await called(page, "arrange");
+  await give(page, { sections: IN_ZOO });
+  await page.until("document.activeElement?.matches('.pd-side-list [data-nav]') === true");
 });
 
 for (const width of [200, 248]) {

@@ -1,5 +1,6 @@
 /**
- * The `Edit bot` form: a bot's picture, display name and description, in the form window.
+ * The `Edit bot` form: a bot's picture, display name and description, in the form window, and under `Details` what this Mac knows of the bot:
+ * its version, identifier, adder and position, and when it was read.
  * There is no Save: a field commits on Return, on losing the focus and as the window loses it or goes.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -7,14 +8,17 @@ import { composed, descriptionProblem, nameProblem } from "../../bot-name-rule.t
 import { Field } from "../form/field.tsx";
 import { FormWindow } from "../form/form-window.tsx";
 import { host } from "../form/host.ts";
-import { reading, useDevices } from "../form/source.ts";
+import { reading, useDevices, useVersions } from "../form/source.ts";
 import type { Form } from "../form/types.ts";
 import type { ReadingSnapshot } from "../shared/reading/store.ts";
 import { useReading } from "../shared/reading/use-reading.ts";
+import { versionWord } from "../updates/view.ts";
 import { BotMark } from "./bot-mark.tsx";
 import { createBotModel, hasAvatar } from "./bot-model.ts";
+import { DeviceFacts } from "./device-parts.tsx";
 import { botAvatar } from "./picture.ts";
 import { PictureRow } from "./picture-row.tsx";
+import "./devices.css";
 import { webPictures } from "./picture-web.ts";
 
 const all = (snapshot: ReadingSnapshot) => snapshot.reading;
@@ -29,6 +33,8 @@ export function EditBot({ form }: { form: Extract<Form, { is: "edit-bot" }> }) {
   const state = useSyncExternalStore(model.subscribe, model.get);
   const known = useReading(reading, all);
   const devices = useDevices();
+  const version = useVersions()?.bots.find((entry) => entry.bot === form.bot);
+  const row = devices?.rows.find((one) => one.id === form.bot && one.kind === "bot");
   useEffect(() => {
     if (devices) model.fill(devices);
   }, [devices, model]);
@@ -89,6 +95,17 @@ export function EditBot({ form }: { form: Extract<Form, { is: "edit-bot" }> }) {
             opens={false}
             {...field("description")}
           />
+          {devices && row && (
+            <section className="pd-form-details">
+              <h2>Details</h2>
+              {version && (
+                <div className="pd-devices-facts">
+                  <p>Version {versionWord(version)}</p>
+                </div>
+              )}
+              <DeviceFacts devices={devices} row={row} reading={known} />
+            </section>
+          )}
         </>
       )}
     </FormWindow>

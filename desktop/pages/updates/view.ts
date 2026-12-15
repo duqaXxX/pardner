@@ -14,6 +14,9 @@ export const TERMINAL_SENTENCE =
 export const RELAY_BY_HAND =
   "A newer version is out. A relay is updated by hand, on the machine that runs it, with `pardner update`.";
 
+/** The card's line for a copy that runs a relay: the bot's own `by-hand` sentence (two sentences, from its service check), said in one, with the command as code. */
+export const RELAY_NOTE = "Runs a relay: update it by hand with `pardner update`.";
+
 /**
  * The notice of a relay that is behind the bots (relay version design 6): bot and relay are one package, so a bot on or able to update to
  * a version above the relay's says the relay is to be updated, by hand. The highest of `newer ?? version` over the bots that carry no
@@ -136,7 +139,15 @@ export const anyUpdate = (versions: Versions | undefined, relay?: string): boole
   appUpdateView(versions?.appUpdate, versions?.bots ?? [], relay)?.button?.disabled === false;
 
 /** The sentences under a bot's version, each once: a refusal the bot repeats from `blocked` is one note, so the page's keys are unique. */
-export function botNotes(bot: BotVersion): readonly string[] {
+export const botNotes = (bot: BotVersion): readonly string[] => notesOf(bot, bot.blocked);
+
+/** What a bot's card says beside `RELAY_NOTE`: the notes of `botNotes` but the bot's long sentence about a relay, also when it is the refusal. */
+export const cardNotes = (bot: BotVersion): readonly string[] =>
+  bot.blockedKind === "by-hand"
+    ? notesOf({ ...bot, refusal: bot.refusal === bot.blocked ? undefined : bot.refusal }, undefined)
+    : notesOf(bot, bot.blocked);
+
+function notesOf(bot: BotVersion, blocked: string | undefined): readonly string[] {
   // What keeps the button off is said in words: a disabled button shows no tooltip.
   const notes = [
     phaseLine(bot),
@@ -144,7 +155,7 @@ export function botNotes(bot: BotVersion): readonly string[] {
     bot.newer === undefined && bot.checkFailure !== undefined
       ? `Pardner could not check for a newer version: ${bot.checkFailure}.`
       : undefined,
-    bot.blocked,
+    blocked,
     updateCall(bot)?.reason,
     // The block is said also while the bot is not connected, when its reason is that one instead; a note that repeats the reason is
     // one note. A warning keeps the button on, and what could not be checked is said beside it.

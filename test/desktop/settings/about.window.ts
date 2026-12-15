@@ -277,7 +277,7 @@ test("a bot whose copy runs a relay shows its own sentence, with no button, as f
   await open(page, "About");
   const blocked =
     "This copy also runs a relay, and a relay is updated by hand. Run `pardner update` on this machine.";
-  await tell(bot({ blocked }));
+  await tell(bot({ blocked, blockedKind: "by-hand" }));
   await page.until(
     "document.querySelector('.pd-pane-body').textContent.includes('also runs a relay')",
   );
@@ -288,10 +288,12 @@ test("a bot whose copy runs a relay shows its own sentence, with no button, as f
   );
   assert.deepEqual(await buttons(), []);
   await shown(page, "Bots", devices({ rows: [BOT, STUDIO, THIS] }));
-  await tell(bot({ blocked }));
+  // The card in Bots says it once, in a short sentence.
+  await tell(bot({ blocked, blockedKind: "by-hand" }));
   await page.until(
-    "document.querySelector('.pd-pane-body').textContent.includes('also runs a relay')",
+    "document.querySelector('.pd-pane-body').textContent.includes('Runs a relay: update it by hand')",
   );
+  assert.ok(!(await lines(".pd-pane-body")).join("\n").includes("also runs a relay"));
   assert.ok(!(await buttons()).some(([text]) => text === "Update"));
 });
 

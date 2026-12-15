@@ -98,8 +98,8 @@ function harness(stageName?: () => string) {
       return job;
     },
     secureInput: () => assert.fail("the windows call the system, the handlers do not"),
-    popMenu: async (id, labels) => {
-      calls.push(["popMenu", id, labels]);
+    popMenu: async (id, labels, at) => {
+      calls.push(at === undefined ? ["popMenu", id, labels] : ["popMenu", id, labels, at]);
       return answers.menu;
     },
     loginItem: () => answers.login,
@@ -438,6 +438,18 @@ test("a menu answers the id of the item chosen, and null when none or a separato
   calls.length = 0;
   assert.equal(await handlers.popMenu(from, { items: [] }), null);
   assert.deepEqual(calls, [], "no menu with nothing in it");
+});
+
+test("a menu's point reaches the system, and a menu with none is left to open at the pointer", async () => {
+  const { handlers, calls, answers } = harness();
+  const items: MenuItem[] = [{ is: "item", id: "open", label: "Open" }];
+  answers.menu = 0;
+  await handlers.popMenu(from, { items, at: { x: 12, y: 340 } });
+  await handlers.popMenu(from, { items });
+  assert.deepEqual(calls, [
+    ["popMenu", 7, [{ label: "Open", enabled: true }], { x: 12, y: 340 }],
+    ["popMenu", 7, [{ label: "Open", enabled: true }]],
+  ]);
 });
 
 test("a submenu is shown with its own entries, and the index chosen counts every entry of the menu, a submenu's in place of itself", async () => {

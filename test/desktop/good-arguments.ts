@@ -137,6 +137,7 @@ export const GOOD: Record<string, unknown[]> = {
         { is: "item", id: "delete", label: "Delete", danger: true },
       ],
     },
+    { items: [{ is: "item", id: "copy", label: "Copy" }], at: { x: 12, y: 340 } },
     {
       items: [
         {
@@ -168,6 +169,7 @@ export const GOOD: Record<string, unknown[]> = {
       notifyUpdates: true,
       folded: [SECTION],
       columns: { sidebar: 240, panel: 360 },
+      lastChannel: ID,
       read: { floor: 1_795_000_000_000, marks: { [MARKED]: 1_795_000_000_001 } },
     },
     {},
@@ -187,6 +189,7 @@ export const GOOD: Record<string, unknown[]> = {
           checkFailure: "npm could not reach the registry",
           phase: { kind: "restarting", version: "0.18.0", note: "one did not restart" },
           blocked: "This copy updates outside the chat.",
+          blockedKind: "outside",
           relays: [{ name: "relay-a", version: "0.17.0" }],
           old: true,
           refusal: "An update is under way.",

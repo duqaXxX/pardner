@@ -3,12 +3,13 @@
  * of them again, and the row of an empty section. Their wrapper carries the indent of their depth, which is theirs to take a drop on,
  * and is a `data-row` of the keyboard (`keys.ts`).
  */
-import { memo } from "react";
+import { type MouseEvent, memo } from "react";
 import { Button } from "../shared/components/button.tsx";
 import { Badge } from "../shared/components/pill.tsx";
 import { Row } from "../shared/components/row.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { Chevron, Ellipsis } from "./icons.tsx";
+import { type MenuPoint, menuPoint } from "./keys.ts";
 
 const INDENT = 12; // per level of nested sections (`Sidebar.indent`)
 
@@ -19,11 +20,15 @@ export const indent = (depth: number) => ({ paddingLeft: depth * INDENT });
 export interface ItemActions {
   choose(channel: Hex): void;
   fold(section: string): void;
-  /** Pops the channel's menu, its `…` button's and its right click's alike. */
-  channelMenu(channel: Hex): void;
-  /** Pops the section's menu, its `…` button's and its right click's alike. */
-  sectionMenu(section: string): void;
+  /** Pops the channel's menu, its `…` button's and its right click's alike; at `at` when the keyboard asked for it, else at the pointer. */
+  channelMenu(channel: Hex, at?: MenuPoint): void;
+  /** Pops the section's menu, its `…` button's and its right click's alike; at `at` when the keyboard asked for it, else at the pointer. */
+  sectionMenu(section: string, at?: MenuPoint): void;
 }
+
+/** A click with no pointer behind it (Return or Space on a focused button) has no `detail`: the menu it asks for opens by its row. */
+const byKeyboard = (event: MouseEvent<HTMLElement>): MenuPoint | undefined =>
+  event.detail === 0 ? menuPoint(event.currentTarget) : undefined;
 
 /** A channel's row at its depth, with its `…` button. */
 export const ChannelItem = memo(function ChannelItem({
@@ -64,7 +69,7 @@ export const ChannelItem = memo(function ChannelItem({
             aria-label="Channel actions"
             aria-haspopup="menu"
             tabIndex={-1}
-            onClick={() => actions.channelMenu(id)}
+            onClick={(event) => actions.channelMenu(id, byKeyboard(event))}
           >
             <Ellipsis />
           </Button>
@@ -120,7 +125,7 @@ export const SectionItem = memo(function SectionItem({
             aria-label="Section actions"
             aria-haspopup="menu"
             tabIndex={-1}
-            onClick={() => actions.sectionMenu(id)}
+            onClick={(event) => actions.sectionMenu(id, byKeyboard(event))}
           >
             <Ellipsis />
           </Button>

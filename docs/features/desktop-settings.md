@@ -148,6 +148,9 @@ and when its window takes the focus again, so no line shows before a first notif
 - The picture is chosen or dropped as the profile's is, and saved when it is made, as a PNG of 256 pixels at most.
   `Remove picture` goes back to the bot's icon, else its initial.
 - All three stay on this Mac: nothing is sent to the relay or the bot.
+- Under the fields, `Details` holds what the card leaves out: `Version <installed>` (with `(dev <commit>)` for a
+  development pack, and none until the app has read the bot's versions), the bot's short form, who added it with its
+  position, and when this Mac read it. The short form tells two bots with one description apart.
 
 ## The Electron app's Devices pane lists your Macs, adds one by its pairing string and removes devices
 
@@ -175,25 +178,32 @@ and when its window takes the focus again, so no line shows before a first notif
 
 ## The Electron app's Bots pane lists your bots, adds one, edits one and removes one
 
-- Test suite: `test/desktop/settings/bots.window.ts`, `test/desktop/settings/devices-model.test.ts`, `test/desktop/link/page-device-panes.window.ts`
+- Test suite: `test/desktop/settings/bots.window.ts`, `test/desktop/settings/devices-model.test.ts`, `test/desktop/link/page-device-panes.window.ts`, `test/desktop/reading/session-text.test.ts`, `test/desktop/updates/view.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: the pane as drawn, and adding a bot from the string `pardner setup` prints; neither has been tried yet
 
 ### Details
 
-- Each active bot has a row, by name: its mark with a dot that says `Online`, `Offline` or `Unknown`; its name, in
-  quotes while it is only the pairing string's; the handle under a name you gave it; its account, or `Not seen yet`;
-  its plan and usage, counted down each minute; your description; its short form, adder and read time.
+- Each active bot has a card, by name, of four lines: its name, with its mark and a dot that says `Online`, `Offline`
+  or `Unknown` (in quotes while the name is only the pairing string's, with the handle under a name you gave it); its
+  account, or `Not seen yet`; its plan and usage, counted down each minute; and your description when you set one.
+- A line more appears for each thing that needs attention, below the four, in this order: `Update <installed> to
+  <newer>`, the login (`Not signed in`, `Login ends in about N days` or `Login may have ended`, in amber; a signed-out
+  bot keeps its last usage in the plan line), a copy that runs a relay (``Runs a relay: update it by hand with
+  `pardner update`.``), and what an update says of itself (it runs, it was refused or failed, or the bot cannot be
+  updated from here).
+- The version, the short form, who added the bot with its position, and when this Mac read it are under `Details` in the
+  `Edit bot` form.
 - `Edit…` opens the `Edit bot` form over the window.
 - `Add a bot` and `Remove` open the pages of the `Devices` pane in the bot's words. A half made add of one pane does
   not show in the other.
 - Until the device list is read, the rows are the bots whose profile was read, with no dot, facts or buttons.
 
-- A bot that names the `updates` panel in its profile shows `Update <installed> to <newer>` under its facts when a newer
+- A bot that names the `updates` panel in its profile shows `Update <installed> to <newer>` when a newer
   version is known, and an `Update` button (see [About](#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot)).
-  A bot with no such panel shows `Version unknown`, or the version its profile states.
-  A dev pack (a bot with a commit mark) shows `Version <installed> (dev <commit>)` and has neither the line nor the button.
+  A dev pack (a bot with a commit mark) has neither the line nor the button, and shows `Version <installed> (dev <commit>)`
+  in `Details`; so does a bot with no such panel, as `Version unknown` or the version its profile states.
 
 ## The Electron app's About pane shows the versions of the app, the bots and the relays and updates a bot
 

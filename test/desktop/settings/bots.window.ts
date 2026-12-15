@@ -1,27 +1,15 @@
 /**
- * The Bots pane in a real window (P9 design 4.5): a row for each
- * active bot with its light, its account and usage, `Edit…` and `Remove`, and the add and remove pages
- * it shares with Devices.
+ * The Bots pane in a real window (P9 design 4.5): a card for each
+ * active bot with its light, its account, usage and description, one line for each thing that needs attention, `Edit…` and `Remove`,
+ * and the add and remove pages it shares with Devices.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { DevicesState, Events, Json } from "../../../desktop/host-interface.ts";
+import type { BotVersion, DevicesState, Events, Json } from "../../../desktop/host-interface.ts";
 import { problems } from "../window/components.ts";
 import { openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
-import {
-  BOT,
-  body,
-  button,
-  devices,
-  id,
-  key,
-  off,
-  row,
-  STUDIO,
-  shown,
-  THIS,
-} from "./devices-page.ts";
+import { body, button, devices, id, key, off, row, STUDIO, shown, THIS } from "./devices-page.ts";
 import { asked, called, shows, texts } from "./settings-page.ts";
 
 let page: Page;
@@ -52,12 +40,8 @@ const usage = (byte: number, said: Record<string, number>) =>
   });
 
 const NO_BOT = devices({ rows: [STUDIO, THIS] });
-/** The lines of every bot's row, from its name down. */
-const rows = () =>
-  texts(
-    page,
-    ".pd-devices-bot :is(.pd-devices-title, .pd-devices-info > p, .pd-devices-facts > p)",
-  );
+/** The lines of every bot's card, from its name down. */
+const rows = () => texts(page, ".pd-devices-bot :is(.pd-devices-title, .pd-devices-info > p)");
 const bot = () => page.until("document.querySelector('.pd-devices-bot')");
 const light = () =>
   page.eval<string | null>("document.querySelector('.pd-devices-light')?.ariaLabel ?? null");
@@ -99,35 +83,162 @@ test("before the log is read the bots are those whose profile is held, with no l
   assert.deepEqual(await texts(page, ".pd-devices-bot button"), []);
 });
 
-test("a row gives the bot's names, account, usage, description and facts", async () => {
-  await listed(devices({ notes: { [id(2)]: { name: "Study", description: "In the study" } } }));
-  await usage(2, {
+const PLAN = "Claude Max · 5h 40% ↻ 2h · 7d 24%";
+const DAY = 86_400_000;
+const windows = () =>
+  usage(2, {
     session: { percent: 40, resetsAt: Date.now() + 2 * 3_600_000 + 60_000 },
     week: { percent: 24, resetsAt: null },
   } as unknown as Record<string, number>);
-  await body(page, "Claude Max · 5h 40% ↻ 2h · 7d 24%");
-  assert.deepEqual(await rows(), [
-    "Study",
-    "mini",
-    "a@example.com",
-    "Claude Max · 5h 40% ↻ 2h · 7d 24%",
-    "In the study",
-    BOT.shortForm,
-    "added by “Desk”, position 2",
-  ]);
+const version = (more: Partial<BotVersion> = {}): BotVersion => ({
+  bot: id(2),
+  served: true,
+  version: "0.17.0",
+  phase: { kind: "idle" },
+  relays: [],
+  old: false,
+  asking: false,
+  ...more,
+});
+const tell = (...bots: BotVersion[]) => page.emit("versions:changed", { app: "0.9.0", bots });
+const NOTED = devices({ notes: { [id(2)]: { name: "Study", description: "In the study" } } });
+
+test("a bot with nothing to report shows four lines: its name, account, plan with usage and description", async () => {
+  await listed(NOTED);
+  await tell(version());
+  await windows();
+  await body(page, PLAN);
+  // No version, identifier, adder or read time: they are in the Edit window.
+  assert.deepEqual(await rows(), ["Study", "mini", "a@example.com", PLAN, "In the study"]);
   assert.deepEqual(await texts(page, ".pd-devices-bot button"), ["Edit…", "Remove"]);
   assert.deepEqual(await problems(page), []);
 });
 
-test("a bot with no valid login reads Not signed in after its plan, in place of the windows", async () => {
-  await shown(page, "Bots", devices());
+test("a bot with no description has its other three lines, and one that is a development copy has no version line", async () => {
+  await listed();
+  await tell(version({ build: "abc1234" }));
+  await windows();
+  await body(page, PLAN);
+  assert.deepEqual(await rows(), ["mini", "a@example.com", PLAN]);
+});
+
+test("a bot with an update shows Update from and to under its four lines, and the button", async () => {
+  await listed(NOTED);
+  await windows();
+  await tell(version({ newer: "0.18.0" }));
+  await body(page, "Update 0.17.0 to 0.18.0");
+  assert.deepEqual(await rows(), [
+    "Study",
+    "mini",
+    "a@example.com",
+    PLAN,
+    "In the study",
+    "Update 0.17.0 to 0.18.0",
+  ]);
+  assert.deepEqual(await texts(page, ".pd-devices-bot button"), ["Update", "Edit…", "Remove"]);
+});
+
+test("a bot whose copy runs a relay says it in one short sentence, with the command as code", async () => {
+  await listed(NOTED);
+  await windows();
+  const blocked =
+    "This copy also runs a relay, and a relay is updated by hand. Run `pardner update` on this machine.";
+  await tell(version({ blocked, blockedKind: "by-hand" }));
+  await body(page, "Runs a relay: update it by hand with pardner update.");
+  assert.deepEqual((await rows()).slice(5), [
+    "Runs a relay: update it by hand with pardner update.",
+  ]);
+  assert.deepEqual(await texts(page, ".pd-devices-bot code"), ["pardner update"]);
+  assert.ok(!(await rows()).some((line) => line.includes("also runs")));
+});
+
+test("a login line comes after the four lines: signed out keeps the windows in the plan line, and a login that ends says when", async () => {
+  await listed(NOTED);
+  await windows();
+  const signedOut = (more: Record<string, unknown>) =>
+    profile(2, "mini", { account: { name: "a@example.com", plan: "Claude Max", ...more } });
+  await signedOut({ login: "signed-out" });
+  await body(page, "Not signed in");
+  assert.deepEqual(await rows(), [
+    "Study",
+    "mini",
+    "a@example.com",
+    PLAN,
+    "In the study",
+    "Not signed in",
+  ]);
+  for (const [more, words] of [
+    [{ loginEndsAt: Date.now() + 3 * DAY - 60_000 }, "Login ends in about 3 days"],
+    [{ loginEndsAt: Date.now() + 60_000 }, "Login ends in about 1 day"],
+    [{ loginEndsAt: Date.now() - 1 }, "Login may have ended"],
+    [{ loginEndsAt: Date.now() + 5 * DAY }, "Login ends in about 5 days"],
+    [{ login: "signed-out", loginEndsAt: Date.now() + DAY }, "Not signed in"],
+  ] as const) {
+    await signedOut(more);
+    await body(page, words);
+    assert.deepEqual((await rows()).slice(4), ["In the study", words], words);
+  }
+  // A date past the 5 days, or none, takes the line away.
+  await signedOut({ loginEndsAt: Date.now() + 6 * DAY });
+  await page.until(
+    "document.querySelectorAll('.pd-devices-bot .pd-devices-info > p').length === 4",
+  );
+});
+
+test("a login line is amber and the other attention lines are muted", async () => {
+  await listed(NOTED);
+  await tell(version({ newer: "0.18.0" }));
   await profile(2, "mini", {
     account: { name: "a@example.com", plan: "Claude Max", login: "signed-out" },
   });
+  await body(page, "Not signed in");
+  const colour = (text: string) =>
+    page.eval<string>(
+      `getComputedStyle([...document.querySelectorAll('.pd-devices-bot p')].find((p) => p.textContent === ${JSON.stringify(text)})).color`,
+    );
+  assert.notEqual(await colour("Not signed in"), await colour("Update 0.17.0 to 0.18.0"));
+  assert.equal(await colour("Update 0.17.0 to 0.18.0"), await colour("a@example.com"));
+});
+
+test("a bot with an update, a login line and a relay shows them one to a line, in that order", async () => {
+  await listed(NOTED);
+  await windows();
+  await profile(2, "mini", {
+    account: {
+      name: "a@example.com",
+      plan: "Claude Max",
+      loginEndsAt: Date.now() + 2 * DAY - 60_000,
+    },
+  });
+  await tell(version({ newer: "0.18.0", blocked: "Long.", blockedKind: "by-hand" }));
+  await body(page, "Runs a relay");
+  assert.deepEqual(await rows(), [
+    "Study",
+    "mini",
+    "a@example.com",
+    PLAN,
+    "In the study",
+    "Update 0.17.0 to 0.18.0",
+    "Login ends in about 2 days",
+    "Runs a relay: update it by hand with pardner update.",
+  ]);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("the notes of an update that runs stay on the card, and a bot that does not name updates says it cannot be updated here", async () => {
+  await listed();
+  await tell(version({ newer: "0.18.0", phase: { kind: "installing", version: "0.18.0" } }));
+  await body(page, "Installing 0.18.0…");
+  await tell(version({ served: false }));
+  await body(page, "cannot be updated from here");
+});
+
+test("a bot with no account written yet still has its first line, and a signed-out bot with no plan reads its attention line alone", async () => {
+  await shown(page, "Bots", devices());
+  await profile(2, "mini", { account: { name: "a@example.com", plan: null, login: "signed-out" } });
   await bot();
-  await usage(2, { session: { percent: 40, resetsAt: null } } as unknown as Record<string, number>);
-  await body(page, "Claude Max · Not signed in");
-  assert.ok(!(await rows()).some((line) => line.includes("5h")));
+  await body(page, "Not signed in");
+  assert.deepEqual(await rows(), ["mini", "a@example.com", "Not signed in"]);
 });
 
 test("a long name, account and description stay inside the pane", async () => {
@@ -146,12 +257,7 @@ test("a long name, account and description stay inside the pane", async () => {
 test("a bot with no profile is not seen yet, and its label is a claim in quotes", async () => {
   await shown(page, "Bots");
   await bot();
-  assert.deepEqual(await rows(), [
-    "“Helper”",
-    "Not seen yet",
-    BOT.shortForm,
-    "added by “Desk”, position 2",
-  ]);
+  assert.deepEqual(await rows(), ["“Helper”", "Not seen yet"]);
 });
 
 test("an account with no plan that wrote a cost reads API", async () => {

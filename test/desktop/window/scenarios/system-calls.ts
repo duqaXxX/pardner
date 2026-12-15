@@ -66,6 +66,13 @@ export default async function (running: Running, params: { folder: string; picke
     deepMenu: await ask(
       `host.popMenu({ items: [{ is: "submenu", label: "S", items: [{ is: "submenu", label: "T", items: [{ is: "item", id: "a", label: "A" }] }] }] })`,
     ),
+    // A point of the page: the system is given it. A point that is not two whole numbers is refused before the menu is made.
+    menuAt: await ask(
+      `host.popMenu({ items: [{ is: "item", id: "a", label: "A" }], at: { x: 12, y: 340 } })`,
+    ),
+    badPoint: await ask(
+      `host.popMenu({ items: [{ is: "item", id: "a", label: "A" }], at: { x: 1.5, y: 2 } })`,
+    ),
     open: await ask('host.openPanel({ purpose: "attachments" })'),
     save: await ask('host.savePanel({ name: "../out.bin", bytes: new Uint8Array([7, 8, 9]) })'),
     prefsBefore: await ask("host.prefs()"),

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   formatUntil,
   hasWindow,
+  loginNote,
   readSessionUsage,
   readUsageWindow,
   type SessionUsage,
@@ -62,8 +63,8 @@ test("every usage line of the shared fixture is written as the core writes it", 
   }
 });
 
-test("a signed-out bot's line is its plan and Not signed in, in place of the windows", () => {
-  const line = (signedOut: boolean | undefined) =>
+test("a bot's line is its plan and its windows, whatever its login says", () => {
+  const line = (over: object = {}) =>
     usageLine({
       profileRead: true,
       plan: "Claude Max",
@@ -71,18 +72,12 @@ test("a signed-out bot's line is its plan and Not signed in, in place of the win
       apiSeen: false,
       place: "bots",
       now: 2,
-      ...(signedOut !== undefined && { signedOut }),
+      ...over,
     });
-  assert.equal(line(true), "Claude Max · Not signed in");
-  assert.equal(line(false), "Claude Max · 5h 40% · 7d 24%");
-  assert.equal(line(undefined), "Claude Max · 5h 40% · 7d 24%");
-});
-
-test("a signed-out bot whose account has no plan still reads Not signed in", () => {
-  const line = (signedOut: boolean) =>
-    usageLine({ profileRead: true, apiSeen: false, place: "bots", now: 2, signedOut });
-  assert.equal(line(true), "Not signed in");
-  assert.equal(line(false), undefined);
+  assert.equal(line(), "Claude Max · 5h 40% · 7d 24%");
+  // The login words are the card's own line (`loginNote`): a caller that still passes them gets none of them in the plan line.
+  assert.equal(line({ signedOut: true, loginEndsAt: 3 }), "Claude Max · 5h 40% · 7d 24%");
+  assert.equal(usageLine({ profileRead: true, apiSeen: false, place: "bots", now: 2 }), undefined);
 });
 
 test("a cost is written in cents as Swift's %.2f writes it: exact ties to the even cent, the rest by the binary value", () => {
@@ -161,36 +156,21 @@ test("a usage needs a moment and one window or a cost, each null, absent or well
   assert.equal(hasWindow({ at: 1, session: { percent: 1 } }), true);
 });
 
-// The login's end (login-end notice design, 3.4): Settings, Bots says it after the plan.
-test("a bot's line says when its login ends: within 5 days, or as may have ended once the date passed", () => {
+// The login's end (login-end notice design, 3.4): Settings, Bots says it on a line of its own, under the description.
+test("a bot's login line says when its login ends: within 5 days, or as may have ended once the date passed", () => {
   const DAY = 86_400_000;
-  const line = (loginEndsAt: number | undefined, over: object = {}) =>
-    usageLine({
-      profileRead: true,
-      plan: "Claude Max",
-      windows: { at: 1, session: { percent: 40 }, week: { percent: 24 } },
-      apiSeen: false,
-      place: "bots",
-      now: 10 * DAY,
-      loginEndsAt,
-      ...over,
-    });
-  assert.equal(
-    line(10 * DAY + 3 * DAY),
-    "Claude Max · Login ends in about 3 days · 5h 40% · 7d 24%",
-  );
-  assert.equal(line(10 * DAY + 1), "Claude Max · Login ends in about 1 day · 5h 40% · 7d 24%");
-  assert.equal(
-    line(10 * DAY + 5 * DAY),
-    "Claude Max · Login ends in about 5 days · 5h 40% · 7d 24%",
-  );
-  assert.equal(line(10 * DAY + 5 * DAY + 1), "Claude Max · 5h 40% · 7d 24%");
-  assert.equal(line(10 * DAY - 1), "Claude Max · Login may have ended · 5h 40% · 7d 24%");
-  assert.equal(line(undefined), "Claude Max · 5h 40% · 7d 24%");
-  assert.equal(
-    line(10 * DAY + DAY, { signedOut: true }),
-    "Claude Max · Not signed in",
-    "the signed-out mark wins",
-  );
-  assert.equal(line(10 * DAY + DAY, { plan: undefined, windows: undefined }), undefined);
+  const note = (loginEndsAt: number | undefined, signedOut?: boolean) =>
+    loginNote({ loginEndsAt, now: 10 * DAY, ...(signedOut !== undefined && { signedOut }) });
+  assert.equal(note(10 * DAY + 3 * DAY), "Login ends in about 3 days");
+  assert.equal(note(10 * DAY + 1), "Login ends in about 1 day");
+  assert.equal(note(10 * DAY + 5 * DAY), "Login ends in about 5 days");
+  assert.equal(note(10 * DAY + 5 * DAY + 1), undefined);
+  assert.equal(note(10 * DAY), "Login may have ended");
+  assert.equal(note(10 * DAY - 1), "Login may have ended");
+  assert.equal(note(0), "Login may have ended");
+  assert.equal(note(undefined), undefined);
+  assert.equal(note(undefined, false), undefined);
+  assert.equal(note(undefined, true), "Not signed in");
+  assert.equal(note(10 * DAY + DAY, true), "Not signed in", "the signed-out mark wins");
+  assert.equal(note(10 * DAY - 1, true), "Not signed in", "and so does it over a date that passed");
 });

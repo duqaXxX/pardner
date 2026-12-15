@@ -156,11 +156,26 @@ export function daysWord(days: number): string {
 }
 
 /**
+ * The line of a bot's card in Settings, Bots that names its login, or `undefined` for none: `Not signed in` for a signed-out bot (which wins
+ * over a date), `Login ends in about N days` for a login that ends within 5 days, `Login may have ended` once its date has passed.
+ */
+export function loginNote(input: {
+  signedOut?: boolean | undefined;
+  /** When the bot's login ends, in epoch milliseconds. */
+  loginEndsAt?: number | undefined;
+  now: number;
+}): string | undefined {
+  if (input.signedOut) return "Not signed in";
+  const end = loginEnd(input.loginEndsAt, input.now);
+  if (end === undefined) return undefined;
+  return end === "ended" ? "Login may have ended" : `Login ends in about ${daysWord(end.days)}`;
+}
+
+/**
  * The account's line, in the thread's session row (`API` only) and in Settings, Bots (step D3 design, 3.3): `Claude Max · 5h 40% ↻ 2h · 7d 24%`, or
  * `API · $1.84 this session` for an account with no plan. `windows` is the bot's newest usage that carries a window, `cost` the thread's own newest
  * that carries a cost, `apiSeen` whether any usage of the bot carried one, `now` epoch milliseconds. Each part is left out when not known, a `↻` whose
- * reset has passed too; `undefined` for no line. A `signedOut` bot's line is its plan and `Not signed in`, in place of the windows. In Settings, Bots, a
- * login that ends within 5 days adds `Login ends in about N days` after the plan, and one whose date has passed `Login may have ended`.
+ * reset has passed too; `undefined` for no line. The login's words are `loginNote`'s.
  */
 export function usageLine(input: {
   profileRead: boolean;
@@ -170,37 +185,23 @@ export function usageLine(input: {
   apiSeen: boolean;
   place: "composer" | "bots";
   now: number;
-  signedOut?: boolean | undefined;
-  /** When the bot's login ends, in epoch milliseconds. */
-  loginEndsAt?: number | undefined;
 }): string | undefined {
   const { plan, windows, cost, now } = input;
   if (!input.profileRead) return undefined;
   const parts: string[] = [];
   if (plan !== undefined) {
     parts.push(plan);
-    if (input.signedOut) parts.push("Not signed in");
-    else {
-      const end = input.place === "bots" ? loginEnd(input.loginEndsAt, now) : undefined;
-      if (end !== undefined) {
-        parts.push(
-          end === "ended" ? "Login may have ended" : `Login ends in about ${daysWord(end.days)}`,
-        );
-      }
-      for (const [name, window] of [
-        ["5h", windows?.session],
-        ["7d", windows?.week],
-      ] as const) {
-        if (!window) continue;
-        const reset =
-          window.resetsAt !== undefined && window.resetsAt > now
-            ? ` ↻ ${formatUntil(window.resetsAt - now)}`
-            : "";
-        parts.push(`${name} ${Math.round(window.percent)}%${reset}`);
-      }
+    for (const [name, window] of [
+      ["5h", windows?.session],
+      ["7d", windows?.week],
+    ] as const) {
+      if (!window) continue;
+      const reset =
+        window.resetsAt !== undefined && window.resetsAt > now
+          ? ` ↻ ${formatUntil(window.resetsAt - now)}`
+          : "";
+      parts.push(`${name} ${Math.round(window.percent)}%${reset}`);
     }
-  } else if (input.signedOut) {
-    parts.push("Not signed in");
   } else {
     // A profile is written with no account before the bot knows it: `API` needs a cost seen from that bot.
     if (!input.apiSeen) return undefined;

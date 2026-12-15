@@ -19,6 +19,9 @@ const item = (id: string, label: string, enabled?: boolean): Entry => ({
 });
 const SEPARATOR: Entry = { is: "separator" };
 
+/** The words of the entries of a channel's menu that put the channel in another place, beside a section's own id under Move to Section. */
+export const MOVE_WORDS = { up: "move-up", down: "move-down", channels: "channels" } as const;
+
 const MOST_LABEL = 80; // code points, as `menu:pop` counts a label
 
 /** A label of at most 80 code points, cut with `…`: the router refuses the whole menu for one longer. */
@@ -45,7 +48,7 @@ export function channelMenu({
 }): MenuItem[] {
   const home = homeOf(tree, channel)?.id;
   const step = (way: "up" | "down", label: string) =>
-    moveStep(tree, channel, way) ? [item(`move-${way}`, label, current)] : [];
+    moveStep(tree, channel, way) ? [item(MOVE_WORDS[way], label, current)] : [];
   return [
     item("rename", "Rename…", ready && !faulted.includes(channel)),
     item("settings", "Channel Settings…"),
@@ -61,7 +64,7 @@ export function channelMenu({
           // One em space for each level, as the sidebar indents it.
           item(group.id, cutLabel("\u{2003}".repeat(group.depth) + group.name), group.id !== home),
         ),
-        item("channels", "Channels", home !== undefined),
+        item(MOVE_WORDS.channels, "Channels", home !== undefined),
         SEPARATOR,
         item("new-section", "New Section…"),
       ],
@@ -133,19 +136,23 @@ export const afterDone = (
 /**
  * What the field does when it loses the focus or a press lands outside it. A field that is no longer live does nothing, not even close,
  * for closing would shut the edit that replaced it; nothing after Esc or after the name was sent, so that one name is never sent twice;
- * an empty or unchanged name closes with no act; a name is sent only while the device is current.
+ * a field nothing was typed in, an empty name or an unchanged one closes with no act (an untouched field shows the name as it is now,
+ * never the one it opened with); a name is sent only while the device is current.
  */
 export function fieldLoss({
   text,
   start,
+  typed,
   sent,
   cancelled,
   current,
   live,
 }: {
   text: string;
-  /** The name the field opened with, empty for a new section. */
+  /** The name the section has now, empty for a new section. */
   start: string;
+  /** The person typed in the field. */
+  typed: boolean;
   sent: boolean;
   cancelled: boolean;
   current: boolean;
@@ -153,7 +160,7 @@ export function fieldLoss({
 }): "send" | "close" | "none" {
   if (!live || cancelled || sent) return "none";
   const name = text.trim();
-  if (name === "" || name === start.trim()) return "close";
+  if (!typed || name === "" || name === start.trim()) return "close";
   return current ? "send" : "none";
 }
 

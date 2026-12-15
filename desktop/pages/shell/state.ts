@@ -136,32 +136,25 @@ function startLink(host: HostApi, choose: (thread: ThreadChoice) => void) {
   return { get: state.get, subscribe: state.subscribe };
 }
 
-/** This Mac's folds and column widths, its appearance and whether the GitHub panel is offered. */
+/**
+ * This Mac's folds and column widths, its appearance, whether the GitHub panel is offered, and the channel last on screen. `remember`
+ * writes nothing before the first read of the settings (as `startReadMarks` does): a write in flight when it lands would make `heard`
+ * skip the file's folds and widths. A fold or a width settled before that read still can.
+ */
 export function startLayout(
   host: Pick<HostApi, "prefs" | "setPrefs" | "onPrefs">,
   appearance: (prefs: Prefs) => void,
 ) {
   // The GitHub switch is off until the settings are read, so that no button the owner turned off is drawn for a moment.
-  const state = held<Pick<Prefs, "folded" | "columns" | "githubPanel">>({
+  const state = held<Pick<Prefs, "folded" | "columns" | "githubPanel" | "lastChannel">>({
     folded: [],
     columns: {},
     githubPanel: false,
   });
   let resizing = false;
   let writing = 0;
+  let read = false;
   let queue: Promise<unknown> = Promise.resolve();
-  const heard = (prefs: Prefs) => {
-    appearance(prefs);
-    // Settings alone writes it, so what is heard is the newest.
-    state.put({ githubPanel: prefs.githubPanel });
-    // While the page writes or a drag is on, what is heard of its folds and widths is older than its own, or their echo.
-    if (!resizing && writing === 0) state.put({ folded: prefs.folded, columns: prefs.columns });
-  };
-  host.onPrefs(heard);
-  void host
-    .prefs()
-    .then(heard)
-    .catch(() => {});
   /** One write at a time, in the order made; a refused one leaves the page's own choice until it reloads. */
   const write = (change: Parameters<HostApi["setPrefs"]>[0]) => {
     writing += 1;
@@ -172,12 +165,39 @@ export function startLayout(
         writing -= 1;
       });
   };
+  const heard = (prefs: Prefs) => {
+    appearance(prefs);
+    // Settings alone writes it, so what is heard is the newest.
+    state.put({ githubPanel: prefs.githubPanel });
+    // While the page writes or a drag is on, what is heard of its folds and widths is older than its own, or their echo.
+    if (!resizing && writing === 0) state.put({ folded: prefs.folded, columns: prefs.columns });
+    const first = !read;
+    read = true;
+    const { lastChannel: mine } = state.get();
+    // The first read: a channel chosen before it is newer than the file's, and written now; later ones follow the file as the folds do.
+    if (first && mine !== undefined) {
+      if (mine !== prefs.lastChannel) write({ lastChannel: mine });
+    } else if (prefs.lastChannel !== undefined && (first || writing === 0)) {
+      state.put({ lastChannel: prefs.lastChannel });
+    }
+  };
+  host.onPrefs(heard);
+  void host
+    .prefs()
+    .then(heard)
+    .catch(() => {});
   return {
     get: state.get,
     subscribe: state.subscribe,
     fold(folded: string[]) {
       state.put({ folded });
       write({ folded });
+    },
+    /** The channel on screen is now `channel`: kept in the page, and written once the settings are read, when it differs from what is held. */
+    remember(channel: string) {
+      if (state.get().lastChannel === channel) return;
+      state.put({ lastChannel: channel });
+      if (read) write({ lastChannel: channel });
     },
     /** A width under the pointer or a key: not written until `settle`. */
     size(change: (now: Prefs["columns"]) => Prefs["columns"]) {

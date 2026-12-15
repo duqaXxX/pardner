@@ -57,9 +57,17 @@ const IMAGES = {
   extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic", "heif", "tif", "tiff"],
 };
 
+/** A point a page asked for, brought inside a window whose content is `size` wide and high: a menu never opens beyond the window. */
+export function withinWindow(
+  at: { x: number; y: number },
+  [width, height]: [number, number],
+): { x: number; y: number } {
+  return { x: Math.min(at.x, width), y: Math.min(at.y, height) };
+}
+
 /**
  * What Electron does for a page, as the handlers' `System`: the dialogs sheet on the asking window
- * (design 3.5), the menu pops where the pointer is, and `openExternal` is given an address the
+ * (design 3.5), the menu pops at the page's `at` when it sends one, else where the pointer is, and `openExternal` is given an address the
  * main process has already checked (`checkedLink`), never a page's string.
  */
 export function electronSystem(): System {
@@ -96,13 +104,17 @@ export function electronSystem(): System {
         window.webContents.print({}, () => resolve());
       }),
     secureInput: (on) => app.setSecureKeyboardEntryEnabled(on),
-    popMenu: (id, entries) =>
+    popMenu: (id, entries, at) =>
       new Promise((resolve) => {
         const window = windowOf(id);
         if (window === undefined) return resolve(null);
         const menu = Menu.buildFromTemplate(menuTemplate(entries, resolve));
         // The callback runs when the menu closes, after a choice too: the first answer stands.
-        menu.popup({ window, callback: () => setImmediate(() => resolve(null)) });
+        menu.popup({
+          window,
+          ...(at && withinWindow(at, window.getContentSize() as [number, number])),
+          callback: () => setImmediate(() => resolve(null)),
+        });
       }),
     loginItem,
     setLoginItem(on) {

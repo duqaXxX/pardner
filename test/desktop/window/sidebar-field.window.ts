@@ -112,6 +112,56 @@ test("Rename… stands in place of the header, indented as it, with the name sel
   assert.deepEqual(await acts(page), [{ is: "rename", section: C, name: "Others" }]);
 });
 
+/** The sections of FILLED with W named `name`, as another device's rename leaves them. */
+const renamedElsewhere = (name: string) => ({
+  sections: [
+    { id: W, name, channels: [ONE] },
+    { id: C, name: "Clients", channels: [], parent: W },
+  ],
+});
+
+test("a rename field nothing was typed in shows the name another device gave, and Return sends nothing", async () => {
+  await rename();
+  assert.equal(await value(), "Work");
+  await give(page, renamedElsewhere("Office"));
+  await page.until(`document.querySelector(${JSON.stringify(FIELD)}).value === "Office"`);
+  assert.equal(
+    await page.eval(
+      "document.activeElement.selectionStart + ':' + document.activeElement.selectionEnd",
+    ),
+    "0:6",
+    "still selected, so the next key replaces it",
+  );
+  await page.type("\r");
+  await gone();
+  assert.deepEqual(await acts(page), []);
+  await page.until(`document.activeElement?.matches('${headerOf(W)} .pd-side-fold') === true`);
+  assert.equal(
+    (await outline(page)).includes("OFFICE"),
+    true,
+    "the header shows the other device's name",
+  );
+});
+
+test("a rename field nothing was typed in sends nothing on a press outside either, after another device renamed", async () => {
+  await rename();
+  await give(page, renamedElsewhere("Office"));
+  await page.until(`document.querySelector(${JSON.stringify(FIELD)}).value === "Office"`);
+  await page.click("#elsewhere");
+  await gone();
+  assert.deepEqual(await acts(page), []);
+});
+
+test("a rename field typed in keeps what was typed when another device renames, and sends it", async () => {
+  await rename();
+  await page.type("Mine");
+  await give(page, renamedElsewhere("Office"));
+  await page.until(`document.querySelector(${JSON.stringify(FIELD)}).value === "Mine"`);
+  await page.type("\r");
+  await gone();
+  assert.deepEqual(await acts(page), [{ is: "rename", section: W, name: "Mine" }]);
+});
+
 test("Return gives the focus back to the section it renamed, or to the list's tab stop", async () => {
   await rename();
   await page.type("Others\r");

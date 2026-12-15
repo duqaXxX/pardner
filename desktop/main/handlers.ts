@@ -74,10 +74,11 @@ export interface System {
   /** Turns the Mac's secure keyboard entry on or off for this app. */
   secureInput(on: boolean): void;
   /**
-   * Pops a menu of these entries; the index chosen, or null. An index counts the entries in order,
-   * a separator included and a submenu's own in place of the submenu, which cannot be chosen.
+   * Pops a menu of these entries, at `at` (a point of the window's page from its top left) or, with none, at the pointer; the index
+   * chosen, or null. An index counts the entries in order, a separator included and a submenu's own in place of the submenu, which
+   * cannot be chosen.
    */
-  popMenu(id: number, entries: MenuEntry[]): Promise<number | null>;
+  popMenu(id: number, entries: MenuEntry[], at?: { x: number; y: number }): Promise<number | null>;
   loginItem(): LoginItem;
   setLoginItem(on: boolean): LoginItem;
   /** The app's appearance, which the pages' `prefers-color-scheme`, the menus and the panels macOS draws for it follow. */
@@ -195,7 +196,7 @@ export function createMainHandlers(deps: {
       await system.print(from.id);
     },
     convertPicture: (_from, { bytes }) => pictures.convert(bytes),
-    popMenu: async (from, { items }) => {
+    popMenu: async (from, { items, at }) => {
       if (items.length === 0) return null;
       // A separator has nothing to be off.
       const on = (item: MenuItem) => item.is === "separator" || item.enabled !== false;
@@ -208,6 +209,7 @@ export function createMainHandlers(deps: {
             ? { label: item.label, enabled: on(item), items: item.items.map(leaf) }
             : leaf(item),
         ),
+        at,
       );
       // The entries in the order the system counts them, a submenu's own in place of the submenu, each with whether it and what holds it are on.
       const entries = items.flatMap((item) =>

@@ -1,5 +1,5 @@
 import { Menu, type MenuItem } from "electron";
-import { menuTemplate } from "../../../../desktop/main/system.ts";
+import { menuTemplate, withinWindow } from "../../../../desktop/main/system.ts";
 
 /**
  * Builds the native menu the main process would pop (`menuTemplate`, what `electronSystem().popMenu`
@@ -37,6 +37,12 @@ export default function () {
     });
   const leaves = menu.items.flatMap((item) => (item.submenu ? item.submenu.items : [item]));
   return {
+    // A point inside the window stays, one past its content is brought to the edge.
+    clamped: [
+      withinWindow({ x: 12, y: 340 }, [248, 600]),
+      withinWindow({ x: 100_000, y: 100_000 }, [248, 600]),
+      withinWindow({ x: 300, y: 10 }, [248, 600]),
+    ],
     shape: menu.items.map(describe),
     // Each leaf answers its own index; a submenu's parent answers none.
     answers: answered(leaves),

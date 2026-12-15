@@ -107,9 +107,16 @@ function ReadsDrawn({
 export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const { host, layout, source, pages, reading, thread } = shell;
   const link = useSyncExternalStore(shell.link.subscribe, shell.link.get);
-  const { folded, columns, githubPanel } = useSyncExternalStore(layout.subscribe, layout.get);
+  const { folded, columns, githubPanel, lastChannel } = useSyncExternalStore(
+    layout.subscribe,
+    layout.get,
+  );
   const side = useSyncExternalStore(source.subscribe, source.get);
-  const [choice, choose] = useChoice(side, link.target);
+  const [choice, choose] = useChoice(side, link.target, {
+    stored: lastChannel,
+    remember: layout.remember,
+    ended: link.phase.is === "paired" && side.startEnded,
+  });
   const shown = shownChannel(choice, side.channels);
   // The one deletion model of a pairing: a question or a failure of one is never shown in the next.
   const newDeletions = () => createDeletions({ host, loadThread: (pages as History).loadThread });

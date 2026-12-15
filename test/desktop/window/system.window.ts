@@ -73,12 +73,12 @@ test("the clipboard, the emoji panel and the menu are asked for as the page said
   assert.equal(calls.filter(([name]) => name === "showEmoji").length, 1);
   assert.equal(answers.emoji?.error, undefined);
   // The menu was shown the labels, a separator for the line, and the id of the item at the index chosen comes back.
-  assert.deepEqual(calls.find(([name]) => name === "popMenu")?.slice(2), [
+  assert.deepEqual(calls.find(([name]) => name === "popMenu")?.slice(2, 3), [
     [{ label: "A", enabled: true }, null, { label: "B", enabled: true }],
   ]);
   assert.equal(answers.menu?.value, "b");
   // A submenu reaches the system with its own labels, and the index chosen is read as the handler counts.
-  assert.deepEqual(calls.filter(([name]) => name === "popMenu")[1]?.slice(2), [
+  assert.deepEqual(calls.filter(([name]) => name === "popMenu")[1]?.slice(2, 3), [
     [
       {
         label: "S",
@@ -91,7 +91,17 @@ test("the clipboard, the emoji panel and the menu are asked for as the page said
   assert.equal(answers.submenu?.value, "b");
   // A submenu in a submenu never reaches the system.
   assert.match(answers.deepMenu?.error ?? "", /refused: menu:pop \(wrong shape\)$/);
-  assert.equal(calls.filter(([name]) => name === "popMenu").length, 2);
+  // With no point the system is given none (the scenario's JSON shows it as null) and the menu opens at the pointer.
+  for (const call of calls.filter(([name]) => name === "popMenu").slice(0, 2))
+    assert.equal(call[3] ?? null, null);
+  // A point the page names reaches the system as it was given.
+  assert.deepEqual(calls.filter(([name]) => name === "popMenu")[2]?.slice(2), [
+    [{ label: "A", enabled: true }],
+    { x: 12, y: 340 },
+  ]);
+  assert.equal(answers.menuAt?.error, undefined);
+  assert.match(answers.badPoint?.error ?? "", /refused: menu:pop \(wrong shape\)$/);
+  assert.equal(calls.filter(([name]) => name === "popMenu").length, 3);
 });
 
 test("the open panel brings the chosen file's name, type and bytes, and the save panel writes the bytes where it was told", () => {

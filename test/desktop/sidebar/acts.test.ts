@@ -297,6 +297,25 @@ test("each answer becomes a sentence or nothing", () => {
   assert.deepEqual(endOf({ is: "ended" }, moved), not(NOT_CONNECTED));
 });
 
+test("a name with a space at either end is told with the sentence about the space, and the others keep theirs", () => {
+  const SPACE = "A name cannot start or end with a space.";
+  const renamed = (name: string): Act => ({ is: "rename", section: section(1), name });
+  const not = (sentence: string): End => ({ is: "not-made", sentence });
+  for (const name of [" Work", "Work ", " "]) {
+    assert.deepEqual(endOf(refused("bad-input"), created(name)), not(SPACE));
+    assert.deepEqual(endOf(refused("bad-input"), renamed(name)), not(SPACE));
+  }
+  // Only U+0020 is what the rule refuses at an end; a space inside is fine, and another blank is a hidden character.
+  for (const name of ["Work now", "\u{00a0}Work", "Work\t"]) {
+    assert.deepEqual(endOf(refused("bad-input"), created(name)), not(NAME_RULE));
+  }
+  assert.deepEqual(
+    endOf(refused("bad-input"), dropped(1)),
+    not(CHANGED),
+    "a move says nothing of names",
+  );
+});
+
 test("Move Up and Move Down name a `before` among the shown neighbours", () => {
   // 7 is in the content and not held.
   const tree = treeOf(held(3, 4, 5), layout([0xa1, "Work", [3, 7, 4, 5]]));

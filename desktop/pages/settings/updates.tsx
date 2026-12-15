@@ -9,6 +9,7 @@ import { botName } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import {
   botNotes,
+  cardNotes,
   RELAY_BY_HAND,
   TERMINAL_SENTENCE,
   updateCall,
@@ -47,9 +48,12 @@ export function UpdateButton({ bot, name }: { bot: BotVersion; name: string }) {
   );
 }
 
-/** What is said under a bot's version beyond its newer one: the phase, a refusal, a failed check, why it cannot update, and that it is old. */
-export function BotNotes({ bot }: { bot: BotVersion }) {
-  const notes = botNotes(bot);
+/**
+ * What is said under a bot's version beyond its newer one: the phase, a refusal, a failed check, why it cannot update, and that it is old.
+ * On a bot's card in Bots (`card`) a copy that runs a relay is left out here: the card says it in a line of its own.
+ */
+export function BotNotes({ bot, card = false }: { bot: BotVersion; card?: boolean }) {
+  const notes = card ? cardNotes(bot) : botNotes(bot);
   return (
     <>
       {notes.map((note) => (
