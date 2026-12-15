@@ -173,13 +173,23 @@ test("a person's heading, list and fence are read as blocks", async () => {
   assert.equal(await count(page, ".pd-md-code"), 1);
 });
 
-test("a bot's text is read as Markdown, at most 680 wide, and its code blocks take the row", async () => {
+test("a bot's text is read as Markdown and takes the row, its code blocks too", async () => {
   const markdown = `${"word ".repeat(300)}\n\n- ${"item ".repeat(300)}\n\n\`\`\`\n${"x".repeat(400)}\n\`\`\``;
   await draw(page, [bot(botText(markdown))], { width: 1000 });
-  near((await rect(page, ".pd-md p")).right - (await rect(page, ".pd-md p")).left, 680, 0.5, "p");
   const column = await rect(page, ".pd-msg-column");
-  near((await rect(page, ".pd-md li p")).right - column.left, 680, 0.5, "an item ends at 680 too");
+  near((await rect(page, ".pd-md p")).width, column.width, 0.5, "p");
+  near((await rect(page, ".pd-md li p")).right, column.right, 0.5, "an item ends with the row");
   near((await rect(page, ".pd-md-code")).width, column.width, 0.5, "the code block");
+});
+
+test("a bot's text follows the width of the window", async () => {
+  const markdown = "word ".repeat(300);
+  await draw(page, [bot(botText(markdown))], { width: 700 });
+  const narrow = (await rect(page, ".pd-md p")).width;
+  await draw(page, [bot(botText(markdown))], { width: 1400 });
+  const wide = (await rect(page, ".pd-md p")).width;
+  assert.ok(wide > narrow + 500, `${narrow} wide in a 700 window, ${wide} in a 1400 one`);
+  near(wide, (await rect(page, ".pd-msg-column")).width, 0.5, "the row");
 });
 
 test("a person's text is not capped", async () => {
@@ -417,7 +427,7 @@ function segment(markdown: string) {
 }
 const LONG = `\`\`\`\n${Array.from({ length: 60 }, (_, i) => `line ${i}`).join("\n")}\n\`\`\``;
 
-test("a segment is its Markdown without the line ends around it, with no head, at most 680 wide", async () => {
+test("a segment is its Markdown without the line ends around it, with no head, as wide as the row", async () => {
   await draw(
     page,
     [{ is: "segment", answer: segment(`\n\r\n# Title\n\n${"word ".repeat(300)}\n\n`) }],
@@ -427,7 +437,8 @@ test("a segment is its Markdown without the line ends around it, with no head, a
   );
   assert.equal(await count(page, ".pd-md h1"), 1);
   assert.equal(await count(page, ".pd-msg-name"), 0);
-  near((await rect(page, ".pd-md p")).width, 680, 0.5, "the prose");
+  near((await rect(page, ".pd-md p")).width, (await rect(page, ".pd-md")).width, 0.5, "the prose");
+  assert.ok((await rect(page, ".pd-md p")).width > 800);
   await draw(page, [{ is: "segment", answer: segment("\n\n\r\n") }]);
   assert.equal(await page.text(".pd-md"), "");
 });

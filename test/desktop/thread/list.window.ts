@@ -156,7 +156,7 @@ test("a message under the same author and day has no head", async () => {
   assert.equal(await count(`${messageRow(second)} .pd-avatar`), 0);
 });
 
-test("a person's text keeps the answer's width, and so does a bot's prose, whose code takes the row", async () => {
+test("a person's text and a bot's prose take the row in a thread, and so does the code", async () => {
   const talk = session();
   const long = "word ".repeat(200);
   const mine = talk.put(1, ALICE, { markdown: long }, { inThread: true });
@@ -167,7 +167,8 @@ test("a person's text keeps the answer's width, and so does a bot's prose, whose
     { inThread: true },
   );
   await list(page, talk, { width: 1000 });
-  assert.equal(await width(`${messageRow(mine)} .pd-msg-body`), 680);
+  assert.ok((await width(`${messageRow(mine)} .pd-msg-body`)) > 800);
+  assert.ok((await width(`${messageRow(theirs)} .pd-md p`)) > 800);
   assert.ok((await width(`${messageRow(theirs)} .pd-md-code`)) > 800);
 });
 
