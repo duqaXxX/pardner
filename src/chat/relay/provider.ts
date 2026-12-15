@@ -117,6 +117,8 @@ export interface Link {
   account?(account: AgentAccount | null): void;
   /** The agent holds no valid login: the account in the bot's profile is marked signed out. */
   login?(state: "signedOut"): void;
+  /** The end of the agent's login as a usage read gave it, for the account in the bot's profile. */
+  loginEnds?(account: string | null, at: number | null | undefined): void;
   /** The agent's models, for the bot's profile (session settings design 3.5). */
   models?(models: readonly ModelInfo[]): void;
   /** The folders the daemon's scan found, `null` when it could not read the root (session settings design 3.8). */
@@ -715,6 +717,10 @@ export class RelayProvider implements ChatProvider {
   /** The agent holds no valid login, handed to the bot's profile. */
   agentLogin(state: "signedOut"): void {
     this.#link?.login?.(state);
+  }
+  /** The end of the agent's login, handed to the bot's profile. */
+  agentLoginEnds(account: string | null, at: number | null | undefined): void {
+    this.#link?.loginEnds?.(account, at);
   }
   /** The agent's model list, handed to the bot's profile. */
   agentModels(models: readonly ModelInfo[]): void {

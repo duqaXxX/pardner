@@ -31,7 +31,15 @@ export interface ProfileModel {
 /** What a bot says of itself: its name, the agent's account where its members may read it, its icon, its model list, its folders. */
 export interface Profile {
   name: string;
-  account?: { name: string; plan: string | null; login?: "signed-out" | undefined } | undefined;
+  account?:
+    | {
+        name: string;
+        plan: string | null;
+        login?: "signed-out" | undefined;
+        /** When the agent's login ends, in milliseconds since the epoch: a safe integer of 0 or more. */
+        loginEndsAt?: number | undefined;
+      }
+    | undefined;
   /** A PNG or a JPEG, square, 16 to 256 pixels a side, 65,536 bytes at most. */
   icon?: Bytes | undefined;
   /** The agent's models, at most 64, absent while the bot has not connected a session (`[]` reads, and the bot writes none). */
@@ -289,10 +297,17 @@ export function readProfile(content: string): Result<Profile> {
       return fail("bad-input");
     // `login` is exactly "signed-out": any other value refuses the profile, as for a known field that does not read.
     if (a.login !== undefined && a.login !== "signed-out") return fail("bad-input");
+    // `loginEndsAt` is a safe integer of 0 or more: `null` (what JSON writes for a date that is NaN) and any other value refuse the profile.
+    if (
+      "loginEndsAt" in a &&
+      !(Number.isSafeInteger(a.loginEndsAt) && (a.loginEndsAt as number) >= 0)
+    )
+      return fail("bad-input");
     profile.account = {
       name: a.name,
       plan: a.plan,
       ...(a.login === "signed-out" && { login: a.login }),
+      ...("loginEndsAt" in a && { loginEndsAt: a.loginEndsAt as number }),
     };
   }
   if ("icon" in json) {
@@ -344,6 +359,7 @@ export function encodeProfile(p: Profile): string {
         name: p.account.name,
         plan: p.account.plan,
         ...(p.account.login && { login: p.account.login }),
+        ...(p.account.loginEndsAt !== undefined && { loginEndsAt: p.account.loginEndsAt }),
       },
     }),
     ...(p.icon && { icon: toBase64(p.icon) }),

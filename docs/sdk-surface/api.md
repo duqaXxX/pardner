@@ -35,6 +35,7 @@ The sections of this page:
 | `Query` | `close` | method | session.ts: ClaudeSession.#pump, ClaudeSession.close | reference | none |
 | `Query` | `getContextUsage` | method | session.ts: ClaudeSession.contextUsage | reference | P2 |
 | `Query` | `initializationResult` | method | session.ts: ClaudeSession.ready, ClaudeSession.info | reference | P2 |
+| `Query` | `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` | method | session.ts: QueryHandle, ClaudeSession.usageStructured | package | P51 |
 | `Query` | `interrupt` | method | session.ts: ClaudeSession.interrupt | reference | P8 |
 | `Query` | `rewindFiles` | method | session.ts: ClaudeSession.restoreFiles | reference | P44 |
 | `Query` | `setPermissionMode` | method | session.ts: ClaudeSession.setPermissionMode | reference | P9 |

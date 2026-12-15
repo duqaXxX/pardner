@@ -61,6 +61,7 @@ function Bot(props: {
     profileRead: profile !== undefined,
     plan: profile?.plan,
     signedOut: profile?.login === "signed-out",
+    loginEndsAt: profile?.loginEndsAt,
     windows: windows(known.usages).get(id),
     apiSeen: apiBots(known.usages).has(id),
     place: "bots",

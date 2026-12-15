@@ -249,4 +249,13 @@ no check covers them here.
   percent after `% used` and the reset after ` · resets `, and skips any segment between them (Claude
   Code 2.1.347, 2026-12-15, adds `· day 2 of 7` to the week line, and the Ultra plan measured that day
   has no `Current session` line).
+- `usage-structured.ts: structuredUsage` reads the answer of `Query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`
+  (`SDKControlGetUsageResponse`, measured 2026-12-15 on SDK 0.3.346 with a Max, a Team and an API-key
+  login). `sdk.d.ts` declares only part of the answer: the wire carries keys it does not declare, among them a
+  `limits` array, which the daemon does not read. The method is marked experimental, so claim P51 calls
+  it on every probe run and `probe/usage-structured-by-hand.mjs` reads it on a Team or an API-key login.
+  An answer that fails the validator sends `UsageProbe` to the text of `/usage`. `UsageProbe` sends
+  `/usage` after every structured answer too, for `credential_expires_at` on its result, and claim P51
+  also asserts that field on a login that names a plan: the SDK leaves it out of results the process did
+  not number.
 - The two keys under `Options.extraArgs` are flags of the CLI that the SDK forwards.

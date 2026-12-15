@@ -26,6 +26,7 @@ import type {
   TurnEnding,
 } from "../seam.ts";
 import { mcpVerb } from "./mcp.ts";
+import { ISO_WITH_ZONE } from "./usage-structured.ts";
 import { integer, number, string, strings, type WireRecord, words } from "./wire.ts";
 
 // Each task_type (measured on Claude Code 2.1.280: `local_bash` for a background command,
@@ -722,8 +723,22 @@ function result(memory: Memory, record: WireRecord): SessionEvent[] {
       answers,
       tokens: tokensOf(record.modelUsage),
       cost: costOf(record),
+      ...credentialEnd(record),
     },
   ];
+}
+
+/**
+ * The end of the login's refresh chain (`credential_expires_at`, `sdk.d.ts` 0.3.346), as the
+ * field of a turn's end. A date counts only when ISO 8601 with a zone reads as a safe integer of
+ * 1970 or later: `T25:00:00Z` matches the pattern and parses to NaN, which JSON writes as null
+ * and the profile's codec refuses, and a date before 1970 is one the codec would refuse too.
+ */
+function credentialEnd(record: WireRecord): { credentialEndsAt?: number } {
+  const date = string(record.credential_expires_at);
+  if (date === null || !ISO_WITH_ZONE.test(date)) return {};
+  const at = Date.parse(date);
+  return Number.isSafeInteger(at) && at >= 0 ? { credentialEndsAt: at } : {};
 }
 
 /**

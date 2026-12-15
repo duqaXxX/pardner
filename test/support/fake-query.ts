@@ -107,6 +107,7 @@ export type ControlCall =
       readonly advisorModel?: string;
     }
   | { readonly method: "getContextUsage" }
+  | { readonly method: "usage"; readonly skipBehaviors: boolean }
   | { readonly method: "rewindFiles"; readonly id: string; readonly dryRun: boolean }
   | { readonly method: "close" };
 
@@ -129,6 +130,15 @@ export interface FakeScript {
   /** `applyFlagSettings` rejects with this. */
   readonly flagSettingsError?: Error;
   readonly contextUsage?: unknown;
+  /**
+   * The answer to the structured usage call, whose method the query has only when one of the
+   * three fields is set (a release that dropped it has none).
+   */
+  readonly usage?: unknown;
+  /** The structured usage call rejects with this. */
+  readonly usageError?: Error;
+  /** The structured usage call stays pending until the query closes, which rejects it. */
+  readonly usageHangs?: boolean;
   /**
    * The answer to `rewindFiles`, by the prompt id and `dry` or `real` (the SDK's `dryRun`);
    * `test/fixtures/sdk/rewind-files.json` holds recorded ones. A prompt it does not name gets the
@@ -183,6 +193,11 @@ export class FakeQuery implements QueryHandle {
   /** The streaming input reached its end: the session closed stdin. */
   inputEnded = false;
   closed = false;
+  /** Present only when the script gives the call an answer, an error or a hang. */
+  readonly usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: (opts?: {
+    skipBehaviors?: boolean;
+  }) => Promise<unknown>;
+  readonly #pendingUsage: ((error: Error) => void)[] = [];
   readonly #script: FakeScript;
   readonly #turns: Batch[];
   readonly #feed = new AsyncQueue<Batch>();
@@ -196,6 +211,13 @@ export class FakeQuery implements QueryHandle {
     this.#script = script;
     this.#turns = [...(script.turns ?? [])];
     if (script.start !== undefined) this.#feed.push(script.start);
+    if (
+      script.usage !== undefined ||
+      script.usageError !== undefined ||
+      script.usageHangs === true
+    ) {
+      this.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET = (opts) => this.#usage(opts);
+    }
     void this.#consume(params.prompt);
   }
 
@@ -365,6 +387,15 @@ export class FakeQuery implements QueryHandle {
     );
   }
 
+  #usage(opts?: { skipBehaviors?: boolean }): Promise<unknown> {
+    this.#record({ method: "usage", skipBehaviors: opts?.skipBehaviors === true });
+    if (this.#script.usageError !== undefined) return Promise.reject(this.#script.usageError);
+    if (this.#script.usageHangs === true) {
+      return new Promise((_, reject) => this.#pendingUsage.push(reject));
+    }
+    return Promise.resolve(this.#script.usage);
+  }
+
   async getContextUsage(): Promise<unknown> {
     this.#record({ method: "getContextUsage" });
     return this.#script.contextUsage ?? sdkJson("context-usage");
@@ -374,6 +405,7 @@ export class FakeQuery implements QueryHandle {
     if (this.closed) return;
     this.closed = true;
     this.calls.push({ method: "close" });
+    for (const reject of this.#pendingUsage.splice(0)) reject(new Error("the query was closed"));
     this.#stop.abort();
     if (!this.#script.holdClose) this.#feed.end();
     if (this.#script.closeThrows !== undefined) throw this.#script.closeThrows;

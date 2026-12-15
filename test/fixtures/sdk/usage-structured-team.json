@@ -1,0 +1,43 @@
+{
+  "session": {
+    "total_cost_usd": 0,
+    "total_api_duration_ms": 0,
+    "total_duration_ms": 0,
+    "total_lines_added": 0,
+    "total_lines_removed": 0,
+    "model_usage": {}
+  },
+  "subscription_type": "team",
+  "rate_limits_available": true,
+  "rate_limits": {
+    "five_hour": {
+      "utilization": 0,
+      "utilization_precise": 0,
+      "resets_at": "2026-12-15T16:19:59.863622+00:00"
+    },
+    "seven_day": {
+      "utilization": 0,
+      "utilization_precise": 0,
+      "resets_at": "2026-12-16T04:59:59.863643+00:00"
+    },
+    "seven_day_opus": null,
+    "seven_day_sonnet": null,
+    "model_scoped": [
+      {
+        "display_name": "Fable",
+        "utilization": 0,
+        "utilization_precise": 0,
+        "resets_at": "2026-12-16T05:00:00+00:00"
+      }
+    ],
+    "extra_usage": {
+      "is_enabled": false,
+      "monthly_limit": null,
+      "used_credits": null,
+      "utilization": null,
+      "currency": null
+    },
+    "indicator": null
+  },
+  "behaviors": null
+}

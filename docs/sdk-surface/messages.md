@@ -39,6 +39,14 @@ The sections of this page:
 | `SDKControlGetContextUsageResponse.skills.skillFrontmatter[]` | `name` | field | info.ts: loadedContext | package | none |
 | `SDKControlGetContextUsageResponse.skills.skillFrontmatter[]` | `source` | field | info.ts: loadedContext | package | none |
 | `SDKControlGetContextUsageResponse.skills.skillFrontmatter[]` | `tokens` | field | info.ts: loadedContext | package | none |
+| `SDKControlGetUsageResponse` | `rate_limits` | field | usage-structured.ts: structuredUsage | package | P51 |
+| `SDKControlGetUsageResponse` | `rate_limits_available` | field | usage-structured.ts: structuredUsage | package | P51 |
+| `SDKControlGetUsageResponse.rate_limits` | `five_hour` | field | usage-structured.ts: structuredUsage | package | P51 |
+| `SDKControlGetUsageResponse.rate_limits` | `seven_day` | field | usage-structured.ts: structuredUsage | package | P51 |
+| `SDKControlGetUsageResponse.rate_limits.five_hour` | `resets_at` | field | usage-structured.ts: windowOf | package | P51 |
+| `SDKControlGetUsageResponse.rate_limits.five_hour` | `utilization` | field | usage-structured.ts: windowOf | package | P51 |
+| `SDKControlGetUsageResponse.rate_limits.seven_day` | `resets_at` | field | usage-structured.ts: windowOf | package | P51 |
+| `SDKControlGetUsageResponse.rate_limits.seven_day` | `utilization` | field | usage-structured.ts: windowOf | package | P51 |
 | `SDKControlInitializeResponse` | `account` | field | info.ts: agentInfo | package | none |
 | `SDKControlInitializeResponse` | `commands` | field | info.ts: agentInfo | reference | none |
 | `SDKControlInitializeResponse` | `current_permission_mode` | field | info.ts: agentInfo | measured | none |
@@ -66,6 +74,7 @@ The sections of this page:
 | `SDKPartialAssistantMessage` | `event` | field | translate.ts: kindOf, messageStart, contentBlockStart, contentBlockDelta | reference | none |
 | `SDKPartialAssistantMessage` | `parent_tool_use_id` | field | translate.ts: parentOf | reference | none |
 | `SDKPromptSuggestionMessage` | `suggestion` | field | translate.ts: promptSuggestion | reference | P47 |
+| `SDKResultMessage` | `credential_expires_at` | field | translate.ts: credentialEnd | package | P51 |
 | `SDKResultMessage` | `is_error` | field | translate.ts: endingOf, costOf; session.ts: ClaudeSession.#pump | reference | none |
 | `SDKResultMessage` | `local_command` | field | translate.ts: effortChanged | package | P26 |
 | `SDKResultMessage` | `modelUsage` | field | translate.ts: result | reference | none |

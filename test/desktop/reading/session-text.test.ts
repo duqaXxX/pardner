@@ -160,3 +160,37 @@ test("a usage needs a moment and one window or a cost, each null, absent or well
   assert.equal(hasWindow({ at: 1, week: { percent: 1 } }), true);
   assert.equal(hasWindow({ at: 1, session: { percent: 1 } }), true);
 });
+
+// The login's end (login-end notice design, 3.4): Settings, Bots says it after the plan.
+test("a bot's line says when its login ends: within 5 days, or as may have ended once the date passed", () => {
+  const DAY = 86_400_000;
+  const line = (loginEndsAt: number | undefined, over: object = {}) =>
+    usageLine({
+      profileRead: true,
+      plan: "Claude Max",
+      windows: { at: 1, session: { percent: 40 }, week: { percent: 24 } },
+      apiSeen: false,
+      place: "bots",
+      now: 10 * DAY,
+      loginEndsAt,
+      ...over,
+    });
+  assert.equal(
+    line(10 * DAY + 3 * DAY),
+    "Claude Max · Login ends in about 3 days · 5h 40% · 7d 24%",
+  );
+  assert.equal(line(10 * DAY + 1), "Claude Max · Login ends in about 1 day · 5h 40% · 7d 24%");
+  assert.equal(
+    line(10 * DAY + 5 * DAY),
+    "Claude Max · Login ends in about 5 days · 5h 40% · 7d 24%",
+  );
+  assert.equal(line(10 * DAY + 5 * DAY + 1), "Claude Max · 5h 40% · 7d 24%");
+  assert.equal(line(10 * DAY - 1), "Claude Max · Login may have ended · 5h 40% · 7d 24%");
+  assert.equal(line(undefined), "Claude Max · 5h 40% · 7d 24%");
+  assert.equal(
+    line(10 * DAY + DAY, { signedOut: true }),
+    "Claude Max · Not signed in",
+    "the signed-out mark wins",
+  );
+  assert.equal(line(10 * DAY + DAY, { plan: undefined, windows: undefined }), undefined);
+});

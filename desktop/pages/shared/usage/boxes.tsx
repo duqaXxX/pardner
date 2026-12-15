@@ -5,6 +5,7 @@
 import { useEffect, useReducer, useSyncExternalStore } from "react";
 import type { DevicesState } from "../../../host-interface.ts";
 import { apiBots, windows } from "../reading/derived.ts";
+import { daysWord } from "../reading/session-text.ts";
 import type { ReadingStore } from "../reading/store.ts";
 import { usageBoxes, usageRows } from "../reading/usage-box.ts";
 import { Cut } from "../rows/call.tsx";
@@ -34,13 +35,14 @@ export function UsageBoxes({
   devices: DevicesState | undefined;
 }) {
   const reading = useSyncExternalStore(store.subscribe, () => store.snapshot().reading);
+  const now = Date.now();
   const boxes = usageBoxes(
     usageBots(reading, devices),
     windows(reading.usages),
     apiBots(reading.usages),
+    now,
   );
   useMinutes(boxes.length > 0);
-  const now = Date.now();
   return boxes.map((box, at) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: two bots may have one name, and a box holds no state
     <section key={at} className="pd-usage" aria-label="Usage">
@@ -55,6 +57,19 @@ export function UsageBoxes({
           <code>/login</code> on the bot's machine.
         </p>
       ))}
+      {box.endsSoon && (
+        <p className="pd-usage-warning">
+          Claude Code login ends in about {daysWord(box.endsSoon.days)} on{" "}
+          <bdi>{box.endsSoon.bot}</bdi>. Run <code>claude</code> and <code>/login</code> on the
+          bot's machine.
+        </p>
+      )}
+      {box.ended && (
+        <p className="pd-usage-warning">
+          Claude Code login may have ended on <bdi>{box.ended.bot}</bdi>. Run <code>claude</code>{" "}
+          and <code>/login</code> on the bot's machine.
+        </p>
+      )}
       {usageRows(box, now).map((row) => (
         <div key={row.label} className="pd-usage-window">
           <div className="pd-usage-line">

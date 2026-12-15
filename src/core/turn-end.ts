@@ -28,6 +28,8 @@ export interface Usage {
   readonly week: UsageLimit | null;
   /** Null when the agent does not say. */
   readonly account: AgentAccount | null;
+  /** When the account's login ends, in milliseconds since the epoch: null when the read carried none, absent when it could not tell (`UsageLimits.loginEndsAt`). */
+  readonly loginEndsAt?: number | null;
 }
 
 /** The branch and the changes of a folder; each null when unknown. */
@@ -63,8 +65,8 @@ export interface TurnEndField {
 }
 
 /**
- * The usage cache: `/usage` costs a model call on a client of its own, so it is read at most once
- * in `ttl` unless `invalidate` says the limits moved.
+ * The usage cache: a read of `/usage` starts a Claude Code process of its own (no model turn,
+ * measured 2026-12-15), so it is read at most once in `ttl` unless `invalidate` says the limits moved.
  */
 export class UsageCache {
   current: Usage | null = null;

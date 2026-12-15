@@ -10,9 +10,10 @@ import { test } from "node:test";
 import { ClaudeBackend } from "../../../src/agent/claude/backend.ts";
 import { USAGE_TIMEOUT } from "../../../src/agent/claude/usage.ts";
 import { UsageProbe } from "../../../src/agent/claude/usage-probe.ts";
+import { setWriter } from "../../../src/log.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
-import { END, FakeSdk } from "../../support/fake-query.ts";
-import { sdkRecords } from "../../support/fixtures.ts";
+import { END, FakeSdk, fail } from "../../support/fake-query.ts";
+import { sdkJson, sdkRecords } from "../../support/fixtures.ts";
 
 const LIMIT = { timeout: 10_000 };
 const FOLDER = "/srv/alice/app";
@@ -172,6 +173,7 @@ test("an answer that holds no limits reads as none", LIMIT, async () => {
     session: null,
     week: null,
     account: { name: "alice@example.com", plan: "Claude Ultra" },
+    loginEndsAt: null,
   });
   await probe.close();
 });
@@ -206,4 +208,381 @@ test("close is idempotent, and a read after it starts again", LIMIT, async () =>
   await probe.close();
   await probe.close();
   assert.equal(sdk.only.calls.filter((call) => call.method === "close").length, 1);
+});
+
+// The structured call (`usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`) is asked first;
+// the recorded `/usage` text (5% and 29%) is what each fallback shows, the Team fixture's 0% and 0%
+// what the structured answer shows. `/usage` is asked after it too, for the login's end date.
+const TEAM = sdkJson("usage-structured-team");
+const API_KEY = sdkJson("usage-structured-api-key");
+const TEXT_TURN = sdkRecords("usage");
+const EMPTY_TURN = TEXT_TURN.map((record) =>
+  record.type === "result" ? { ...record, result: "Nothing to show" } : record,
+);
+const NO_ACCOUNT_PLAN = { account: { email: "alice@example.com" } };
+
+function renamedWeek(): unknown {
+  const { seven_day: week, ...rest } = (TEAM as { rate_limits: Record<string, unknown> })
+    .rate_limits;
+  return { ...(TEAM as object), rate_limits: { ...rest, seven_day_renamed: week } };
+}
+
+/** The log lines `run` writes, as `level message`. */
+async function logged(run: () => Promise<void>): Promise<string[]> {
+  const lines: string[] = [];
+  const restore = setWriter((line) => lines.push(line));
+  try {
+    await run();
+  } finally {
+    setWriter(restore);
+  }
+  return lines
+    .map((line) => /^\S+ \S+ (\w+) pardner\.agent\.claude\.usage-probe: (.*)$/.exec(line))
+    .filter((found) => found !== null)
+    .map((found) => `${found[1]} ${found[2]}`);
+}
+
+// The date the login ends is read off the result of the `/usage` run, which is asked after every
+// structured answer; the structured answer gives the limits alone.
+const ENDS = "2026-12-15T16:19:59.863622+00:00";
+const ENDS_AT = Date.parse(ENDS);
+const DATED_TURN = TEXT_TURN.map((record) =>
+  record.type === "result" ? { ...record, credential_expires_at: ENDS } : record,
+);
+
+test(
+  "the structured answer gives the limits and the /usage run the login's end",
+  LIMIT,
+  async () => {
+    const sdk = new FakeSdk({ usage: TEAM, turns: [DATED_TURN] });
+    const { probe } = probeOn(sdk);
+    const usage = await probe.read();
+    // The limits are the structured ones (0%), not the text's (5% and 29%).
+    assert.deepEqual(usage.session, {
+      percent: 0,
+      resetsAt: Date.parse("2026-12-15T16:19:59.863Z"),
+    });
+    assert.deepEqual(usage.week, { percent: 0, resetsAt: Date.parse("2026-12-16T04:59:59.863Z") });
+    assert.deepEqual(usage.account, { name: "alice@example.com", plan: "Claude Ultra" });
+    assert.equal(usage.loginEndsAt, ENDS_AT);
+    assert.equal(sdk.only.sent[0]?.message.content, "/usage");
+    assert.deepEqual(
+      sdk.only.calls.filter((call) => call.method === "usage"),
+      [{ method: "usage", skipBehaviors: true }],
+    );
+    await probe.close();
+  },
+);
+
+test("a /usage result with no date reads as none, not as not known", LIMIT, async () => {
+  const sdk = new FakeSdk({ usage: TEAM, turns: [TEXT_TURN] });
+  const { probe } = probeOn(sdk);
+  assert.equal((await probe.read()).loginEndsAt, null);
+  await probe.close();
+});
+
+test("the text fallback gives the login's end from its own result", LIMIT, async () => {
+  const sdk = new FakeSdk({ turns: [DATED_TURN] });
+  const { probe } = probeOn(sdk);
+  const usage = await probe.read();
+  assert.equal(usage.session?.percent, 5);
+  assert.equal(usage.loginEndsAt, ENDS_AT);
+  await probe.close();
+});
+
+test("a date the translator refuses reads as none", LIMIT, async () => {
+  const bad = TEXT_TURN.map((record) =>
+    record.type === "result"
+      ? { ...record, credential_expires_at: "2026-12-15T25:00:00Z" }
+      : record,
+  );
+  const sdk = new FakeSdk({ usage: TEAM, turns: [bad] });
+  const { probe } = probeOn(sdk);
+  assert.equal((await probe.read()).loginEndsAt, null);
+  await probe.close();
+});
+
+// A failed /usage leg after good limits is "not known" (`undefined`), never "none" (`null`): the
+// profile writer drops its date for the second and keeps it for the first.
+test("a /usage run that ends without a result after good limits gives no date", LIMIT, async () => {
+  const sdk = new FakeSdk({ usage: TEAM, turns: [[END]] });
+  const { probe } = probeOn(sdk);
+  const usage = await probe.read();
+  assert.equal(usage.week?.percent, 0);
+  assert.equal(usage.loginEndsAt, undefined);
+  assert.equal("loginEndsAt" in usage, false);
+  await probe.close();
+});
+
+test("a /usage run that lost its process after good limits gives no date", LIMIT, async () => {
+  const sdk = new FakeSdk({ usage: TEAM, turns: [[fail(new Error("the process died"))]] });
+  const { probe } = probeOn(sdk);
+  const usage = await probe.read();
+  assert.equal(usage.week?.percent, 0);
+  assert.equal(usage.loginEndsAt, undefined);
+  await probe.close();
+});
+
+test("a /usage run silent for 10 seconds after good limits gives no date", LIMIT, async () => {
+  const sdk = new FakeSdk({ usage: TEAM }); // no scripted turn: /usage never answers
+  const { probe, clock } = probeOn(sdk);
+  const reading = probe.read();
+  await started(sdk);
+  while (sdk.only.sent.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+  await clock.advance(10);
+  const usage = await reading;
+  assert.equal(usage.week?.percent, 0);
+  assert.equal(usage.loginEndsAt, undefined);
+  assert.equal(clock.sleeping, 0);
+  await probe.close();
+});
+
+test("a lost end date is logged once with its reason", LIMIT, async () => {
+  const sdk = new FakeSdk({ usage: TEAM, turns: [[END]] }); // each read's query replays this script
+  const { probe } = probeOn(sdk);
+  const lines = await logged(async () => {
+    await probe.read();
+    await probe.read();
+  });
+  assert.deepEqual(lines, [
+    "INFO usage: structured",
+    "INFO usage: login end date not read (error)",
+  ]);
+  await probe.close();
+});
+
+test("a read that gets the date again lets the next loss be logged", LIMIT, async () => {
+  // One script per read: the first and the third lose the date, the second reads it.
+  const sdk = new FakeSdk((index) => ({
+    usage: TEAM,
+    turns: [index === 1 ? DATED_TURN : [END]],
+  }));
+  const { probe } = probeOn(sdk);
+  const lines = await logged(async () => {
+    await probe.read();
+    await probe.read();
+    await probe.read();
+  });
+  assert.deepEqual(lines, [
+    "INFO usage: structured",
+    "INFO usage: login end date not read (error)",
+    "INFO usage: login end date not read (error)",
+  ]);
+  await probe.close();
+});
+
+test("a /usage run silent for 10 seconds is logged as a timeout", LIMIT, async () => {
+  const sdk = new FakeSdk({ usage: TEAM });
+  const { probe, clock } = probeOn(sdk);
+  const lines = await logged(async () => {
+    const reading = probe.read();
+    await started(sdk);
+    while (sdk.only.sent.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+    await clock.advance(10);
+    await reading;
+  });
+  assert.deepEqual(lines, [
+    "INFO usage: structured",
+    "INFO usage: login end date not read (timeout)",
+  ]);
+  await probe.close();
+});
+
+test("a read closed while the /usage leg waits fails", LIMIT, async () => {
+  const sdk = new FakeSdk({ usage: TEAM });
+  const { probe } = probeOn(sdk);
+  const outcome = assert.rejects(probe.read());
+  await started(sdk);
+  while (sdk.only.sent.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+  await probe.close();
+  await outcome;
+});
+
+// With no good structured answer the text leg is the read, and its 60 seconds the only limit.
+test("the text leg keeps the 60 second limit when the structured call failed", LIMIT, async () => {
+  const sdk = new FakeSdk({ usageError: new Error("denied") });
+  const { probe, clock } = probeOn(sdk);
+  const outcome = assert.rejects(probe.read(), { name: "TimeoutError" });
+  await started(sdk);
+  while (sdk.only.sent.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+  await clock.advance(10);
+  assert.equal(clock.sleeping, 1);
+  await clock.advance(USAGE_TIMEOUT / 1000);
+  await outcome;
+});
+
+const FALLBACKS: readonly [string, ConstructorParameters<typeof FakeSdk>[0], string][] = [
+  ["no plan limits", { usage: API_KEY, turns: [TEXT_TURN] }, "no-limits"],
+  ["an unreadable answer", { usage: renamedWeek(), turns: [TEXT_TURN] }, "unreadable"],
+  ["an error", { usageError: new Error("denied"), turns: [TEXT_TURN] }, "error"],
+  ["a missing method", { turns: [TEXT_TURN] }, "no-method"],
+];
+
+for (const [what, script, reason] of FALLBACKS) {
+  test(`the text of /usage is read after ${what}`, LIMIT, async () => {
+    const sdk = new FakeSdk(script);
+    const { probe } = probeOn(sdk);
+    let usage: Awaited<ReturnType<UsageProbe["read"]>> | undefined;
+    const lines = await logged(async () => {
+      usage = await probe.read();
+    });
+    assert.equal(usage?.session?.percent, 5);
+    assert.equal(usage?.week?.percent, 29);
+    assert.equal(sdk.only.sent[0]?.message.content, "/usage");
+    assert.deepEqual(lines, [`INFO usage: text fallback (${reason})`]);
+    await probe.close();
+  });
+}
+
+test(
+  "the text of /usage is read when the structured call is silent for 10 seconds",
+  LIMIT,
+  async () => {
+    const sdk = new FakeSdk({ usageHangs: true, turns: [TEXT_TURN] });
+    const { probe, clock } = probeOn(sdk);
+    let usage: Awaited<ReturnType<UsageProbe["read"]>> | undefined;
+    const lines = await logged(async () => {
+      const reading = probe.read();
+      await started(sdk);
+      while (sdk.only.calls.every((call) => call.method !== "usage")) {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+      assert.deepEqual(sdk.only.sent, []); // still waiting on the call
+      await clock.advance(10);
+      usage = await reading;
+    });
+    assert.equal(usage?.week?.percent, 29);
+    assert.deepEqual(lines, ["INFO usage: text fallback (timeout)"]);
+    await probe.close();
+  },
+);
+
+test("a source line is written when the source changes and not on each read", LIMIT, async () => {
+  const sdk = new FakeSdk((index) => ({
+    // structured, structured, error, error, structured, no method
+    ...(index === 2 || index === 3
+      ? { usageError: new Error("denied") }
+      : index === 5
+        ? {}
+        : { usage: TEAM }),
+    turns: [TEXT_TURN],
+  }));
+  const { probe } = probeOn(sdk);
+  const lines = await logged(async () => {
+    for (let read = 0; read < 6; read += 1) await probe.read();
+  });
+  assert.deepEqual(lines, [
+    "INFO usage: structured",
+    "INFO usage: text fallback (error)",
+    "INFO usage: structured",
+    "INFO usage: text fallback (no-method)",
+  ]);
+  await probe.close();
+});
+
+test(
+  "a plan account whose two sources find nothing is logged once, on the change",
+  LIMIT,
+  async () => {
+    // none, none, a read with limits, none again
+    const sdk = new FakeSdk((index) =>
+      index === 2 ? { usage: TEAM, turns: [TEXT_TURN] } : { usage: API_KEY, turns: [EMPTY_TURN] },
+    );
+    const { probe } = probeOn(sdk);
+    const lines = await logged(async () => {
+      for (let read = 0; read < 4; read += 1) await probe.read();
+    });
+    assert.deepEqual(lines, [
+      "INFO usage: text fallback (no-limits)",
+      "WARNING usage: no limits read for a plan account",
+      "INFO usage: structured",
+      "INFO usage: text fallback (no-limits)",
+      "WARNING usage: no limits read for a plan account",
+    ]);
+    await probe.close();
+  },
+);
+
+test("an account with no plan that reads no limits writes no warning", LIMIT, async () => {
+  const sdk = new FakeSdk({ usage: API_KEY, turns: [EMPTY_TURN], init: NO_ACCOUNT_PLAN });
+  const { probe } = probeOn(sdk);
+  const lines = await logged(async () => {
+    assert.equal((await probe.read()).session, null);
+  });
+  assert.deepEqual(lines, ["INFO usage: text fallback (no-limits)"]);
+  await probe.close();
+});
+
+test(
+  "a structured answer with no window for a plan account goes on to the text, and an empty text is logged as no limits",
+  LIMIT,
+  async () => {
+    const none = { ...(TEAM as object), rate_limits: { five_hour: null, seven_day: null } };
+    const sdk = new FakeSdk({ usage: none, turns: [EMPTY_TURN] });
+    const { probe } = probeOn(sdk);
+    const lines = await logged(async () => {
+      assert.equal((await probe.read()).week, null);
+    });
+    assert.deepEqual(lines, [
+      "INFO usage: text fallback (no-limits)",
+      "WARNING usage: no limits read for a plan account",
+    ]);
+    assert.equal(sdk.only.sent[0]?.message.content, "/usage");
+    await probe.close();
+  },
+);
+
+test(
+  "a structured answer with no window gives way to a text that shows the limits",
+  LIMIT,
+  async () => {
+    const none = { ...(TEAM as object), rate_limits: { five_hour: null, seven_day: null } };
+    const sdk = new FakeSdk({ usage: none, turns: [TEXT_TURN] });
+    const { probe } = probeOn(sdk);
+    const lines = await logged(async () => {
+      assert.notEqual((await probe.read()).week, null);
+    });
+    assert.deepEqual(lines, ["INFO usage: text fallback (no-limits)"]);
+    await probe.close();
+  },
+);
+
+test("a read closed while the structured call is pending writes no line", LIMIT, async () => {
+  const sdk = new FakeSdk({ usageHangs: true });
+  const { probe } = probeOn(sdk);
+  const lines = await logged(async () => {
+    const reading = probe.read();
+    const outcome = assert.rejects(reading);
+    await started(sdk);
+    await probe.close();
+    await outcome;
+  });
+  assert.deepEqual(lines, []);
+  assert.equal(sdk.only.closed, true);
+});
+
+test("a read that times out as a whole writes no line", LIMIT, async () => {
+  const sdk = new FakeSdk({ usageHangs: true });
+  const { probe, clock } = probeOn(sdk);
+  const lines = await logged(async () => {
+    const outcome = assert.rejects(probe.read(), { name: "TimeoutError" });
+    await started(sdk);
+    await clock.advance(USAGE_TIMEOUT / 1000);
+    await outcome;
+  });
+  assert.deepEqual(lines, []);
+  assert.equal(clock.sleeping, 0); // the 10 second wait is gone with the read
+});
+
+// The read's own timeout still sleeps while the text is read; the 10 second wait of the structured
+// call must not, or a timer outlives the call that it was set for.
+test("the 10 second wait ends once the call answered", LIMIT, async () => {
+  const sdk = new FakeSdk({ usage: renamedWeek() }); // unreadable, and no scripted text turn
+  const { probe, clock } = probeOn(sdk);
+  const outcome = assert.rejects(probe.read(), { name: "TimeoutError" });
+  await started(sdk);
+  while (sdk.only.sent.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+  assert.equal(clock.sleeping, 1); // the read's 60 seconds alone
+  await clock.advance(USAGE_TIMEOUT / 1000);
+  await outcome;
 });

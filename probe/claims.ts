@@ -580,6 +580,22 @@ export const CLAIMS: readonly Claim[] = [
       "row of `Settings.advisorModel` in `docs/sdk-surface/api.md`",
   ),
   claim(
+    "P51",
+    "gesture",
+    "the SDK's structured usage request, `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` " +
+      "with `skipBehaviors`, exists on a query started with no prompt, answers with no model turn, " +
+      "and its answer reads as plan limits or as no plan limits to the validator of " +
+      "`usage-structured.ts`: both window keys present, a utilization from 0 to 100, resets in " +
+      "ISO 8601 with a zone; and the `/usage` result of a session started as `UsageProbe` starts one " +
+      "carries `credential_expires_at` as a date, for a login that names a plan",
+    "src/agent/claude/usage-structured.ts#structuredUsage",
+    "the bot's log says `usage: text fallback (unreadable)` or `(no-method)` at its reads, or the " +
+      "account's rows are missing in the app, or no `Login ends in` line shows with a login near " +
+      "its end (`credential_expires_at` is absent). Read the answer on a Team and on an API-key login " +
+      "with `node probe/usage-structured-by-hand.mjs <default|apikey>`, and compare it with the " +
+      "rules at the top of `usage-structured.ts`",
+  ),
+  claim(
     "L1",
     "limit",
     "the Bash tool of a session started as the daemon starts it, with no `BASH_DEFAULT_TIMEOUT_MS`, " +

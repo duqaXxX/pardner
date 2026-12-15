@@ -350,6 +350,72 @@
    "fails": "bad-input"
   },
   {
+   "name": "an account with loginEndsAt",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":1797351599863}}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":1797351599863}}"
+  },
+  {
+   "name": "an account with loginEndsAt 0",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":0}}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":0}}"
+  },
+  {
+   "name": "an account with loginEndsAt and login signed-out",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":\"signed-out\",\"loginEndsAt\":1797351599863}}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":\"signed-out\",\"loginEndsAt\":1797351599863}}"
+  },
+  {
+   "name": "an account with loginEndsAt the largest safe integer",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":9007199254740991}}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":9007199254740991}}"
+  },
+  {
+   "name": "an account with no loginEndsAt",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"}}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"}}"
+  },
+  {
+   "name": "an account with loginEndsAt null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":null}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an account with loginEndsAt negative",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":-1}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an account with loginEndsAt a string",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":\"1797351599863\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an account with loginEndsAt a float",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":1797351599863.5}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an account with loginEndsAt past the safe integers",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":9007199254740993}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an account with loginEndsAt true",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":true}}",
+   "fails": "bad-input"
+  },
+  {
    "name": "a key twice: the last one, as JSON.parse reads it",
    "op": "profile-read",
    "text": "{\"name\":\"first\",\"name\":\"mini\"}",
@@ -1313,6 +1379,47 @@
     }
    },
    "output": "{\"name\":\"mini\",\"account\":{\"name\":\"a\",\"plan\":null,\"login\":\"signed-out\"}}"
+  },
+  {
+   "name": "an account with loginEndsAt",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "account": {
+     "name": "owner@example.com",
+     "plan": "Claude Max",
+     "loginEndsAt": 1797351599863
+    }
+   },
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"loginEndsAt\":1797351599863}}"
+  },
+  {
+   "name": "a negative loginEndsAt throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "account": {
+     "name": "owner@example.com",
+     "plan": "Claude Max",
+     "loginEndsAt": -1
+    }
+   },
+   "fails": "throws",
+   "error": "RangeError"
+  },
+  {
+   "name": "a float loginEndsAt throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "account": {
+     "name": "owner@example.com",
+     "plan": "Claude Max",
+     "loginEndsAt": 1.5
+    }
+   },
+   "fails": "throws",
+   "error": "RangeError"
   },
   {
    "name": "a login of another word throws",

@@ -15,8 +15,11 @@ const ACCOUNT: AgentAccount = { name: "alice@example.com", plan: "Pro" };
 /** A login state over a chat that records its calls, and a usage cache the test reads through. */
 function unit() {
   const told: (string | null)[] = [];
+  // Every call in order, the login's end included; `told` leaves that out, as the older tests read it.
+  const all: (string | null)[] = [];
   let reads = 0;
   let named: AgentAccount | null = null;
+  let ends: number | null | undefined;
   let limits = true;
   let now = 1_000;
   const usage = new UsageCache(
@@ -26,15 +29,23 @@ function unit() {
         session: limits ? { percent: 10, resetsAt: null } : null,
         week: null,
         account: named,
+        ...(ends === undefined ? {} : { loginEndsAt: ends }),
       };
     },
     { now: () => now },
   );
   const login = new LoginState(
     {
-      agentAccount: (account) =>
-        told.push(account === null ? "account:null" : `account:${account.name}`),
-      agentLogin: (state) => told.push(`login:${state}`),
+      agentAccount: (account) => {
+        const line = account === null ? "account:null" : `account:${account.name}`;
+        told.push(line);
+        all.push(line);
+      },
+      agentLogin: (state) => {
+        told.push(`login:${state}`);
+        all.push(`login:${state}`);
+      },
+      agentLoginEnds: (account, at) => all.push(`ends:${account}:${at}`),
     },
     () => usage,
   );
@@ -42,9 +53,14 @@ function unit() {
     login,
     usage,
     told,
+    all,
     reads: () => reads,
     name: (account: AgentAccount | null) => {
       named = account;
+    },
+    /** The date the next read carries: `undefined` when its `/usage` run failed. */
+    ends: (at: number | null | undefined) => {
+      ends = at;
     },
     /** Whether the next read carries a limit: a login that died reads none. */
     limit: (carried: boolean) => {
@@ -201,4 +217,85 @@ test("a failed turn while the state is set invalidates the usage cache; one befo
   await world.settle();
   await world.usage.refreshIfStale();
   assert.equal(world.usageReads, 2, "the authentication failure set the state and the turn failed");
+});
+
+// Login-end notice design, 3.3 (ledger rows 12 and 6): the date goes to the chat on every usage
+// read that is newer than the last one handed on, whether or not the state was set.
+const ENDS = 1_797_351_599_863;
+
+test("a usage read on a signed-in bot hands the chat the account's name and the date", async () => {
+  const u = unit();
+  u.name(ACCOUNT);
+  u.ends(ENDS);
+  await u.usage.refreshIfStale();
+  u.login.usageRead();
+  assert.deepEqual(u.all, [`ends:alice@example.com:${ENDS}`]);
+});
+
+test("the same read handed twice reaches the chat once", async () => {
+  const u = unit();
+  u.name(ACCOUNT);
+  u.ends(ENDS);
+  await u.usage.refreshIfStale();
+  u.login.usageRead();
+  u.login.usageRead();
+  u.usage.noteCost(1); // a cost noted on the old read tells the chat again: no news
+  u.login.usageRead();
+  assert.equal(u.all.length, 1);
+  u.tick();
+  u.usage.invalidate();
+  u.ends(ENDS + 1);
+  await u.usage.refreshIfStale();
+  u.login.usageRead();
+  assert.deepEqual(u.all, [`ends:alice@example.com:${ENDS}`, `ends:alice@example.com:${ENDS + 1}`]);
+});
+
+test("the step from signed out to signed in tells the account, then the date, in one tick", async () => {
+  const u = unit();
+  u.login.authenticationFailed();
+  u.all.length = 0;
+  u.tick();
+  u.name(ACCOUNT);
+  u.ends(ENDS);
+  await u.usage.refreshIfStale();
+  u.login.usageRead();
+  assert.deepEqual(u.all, ["account:alice@example.com", `ends:alice@example.com:${ENDS}`]);
+});
+
+// Ledger row 12: a call inside the signed-out branch never runs for a bot that is signed in.
+test("a read that arrives while the state is set still hands the date, and the state stays", async () => {
+  const u = unit();
+  u.login.authenticationFailed();
+  u.all.length = 0;
+  u.tick();
+  u.ends(ENDS); // a read that names no account: the state stays set
+  await u.usage.refreshIfStale();
+  u.login.usageRead();
+  assert.deepEqual(u.all, [`ends:null:${ENDS}`]);
+  u.login.turnFailed();
+  await u.usage.refreshIfStale();
+  assert.equal(u.reads(), 2, "still set: a failed turn invalidated the cache");
+});
+
+test("no read hands the chat nothing", () => {
+  const u = unit();
+  u.login.usageRead();
+  assert.deepEqual(u.all, []);
+});
+
+test("a read whose date is not known hands the chat undefined, never null", async () => {
+  const u = unit();
+  u.name(ACCOUNT);
+  await u.usage.refreshIfStale();
+  u.login.usageRead();
+  assert.deepEqual(u.all, ["ends:alice@example.com:undefined"]);
+});
+
+test("a read with no date at all hands the chat null", async () => {
+  const u = unit();
+  u.name(ACCOUNT);
+  u.ends(null);
+  await u.usage.refreshIfStale();
+  u.login.usageRead();
+  assert.deepEqual(u.all, ["ends:alice@example.com:null"]);
 });

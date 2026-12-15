@@ -123,6 +123,8 @@ export class ProfileWriter {
   #own = new Map<string, Own[]>(); // by channel
   #account: Profile["account"] | null | undefined; // undefined: not known yet in this run (4.3)
   #signedOut = false; // the agent holds no valid login: the carried account is written with `login: "signed-out"`
+  // The end of the login a usage read gave, with the name of the account it read: undefined is not known in this run, and the newest profile's date is carried; `at: null` is a read whose result carried none.
+  #loginEnds: { name: string; at: number | null } | undefined;
   #models: ProfileModel[] | undefined; // undefined: no session connected yet in this run (design 3.5)
   #folders: string[] | undefined; // undefined: no scan has read the root yet in this run (design 3.8)
   #root: string | undefined; // the root of the scan that gave `#folders`; the pair is replaced whole (bot setup design 3.6)
@@ -147,6 +149,18 @@ export class ProfileWriter {
   account(account: { name: string; plan: string | null } | null): void {
     this.#signedOut = false; // any read of the account first clears the mark; only `login` sets it
     this.#account = account && { name: account.name, plan: account.plan };
+    this.#decideSoon();
+  }
+
+  /**
+   * The end of the login of the account `name` as a usage read gave it: a date, `null` when the
+   * result carried none, `undefined` when the read could not tell (what the writer knew stays).
+   * A read that names no account is no news. The date is written on an account of that name alone,
+   * whichever order the account and the read arrive in.
+   */
+  loginEnds(name: string | null, at: number | null | undefined): void {
+    if (name === null || at === undefined) return;
+    this.#loginEnds = { name, at };
     this.#decideSoon();
   }
 
@@ -285,6 +299,17 @@ export class ProfileWriter {
     return carried && { name: carried.name, plan: carried.plan, login: "signed-out" };
   }
 
+  /**
+   * The date to write on the account `name`: the usage read's, when it read that account; while no
+   * read gave one in this run, the newest profile's, when its account has that name. A date never
+   * crosses to an account of another name, in a run or across a restart (`/login` as another account).
+   */
+  #loginEndsOf(name: string, newest: Profile["account"]): number | undefined {
+    const read = this.#loginEnds;
+    if (read === undefined) return newest?.name === name ? newest.loginEndsAt : undefined;
+    return read.name === name ? (read.at ?? undefined) : undefined;
+  }
+
   /** What the bot would write into the space, with the account, the models and the folders (3.5, 3.8, 4.3). */
   #wanted(key: string): Profile {
     const newest = this.#profiles.of(this.#o.self);
@@ -312,9 +337,17 @@ export class ProfileWriter {
       ...(models?.length ? { models } : {}),
       ...(folders ? { folders, ...(root === undefined ? {} : { root }) } : {}),
     };
-    const full = account ? { ...named, account } : named;
-    // An account the codec refuses is left out, the name and the models still go.
-    for (const p of [full, named]) {
+    // The account is written bare and then dated: a date on the carried account is the newest
+    // profile's, which only the rule of `#loginEndsOf` may bring.
+    const bare = account && { ...account, loginEndsAt: undefined };
+    const ends = account && this.#loginEndsOf(account.name, newest?.account);
+    const full = bare
+      ? { ...named, account: { ...bare, ...(ends === undefined ? {} : { loginEndsAt: ends }) } }
+      : named;
+    const undated = bare ? { ...named, account: bare } : named;
+    // An account the codec refuses is left out, the name and the models still go; a date it
+    // refuses goes alone, before the account does.
+    for (const p of [full, undated, named]) {
       try {
         encodeProfile(p);
         return p;
@@ -343,10 +376,16 @@ export class ProfileWriter {
     const known = this.#account !== undefined;
     const listed = this.#models !== undefined;
     const scanned = this.#folders !== undefined;
+    // No read gave the date in this run: it is carried, and one that differs is no difference either.
+    const dated = this.#loginEnds !== undefined;
     const comparable = (p: Profile) =>
       encodeProfile({
         ...p,
-        ...(known ? {} : { account: undefined }),
+        ...(known
+          ? dated || !p.account
+            ? {}
+            : { account: { ...p.account, loginEndsAt: undefined } }
+          : { account: undefined }),
         ...(listed ? {} : { models: undefined }),
         ...(scanned ? {} : { folders: undefined, root: undefined }),
       });

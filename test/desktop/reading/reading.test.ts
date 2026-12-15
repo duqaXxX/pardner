@@ -731,6 +731,23 @@ test("a bot's profile carries the account's login mark when it is exactly signed
     assert.equal(profile(other)?.login, undefined, String(other));
 });
 
+test("a bot's profile carries the account's login end when it is a safe integer of 0 or more", () => {
+  const profile = (loginEndsAt: unknown) =>
+    takeProfile(emptyReading(), {
+      do: "profile",
+      bot: filled(BOT, 32),
+      profile: {
+        name: "mini",
+        account: { name: "a@example.com", plan: "Claude Max", loginEndsAt },
+      },
+    }).profiles.get(hexOf(BOT, 32));
+  assert.equal(profile(1_797_351_599_863)?.loginEndsAt, 1_797_351_599_863);
+  assert.equal(profile(0)?.loginEndsAt, 0);
+  for (const other of [undefined, null, -1, 1.5, "1797351599863", true, Number.NaN, 2 ** 53])
+    assert.equal(profile(other)?.loginEndsAt, undefined, String(other));
+  assert.equal(profile(undefined) && "loginEndsAt" in (profile(undefined) as object), false);
+});
+
 test("the profile shown keeps its object while the names and the write state it stands on keep theirs", () => {
   const w = world();
   w.event("names", { do: "names", names: [{ kind: 15, target: filled(2, 32), name: "Ada" }] });

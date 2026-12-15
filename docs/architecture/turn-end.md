@@ -94,8 +94,17 @@ reported that the model takes no effort (`effort_observed` with a null level), t
 or a command changes the effort or the model. An agent with no default word shows the observed level
 alone, left out until reported, unless the daemon itself just set a stored level, and `not supported` once a
 turn reports a model that takes none. The limits come from the agent (`AgentBackend.usageLimits`, present with the
-capability `usageLimits`); for Claude they are Claude Code's `/usage`, sent on a session of its own
-that each read starts and closes, never kept on disk (`persistSession` false), so that the limits
+capability `usageLimits`); for Claude they are read on a session of its own. The read asks the SDK's
+structured usage request first (`ClaudeSession.usageStructured`, no model turn, checked by
+`usage-structured.ts`): the percent is the request's `utilization` and the reset the date of its `resets_at`.
+The text of Claude Code's `/usage` is the fallback, sent as a prompt and read by `usage.ts`, when the request
+answers no plan limits (an API key) or no window at all, answers a shape the validator refuses, fails, is missing from the SDK or takes
+more than 10 seconds. The prompt is sent after a good structured answer too: its result carries `credential_expires_at`,
+the end of the login, which `UsageLimits.loginEndsAt` holds (`null` when the result has none, absent when the `/usage` run failed or was
+silent for 10 seconds after good limits, which is no failed read). The request is marked experimental in `sdk.d.ts`, so every release is checked (probe
+claim P51). `UsageProbe` writes `usage: structured` or `usage: text fallback (<reason>)` to the log when the source
+changes from the previous read's, and `usage: no limits read for a plan account` when a plan account first reads no limit. When the limits came from the structured call and the `/usage` run for the login's end date failed, it writes `usage: login end date not read (timeout|error)`, once for a run of failures with the same reason: it writes again when the reason changes or after a read that got the date.
+Each read starts a session and closes it, never kept on disk (`persistSession` false), so that the limits
 and the account come from one process started for the read,
 started in the home directory with none of the owner's setting sources, without the
 permission to bypass and without the Chrome flag (`UsageProbe`, over `ClaudeBackend.startBare`).
