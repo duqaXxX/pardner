@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { REQUESTS } from "../../../desktop/host-interface.ts";
 import { attribute, becomes, styleIs, tab, tabTo } from "./components.ts";
-import type { Page } from "./page-driver.ts";
+import { literal, type Page } from "./page-driver.ts";
 import {
   acts,
   called,
@@ -172,7 +172,7 @@ test("the context menu key and Shift+F10 pop the menu of the item with the focus
 /** Where a menu popped from the keyboard must open: the bottom left corner of the row of `selector`, in whole points. */
 const cornerOf = (selector: string) =>
   page.eval<{ x: number; y: number }>(
-    `(() => { const r = document.querySelector(${JSON.stringify(selector)}).closest("[data-row]").getBoundingClientRect();
+    `(() => { const r = document.querySelector(${literal(selector)}).closest("[data-row]").getBoundingClientRect();
       return { x: Math.round(r.left), y: Math.round(r.bottom) }; })()`,
   );
 const contextKey = () =>

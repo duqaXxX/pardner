@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { BotVersion, DevicesState, Events, Json } from "../../../desktop/host-interface.ts";
 import { problems } from "../window/components.ts";
-import { openPage, type Page } from "../window/page-driver.ts";
+import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { body, button, devices, id, key, off, row, STUDIO, shown, THIS } from "./devices-page.ts";
 import { asked, called, shows, texts } from "./settings-page.ts";
@@ -194,7 +194,7 @@ test("a login line is amber and the other attention lines are muted", async () =
   await body(page, "Not signed in");
   const colour = (text: string) =>
     page.eval<string>(
-      `getComputedStyle([...document.querySelectorAll('.pd-devices-bot p')].find((p) => p.textContent === ${JSON.stringify(text)})).color`,
+      `getComputedStyle([...document.querySelectorAll('.pd-devices-bot p')].find((p) => p.textContent === ${literal(text)})).color`,
     );
   assert.notEqual(await colour("Not signed in"), await colour("Update 0.17.0 to 0.18.0"));
   assert.equal(await colour("Update 0.17.0 to 0.18.0"), await colour("a@example.com"));
