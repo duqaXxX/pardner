@@ -1232,10 +1232,11 @@ const SETUP = names<Channel>(`setup:step channels:send window:fit ${SYNC} ${SYST
 const LINE = "[^\\p{Cc}\\u2028\\u2029]";
 /**
  * The words of a set-up, each the whole of a one line prompt: the folder, and what
- * new threads start with, with the lengths the contract gives a model and an effort.
+ * new threads start with, with the lengths the contract gives a model and an effort. `/advisor` takes a model as
+ * `/model` does, or `off`.
  */
 const SETUP_WORD = new RegExp(
-  `^/(?:bind [^\\s\\p{Cc}]${LINE}{0,4095}|model [^\\s\\p{Cc}]${LINE}{0,127}|effort [^\\s\\p{Cc}]${LINE}{0,63}|(?:plan|bypass) (?:on|off))$`,
+  `^/(?:bind [^\\s\\p{Cc}]${LINE}{0,4095}|model [^\\s\\p{Cc}]${LINE}{0,127}|effort [^\\s\\p{Cc}]${LINE}{0,63}|advisor [^\\s\\p{Cc}]${LINE}{0,127}|(?:plan|bypass) (?:on|off))$`,
   "u",
 );
 

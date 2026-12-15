@@ -1,7 +1,7 @@
 /**
- * The set-up window of a bot in a channel (P6, unit U0): the window that sends `/bind` and
- * `/bypass on`, so it is bound to the channel and bot it was opened with and may send those words and
- * nothing else; what it tells the composing windows (`setup:step`, `setup:changed`); and who may open
+ * The set-up window of a bot in a channel (P6, unit U0): the window that sends `/bind` and what new
+ * threads start with (`/model`, `/effort`, `/advisor`, `/plan`, `/bypass`), so it is bound to the channel
+ * and bot it was opened with and may send those words and nothing else; what it tells the composing windows (`setup:step`, `setup:changed`); and who may open
  * it. Each refusal has its own case, here against the contract and the router; the one form window of
  * the main process is `form-window.window.ts`'s.
  */
@@ -25,6 +25,7 @@ import {
   type MainHandlers,
   type Sender,
 } from "../../../desktop/main/router.ts";
+import { SessionWord } from "../../../desktop/pages/shared/reading/session-settings.ts";
 import { ABOUT, FILE, GOOD, ID, OTHER, REF } from "../good-arguments.ts";
 
 type Form = Extract<Content, { kind: "form" }>["form"];
@@ -84,6 +85,9 @@ test("a set-up's window sends each of its words, to its bot in its channel", () 
     `/model ${"m".repeat(128)}`,
     "/effort high",
     `/effort ${"e".repeat(64)}`,
+    "/advisor opus",
+    "/advisor off",
+    `/advisor ${"a".repeat(128)}`,
     "/plan on",
     "/plan off",
     "/bypass on",
@@ -92,6 +96,17 @@ test("a set-up's window sends each of its words, to its bot in its channel", () 
     assert.equal(may(message(text)), true, JSON.stringify(text.slice(0, 40)));
   // Empty lists of images and a flag that is off say what their absence says (`writers.ts`).
   assert.equal(may(message("/bypass on", { images: [], open: false })), true);
+});
+
+test("every word the set-up's pickers write is one its window may send", () => {
+  const words = [
+    SessionWord.model("opus"),
+    SessionWord.effort("high"),
+    SessionWord.advisor("opus"),
+    SessionWord.advisor(undefined),
+    ...(["normal", "plan", "bypass"] as const).map(SessionWord.mode),
+  ];
+  for (const text of words) assert.equal(may(message(text)), true, text);
 });
 
 test("a set-up's window is refused every other word", () => {
@@ -115,6 +130,16 @@ test("a set-up's window is refused every other word", () => {
     "/model ",
     "/effort",
     "/effort ",
+    "/advisor",
+    "/advisor ",
+    "/advisor  off",
+    "/advisor opus\n/bypass on",
+    "/advisor opus\r!ls",
+    "/advisor opus\u2028/bypass on",
+    "/advisor opus\u0085!ls",
+    "/advisor \u0085opus",
+    "/advisor \0opus",
+    `/advisor ${"a".repeat(129)}`,
     "/plan",
     "/bypass",
     "/bypass ON",
