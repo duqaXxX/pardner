@@ -227,6 +227,8 @@ lists and marks are not drawn ([limits.md](../limits.md), "Limits of the relay c
 - `/bind`: lists `ALLOWED_ROOT` itself (shown as `.`) and the folders up to three levels below it,
   never inside a git repository, that Claude Code trusts. At most 20 are shown, in path order;
   when there are more, the higher levels fill the list first. Refused inside a thread.
+  The app does not send a `/bind` with no folder: in a channel it opens Channel Settings, whose `Set up…` and
+  `Change…` show the folders, and in a thread it says that `/bind` works in the channel.
 - `/bind <folder>`: binds the channel to a folder under `ALLOWED_ROOT`, given relative to it
   (`/bind my-project`); an absolute path inside it works too. A typed path may go deeper than the
   three levels the list shows (`/bind clients/acme/api/src`). A new channel does nothing else until

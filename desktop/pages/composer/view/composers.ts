@@ -22,6 +22,8 @@ export interface ComposersDeps {
   sends?: boolean;
   /** Opens the place's window: the small composer's Control-G, its window button and the stub's `Show`. */
   expand?: (place: Place) => void;
+  /** Opens a channel's settings window, for a bare `/bind`; a window that may not open one has none and shows a notice. */
+  openSettings?: (channel: string) => void;
 }
 
 /** The Stop of a session: whether it can be pressed, and its press. */
@@ -96,6 +98,7 @@ export function createComposers(deps: ComposersDeps): Composers {
         world: deps.world,
         changes: deps.changes,
         frame,
+        ...(deps.openSettings && { openSettings: deps.openSettings }),
       });
       controllers.set(key, controller);
       const { channel } = place;

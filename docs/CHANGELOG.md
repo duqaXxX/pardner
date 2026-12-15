@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A `/bind` with no folder typed to a bot in the app's composer opens Channel Settings and sends nothing (issues #353 and #243). The window is the one the sidebar's `Channel Settings…` opens, where each bot's `Set up…` or `Change…` shows the folder list, and it opens whether or not the bot is set up in the channel, so no first set-up window waits on the message. The field is emptied. A composer in its own window cannot open another window, and shows `Open Channel Settings from the sidebar to choose a folder.` instead. A `/bind` in a thread, with a folder or without, shows `/bind works in the channel, not inside a thread.` in the composer and is no longer sent for the bot to answer. `/bind <folder>` in a channel and the other words are sent as before.
 - A window opens with the page's own background colour in the theme in use, so Settings, Channel Settings and the other windows no longer show a white flash before the page appears (the menu bar panel is left as it was). In the bot's set-up window the note under `Advisor` runs the whole width of the form, the `Normal`, `Plan` and `Bypass` segments are half as wide again, and the note under them sits 8 points lower. No protocol, relay or bot change.
 
 ### Fixed

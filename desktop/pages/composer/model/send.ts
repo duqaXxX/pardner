@@ -17,6 +17,8 @@ export interface Context extends Where {
   };
   /** The bot the Files panel's composer was addressed to. */
   readonly addressed?: string;
+  /** The page can open the channel's settings window: the main window's composers can, the composer's own window cannot. */
+  readonly opensSettings?: boolean;
 }
 
 /** Where a draft goes: a text to the people, a prompt to a bot, or nowhere (the field is off). */
@@ -32,6 +34,8 @@ export type Plan =
   /** Nothing is sent and nothing is said: the composer cannot send, or the draft holds nothing. */
   | { readonly is: "nothing" }
   | { readonly is: "refused"; readonly notice: string }
+  /** A bare `/bind` to a bot of the channel: the page opens the channel's settings, where the folder is chosen, and sends nothing. */
+  | { readonly is: "settings"; readonly channel: string }
   | {
       readonly is: "send";
       /** The wire's kind: 1 a text, 2 a prompt. */
@@ -51,7 +55,13 @@ const REFUSED_NOTICES = {
   noPanelBot: "This panel has no bot to send to.",
   panelBotGone: "The panel's bot is not one of your active bots.",
   commandWithItems: "A command takes no ticked items. Untick them to send it.",
+  bindInThread: "/bind works in the channel, not inside a thread.",
+  bindFromSidebar: "Open Channel Settings from the sidebar to choose a folder.",
 } as const;
+
+// The bot reads the word in any case, after blanks, and the argument as empty when only blanks or empty code marks follow it.
+const BIND = /^\p{White_Space}*\/bind(?=\p{White_Space}|$)/iu;
+const BARE_BIND = /^\p{White_Space}*\/bind(?:\p{White_Space}[\p{White_Space}`]*)?$/iu;
 
 /** Whether the bot is one of the person's own that is still a device. */
 export const isActiveBot = ({ devices }: Pick<Where, "devices">, bot: string): boolean =>
@@ -104,6 +114,14 @@ export function plan(context: Context, draft: Draft): Plan {
   const items = draft.refs ?? [];
   // The command would reach the bot with the items' lines in it.
   if (items.length > 0 && /^[/!]/.test(draft.text)) return refuse(REFUSED_NOTICES.commandWithItems);
+  // `/bind` is the channel's: a thread says so, and a channel's bare one is answered with the settings window, where the folders are listed.
+  if (where.is === "prompt" && BIND.test(draft.text)) {
+    if (place.thread !== undefined) return refuse(REFUSED_NOTICES.bindInThread);
+    if (BARE_BIND.test(draft.text))
+      return context.opensSettings
+        ? { is: "settings", channel: place.channel }
+        : refuse(REFUSED_NOTICES.bindFromSidebar);
+  }
   const text = composedWith(draft.text, items);
   const made = assemble(text, draft.markers, draft.pieces, where.is === "prompt");
   if (made.is === "refused") return refuse(made.line);
