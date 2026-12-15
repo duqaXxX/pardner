@@ -15,7 +15,6 @@ import { shellQuote } from "../../text.ts";
 import type {
   AgentBackend,
   AgentModels,
-  AgentSession,
   AgentWords,
   DaemonActions,
   ForeignTurn,
@@ -315,7 +314,7 @@ export class ClaudeBackend implements AgentBackend {
     folder: string,
     requests: RequestHandler,
     options: BareOptions = {},
-  ): Promise<AgentSession> {
+  ): Promise<ClaudeSession> {
     const session = new ClaudeSession(
       {
         folder,
@@ -369,7 +368,7 @@ export class ClaudeBackend implements AgentBackend {
     return untrustedRepository(folder, this.#home, this.#configDir);
   }
 
-  /** The limits `/usage` reports now, read by a session of the back end's own. */
+  /** The limits the account has now: the SDK's structured call, `/usage` as its fallback, read by a session of the back end's own. */
   usageLimits(): Promise<UsageLimits> {
     return this.#probe.read();
   }

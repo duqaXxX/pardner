@@ -131,11 +131,36 @@ function dollars(value: number): string {
   return Number(rounded.at(-1)) % 2 === 0 ? rounded : exact.slice(0, -30);
 }
 
+/** How far ahead a login's end shows: 5 days or fewer (login-end notice design, 3.4). The bot writes the date, so the app's constant moves it with no protocol change. */
+const LOGIN_END_DAYS = 5;
+const DAY_MS = 86_400_000;
+
+/**
+ * What the app says of a login's end date at `now`: the days left (1 to 5, rounded up) while it is ahead and within the threshold, `ended` once
+ * it has passed (the bot's date can be up to 3 days late, and an idle bot sets no signed-out mark), nothing for a date further off or none.
+ */
+export function loginEnd(
+  endsAt: number | undefined,
+  now: number,
+): { readonly days: number } | "ended" | undefined {
+  if (endsAt === undefined) return undefined;
+  if (endsAt <= now) return "ended";
+  return endsAt - now <= LOGIN_END_DAYS * DAY_MS
+    ? { days: Math.ceil((endsAt - now) / DAY_MS) }
+    : undefined;
+}
+
+/** `1 day` or `N days`. */
+export function daysWord(days: number): string {
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
 /**
  * The account's line, in the thread's session row (`API` only) and in Settings, Bots (step D3 design, 3.3): `Claude Max · 5h 40% ↻ 2h · 7d 24%`, or
  * `API · $1.84 this session` for an account with no plan. `windows` is the bot's newest usage that carries a window, `cost` the thread's own newest
  * that carries a cost, `apiSeen` whether any usage of the bot carried one, `now` epoch milliseconds. Each part is left out when not known, a `↻` whose
- * reset has passed too; `undefined` for no line. A `signedOut` bot's line is its plan and `Not signed in`, in place of the windows.
+ * reset has passed too; `undefined` for no line. A `signedOut` bot's line is its plan and `Not signed in`, in place of the windows. In Settings, Bots, a
+ * login that ends within 5 days adds `Login ends in about N days` after the plan, and one whose date has passed `Login may have ended`.
  */
 export function usageLine(input: {
   profileRead: boolean;
@@ -146,6 +171,8 @@ export function usageLine(input: {
   place: "composer" | "bots";
   now: number;
   signedOut?: boolean | undefined;
+  /** When the bot's login ends, in epoch milliseconds. */
+  loginEndsAt?: number | undefined;
 }): string | undefined {
   const { plan, windows, cost, now } = input;
   if (!input.profileRead) return undefined;
@@ -153,7 +180,13 @@ export function usageLine(input: {
   if (plan !== undefined) {
     parts.push(plan);
     if (input.signedOut) parts.push("Not signed in");
-    else
+    else {
+      const end = input.place === "bots" ? loginEnd(input.loginEndsAt, now) : undefined;
+      if (end !== undefined) {
+        parts.push(
+          end === "ended" ? "Login may have ended" : `Login ends in about ${daysWord(end.days)}`,
+        );
+      }
       for (const [name, window] of [
         ["5h", windows?.session],
         ["7d", windows?.week],
@@ -165,6 +198,7 @@ export function usageLine(input: {
             : "";
         parts.push(`${name} ${Math.round(window.percent)}%${reset}`);
       }
+    }
   } else if (input.signedOut) {
     parts.push("Not signed in");
   } else {

@@ -5,22 +5,25 @@
  * missing login (the agent's read says `signedOut`, or a request fails to authenticate) and
  * cleared by a usage read that names an account: that read runs on a process of its own, which
  * starts on the login of the moment. A session start that names an account clears nothing while the
- * state is set: a login that died can still name it (`reported`).
+ * state is set: a login that died can still name it (`reported`). The same read hands the chat the
+ * date the login ends on (`usageRead`), signed out or not, for the notice before it ends.
  */
 import type { AgentAccount } from "../agent/seam.ts";
 import type { ChatProvider } from "../chat/seam.ts";
 import type { UsageCache } from "./turn-end.ts";
 
 export class LoginState {
-  readonly #chat: Pick<ChatProvider, "agentAccount" | "agentLogin">;
+  readonly #chat: Pick<ChatProvider, "agentAccount" | "agentLogin" | "agentLoginEnds">;
   readonly #usage: () => UsageCache | null;
   #signedOut = false;
   // When the usage was last read as the state was set: a read at that time is no news (a cost noted
   // on the old read calls the cache's `changed` too).
   #readAt: number | null = null;
+  // The read whose login end was handed to the chat last, whatever the state was.
+  #handedAt: number | null = null;
 
   constructor(
-    chat: Pick<ChatProvider, "agentAccount" | "agentLogin">,
+    chat: Pick<ChatProvider, "agentAccount" | "agentLogin" | "agentLoginEnds">,
     usage: () => UsageCache | null,
   ) {
     this.#chat = chat;
@@ -53,14 +56,23 @@ export class LoginState {
    * The usage cache read: a read newer than the state that names an account ends it. A limit is
    * not asked of the read: the `/usage` text changes between releases and a parse that finds none
    * would keep the warning after a new login. The chat is told the account once, never `null`,
-   * which would clear nothing it should.
+   * which would clear nothing it should. Every newer read also hands the chat the login's end date
+   * with the account's name, once per read.
    */
   usageRead(): void {
     const usage = this.#usage();
-    const account = usage?.current?.account ?? null;
-    if (!this.#signedOut || account === null || usage?.readAt === this.#readAt) return;
-    this.#signedOut = false;
-    this.#chat.agentAccount?.(account);
+    const read = usage?.current ?? null;
+    const account = read?.account ?? null;
+    if (this.#signedOut && account !== null && usage?.readAt !== this.#readAt) {
+      this.#signedOut = false;
+      this.#chat.agentAccount?.(account);
+    }
+    // The login's end goes on with every read, signed out or not, right after the account call
+    // above with no `await` between them: the writer decides once per tick.
+    const readAt = usage?.readAt ?? null;
+    if (read === null || readAt === null || readAt === this.#handedAt) return;
+    this.#handedAt = readAt;
+    this.#chat.agentLoginEnds?.(account?.name ?? null, read.loginEndsAt);
   }
 
   #set(): void {

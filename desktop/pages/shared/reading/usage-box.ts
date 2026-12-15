@@ -3,7 +3,7 @@
  * 5-hour and 7-day windows. The words are the app's own; the numbers are the newest `usage` the bots of the account wrote.
  */
 import type { Hex } from "./ids.ts";
-import { formatUntil, type SessionUsage } from "./session-text.ts";
+import { formatUntil, loginEnd, type SessionUsage } from "./session-text.ts";
 
 /** One box of the sidebar: an account, or a bot that has no login to share. */
 export interface UsageBox {
@@ -15,6 +15,10 @@ export interface UsageBox {
   readonly usage?: SessionUsage;
   /** The names of the bots of the account that hold no valid login; absent when none does. */
   readonly signedOut?: readonly string[];
+  /** The bot of the account whose login ends first, within 5 days, and how many days (rounded up); absent when none does, and for a bot that is signed out. */
+  readonly endsSoon?: { readonly bot: string; readonly days: number };
+  /** The bot of the account whose login date has passed: the login may have ended. */
+  readonly ended?: { readonly bot: string };
 }
 
 /** One window's line: its words, its share (for the bar) and when it resets, when that is ahead. */
@@ -32,6 +36,7 @@ export interface UsageBot {
     readonly account?: string | undefined;
     readonly plan?: string | undefined;
     readonly login?: "signed-out" | undefined;
+    readonly loginEndsAt?: number | undefined;
   };
 }
 
@@ -39,14 +44,20 @@ export interface UsageBot {
  * The boxes of `bots` in their order: those with a plan grouped by account (a bot with no account on its own, titled by its name), a bot with no
  * plan that wrote a cost (`apiBots`) as an `API` box, a bot whose profile is not read, or has neither, in none. A box names the bots of
  * its account that are signed out; its windows stay while one bot of the account is signed in, and are left out when none is (they are the last read).
+ * It also names the bot whose login ends first among those that are signed in, when that is within 5 days or past (`now`, epoch milliseconds).
  */
 export function usageBoxes(
   bots: readonly UsageBot[],
   windows: ReadonlyMap<Hex, SessionUsage>,
   apiBots: ReadonlySet<Hex>,
+  now: number = Date.now(),
 ): UsageBox[] {
   const found = new Map<string, UsageBox>();
-  const members = new Map<string, { total: number; out: string[] }>();
+  // The earliest login end among the bots that are signed in: a revoked login keeps its date and would hide another bot's.
+  const members = new Map<
+    string,
+    { total: number; out: string[]; first?: { bot: string; at: number } }
+  >();
   for (const bot of bots) {
     const { profile } = bot;
     if (!profile) continue;
@@ -61,6 +72,12 @@ export function usageBoxes(
       const group = members.get(key) ?? { total: 0, out: [] };
       group.total += 1;
       if (profile.login === "signed-out") group.out.push(bot.name);
+      else if (
+        profile.loginEndsAt !== undefined &&
+        (group.first === undefined || profile.loginEndsAt < group.first.at)
+      ) {
+        group.first = { bot: bot.name, at: profile.loginEndsAt };
+      }
       members.set(key, group);
       box =
         kept && !(mine && mine.at > (kept.usage?.at ?? Number.NEGATIVE_INFINITY))
@@ -80,9 +97,19 @@ export function usageBoxes(
   }
   return [...found].map(([key, box]) => {
     const group = members.get(key);
-    if (!group || group.out.length === 0) return box;
-    const { usage: _last, ...bare } = box;
-    return { ...(group.out.length === group.total ? bare : box), signedOut: group.out };
+    if (!group) return box;
+    const end = loginEnd(group.first?.at, now);
+    const named = {
+      ...box,
+      ...(group.first &&
+        end !== undefined &&
+        (end === "ended"
+          ? { ended: { bot: group.first.bot } }
+          : { endsSoon: { bot: group.first.bot, days: end.days } })),
+    };
+    if (group.out.length === 0) return named;
+    const { usage: _last, ...bare } = named;
+    return { ...(group.out.length === group.total ? bare : named), signedOut: group.out };
   });
 }
 

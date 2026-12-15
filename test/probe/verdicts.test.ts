@@ -356,6 +356,8 @@ const NO_FACTS = new Set([
   "P49",
   // What `/advisor` answered is the whole check: the answer's own text names models that change.
   "P50",
+  // The plan, the windows and the dates are the login's: the answer reads or it does not.
+  "P51",
   // Limit claims: each holds on a constant the page states, or a name that is there or not.
   "L1",
   "L2",

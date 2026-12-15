@@ -85,10 +85,10 @@ The functions of this page:
 
 ## Reply turn-end message: one line, once, under the reply of the session's latest work when the session has ended everything, and at a forced end (a text of the bot on the relay chat); the usage boxes at the foot of the app's sidebar (one per account) and the account's line in Settings, Bots
 
-- Test suite: `test/core/turn-end.test.ts`, `test/chat/relay/turn-end-out.test.ts`, `test/core/flows/messages-status.test.ts` (`the turn-end message and /status say git is not trusted for a repository the agent does not cover`, `a folder that is no repository, and an agent with no record of trust, show no git mark`), `test/agent/claude/translate.test.ts`, `test/agent/claude/info.test.ts`, `test/agent/claude/turn-end-git.test.ts`, `test/core/turn-end-git.test.ts`, `test/agent/claude/sessions/turn-end-at-the-end.test.ts`, `test/core/flows/turn-end-forced-end.test.ts`, `test/agent/claude/sessions/work-duration.test.ts`, `test/core/models.test.ts`, `test/agent/claude/sessions/capabilities.test.ts`, `test/conformance/chat.ts`, `test/agent/claude/hooks.test.ts`
-- Probe: P2, P3, P14, P15, P16
-- Rests on:
-- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
+- Test suite: `test/core/turn-end.test.ts`, `test/chat/relay/turn-end-out.test.ts`, `test/core/flows/messages-status.test.ts` (`the turn-end message and /status say git is not trusted for a repository the agent does not cover`, `a folder that is no repository, and an agent with no record of trust, show no git mark`), `test/agent/claude/translate.test.ts`, `test/agent/claude/info.test.ts`, `test/agent/claude/turn-end-git.test.ts`, `test/core/turn-end-git.test.ts`, `test/agent/claude/sessions/turn-end-at-the-end.test.ts`, `test/core/flows/turn-end-forced-end.test.ts`, `test/agent/claude/sessions/work-duration.test.ts`, `test/core/models.test.ts`, `test/agent/claude/sessions/capabilities.test.ts`, `test/conformance/chat.ts`, `test/agent/claude/hooks.test.ts`, `test/agent/claude/usage-probe.test.ts`, `test/agent/claude/usage-structured.test.ts`
+- Probe: P2, P3, P14, P15, P16, P51
+- Rests on: `Query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`
+- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat. The account's limits come from the SDK's structured usage request, and the text of `/usage` as its fallback and, always, for the date the login ends: on a Team login and on an API-key login run `timeout -k 10 120 node probe/usage-structured-by-hand.mjs default` and `... apikey` at each SDK release, and read the bot's log for `usage: structured`.
 
 ## The advisor while one is set: `advisor Opus` in the turn-end message after the model, `Advisor:` in `/status`
 

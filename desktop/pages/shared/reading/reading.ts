@@ -20,6 +20,8 @@ export interface BotProfile {
   readonly plan?: string;
   /** The account's login mark: `signed-out` while the bot's agent holds no valid login. */
   readonly login?: "signed-out";
+  /** When the agent's login ends, in epoch milliseconds, as the bot's last usage read gave it; absent when it names none. */
+  readonly loginEndsAt?: number;
   readonly icon?: Uint8Array;
   /** The agent's models, empty until the bot has connected a session. */
   readonly models: readonly ProfileModel[];
@@ -435,6 +437,8 @@ export function takeProfile(state: ReadingState, effect: unknown): ReadingState 
       ...(accountName !== undefined && { account: accountName }),
       ...(plan !== undefined && { plan }),
       ...(account?.login === "signed-out" && { login: "signed-out" as const }),
+      ...(Number.isSafeInteger(account?.loginEndsAt) &&
+        (account?.loginEndsAt as number) >= 0 && { loginEndsAt: account?.loginEndsAt as number }),
       ...(icon && { icon }),
       models: listOf(p.models).flatMap((m) => readProfileModel(m) ?? []),
       ...(folders && { folders }),

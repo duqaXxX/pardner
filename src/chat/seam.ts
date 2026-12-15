@@ -1690,6 +1690,15 @@ export interface ChatProvider {
    */
   agentLogin?(state: "signedOut"): void;
   /**
+   * When the login of the account `account` ends, as a usage read gave it, in milliseconds since
+   * the epoch: `null` when the read's result carried none, `undefined` when the read could not
+   * tell (what the chat knew stays). Called once for each usage read, after `agentAccount` in the
+   * same tick when that is called, never with an `await` between them; `account` is the read's
+   * own account name, `null` when it names none. A chat that shows its bot's account to the bot's
+   * members takes it; one that does not leaves it out.
+   */
+  agentLoginEnds?(account: string | null, at: number | null | undefined): void;
+  /**
    * The models the agent listed when a session connected. A chat that tells its app which models
    * the bot's agent offers takes them; one that does not leaves it out.
    */

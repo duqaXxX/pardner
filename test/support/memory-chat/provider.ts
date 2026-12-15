@@ -984,6 +984,11 @@ export class MemoryProvider implements ChatProvider {
     this.#room.told.push("login");
   }
 
+  agentLoginEnds(account: string | null, at: number | null | undefined): void {
+    this.#room.loginEnds.push({ account, at });
+    this.#room.told.push("loginEnds");
+  }
+
   agentModels(models: readonly ModelInfo[]): void {
     this.#room.modelLists.push(models);
     this.#room.told.push("models");

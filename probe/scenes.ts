@@ -35,6 +35,8 @@ import { AsyncQueue, ClaudeSession } from "../src/agent/claude/session.ts";
 import { TOOLS } from "../src/agent/claude/tools.ts";
 import { Translator } from "../src/agent/claude/translate.ts";
 import { locate } from "../src/agent/claude/trust.ts";
+import { NO_ANSWERS } from "../src/agent/claude/usage-probe.ts";
+import { structuredUsage } from "../src/agent/claude/usage-structured.ts";
 import type {
   AgentSession,
   DaemonActions,
@@ -141,6 +143,7 @@ export const SCENES: Readonly<Record<string, readonly string[]>> = {
   "subagent hand-back": ["P41"],
   "held message": ["L10"],
   "advisor off": ["P50"],
+  "structured usage": ["P51"],
 };
 
 /** `text` without any path of this machine, one line, cut to `limit` characters. */
@@ -1926,6 +1929,70 @@ export function judgeAdvisorOff(control: string, atStart: string, live: string):
 }
 
 /**
+ * P51: the structured usage request on a query that gets no prompt, as `UsageProbe` asks it. The
+ * answer's plan, windows and dates belong to the login of the machine, so the claim keeps no fact
+ * of them: it holds when the validator can read the answer, as plan limits or as none.
+ */
+export async function observeStructuredUsage(raw: {
+  usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: (opts?: {
+    skipBehaviors?: boolean;
+  }) => Promise<unknown>;
+}): Promise<Observation> {
+  const call = raw.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+  if (typeof call !== "function") {
+    return observation(true, false, "the query has no structured usage method");
+  }
+  const read = structuredUsage(await call.call(raw, { skipBehaviors: true }));
+  return read.kind === "unreadable"
+    ? observation(true, false, `the validator refused the answer: ${read.reason}`)
+    : observation(true, true);
+}
+
+/**
+ * P51's second half: the `/usage` result of a session started as `UsageProbe` starts one carries
+ * `credential_expires_at`, the date the bot warns on (`sdk.d.ts` leaves the field out of results
+ * a process did not number). Asserted only for a login that names a plan: an API key has no date.
+ * The date belongs to the login of the machine, so no fact of it is kept.
+ */
+export async function observeLoginEnd(session: ClaudeSession): Promise<Observation> {
+  const { account } = await session.info();
+  if ((account?.plan ?? null) === null) return observation(true, true);
+  await session.send({ id: randomUUID(), content: "/usage" });
+  for await (const event of session.events) {
+    if (event.type === "process_lost") throw new Error("the session was lost");
+    if (event.type !== "turn_ended") continue;
+    return event.credentialEndsAt === undefined
+      ? observation(
+          true,
+          false,
+          "the /usage result of a plan login has no `credential_expires_at` that reads as a date",
+        )
+      : observation(true, true);
+  }
+  throw new Error("the session ended before the /usage result");
+}
+
+async function structuredUsageScene(s: Stage): Promise<Seen> {
+  const input = new AsyncQueue<SDKUserMessage>();
+  const raw = s.query({ prompt: input, options: { cwd: s.workdir, settingSources: [] } });
+  let structured: Observation;
+  try {
+    structured = await within(observeStructuredUsage(raw), "the structured usage answer");
+  } finally {
+    input.end();
+    raw.close();
+  }
+  const bare = await s.backend.startBare(s.workdir, NO_ANSWERS);
+  try {
+    const ends = await within(observeLoginEnd(bare), "the /usage result");
+    const failed = [structured, ends].filter((seen) => !seen.holds).map((seen) => seen.detail);
+    return { P51: observation(true, failed.length === 0, failed.join("; ")) };
+  } finally {
+    await bare.close();
+  }
+}
+
+/**
  * The three sessions of P50 over one project folder that names an advisor, each asked `/advisor`.
  * No prompt reaches a model; the settings tiers other than the folder's are not read.
  */
@@ -3173,6 +3240,7 @@ export async function runScenes(
       ["subagent hand-back", () => subagentHandback(s)],
       ["held message", () => heldMessage(s)],
       ["advisor off", () => advisorOff(s)],
+      ["structured usage", () => structuredUsageScene(s)],
     ];
     try {
       s.main = await s.open(s.workdir);

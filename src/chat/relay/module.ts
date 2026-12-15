@@ -423,6 +423,7 @@ export function relayChat(): ChatEntry {
             close: () => platform.erase(),
             account: (account) => profile.account(account),
             login: (state) => profile.login(state),
+            loginEnds: (account, at) => profile.loginEnds(account, at),
             models: (models) => profile.models(models),
             folders: (folders, root) => profile.folders(folders, root),
             state: botState,

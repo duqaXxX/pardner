@@ -21,7 +21,8 @@ import { changes, notOffered, recorded, report } from "../../probe/commands.ts";
 import { baselineOf, certified, compared, pinnedTo, storedResults } from "../../probe/main.ts";
 import { writeObservations } from "../../probe/verdicts.ts";
 import { LIMITS_HEADING } from "../../src/agent/claude/module.ts";
-import { type JsonObject, sdkRecords } from "../support/fixtures.ts";
+import { FakeQuery, type FakeScript } from "../support/fake-query.ts";
+import { type JsonObject, sdkJson, sdkRecords } from "../support/fixtures.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -385,6 +386,98 @@ test("the models are listed when each has a value and a name and its effort leve
   assert.ok(!modelsListed([{ value: "a", supportsEffort: false }]).holds);
   assert.ok(!modelsListed([{ ...fine, supportedEffortLevels: [] }]).holds);
   assert.ok(!modelsListed([fine, "not a record"]).holds);
+});
+
+/** A fake query with no prompt, as the P51 scene starts one. */
+function queryWith(script: FakeScript): FakeQuery {
+  return new FakeQuery({ prompt: (async function* () {})(), options: {} }, script);
+}
+
+test("P51 holds when the structured usage answer reads, as plan limits or as none", async () => {
+  const { observeStructuredUsage } = await import("../../probe/scenes.ts");
+  for (const name of ["ultra", "team", "api-key"]) {
+    const raw = queryWith({ usage: sdkJson(`usage-structured-${name}`) });
+    const seen = await observeStructuredUsage(raw);
+    assert.equal(seen.caused, true, name);
+    assert.equal(seen.holds, true, name);
+    assert.deepEqual(seen.seen, {}, name);
+    assert.deepEqual(raw.calls, [{ method: "usage", skipBehaviors: true }]);
+  }
+});
+
+test("P51 is broken by a renamed window, a changed date and a missing method", async () => {
+  const { observeStructuredUsage } = await import("../../probe/scenes.ts");
+  const team = sdkJson("usage-structured-team") as { rate_limits: Record<string, unknown> };
+  const { seven_day: week, ...rest } = team.rate_limits;
+  const renamed = { ...team, rate_limits: { ...rest, seven_day_renamed: week } };
+  const dated = {
+    ...team,
+    rate_limits: { ...rest, seven_day: { utilization: 1, resets_at: "Dec 20" } },
+  };
+  for (const usage of [renamed, dated]) {
+    const seen = await observeStructuredUsage(queryWith({ usage }));
+    assert.equal(seen.caused, true);
+    assert.equal(seen.holds, false);
+    assert.match(seen.detail, /validator refused/);
+  }
+  const missing = await observeStructuredUsage(queryWith({}));
+  assert.equal(missing.caused, true);
+  assert.equal(missing.holds, false);
+  assert.match(missing.detail, /no structured usage method/);
+  // A request that fails is the scene's failure to record, not a verdict of the helper.
+  await assert.rejects(
+    observeStructuredUsage(queryWith({ usageError: new Error("denied") })),
+    /denied/,
+  );
+});
+
+// P51's second half: the `/usage` result of a bare session carries `credential_expires_at`, for a
+// login that names a plan. The session is the one `UsageProbe` starts, over the fake query.
+const USAGE_TURN = sdkRecords("usage");
+const withDate = (credential_expires_at: string | number | null) =>
+  USAGE_TURN.map((record) =>
+    record.type === "result" ? { ...record, credential_expires_at } : record,
+  );
+
+async function loginEndOn(script: FakeScript) {
+  const { observeLoginEnd } = await import("../../probe/scenes.ts");
+  const { ClaudeBackend } = await import("../../src/agent/claude/backend.ts");
+  const { NO_ANSWERS } = await import("../../src/agent/claude/usage-probe.ts");
+  const { FakeSdk } = await import("../support/fake-query.ts");
+  const sdk = new FakeSdk(script);
+  const session = await new ClaudeBackend({ query: sdk.query }).startBare(
+    "/srv/alice/app",
+    NO_ANSWERS,
+  );
+  try {
+    return await observeLoginEnd(session);
+  } finally {
+    await session.close();
+  }
+}
+
+test("P51 holds when the /usage result of a plan login carries a date", async () => {
+  const seen = await loginEndOn({ turns: [withDate("2026-12-15T16:19:59.863622+00:00")] });
+  assert.equal(seen.caused, true);
+  assert.equal(seen.holds, true);
+  assert.deepEqual(seen.seen, {}, "the date belongs to the login of the machine: no fact is kept");
+});
+
+test("P51 is broken by a /usage result of a plan login with no date or an unreadable one", async () => {
+  for (const turn of [USAGE_TURN, withDate(null), withDate("2026-12-15T25:00:00Z"), withDate(5)]) {
+    const seen = await loginEndOn({ turns: [turn] });
+    assert.equal(seen.caused, true);
+    assert.equal(seen.holds, false);
+    assert.match(seen.detail, /credential_expires_at/);
+  }
+});
+
+test("P51 asserts no date for a login that names no plan", async () => {
+  const seen = await loginEndOn({
+    turns: [USAGE_TURN],
+    init: { account: { email: "alice@example.com" } },
+  });
+  assert.equal(seen.holds, true);
 });
 
 test("computer use is judged only when the control server shows the folder's entry was read", async () => {

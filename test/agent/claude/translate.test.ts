@@ -165,6 +165,28 @@ test("a turn's end carries the running cost, null for a result that may carry ze
   assert.equal(cost({ total_cost_usd: null }), null);
 });
 
+test("a turn's end carries the login's end only for a real date of 1970 or later", () => {
+  const ends = (change: JsonObject) => {
+    const [ended] = new Translator()
+      .translate({ ...record("tools", -1 + sdkRecords("tools").length), ...change })
+      .filter((event) => event.type === "turn_ended");
+    return ended?.type === "turn_ended" ? ended.credentialEndsAt : "none";
+  };
+  assert.equal(ends({ credential_expires_at: "2026-12-15T16:19:59.863622+00:00" }), 1797351599863);
+  assert.equal(ends({ credential_expires_at: "2026-12-15T16:19:59Z" }), 1797351599000);
+  assert.equal(ends({ credential_expires_at: "1970-01-01T00:00:00Z" }), 0);
+  assert.equal(ends({}), undefined, "a result without the field");
+  assert.equal(ends({ credential_expires_at: null }), undefined);
+  assert.equal(ends({ credential_expires_at: 1797351599863 }), undefined, "a number is no date");
+  assert.equal(ends({ credential_expires_at: "2026-12-15T25:00:00Z" }), undefined, "no such hour");
+  assert.equal(ends({ credential_expires_at: "2026-12-15T10:00:00+99:00" }), undefined);
+  assert.equal(ends({ credential_expires_at: "Dec 15 2026" }), undefined, "not ISO 8601");
+  assert.equal(ends({ credential_expires_at: "2026-12-15T10:00:00" }), undefined, "no zone");
+  assert.equal(ends({ credential_expires_at: "1969-12-31T23:59:59Z" }), undefined, "before 1970");
+  assert.equal(ends({ credential_expires_at: "0001-01-01T00:00:00Z" }), undefined);
+  assert.equal(ends({ credential_expires_at: "+275760-09-14T00:00:00Z" }), undefined);
+});
+
 test("a turn's end names the prompt it answered, a command's with no step too", () => {
   const replayed = sdkRecords("effort-model-commands")
     .filter((wire) => wire.type === "user" && wire.isReplay === true)

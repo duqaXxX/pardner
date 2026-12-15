@@ -997,6 +997,12 @@ export type SessionEvent =
        * none. Cumulative over the session, not the turn's own; an estimate, not a bill.
        */
       readonly cost: number | null;
+      /**
+       * When the login this process runs on ends, in milliseconds since the epoch: the end of its
+       * refresh chain, which can be up to 3 days later than the real one. Absent when the agent
+       * names none or the date is not a real one.
+       */
+      readonly credentialEndsAt?: number;
     }
   /**
    * The agent wrote a message about a failed request of its own, in place of an answer.
@@ -1232,6 +1238,12 @@ export interface UsageLimits {
    * moment, which a session started before a login switch may no longer report.
    */
   readonly account: AgentAccount | null;
+  /**
+   * When that login ends (`turn_ended.credentialEndsAt`), in milliseconds since the epoch: null
+   * when the read's result carried none, absent when the read could not tell (the agent's own
+   * `/usage` run failed after the limits were read), so that a reader keeps what it knew.
+   */
+  readonly loginEndsAt?: number | null;
 }
 
 export interface UsageLimit {

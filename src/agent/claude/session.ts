@@ -55,6 +55,11 @@ import { permissionResult, questionResult, toRequest } from "./requests.ts";
 import { filesRestore } from "./rewind.ts";
 import { OWN_ENTRYPOINT, type Transcript } from "./transcript.ts";
 import { Translator } from "./translate.ts";
+import {
+  type StructuredUsage,
+  StructuredUsageMissingError,
+  structuredUsage,
+} from "./usage-structured.ts";
 
 export const logger = getLogger("pardner.agent.claude.session");
 
@@ -112,6 +117,10 @@ export interface QueryHandle extends AsyncIterable<unknown> {
   }): Promise<void>;
   initializationResult(): Promise<unknown>;
   getContextUsage(): Promise<unknown>;
+  /** Absent in a release that dropped or renamed it: `usageStructured` says so. */
+  usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?(opts?: {
+    skipBehaviors?: boolean;
+  }): Promise<unknown>;
   rewindFiles(userMessageId: string, options?: { dryRun?: boolean }): Promise<RewindFilesResult>;
   close(): void;
 }
@@ -946,6 +955,19 @@ export class ClaudeSession implements AgentSession {
    */
   async info(): Promise<AgentInfo> {
     return agentInfo(await this.#ask(() => this.#query.initializationResult()));
+  }
+
+  /**
+   * The account's plan limits from the SDK's structured `/usage` request, which needs no prompt and
+   * no model turn (measured 2026-12-15, SDK 0.3.346); `skipBehaviors` leaves out the scan of the
+   * local transcripts. Throws `StructuredUsageMissingError` when the SDK has no such method, and
+   * rejects as any request does when the process ends; a shape it cannot read is `unreadable`.
+   */
+  async usageStructured(): Promise<StructuredUsage> {
+    const query = this.#query;
+    const call = query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+    if (typeof call !== "function") throw new StructuredUsageMissingError();
+    return structuredUsage(await this.#ask(() => call.call(query, { skipBehaviors: true })));
   }
 
   /**

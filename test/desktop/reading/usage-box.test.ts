@@ -16,11 +16,17 @@ const bot = (
   plan?: string,
   read = true,
   login?: "signed-out",
+  loginEndsAt?: number,
 ): UsageBot => ({
   id: hexOf(byte, 32),
   name,
   ...(read && {
-    profile: { ...(account && { account }), ...(plan && { plan }), ...(login && { login }) },
+    profile: {
+      ...(account && { account }),
+      ...(plan && { plan }),
+      ...(login && { login }),
+      ...(loginEndsAt !== undefined && { loginEndsAt }),
+    },
   }),
 });
 
@@ -218,5 +224,92 @@ test("a signed-out bot whose profile names no plan has no box, as before", () =>
       new Set(),
     ),
     [],
+  );
+});
+
+// The login's end (login-end notice design, 3.4): a line from 5 days before the date on, for the
+// earliest date among the account's bots that are not signed out.
+
+const END_NOW = 1_800_000_000_000;
+const DAY = 86_400_000;
+const ends = (name: string, id: number, at: number | undefined, login?: "signed-out") =>
+  bot(id, name, "owner@example.com", "Claude Max", true, login, at);
+
+test("a login that ends within 5 days adds endsSoon with the days rounded up and the bot's name", () => {
+  const days = (ahead: number) =>
+    usageBoxes([ends("mini", 1, END_NOW + ahead)], new Map(), new Set(), END_NOW)[0]?.endsSoon;
+  assert.deepEqual(days(2 * DAY), { bot: "mini", days: 2 });
+  assert.deepEqual(days(2 * DAY + 1), { bot: "mini", days: 3 });
+  assert.deepEqual(days(DAY), { bot: "mini", days: 1 });
+  assert.deepEqual(days(1), { bot: "mini", days: 1 });
+  assert.deepEqual(days(5 * DAY), { bot: "mini", days: 5 }, "5 days exactly is within");
+  assert.equal(days(5 * DAY + 1), undefined, "one millisecond past the threshold");
+  assert.equal(days(29 * DAY), undefined);
+});
+
+test("a date that has passed adds ended, a renewal past the threshold removes the line", () => {
+  const box = (at: number | undefined) =>
+    usageBoxes([ends("mini", 1, at)], new Map(), new Set(), END_NOW)[0];
+  assert.deepEqual(box(END_NOW - 1)?.ended, { bot: "mini" });
+  assert.deepEqual(box(END_NOW)?.ended, { bot: "mini" }, "this very moment is no longer ahead");
+  assert.equal(box(END_NOW - 1)?.endsSoon, undefined);
+  assert.equal(box(END_NOW + 30 * DAY)?.ended, undefined);
+  assert.equal("endsSoon" in (box(undefined) as object), false, "a bot with no date has no line");
+  assert.equal("ended" in (box(undefined) as object), false);
+});
+
+test("the earliest date among the bots that are not signed out names its bot", () => {
+  const boxes = usageBoxes(
+    [
+      ends("mini", 1, END_NOW + 4 * DAY),
+      ends("studio", 2, END_NOW + 2 * DAY),
+      ends("lab", 3, undefined),
+    ],
+    new Map(),
+    new Set(),
+    END_NOW,
+  );
+  assert.deepEqual(boxes[0]?.endsSoon, { bot: "studio", days: 2 });
+});
+
+// Ledger row 7: a revoked login keeps its date, which would hide the other bot's line.
+test("a signed-out bot's date is no candidate: the line is the other bot's", () => {
+  const boxes = usageBoxes(
+    [ends("mini", 1, END_NOW + DAY, "signed-out"), ends("studio", 2, END_NOW + 4 * DAY)],
+    new Map(),
+    new Set(),
+    END_NOW,
+  );
+  assert.deepEqual(boxes[0]?.signedOut, ["mini"]);
+  assert.deepEqual(boxes[0]?.endsSoon, { bot: "studio", days: 4 });
+});
+
+test("the signed-out line wins for the same bot: a box of one signed-out bot has no end line", () => {
+  const mini = ends("mini", 1, END_NOW - DAY, "signed-out");
+  assert.deepEqual(usageBoxes([mini], new Map(), new Set(), END_NOW), [
+    { title: "owner@example.com", plan: "Claude Max", signedOut: ["mini"] },
+  ]);
+});
+
+test("a date that is earliest but beyond the threshold gives no line, however many bots", () => {
+  const boxes = usageBoxes(
+    [ends("mini", 1, END_NOW + 9 * DAY), ends("studio", 2, END_NOW + 20 * DAY)],
+    new Map(),
+    new Set(),
+    END_NOW,
+  );
+  assert.equal("endsSoon" in (boxes[0] as object), false);
+});
+
+test("a bot's own box with no account names the bot, and an API box has no line", () => {
+  const alone = bot(1, "mini", undefined, "Claude Max", true, undefined, END_NOW + 2 * DAY);
+  assert.deepEqual(usageBoxes([alone], new Map(), new Set(), END_NOW)[0]?.endsSoon, {
+    bot: "mini",
+    days: 2,
+  });
+  const api = bot(2, "key");
+  assert.equal(
+    "endsSoon" in (usageBoxes([api], new Map(), new Set([api.id]), END_NOW)[0] as object),
+    false,
   );
 });
