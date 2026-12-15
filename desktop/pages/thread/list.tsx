@@ -15,7 +15,7 @@ import {
 import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
 import { OlderRow } from "../shared/column/older.tsx";
-import type { Reveal } from "../shared/column/reveal.ts";
+import type { Reveal, RevealTarget } from "../shared/column/reveal.ts";
 import { Scroller } from "../shared/column/scroller.tsx";
 import { useToday } from "../shared/column/today.ts";
 import type { FileStore } from "../shared/files/store.ts";
@@ -56,6 +56,8 @@ export interface ThreadListProps {
   pages?: History | undefined;
   /** The requests to bring a row to the top, each by the row's id (`buildRows`): a `Reveal` of this list's own. */
   reveal?: Reveal | undefined;
+  /** The panel's target: the fold of the call it names (`unfold`) is opened once for each `n`, so that the reveal finds the call's row drawn. */
+  target?: RevealTarget | undefined;
   menus: Menus;
   /** Shows a reply whole. One function for the list's life, or every row renders again. */
   onOpenReply?: ((reply: Reply) => void) | undefined;
@@ -64,6 +66,8 @@ export interface ThreadListProps {
   card?: ((request: Message) => ReactNode) | undefined;
   /** What is being sent to the thread, under its replies. */
   pending?: ReactNode;
+  /** Another list takes the panel's place for a while: this one stays, with no height and out of sight, and is where it was left when it comes back. */
+  kept?: boolean | undefined;
 }
 
 // A request the thread keeps no status of, which one object stands for so that its row is kept.
@@ -78,6 +82,10 @@ type RepliesProps = Omit<ThreadListProps, "reading" | "channel" | "thread" | "me
   onContextMenu(event: MouseEvent): void;
 };
 
+/** The rows a target opens: the call it names, which opens the fold that holds it. */
+const unfolded = (target: RevealTarget | undefined): string[] =>
+  target?.request.unfold === undefined ? [] : [target.request.unfold];
+
 function Replies({
   reading,
   channel,
@@ -88,14 +96,22 @@ function Replies({
   opens,
   pages,
   reveal,
+  target,
   onContextMenu,
   onOpenReply,
   card,
   pending,
+  kept,
 }: RepliesProps) {
   const today = useToday();
   const blocks = useOpened(callKeys(thread.items));
-  const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
+  const [folds, setFolds] = useState<ReadonlySet<string>>(new Set(unfolded(target)));
+  // Set while drawing, so that the commit that takes the request already holds the fold open: the scroller lets a row it does not draw go.
+  const [opened, setOpened] = useState(target?.n);
+  if (target?.n !== undefined && target.n !== opened) {
+    setOpened(target.n);
+    setFolds((now) => new Set([...now, ...unfolded(target)]));
+  }
   const onToggle = useCallback((fold: CallFold) => setFolds((now) => toggleFold(fold, now)), []);
   const rows = buildRows(
     thread,
@@ -171,6 +187,7 @@ function Replies({
       reveal={reveal}
       // An older page's calls can join the top fold and take its key: the next rows in view stand in for it.
       holds={3}
+      kept={kept}
       onContextMenu={onContextMenu}
     >
       <div className="pd-thread-rows">

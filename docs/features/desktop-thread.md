@@ -53,6 +53,8 @@ The functions of this page:
 
 - The head holds the session's title on one line, once the bot has sent one.
 - Its `…` button (`Thread actions`) offers `Delete Thread…` when a device of the person wrote the opening message.
+  Before it stands the magnifier `Search in this thread`, which opens
+  [the thread's own search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel).
 - Under them stands the bot's session line, in the bot's order: the model, the branch with its lines added and
   removed, `Context N%` with a bar, the tokens. The whole line is its tooltip.
 - For a bot whose account has no plan, `API · $X.XX this session` follows.

@@ -92,6 +92,9 @@ const tickedItem = union(
 // The bot whose machine an item is on, and the folder its list was of (the repository, for the GitHub panel).
 const tickedSource = object({ bot: id, folder: maybe(text(MAX_TEXT)) });
 
+// A search's run: the page starts at `Date.now()` (about 1.8e12) so that a number never falls below the last the link served
+const runNumber = int(0, Number.MAX_SAFE_INTEGER);
+
 export type Ref = Of<typeof ref>;
 export type PlaceRef = Of<typeof place>;
 export type TickedItem = Of<typeof tickedItem>;
@@ -500,9 +503,9 @@ export const REQUESTS = {
   ),
   "search:open": toLink(
     "searchOpen",
-    object({ run: int(0, 2 ** 31), positions: list(int(0, 2 ** 31), 256) }),
+    object({ run: runNumber, positions: list(int(0, 2 ** 31), 256) }),
   ),
-  "search:stop": toLink("searchStop", object({ run: int(0, 2 ** 31) })),
+  "search:stop": toLink("searchStop", object({ run: runNumber })),
 
   // Windows
   // Where a set-up's run stands; the main process takes the channel and bot from the window's binding
@@ -981,21 +984,25 @@ export interface ChannelsState {
   faulted: string[];
   undelivered: Record<string, OutboxItem[]>;
 }
+/**
+ * What a search tells of its run, the protocol's `FoundEffect` whole: a message opened (`text`), one that could not be (`unread`), the
+ * end of a batch (`done`, with the positions a refusal left in `unsearched`), or the run stopped (`stopped`). `src/` is not imported here:
+ * a page may not, and a test of `host-interface.test.ts` ("a page's `Found` is the protocol's `FoundEffect`") keeps this in step with it.
+ */
+export type Found =
+  | { do: "found"; run: number; position: number; text: string }
+  | { do: "found"; run: number; position: number; unread: "no-key" | "unopened" }
+  | { do: "found"; run: number; done: true; unsearched?: number }
+  | { do: "found"; run: number; stopped: true };
+
 /** What the link read, in order. The values are the protocol's own (`AppEffect` of `src/protocol`), carried whole. */
 export type Reading =
   | { is: "delivered"; views: Json[] }
   | {
-      is:
-        | "profile"
-        | "usage"
-        | "names"
-        | "arrangement"
-        | "profile-write"
-        | "page"
-        | "found"
-        | "dropped";
+      is: "profile" | "usage" | "names" | "arrangement" | "profile-write" | "page" | "dropped";
       value: Json;
     }
+  | { is: "found"; value: Found }
   | { is: "loaded" | "unreached" | "reset" };
 
 /** Every event, by channel: the type of its payload. */
@@ -1022,6 +1029,8 @@ export interface Events {
   "notify:press": { id: string; button: "first" | "second" };
   // The Edit menu's Undo and Redo, for a composer's field, which keeps its own history
   "window:edit": "undo" | "redo";
+  // The Edit menu's Find…, for the main window, whose search field takes the keyboard
+  "window:find": undefined;
   // What the main window read of the versions, and the app's own update, for Settings and the sidebar's dot
   "versions:changed": Versions;
   // The owner's press on an Update button of Settings, for the main window, which asks the bot
@@ -1043,6 +1052,7 @@ export const EVENT_METHODS = {
   "composer:changed": "onComposerChanged",
   "notify:press": "onNotificationPress",
   "window:edit": "onEdit",
+  "window:find": "onFind",
   "versions:changed": "onVersions",
   "versions:ask": "onVersionsAsk",
 } as const satisfies Record<keyof Events, string>;
@@ -1053,7 +1063,7 @@ export const EVENT_METHODS = {
  * `link:reading` and `link:channels` are not (they carry message text, design 3.1), nor is
  * `window:content-changed` (an announcement to one window, which holds what it announces),
  * `setup:changed` (a step that happened once: a window loaded later holds no message for it), nor
- * `notify:press` and `window:edit` (an act of the owner, done once).
+ * `notify:press` and `window:edit` and `window:find` (an act of the owner, done once).
  */
 export const EVENT_STATE = {
   "link:phase": true,
@@ -1073,6 +1083,7 @@ export const EVENT_STATE = {
   "composer:changed": false,
   "notify:press": false,
   "window:edit": false,
+  "window:find": false,
   "versions:changed": true,
   // An act of the owner, done once
   "versions:ask": false,
@@ -1141,7 +1152,7 @@ export const WINDOWS = {
       `emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell ${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
     ),
     hears: names<keyof Events>(
-      `link:phase window:content-changed setup:changed composer:changed window:edit versions:ask versions:changed ${LIVE}`,
+      `link:phase window:content-changed setup:changed composer:changed window:edit window:find versions:ask versions:changed ${LIVE}`,
     ),
   },
   settings: {

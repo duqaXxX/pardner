@@ -514,7 +514,7 @@ test("each event that changes something notifies once, and one that changes noth
   const held = store.snapshot();
   link.reading(delivered({ do: "rest" }));
   link.reading(delivered({ do: "incarnation", changed: false }));
-  link.reading({ is: "found", value: {} });
+  link.reading({ is: "found", value: { do: "found", run: 1, done: true } });
   link.reading({ is: "page", value: {} });
   assert.equal(store.snapshot(), held);
   assert.equal(told(), 1);
@@ -553,7 +553,7 @@ test("onValue gets every event in order, each after it is folded", () => {
     heard.push([event.is, store.snapshot().reading.channels.size]),
   );
   link.reading(delivered(view(ALICE, 0)));
-  link.reading({ is: "found", value: {} });
+  link.reading({ is: "found", value: { do: "found", run: 1, done: true } });
   link.reading({ is: "reset" });
   assert.deepEqual(heard, [
     ["delivered", 1],

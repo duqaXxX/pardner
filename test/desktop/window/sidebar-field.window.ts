@@ -207,7 +207,6 @@ test("Esc closes with no act, and gives the focus back to the section it renamed
 for (const [what, selector, right] of [
   ["a row", `${rowOf(TWO)} .pd-row-main`, false],
   ["the conversation", "#elsewhere", false],
-  ["an empty place of the sidebar", ".pd-side-header", false],
   ["a text beside", ".pd-empty h2", false],
   ["a row, with the right button", `${rowOf(TWO)} .pd-row-main`, true],
 ] as const) {

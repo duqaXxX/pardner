@@ -136,10 +136,7 @@ test("a reconnection: the reset empties the list, the replay refills it, and the
     await page.eval(`document.querySelector(".pd-cover").hasAttribute("data-done")`),
     true,
   );
-  assert.equal(
-    await page.eval(`document.querySelector(".pd-side-dot").ariaLabel`),
-    "Reconnecting…",
-  );
+  assert.equal(await page.eval(`document.querySelector(".pd-bar-dot").ariaLabel`), "Reconnecting…");
   const again = linkEvents();
   await tell(
     page,
@@ -156,7 +153,7 @@ test("a reconnection: the reset empties the list, the replay refills it, and the
   await page.until(`document.querySelectorAll(".pd-side-list [data-channel]").length === 4`);
   assert.deepEqual(await outline(), DRAWN);
   assert.equal(await chosen(page), FOUR, "a reset is no deletion");
-  assert.equal(await page.eval(`document.querySelector(".pd-side-dot").ariaLabel`), "Connected");
+  assert.equal(await page.eval(`document.querySelector(".pd-bar-dot").ariaLabel`), "Connected");
   // The history asks the shown channel's page again, now that the link started over.
   await waitFor("its page", async () =>
     (await calls(page, "page")).slice(1).some((c) => (c as { channel: string }).channel === FOUR),

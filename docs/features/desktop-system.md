@@ -131,7 +131,7 @@ The functions of this page:
 |---|---|
 | `Pardner` | `About Pardner` (opens Settings, About; the system's panel before the Mac is paired), `Settings…` (Command-comma), Services, Hide, Hide Others, Show All, Quit |
 | `File` | `New Channel…` (Command-N), `Devices…` (Shift-Command-D), `Close` (Command-W) |
-| `Edit` | Undo, Redo, Cut, Copy, Paste, Select All |
+| `Edit` | Undo, Redo, Cut, Copy, Paste, Select All, `Find…` (Command-F) |
 | `View` | `Appearance` with `System`, `Light` and `Dark`, Enter Full Screen |
 | `Window` | Minimize, Zoom, Bring All to Front, and the main window |
 
@@ -143,6 +143,8 @@ The functions of this page:
 - Undo and Redo act on the field with the caret. In a composer they use the
   [composer's own history](desktop-composer.md#the-electron-apps-composer-formats-your-text), and no other field
   changes.
+- `Find…` is on whether or not the Mac is paired. It brings the main window forward, and the search field in its bar
+  takes the keyboard ([the message search](desktop-search.md)).
 
 ## The Electron app's windows open on the main window's screen
 

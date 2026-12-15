@@ -318,7 +318,6 @@ const REFUSED: [name: string, source: string, target: string, down: number][] = 
   ["a section on its own subsection", head(WORK), head(CLIENTS), 0.7],
   ["a section on its own empty subsection's row", head(WORK), emptyOf(CLIENTS), 0.5],
   ["a section on a channel's row", head(HOME), row(TWO), 0.2],
-  ["the sidebar's header", row(ONE), ".pd-side-header", 0.5],
   ["the sidebar's foot", row(ONE), ".pd-side-profile", 0.5],
   ["what is beside the sidebar", row(ONE), "#elsewhere", 0.5],
 ];

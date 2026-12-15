@@ -52,7 +52,7 @@ export default async function (running: Running) {
   window.webContents.reload();
   await loaded;
   const late = await seen(
-    `document.querySelector(".pd-otherkey") && { dot: document.querySelector(".pd-side-dot").ariaLabel }`,
+    `document.querySelector(".pd-otherkey") && { dot: document.querySelector(".pd-bar-dot").ariaLabel }`,
   );
   // For a red run's message (issue #458): what the page showed when it never showed the element.
   const lateState =

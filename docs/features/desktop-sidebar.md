@@ -4,6 +4,8 @@ Back to [Features](../features.md).
 
 The main window of the Electron app (`desktop/`): its sidebar with the channels and sections, the New channel
 and Rename forms, the Channel Settings window, and what stands over the window (the start cover and the other-key bar).
+The bar across the top of the window holds the logo, the connection light and the search field, which
+[the message search](desktop-search.md) describes.
 
 A Mac that starts the Electron app shows [the pairing screens](desktop-pairing.md), and what this page
 describes appears only once that Mac is paired by the Electron app's own link. A chosen channel shows its
@@ -15,7 +17,7 @@ entry above the channels opens [the sessions board](desktop-requests.md#the-elec
 The functions of this page:
 
 - [The Electron app's sidebar lists the channels, with the threads waiting in each and the person's row](#the-electron-apps-sidebar-lists-the-channels-with-the-threads-waiting-in-each-and-the-persons-row)
-- [The Electron app's sidebar shows the connection light](#the-electron-apps-sidebar-shows-the-connection-light)
+- [The Electron app's top bar shows the connection light](#the-electron-apps-top-bar-shows-the-connection-light)
 - [The Electron app's sections nest, fold and are renamed, removed and filled from menus and by a drag](#the-electron-apps-sections-nest-fold-and-are-renamed-removed-and-filled-from-menus-and-by-a-drag)
 - [The Electron app makes and renames a channel in a window of its own](#the-electron-app-makes-and-renames-a-channel-in-a-window-of-its-own)
 - [The Electron app's Channel Settings window lists the bots set up in a channel](#the-electron-apps-channel-settings-window-lists-the-bots-set-up-in-a-channel)
@@ -53,16 +55,16 @@ The functions of this page:
   and opens [Settings, About](desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot).
 - A test draws 1,000 channels in 64 sections in under 3 s, a limit with room for a slow CI runner (61 to 158 ms on an Apple silicon Mac with Electron 45.6.1, 2026-12-08).
 
-## The Electron app's sidebar shows the connection light
+## The Electron app's top bar shows the connection light
 
-- Test suite: `test/desktop/sidebar/light.test.ts`, `test/desktop/window/sidebar.window.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/window/shell-late.window.ts`
+- Test suite: `test/desktop/sidebar/light.test.ts`, `test/desktop/window/bar.window.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/window/shell-late.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
 
 ### Details
 
-The dot beside `Pardner` takes its word from `link:light` (with a sentence after it when the app and the relay cannot work together, which no rule says today): `Connected`, `Reconnecting…` (also before the first
+The dot beside `Pardner` in the top bar takes its word from `link:light` (with a sentence after it when the app and the relay cannot work together, which no rule says today): `Connected`, `Reconnecting…` (also before the first
 event), `Not connected` or `Other relay key`. When the link's process ends and is started again, a paired
 window keeps its frame, with no cover, and the dot at `Reconnecting…`; the channel list empties and the window
 says `No channels yet` until the new connection has read the channels again.
@@ -155,7 +157,7 @@ While the light is `Other relay key` and no dial has reached the relay, a bar ov
 - Test suite: `test/desktop/sidebar/shell-state.test.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/window/shell-late.window.ts`, `test/desktop/window/frame.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: the sidebar's header and the strip over the conversation move the window and a double click on them zooms it; the traffic lights stand clear of the logo; Light and Dark as drawn
+- By hand: the bar's empty part and the strip over the conversation move the window and a double click on them zooms it; the logo, `Pardner` and the dot do not move it; the traffic lights stand clear of the logo; Light and Dark as drawn
 
 ### Details
 

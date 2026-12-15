@@ -67,6 +67,63 @@ test("the person closes the choice, which a new one takes again", () => {
   assert.deepEqual(thread.get(), held);
 });
 
+test("a request for a row of the thread's list is held beside the thread, one number for each opening, until it is taken", () => {
+  const thread = threadChoice();
+  const held = { channel: CHANNEL_ID, root: "r" };
+  const first = { channel: CHANNEL_ID, root: "m5" };
+  const second = { channel: CHANNEL_ID, root: "m6" };
+  assert.equal(thread.target(), undefined, "none unless an opening asks");
+  thread.choose(held, first);
+  const one = thread.target();
+  assert.equal(one?.request, first);
+  thread.take(one?.n as number);
+  assert.equal(thread.target(), undefined, "a panel that draws again does not repeat it");
+  assert.deepEqual(thread.get(), held, "the thread stays");
+  thread.choose(held, first);
+  assert.notEqual(thread.target()?.n, one?.n, "the same request again is a new opening");
+  thread.take(one?.n as number);
+  assert.notEqual(thread.target(), undefined, "a number that is not the held one takes nothing");
+  thread.choose(held, second);
+  assert.equal(thread.target()?.request, second);
+});
+
+test("the request goes when the thread changes or closes, when its asker lets it go, and an ordinary opening of the thread has none", () => {
+  const held = { channel: CHANNEL_ID, root: "r" };
+  const request = { channel: CHANNEL_ID, root: "m5" };
+  const rig = () => {
+    const thread = threadChoice();
+    thread.choose(held, request);
+    return thread;
+  };
+  const other = rig();
+  other.choose({ channel: CHANNEL_ID, root: "other" });
+  assert.equal(other.target(), undefined, "another thread chosen");
+  const ordinary = rig();
+  ordinary.choose(held);
+  assert.equal(
+    ordinary.target(),
+    undefined,
+    "the same thread opened with no request starts at its end",
+  );
+  const closed = rig();
+  closed.close();
+  assert.equal(closed.target(), undefined);
+  const left = rig();
+  left.follow(OTHER);
+  assert.equal(left.target(), undefined, "the person's channel became another");
+  const kept = rig();
+  kept.follow(CHANNEL_ID);
+  assert.notEqual(kept.target(), undefined, "the channel the thread is in");
+  const dropped = rig();
+  dropped.drop({ channel: CHANNEL_ID, root: "m5" });
+  assert.notEqual(dropped.target(), undefined, "another request is not the one asked for");
+  dropped.drop(request);
+  assert.equal(dropped.target(), undefined);
+  const panel = rig();
+  panel.show({ is: "files", channel: CHANNEL_ID });
+  assert.notEqual(panel.target(), undefined, "a panel over the thread leaves its request");
+});
+
 test("the shell chooses the thread the window is opened with, and hears who is present", async () => {
   const root = "ab".repeat(48);
   const fake = fakeHost({

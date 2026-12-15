@@ -165,6 +165,11 @@ const host: HostApi = {
     ipcRenderer.on("window:edit", heard);
     return () => void ipcRenderer.off("window:edit", heard);
   },
+  onFind: (listener) => {
+    const heard = hearing(listener);
+    ipcRenderer.on("window:find", heard);
+    return () => void ipcRenderer.off("window:find", heard);
+  },
   onVersions: (listener) => {
     const heard = hearing(listener);
     ipcRenderer.on("versions:changed", heard);

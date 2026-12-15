@@ -1,0 +1,99 @@
+/*
+ * The dropdown under the search field: over the columns, as wide as the field, on the page's surface (the bar is dark in both themes; the dropdown is not).
+ * Drag regions swallow pointer events, so it is out of the region that moves the window.
+ */
+.pd-search-drop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  box-shadow: 0 8px 14px var(--color-composer-shadow);
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 18px;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+
+.pd-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap);
+  width: 100%;
+  padding: 6px 11px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.pd-search-row:hover {
+  background: var(--color-hover);
+}
+
+.pd-search-row[aria-selected="true"] {
+  background: var(--color-raised);
+}
+
+.pd-search-row[data-result] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+}
+
+.pd-search-row[data-all] {
+  border-top: 1px solid var(--color-line);
+  color: var(--color-brand-text);
+}
+
+.pd-search-row svg {
+  flex: none;
+  color: var(--color-muted);
+}
+
+/* A line is one line, cut where it is too long. */
+.pd-search-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-search-meta {
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-search-key {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: 11px;
+}
+
+.pd-search-label {
+  padding: 7px 11px 3px;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.pd-search-list > [role="group"]:not(:first-child) > .pd-search-label,
+.pd-search-status[data-bordered] {
+  border-top: 1px solid var(--color-line);
+}
+
+/* The match, on the agent's amber. */
+.pd-search-line mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-agent) 38%, transparent);
+  color: var(--color-text);
+}

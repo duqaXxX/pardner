@@ -1,7 +1,5 @@
 /*
- * The sidebar: the header
- * stays at the top, the list scrolls, the foot stays at the bottom. The title bar is hidden under the header, whose empty part moves the
- * window. A list clips what is wider than it: it never scrolls sideways.
+ * The sidebar, under the window's bar: the list scrolls and the foot stays at the bottom. A list clips what is wider than it: it never scrolls sideways.
  */
 .pd-side {
   --focus-ring: var(--color-side-brand);
@@ -15,45 +13,6 @@
   min-height: 0;
   background: var(--color-side);
   color: var(--color-side-text);
-}
-
-/* 80 px at the left is the traffic lights' room (`Sidebar.trafficLights`). */
-.pd-side-header {
-  container-type: inline-size;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-gap);
-  height: var(--space-header-height);
-  padding: 0 var(--space-gap) 0 80px;
-  border-bottom: 1px solid var(--color-side-line);
-  white-space: nowrap;
-  -webkit-app-region: drag;
-}
-
-.pd-side-header > svg {
-  flex: none;
-}
-
-/*
- * The title is drawn smaller, down to 0.8 of its size, where the header has no room for it (`titleLeastScale`): 56 px of the header's
- * width are the logo, the dot and the two gaps, and "Pardner" in this font is under 4 times as wide as its size.
- */
-.pd-side-title {
-  font-family: var(--font-display);
-  font-size: clamp(13.6px, calc((100cqw - 56px) / 4), 17px);
-  font-weight: 600;
-}
-
-.pd-side-header .pd-tooltip-anchor {
-  flex: none;
-  -webkit-app-region: no-drag;
-}
-
-.pd-side-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
 }
 
 .pd-side .pd-side-list {

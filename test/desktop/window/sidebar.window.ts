@@ -1,11 +1,11 @@
 /**
- * The sidebar in a real window (plan 3.1 to 3.3 and 3.5): the header and its light, the list's order, rows and counts, the section headers
- * and their folds, the lines, and the foot, in both themes. Also the header at the sidebar's least and default width,
- * the names' fall back and the empty window.
+ * The sidebar in a real window (plan 3.1 to 3.3 and 3.5): the list's order, rows and counts, the section headers
+ * and their folds, the lines, and the foot, in both themes. Also the names' fall back and the empty window. The logo and the light
+ * are the bar's (`bar.window.ts`).
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { attribute, becomes, computed, hover, problems, styleIs } from "./components.ts";
+import { attribute, becomes, computed, problems, styleIs } from "./components.ts";
 import { literal, type Page } from "./page-driver.ts";
 import {
   called,
@@ -64,72 +64,6 @@ const box = (selector: string) =>
     height: number;
   }>(`document.querySelector(${literal(selector)}).getBoundingClientRect().toJSON()`);
 const colour = (token: string) => computed(page, "color", `var(--color-${token})`);
-
-const WORDS = {
-  connected: ["Connected", "side-light-on"],
-  reconnecting: ["Reconnecting…", "side-light-wait"],
-  unreached: ["Not connected", "side-light-off"],
-  ended: ["Not connected", "side-light-off"],
-  "other-key": ["Other relay key", "side-light-off"],
-} as const;
-
-for (const theme of ["light", "dark"] as const) {
-  test(`${theme}: the header draws the logo, the title and the dot of each light, from the top edge`, async () => {
-    await show(page, {}, {}, theme);
-    assert.equal((await box(".pd-side-header")).top, 0);
-    assert.equal((await box(".pd-side-header")).height, 56);
-    assert.equal(
-      await page.style(".pd-side-header", "border-bottom-color"),
-      await colour("side-line"),
-    );
-    assert.equal(await page.style(".pd-side", "background-color"), await colour("side"));
-    assert.equal(await page.text(".pd-side-title"), "Pardner");
-    assert.equal(await attribute(page, ".pd-side-header svg", "aria-label"), "Pardner");
-    assert.equal((await box(".pd-side-header svg")).width, 32);
-    assert.equal((await box(".pd-side-header svg")).left, 80, "the room of the traffic lights");
-    for (const [light, [word, token]] of Object.entries(WORDS)) {
-      await change(page, { light: light as keyof typeof WORDS });
-      assert.equal(await attribute(page, ".pd-side-dot", "aria-label"), word, light);
-      assert.equal(await page.text(".pd-side-header [role=tooltip]"), word, light);
-      assert.equal(
-        await page.style(".pd-side-dot", "background-color"),
-        await colour(token),
-        light,
-      );
-    }
-    assert.deepEqual(await problems(page), []);
-  });
-}
-
-test("the header moves the window, and the dot with its tooltip takes the pointer", async () => {
-  await show(page);
-  assert.equal(await page.style(".pd-side-header", "app-region"), "drag");
-  assert.equal(await page.style(".pd-side-header .pd-tooltip-anchor", "app-region"), "no-drag");
-  await hover(page, ".pd-side-dot");
-  await page.until("!document.querySelector('.pd-side-header [role=tooltip]').hidden");
-});
-
-test("the title keeps its size at the default width, shrinks at the least one without being cut, and the dot stays whole", async () => {
-  const header = async (width: number) => {
-    await show(page, {}, { width });
-    return {
-      size: Number.parseFloat(await page.style(".pd-side-title", "font-size")),
-      cut: await page.eval<boolean>(
-        "(() => { const t = document.querySelector('.pd-side-title'); return t.scrollWidth > t.clientWidth; })()",
-      ),
-      title: await box(".pd-side-title"),
-      dot: await box(".pd-side-dot"),
-    };
-  };
-  const roomy = await header(248);
-  const least = await header(200);
-  assert.equal(roomy.size, 17);
-  assert.ok(least.size < 17 && least.size >= 17 * 0.8, `drawn at ${least.size}`);
-  assert.ok(!roomy.cut && !least.cut);
-  assert.ok(least.title.right <= least.dot.left, "the dot follows the title");
-  assert.equal(least.dot.width, 8);
-  assert.ok(least.dot.right <= 200 - 8, "inside the trailing inset");
-});
 
 test("the list draws the sections in their order, then Channels by id, and a channel with no name by its short id", async () => {
   await show(page, FILLED);
@@ -341,16 +275,6 @@ test("the foot's bottom right always shows the app's version, and the dot with U
     { content: { kind: "settings", pane: "About" } },
   ]);
   assert.deepEqual(await problems(page), []);
-});
-
-test("a warning about the link is said with the light's word, and no warning leaves the word alone", async () => {
-  await show(page, FILLED, {});
-  assert.equal(await attribute(page, ".pd-side-dot", "aria-label"), "Connected");
-  await change(page, { warning: "This app needs a newer relay." });
-  assert.equal(
-    await attribute(page, ".pd-side-dot", "aria-label"),
-    "Connected. This app needs a newer relay.",
-  );
 });
 
 test("the empty window says there are no channels, and the next step once the devices are read", async () => {

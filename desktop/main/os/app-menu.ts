@@ -22,6 +22,8 @@ export interface MenuActions {
   appearance(value: Appearance): Promise<void>;
   /** Undo or Redo in the window in front; none of ours is when a panel of the system is. */
   edit(edit: Events["window:edit"], window: BaseWindow | undefined): void;
+  /** Find…: the main window comes forward and its search field takes the keyboard. */
+  find(): void;
 }
 
 export interface AppMenu {
@@ -118,6 +120,8 @@ export function createAppMenu(options: {
           { role: "copy" },
           { role: "paste" },
           { role: "selectAll" },
+          line,
+          { label: "Find…", accelerator: "Command+F", click: () => actions.find() },
         ],
       },
       {

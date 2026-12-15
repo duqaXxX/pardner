@@ -44,7 +44,7 @@ const covered = () =>
   page.eval<boolean>(`!document.querySelector(${literal(COVER)}).hasAttribute("data-done")`);
 const uncovered = () =>
   page.until(`document.querySelector(${literal(COVER)}).hasAttribute("data-done")`);
-const label = () => page.eval<string>(`document.querySelector(".pd-side-dot").ariaLabel`);
+const label = () => page.eval<string>(`document.querySelector(".pd-bar-dot").ariaLabel`);
 
 /** The page, paired and uncovered, holding three channels. */
 async function three(fixtures: Parameters<typeof open>[1] = {}) {
@@ -144,7 +144,7 @@ test("the dot starts amber and follows link:light", async () => {
   await paired(page);
   assert.equal(await label(), "Reconnecting…");
   await page.emit("link:light", "connected");
-  await page.until(`document.querySelector(".pd-side-dot").ariaLabel === "Connected"`);
+  await page.until(`document.querySelector(".pd-bar-dot").ariaLabel === "Connected"`);
 });
 
 test("the cover is over the whole window, which nothing can reach under it, until no read will end", async () => {
@@ -542,7 +542,7 @@ test("a link that starts again leaves the window, amber, until it says another p
   // What the main process says when the link's process ends (`link-client.ts`).
   await page.emit("link:phase", { is: "starting" });
   await page.emit("link:light", "reconnecting");
-  await page.until(`document.querySelector(".pd-side-dot")?.ariaLabel === "Reconnecting…"`);
+  await page.until(`document.querySelector(".pd-bar-dot")?.ariaLabel === "Reconnecting…"`);
   assert.equal(await count(".pd-gate"), 0);
   assert.equal(await covered(), false);
   // It gave up: that phase is the gate's, and a start after it is a start.

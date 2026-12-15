@@ -709,8 +709,9 @@ for (const [event, payload, kinds] of [
   ["notify:press", { id: DONE, button: "second" }, ["menu-panel"]],
   ["window:edit", "undo", ["main", "composer"]],
   ["window:edit", "redo", ["main", "composer"]],
+  ["window:find", undefined, ["main"]],
 ] as const)
-  test(`${event} (${JSON.stringify(payload).slice(0, 20)}) is heard by ${kinds.join(" and ")} alone, and never replayed`, () => {
+  test(`${event} (${JSON.stringify(payload ?? null).slice(0, 20)}) is heard by ${kinds.join(" and ")} alone, and never replayed`, () => {
     const h = harness();
     const windows = KINDS.map((kind) => ({ kind, ...h.open(kind) }));
     h.router.deliver(event, payload as never);

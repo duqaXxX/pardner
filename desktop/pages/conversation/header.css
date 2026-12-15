@@ -33,6 +33,18 @@
   fill: currentColor;
 }
 
+/* `← Results`, at the left of the name while the search's list waits behind it. */
+.pd-results-back {
+  flex: none;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--color-raised);
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
 /* The strip moves the window; its button is a button. */
 .pd-channel-header button {
   -webkit-app-region: no-drag;

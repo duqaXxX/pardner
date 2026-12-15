@@ -40,6 +40,8 @@ export interface PutOptions {
   inThread?: boolean;
   /** The header names this thread instead. */
   thread?: Ref;
+  /** The message's name byte, where it is not its position: a whole answer takes the name its parts name. */
+  name?: number;
 }
 
 /** The fields of a line as the daemon writes them; a test names what it changes. */
@@ -74,7 +76,7 @@ export class Session {
       kind,
       text: body,
       sender,
-      name: at,
+      name: options.name ?? at,
       position: at,
       time: options.time ?? START + at * 1000,
       ...(options.to !== undefined && { to: options.to }),
@@ -85,7 +87,7 @@ export class Session {
     });
     this.views.push(view);
     this.state = takeViews(this.state, [view]);
-    return [sender, at];
+    return [sender, options.name ?? at];
   }
 
   /** A call's line, with the fold words unless `fold` is null. */

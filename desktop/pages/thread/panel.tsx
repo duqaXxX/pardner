@@ -1,12 +1,12 @@
 /**
  * The column of one thread (`ThreadPanel`): its head, the list of its replies, the session's activity at the foot and the composer's
  * place, in the right column's cell (`panels/column/column.tsx`), which is a flex column. The window mounts one for the thread it has open,
- * a new one for each, so that each opens at its end with its task list closed.
+ * a new one for each, so that each opens at its end with its task list closed, unless it is given a `target`: a row to bring to the top.
  */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import type { Stopper } from "../composer/view/composers.ts";
 import type { Menus } from "../shared/column/context-menu.ts";
-import { createReveal } from "../shared/column/reveal.ts";
+import { createReveal, type RevealTarget } from "../shared/column/reveal.ts";
 import { rowId } from "../shared/rows/thread-rows.ts";
 import { ThreadActivity } from "./activity.tsx";
 import { ThreadHead } from "./head.tsx";
@@ -21,6 +21,9 @@ export function ThreadPanel({
   selector,
   composer,
   stop,
+  target,
+  onTaken,
+  search,
   ...list
 }: Omit<ThreadListProps, "reveal"> & {
   menus: Menus;
@@ -36,10 +39,24 @@ export function ThreadPanel({
   composer?: ReactNode;
   /** The activity row's Stop. */
   stop?: Stopper;
+  /** A row the list is to open at, which the panel hands to its own `Reveal` (held until the list is drawn) once for each `n`. */
+  target?: RevealTarget | undefined;
+  /** Told of the `n` of a target once it is handed over, so that whoever holds it can let it go. */
+  onTaken?: ((n: number) => void) | undefined;
+  /**
+   * The thread's own search (design 2.6), given to the panel of the side column alone: whether its row stands, the magnifier's press, the row, and the list that takes the place of the
+   * thread's rows while it is shown (none otherwise).
+   */
+  search?: { open: boolean; onSearch(): void; row: ReactNode; list: ReactNode | undefined };
 }) {
   const { reading, channel, thread } = list;
   // The list's own: the window's `reveal` is the conversation's, and the two lists are of one channel.
   const [reveal] = useState(createReveal);
+  useLayoutEffect(() => {
+    if (!target) return;
+    reveal.to(target.request);
+    onTaken?.(target.n);
+  }, [target, reveal, onTaken]);
   return (
     <>
       <ThreadHead
@@ -51,8 +68,18 @@ export function ThreadPanel({
         closeLabel={closeLabel}
         {...(goTo && { goTo })}
         selector={selector}
+        {...(search && { search: { open: search.open, onSearch: search.onSearch } })}
       />
-      <ThreadList {...list} menus={menus} reveal={reveal} />
+      {search?.open && search.row}
+      {search?.list}
+      {/* Kept while the search list shows: its place and its open folds are what the reader comes back to. */}
+      <ThreadList
+        {...list}
+        menus={menus}
+        reveal={reveal}
+        target={target}
+        kept={search?.list !== undefined}
+      />
       <ThreadActivity
         store={reading}
         channel={channel}

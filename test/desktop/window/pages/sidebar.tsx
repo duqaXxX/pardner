@@ -113,7 +113,6 @@ const logged: SidebarProps["host"] = {
 
 function Page() {
   const [shell, set] = useState<Shell>({
-    light: "connected",
     ready: true,
     folded: [],
     width: 248,
@@ -128,7 +127,7 @@ function Page() {
       <div id="frame" style={{ width, height: "100%", flex: "none" }}>
         {mounted && (
           <Sidebar
-            {...(rest as Pick<SidebarProps, "light" | "ready">)}
+            {...(rest as Pick<SidebarProps, "ready">)}
             source={source}
             host={logged}
             folded={folded}

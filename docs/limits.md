@@ -135,6 +135,7 @@ What it writes is text, and the rows of the pages below are what a reader of tho
 - [Limits of the relay chat: the thread](limits/relay-chat-thread.md)
 - [Limits of the relay chat: the app](limits/relay-chat-app.md)
 - [Limits of the relay chat: the app's menus, windows and notifications](limits/relay-chat-system.md)
+- [Limits of the relay chat: the message search](limits/relay-chat-search.md)
 
 ## Done on the machine
 
@@ -163,7 +164,7 @@ it they cannot be done.
 | Return in the app's composer window | Enter submits the prompt | In the window the composer opens for a long message (Ctrl+G or its button) Return and Shift-Return are a new line, and ⌘Return or the send button sends; the small composers send on Return and take Shift-Return as a new line. ⌘Return does nothing in a small composer. The bot list still picks on Return in the window, and ⌘Return never picks | none |
 | A table wider than its column | The terminal draws the whole table (not measured for a table wider than the window) | The column shows the columns that fit whole, from the left, with a fade at the right edge and a footer, `+N columns · Open table`; [More](#a-table-wider-than-its-column) | none |
 | Being told when a session waits or ends | The terminal rings or shows the prompt where you are | The app raises a notification for a request that reaches it live, with the session's title and its command, and for the end of the work a prompt started. [More](#being-told-when-a-session-waits-or-ends) | none |
-| A double click on a window's header | A terminal window's title bar does what System Settings, Desktop & Dock, "Double-click a window's title bar to" says | The app's main window has no title bar and its headers move the window. What a double click on one does where that setting is not Zoom has not been tried | [#182](https://github.com/duqaXxX/pardner/issues/182) |
+| A double click on a window's header | A terminal window's title bar does what System Settings, Desktop & Dock, "Double-click a window's title bar to" says | The app's main window has no title bar, and the bar across its top (outside the logo group and the search field) and the channel's header move the window. What a double click on one does where that setting is not Zoom has not been tried | [#182](https://github.com/duqaXxX/pardner/issues/182) |
 | Selecting text in a formatted answer | One selection runs across the whole answer | One selection stays in one text: a message's, one segment of an answer under a typed word, one row of a call's preview, or the command or input of a request's card. [More](#selecting-text-in-a-formatted-answer) | none |
 | Copying a message you wrote | A selection copies the words as typed | Selecting a message of yours and pressing Cmd-C copies the words as drawn, with the markup dropped (`**bold**` copies as bold), as it does for a bot's message; `Copy as Markdown` in the message's right-click menu copies the text as sent | none |
 | An MCP server asks you for input during a call (a form, or a link to sign in) | Claude Code shows a dialog: the form's fields, or a question about opening the link | Not offered, though the SDK could (`Options.onElicitation`): `src/` sets none, so the SDK declines the request at once and it never reaches the chat; [More](#an-mcp-server-asks-you-for-input-during-a-call-a-form-or-a-link-to-sign-in) | none |

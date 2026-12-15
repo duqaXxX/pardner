@@ -14,7 +14,7 @@ import type {
 } from "../../host-interface.ts";
 import type { OpenPanel } from "../panels/column/side.ts";
 import { startReadMarks } from "../requests/board/read-marks.ts";
-import { createReveal } from "../shared/column/reveal.ts";
+import { createReveal, type RevealRequest, type RevealTarget } from "../shared/column/reveal.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import { sidebarSource } from "../shared/reading/sidebar-source.ts";
@@ -68,28 +68,49 @@ function held<T extends object>(initial: T) {
 /**
  * What the right column was asked for. The chosen thread: a summary's click or the window's opening sets it; the person lets it go by
  * closing the column or by choosing another channel. And the panel asked for over it, none for the thread's own (`panels/column/side.ts`
- * says what is then drawn).
+ * says what is then drawn). A search result of the thread may bring a request for a row of the thread's list: it is held beside the thread
+ * it goes with, until the panel has taken it, and goes when the thread changes or closes.
  */
 export function threadChoice() {
-  const state = held<{ thread: ThreadChoice | undefined; panel: OpenPanel | undefined }>({
+  const state = held<{
+    thread: ThreadChoice | undefined;
+    panel: OpenPanel | undefined;
+    target: RevealTarget | undefined;
+  }>({
     thread: undefined,
     panel: undefined,
+    target: undefined,
   });
+  let openings = 0;
   return {
     get: () => state.get().thread,
     panel: () => state.get().panel,
+    target: () => state.get().target,
     subscribe: state.subscribe,
-    /** An opened thread takes the column, also the one that was open under a panel. */
-    choose: (thread: ThreadChoice) => state.put({ thread, panel: undefined }),
+    /** An opened thread takes the column, also the one that was open under a panel; with a `request` for its list, which a thread opened any other way never has. */
+    choose: (thread: ThreadChoice, request?: RevealRequest) =>
+      state.put({
+        thread,
+        panel: undefined,
+        target: request && { n: ++openings, request },
+      }),
+    /** The panel has taken opening `n`'s request: a panel that draws again for the thread does not repeat it. */
+    take: (n: number) => {
+      if (state.get().target?.n === n) state.put({ target: undefined });
+    },
+    /** Its asker no longer wants `request`. */
+    drop: (request: RevealRequest) => {
+      if (state.get().target?.request === request) state.put({ target: undefined });
+    },
     /** A panel over the thread, or none: back to the thread's. */
     show: (panel: OpenPanel | undefined) => state.put({ panel }),
     /** The column's close button and its Escape: the panel and the thread. */
-    close: () => state.put({ thread: undefined, panel: undefined }),
+    close: () => state.put({ thread: undefined, panel: undefined, target: undefined }),
     /** The person's choice of channel is now `channel`. Never the channel on screen, which a reset empties. */
     follow(channel: Hex | undefined) {
       const { thread } = state.get();
       if (thread && channel !== undefined && thread.channel !== channel)
-        state.put({ thread: undefined });
+        state.put({ thread: undefined, target: undefined });
     },
   };
 }

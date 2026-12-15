@@ -16,7 +16,7 @@
   min-height: 0;
 }
 
-/* The bar stands in the title bar's strip: its text starts right of the traffic lights (80 px, `Sidebar.trafficLights`). */
+/* The bar stands in the title bar's strip: its text starts right of the traffic lights (80 px, as `.pd-bar-brand` in `bar/bar.css` leaves them). */
 .pd-otherkey {
   display: flex;
   flex: none;

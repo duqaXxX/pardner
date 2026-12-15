@@ -6,23 +6,53 @@
  */
 import type { Hex } from "../reading/ids.ts";
 
+/** The `root` of a request for the top of the list, which has no row of its own (a thread's opening message draws no `data-row`): the row it is told of is the list's content. */
+export const TOP = "#top";
+
+/** What a request is told of a row it was taken to: the parts of its element that the request touches. */
+export interface RevealedRow {
+  readonly classList: { add(name: string): void; remove(name: string): void };
+  /** Reading it makes the document lay the row out, so that a class taken off and put back starts its animation again. */
+  readonly offsetWidth: number;
+}
+
+/** A row to bring to the top of the list of `channel`: `root` is its key. */
+export interface RevealRequest {
+  readonly channel: Hex;
+  readonly root: string;
+  /** A thread list's call a fold hides, which is `root`: the list opens its fold with the request, so that the row is drawn. */
+  readonly unfold?: string | undefined;
+  /** Told once a list has the row at its top: not when no list drew the row. */
+  readonly landed?: ((row: RevealedRow) => void) | undefined;
+}
+
+/** A request for a thread's own list, as the shell holds it beside the thread it goes with: `n` is one per opening, so that a list reveals once for each. */
+export interface RevealTarget {
+  readonly n: number;
+  readonly request: RevealRequest;
+}
+
 /** The reader's input, which ends a reveal. Never a `scroll`, which a reveal makes itself. */
 export const REVEAL_INPUTS = ["wheel", "pointerdown", "keydown"] as const;
 
 export function createReveal() {
-  let wanted: { channel: Hex; root: string } | undefined;
+  let wanted: RevealRequest | undefined;
   const listeners = new Set<() => void>();
   return {
     /** Sends the list of `thread`'s channel to its row: at once, or when that list is drawn. */
-    to(thread: { channel: Hex; root: string }): void {
+    to(thread: RevealRequest): void {
       wanted = thread;
       for (const listener of [...listeners]) listener();
     },
-    /** The key of the row the list of `channel` is to go to. A list just drawn lets a request for another channel go. */
-    take(channel: Hex, drawn = false): string | undefined {
-      const mine = wanted?.channel === channel ? wanted.root : undefined;
+    /** The request the list of `channel` is to go to. A list just drawn lets a request for another channel go. */
+    take(channel: Hex, drawn = false): RevealRequest | undefined {
+      const mine = wanted?.channel === channel ? wanted : undefined;
       if (mine !== undefined || drawn) wanted = undefined;
       return mine;
+    },
+    /** Lets `request` go if no list has taken it: the one who asked no longer wants it, and a later list of its channel must not find it. Another request stays. */
+    cancel(request: RevealRequest): void {
+      if (wanted === request) wanted = undefined;
     },
     subscribe(listener: () => void): () => void {
       listeners.add(listener);

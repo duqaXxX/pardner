@@ -65,6 +65,8 @@ const withSidebar = (frame: HTMLElement, now: Columns, sidebar: number): Columns
 });
 
 export interface FrameProps {
+  /** The bar across the window's top, over the sidebar and the header: the logo and the search. */
+  bar?: ReactNode;
   sidebar?: ReactNode;
   /** The channel's header; with none its strip is the conversation's ground, there to move the window by. */
   header?: ReactNode;
@@ -83,13 +85,14 @@ export interface FrameProps {
 }
 
 /**
- * The main window's frame (design 3.1): the sidebar, the conversation and the panel with a divider
+ * The main window's frame (design 3.1): the bar across the window, the sidebar, the conversation and the panel with a divider
  * between each two, and the channel's header across the conversation and the panel. The widths are the
  * owner's: a column the person has not sized has its default, and a window too narrow for them takes
  * from the panel first, with the conversation at its least (the grid's
  * `minmax` in `frame.css`).
  */
 export function Frame({
+  bar,
   sidebar,
   header,
   children,
@@ -157,6 +160,9 @@ export function Frame({
       ref={frame}
       style={widths as CSSProperties}
     >
+      <div id="pd-bar" className="pd-bar">
+        {bar}
+      </div>
       <aside id="pd-sidebar" className="pd-column pd-sidebar" aria-label="Sidebar">
         {sidebar}
       </aside>

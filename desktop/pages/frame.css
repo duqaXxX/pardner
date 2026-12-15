@@ -1,5 +1,5 @@
 /*
- * The main window's grid: sidebar | divider | conversation | divider | panel, the header over the last three
+ * The main window's grid: the bar across the window, then sidebar | divider | conversation | divider | panel, the header over the last three
  * columns. The width of a column is its default or the one the person chose. A window too narrow for them takes
  * from the panel first, down to its least, then from the sidebar, and never from the conversation below its
  * least. With no panel there are three tracks and the conversation takes the rest.
@@ -19,7 +19,8 @@
     minmax(var(--conversation-least), 1fr)
     var(--divider)
     minmax(var(--panel-least), var(--panel-width, var(--panel-default)));
-  grid-template-rows: var(--space-channel-header-height) minmax(0, 1fr);
+  grid-template-rows:
+    var(--space-header-height) var(--space-channel-header-height) minmax(0, 1fr);
   height: 100vh;
   min-height: var(--window-least-height);
   background: var(--color-bg);
@@ -43,25 +44,42 @@
   min-height: 0;
 }
 
+/* The bar holds the logo and the search (`shell/bar/`); the part of it that no control covers moves the window, as the title bar is hidden. */
+.pd-bar {
+  position: relative;
+  z-index: 3; /* the search's dropdown hangs over the columns */
+  grid-row: 1;
+  grid-column: 1 / -1;
+  background: var(--color-side);
+  color: var(--color-side-text);
+  border-bottom: 1px solid var(--color-side-line);
+  -webkit-app-region: drag;
+}
+
+/* Drag regions swallow a press, so while the search's dropdown or a chip's menu of the full list is open the bar and the header strip are not one: a press on them reaches the page and closes it. */
+.pd-frame:has(.pd-search-drop, .pd-results-chip-menu) > :is(.pd-bar, .pd-header) {
+  -webkit-app-region: no-drag;
+}
+
 .pd-sidebar {
-  grid-row: 1 / -1;
+  grid-row: 2 / -1;
   grid-column: 1;
   background: var(--color-side);
 }
 
-/* The dividers are the grid's second and fourth columns; the first one runs the window's height, the second under the header. */
+/* The dividers are the grid's second and fourth columns; the first one runs under the bar, the second under the header. */
 .pd-frame > .pd-divider:nth-of-type(1) {
-  grid-row: 1 / -1;
+  grid-row: 2 / -1;
   grid-column: 2;
 }
 
 .pd-frame > .pd-divider:nth-of-type(2) {
-  grid-row: 2;
+  grid-row: 3;
   grid-column: 4;
 }
 
 .pd-header {
-  grid-row: 1;
+  grid-row: 2;
   grid-column: 3 / -1;
   background: var(--color-frame);
   border-bottom: var(--divider) solid var(--color-line);
@@ -78,7 +96,7 @@
 .pd-conversation {
   display: flex;
   flex-direction: column;
-  grid-row: 2;
+  grid-row: 3;
   grid-column: 3;
   background: var(--color-bg);
 }
@@ -87,7 +105,7 @@
 .pd-panel {
   display: flex;
   flex-direction: column;
-  grid-row: 2;
+  grid-row: 3;
   grid-column: 5;
   background: var(--color-panel);
 }

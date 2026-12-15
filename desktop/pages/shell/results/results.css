@@ -1,0 +1,198 @@
+/*
+ * The full list of the search (`list.tsx`) and its header (`header.tsx`). The list fills the centre column where the conversation was: it scrolls and starts at its
+ * top. A card out of view is not laid out (`content-visibility`), with the content size of a one-line card (meta line, gap, snippet line) standing for it. The header is the channel header's strip: one row,
+ * and everything in it that is a control is out of the region that moves the window; a popup over the columns is too (`frame.css` turns the strip itself off while one is open).
+ */
+.pd-results {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pd-results-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: var(--space-gap) var(--space-margin) var(--space-list-end);
+}
+
+.pd-results-status {
+  flex: none;
+  padding: 4px 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.pd-results-status p {
+  margin: 0;
+}
+
+.pd-results-status .pd-results-empty {
+  padding: 22px 0;
+  font-size: 14px;
+  text-align: center;
+}
+
+.pd-results-bar {
+  height: 3px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--color-raised);
+}
+
+.pd-results-bar i {
+  display: block;
+  height: 100%;
+  background: var(--color-brand);
+}
+
+.pd-result {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-container);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 43px;
+}
+
+.pd-result:hover {
+  background: var(--color-hover);
+}
+
+.pd-result-meta {
+  display: flex;
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.pd-result-sender {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--color-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.pd-result-place {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-result-time {
+  flex: none;
+  margin-left: auto;
+}
+
+/* A snippet is three lines at most, cut where it is longer. */
+.pd-result-snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+.pd-result-snippet mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-agent) 38%, transparent);
+  color: var(--color-text);
+}
+
+.pd-results-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  padding: 0 var(--space-margin);
+}
+
+.pd-results-header h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-results-header :is(button, .pd-menu) {
+  -webkit-app-region: no-drag;
+}
+
+/* The close button is at the right, whatever the chips take. */
+.pd-results-header > .pd-button {
+  margin-left: auto;
+}
+
+.pd-results-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  padding: 1px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-text);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.pd-results-chip-scope {
+  padding-right: 4px;
+}
+
+.pd-results-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-results-chip-scope button {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+/* The popup of a chip hangs from its left edge, over the columns. */
+.pd-results-chip-menu {
+  right: auto;
+  left: 0;
+}
+
+.pd-results-chip-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pd-results-chip-check {
+  flex: none;
+  width: 12px;
+  color: var(--color-brand-text);
+}
