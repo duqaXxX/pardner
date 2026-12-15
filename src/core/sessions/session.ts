@@ -1517,7 +1517,7 @@ export class ThreadSession {
       this.models = offered.models ? [...info.models] : [];
       // The chat's profile writer batches the account and the models told in this tick into one write.
       this.account = info.account;
-      this.deps.chat.agentAccount?.(info.account);
+      this.deps.login.reported(info);
       if (this.models.length > 0) {
         this.modelsSeen?.(this.models);
         this.deps.chat.agentModels?.(this.models);
@@ -3968,7 +3968,9 @@ export class ThreadSession {
       logger.warning(
         `${this.deps.agent.name} reported an error in ${this.where}: ${event.category}`,
       );
+      if (event.kind === "authentication") this.deps.login.authenticationFailed();
     }
+    if (event.type === "turn_ended" && event.ending === "error") this.deps.login.turnFailed();
     if (event.type === "call_ended" && event.fileChange !== null) {
       this.turnChanges.note(event.fileChange);
     }

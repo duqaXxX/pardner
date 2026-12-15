@@ -212,7 +212,7 @@ export type PlainStep =
       readonly options: CallOptions;
     }
   | { readonly question: readonly Question[]; readonly giveUp: boolean }
-  | { readonly fail: string }
+  | { readonly fail: string; readonly authentication?: true }
   | { readonly effort: string | null }
   | { readonly model: string }
   | { readonly goal: GoalChange }
@@ -276,6 +276,11 @@ export function question(
 /** The agent answers with a message about a failed request of its own; the turn ends as `error`. */
 export function fail(text: string): PlainStep {
   return { fail: text };
+}
+
+/** The agent answers that its request failed to authenticate (`kind` `authentication`); the turn ends as `error`. */
+export function authFail(text: string): PlainStep {
+  return { fail: text, authentication: true };
 }
 
 /** A command of the owner's changed the effort (null: it names none), as a turn's first step. */
@@ -633,6 +638,8 @@ export interface PlainSessionContext {
   readonly actions?: DaemonActions;
   /** The account `info` reports. */
   readonly account: AgentAccount | null;
+  /** `info` says the agent holds no login at all. */
+  readonly signedOut: boolean;
 }
 
 export class PlainSession implements AgentSession {
@@ -827,6 +834,7 @@ export class PlainSession implements AgentSession {
       commands: PLAIN_COMMANDS,
       permissionMode: PLAIN_MODE,
       account: this.#context.account,
+      ...(this.#context.signedOut && { signedOut: true as const }),
     };
   }
 
@@ -952,8 +960,8 @@ export class PlainSession implements AgentSession {
       } else if ("fail" in step) {
         this.#push({
           type: "agent_error",
-          kind: "other",
-          category: "plain_failure",
+          kind: step.authentication === true ? "authentication" : "other",
+          category: step.authentication === true ? "plain_authentication" : "plain_failure",
           text: step.fail,
           parentCallId: null,
         });
@@ -1135,6 +1143,8 @@ export interface PlainAgentOptions {
   readonly store?: PlainStore;
   /** The account each session's `info` reports; none (null) when absent. */
   readonly account?: AgentAccount | null;
+  /** Each session's `info` and the read with no session say the agent holds no login at all. */
+  readonly signedOut?: boolean;
   /** The script: one array of steps per turn. A test that shares it across agents shares the rest of it. */
   readonly turns?: PlainStep[][];
   /**
@@ -1252,6 +1262,7 @@ export class PlainAgent implements AgentBackend {
   readonly #namedAtStart: boolean;
   readonly #rewind: PlainAgentOptions["rewind"];
   readonly #account: AgentAccount | null;
+  readonly #signedOut: boolean;
 
   constructor(options: PlainAgentOptions = {}) {
     const words =
@@ -1268,6 +1279,7 @@ export class PlainAgent implements AgentBackend {
     this.listed = options.models ?? [];
     this.#namedAtStart = options.namedAtStart === true;
     this.#account = options.account ?? null;
+    this.#signedOut = options.signedOut === true;
     this.#rewind = options.rewind;
     if (options.rewind !== undefined) {
       this.capabilities = Object.freeze({
@@ -1288,7 +1300,11 @@ export class PlainAgent implements AgentBackend {
     }
     if (options.models !== undefined) {
       this.capabilities = Object.freeze({ ...this.capabilities, models: true });
-      this.models = async () => ({ models: this.listed, account: this.#account });
+      this.models = async () => ({
+        models: this.listed,
+        account: this.#account,
+        ...(this.#signedOut && { signedOut: true as const }),
+      });
     }
     if (this.loaded !== null) {
       this.capabilities = Object.freeze({ ...this.capabilities, loadedContext: true });
@@ -1388,6 +1404,7 @@ export class PlainAgent implements AgentBackend {
       promptDuringTurn: this.capabilities.promptDuringTurn,
       declaredState: this.capabilities.declaredState,
       account: this.#account,
+      signedOut: this.#signedOut,
       ...(this.capabilities.daemonActions && actions !== undefined && { actions }),
     });
     if (this.#rewind?.files === true) {

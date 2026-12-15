@@ -83,6 +83,7 @@ import {
   type InstanceLock,
   singleInstance,
 } from "./core/lock.ts";
+import { LoginState } from "./core/login-state.ts";
 import { ModelWatch } from "./core/model-watch.ts";
 import type { ChatContext, CorePort } from "./core/port.ts";
 import { Approvals } from "./core/requests.ts";
@@ -441,13 +442,20 @@ export async function run(options: RunOptions = {}): Promise<number> {
     const usage =
       limits === undefined
         ? null
-        : new UsageCache(limits, { changed: () => chat.botState?.usageChanged() });
+        : new UsageCache(limits, {
+            changed: () => {
+              chat.botState?.usageChanged();
+              login.usageRead();
+            },
+          });
+    const login = new LoginState(chat, () => usage);
     const sessions = new SessionManager({
       chat,
       agent: backend,
       state,
       approvals,
       holds,
+      login,
       usage,
       clock: steady,
       // No agent process starts while any process of the machine replaces the copy.
@@ -522,7 +530,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
             known: () => sessions.models.length > 0,
             report: (listed) => {
               sessions.modelsRead(listed.models);
-              chat.agentAccount?.(listed.account);
+              login.reported(listed);
               chat.agentModels?.(listed.models);
             },
             clock: steady,

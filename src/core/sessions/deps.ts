@@ -3,6 +3,7 @@ import type { AgentBackend } from "../../agent/seam.ts";
 import type { ChatProvider } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
 import type { Holds } from "../hold.ts";
+import type { LoginState } from "../login-state.ts";
 import type { Approvals } from "../requests.ts";
 import type { StateStore } from "../state.ts";
 import type { UsageCache } from "../turn-end.ts";
@@ -16,6 +17,8 @@ export interface SessionDeps {
   readonly approvals: Approvals;
   /** The account's usage limits; null for an agent that has none (`usageLimits`). */
   readonly usage: UsageCache | null;
+  /** Whether the agent holds a valid login, shared by every session and the model watch. */
+  readonly login: LoginState;
   /** Kept in memory only, shared with the handlers of the hold's buttons. */
   readonly holds: Holds;
   /**

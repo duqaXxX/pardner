@@ -57,6 +57,16 @@ test("the probe reads the models and the account and sends no prompt", LIMIT, as
   assert.equal(sdk.only.closed, true); // the handshake is the whole life of the process
 });
 
+test("the probe carries signedOut of an account with no login", LIMIT, async () => {
+  const account = { apiProvider: "firstParty", tokenSource: "none" };
+  const { probe } = probeOn(new FakeSdk({ init: { ...INIT, account } }));
+  const read = await probe.read();
+  assert.equal(read.account, null);
+  assert.equal(read.signedOut, true);
+  const named = await probeOn(new FakeSdk({ init: INIT })).probe.read();
+  assert.equal("signedOut" in named, false);
+});
+
 test("the session reads the owner's user settings with every hook off", LIMIT, async () => {
   const sdk = new FakeSdk({ init: INIT });
   const { probe } = probeOn(sdk);

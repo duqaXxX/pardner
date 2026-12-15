@@ -739,6 +739,48 @@ test("a chat that takes the profile's models is told the agent's models and acco
   await d.stop();
 });
 
+test("a read of the models that says signedOut tells the chat the account, then the login, then the models", async (t) => {
+  const d = new Daemon(t, { folders: true });
+  d.backend.models = async () => ({ models: [LISTED_MODEL], account: null, signedOut: true });
+  d.start();
+  await d.booted();
+  await d.until(() => d.chat.modelLists.length > 0);
+  assert.deepEqual(d.chat.told.slice(0, 3), ["account", "login", "models"]);
+  assert.deepEqual(d.chat.accounts, [null]);
+  assert.deepEqual(d.chat.logins, ["signedOut"]);
+  await d.stop();
+});
+
+test("a usage read that names the account tells the chat the account after the login was marked signed out", async (t) => {
+  const d = new Daemon(t, { scripts: [{ turns: [sdkMessages("tools")] }] });
+  const thread = "thread-1";
+  const state = new StateStore(d.path, { modules: MODULES });
+  state.bind(d.channel, d.dir);
+  state.openThread(d.channel, thread, "some-id");
+  d.adopt(thread);
+  d.backend.listed = [{ id: "some-id" } as never];
+  d.backend.models = async () => ({ models: [LISTED_MODEL], account: null, signedOut: true });
+  const account = { name: "alice@example.com", plan: "Pro" };
+  d.backend.usageLimits = async () => ({
+    session: { percent: 10, resetsAt: null },
+    week: null,
+    account,
+  });
+  d.start();
+  await d.booted();
+  await d.until(() => d.chat.logins.length > 0);
+  assert.deepEqual(d.chat.accounts, [null], "the signed-out read tells no account");
+  await d.says("go", thread);
+  await d.until(() => d.chat.accounts.length > 1);
+  assert.deepEqual(
+    d.chat.accounts,
+    [null, account],
+    "the usage read ends the state with its account",
+  );
+  assert.deepEqual(d.chat.logins, ["signedOut"]);
+  await d.stop();
+});
+
 test("the models read at the start are the ones a typed /model at the top of a channel is checked against", async (t) => {
   const d = new Daemon(t);
   new StateStore(d.path, { modules: MODULES }).bind(d.channel, d.dir);

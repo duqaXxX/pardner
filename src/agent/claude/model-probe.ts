@@ -81,7 +81,7 @@ export class ModelProbe {
       throw new Error("the model probe was closed while it started");
     }
     this.#session = session;
-    const { models, account } = await session.info();
-    return { models, account };
+    const { models, account, signedOut } = await session.info();
+    return { models, account, ...(signedOut && { signedOut }) };
   }
 }

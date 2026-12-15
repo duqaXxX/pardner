@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type {
+  AgentAccount,
   AgentBackend,
   ListedSession,
   Prompt,
@@ -31,10 +32,12 @@ import type { Clock } from "../../../src/clock.ts";
 import { buildFlows } from "../../../src/core/flows/flows.ts";
 import type { FlowDeps } from "../../../src/core/flows/talk.ts";
 import { Holds } from "../../../src/core/hold.ts";
+import { LoginState } from "../../../src/core/login-state.ts";
 import { Approvals } from "../../../src/core/requests.ts";
 import { SessionManager } from "../../../src/core/sessions/manager.ts";
 import { StateStore } from "../../../src/core/state.ts";
 import { type Names, namesOf } from "../../../src/core/texts.ts";
+import { UsageCache } from "../../../src/core/turn-end.ts";
 import { Updates } from "../../../src/core/updates.ts";
 import { type AsyncEvent, FakeClock } from "../../support/fake-clock.ts";
 import { type MemoryChat, memoryChat, OWNER } from "../../support/memory-chat.ts";
@@ -567,6 +570,22 @@ export class MessagesWorld {
   readonly cleanCalls: string[] = [];
   /** Wall-clock seconds as the flows read them. */
   now = 1_780_000_000;
+  /** The usage cache of the world's login state; the sessions are given none. */
+  readonly usage = new UsageCache(async () => {
+    this.usageReads += 1;
+    return { session: null, week: null, account: this.usageAccount };
+  });
+  /** How many times `usage` read, and the account its next read names. */
+  usageReads = 0;
+  usageAccount: AgentAccount | null = null;
+  /** The login state the sessions share. */
+  readonly login = new LoginState(
+    {
+      agentAccount: (account) => this.provider.agentAccount?.(account),
+      agentLogin: (state) => this.provider.agentLogin?.(state),
+    },
+    () => this.usage,
+  );
   /** The update of the daemon, when the world was given a host. */
   readonly updates: Updates | undefined;
   readonly #deps: FlowDeps;
@@ -611,6 +630,7 @@ export class MessagesWorld {
       state: this.state,
       approvals,
       holds,
+      login: this.login,
       usage: null,
       clock: this.clock,
       ...(host === undefined ? {} : { updating: () => host.updateHeld() }),

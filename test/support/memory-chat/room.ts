@@ -283,6 +283,8 @@ export class Room {
   readonly edits: boolean;
   /** Every account the core handed the chat (`agentAccount`), in order. */
   readonly accounts: (AgentAccount | null)[] = [];
+  /** Every login state the core handed the chat (`agentLogin`), in order. */
+  readonly logins: "signedOut"[] = [];
   /** Every model list the core handed the chat (`agentModels`), in order. */
   readonly modelLists: (readonly ModelInfo[])[] = [];
   /** Every call of the sink the core was given (`ChatProvider.botState`), in order. */
@@ -291,8 +293,8 @@ export class Room {
     | { readonly of: "usage" }
     | { readonly of: "channel"; readonly channel: string; readonly check: boolean }
   )[] = [];
-  /** What the core told the chat about the agent (`agentAccount`, `agentModels`), in the order it did. */
-  readonly told: ("account" | "models")[] = [];
+  /** What the core told the chat about the agent (`agentAccount`, `agentLogin`, `agentModels`), in the order it did. */
+  readonly told: ("account" | "login" | "models")[] = [];
   #clock: ChatContext["clock"] | null = null;
   #inbound: ChatInbound | null = null;
   #sequence = 0;

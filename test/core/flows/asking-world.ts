@@ -20,6 +20,7 @@ import { type Asking, asking } from "../../../src/core/flows/asking.ts";
 import { Inbound } from "../../../src/core/flows/inbound.ts";
 import { type FlowDeps, Talk } from "../../../src/core/flows/talk.ts";
 import { Holds } from "../../../src/core/hold.ts";
+import { LoginState } from "../../../src/core/login-state.ts";
 import { Approvals } from "../../../src/core/requests.ts";
 import { SessionManager } from "../../../src/core/sessions/manager.ts";
 import type { ThreadSession } from "../../../src/core/sessions/session.ts";
@@ -107,6 +108,7 @@ export class AskingWorld {
       state: this.state,
       approvals: this.approvals,
       holds: this.holds,
+      login: new LoginState(this.provider, () => usage),
       usage,
       clock: this.clock,
     });

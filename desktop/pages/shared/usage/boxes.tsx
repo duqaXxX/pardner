@@ -48,6 +48,13 @@ export function UsageBoxes({
         <Cut className="pd-usage-title" text={box.title} keep={KEPT} />
         <bdi className="pd-usage-plan">{box.plan}</bdi>
       </div>
+      {box.signedOut?.map((name) => (
+        // The bot's name is its own text: it reaches the page as a child, and the line is the app's.
+        <p key={name} className="pd-usage-warning">
+          Claude Code is not signed in on <bdi>{name}</bdi>. Run <code>claude</code> and{" "}
+          <code>/login</code> on the bot's machine.
+        </p>
+      ))}
       {usageRows(box, now).map((row) => (
         <div key={row.label} className="pd-usage-window">
           <div className="pd-usage-line">

@@ -314,6 +314,42 @@
    "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"}}"
   },
   {
+   "name": "an account with login signed-out",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":\"signed-out\"}}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":\"signed-out\"}}"
+  },
+  {
+   "name": "a signed-out account whose plan is null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"a\",\"plan\":null,\"login\":\"signed-out\"}}",
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"a\",\"plan\":null,\"login\":\"signed-out\"}}"
+  },
+  {
+   "name": "an account with login of another word",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":\"expired\"}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an account with login null",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":null}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an account with login true",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":true}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "an account with login in capitals",
+   "op": "profile-read",
+   "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":\"Signed-out\"}}",
+   "fails": "bad-input"
+  },
+  {
    "name": "a key twice: the last one, as JSON.parse reads it",
    "op": "profile-read",
    "text": "{\"name\":\"first\",\"name\":\"mini\"}",
@@ -1251,6 +1287,46 @@
     }
    },
    "output": "{\"name\":\"mini\",\"account\":{\"name\":\"a\",\"plan\":null}}"
+  },
+  {
+   "name": "a signed-out account",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "account": {
+     "name": "owner@example.com",
+     "plan": "Claude Max",
+     "login": "signed-out"
+    }
+   },
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":\"signed-out\"}}"
+  },
+  {
+   "name": "a signed-out account whose plan is null",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "account": {
+     "name": "a",
+     "plan": null,
+     "login": "signed-out"
+    }
+   },
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"a\",\"plan\":null,\"login\":\"signed-out\"}}"
+  },
+  {
+   "name": "a login of another word throws",
+   "op": "profile-encode",
+   "inputs": {
+    "name": "mini",
+    "account": {
+     "name": "owner@example.com",
+     "plan": "Claude Max",
+     "login": "expired"
+    }
+   },
+   "fails": "throws",
+   "error": "RangeError"
   },
   {
    "name": "a model list",

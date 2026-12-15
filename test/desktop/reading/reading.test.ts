@@ -717,6 +717,20 @@ test("a bot's folders that canonical equivalence takes for one (as Swift's Strin
   assert.deepEqual(second.profiles.get(hexOf(BOT, 32))?.folders, [composed]);
 });
 
+test("a bot's profile carries the account's login mark when it is exactly signed-out", () => {
+  const effect = (login: unknown) => ({
+    do: "profile",
+    bot: filled(BOT, 32),
+    profile: { name: "mini", account: { name: "a@example.com", plan: "Claude Max", login } },
+  });
+  const profile = (login: unknown) =>
+    takeProfile(emptyReading(), effect(login)).profiles.get(hexOf(BOT, 32));
+  assert.equal(profile("signed-out")?.login, "signed-out");
+  assert.equal(profile("signed-out")?.plan, "Claude Max");
+  for (const other of [undefined, "expired", null, true, ""])
+    assert.equal(profile(other)?.login, undefined, String(other));
+});
+
 test("the profile shown keeps its object while the names and the write state it stands on keep theirs", () => {
   const w = world();
   w.event("names", { do: "names", names: [{ kind: 15, target: filled(2, 32), name: "Ada" }] });

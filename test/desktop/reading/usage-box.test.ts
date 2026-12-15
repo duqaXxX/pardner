@@ -15,10 +15,13 @@ const bot = (
   account?: string,
   plan?: string,
   read = true,
+  login?: "signed-out",
 ): UsageBot => ({
   id: hexOf(byte, 32),
   name,
-  ...(read && { profile: { ...(account && { account }), ...(plan && { plan }) } }),
+  ...(read && {
+    profile: { ...(account && { account }), ...(plan && { plan }), ...(login && { login }) },
+  }),
 });
 
 const usage = (
@@ -165,5 +168,55 @@ test("a reset that has passed and an unknown window are left out", () => {
     usageRows({ title: "x", plan: "p", usage: usage(1, 5, undefined, NOW) }, NOW),
     [{ label: "5 hours · 5%", percent: 5 }],
     "a reset at this very moment is not ahead",
+  );
+});
+
+// The login's state (login-expired warning design, the app paragraph).
+
+test("a box whose account has a signed-out bot names it and keeps the windows while another bot is signed in", () => {
+  const mini = bot(1, "mini", "owner@example.com", "Claude Max", true, "signed-out");
+  const studio = bot(2, "studio", "owner@example.com", "Claude Max");
+  const boxes = usageBoxes([mini, studio], windows([studio, usage(3_000, 5)]), new Set());
+  assert.equal(boxes.length, 1);
+  assert.deepEqual(boxes[0]?.signedOut, ["mini"]);
+  assert.equal(boxes[0]?.usage?.session?.percent, 5);
+});
+
+test("a box whose bots are all signed out names each and leaves the windows out", () => {
+  const mini = bot(1, "mini", "owner@example.com", "Claude Max", true, "signed-out");
+  const studio = bot(2, "studio", "owner@example.com", "Claude Max", true, "signed-out");
+  const boxes = usageBoxes(
+    [mini, studio],
+    windows([mini, usage(2_000, 80)], [studio, usage(3_000, 5)]),
+    new Set(),
+  );
+  assert.deepEqual(boxes, [
+    {
+      title: "owner@example.com",
+      plan: "Claude Max",
+      signedOut: ["mini", "studio"],
+    },
+  ]);
+});
+
+test("one signed-out bot with its own box keeps the box and loses its windows", () => {
+  const mini = bot(1, "mini", undefined, "Claude Max", true, "signed-out");
+  const boxes = usageBoxes([mini], windows([mini, usage(2_000, 80)]), new Set());
+  assert.deepEqual(boxes, [{ title: "mini", plan: "Claude Max", signedOut: ["mini"] }]);
+});
+
+test("a box with no signed-out bot carries no signedOut", () => {
+  const boxes = usageBoxes([bot(1, "mini", "a@example.com", "Claude Max")], new Map(), new Set());
+  assert.equal("signedOut" in (boxes[0] as object), false);
+});
+
+test("a signed-out bot whose profile names no plan has no box, as before", () => {
+  assert.deepEqual(
+    usageBoxes(
+      [bot(1, "mini", "a@example.com", undefined, true, "signed-out")],
+      new Map(),
+      new Set(),
+    ),
+    [],
   );
 });
