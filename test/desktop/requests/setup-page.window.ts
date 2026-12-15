@@ -11,7 +11,7 @@ import { ADVISOR_HINT } from "../../../desktop/pages/requests/setup/model.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
 import { rect } from "../rows/page.ts";
-import { problems } from "../window/components.ts";
+import { becomes, computed, problems } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { waitFor } from "../window/wait.ts";
@@ -521,6 +521,45 @@ test("a long path keeps its end in view and the window's width", async () => {
     true,
   );
 });
+
+/** WCAG's contrast ratio of the row's text on its own background, both as the engine computes them (`rgb(r, g, b)`). */
+const contrast = (selector: string) =>
+  page.eval<number>(
+    `(() => { const style = getComputedStyle(document.querySelector(${literal(selector)}));
+      const light = (css) => { const [r, g, b] = css.match(/[\\d.]+/g).slice(0, 3).map((v) => {
+        const c = Number(v) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const [a, b] = [light(style.color), light(style.backgroundColor)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05); })()`,
+  );
+
+/** A real pointer move onto the element's centre, which picks nothing, and the wait for the engine to see it. */
+async function pointAt(selector: string): Promise<void> {
+  const box = await rect(page, selector);
+  await page.mouse("move", box.left + box.width / 2, box.top + box.height / 2);
+  await becomes(page, selector, ":hover");
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`${theme}: the selected folder row keeps the brand colour and a readable text under the pointer, and a row not selected takes the hover colour`, async () => {
+    await open({ folder: API });
+    await page.eval(`document.documentElement.dataset.theme = ${literal(theme)}`);
+    const selected = '.pd-setup-row[aria-pressed="true"]';
+    const brand = await computed(page, "background-color", "var(--color-brand)");
+    const ink = await computed(page, "color", "var(--color-brand-ink)");
+    assert.equal(await page.style(selected, "background-color"), brand, "at rest");
+    await pointAt(selected);
+    assert.equal(await page.style(selected, "background-color"), brand, "under the pointer");
+    assert.equal(await page.style(selected, "color"), ink, "its text under the pointer");
+    assert.ok((await contrast(selected)) >= 4.5, "the text reads on the brand colour");
+    await pointAt(row(1));
+    assert.equal(
+      await page.style(row(1), "background-color"),
+      await computed(page, "background-color", "var(--color-hover)"),
+      "a row that is not selected shows the hover colour",
+    );
+  });
+}
 
 test("the menus are drawn by the page: the field's thin border, an arrow of the page's own, no system chrome", async () => {
   await open({ folder: API });

@@ -1,6 +1,6 @@
 /**
- * The channel's header: `#name` and, after it, the folder's end with what new threads start with (`channelFacts`), on one
- * line; then the buttons of the right column's panels and the `…` menu of the channel's acts, popped through the host. A
+ * The channel's header: `#name` and, after it, the folder's path below the bot's root with what new threads start with
+ * (`channelFacts`), on one line; then the buttons of the right column's panels and the `…` menu of the channel's acts, popped through the host. A
  * panel has its button while the column offers it. A narrow column cuts the facts before the name.
  */
 import { useSyncExternalStore } from "react";

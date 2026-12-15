@@ -4,9 +4,13 @@ import { strip } from "../../text.ts";
 
 // `/usage` answers in seconds; past this the probe gives up, so the turn-end message never stops refreshing.
 export const USAGE_TIMEOUT = 60_000;
-// Wording measured on Claude Code 2.1.280 (2026-09-23). A change hides the field, nothing more.
-const SESSION_LINE = /^Current session: (\d+)% used(?: · resets (.+))?$/m;
-const WEEK_LINE = /^Current week \(all models\): (\d+)% used(?: · resets (.+))?$/m;
+// Wording measured on Claude Code 2.1.280 (2026-09-23) and again on 2.1.347 (2026-12-15), where the
+// week line gained ` · day 2 of 7` before its reset and a plan with no 5-hour window had no session
+// line. The segments between `% used` and the reset are skipped unread, so a new descriptive one
+// leaves the limit visible; a line that no longer starts as these do hides its field, nothing more.
+const SESSION_LINE = /^Current session: (\d+)% used((?: · .*)?)$/m;
+const WEEK_LINE = /^Current week \(all models\): (\d+)% used((?: · .*)?)$/m;
+const RESET_TAIL = / · resets (.+?\))(?: · .*)?$/;
 const RESET =
   /^(?<mon>[A-Z][a-z]{2}) (?<day>\d{1,2}) at (?<hour>\d{1,2})(?::(?<min>\d{2}))?(?<ampm>am|pm) \((?<tz>[^)]+)\)$/;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -128,7 +132,7 @@ function parseLimit(pattern: RegExp, text: string, now: number): Limit | null {
   if (match === null) {
     return null;
   }
-  const reset = match[2];
+  const reset = RESET_TAIL.exec(match[2] as string)?.[1];
   return { percent: Number(match[1]), resetsAt: reset ? parseReset(reset, now) : null };
 }
 
