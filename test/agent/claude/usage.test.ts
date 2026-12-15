@@ -32,6 +32,57 @@ test("parses the measured wording", () => {
   assert.deepEqual(usage.week, { percent: 25, resetsAt: Date.UTC(2026, 8, 27, 16, 0) });
 });
 
+test("parses the week line of Claude Code 2.1.347 with its day segment and no session line", () => {
+  // Measured 2026-12-15, Ultra plan: a week line with `· day 2 of 7` and no `Current session` line.
+  const text = [
+    "Current week (all models): 9% used · day 2 of 7 · resets Dec 20 at 5pm (Europe/Rome)",
+    "Current week (Fable): 0% used · resets Dec 20 at 5pm (Europe/Rome)",
+  ].join("\n");
+  const usage = parseUsage(text, Date.UTC(2026, 11, 15, 12, 0));
+  assert.equal(usage.session, null);
+  // 5pm in Rome is UTC+1 in December.
+  assert.deepEqual(usage.week, { percent: 9, resetsAt: Date.UTC(2026, 11, 20, 16, 0) });
+});
+
+test("a week line with no extra segment still parses beside the 2.1.347 wording", () => {
+  const usage = parseUsage(
+    "Current week (all models): 9% used · resets Dec 20 at 5pm (Europe/Rome)",
+    Date.UTC(2026, 11, 15, 12, 0),
+  );
+  assert.deepEqual(usage.week, { percent: 9, resetsAt: Date.UTC(2026, 11, 20, 16, 0) });
+});
+
+test("a synthetic session line with an extra segment parses (only the week wording was measured)", () => {
+  const usage = parseUsage(
+    "Current session: 3% used · hour 1 of 5 · resets Sep 24 at 1:10am (Europe/Berlin)",
+    NOW,
+  );
+  assert.deepEqual(usage.session, { percent: 3, resetsAt: Date.UTC(2026, 8, 23, 23, 10) });
+});
+
+test("a segment after the reset leaves the reset readable", () => {
+  const usage = parseUsage(
+    "Current week (all models): 9% used · day 2 of 7 · resets Dec 20 at 5pm (Europe/Rome) · on pace",
+    Date.UTC(2026, 11, 15, 12, 0),
+  );
+  assert.deepEqual(usage.week, { percent: 9, resetsAt: Date.UTC(2026, 11, 20, 16, 0) });
+});
+
+test("a line with an extra segment and no reset keeps its percent", () => {
+  const usage = parseUsage("Current week (all models): 9% used · day 2 of 7", NOW);
+  assert.deepEqual(usage.week, { percent: 9, resetsAt: null });
+});
+
+test("a line that is no limit gives null", () => {
+  const text = "Current week (all models): unavailable\nCurrent session: n/a";
+  assert.deepEqual(parseUsage(text, NOW), { session: null, week: null });
+  // `% used` must follow the figure: another unit is no limit.
+  assert.deepEqual(parseUsage("Current week (all models): 9% left", NOW), {
+    session: null,
+    week: null,
+  });
+});
+
 test("a reset in january seen in december is next year", () => {
   const december = Date.UTC(2026, 11, 31, 22, 0);
   const usage = parseUsage("Current session: 1% used · resets Jan 1 at 12am (UTC)", december);

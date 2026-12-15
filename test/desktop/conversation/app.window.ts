@@ -116,7 +116,7 @@ const botState = (talk: Talk, folder: string) =>
   );
 const FACTS = "#pd-header .pd-channel-facts";
 
-test("the header tells the folder's end and what new threads start with, the folder whole in its tooltip", async () => {
+test("the header tells the folder and what new threads start with, the folder whole in its tooltip", async () => {
   const talk = new Talk();
   botState(talk, "/srv/code/work/api");
   await app(talk);

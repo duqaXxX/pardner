@@ -245,5 +245,8 @@ no check covers them here.
   `~/.claude.json`, or in `<CLAUDE_CONFIG_DIR>/.claude.json` when the daemon's file sets that
   folder. They are records of the CLI, not names of the SDK.
 - `usage.ts: parseUsage` reads the wording Claude Code writes in the result of `/usage`, which the
-  usage probe in `usage-probe.ts` sends as a prompt. The wording belongs to the CLI.
+  usage probe in `usage-probe.ts` sends as a prompt. The wording belongs to the CLI. It reads the
+  percent after `% used` and the reset after ` · resets `, and skips any segment between them (Claude
+  Code 2.1.347, 2026-12-15, adds `· day 2 of 7` to the week line, and the Ultra plan measured that day
+  has no `Current session` line).
 - The two keys under `Options.extraArgs` are flags of the CLI that the SDK forwards.

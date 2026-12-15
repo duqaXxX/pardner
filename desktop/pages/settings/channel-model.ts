@@ -35,6 +35,8 @@ export interface BotCard {
   readonly shownName: string;
   /** The folder as it is drawn: monospace text, so a hidden code point is its number. */
   readonly folder: string;
+  /** The folder as the channel's header says it: its path below the bot's root, or its last part, drawn as `folder` is. */
+  readonly inRoot: string;
   /** The model, the effort, the mode and, while one is set, the advisor its new threads start with, or `not known yet`. */
   readonly starts: string;
   readonly state: string | undefined;
@@ -74,6 +76,7 @@ export function botCards(
       name,
       shownName: shownInProse(name),
       folder: shown(bind.folder),
+      inRoot: shown(pathBelow(bind.folder, reading.profiles.get(bot)?.root)),
       starts: startsWords(read.defaults.get(bot), bot, reading),
       state: unbound ? "No folder" : STATE_WORDS[bind.state],
       canChange:
@@ -90,15 +93,23 @@ export interface ChannelFacts {
   readonly title: string;
 }
 
-/** The last part of a folder's path, which is what tells channels apart in a line; the whole path is in the tooltip. */
-function folderEnd(folder: string): string {
-  return folder.split("/").filter(Boolean).pop() ?? folder;
+/**
+ * A folder's path below the bot's root (`pardner/demo` for `<root>/pardner/demo`), which tells channels apart in a line; the whole
+ * path is in the tooltip. The folder's last part where it is the root itself, outside it or the root is not known (an older bot).
+ * Whole parts are compared, so `/srv/code2` is not below `/srv/code`, and a slash at the end of either is no part.
+ */
+function pathBelow(folder: string, root: string | undefined): string {
+  const parts = (path: string) => path.split("/").filter(Boolean);
+  const [mine, rooted] = [parts(folder), root === undefined ? [] : parts(root)];
+  const below =
+    root !== undefined && mine.length > rooted.length && rooted.every((p, i) => p === mine[i]);
+  return (below ? mine.slice(rooted.length).join("/") : mine.pop()) ?? folder;
 }
 
 /**
- * The channel header's facts: the folder's end and what new threads start with, for the channel's one bot or for bots that
- * start alike (same folder, same values); `N bots` when they differ, as the line of one of them would say something false of
- * the other. A bot whose folder is gone or cannot be used has no place to start threads in and is left out, as is a bot with
+ * The channel header's facts: the folder's path below the bot's root and what new threads start with, for the channel's one bot
+ * or for bots that start alike (same folder, same values); `N bots` when they differ, as the line of one of them would say
+ * something false of the other. A bot whose folder is gone or cannot be used has no place to start threads in and is left out, as is a bot with
  * no folder; `Channel Settings…` says why. The tooltip holds each bot's whole line. Nothing while no bot is left. Pure.
  */
 export function channelFacts(reading: ReadingState, channel: Hex): ChannelFacts | undefined {
@@ -108,9 +119,10 @@ export function channelFacts(reading: ReadingState, channel: Hex): ChannelFacts 
   const [first] = cards;
   if (!first) return undefined;
   const whole = (card: BotCard) => `${card.folder} · ${card.starts}`;
-  const same = cards.every((card) => whole(card) === whole(first));
+  // The text shows the path below each bot's own root: bots with different roots can read the same folder differently.
+  const same = cards.every((card) => whole(card) === whole(first) && card.inRoot === first.inRoot);
   return {
-    text: same ? `${folderEnd(first.folder)} · ${first.starts}` : `${cards.length} bots`,
+    text: same ? `${first.inRoot} · ${first.starts}` : `${cards.length} bots`,
     title: cards.map((card) => `${card.shownName}: ${whole(card)}`).join("\n"),
   };
 }
