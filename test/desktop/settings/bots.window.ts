@@ -152,7 +152,7 @@ test("a bot whose copy runs a relay says it in one short sentence, with the comm
   assert.ok(!(await rows()).some((line) => line.includes("also runs")));
 });
 
-test("a login line comes after the four lines: signed out keeps the windows in the plan line, and a login that ends says when", async () => {
+test("a login line comes after the four lines: signed out shows the plan alone, and a login that ends says when", async () => {
   await listed(NOTED);
   await windows();
   const signedOut = (more: Record<string, unknown>) =>
@@ -163,7 +163,7 @@ test("a login line comes after the four lines: signed out keeps the windows in t
     "Study",
     "mini",
     "a@example.com",
-    PLAN,
+    "Claude Max",
     "In the study",
     "Not signed in",
   ]);
