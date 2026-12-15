@@ -12,6 +12,12 @@ import { Cut } from "../rows/call.tsx";
 import { usageBots } from "./bots.ts";
 import "./boxes.css";
 
+/** What the owner does about a login that is gone or ends: said in the warning's tooltip, not in the box. */
+const SIGN_IN = "Run claude and /login on the bot's machine.";
+
+/** A bot's name inside the app's sentence: isolated, so that its own direction or a comma in it cannot reorder or split the sentence. */
+const named = (name: string) => `\u2068${name}\u2069`;
+
 /** How much of a cut account's end stays in view, in Characters: an address's domain, in a sidebar's width. */
 const KEPT = 12;
 
@@ -50,24 +56,29 @@ export function UsageBoxes({
         <Cut className="pd-usage-title" text={box.title} keep={KEPT} />
         <bdi className="pd-usage-plan">{box.plan}</bdi>
       </div>
-      {box.signedOut?.map((name) => (
-        // The bot's name is its own text: it reaches the page as a child, and the line is the app's.
-        <p key={name} className="pd-usage-warning">
-          Claude Code is not signed in on <bdi>{name}</bdi>. Run <code>claude</code> and{" "}
-          <code>/login</code> on the bot's machine.
+      {box.signedOut !== undefined && box.signedOut.length > 0 && (
+        // One short line, as the others: the bots' names are their own text and the tooltip is the app's sentence.
+        <p
+          className="pd-usage-warning"
+          title={`Claude Code is not signed in on ${box.signedOut.map(named).join(", ")}. ${SIGN_IN}`}
+        >
+          Not signed in
         </p>
-      ))}
+      )}
       {box.endsSoon && (
-        <p className="pd-usage-warning">
-          Claude Code login ends in about {daysWord(box.endsSoon.days)} on{" "}
-          <bdi>{box.endsSoon.bot}</bdi>. Run <code>claude</code> and <code>/login</code> on the
-          bot's machine.
+        <p
+          className="pd-usage-warning"
+          title={`Claude Code login ends in about ${daysWord(box.endsSoon.days)} on ${named(box.endsSoon.bot)}. ${SIGN_IN}`}
+        >
+          Login ends in about {daysWord(box.endsSoon.days)}
         </p>
       )}
       {box.ended && (
-        <p className="pd-usage-warning">
-          Claude Code login may have ended on <bdi>{box.ended.bot}</bdi>. Run <code>claude</code>{" "}
-          and <code>/login</code> on the bot's machine.
+        <p
+          className="pd-usage-warning"
+          title={`Claude Code login may have ended on ${named(box.ended.bot)}. ${SIGN_IN}`}
+        >
+          Login may have ended
         </p>
       )}
       {usageRows(box, now).map((row) => (
