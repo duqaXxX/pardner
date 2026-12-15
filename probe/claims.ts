@@ -317,14 +317,15 @@ export const CLAIMS: readonly Claim[] = [
   ),
   claim(
     "P27",
-    "limit",
+    "model",
     "with a model named in the project settings, after `setModel()` on the query a `/model` to " +
-      "that model's alias is acknowledged and the next request still runs on the `setModel` " +
-      "model, as `docs/limits.md` says",
+      "that model's alias takes effect: the next request runs on that model, not on the " +
+      "`setModel` model (Claude Code 2.1.301 ignored the command; the limit is gone since 2.1.347)",
     "src/agent/claude/session.ts#ClaudeSession.setModel",
-    "the scene calls the SDK's `setModel` itself, since the daemon does not. If the request now " +
-      "runs on the startup model the limit is gone: take its row out of its page in `docs/limits/` and say " +
-      "so in the issue it names",
+    "the scene calls the SDK's `setModel` itself, since the daemon does not. If the request runs " +
+      "on the `setModel` model again, the limit is back: put its row on a page of `docs/limits/` " +
+      "(`git log -S'A model set by the program that drives Claude Code'` finds the text) and say so " +
+      "in an issue",
   ),
   claim(
     "P28",

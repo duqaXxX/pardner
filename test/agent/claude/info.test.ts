@@ -89,7 +89,7 @@ test("a model with no name of its own is shown by its value", () => {
 
 test("the server info gives every command with its hint and its aliases", () => {
   const { commands } = agentInfo(SERVER_INFO);
-  assert.equal(commands.length, 57);
+  assert.equal(commands.length, 58);
   assert.deepEqual(
     commands.find((command) => command.name === "compact"),
     {

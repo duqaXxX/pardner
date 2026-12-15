@@ -47,7 +47,13 @@
       "rate_limit_info.overageEnabled:boolean": "2.1.341",
       "rate_limit_info.surpassedThreshold:number": "2.1.341",
       "rate_limit_info.unifiedWindows.seven_day.surpassedThreshold:number": "2.1.341",
-      "rate_limit_info.utilization:number": "2.1.341"
+      "rate_limit_info.utilization:number": "2.1.341",
+      "rate_limit_info.usageScopes:object": "2.1.347",
+      "rate_limit_info.usageScopes.others:object": "2.1.347",
+      "rate_limit_info.usageScopes.others.264d05e766ec:object": "2.1.347",
+      "rate_limit_info.usageScopes.others.264d05e766ec.at_limit:boolean": "2.1.347",
+      "rate_limit_info.usageScopes.others.264d05e766ec.resets_at:number": "2.1.347",
+      "rate_limit_info.usageScopes.others.264d05e766ec.utilization:number": "2.1.347"
     },
     "result/error_during_execution": {
       "modelUsage.*.cacheCreationEphemeral1hInputTokens:number": "2.1.312",

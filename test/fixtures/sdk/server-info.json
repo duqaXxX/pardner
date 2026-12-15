@@ -212,6 +212,12 @@
       "builtin": true
     },
     {
+      "name": "eval-builder",
+      "description": "Test and tune code review, or a Claude Approvals classifier, on this repo's past. Use when the user asks how well either works on their code, or asks about its eval set, run, or result.",
+      "argumentHint": "[question about the eval]",
+      "builtin": true
+    },
+    {
       "name": "fast",
       "description": "Toggle fast mode (Opus 5.5)",
       "argumentHint": "[on|off]",
