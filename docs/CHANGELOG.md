@@ -16,6 +16,16 @@ All notable changes to this project are documented here. The format follows
 - A channel's header shows the bot's folder as a path below the bot's root (issue #495): `pardner/demo` for `<root>/pardner/demo`, where it showed `demo`. A folder that is the root itself, one outside it, or one of a bot that tells no root shows its last part as before. The hover still holds the whole path. The app alone changes: no protocol, relay or bot change.
 - A `/bind` with no folder typed to a bot in the app's composer opens Channel Settings and sends nothing (issues #353 and #243). The window is the one the sidebar's `Channel Settings…` opens, where each bot's `Set up…` or `Change…` shows the folder list, and it opens whether or not the bot is set up in the channel, so no first set-up window waits on the message. The field is emptied. A composer in its own window cannot open another window, and shows `Open Channel Settings from the sidebar to choose a folder.` instead. A `/bind` in a thread, with a folder or without, shows `/bind works in the channel, not inside a thread.` in the composer and is no longer sent for the bot to answer. `/bind <folder>` in a channel and the other words are sent as before.
 - A window opens with the page's own background colour in the theme in use, so Settings, Channel Settings and the other windows no longer show a white flash before the page appears (the menu bar panel is left as it was). In the bot's set-up window the note under `Advisor` runs the whole width of the form, the `Normal`, `Plan` and `Bypass` segments are half as wide again, and the note under them sits 8 points lower. No protocol, relay or bot change.
+- `@anthropic-ai/claude-agent-sdk` is pinned to 0.3.347, which bundles Claude Code 2.1.347 (issue #500). The
+  release probe certified it on 2026-12-15 against 0.3.346: the SDK surface table holds and no claim is broken. The
+  limit of `docs/limits/sdk-session-and-tools.md` "A model set by the program that drives Claude Code, then `/model`
+  to the model your settings name" is gone: after `setModel`, a `/model` to the model the settings name now takes
+  effect, so its row and section left the page and claim P27 now checks that the command works. The release offers
+  one new command, `/eval-builder` (beta; it tests `/code-review` on a repository's past pull requests), recorded in
+  `test/fixtures/sdk/server-info.json`. The stream carries `rate_limit_info.usageScopes`, which nothing reads, so six shapes are accepted in
+  `probe/accepted-shapes.json`. `sdk.d.ts` gains `RewindFilesResult.skippedForFailedBackup` and
+  `Settings.inferenceIdpOidc` and drops `ResolveSettingsOptions.registryPolicyFingerprint`, which nothing reads.
+  Claim P47 was not proven, as it comes and goes.
 
 ### Fixed
 

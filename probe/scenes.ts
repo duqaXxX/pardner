@@ -818,8 +818,8 @@ async function setupModelResume(s: Stage): Promise<Seen> {
 }
 
 /**
- * P27: after `setModel` to Haiku, a `/model` to the settings' alias is ignored and requests keep
- * running on Haiku. Unproven unless the startup model was not Haiku and had an alias
+ * P27: after `setModel` to Haiku, a `/model` to the settings' alias takes effect and the next
+ * request runs on the startup model. Unproven unless the startup model was not Haiku and had an alias
  * (`precondition`), `setModel` took (`applied`) and a request named its model.
  */
 export function judgeModelOverride(
@@ -837,18 +837,19 @@ export function judgeModelOverride(
   }
   if (!applied) return observation(false, false, "setModel did not change the session's model");
   if (ranOn.length === 0) return observation(false, false, "the turn named no model");
-  const holds = ranOn.every((model) => model.includes("haiku"));
+  const holds = ranOn.every((model) => !model.includes("haiku"));
   return observation(true, holds, holds ? "" : `the turn ran on ${ranOn.join(", ")}`);
 }
 
 /**
  * P27: with a model named in the project settings, after the SDK's `setModel()` a `/model` to that
- * model's alias leaves the next request on the `setModel` model. The daemon no longer calls
- * `setModel`, so the scene reads the raw SDK. The startup model, which is not Haiku, runs no
- * request: the two commands cost nothing and the one-word turn runs on Haiku while the limit
- * stands. P28 rides on the same run: the command is sent under a uuid of its own, as the daemon
- * sends it, and Claude Code ends its turn with a `command_lifecycle` `completed` naming it. P28
- * does not depend on P27's precondition: without it the command goes out alone and P27 is UNPROVEN.
+ * model's alias takes effect (until Claude Code 2.1.346 it left the next request on the `setModel`
+ * model). The daemon no longer calls `setModel`, so the scene reads the raw SDK. The startup model,
+ * which is not Haiku, runs no request: the two commands cost nothing and the one-word turn runs on
+ * the startup model once the command took effect. P28 rides on the same run: the command is sent
+ * under a uuid of its own, as the daemon sends it, and Claude Code ends its turn with a
+ * `command_lifecycle` `completed` naming it. P28 does not depend on P27's precondition: without it
+ * the command goes out alone and P27 is UNPROVEN.
  */
 async function modelCommandAfterSetModel(s: Stage): Promise<Seen> {
   const input = new AsyncQueue<SDKUserMessage>();

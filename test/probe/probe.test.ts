@@ -811,13 +811,17 @@ test("the commands not offered are judged on the refusal Claude Code gives", asy
   assert.match(silent.detail, /no answer to \/cd/);
 });
 
-test("a /model override is judged only when setModel took and a request named its model", async () => {
+test("a /model after setModel is judged only when setModel took and a request named its model", async () => {
   const { judgeModelOverride } = await import("../../probe/scenes.ts");
   const haiku = ["claude-haiku-5-5"];
-  assert.equal(judgeModelOverride(true, "claude-sonnet-5-5", true, haiku).holds, true);
-  const fell = judgeModelOverride(true, "claude-sonnet-5-5", true, ["claude-sonnet-5-5"]);
-  assert.equal(fell.caused, true);
-  assert.equal(fell.holds, false);
+  assert.equal(
+    judgeModelOverride(true, "claude-sonnet-5-5", true, ["claude-sonnet-5-5"]).holds,
+    true,
+  );
+  // The request stayed on the setModel model: the limit of Claude Code 2.1.301 is back.
+  const back = judgeModelOverride(true, "claude-sonnet-5-5", true, haiku);
+  assert.equal(back.caused, true);
+  assert.equal(back.holds, false);
   // setModel did nothing, no alias, no request: nothing was learned about the override.
   for (const seen of [
     judgeModelOverride(true, "claude-sonnet-5-5", false, ["claude-sonnet-5-5"]),

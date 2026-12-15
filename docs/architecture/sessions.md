@@ -197,8 +197,12 @@ closed when the start returns (`ThreadSession.connect`).
   does not change. An `interrupt()` while the command runs (`/stop`, which `ThreadSession.stop` forwards while a
   start is applied) makes `setModel` reject and closes the session, so `ThreadSession.start`
   undoes the start and the owner gets `Not sent.`; the first prompt of a start that went through
-  runs on the chosen model. It does not call the SDK's `setModel`, which leaves an override that a
-  later `/model` to the model the settings name does not undo (`docs/limits.md`). Bypass goes
+  runs on the chosen model. It does not call the SDK's `setModel`: on Claude Code 2.1.301 it left an override that a
+  later `/model` to the model the settings name did not undo, and on 2.1.347 it no longer does
+  (probe claim P27, 2026-12-15). The command's turn stays out of the thread, but the session
+  holds it: the model sees it (measured 2026-10-16, SDK 0.3.301, Claude Code 2.1.301) and it enters
+  the session's transcript, so a terminal `--resume` of the session lists `/model <model>` and
+  `Set model to <name>`. Bypass goes
   through `ThreadSession.setBypass` when the choice differs from what the live session effectively
   runs (`ThreadSession.clientBypass`: the choice, or the folder's own bypass). The choice stays on
   the session until its first prompt is queued: whatever an unsent start applied (stored effort,

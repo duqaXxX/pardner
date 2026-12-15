@@ -820,7 +820,8 @@ export class ClaudeSession implements AgentSession {
    * Runs Claude Code's own `/model` on the idle session and resolves once its turn is over; the
    * turn is read here and no event of it reaches the core. The SDK's `setModel` is not used: it
    * leaves an override that a later `/model` to the default model's alias does not undo
-   * (measured 2026-10-16, SDK 0.3.301). A model the initialization result does not
+   * (measured 2026-10-16, SDK 0.3.301, Claude Code 2.1.301; not so on 2.1.347, claim P27), and a
+   * start by `/model` leaves the owner's own `/model` as in the terminal. A model the initialization result does not
    * list is refused, since Claude Code answers an unknown one as a success.
    */
   async setModel(model: string | null): Promise<void> {
