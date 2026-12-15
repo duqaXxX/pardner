@@ -21,11 +21,6 @@
   width: 32px;
 }
 
-/* A thread reads every text at the answer's width, a person's too; a bot's prose keeps it by itself, below. */
-.pd-msg-thread .pd-msg-body:not(.pd-msg-prose, :has(> .pd-msg-prose)) {
-  max-width: var(--space-answer-width);
-}
-
 .pd-bot-badge {
   height: 16px;
   padding: 0 6px;
@@ -96,12 +91,6 @@
   color: var(--color-mention-text);
   font-weight: 600;
   unicode-bidi: isolate;
-}
-
-/* A bot's prose ends at the answer's width, an item's indent included; a code block and a table take the row. */
-.pd-msg-prose .pd-md-row:not(:has(> .pd-md-body > :is(.pd-md-code, .pd-md-table))),
-.pd-msg-prose > .pd-md-plain {
-  max-width: var(--space-answer-width);
 }
 
 .pd-msg-tinted .pd-md-span-ground {

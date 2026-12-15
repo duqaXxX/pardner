@@ -102,11 +102,7 @@ function words(message: Message, bot: boolean, mention: string | undefined): Rea
         <Runs inlines={styled(text)} links={[]} />
       </div>
     );
-  return (
-    <div className="pd-msg-prose">
-      <Markdown text={text} foldKey={foldKey} />
-    </div>
-  );
+  return <Markdown text={text} foldKey={foldKey} />;
 }
 
 /** One message in its block. */
@@ -135,7 +131,7 @@ export function UnreadableRow({ count, ...row }: MessageRowProps & { count: numb
 /** A segment of a bot's answer, with no head of its own. */
 export function AnswerSegment({ answer }: { answer: AnswerGroup }) {
   return (
-    <div className="pd-msg-body pd-msg-prose">
+    <div className="pd-msg-body">
       {/* Every segment of one answer has the same `ref`: its place tells them apart. No length, so that a block opened
           while the answer streams stays open. */}
       <Markdown text={shownOf(answer)} foldKey={`${refKey(answer.ref)}@${answer.position}`} />
