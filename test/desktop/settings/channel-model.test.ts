@@ -7,6 +7,7 @@ import { test } from "node:test";
 import {
   botCards,
   botsToSetUp,
+  channelFacts,
   EMPTY_LINE,
   FOOTER,
 } from "../../../desktop/pages/settings/channel-model.ts";
@@ -311,4 +312,46 @@ test("a set-up is offered but off while the channel takes none", () => {
   );
   const unread = { ...ofThisRelease(), devices: undefined };
   assert.deepEqual(botsToSetUp(unread, CHANNEL_ID), [], "no device list, no active bot known");
+});
+
+const facts = (...steps: Step[]) => channelFacts(reading(...steps), CHANNEL_ID);
+
+test("the header says the folder's end and what new threads start with, the whole folder in the tooltip", () => {
+  assert.deepEqual(facts(bind(MINI, A), started(MINI, "opus", "high", "normal", "opus")), {
+    text: "api · Opus 5.5 · Effort high · Normal · Advisor Opus 5.5",
+    title: `mini: ${A} · Opus 5.5 · Effort high · Normal · Advisor Opus 5.5`,
+  });
+  assert.equal(facts(bind(MINI, A))?.text, "api · not known yet");
+});
+
+test("the header says nothing while no bot has a folder in the channel", () => {
+  assert.equal(facts(), undefined);
+  assert.equal(channelFacts(reading(bind(MINI, A)), hexOf(9, 32)), undefined);
+});
+
+test("two bots that start alike give one line, and bots that differ give their count and each line in the tooltip", () => {
+  const alike = facts(
+    bind(MINI, A),
+    bind(PICO, A),
+    started(MINI, "opus", "low", "plan"),
+    started(PICO, "opus", "low", "plan"),
+  );
+  assert.equal(alike?.text, "api · Opus 5.5 · Effort low · Plan");
+  const apart = facts(
+    bind(MINI, A),
+    bind(PICO, "/srv/code/web"),
+    started(PICO, "opus", "low", "plan"),
+  );
+  assert.equal(apart?.text, "2 bots");
+  assert.equal(
+    apart?.title,
+    `mini: ${A} · not known yet\npico: /srv/code/web · Opus 5.5 · Effort low · Plan`,
+  );
+});
+
+test("the header leaves out a bot with no folder or one it cannot use, and tells two folders of one name apart", () => {
+  assert.equal(facts(bind(MINI, A), stated(MINI, A, true))?.text, undefined);
+  assert.equal(facts(bind(MINI, A, "missing")), undefined);
+  assert.equal(facts(bind(MINI, A, "untrusted"), bind(PICO, A))?.text, "api · not known yet");
+  assert.equal(facts(bind(MINI, A), bind(PICO, under("other/api")))?.text, "2 bots");
 });

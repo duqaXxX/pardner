@@ -171,7 +171,15 @@ table as it was when opened, and it closes when the Mac's pairing ends.
 
 ### Details
 
-The header shows `#` and the channel's name on one line. Its `…` menu holds `Rename…`, `Channel Settings…`, which
+The header shows `#` and the channel's name on one line, and after the name, in smaller grey text, where the channel's new
+threads start: the end of the bot's folder, then the model, the effort and the mode, then `Advisor` and its model while one
+is set, for example `api · Opus 5.5 · Effort high · Normal`. It reads what `Channel Settings…` lists, so it says `not known
+yet` in place of the three values until the bot has reported them, and it shows nothing while no bot has a folder in the
+channel. A bot whose folder is gone or cannot be used (not trusted, missing, unreadable) is left out of the line, of the
+count and of the hover; `Channel Settings…` says why. Hovering the line shows each bot's whole folder. A channel with
+several bots shows one line when they have the same folder and the same values, and `N bots` (the count) when they differ;
+the hover then lists each bot's line. The name keeps its room first: a long
+name cuts the line down to nothing. Its `…` menu holds `Rename…`, `Channel Settings…`, which
 opens [the channel's settings](desktop-sidebar.md#the-electron-apps-channel-settings-window-lists-the-bots-set-up-in-a-channel),
 and `Delete Channel…`. Both `Rename…` and `Delete Channel…` are off until the device list is read, and `Rename…` is
 off in a channel the link stopped sending in.

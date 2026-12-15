@@ -84,6 +84,37 @@ export function botCards(
   return byName(cards);
 }
 
+/** What the channel's header says of its bots: one line, and every bot's line for the tooltip. */
+export interface ChannelFacts {
+  readonly text: string;
+  readonly title: string;
+}
+
+/** The last part of a folder's path, which is what tells channels apart in a line; the whole path is in the tooltip. */
+function folderEnd(folder: string): string {
+  return folder.split("/").filter(Boolean).pop() ?? folder;
+}
+
+/**
+ * The channel header's facts: the folder's end and what new threads start with, for the channel's one bot or for bots that
+ * start alike (same folder, same values); `N bots` when they differ, as the line of one of them would say something false of
+ * the other. A bot whose folder is gone or cannot be used has no place to start threads in and is left out, as is a bot with
+ * no folder; `Channel Settings…` says why. The tooltip holds each bot's whole line. Nothing while no bot is left. Pure.
+ */
+export function channelFacts(reading: ReadingState, channel: Hex): ChannelFacts | undefined {
+  const cards = botCards({ reading, devices: undefined, faulted: [] }, channel).filter(
+    (card) => card.state === undefined,
+  );
+  const [first] = cards;
+  if (!first) return undefined;
+  const whole = (card: BotCard) => `${card.folder} · ${card.starts}`;
+  const same = cards.every((card) => whole(card) === whole(first));
+  return {
+    text: same ? `${folderEnd(first.folder)} · ${first.starts}` : `${cards.length} bots`,
+    title: cards.map((card) => `${card.shownName}: ${whole(card)}`).join("\n"),
+  };
+}
+
 /** The bots in the order of their names, then of their ids. */
 function byName<T extends { readonly bot: Hex; readonly name: string }>(bots: T[]): T[] {
   const key = (one: T) => [one.name.toLowerCase(), one.bot] as const;
